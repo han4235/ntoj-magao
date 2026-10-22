@@ -438,6 +438,68 @@
     border: 0;
     border-top: 1px solid rgba(30, 41, 59, 0.08);
   }
+  .dtoj-problem .dtoj-contest-sidebar .contest-sidebar__bg {
+    display: block;
+    margin: 0 0 12px;
+    padding: 18px 12px;
+    overflow: hidden;
+    border-radius: 12px;
+    color: #fff;
+  }
+  .dtoj-problem .dtoj-contest-sidebar .contest-sidebar__bg h1 {
+    margin: 0;
+    color: #fff;
+    font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 17px;
+    font-weight: 750;
+    line-height: 1.35;
+  }
+  .dtoj-problem .dtoj-contest-sidebar .contest-sidebar__status {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin-top: 12px;
+    font-size: 13px;
+    font-weight: 650;
+    line-height: 1.4;
+  }
+  .dtoj-problem .dtoj-contest-sidebar .contest-sidebar__status .icon { font-size: 14px; }
+  .dtoj-problem .dtoj-contest-sidebar.section--problem-sidebar { padding: 16px; }
+  .dtoj-problem .dtoj-contest-sidebar ol.menu { margin: 0; padding: 0; list-style: none; }
+  .dtoj-problem .dtoj-contest-sidebar .section__body.typo {
+    margin-top: 10px;
+    padding-top: 12px;
+    border-top: 1px solid rgba(30, 41, 59, 0.08);
+    color: var(--ink);
+  }
+  .dtoj-problem .dtoj-contest-sidebar dl.large.horizontal {
+    display: grid;
+    grid-template-columns: minmax(0, 37%) minmax(0, 1fr);
+    gap: 6px 10px;
+    margin: 0;
+  }
+  .dtoj-problem .dtoj-contest-sidebar dl.large.horizontal dt,
+  .dtoj-problem .dtoj-contest-sidebar dl.large.horizontal dd {
+    float: none;
+    clear: none;
+    width: auto;
+    margin: 0;
+    padding: 0;
+    line-height: 1.45;
+  }
+  .dtoj-problem .dtoj-contest-sidebar dl.large.horizontal dt {
+    color: #66758a;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dtoj-problem .dtoj-contest-sidebar dl.large.horizontal dd {
+    min-width: 0;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .dtoj-problem .dtoj-contest-sidebar dl.large.horizontal dd img { width: 20px; height: 20px; border-radius: 50%; vertical-align: middle; }
   .dtoj-side-related-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
   .dtoj-side-related-head span { color: var(--muted); font-size: 13px; font-weight: 650; }
   .dtoj-side-relgroup {
@@ -1025,16 +1087,6 @@
     right.appendChild(outputPre);
     box.appendChild(left);
     box.appendChild(right);
-  });
-})();
-(function () {
-  var btn = document.querySelector('[data-tags-toggle]');
-  var box = document.querySelector('[data-tags]');
-  if (!btn || !box) return;
-  btn.addEventListener('click', function () {
-    var open = box.hidden;
-    box.hidden = !open;
-    btn.textContent = open ? '收起' : '展开';
   });
 })();
 (function () {

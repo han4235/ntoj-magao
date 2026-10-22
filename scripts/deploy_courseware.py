@@ -36,7 +36,7 @@ def oj_file_text(rel: str) -> str:
     out = subprocess.run(['git', '-C', str(OJ_REPO), 'show', f'{OJ_REF}:{rel}'],
                          capture_output=True, text=True, check=True)
     return out.stdout
-PPT_GIT = '/home/dev/ppt-system-git'
+PPT_GIT = '/home/dev/ppt-system-mahao'
 PPT_DATA = '/data/ppt-system'
 BASE = '/ppt'
 DOMAIN = 'https://mahao.anosm.com'

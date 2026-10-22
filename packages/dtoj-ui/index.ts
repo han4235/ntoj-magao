@@ -14,6 +14,7 @@ import {
     notifyHomeworkAttended, notifyHomeworkCompleted, replyHomeworkQuestion,
 } from './homeworkQA';
 import { applyInboxNotices } from './inboxNotices';
+import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
@@ -1591,6 +1592,9 @@ export async function apply(ctx: Context) {
     ctx.i18n.load('zh', { dtoj_domain: '管理域' });
     ctx.i18n.load('zh_TW', { dtoj_domain: '管理域' });
     ctx.i18n.load('en', { dtoj_domain: 'Manage' });
+
+    // 导航重建后再注入 Joycode，避免被前面的 Nav 清空逻辑移除。
+    applyJoycodeSso(ctx);
 
     // 课件系统据此确认来访者身份，见 DtojOjSessionHandler
     ctx.Route('dtoj_oj_session', '/oj-session', DtojOjSessionHandler);

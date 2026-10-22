@@ -72,3 +72,4 @@ node_modules.*
 install/docker/oj-ai.runtime.env
 # Hydro → PPT 本机名册同步共享密钥
 install/docker/.env
+.DS_Store

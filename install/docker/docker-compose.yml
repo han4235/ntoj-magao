@@ -20,6 +20,8 @@ services:
     container_name: oj-backend
     environment:
       PPT_USER_SYNC_TOKEN: ${PPT_USER_SYNC_TOKEN:-}
+      JOYCODE_PUBLIC_URL: ${JOYCODE_PUBLIC_URL:-https://joycode.anosm.com}
+      JOYCODE_SSO_SECRET: ${JOYCODE_SSO_SECRET:-}
     restart: always
     depends_on:
       oj-mongo:

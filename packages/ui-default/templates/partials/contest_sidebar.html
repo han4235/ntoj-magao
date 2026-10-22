@@ -1,6 +1,6 @@
 {% import "components/user.html" as user with context %}
 {% import "components/contest.html" as contest with context %}
-<div class="section side">
+<div class="section side section--problem-sidebar dtoj-contest-sidebar">
 {% if page_name != 'contest_detail' %}
   <a class="contest-sidebar__bg" href="{{ url('contest_detail', tid=tdoc.docId) }}">
     <div class="section__body">

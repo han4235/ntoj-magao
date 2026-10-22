@@ -1,6 +1,6 @@
 {% import "components/user.html" as user with context %}
 {% import "components/problem.html" as problem with context %}
-{% if page_name == 'problem_detail' %}
+{% if page_name == 'problem_detail' or page_name == 'problem_submit' %}
 {% set levelRaw = pdoc['difficulty'] or 0 %}
 {% set levelName = '入门' if levelRaw == 1 else ('普及−' if levelRaw == 2 else ('普及/提高−' if levelRaw == 3 else ('普及+/提高' if levelRaw == 4 else ('提高+/省选−' if levelRaw == 5 else ('省选/NOI−' if levelRaw == 6 else ('NOI/NOI+/CTSC' if levelRaw == 7 else '')))))) %}
 <section class="section side dtoj-side-card">
@@ -49,6 +49,8 @@
   </div>
   {% endif %}
 </section>
+{% endif %}
+{% if page_name == 'problem_detail' %}
 <div class="dtoj-side-submit-card scratchpad--hide">
 {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
   <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId)) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
@@ -62,7 +64,7 @@
 </div>
 {% endif %}
 <div class="section side section--problem-sidebar">
-{% if page_name != 'problem_detail' and page_name != 'contest_detail_problem' %}
+{% if page_name not in ['problem_detail', 'problem_submit', 'contest_detail_problem'] %}
   <div class="section__header">
     <h1 class="section__title">{{ pdoc['title'] }}</h1>
   </div>
@@ -214,7 +216,7 @@
     </ol>
   </div>
 </div>
-{% if page_name not in ['problem_config', 'problem_detail', 'homework_detail_problem', 'contest_detail_problem'] %}
+{% if page_name not in ['problem_config', 'problem_detail', 'problem_submit', 'homework_detail_problem', 'contest_detail_problem'] %}
 <div class="section side">
   <div class="section__header">
     <h1 class="section__title">{{ _('Information') }}</h1>

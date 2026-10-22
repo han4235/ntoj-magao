@@ -46,7 +46,14 @@ PATH=/usr/bin:$PATH gh pr list    # 或 export PATH=/usr/bin:$PATH
 
 ## 提交并开 PR
 
-先确认本地 `master` 与远端一致（按上面的 SSH 方式 fetch，`origin/master` 可能过期）。从最新 `master` 拉功能分支。只提交这次功能的文件。
+开 PR 前先检查主干有没有其他成员新合入的提交，并让功能分支基于最新主干：
+
+1. 执行 `/usr/bin/git fetch mahao master`，以 `mahao/master` 为准；不要依赖可能过期的 `origin/master`。
+2. 查看功能分支与最新主干的分叉和提交范围（例如 `/usr/bin/git log --oneline --graph --decorate <分叉点>..mahao/master`、`/usr/bin/git log --oneline mahao/master..<功能分支>`），确认主干新增的其他成员提交及其改动是否与当前工作冲突或有依赖关系。
+3. 若主干在功能分支创建后前进，按仓库约定将最新 `mahao/master` 合入或变基到功能分支；解决冲突时保留两边有效改动，不要强推，除非用户明确授权。
+4. 同步后检查功能分支包含最新主干，并检查相对 `mahao/master` 的 PR diff 只包含本次预期改动；重新运行相关测试和本地页面验收。确认后再提交并开 PR。这里的“同步”是功能分支以最新主干为基底，不是丢弃功能分支自身的改动。
+
+只提交这次功能的文件。
 
 不要提交：
 
@@ -62,7 +69,12 @@ PATH=/usr/bin:$PATH gh pr create --repo mahao-lab/hydro-magao --base master --he
 
 用户没明确说合并时，不要自己合并。
 
-合进 `master` 后，本地切回 `master` 再拉一次远端，确认和远端一致。
+合进 `master` 后也要做一次同步核验，再开始发布：
+
+1. `/usr/bin/git fetch mahao master`。
+2. 切回本地 `master`，执行 `/usr/bin/git pull --ff-only mahao master`；若不能快进，先检查本地提交和远端新增提交，不能用重置覆盖本地提交。
+3. 确认 `/usr/bin/git rev-parse HEAD` 与 `/usr/bin/git rev-parse mahao/master` 完全相同，并确认刚合入的 PR 提交已包含在 `mahao/master` 中。
+4. 以这个已核验的主干 SHA 作为发布候选，再按“发布范围”检查从上次完整上线 SHA 到该 SHA 的全部提交（包括其他成员合入的 PR），不能只发布刚合并的 PR。
 
 ## 更新线上
 

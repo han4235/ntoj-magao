@@ -18,6 +18,62 @@
   @media (max-width: 1100px) {
     .nav .nav__item { padding-left: 10px; padding-right: 10px; }
   }
+  .dtoj-joycode-title {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 1px;
+    vertical-align: middle;
+    font-family: "Yuanti SC", "PingFang SC", "Microsoft YaHei", sans-serif;
+    font-size: 26px;
+    font-weight: 900;
+    line-height: 1.15;
+    filter: drop-shadow(0 2px 0 #294779) drop-shadow(0 3px 3px rgba(41, 71, 121, 0.16));
+    transform: translateY(-2px);
+  }
+  .dtoj-joycode-letter {
+    display: inline-block;
+    color: #3978f6;
+    -webkit-text-stroke: 3px #fff;
+    paint-order: stroke fill;
+    transform: rotate(-7deg);
+    animation: dtoj-joycode-glow 2.8s ease-in-out infinite;
+  }
+  .dtoj-joycode-letter:nth-child(2) {
+    color: #f49a27;
+    transform: translateY(-1px) rotate(5deg);
+    animation-delay: 0.18s;
+  }
+  .dtoj-joycode-letter:nth-child(3) {
+    color: #8656df;
+    transform: rotate(-4deg);
+    animation-delay: 0.36s;
+  }
+  .dtoj-joycode-title::before,
+  .dtoj-joycode-title::after {
+    content: '';
+    position: absolute;
+    width: 9px;
+    height: 9px;
+    background: #32c7ba;
+    clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+    animation: dtoj-joycode-twinkle 2.8s ease-in-out infinite;
+  }
+  .dtoj-joycode-title::before { left: -7px; top: 2px; }
+  .dtoj-joycode-title::after { right: -9px; top: -2px; width: 11px; height: 11px; background: #ffbd48; animation-delay: 0.7s; }
+  @keyframes dtoj-joycode-glow {
+    0%, 100% { opacity: 0.8; filter: brightness(1); }
+    45%, 60% { opacity: 1; filter: brightness(1.14); }
+  }
+  @keyframes dtoj-joycode-twinkle {
+    0%, 100% { opacity: 0.3; transform: scale(0.7) rotate(0); }
+    50% { opacity: 1; transform: scale(1.15) rotate(25deg); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-joycode-letter,
+    .dtoj-joycode-title::before,
+    .dtoj-joycode-title::after { animation: none; }
+  }
   .nav .nav__item--round { font-weight: 700; }
   /* 非管理员的域名只是个标识，不是入口：压掉 .nav__item:hover 的悬停高亮，免得看着能点 */
   .nav .nav__item--static,
@@ -199,8 +255,8 @@
 <li class="nav__list-item">
   {%- if item.args.href -%}
   {# 站外或子路径入口：直接给显式地址，不走路由名解析（url() 只认已注册的路由） #}
-  <a href="{{ item.args.href }}" class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
-    {{ _(item.displayName or item.name) }}
+  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
+    {% if item.name == 'dtoj_joycode' %}<span class="dtoj-joycode-title">{% for letter in item.args.displayName %}<span class="dtoj-joycode-letter">{{ letter }}</span>{% endfor %}</span>{% else %}{{ _(item.displayName or item.name) }}{% endif %}
   </a>
   {%- else -%}
   <a href="{{ url(item.name, item.args, query=item.args.query(handler) if typeof(item.args.query) == 'function' else item.args.query or {}) }}" class="nav__item{% if page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">

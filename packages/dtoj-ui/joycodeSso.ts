@@ -65,7 +65,7 @@ class JoycodeAuthorizeHandler extends Handler {
         const { state, code_challenge: challenge } = this.request.query;
         if (!validNonce(state) || !validNonce(challenge)) return reply(this, 400, { ok: false });
         if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE) || !await identity(domainId, this.user._id)) {
-            return reply(this, 401, { ok: false, message: '请先登录 Hydro 后从导航重新进入码高星岛' });
+            return reply(this, 401, { ok: false, message: '请先登录 Hydro 后从导航重新进入乐叮岛' });
         }
         const collection = db.collection('dtoj_joycode_grant');
         grantIndex ||= collection.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }).catch((error) => {
@@ -121,6 +121,6 @@ export function applyJoycodeSso(ctx: Context) {
     try { enabled = !!config(); } catch { /* 无效配置保持关闭 */ }
     if (enabled) global.Hydro.ui.inject('Nav', 'dtoj_joycode', {
         href: `${process.env.JOYCODE_PUBLIC_URL || 'https://joycode.anosm.com'}/api/auth/oj/start`,
-        displayName: '码高星岛', before: 'home_messages',
+        displayName: '乐叮岛', before: 'home_messages',
     }, (handler: Handler) => handler.user.hasPriv(PRIV.PRIV_USER_PROFILE));
 }

@@ -116,11 +116,12 @@ class JoycodeTokenHandler extends Handler {
 export function applyJoycodeSso(ctx: Context) {
     ctx.Route('dtoj_joycode_authorize', '/joycode-sso/authorize', JoycodeAuthorizeHandler);
     ctx.Route('dtoj_joycode_token', '/joycode-sso/token', JoycodeTokenHandler);
-    // 未配置时不展示入口；接口也会拒绝登录，不影响原有 Hydro/PPT。
+    // 未配置单点登录时仍显示乐叮岛入口，但只打开公开首页，不触发不可用的 SSO 流程。
     let enabled = false;
     try { enabled = !!config(); } catch { /* 无效配置保持关闭 */ }
-    if (enabled) global.Hydro.ui.inject('Nav', 'dtoj_joycode', {
-        href: `${process.env.JOYCODE_PUBLIC_URL || 'https://joycode.anosm.com'}/api/auth/oj/start`,
+    const origin = process.env.JOYCODE_PUBLIC_URL || 'https://joycode.anosm.com';
+    global.Hydro.ui.inject('Nav', 'dtoj_joycode', {
+        href: enabled ? `${origin}/api/auth/oj/start` : 'https://joycode.anosm.com/',
         displayName: '乐叮岛', before: 'home_messages',
     }, (handler: Handler) => handler.user.hasPriv(PRIV.PRIV_USER_PROFILE));
 }

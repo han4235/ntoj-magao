@@ -400,7 +400,30 @@ class DtojContestDetailHandler extends DtojDataHandler {
         const part = pick(queryOf(this, 'part'), ['overview', 'problems', 'board'], 'overview');
         const card = contestCard(tdoc);
         const paused = ContestModel.isPaused(tdoc, tsdoc);
+        const recordAccess = this.user.own(tdoc)
+            || this.user.hasPriv(PRIV.PRIV_READ_RECORD_CODE)
+            || this.user.hasPerm(PERM.PERM_READ_RECORD_CODE);
+        const contestViewer = { user: this.user, tsdoc };
         this.view('dtoj_contest_detail', {
+            overrideNav: [
+                { name: 'contest_main', args: {}, checker: () => true },
+                {
+                    name: 'dtoj_contest_detail',
+                    displayName: tdoc.title,
+                    args: { href: this.url('dtoj_contest_detail', { tid }), prefix: 'dtoj_contest_detail' },
+                    checker: () => true,
+                },
+                {
+                    name: 'contest_problemlist',
+                    args: { tid, prefix: 'contest_problemlist' },
+                    checker: () => !!tsdoc?.attend || ContestModel.isDone(tdoc),
+                },
+                {
+                    name: 'contest_scoreboard',
+                    args: { tid, prefix: 'contest_scoreboard' },
+                    checker: () => ContestModel.canShowScoreboard.call({ user: this.user, tsdoc }, tdoc, true),
+                },
+            ],
             contest: {
                 ...card,
                 hours: prettyHours(card.hours),
@@ -423,6 +446,13 @@ class DtojContestDetailHandler extends DtojDataHandler {
             loggedIn,
             canEdit,
             canSeeProblems,
+            sidebar: {
+                scoreboard: ContestModel.canShowScoreboard.call(contestViewer, tdoc, true),
+                exportCode: recordAccess && ContestModel.canShowRecord.call(contestViewer, tdoc, true),
+                allRecords: recordAccess,
+                myRecords: !!tsdoc?.attend && ContestModel.canShowSelfRecord.call(contestViewer, tdoc, true),
+                discussion: this.user.hasPerm(PERM.PERM_VIEW_DISCUSSION),
+            },
             part,
             problems: canSeeProblems ? pids.map((pid) => {
                 const pdoc = pdict[pid];

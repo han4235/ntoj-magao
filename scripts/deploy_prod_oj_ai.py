@@ -12,8 +12,8 @@ import paramiko
 
 REPO = Path(__file__).resolve().parents[1]
 ENV_FILE = Path('/Users/hanshilin/Desktop/hanshilin/magao/NOI/base/yuque-exporter/env')
-JUDGE_SRC = '/home/dev/oj-src'
-CLOUD_SRC = '/home/mon/oj-src'
+JUDGE_SRC = '/home/dev/oj-src-mahao'
+CLOUD_SRC = '/home/mon/oj-src-mahao'
 DOCKER_HOST = 'unix:///data/oj-docker/docker.sock'
 
 

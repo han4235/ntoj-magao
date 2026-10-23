@@ -60,6 +60,7 @@ async function main() {
     process.env.JOYCODE_SSO_SECRET = 'test-secret-'.repeat(4);
     process.env.JOYCODE_PUBLIC_URL = 'https://joycode.anosm.com';
     const plugin = loadPlugin();
+    assert.equal(plugin.navigation[0][2].href, 'https://joycode.anosm.com/api/auth/oj/start');
     const state = crypto.randomBytes(32).toString('base64url');
     const verifier = crypto.randomBytes(32).toString('base64url');
     const query = { state, code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'), redirect_uri: 'https://evil.example/' };
@@ -94,7 +95,9 @@ async function main() {
     plugin.setAuthenticated(true);
     assert.equal((await plugin.call('/joycode-sso/authorize', 'get', { query: { ...query, state: 'invalid' } })).status, 400);
     delete process.env.JOYCODE_SSO_SECRET;
-    assert.equal(loadPlugin().navigation.length, 0);
+    const fallback = loadPlugin();
+    assert.equal(fallback.navigation.length, 1);
+    assert.equal(fallback.navigation[0][2].href, 'https://joycode.anosm.com/');
     assert.equal((await authorize()).status, 503);
     console.log('Hydro SSO checks passed');
 }

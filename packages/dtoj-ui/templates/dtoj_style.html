@@ -2328,6 +2328,40 @@
   .dtoj-problem-sub .pager { margin: 16px 0 0; padding: 0; }
 
   .dtoj-solution-body { margin-top: 20px; }
+  .dtoj-guided-solution { color: var(--ink); }
+  .dtoj-guided-solution__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .dtoj-guided-solution__head p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .dtoj-guided-solution__score {
+    flex: none;
+    padding: 6px 10px;
+    border-radius: 999px;
+    background: #e8eef5;
+    color: #42536a;
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-guided-solution__analysis { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .dtoj-guided-solution__analysis h2,
+  .dtoj-guided-stage h2 { margin: 0; color: var(--ink); font-size: 19px; font-weight: 780; line-height: 1.45; }
+  .dtoj-guided-solution .typo { margin-top: 8px; color: #334155; line-height: 1.8; overflow-wrap: anywhere; }
+  .dtoj-guided-solution .typo > :first-child { margin-top: 0; }
+  .dtoj-guided-solution .typo > :last-child { margin-bottom: 0; }
+  .dtoj-guided-solution .typo pre { max-width: 100%; overflow-x: auto; }
+  .dtoj-guided-progress { display: flex; align-items: center; gap: 12px; margin: 18px 0 10px; }
+  .dtoj-guided-progress span { flex: none; color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-guided-progress__track { height: 6px; flex: 1; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
+  .dtoj-guided-progress__track i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 180ms ease-out; }
+  .dtoj-guided-stages { margin: 0; padding: 0; list-style: none; }
+  .dtoj-guided-stage { padding: 16px 0; border-top: 1px solid var(--line); }
+  .dtoj-guided-stage__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .dtoj-guided-stage__state { color: #31589a; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .dtoj-guided-stage.is-locked .dtoj-guided-stage__state { color: #64748b; }
+  .dtoj-guided-stage__hint { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
+  .dtoj-guided-stage__content { margin-top: 8px; }
+  @media (max-width: 600px) {
+    .dtoj-guided-solution__head { flex-direction: column; gap: 8px; }
+  }
   .dtoj-problem-sub .dczcomments__list.view--solution {
     list-style: none;
     margin: 0;

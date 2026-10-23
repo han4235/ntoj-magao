@@ -19,6 +19,7 @@ services:
       dockerfile: install/docker/backend/Dockerfile
     container_name: oj-backend
     environment:
+      # 与 ppt-system 的 OJ_USER_SYNC_TOKEN 配成同一个随机值。
       PPT_USER_SYNC_TOKEN: ${PPT_USER_SYNC_TOKEN:-}
       JOYCODE_PUBLIC_URL: ${JOYCODE_PUBLIC_URL:-https://joycode.anosm.com}
       JOYCODE_SSO_SECRET: ${JOYCODE_SSO_SECRET:-}

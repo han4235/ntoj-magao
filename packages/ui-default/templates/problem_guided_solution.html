@@ -1,0 +1,83 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-problem-sub">
+      <p class="dtoj-problem-back">
+        <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">返回题目</a>
+      </p>
+      <div class="dtoj-problem-layout">
+        <main class="dtoj-panel dtoj-problem-main dtoj-solution-main">
+          <header class="dtoj-sub-head">
+            <div class="dtoj-solution-headline">
+              <h1>解题引导</h1>
+              <div class="dtoj-problem-modes">
+                <button type="button" data-solution-focus>纯享模式</button>
+                <button type="button" data-solution-expand data-expand-label="展开内容" data-collapse-label="收起内容">展开内容</button>
+                <button type="button" data-solution-wide>加宽</button>
+              </div>
+            </div>
+            <div class="dtoj-rule" aria-hidden="true"></div>
+            <p class="dtoj-sub-lead">
+              <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a>
+              <span>根据正式评测成绩逐步开放置顶题解内容；未解锁阶段不会展示正文。</span>
+            </p>
+          </header>
+          <div class="dtoj-solution-body">
+            <section class="dtoj-guided-solution" aria-label="分阶段解题引导">
+              <header class="dtoj-guided-solution__head">
+                <p>题目分析和各阶段内容直接取自置顶题解，无需重复编写。</p>
+                {% if guidedSolution.teacherPreview %}
+                <span class="dtoj-guided-solution__score">教师预览</span>
+                {% elif guidedSolution.hasAttempt %}
+                <span class="dtoj-guided-solution__score">个人最高分 {{ guidedSolution.bestScore|round(0, 'floor') }} / 100</span>
+                {% else %}
+                <span class="dtoj-guided-solution__score">尚未提交</span>
+                {% endif %}
+              </header>
+              {% if guidedSolution.analysis %}
+              <section class="dtoj-guided-solution__analysis" aria-label="题目分析">
+                <div class="typo">{{ guidedSolution.analysis|markdown|safe }}</div>
+              </section>
+              {% endif %}
+              {% if guidedSolution.stages.length %}
+              <div class="dtoj-guided-progress">
+                <span>已开放 {{ guidedSolution.unlockedCount }} / {{ guidedSolution.stages.length }} 阶段</span>
+                <div class="dtoj-guided-progress__track" role="progressbar" aria-label="题解阶段解锁进度" aria-valuemin="0" aria-valuemax="{{ guidedSolution.stages.length }}" aria-valuenow="{{ guidedSolution.unlockedCount }}">
+                  <i style="width: {{ (guidedSolution.unlockedCount / guidedSolution.stages.length * 100)|round(0, 'floor') }}%"></i>
+                </div>
+              </div>
+              <ol class="dtoj-guided-stages">
+                {% for stage in guidedSolution.stages %}
+                <li class="dtoj-guided-stage{% if not stage.unlocked %} is-locked{% endif %}">
+                  <div class="dtoj-guided-stage__top">
+                    {% if not stage.unlocked %}<h2>{{ stage.title }}</h2>{% endif %}
+                    {% if stage.unlocked %}
+                    <span class="dtoj-guided-stage__state">已开放</span>
+                    {% else %}
+                    <span class="dtoj-guided-stage__state">待解锁</span>
+                    {% endif %}
+                  </div>
+                  {% if stage.unlocked %}
+                  <div class="dtoj-guided-stage__content typo">{{ stage.content|markdown|safe }}</div>
+                  {% else %}
+                  <p class="dtoj-guided-stage__hint">{% if stage.requiredScore == 0 %}完成一次正式评测提交后开放。{% else %}个人历史最高分达到 {{ stage.requiredScore }} 分后开放。{% endif %}</p>
+                  {% endif %}
+                </li>
+                {% endfor %}
+              </ol>
+              {% endif %}
+            </section>
+          </div>
+        </main>
+        <aside class="dtoj-problem-aside">
+          {% set owner_udoc = udoc %}
+          {% include "partials/problem_sidebar.html" %}
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+{% include "partials/problem_solution_reading_controls.html" %}
+{% endblock %}

@@ -506,7 +506,7 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
             : 'problem_detail';
         if (!args[2] && (!this.tdoc || this.tdoc.rule === 'homework')) {
             const guidedSolution = await this.getGuidedSolutionAccess();
-            if (guidedSolution?.view) this.response.body.guidedSolution = guidedSolution.view;
+            if (guidedSolution?.view) this.response.body.hasGuidedSolution = true;
         }
         if (args[2]) {
             const data = { pdoc: this.pdoc, tdoc: this.tdoc };
@@ -847,7 +847,37 @@ export class ProblemEditHandler extends ProblemManageHandler {
                 );
             }
         } catch (error) {
-            throw new ValidationError('guidedSolution', null, error instanceof Error ? error.message : String(error));
+            const parseSectionIds = (value: string) => {
+                try {
+                    const ids: unknown = JSON.parse(value || '[]');
+                    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+                } catch {
+                    return [];
+                }
+            };
+            const stageCount = Math.max(guidedStageTitle.length, guidedStageScore.length, guidedStageSections.length);
+            await this.get();
+            this.response.status = 422;
+            this.response.body.pdoc = {
+                ...this.pdoc,
+                pid: newPid,
+                title,
+                content,
+                hidden,
+                tag: tag ?? [],
+                difficulty,
+            };
+            this.response.body.guidedSolution = {
+                sourceSolutionId: guidedSourceSolution,
+                analysisSectionIds: parseSectionIds(guidedAnalysisSections),
+                stages: Array.from({ length: stageCount }, (_, index) => ({
+                    title: guidedStageTitle[index] || '',
+                    requiredScore: guidedStageScore[index] ?? '',
+                    sectionIds: parseSectionIds(guidedStageSections[index] || ''),
+                })),
+            };
+            this.response.body.guidedSolutionError = error instanceof Error ? error.message : String(error);
+            return;
         }
         const $update: Partial<ProblemDoc> = {
             title, content, pid: newPid, hidden, tag: tag ?? [], difficulty, html: false, guidedSolution,
@@ -1058,7 +1088,7 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
         }
         const guidedSolution = await this.getGuidedSolutionAccess();
         if (guidedSolution && !guidedSolution.canViewCompleteSolution) {
-            this.response.redirect = `${this.url('problem_detail', { pid: this.pdoc.pid || this.pdoc.docId })}#guided-solution`;
+            this.response.redirect = this.url('problem_guided_solution', { pid: this.pdoc.pid || this.pdoc.docId });
             return;
         }
 
@@ -1090,6 +1120,7 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
         const pssdict = await solution.getListStatus(domainId, docids, this.user._id);
         this.response.body = {
             psdocs, page, pcount, pscount, udict, pssdict, pdoc: this.pdoc, sid, hiddenTop,
+            hasGuidedSolution: !!guidedSolution?.view,
         };
     }
 
@@ -1199,6 +1230,24 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
         const top = !psdoc.top;
         await solution.setTop(domainId, psdoc.docId, top);
         this.back({ top });
+    }
+}
+
+export class ProblemGuidedSolutionHandler extends ProblemDetailHandler {
+    async get() {
+        if (this.tdoc && this.tdoc.rule !== 'homework') {
+            throw new PermissionError(PERM.PERM_VIEW_PROBLEM_SOLUTION);
+        }
+        const guidedSolution = await this.getGuidedSolutionAccess();
+        if (!guidedSolution?.view) {
+            this.response.redirect = this.url('problem_detail', { pid: this.pdoc.pid || this.pdoc.docId });
+            return;
+        }
+        this.response.template = 'problem_guided_solution.html';
+        this.response.body.guidedSolution = guidedSolution.view;
+        this.response.body.hasGuidedSolution = true;
+        this.response.body.page_name = this.tdoc ? 'homework_detail_problem' : 'problem_guided_solution';
+        this.UiContext.extraTitleContent = this.pdoc.title;
     }
 }
 
@@ -1337,6 +1386,7 @@ export async function apply(ctx: Context) {
     ctx.Route('problem_file_download', '/p/:pid/file/:filename', ProblemFileDownloadHandler);
     ctx.Route('problem_solution', '/p/:pid/solution', ProblemSolutionHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_solution_detail', '/p/:pid/solution/:sid', ProblemSolutionHandler, PERM.PERM_VIEW_PROBLEM);
+    ctx.Route('problem_guided_solution', '/p/:pid/guided-solution', ProblemGuidedSolutionHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_solution_raw', '/p/:pid/solution/:psid/raw', ProblemSolutionRawHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_solution_reply_raw', '/p/:pid/solution/:psid/:psrid/raw', ProblemSolutionRawHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_statistics', '/p/:pid/stat', ProblemStatisticsHandler, PERM.PERM_VIEW_PROBLEM);

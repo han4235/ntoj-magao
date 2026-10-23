@@ -5,7 +5,7 @@
   <a class="contest-sidebar__bg" href="{{ url('homework_detail', tid=tdoc.docId) }}">
     <div class="section__body">
       <h1>{{ tdoc['title'] }}</h1>
-      <div class="contest-sidebar__status">
+      <div class="contest-sidebar__status {{ 'is-claimed' if tsdoc.attend else 'is-unclaimed' }}">
       {% if tsdoc.attend %}
         <span class="icon icon-check"></span> {{ _('Claimed') }}
       {% else %}

@@ -394,12 +394,14 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                     this.tsdoc.startAt = new Date();
                 }
             }
-            // Delete problem-related info in contest mode
-            if (this.pdoc.tag) this.pdoc.tag.length = 0;
-            delete this.pdoc.nAccept;
-            delete this.pdoc.nSubmit;
-            delete this.pdoc.difficulty;
-            delete this.pdoc.stats;
+            // Contest participants must not see problem-wide statistics; homework problem details do show them.
+            if (this.tdoc.rule !== 'homework') {
+                if (this.pdoc.tag) this.pdoc.tag.length = 0;
+                delete this.pdoc.nAccept;
+                delete this.pdoc.nSubmit;
+                delete this.pdoc.difficulty;
+                delete this.pdoc.stats;
+            }
         } else if (trid) {
             const tdoc = await training.get(domainId, trid);
             const inPlan = training.getPids(tdoc.dag).includes(this.pdoc.docId);
@@ -458,7 +460,7 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
         this.response.body = {
             pdoc: this.pdoc,
             udoc: this.udoc,
-            psdoc: tid ? null : this.psdoc,
+            psdoc: tid && this.tdoc.rule !== 'homework' ? null : this.psdoc,
             title: this.pdoc.title,
             solutionCount: scnt,
             hasTopSolution: canManageSolution ? topCnt > 0 : undefined,
@@ -518,7 +520,7 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                 raw: data,
             };
         }
-        if (!this.response.body.tdoc) {
+        if (!this.tdoc || this.tdoc.rule === 'homework') {
             if (this.psdoc?.rid) {
                 this.response.body.rdoc = await record.get(this.args.domainId, this.psdoc.rid);
             }

@@ -133,7 +133,9 @@
         </form>
       </li>
     {% endif %}
-    {% set _canViewSolution = handler.user.hasPerm(perm.PERM_VIEW_PROBLEM_SOLUTION) or (handler.user.hasPerm(perm.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT) and psdoc.status == STATUS.STATUS_ACCEPTED) %}
+    {% set _visibleSolutionCount = solutionCount if solutionCount !== undefined else pscount %}
+    {% set _hasVisibleSolutions = _visibleSolutionCount === undefined or _visibleSolutionCount > 0 or handler.user.hasPerm(perm.PERM_EDIT_PROBLEM_SOLUTION) %}
+    {% set _canViewSolution = _hasVisibleSolutions and (handler.user.hasPerm(perm.PERM_VIEW_PROBLEM_SOLUTION) or (handler.user.hasPerm(perm.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT) and psdoc.status == STATUS.STATUS_ACCEPTED)) %}
     {% if handler.user.hasPerm(perm.PERM_VIEW_DISCUSSION) or _canViewSolution %}
       <li class="menu__seperator"></li>
     {% endif %}
@@ -145,6 +147,11 @@
     {% if _canViewSolution %}
       <li class="menu__item"><a class="menu__link{% if page_name == 'problem_solution' %} active{% endif %}" href="{{ url('problem_solution', pid=pdoc.pid|default(pdoc.docId)) }}">
         <span class="icon icon-comment--text"></span> {{ _('Solutions') }}{% if solutionCount !== undefined %} ({{ solutionCount }}){% endif %}
+      </a></li>
+    {% endif %}
+    {% if guidedSolution %}
+      <li class="menu__item"><a class="menu__link" href="#guided-solution">
+        <span class="icon icon-comment--text"></span> 解题引导
       </a></li>
     {% endif %}
     {% if page_name == 'problem_detail' and handler.user.hasPerm(perm.PERM_VIEW_PROBLEM) %}

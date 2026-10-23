@@ -1,7 +1,7 @@
 // https://github.com/waylonflinn/markdown-it-katex/blob/master/index.js
 import katex from 'katex';
 
-const limit = (typeof process !== 'undefined' && process.versions && process.versions.node) ? 50 : 1000;
+const limit = 1000;
 
 function isValidDelim(state, pos) {
   const max = state.posMax;
@@ -21,29 +21,30 @@ function isValidDelim(state, pos) {
 function inline(state, silent) {
   let pos;
   if (state.src[state.pos] !== '$') return false;
+  const delimiter = state.src.startsWith('$$', state.pos) ? '$$' : '$';
   let res = isValidDelim(state, state.pos);
   if (!res.canOpen) {
-    if (!silent) state.pending += '$';
-    state.pos += 1;
+    if (!silent) state.pending += delimiter;
+    state.pos += delimiter.length;
     return true;
   }
-  const start = state.pos + 1;
+  const start = state.pos + delimiter.length;
   let match = start;
   // eslint-disable-next-line no-cond-assign
-  while ((match = state.src.indexOf('$', match)) !== -1) {
+  while ((match = state.src.indexOf(delimiter, match)) !== -1) {
     pos = match - 1;
     while (state.src[pos] === '\\') pos -= 1;
     if ((match - pos) % 2) break;
-    match += 1;
+    match += delimiter.length;
   }
   if (match === -1) {
-    if (!silent) state.pending += '$';
-    state.pos = start;
+    if (!silent) state.pending += delimiter;
+    state.pos += delimiter.length;
     return true;
   }
   if (match - start === 0) {
-    if (!silent) state.pending += '$$';
-    state.pos = start + 1;
+    if (!silent) state.pending += delimiter;
+    state.pos = start + delimiter.length;
     return true;
   }
   res = isValidDelim(state, match);
@@ -54,10 +55,10 @@ function inline(state, silent) {
   }
   if (!silent) {
     const token = state.push('math_inline', 'math', 0);
-    token.markup = '$';
+    token.markup = delimiter;
     token.content = state.src.slice(start, match);
   }
-  state.pos = match + 1;
+  state.pos = match + delimiter.length;
   return true;
 }
 
@@ -70,6 +71,36 @@ function escapeHtml(unsafe) {
     .replace(/'/g, '&#039;');
 }
 
+function escapeAmpersandsInText(latex: string) {
+  const parts: string[] = [];
+  let index = 0;
+  while (index < latex.length) {
+    const start = latex.indexOf('\\text{', index);
+    if (start === -1) {
+      parts.push(latex.slice(index));
+      break;
+    }
+    parts.push(latex.slice(index, start + 6));
+    let cursor = start + 6;
+    let depth = 1;
+    while (cursor < latex.length && depth > 0) {
+      const char = latex[cursor];
+      if (char === '\\' && cursor + 1 < latex.length) {
+        parts.push(latex.slice(cursor, cursor + 2));
+        cursor += 2;
+        continue;
+      }
+      if (char === '{') depth += 1;
+      else if (char === '}') depth -= 1;
+      if (char === '&') parts.push('\\&');
+      else parts.push(char);
+      cursor += 1;
+    }
+    index = cursor;
+  }
+  return parts.join('');
+}
+
 function block(state, start, end, silent) {
   let lastLine;
   let lastPos;
@@ -80,9 +111,11 @@ function block(state, start, end, silent) {
   if (state.src.slice(pos, pos + 2) !== '$$') return false;
   pos += 2;
   let firstLine = state.src.slice(pos, max);
+  const trimmedFirstLine = firstLine.trim();
+  if (trimmedFirstLine.endsWith('$$') && trimmedFirstLine.slice(0, -2).includes('$$')) return false;
   if (silent) return true;
-  if (firstLine.trim().slice(-2) === '$$') {
-    firstLine = firstLine.trim().slice(0, -2);
+  if (trimmedFirstLine.endsWith('$$')) {
+    firstLine = trimmedFirstLine.slice(0, -2);
     found = true;
   }
   let next = start;
@@ -115,6 +148,7 @@ export default function plugin(md) {
     options.displayMode = displayMode;
     try {
       latex = latex.replace(/\\def\{\\([a-zA-Z0-9]+)\}/g, '\\def\\$1');
+      latex = escapeAmpersandsInText(latex);
       return katex.renderToString(latex, options);
     } catch (error) {
       if (options.throwOnError) console.error(error);
@@ -122,8 +156,9 @@ export default function plugin(md) {
     }
   };
   const inlineRenderer = function (tokens, idx) {
-    if (tokens[idx].content.length > limit) return `$${escapeHtml(tokens[idx].content.trim())}$`;
-    return render(tokens[idx].content);
+    const delimiter = tokens[idx].markup;
+    if (tokens[idx].content.length > limit) return `${delimiter}${escapeHtml(tokens[idx].content.trim())}${delimiter}`;
+    return render(tokens[idx].content, delimiter === '$$');
   };
 
   const blockRenderer = function (tokens, idx) {

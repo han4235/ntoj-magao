@@ -73,10 +73,16 @@
                   {%- for memberUid in udict[column.raw].teamMembers -%}
                     {%- if loop.index0 -%}, {% endif -%}
                     {{ user.render_inline(udict[memberUid], avatar=false, badge=false) }}
+                    {%- if tdoc.rule == 'homework' and studentNotes[memberUid] -%}
+                      <span class="dtoj-sb-student-note">（{{ studentNotes[memberUid] }}）</span>
+                    {%- endif -%}
                   {%- endfor -%}
                 </small>
               {%- else -%}
                 {{ user.render_inline(udict[column.raw], badge=false) }}
+                {%- if tdoc.rule == 'homework' and studentNotes[column.raw] -%}
+                  <span class="dtoj-sb-student-note">（{{ studentNotes[column.raw] }}）</span>
+                {%- endif -%}
               {%- endif -%}
             {%- elif column.type == 'record' and column.raw -%}
               {{ renderRecord(column, canView) }}

@@ -1,7 +1,18 @@
 {% import "components/user.html" as user with context %}
 {% import "components/homework.html" as homework with context %}
-<div class="section side">
-{% if page_name != 'homework_detail' %}
+<div class="section side{% if page_name == 'homework_detail_problem_submit' %} dtoj-homework-sidebar dtoj-side-card section--problem-sidebar{% endif %}">
+{% if page_name == 'homework_detail_problem_submit' %}
+  <div class="dtoj-homework-head">
+    <h2><a href="{{ url('homework_detail', tid=tdoc.docId) }}">{{ tdoc['title'] }}</a></h2>
+    <span class="dtoj-homework-status {{ 'is-claimed' if tsdoc.attend else 'is-unclaimed' }}">
+      {% if tsdoc.attend %}
+        <span class="icon icon-check"></span> {{ _('Claimed') }}
+      {% else %}
+        <span class="icon icon-schedule"></span> {{ _('Not Claimed') }}
+      {% endif %}
+    </span>
+  </div>
+{% elif page_name != 'homework_detail' %}
   <a class="contest-sidebar__bg" href="{{ url('homework_detail', tid=tdoc.docId) }}">
     <div class="section__body">
       <h1>{{ tdoc['title'] }}</h1>
@@ -15,7 +26,7 @@
     </div>
   </a>
 {% endif %}
-  <div>
+  <div{% if page_name == 'homework_detail_problem_submit' %} class="dtoj-homework-menu"{% endif %}>
     <ol class="menu">
     {% if page_name != 'homework_detail' %}
       <li class="menu__item"><a class="menu__link" href="{{ url('homework_detail', tid=tdoc.docId) }}">
@@ -81,7 +92,7 @@
       <li class="menu__seperator"></li>
     </ol>
   </div>
-  <div class="section__body typo">
+  <div class="section__body typo{% if page_name == 'homework_detail_problem_submit' %} dtoj-homework-meta{% endif %}">
     <dl class="large horizontal">
       <dt>{{ _('Status') }}</dt><dd>{{ _(model.contest.statusText(tdoc)) }}</dd>
       <dt>{{ _('Problem') }}</dt><dd>{{ tdoc['pids']|length }}</dd>

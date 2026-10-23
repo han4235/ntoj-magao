@@ -247,6 +247,90 @@
     .dtoj-help-nav-cols { grid-template-columns: minmax(0, 1fr); }
     .dtoj-help-nav-col a { white-space: normal; }
   }
+  /* 首页采用独立的悬浮导航；其余页面仍沿用原有顶栏。 */
+  @media (min-width: 601px) {
+    body:has(.dtoj-home) .nav {
+      top: 16px;
+      left: 50%;
+      width: min(calc(100% - 32px), 1360px);
+      height: 64px;
+      transform: translateX(-50%);
+      box-sizing: border-box;
+      border: 1px solid rgba(43, 79, 92, 0.11);
+      border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 12px 30px rgba(29, 55, 69, 0.12);
+    }
+    body:has(.dtoj-home) .nav > .row {
+      width: 100%;
+      max-width: none;
+      padding: 0 16px;
+      box-sizing: border-box;
+    }
+    body:has(.dtoj-home) .nav .nav__item {
+      height: 54px;
+      margin: 4px 0;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      color: #405d67;
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 54px;
+      white-space: nowrap;
+    }
+    @media (min-width: 1300px) {
+      body:has(.dtoj-home) .nav {
+        width: fit-content;
+        max-width: calc(100% - 32px);
+      }
+      body:has(.dtoj-home) .nav > .row {
+        width: fit-content;
+        max-width: 100%;
+      }
+      body:has(.dtoj-home) .nav > .row > .columns {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        width: max-content;
+        max-width: 100%;
+        float: none;
+        padding: 0;
+      }
+      body:has(.dtoj-home) .nav .nav__list--main,
+      body:has(.dtoj-home) .nav .nav__list--secondary {
+        float: none;
+        flex: 0 0 max-content;
+        width: max-content;
+        max-width: 100%;
+        margin: 0;
+        white-space: nowrap;
+      }
+    }
+    body:has(.dtoj-home) .nav .nav__item:hover,
+    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn:hover,
+    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn:focus-visible {
+      background: #eef4f6;
+      color: #174754;
+    }
+    body:has(.dtoj-home) .nav .nav__item.nav--active {
+      background: #eaf2f5;
+      color: #174754;
+      font-weight: 750;
+    }
+    body:has(.dtoj-home) .nav .nav__item.nav--active::before {
+      top: -5px;
+      left: calc(50% - 20px);
+      width: 40px;
+      height: 3px;
+      border-radius: 999px;
+      background: #174754;
+      box-shadow: none;
+    }
+    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn { border: 0; }
+    body:has(.dtoj-home) .nav .nav__logo { height: 30px; margin: 17px 14px 17px 0; }
+    body:has(.dtoj-home) .nav--shadow { display: none; }
+  }
 </style>
 {%- macro nav_item(item) -%}
 {%- set isMsg = item.name == 'home_messages' -%}

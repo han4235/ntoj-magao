@@ -1,4 +1,4 @@
-{% if page_name == 'homework_detail_problem' or page_name == 'homework_detail_problem_submit' %}
+{% if page_name == 'homework_detail_problem' %}
   {% include "partials/problem_sidebar_information_card.html" %}
 {% endif %}
 {% if page_name == 'homework_detail_problem' and (model.contest.isOngoing(tdoc, tsdoc) or model.contest.isExtended(tdoc, tsdoc)) %}
@@ -14,6 +14,7 @@
 {% endif %}
 </div>
 {% endif %}
+{% if page_name != 'homework_detail_problem_submit' %}
 <div class="section side section--problem-sidebar">
 {% if page_name != 'homework_detail_problem' %}
   <div class="section__header">
@@ -76,3 +77,4 @@
   </div>
 </div>
 {% include "partials/problem_sidebar_related.html" %}
+{% endif %}

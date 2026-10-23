@@ -149,8 +149,8 @@
         <span class="icon icon-comment--text"></span> {{ _('Solutions') }}{% if solutionCount !== undefined %} ({{ solutionCount }}){% endif %}
       </a></li>
     {% endif %}
-    {% if guidedSolution %}
-      <li class="menu__item"><a class="menu__link" href="#guided-solution">
+    {% if guidedSolution or hasGuidedSolution %}
+      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_guided_solution' %} active{% endif %}" href="{{ url('problem_guided_solution', pid=pdoc.pid|default(pdoc.docId)) }}">
         <span class="icon icon-comment--text"></span> 解题引导
       </a></li>
     {% endif %}

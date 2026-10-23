@@ -97,46 +97,6 @@
     cursor: pointer;
   }
   .dtoj-problem .problem-content { margin-top: 20px; }
-  .dtoj-guided-solution {
-    margin-top: 24px;
-    padding-top: 22px;
-    border-top: 1px solid var(--line);
-    color: var(--ink);
-  }
-  .dtoj-guided-solution__head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
-  .dtoj-guided-solution__head h2 { margin: 0; font-size: 21px; font-weight: 780; line-height: 1.35; }
-  .dtoj-guided-solution__head p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
-  .dtoj-guided-solution__score {
-    flex: none;
-    padding: 6px 10px;
-    border-radius: 999px;
-    background: #e8eef5;
-    color: #42536a;
-    font-size: 12px;
-    font-weight: 700;
-    white-space: nowrap;
-  }
-  .dtoj-guided-solution__analysis { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
-  .dtoj-guided-solution__analysis h3,
-  .dtoj-guided-stage h3 { margin: 0; color: var(--ink); font-size: 17px; font-weight: 750; line-height: 1.45; }
-  .dtoj-guided-solution .typo { margin-top: 8px; color: #334155; font-size: 15px; line-height: 1.8; overflow-wrap: anywhere; }
-  .dtoj-guided-solution .typo > :first-child { margin-top: 0; }
-  .dtoj-guided-solution .typo > :last-child { margin-bottom: 0; }
-  .dtoj-guided-solution .typo pre { max-width: 100%; overflow-x: auto; }
-  .dtoj-guided-progress { display: flex; align-items: center; gap: 12px; margin: 18px 0 10px; }
-  .dtoj-guided-progress span { flex: none; color: var(--muted); font-size: 12px; font-weight: 700; }
-  .dtoj-guided-progress__track { height: 6px; flex: 1; overflow: hidden; border-radius: 999px; background: #e2e8f0; }
-  .dtoj-guided-progress__track i { display: block; height: 100%; border-radius: inherit; background: var(--brand); transition: width 180ms ease-out; }
-  .dtoj-guided-stages { margin: 0; padding: 0; list-style: none; }
-  .dtoj-guided-stage { padding: 14px 0; border-top: 1px solid var(--line); }
-  .dtoj-guided-stage__top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-  .dtoj-guided-stage__state { color: #31589a; font-size: 12px; font-weight: 700; white-space: nowrap; }
-  .dtoj-guided-stage.is-locked .dtoj-guided-stage__state { color: #64748b; }
-  .dtoj-guided-stage__hint { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.55; }
-  .dtoj-guided-stage__content { margin-top: 8px; }
-  @media (max-width: 600px) {
-    .dtoj-guided-solution__head { flex-direction: column; gap: 8px; }
-  }
   .dtoj-objective-anchor {
     display: block;
     height: 0;
@@ -1086,56 +1046,6 @@
         {% endif %}
         {% include "partials/problem_description.html" %}
       </div></div>
-      {% if guidedSolution %}
-      <section class="dtoj-guided-solution" id="guided-solution" aria-labelledby="dtoj-guided-title">
-        <header class="dtoj-guided-solution__head">
-          <div>
-            <h2 id="dtoj-guided-title">解题引导</h2>
-            <p>先独立思考并尝试提交，随着解题进展逐步查看后续提示。</p>
-          </div>
-          {% if guidedSolution.teacherPreview %}
-          <span class="dtoj-guided-solution__score">教师预览</span>
-          {% elif guidedSolution.hasAttempt %}
-          <span class="dtoj-guided-solution__score">个人最高分 {{ guidedSolution.bestScore|round(0, 'floor') }} / 100</span>
-          {% else %}
-          <span class="dtoj-guided-solution__score">尚未提交</span>
-          {% endif %}
-        </header>
-        {% if guidedSolution.analysis %}
-        <div class="dtoj-guided-solution__analysis">
-          <h3>题目分析</h3>
-          <div class="typo">{{ guidedSolution.analysis|markdown|safe }}</div>
-        </div>
-        {% endif %}
-        {% if guidedSolution.stages.length %}
-        <div class="dtoj-guided-progress">
-          <span>已开放 {{ guidedSolution.unlockedCount }} / {{ guidedSolution.stages.length }} 阶段</span>
-          <div class="dtoj-guided-progress__track" role="progressbar" aria-label="题解阶段解锁进度" aria-valuemin="0" aria-valuemax="{{ guidedSolution.stages.length }}" aria-valuenow="{{ guidedSolution.unlockedCount }}">
-            <i style="width: {{ (guidedSolution.unlockedCount / guidedSolution.stages.length * 100)|round(0, 'floor') }}%"></i>
-          </div>
-        </div>
-        <ol class="dtoj-guided-stages">
-          {% for stage in guidedSolution.stages %}
-          <li class="dtoj-guided-stage{% if not stage.unlocked %} is-locked{% endif %}">
-            <div class="dtoj-guided-stage__top">
-              <h3>{{ stage.title }}</h3>
-              {% if stage.unlocked %}
-              <span class="dtoj-guided-stage__state">已开放</span>
-              {% else %}
-              <span class="dtoj-guided-stage__state">待解锁</span>
-              {% endif %}
-            </div>
-            {% if stage.unlocked %}
-            <div class="dtoj-guided-stage__content typo">{{ stage.content|markdown|safe }}</div>
-            {% else %}
-            <p class="dtoj-guided-stage__hint">{% if stage.requiredScore == 0 %}完成一次正式评测提交后开放。{% else %}个人历史最高分达到 {{ stage.requiredScore }} 分后开放。{% endif %}</p>
-            {% endif %}
-          </li>
-          {% endfor %}
-        </ol>
-        {% endif %}
-      </section>
-      {% endif %}
     </div>
   </div>
         <aside>

@@ -126,6 +126,15 @@
     padding-top: 18px;
     border-top: 1px solid rgba(30, 41, 59, 0.1);
   }
+  .qs-guided-error {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid #fecaca;
+    border-radius: 10px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 13px;
+  }
   .qs-guided-editor h2 { margin: 0; color: #111827; font-size: 18px; font-weight: 750; }
   .qs-guided-editor > p { margin: 6px 0 16px; color: #526070; font-size: 13px; line-height: 1.65; }
   .qs-guided-editor label { display: block; margin: 0 0 12px; color: #334155; font-size: 13px; font-weight: 650; }
@@ -326,6 +335,9 @@
             <section class="qs-guided-editor" aria-labelledby="qs-guided-title" data-guided-editor data-sources="{{ guidedSolutionSources|json }}">
               <h2 id="qs-guided-title">分阶段解题引导</h2>
               <p>内容直接取自置顶题解，不需要重复编写。按 Markdown 标题把算法分析和后续章节分配到开放阶段；阶段门槛按个人历史最高分递增，第一阶段为 0（首次正式评测后开放），最后一阶段门槛决定完整题解的开放时机。</p>
+              {% if guidedSolutionError %}
+              <div class="qs-guided-error" role="alert">{{ guidedSolutionError }}</div>
+              {% endif %}
               {% if guidedSolutionSources.length %}
               <label>
                 <span>置顶题解来源</span>

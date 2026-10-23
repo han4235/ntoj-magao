@@ -1,9 +1,12 @@
+import { timingSafeEqual } from 'node:crypto';
+
 import { escapeRegExp } from 'lodash';
 import {
     canViewAllDomainRecords, ContestModel, ContestNotFoundError, Context, CreateError as Err, db, DocumentModel,
     DomainModel, ForbiddenError, Handler,
     HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, ObjectId, OplogModel, param,
     PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, STATUS,
+    STATUS_SHORT_TEXTS,
     StorageModel, TrainingModel, Types, UserModel, ValidationError,
 } from 'hydrooj';
 import {
@@ -11,6 +14,7 @@ import {
     notifyHomeworkAttended, notifyHomeworkCompleted, replyHomeworkQuestion,
 } from './homeworkQA';
 import { applyInboxNotices } from './inboxNotices';
+import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
@@ -282,6 +286,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             classroomLessons.push(...activeDocs.map((lesson) => {
                 const training = lesson.trainingId ? trainingById.get(lesson.trainingId.toHexString()) : null;
                 return {
+                    id: lesson._id,
                     title: lesson.title,
                     group: lesson.group,
                     start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
@@ -521,6 +526,78 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             hwSelfOnly: !canViewAll && loggedIn,
         };
         this.response.template = 'homework_main.html';
+    }
+}
+
+/** 学生查看已开放课时的个人练习进度；仅返回当前登录者自己的题目状态。 */
+class DtojClassroomLessonHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async get(domainId: string, id: ObjectId) {
+        const lesson = await db.collection(LESSON_COLL).findOne({ _id: id, domainId });
+        if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
+
+        const groups = await myHomeworkGroups(domainId, this.user._id);
+        if (!groups.includes(lesson.group)) throw new NotAssignedError('classroom practice', id);
+
+        const pids = [...new Set(lesson.pids || [])];
+        const pdict = pids.length ? await ProblemModel.getList(
+            domainId, pids,
+            this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
+            false,
+        ) : {};
+        const visiblePids = pids.filter((pid) => pdict[pid]?.pid);
+        const statusDict = visiblePids.length
+            ? await ProblemModel.getListStatus(domainId, this.user._id, visiblePids)
+            : {};
+        const recordIds = [...new Map(Object.values(statusDict)
+            .filter((status) => status.rid instanceof ObjectId)
+            .map((status) => [status.rid.toHexString(), status.rid])).values()];
+        const recordRows = recordIds.length ? await RecordModel.getMulti(domainId, {
+            uid: this.user._id,
+            pid: { $in: visiblePids },
+            _id: { $in: recordIds },
+        }).project<{ _id: ObjectId, status: number }>({ _id: 1, status: 1 }).toArray() : [];
+        const recordDict = Object.fromEntries(recordRows.map((record) => [record._id.toHexString(), record]));
+
+        const problems = pids.map((pid) => {
+            const pdoc = pdict[pid];
+            const status = pdoc?.pid ? statusDict[pid] : null;
+            const record = status?.rid ? recordDict[status.rid.toHexString()] : null;
+            const statusCode = record?.status ?? status?.status;
+            const statusKey = statusCode as STATUS;
+            const isAccepted = statusKey === STATUS.STATUS_ACCEPTED;
+            const isPending = [
+                STATUS.STATUS_WAITING, STATUS.STATUS_FETCHED,
+                STATUS.STATUS_COMPILING, STATUS.STATUS_JUDGING,
+            ].includes(statusKey);
+            return {
+                pid,
+                title: pdoc?.pid ? pdoc.title : '题目当前不可见',
+                url: pdoc?.pid ? this.url('problem_detail', { pid: pdoc.pid || pid }) : '',
+                statusText: !status ? '未提交'
+                    : isAccepted ? '已通过'
+                        : isPending ? '评测中' : `最近状态 ${STATUS_SHORT_TEXTS[statusKey] || '已提交'}`,
+                state: !status ? 'todo' : isAccepted ? 'accepted' : isPending ? 'pending' : 'attempted',
+                rid: record?._id,
+            };
+        });
+        const acceptedCount = problems.filter((problem) => problem.state === 'accepted').length;
+        const attemptedCount = problems.filter((problem) => problem.state !== 'todo').length;
+        const tz = this.user.timeZone || 'Asia/Shanghai';
+
+        this.response.template = 'classroom_lesson_detail.html';
+        this.response.body = {
+            title: lesson.title,
+            group: lesson.group,
+            start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+            end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+            problems,
+            acceptedCount,
+            attemptedCount,
+            total: problems.length,
+            progress: problems.length ? Math.round(acceptedCount * 100 / problems.length) : 0,
+            trainingId: lesson.trainingId,
+        };
     }
 }
 
@@ -1006,12 +1083,23 @@ class DtojOjSessionHandler extends Handler {
     noCheckPermView = true;
     notUsage = true;
 
-    async get() {
+    async get({ domainId }: { domainId: string }) {
         // 身份相关的响应绝不能被缓存，否则会把甲的身份回给乙
         this.response.addHeader('Cache-Control', 'no-store');
         this.response.type = 'application/json';
 
         if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            this.response.status = 401;
+            this.response.body = { ok: false };
+            return;
+        }
+
+        // Hydro 登录票据可能在退域后仍短暂有效；PPT 不应再凭旧 sid 重新激活该账号。
+        const isDomainMember = await DomainModel.getMultiUserInDomain(domainId, {
+            uid: this.user._id,
+            join: true,
+        }).limit(1).hasNext();
+        if (!isDomainMember) {
             this.response.status = 401;
             this.response.body = { ok: false };
             return;
@@ -1030,6 +1118,52 @@ class DtojOjSessionHandler extends Handler {
             uname: this.user.uname,
             displayName: this.user.displayName || this.user.uname,
             role: isAdmin ? 'ADMIN' : (isTeacher ? 'TEACHER' : 'USER'),
+        };
+    }
+}
+
+/** Hydro → PPT 的服务端名册接口。只返回当前域正常账号的最小身份字段。 */
+class DtojPptUserRosterHandler extends Handler {
+    noCheckPermView = true;
+    notUsage = true;
+
+    async get({ domainId }: { domainId: string }) {
+        this.response.addHeader('Cache-Control', 'no-store');
+        this.response.type = 'application/json';
+
+        const expected = process.env.PPT_USER_SYNC_TOKEN || '';
+        if (!expected) {
+            this.response.status = 503;
+            this.response.body = { ok: false };
+            return;
+        }
+        // 使用专用头，避免 Authorization: Bearer 被 Hydro 通用中间件当成登录 sid。
+        const provided = String(this.request.headers['x-ppt-user-sync-token'] || '');
+        const expectedBytes = Buffer.from(expected);
+        const providedBytes = Buffer.from(provided);
+        if (expectedBytes.length !== providedBytes.length || !timingSafeEqual(expectedBytes, providedBytes)) {
+            this.response.status = 401;
+            this.response.body = { ok: false };
+            return;
+        }
+
+        const members = await DomainModel.getMultiUserInDomain(domainId, { join: true })
+            .project<{ uid: number }>({ uid: 1 })
+            .toArray();
+        const users = await UserModel.getList(domainId, members.map((member) => member.uid));
+        this.response.body = {
+            ok: true,
+            users: Object.values(users)
+                .filter((user) => user.hasPriv(PRIV.PRIV_USER_PROFILE) && !HIDDEN_DOMAIN_USER_IDS.has(user._id))
+                .map((user) => ({
+                    uid: user._id,
+                    uname: user.uname,
+                    displayName: user.displayName || user.uname,
+                    role: user.hasPerm(PERM.PERM_EDIT_DOMAIN)
+                        ? 'ADMIN'
+                        : (user.hasPerm(PERM.PERM_EDIT_PROBLEM) ? 'TEACHER' : 'USER'),
+                }))
+                .sort((a, b) => a.uid - b.uid),
         };
     }
 }
@@ -1440,6 +1574,9 @@ export async function apply(ctx: Context) {
     ctx.i18n.load('zh', { dtoj_lesson_prep: '备课' });
     ctx.i18n.load('zh_TW', { dtoj_lesson_prep: '備課' });
     ctx.i18n.load('en', { dtoj_lesson_prep: 'Lesson prep' });
+    ctx.i18n.load('zh', { dtoj_classroom_lesson: '课堂练习' });
+    ctx.i18n.load('zh_TW', { dtoj_classroom_lesson: '課堂練習' });
+    ctx.i18n.load('en', { dtoj_classroom_lesson: 'Classroom practice' });
     ctx.i18n.load('zh', { 'Student note': '学生备注', 'Search UID, username, or note': '搜索 UID、用户名或备注' });
     ctx.i18n.load('zh_TW', { 'Student note': '學生備註', 'Search UID, username, or note': '搜尋 UID、使用者名稱或備註' });
     ctx.i18n.load('en', { 'Student note': 'Student note', 'Search UID, username, or note': 'Search UID, username, or note' });
@@ -1456,8 +1593,13 @@ export async function apply(ctx: Context) {
     ctx.i18n.load('zh_TW', { dtoj_domain: '管理域' });
     ctx.i18n.load('en', { dtoj_domain: 'Manage' });
 
+    // 导航重建后再注入 Joycode，避免被前面的 Nav 清空逻辑移除。
+    applyJoycodeSso(ctx);
+
     // 课件系统据此确认来访者身份，见 DtojOjSessionHandler
     ctx.Route('dtoj_oj_session', '/oj-session', DtojOjSessionHandler);
+    // PPT 服务端定时拉取本域名册；使用独立共享令牌，不依赖某个用户的 sid。
+    ctx.Route('dtoj_ppt_user_roster', '/ppt-user-roster', DtojPptUserRosterHandler);
 
     // 顶栏未读角标切回前台时的对账接口，见 DtojUnreadHandler
     ctx.Route('dtoj_unread', '/dtoj/unread', DtojUnreadHandler, PRIV.PRIV_USER_PROFILE);
@@ -1470,6 +1612,7 @@ export async function apply(ctx: Context) {
     // 作业列表按「只看自己的作业」重写过滤条件，见 DtojHomeworkMainHandler
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
     dropEarlierRoutes(ctx, ['/homework']);
+    ctx.Route('dtoj_classroom_lesson', '/homework/classroom/:id', DtojClassroomLessonHandler, PRIV.PRIV_USER_PROFILE);
 
     // 撤销认领。core 没有这个接口，见 DtojHomeworkUnclaimHandler
     ctx.Route('homework_unclaim', '/homework/:tid/unclaim', DtojHomeworkUnclaimHandler, PERM.PERM_ATTEND_HOMEWORK);

@@ -56,6 +56,13 @@ const page = new NamedPage(['problem_submit', 'contest_detail_problem_submit', '
     fontFamily,
     fontSize,
     lineHeight,
+    // 保留原生 textarea 的上下留白，避免 Monaco 第一行贴在边框上。
+    padding: { top: 14, bottom: 14 },
+    // 编辑提交页时从文件开头开始，不把代码块标题固定在视口上方。
+    focusAtEnd: false,
+    renderLineHighlight: 'gutter',
+    scrollBeyondLastLine: false,
+    stickyScroll: { enabled: false },
     autoResize: false,
     autoLayout: true,
     lineNumbers: 'on',

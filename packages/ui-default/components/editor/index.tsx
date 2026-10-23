@@ -21,6 +21,11 @@ interface MonacoOptions {
   fontFamily?: string;
   fontSize?: number;
   lineHeight?: number;
+  padding?: { top?: number; bottom?: number };
+  focusAtEnd?: boolean;
+  renderLineHighlight?: 'none' | 'gutter' | 'line' | 'all';
+  scrollBeyondLastLine?: boolean;
+  stickyScroll?: { enabled?: boolean };
 }
 type Options = MonacoOptions;
 
@@ -49,7 +54,8 @@ export default class Editor extends DOMAttachedObject {
       model = `file://model-${Math.random().toString(16)}`,
       autoResize = true, autoLayout = true,
       hide = [], lineNumbers = 'on',
-      fontFamily, fontSize, lineHeight: lineHeightOpt,
+      fontFamily, fontSize, lineHeight: lineHeightOpt, padding,
+      renderLineHighlight, scrollBeyondLastLine, stickyScroll,
     } = this.options;
     const { monaco, registerAction } = await load([language]);
     const { $dom } = this;
@@ -80,6 +86,10 @@ export default class Editor extends DOMAttachedObject {
       fontLigatures: '',
       ...(fontSize ? { fontSize } : {}),
       ...(lineHeightOpt ? { lineHeight: lineHeightOpt } : {}),
+      ...(padding ? { padding } : {}),
+      ...(renderLineHighlight ? { renderLineHighlight } : {}),
+      ...(scrollBeyondLastLine !== undefined ? { scrollBeyondLastLine } : {}),
+      ...(stickyScroll ? { stickyScroll } : {}),
       unicodeHighlight: {
         ambiguousCharacters: language !== 'markdown',
       },
@@ -297,7 +307,9 @@ export default class Editor extends DOMAttachedObject {
     this.ensureValid();
     if (!this.editor || !this.model) return;
     this.editor.focus();
-    const range = this.model.getFullModelRange();
-    this.editor.setPosition({ lineNumber: range.endLineNumber, column: range.endColumn });
+    if (this.options.focusAtEnd !== false) {
+      const range = this.model.getFullModelRange();
+      this.editor.setPosition({ lineNumber: range.endLineNumber, column: range.endColumn });
+    }
   }
 }

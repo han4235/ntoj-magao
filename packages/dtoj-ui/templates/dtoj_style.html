@@ -2073,6 +2073,77 @@
     background: rgba(255, 255, 255, 0.92);
     box-shadow: 0 12px 28px rgba(28, 39, 64, 0.06);
   }
+  /* 提交页复用题目详情侧栏的信息层级与导航节奏。 */
+  .dtoj-problem-sub .dtoj-side-card h2 {
+    margin: 0;
+    color: var(--ink);
+    font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 1.3;
+  }
+  .dtoj-problem-sub .dtoj-side-id { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-problem-sub .dtoj-side-id b { color: var(--ink); font-weight: 800; }
+  .dtoj-problem-sub .dtoj-side-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+  .dtoj-problem-sub .dtoj-side-stats div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .dtoj-problem-sub .dtoj-side-stats span:first-child { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-problem-sub .dtoj-side-stats span:last-child,
+  .dtoj-problem-sub .dtoj-side-stats a { color: var(--ink); font-size: 16px; font-weight: 800; font-variant-numeric: tabular-nums; text-decoration: none; }
+  .dtoj-problem-sub .dtoj-side-stats a:hover { color: var(--brand-deep); }
+  .dtoj-problem-sub .dtoj-side-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-problem-sub .dtoj-side-line b,
+  .dtoj-problem-sub .dtoj-side-line a { color: var(--ink); font-weight: 800; text-decoration: none; }
+  .dtoj-problem-sub .dtoj-side-lv { display: inline-flex; align-items: center; min-height: 24px; padding: 0 8px; border-radius: 6px; background: #f8f1dc; color: #6a4b00; font-size: 12px; font-weight: 800; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="1"] { background: #fe4c61; color: #1a1a1a; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="2"] { background: #f39c11; color: #1a1a1a; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="3"] { background: #ffc116; color: #1a1a1a; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="4"] { background: #52c41a; color: #1a1a1a; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="5"] { background: #3498db; color: #1a1a1a; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="6"] { background: #9d3dcf; color: #fff; }
+  .dtoj-problem-sub .dtoj-side-lv[data-diff="7"] { background: #0e1d69; color: #fff; }
+  .dtoj-problem-sub .dtoj-side-owner { display: flex; align-items: center; gap: 8px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-problem-sub .dtoj-side-owner img { width: 22px; height: 22px; border-radius: 50%; }
+  .dtoj-problem-sub .dtoj-side-tags { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .dtoj-problem-sub .dtoj-side-tags b { color: var(--ink); }
+  .dtoj-problem-sub .dtoj-side-tags button { min-height: 32px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); font-weight: 700; cursor: pointer; }
+  .dtoj-problem-sub .dtoj-side-taglist { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .dtoj-problem-sub .dtoj-side-taglist[hidden] { display: none; }
+  .dtoj-problem-sub .dtoj-side-taglist span { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: #f4f7fb; color: var(--ink); font-size: 13px; font-weight: 700; }
+  .dtoj-problem-sub .section--problem-sidebar { padding: 10px 8px; }
+  .dtoj-problem-sub .section--problem-sidebar .menu,
+  .dtoj-problem-sub .section--problem-sidebar ol.menu { min-width: 0; max-width: 100%; margin: 0; padding: 0; list-style: none; }
+  .dtoj-problem-sub .section--problem-sidebar .menu__item form { margin: 0; }
+  .dtoj-problem-sub .section--problem-sidebar .menu__link,
+  .dtoj-problem-sub .section--problem-sidebar a.menu__link.highlight,
+  .dtoj-problem-sub .section--problem-sidebar button.menu__link {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: 100%;
+    min-height: 44px;
+    margin: 0;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #3c4b5e;
+    font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px;
+    font-weight: 650;
+    line-height: 1.35;
+    text-align: left;
+    text-decoration: none;
+  }
+  .dtoj-problem-sub .section--problem-sidebar a.menu__link:not(.disabled):hover,
+  .dtoj-problem-sub .section--problem-sidebar button.menu__link:not(.disabled):hover { border: 0; background: #f4f7fb; color: #243044; }
+  .dtoj-problem-sub .section--problem-sidebar a.menu__link.active,
+  .dtoj-problem-sub .section--problem-sidebar a.menu__link.active:hover { background: #e7eefc; color: var(--brand); }
+  .dtoj-problem-sub .section--problem-sidebar .icon { flex: none; width: 18px; margin: 0; color: #7b8798; font-size: 18px; line-height: 1; text-align: center; }
+  .dtoj-problem-sub .section--problem-sidebar a.menu__link.active .icon { color: var(--brand); }
+  .dtoj-problem-sub .section--problem-sidebar .dtoj-ai-glyph { flex: none; width: 18px; color: var(--brand); font-size: 11px; font-weight: 800; line-height: 18px; text-align: center; }
+  .dtoj-problem-sub .section--problem-sidebar .menu__seperator { height: 0; margin: 6px 12px; border: 0; border-top: 1px solid rgba(30, 41, 59, 0.08); }
+  .dtoj-problem-sub .section--problem-sidebar .section__header { margin: 0 12px 8px; }
+  .dtoj-problem-sub .section--problem-sidebar .section__title { margin: 0; color: var(--ink); font-size: 16px; font-weight: 800; }
   .dtoj-problem-sub .discussion__list {
     list-style: none;
     margin: 20px 0 0;
@@ -2221,6 +2292,9 @@
   .dtoj-solution-body .typo blockquote,
   .dtoj-solution-body .typo :not(pre) > code { font-size: 15.4px; }
   .dtoj-solution-body .typo pre:not(.dtoj-record-code) { font-size: 16.5px; }
+  @media (max-width: 380px) {
+    .dtoj-problem-sub .dtoj-side-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 900px) {
     .dtoj-problem-sub .dtoj-problem-layout { grid-template-columns: 1fr; }
     .dtoj-problem-sub .dtoj-problem-main { padding: 18px 16px 22px; }
@@ -2231,6 +2305,18 @@
   <span>顶部</span>
 </button>
 <script>
+(function () {
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target.closest('[data-tags-toggle]');
+    if (!btn) return;
+    var card = btn.closest('.dtoj-side-card');
+    var box = card && card.querySelector('[data-tags]');
+    if (!box) return;
+    var open = box.hidden;
+    box.hidden = !open;
+    btn.textContent = open ? '收起' : '展开';
+  });
+})();
 (function () {
   var TRAINING_STALE_KEY = 'dtoj:training-stale';
   function markTrainingStale() {

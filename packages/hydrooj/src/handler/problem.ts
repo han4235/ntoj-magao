@@ -1249,6 +1249,7 @@ export class ProblemGuidedSolutionHandler extends ProblemDetailHandler {
         this.response.body.guidedSolution = guidedSolution.view;
         this.response.body.hasGuidedSolution = true;
         this.response.body.page_name = this.tdoc?.rule === 'homework' ? 'homework_detail_problem' : 'problem_guided_solution';
+        this.response.body.client_page_name = 'problem_guided_solution';
         this.UiContext.extraTitleContent = this.pdoc.title;
     }
 }

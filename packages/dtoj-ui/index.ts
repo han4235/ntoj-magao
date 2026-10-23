@@ -1702,6 +1702,24 @@ export async function apply(ctx: Context) {
         };
     });
 
+    // 成绩表复用 core 的 ContestScoreboard；给作业成绩表补上老师备注，权限与作业详情保持一致。
+    ctx.on('handler/after/ContestScoreboard#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        const tdoc = body?.tdoc;
+        if (!body || tdoc?.rule !== 'homework') return;
+        body.studentNotes = {};
+        if (!canManageHomework(that, tdoc)) return;
+        const userUids = Array.from(new Set<number>((body.rows || [])
+            .flatMap((row: any[]) => row)
+            .filter((cell: any) => cell?.type === 'user' && Number.isSafeInteger(cell.raw) && cell.raw > 0)
+            .map((cell: any) => cell.raw)));
+        const uids = Array.from(new Set<number>([
+            ...userUids,
+            ...userUids.flatMap((uid) => body.udict?.[uid]?.teamMembers || []),
+        ]));
+        body.studentNotes = await studentNotesForUsers(tdoc.domainId, uids);
+    });
+
     // 认领后告诉老师。core 用 operation 字段派发 postAttend，钩子只报 #post，所以这里自己判
     ctx.on('handler/after/HomeworkDetail#post', async (that) => {
         if (that.request.body?.operation !== 'attend') return;

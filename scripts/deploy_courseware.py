@@ -125,6 +125,8 @@ services:
       - NEXTAUTH_SECRET={secret}
       # 评测机到 OJ 的 8899 只绑在云主机回环上，走不了内网服务名，只能用对外域名。
       - OJ_INTERNAL_URL={DOMAIN}
+      # 与 Hydro 容器的 PPT_USER_SYNC_TOKEN 配成同一个值；通过部署环境变量或 .env 注入。
+      - OJ_USER_SYNC_TOKEN=${{OJ_USER_SYNC_TOKEN:-}}
     volumes:
       - {PPT_DATA}/prisma:/app/prisma
       - {PPT_DATA}/uploads:/app/uploads

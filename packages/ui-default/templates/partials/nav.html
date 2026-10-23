@@ -339,7 +339,7 @@
 <li class="nav__list-item">
   {%- if item.args.href -%}
   {# 站外或子路径入口：直接给显式地址，不走路由名解析（url() 只认已注册的路由） #}
-  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} target="_blank" rel="noopener" aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
+  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
     {% if item.name == 'dtoj_joycode' %}<span class="dtoj-joycode-title">{% for letter in item.args.displayName %}<span class="dtoj-joycode-letter">{{ letter }}</span>{% endfor %}</span>{% else %}{{ _(item.displayName or item.name) }}{% endif %}
   </a>
   {%- else -%}
@@ -357,7 +357,9 @@
         <a href="/"><img class="nav__logo" src="{{ ctx.setting.get('ui-default.nav_logo_dark') }}"></a>
       </li>
       {%- for item in overrideNav|default(ui.getNodes('Nav')) -%}{% if item.checker(handler) %}
-        {% if item.name == 'training_main' %}
+        {% if item.name == 'contest_main' and overrideNav %}
+        <li class="nav__list-item"><a class="nav__item" href="{{ url('contest_main') }}">返回比赛列表</a></li>
+        {% elif item.name == 'training_main' %}
         <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('dtoj_training') or page_name.startsWith('homework') or page_name.startsWith('dtoj_contest') %} nav--active{% endif %}">
           <button type="button" class="nav__item dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_training') or page_name.startsWith('homework') or page_name.startsWith('dtoj_contest') %} nav--active{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-training">
             训练 <span class="dtoj-nav-caret" aria-hidden="true"></span>

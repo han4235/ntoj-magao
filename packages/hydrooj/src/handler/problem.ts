@@ -504,7 +504,7 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                 ? 'homework_detail_problem'
                 : 'contest_detail_problem'
             : 'problem_detail';
-        if (!args[2] && (!this.tdoc || this.tdoc.rule === 'homework')) {
+        if (!args[2]) {
             const guidedSolution = await this.getGuidedSolutionAccess();
             if (guidedSolution?.view) this.response.body.hasGuidedSolution = true;
         }
@@ -1235,18 +1235,18 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
 
 export class ProblemGuidedSolutionHandler extends ProblemDetailHandler {
     async get() {
-        if (this.tdoc && this.tdoc.rule !== 'homework') {
-            throw new PermissionError(PERM.PERM_VIEW_PROBLEM_SOLUTION);
-        }
         const guidedSolution = await this.getGuidedSolutionAccess();
         if (!guidedSolution?.view) {
-            this.response.redirect = this.url('problem_detail', { pid: this.pdoc.pid || this.pdoc.docId });
+            this.response.redirect = this.url('problem_detail', {
+                pid: this.pdoc.pid || this.pdoc.docId,
+                query: this.tdoc ? { tid: this.tdoc.docId } : {},
+            });
             return;
         }
         this.response.template = 'problem_guided_solution.html';
         this.response.body.guidedSolution = guidedSolution.view;
         this.response.body.hasGuidedSolution = true;
-        this.response.body.page_name = this.tdoc ? 'homework_detail_problem' : 'problem_guided_solution';
+        this.response.body.page_name = this.tdoc?.rule === 'homework' ? 'homework_detail_problem' : 'problem_guided_solution';
         this.UiContext.extraTitleContent = this.pdoc.title;
     }
 }

@@ -1,4 +1,12 @@
 {% import "components/user.html" as user with context %}
+{% set contestProblem = true %}
+{% include "partials/problem_sidebar_information_card.html" %}
+{% set contestProblem = false %}
+{% if mode == 'contest' and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
+<div class="dtoj-side-submit-card scratchpad--hide">
+  <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
+</div>
+{% endif %}
 <div class="section side section--problem-sidebar">
 {% if page_name != 'contest_detail_problem' %}
   <div class="section__header">
@@ -20,14 +28,38 @@
         <span class="icon icon-flag"></span> {{ _('View Problem') }}
       </a></li>
     {% endif %}
+      {% if mode != 'contest' %}
       <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'contest_detail_problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId} if mode=='contest' else {}) }}">
         <span class="icon icon-send"></span> {{ _('Submit') }}
       </a></li>
+      {% endif %}
     {% endif %}
     {% if mode != 'none' and model.contest.isDone(tdoc) %}
       <li class="menu__item"><a class="menu__link" href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">
         <span class="icon icon-send"></span> {{ _('Open in Problem Set') }}
       </a></li>
+    {% endif %}
+    {% if handler.user.hasPerm(perm.PERM_VIEW_DISCUSSION) %}
+      <li class="menu__seperator"></li>
+      <li class="menu__item"><a class="menu__link{% if page_name in ['discussion_node', 'discussion_detail'] %} active{% endif %}" href="{{ url('discussion_node', type='problem', name=pdoc.docId) }}">
+        <span class="icon icon-comment--text"></span> {{ _('Discussions') }}{% if discussionCount !== undefined %} ({{ discussionCount }}){% endif %}
+      </a></li>
+    {% endif %}
+    {% if hasGuidedSolution %}
+      <li class="menu__item"><a class="menu__link{% if guidedSolution or page_name == 'problem_guided_solution' %} active{% endif %}" href="{{ url('problem_guided_solution', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}">
+        <span class="icon icon-comment--text"></span> 解题引导
+      </a></li>
+    {% endif %}
+    {% if tsdoc.attend %}
+      {% if model.contest.canShowSelfRecord.call(handler, tdoc) %}
+      <li class="menu__item"><a class="menu__link" href="{{ url('record_main', query={uidOrName:handler.user._id, pid:pdoc.docId, tid:tdoc.docId}) }}">
+        <span class="icon icon-statistics"></span> 提交记录
+      </a></li>
+      {% else %}
+      <li class="menu__item"><a class="menu__link disabled" href="javascript:;" aria-disabled="true" title="比赛规则暂不允许查看个人提交记录">
+        <span class="icon icon-statistics"></span> 提交记录
+      </a></li>
+      {% endif %}
     {% endif %}
     {% if handler.user.own(pdoc, perm.PERM_EDIT_PROBLEM_SELF) or handler.user.hasPerm(perm.PERM_EDIT_PROBLEM) %}
       <li class="menu__seperator"></li>

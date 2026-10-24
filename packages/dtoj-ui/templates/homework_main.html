@@ -419,10 +419,10 @@
         {% endif %}
       </header>
 
-      {% if hwSelfOnly %}
+      {% if showClassroom %}
       <section class="dtoj-classroom" aria-labelledby="dtoj-classroom-title">
         <header class="dtoj-classroom-head">
-          <div><h2 id="dtoj-classroom-title">课堂练习</h2><p>只显示你所在小组已开始的课时；到开课时间会自动出现，之后会一直保留。</p></div>
+          <div><h2 id="dtoj-classroom-title">课堂练习</h2><p>{% if hwSelfOnly %}只显示你所在小组已开始的课时；到开课时间会自动出现，之后会一直保留。{% else %}显示可管理小组已开始的课时；到开课时间会自动出现，之后会一直保留。{% endif %}</p></div>
           {% if classroomLessons.length %}<span class="dtoj-classroom-count">共 {{ classroomLessons.length }} 节</span>{% endif %}
         </header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
@@ -489,7 +489,7 @@
         {% if classQ or classGroup.length or classFrom or classTo %}
         <p class="dtoj-classroom-empty">没有符合条件的课堂练习。请调整搜索条件，或清空课堂筛选后再试。</p>
         {% else %}
-        <p class="dtoj-classroom-empty">当前还没有已开始的课堂练习。老师安排的课时会在开课时间自动显示，之后会一直保留。</p>
+        <p class="dtoj-classroom-empty">{% if hwSelfOnly %}当前还没有已开始的课堂练习。老师安排的课时会在开课时间自动显示，之后会一直保留。{% else %}当前还没有已开始的课堂练习。安排的课时会在开课时间自动显示，之后会一直保留。{% endif %}</p>
         {% endif %}
         {% endif %}
       </section>
@@ -516,7 +516,7 @@
       {% endif %}
 
       <section class="dtoj-hw-board">
-        <header class="dtoj-hw-section-head"><div><h2>{% if hwSelfOnly %}课后作业{% else %}作业列表{% endif %}</h2>{% if hwSelfOnly %}<p>老师另外布置给你的作业会列在这里。</p>{% endif %}</div></header>
+        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2>{% if hwSelfOnly %}<p>老师另外布置给你的作业会列在这里。</p>{% endif %}</div></header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
           {% if classQ %}<input type="hidden" name="classQ" value="{{ classQ }}">{% endif %}
           {% for name in classGroup %}<input type="hidden" name="classGroup" value="{{ name }}">{% endfor %}

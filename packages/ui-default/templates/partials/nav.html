@@ -279,6 +279,37 @@
       line-height: 54px;
       white-space: nowrap;
     }
+    body:has(.dtoj-home) .nav .nav__list--secondary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__list-item { float: none; }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 54px;
+      margin: 4px 0;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 999px;
+      background: #eaf2f5;
+      color: #174754;
+      font-size: 14px;
+      font-weight: 750;
+      line-height: 1;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:is(:visited, :active) { color: #174754; }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:hover,
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:focus-visible {
+      background: #dceaf0;
+      color: #174754;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:focus-visible {
+      outline: 3px solid rgba(37, 99, 235, 0.35);
+      outline-offset: 2px;
+    }
     @media (min-width: 1300px) {
       body:has(.dtoj-home) .nav {
         width: fit-content;
@@ -464,7 +495,7 @@
       {% endif %}
       <li class="nav__list-item nojs--hide" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-user" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
         <a href="javascript:;" class="nav__item">
-          <span class="icon icon-global"></span>Language <span class="icon icon-expand_more"></span>
+          <span class="icon icon-global"></span>{{ '语言' if UserContext.viewLang.startsWith('zh') else _('Language') }} <span class="icon icon-expand_more"></span>
         </a>
         <ol class="dropdown-target menu" id="menu-nav-user">
           {%- for k, v in model.setting.SETTINGS_BY_KEY['viewLang'].range -%}

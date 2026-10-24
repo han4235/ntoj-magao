@@ -16,7 +16,7 @@ import { langs } from '../model/setting';
 import storage from '../model/storage';
 import system from '../model/system';
 import TaskModel from '../model/task';
-import { canViewAllDomainRecords } from '../lib/recordVisibility';
+import { canViewAllDomainRecords, canViewSpecialRecord } from '../lib/recordVisibility';
 import user from '../model/user';
 import {
     ConnectionHandler, param, subscribe, Types,
@@ -183,7 +183,9 @@ export class RecordDetailHandler extends ContestDetailBaseHandler {
         const isOwnOrTeammate = await contest.isOwnOrTeammateRecord(domainId, rdoc, this.user._id);
         let canViewDetail = true;
         if (rdoc.contest?.toString().startsWith('0'.repeat(23))) {
-            if (rdoc.uid !== this.user._id) throw new PermissionError(PERM.PERM_READ_RECORD_CODE);
+            if (!canViewSpecialRecord(this.user, rdoc.uid, this.user._id)) {
+                throw new PermissionError(PERM.PERM_READ_RECORD_CODE);
+            }
         } else if (rdoc.contest) {
             this.tdoc = await contest.get(domainId, rdoc.contest);
             if (this.tdoc.allowPause) {

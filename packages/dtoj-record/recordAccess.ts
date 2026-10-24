@@ -1,6 +1,6 @@
-import { PERM, PRIV, STATUS } from 'hydrooj';
+import { PERM, STATUS } from 'hydrooj';
 import type { ProblemStatusDoc, RecordDoc } from 'hydrooj/src/interface';
-import { canViewAllDomainRecords } from 'hydrooj/src/lib/recordVisibility';
+import { canReadAllRecordCodes } from 'hydrooj/src/lib/recordVisibility';
 
 type RecordCodeViewer = {
     hasPerm: (perm: bigint) => boolean;
@@ -22,9 +22,7 @@ export function canViewRecordSourceCode(
     isOwnOrTeammate: boolean,
 ) {
     if (isOwnOrTeammate) return true;
-    if (canViewAllDomainRecords(user)) return true;
-    if (user.hasPriv(PRIV.PRIV_READ_RECORD_CODE)) return true;
-    if (user.hasPerm(PERM.PERM_READ_RECORD_CODE)) return true;
+    if (canReadAllRecordCodes(user)) return true;
     if (user.hasPerm(PERM.PERM_READ_RECORD_CODE_ACCEPT) && userHasFullScoreOnProblem(psdoc)) return true;
     if (!rdoc.contest && userHasFullScoreOnProblem(psdoc)) return true;
     return false;
@@ -37,7 +35,7 @@ export function canViewPracticeRecordDetail(
     isOwnOrTeammate: boolean,
 ) {
     if (isOwnOrTeammate) return true;
-    if (canViewAllDomainRecords(user)) return true;
+    if (canReadAllRecordCodes(user)) return true;
     if (rdoc.contest) return false;
     return user.hasPerm(PERM.PERM_VIEW_PROBLEM);
 }

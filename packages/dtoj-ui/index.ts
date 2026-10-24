@@ -192,12 +192,13 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
     @param('to', Types.Date, true)
     @param('classQ', Types.String, true)
     @param('classGroup', Types.ArrayOf(Types.String, true), true)
+    @param('classTeacher', Types.PositiveInt, true)
     @param('classFrom', Types.Date, true)
     @param('classTo', Types.Date, true)
     async get(
         domainId: string, groupPicked: string[] = [], teacherPick: number, page = 1, q = '',
         fromDate = '', toDate = '', classQ = '', classGroupPicked: string[] = [],
-        classFromDate = '', classToDate = '',
+        classTeacherPick: number, classFromDate = '', classToDate = '',
     ) {
         const canViewAll = this.user.hasPerm(PERM.PERM_VIEW_HIDDEN_HOMEWORK);
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
@@ -206,6 +207,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         const isTeacher = !isAdmin && canViewAll;
         // 管理员按教师筛；教师、学生一律看自己的口径，传进来的 teacher 直接忽略
         const teacher = isAdmin && teacherPick ? teacherPick : null;
+        const classTeacher = isAdmin && classTeacherPick ? classTeacherPick : null;
 
         // 能看到的小组：管理员全部、教师只有自己名下的、学生只有自己加入的
         const groups = await UserModel.listGroup(domainId, canViewAll ? undefined : this.user._id);
@@ -235,12 +237,24 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         let classroomRefreshAt: number | null = null;
         let classFrom = classFromDate;
         let classTo = classToDate;
+        const classTodayDefault = !classFrom && !classTo;
+        if (classTodayDefault) {
+            classFrom = moment().tz(tz).format('YYYY-MM-DD');
+            classTo = classFrom;
+        }
         if (classFrom && classTo && classFrom > classTo) [classFrom, classTo] = [classTo, classFrom];
         if (loggedIn && classroomGroups.length) {
             const now = new Date();
+            const teacherGroups = classTeacher
+                ? visibleGroups.filter((gdoc) => ownerUidsOf(gdoc).has(classTeacher)).map((gdoc) => gdoc.name)
+                : classroomGroups;
+            const allowedClassGroups = teacherGroups.filter((name) => classroomGroups.includes(name));
+            const selectedClassGroups = pickedClassGroups.length
+                ? allowedClassGroups.filter((name) => pickedClassGroups.includes(name))
+                : allowedClassGroups;
             const classroomFilter: Record<string, any> = {
                 domainId,
-                group: { $in: pickedClassGroups.length ? pickedClassGroups : classroomGroups },
+                group: { $in: selectedClassGroups },
                 startAt: { $lte: now },
             };
             const classFromAt = classFrom ? moment.tz(classFrom, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
@@ -257,7 +271,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 .sort({ startAt: -1 }).toArray();
             const upcoming = await db.collection(LESSON_COLL).find({
                 domainId,
-                group: { $in: classroomGroups },
+                group: { $in: selectedClassGroups },
                 startAt: { $gt: now },
             }).sort({ startAt: 1 }).limit(1).toArray();
             const trainingIds = [...new Map(activeDocs
@@ -502,6 +516,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (to) params.set('to', to);
         if (classQ) params.set('classQ', classQ);
         for (const name of pickedClassGroups) params.append('classGroup', name);
+        if (classTeacher) params.set('classTeacher', String(classTeacher));
         if (classFrom) params.set('classFrom', classFrom);
         if (classTo) params.set('classTo', classTo);
         this.response.body = {
@@ -525,6 +540,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             classQ,
             classFrom,
             classTo,
+            classTeacher,
+            classTodayDefault,
             classroomGroups,
             showClassroom: loggedIn,
             hwSelfOnly: !canViewAll && loggedIn,

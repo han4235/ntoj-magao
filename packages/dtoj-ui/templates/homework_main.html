@@ -422,7 +422,7 @@
       {% if showClassroom %}
       <section class="dtoj-classroom" aria-labelledby="dtoj-classroom-title">
         <header class="dtoj-classroom-head">
-          <div><h2 id="dtoj-classroom-title">课堂练习</h2><p>{% if hwSelfOnly %}只显示你所在小组已开始的课时；到开课时间会自动出现，之后会一直保留。{% else %}显示可管理小组已开始的课时；到开课时间会自动出现，之后会一直保留。{% endif %}</p></div>
+          <div><h2 id="dtoj-classroom-title">课堂练习</h2><p>{% if isAdmin %}默认显示今天已开始的课堂练习；可按教师、小组和日期筛选。{% else %}默认显示今天已开始的课堂练习；可按小组和日期筛选。{% endif %}</p></div>
           {% if classroomLessons.length %}<span class="dtoj-classroom-count">共 {{ classroomLessons.length }} 节</span>{% endif %}
         </header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
@@ -433,18 +433,39 @@
           {% if to %}<input type="hidden" name="to" value="{{ to }}">{% endif %}
           <div class="dtoj-fields">
             <div class="dtoj-hw-filter-tags">
+              {% if isAdmin %}
               <div class="dtoj-hw-tag-row">
+                <span class="dtoj-hw-tag-label">教师</span>
+                <div class="dtoj-hw-tag-options" role="group" aria-label="按教师筛选课堂练习">
+                  <label class="dtoj-hw-chip{% if not classTeacher %} is-selected{% endif %}">
+                    <input type="radio" name="classTeacher" value="" data-filter-teacher{% if not classTeacher %} checked{% endif %}>
+                    <span>全部</span>
+                  </label>
+                  {% for t in teacherOptions %}
+                  <label class="dtoj-hw-chip{% if classTeacher == t.uid %} is-selected{% endif %}">
+                    <input type="radio" name="classTeacher" value="{{ t.uid }}" data-filter-teacher{% if classTeacher == t.uid %} checked{% endif %}>
+                    <span>{{ t.name }}</span>
+                  </label>
+                  {% endfor %}
+                </div>
+              </div>
+              {% endif %}
+              <div class="dtoj-hw-tag-row">
+                {% if isAdmin %}<span class="dtoj-hw-tag-label">小组</span>{% endif %}
                 <div class="dtoj-hw-tag-options" data-hw-tag-group role="group" aria-label="按小组筛选课堂练习">
                   <label class="dtoj-hw-chip{% if not classGroup.length %} is-selected{% endif %}">
                     <input type="checkbox" data-filter-all{% if not classGroup.length %} checked{% endif %}>
                     <span>全部</span>
                   </label>
-                  {% for g in classroomGroups %}
-                  <label class="dtoj-hw-chip{% if classGroup.includes(g) %} is-selected{% endif %}">
-                    <input type="checkbox" name="classGroup" value="{{ g }}" data-filter-option{% if classGroup.includes(g) %} checked{% endif %}>
-                    <span>{{ g }}</span>
+                  {% for g in groupOptions %}
+                  {% if classroomGroups.includes(g.name) %}
+                  <label class="dtoj-hw-chip{% if classGroup.includes(g.name) %} is-selected{% endif %}" data-filter-group data-owners="{{ g.owners|join(' ') }}">
+                    <input type="checkbox" name="classGroup" value="{{ g.name }}" data-filter-option{% if classGroup.includes(g.name) %} checked{% endif %}>
+                    <span>{{ g.name }}</span>
                   </label>
+                  {% endif %}
                   {% endfor %}
+                  <span class="dtoj-hw-tags-empty" data-filter-empty hidden>这个教师名下还没有小组</span>
                 </div>
               </div>
             </div>
@@ -486,10 +507,10 @@
           {% endfor %}
         </ol>
         {% else %}
-        {% if classQ or classGroup.length or classFrom or classTo %}
-        <p class="dtoj-classroom-empty">没有符合条件的课堂练习。请调整搜索条件，或清空课堂筛选后再试。</p>
+        {% if not classTodayDefault or classQ or classGroup.length or classTeacher %}
+        <p class="dtoj-classroom-empty">没有符合条件的课堂练习。请调整教师、小组或日期范围后再试。</p>
         {% else %}
-        <p class="dtoj-classroom-empty">{% if hwSelfOnly %}当前还没有已开始的课堂练习。老师安排的课时会在开课时间自动显示，之后会一直保留。{% else %}当前还没有已开始的课堂练习。安排的课时会在开课时间自动显示，之后会一直保留。{% endif %}</p>
+        <p class="dtoj-classroom-empty">今天还没有符合条件的课堂练习。课时开始后会自动显示；你也可以调整日期范围查看其他日期。</p>
         {% endif %}
         {% endif %}
       </section>
@@ -522,6 +543,7 @@
           {% for name in classGroup %}<input type="hidden" name="classGroup" value="{{ name }}">{% endfor %}
           {% if classFrom %}<input type="hidden" name="classFrom" value="{{ classFrom }}">{% endif %}
           {% if classTo %}<input type="hidden" name="classTo" value="{{ classTo }}">{% endif %}
+          {% if classTeacher %}<input type="hidden" name="classTeacher" value="{{ classTeacher }}">{% endif %}
           <div class="dtoj-fields">
             <div class="dtoj-hw-filter-tags">
               {% if isAdmin %}

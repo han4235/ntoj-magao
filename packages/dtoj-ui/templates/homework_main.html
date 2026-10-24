@@ -537,7 +537,7 @@
       {% endif %}
 
       <section class="dtoj-hw-board">
-        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2>{% if hwSelfOnly %}<p>老师另外布置给你的作业会列在这里。</p>{% endif %}</div></header>
+        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2><p>默认显示上周一至今天的作业，可调整时间范围。{% if hwSelfOnly %}老师另外布置给你的作业会列在这里。{% endif %}</p></div></header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
           {% if classQ %}<input type="hidden" name="classQ" value="{{ classQ }}">{% endif %}
           {% for name in classGroup %}<input type="hidden" name="classGroup" value="{{ name }}">{% endfor %}

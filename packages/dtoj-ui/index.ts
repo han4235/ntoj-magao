@@ -363,6 +363,13 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         // 这样查「这周要做哪些作业」时，跨周的作业不会漏掉。
         let from = fromDate;
         let to = toDate;
+        const hasHomeworkDateRange = Object.hasOwn(this.request.query, 'from')
+            || Object.hasOwn(this.request.query, 'to');
+        if (!from && !to && !hasHomeworkDateRange) {
+            const today = moment().tz(tz);
+            from = today.clone().startOf('isoWeek').subtract(1, 'week').format('YYYY-MM-DD');
+            to = today.format('YYYY-MM-DD');
+        }
         if (from && to && from > to) [from, to] = [to, from];
         const fromAt = from ? moment.tz(from, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
         const toAt = to ? moment.tz(to, 'YYYY-MM-DD', tz).endOf('day').toDate() : null;
@@ -513,7 +520,9 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (teacher) params.set('teacher', String(teacher));
         for (const name of picked) params.append('group', name);
         if (from) params.set('from', from);
+        else if (hasHomeworkDateRange) params.set('from', '');
         if (to) params.set('to', to);
+        else if (hasHomeworkDateRange) params.set('to', '');
         if (classQ) params.set('classQ', classQ);
         for (const name of pickedClassGroups) params.append('classGroup', name);
         if (classTeacher) params.set('classTeacher', String(classTeacher));

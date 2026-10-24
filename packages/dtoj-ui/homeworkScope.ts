@@ -1,6 +1,9 @@
 import {
     ContestModel, ObjectId, RecordModel, STATUS, UserModel,
 } from 'hydrooj';
+import { homeworkRequiredPids } from './homeworkAssignments';
+
+export { homeworkRequiredPids } from './homeworkAssignments';
 
 /**
  * 作业的「分给谁」记在 tdoc.assign 里，匹配的是 UserModel.listGroup 给出的组名。
@@ -140,14 +143,8 @@ export async function emptyHomeworks(domainId: string, tdocs: any[]) {
     return empty;
 }
 
-/**
- * 一个人在一份作业里做没做完：每道题的最后一次提交都是 AC。
- *
- * journal 一题可能有好几条（反复提交），所以按 pid 取最后一条，和作业计分口径一致。
- * 改过题目列表后 journal 里可能残留旧 pid，只认还在 tdoc.pids 里的。
- */
-function allAccepted(pids: number[], journal: any[]) {
-    if (!pids.length) return false;
+/** 一个学生应完成的题目是否全部通过。每题只看 journal 中最后一条记录。 */
+export function homeworkHasAcceptedPids(pids: number[], journal: any[]) {
     const last = new Map<number, number>();
     for (const entry of journal || []) {
         if (!pids.includes(entry.pid)) continue;
@@ -157,7 +154,7 @@ function allAccepted(pids: number[], journal: any[]) {
 }
 
 /**
- * 列表页用：当前用户把题全都 AC 了的作业，键是 docId 字符串。
+ * 列表页用：当前用户把分配给自己的题全都 AC 了的作业，键是 docId 字符串。
  *
  * 整页一次查完，避免一页 20 份作业查 20 次。只给模板改徽章用，不参与计分。
  */
@@ -168,11 +165,14 @@ export async function myCompletedHomeworks(domainId: string, uid: number, tdocs:
     const rows = await ContestModel.getMultiStatus(domainId, {
         uid, docId: { $in: ids }, attend: { $gte: 1 },
     }).project({ docId: 1, journal: 1 }).toArray();
-    const byTid = new Map<string, any[]>();
-    for (const tdoc of tdocs) byTid.set(String(tdoc.docId), tdoc.pids || []);
+    const byTid = new Map<string, any>();
+    for (const tdoc of tdocs) byTid.set(String(tdoc.docId), tdoc);
     for (const row of rows as any[]) {
-        const pids = byTid.get(String(row.docId));
-        if (pids && allAccepted(pids, row.journal || [])) out.add(String(row.docId));
+        const tdoc = byTid.get(String(row.docId));
+        if (tdoc && (tdoc.pids || []).length
+            && homeworkHasAcceptedPids(homeworkRequiredPids(tdoc, uid), row.journal || [])) {
+            out.add(String(row.docId));
+        }
     }
     return out;
 }
@@ -204,7 +204,8 @@ export async function classCompletedHomeworks(
         if (!roster?.size) continue;
         const submitted = byTid.get(key);
         if (!submitted) continue;
-        if ([...roster].every((uid) => submitted.has(uid) && allAccepted(tdoc.pids || [], submitted.get(uid)))) {
+        if ([...roster].every((uid) => submitted.has(uid)
+            && homeworkHasAcceptedPids(homeworkRequiredPids(tdoc, uid), submitted.get(uid)))) {
             out.add(key);
         }
     }

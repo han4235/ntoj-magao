@@ -1,6 +1,7 @@
 import {
     ContestModel, DocumentModel, MessageModel, ObjectId, STATUS, db,
 } from 'hydrooj';
+import { homeworkRequiredPids } from './homeworkAssignments';
 
 /**
  * 作业答疑：学生在自己的作业页提问，老师收到站内消息；老师回复后学生也收到。
@@ -241,12 +242,12 @@ async function markCompletedOnce(domainId: string, tid: ObjectId, uid: number) {
 
 /** 学生交完这次作业的全部题目时告诉老师，以该学生的身份发出，每人只发一次。 */
 export async function notifyHomeworkCompleted(
-    domainId: string, tdoc: any, uid: number, url: string,
+    domainId: string, tdoc: any, uid: number, url: string, requiredCount = (tdoc.pids || []).length,
 ) {
     if (!(await markCompletedOnce(domainId, tdoc.docId, uid))) return;
     await notifyTeachers(tdoc, uid, {
         message: '交完了作业 {0} 的全部 {1} 道题。',
-        params: [tdoc.title, (tdoc.pids || []).length],
+        params: [tdoc.title, requiredCount],
         url,
     });
 }
@@ -255,7 +256,9 @@ export interface HomeworkProgressRow {
     uid: number;
     /** 名单里但还没认领，进度表照样列出来，标「待认领」 */
     attended: boolean;
+    /** 已通过的应做题目数 */
     done: number;
+    total: number;
     lastAt: Date | null;
 }
 
@@ -265,6 +268,8 @@ export interface HomeworkProblemStat {
     ac: number;
     /** 交过的人数，一个学生只算一次 */
     submitted: number;
+    /** 本题应完成的学生人数 */
+    denom: number;
     /** 这份作业里这道题最后一次提交的时间 */
     lastAt: Date | null;
 }
@@ -274,64 +279,89 @@ export interface HomeworkProblemStat {
  *
  * roster 非空时列出名单上的每个人：认领了的给完成数与最后提交时间，
  * 没认领的标出来但完成记 0；已经不在名单上的认领记录不再显示。
- * roster 为空（作业对全站可见）时退回原来的口径，只列认领过的人。
+ * roster 为 null（作业对全站可见）时只列认领过的人与被明确指派的人。
  *
  * 只统计在作业题目列表里的提交（journal 会留下曾经提交过的题，改过题目列表后
- * 可能残留旧 pid）。按「交了最少」排前面，方便老师先看到该催的人。
+ * 可能残留旧 pid）。按「通过题最少」排前面，方便老师先看到该催的人。
  */
 export async function listHomeworkProgress(domainId: string, tdoc: any, roster?: Set<number> | null) {
     const total = (tdoc.pids || []).length;
     const tsdocs = await ContestModel.getMultiStatus(
         domainId, { docId: tdoc.docId, attend: { $gte: 1 } },
     ).toArray();
-    const done = new Map<number, { done: number, lastAt: Date | null }>();
+    const done = new Set<number>();
+    const effectiveByUid = new Map<number, Map<number, any>>();
     // 每道题按班统计。看过名单之外的人不参与，否则「2 / 1 通过」这种数字会冒出来
     const byPid: Record<number, HomeworkProblemStat> = {};
-    for (const pid of tdoc.pids || []) byPid[pid] = { ac: 0, submitted: 0, lastAt: null };
+    for (const pid of tdoc.pids || []) byPid[pid] = { ac: 0, submitted: 0, denom: 0, lastAt: null };
     for (const tsdoc of tsdocs as any[]) {
-        if (roster?.size && !roster.has(tsdoc.uid)) continue;
+        if (roster && !roster.has(tsdoc.uid)) continue;
         // journal 一题可能有多条（交了好几次），和作业计分口径一致，只看最后一条
         const effective = new Map<number, any>();
-        let lastAt: Date | null = null;
         for (const entry of tsdoc.journal || []) {
             if (!tdoc.pids.includes(entry.pid)) continue;
             effective.set(entry.pid, entry);
-            const at = entry.rid?.getTimestamp?.();
-            if (at && (!lastAt || at > lastAt)) lastAt = at;
         }
-        done.set(tsdoc.uid, { done: effective.size, lastAt });
-        for (const [pid, entry] of effective) {
-            const cell = byPid[pid];
-            if (!cell) continue;
+        done.add(tsdoc.uid);
+        effectiveByUid.set(tsdoc.uid, effective);
+    }
+    // 按每题的应完成人统计：未指定时仍是全组；指定名单只影响该题。
+    for (const pid of tdoc.pids || []) {
+        const cell = byPid[pid];
+        const explicit = tdoc.problemAssignees?.[pid] || tdoc.problemAssignees?.[String(pid)];
+        const eligible = new Set<number>(Array.isArray(explicit) && explicit.length
+            ? explicit.filter((uid: number) => !roster || roster.has(uid))
+            : roster ? [...roster] : [...done]);
+        cell.denom = eligible.size;
+        for (const uid of eligible) {
+            const entry = effectiveByUid.get(uid)?.get(pid);
+            if (!entry) continue;
             cell.submitted += 1;
             if (entry.status === STATUS.STATUS_ACCEPTED) cell.ac += 1;
             const at = entry.rid?.getTimestamp?.();
             if (at && (!cell.lastAt || at > cell.lastAt)) cell.lastAt = at;
         }
     }
-    // 名单未知时只列认领过的人，否则等于把全站用户都列进来说没人认领
-    const uids = roster?.size ? [...roster] : [...done.keys()];
-    const rows: HomeworkProgressRow[] = uids.map((uid) => ({
-        uid,
-        attended: done.has(uid),
-        done: done.get(uid)?.done || 0,
-        lastAt: done.get(uid)?.lastAt || null,
-    }));
+    // 名单未知时列出已认领者与被明确指派的学生，避免漏掉尚未认领的指定成员。
+    const uids = new Set<number>(roster ? [...roster] : [...done]);
+    if (!roster) {
+        for (const assigned of Object.values(tdoc.problemAssignees || {}) as number[][]) {
+            for (const uid of assigned || []) uids.add(uid);
+        }
+    }
+    const rows: HomeworkProgressRow[] = [...uids].map((uid) => {
+        const required = homeworkRequiredPids(tdoc, uid);
+        const submitted = effectiveByUid.get(uid);
+        let lastAt: Date | null = null;
+        for (const pid of required) {
+            const at = submitted?.get(pid)?.rid?.getTimestamp?.();
+            if (at && (!lastAt || at > lastAt)) lastAt = at;
+        }
+        return {
+            uid,
+            attended: done.has(uid),
+            done: required.filter((pid) => submitted?.get(pid)?.status === STATUS.STATUS_ACCEPTED).length,
+            total: required.length,
+            lastAt,
+        };
+    });
     rows.sort((a, b) => (a.done - b.done) || (a.uid - b.uid));
-    const attended = roster?.size
+    const attended = roster
         ? [...roster].filter((uid) => done.has(uid)).length
         : done.size;
     // 名单已知才谈「全班都做完了」：对全站可见的作业，谁也不知道还会有谁来认领
     const allDone = !!roster?.size && total > 0
-        && [...roster].every((uid) => done.get(uid)?.done === total)
-        && Object.values(byPid).every((cell) => cell.ac === roster.size);
+        && [...roster].every((uid) => done.has(uid)
+            && homeworkRequiredPids(tdoc, uid).every((pid) => (
+                effectiveByUid.get(uid)?.get(pid)?.status === STATUS.STATUS_ACCEPTED
+            )));
     return {
         rows,
         total,
         attended,
         rosterSize: roster?.size ?? null,
         byPid,
-        denom: roster?.size || done.size,
+        denom: roster ? roster.size : done.size,
         allDone,
     };
 }

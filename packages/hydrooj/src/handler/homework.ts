@@ -30,6 +30,28 @@ const validatePenaltyRules = (input: string) => {
 };
 const convertPenaltyRules = (input: string) => yaml.load(input);
 
+async function normalizeProblemAssignees(
+    domainId: string, tdoc: Tdoc, pids: number[], assign: string[],
+) {
+    const validPids = new Set(pids);
+    let eligible: Set<number> | null = null;
+    const names = assign.map((name) => String(name || '').trim()).filter(Boolean);
+    if (names.length) {
+        eligible = new Set<number>();
+        const groupNames = names.filter((name) => !/^\d+$/.test(name));
+        for (const name of names) if (/^\d+$/.test(name)) eligible.add(+name);
+        const groups = groupNames.length ? await user.listGroup(domainId, undefined, groupNames) : [];
+        for (const group of groups) for (const uid of group.uids || []) eligible.add(uid);
+    }
+    const out: Record<string, number[]> = {};
+    for (const [pid, selected] of Object.entries(tdoc.problemAssignees || {})) {
+        if (!validPids.has(+pid) || !Array.isArray(selected)) continue;
+        const picked = [...new Set(selected.filter((uid) => !eligible || eligible.has(uid)))];
+        if (picked.length) out[pid] = picked;
+    }
+    return out;
+}
+
 class HomeworkMainHandler extends Handler {
     @param('group', Types.Name, true)
     @param('page', Types.PositiveInt, true)
@@ -216,6 +238,7 @@ class HomeworkEditHandler extends Handler {
                 'homework', beginAt.toDate(), endAt.toDate(), pids, rated,
                 { penaltySince: penaltySince.toDate(), penaltyRules, assign });
         } else {
+            const problemAssignees = await normalizeProblemAssignees(domainId, tdoc, pids, assign);
             await contest.edit(domainId, tid, {
                 title,
                 content,
@@ -228,6 +251,7 @@ class HomeworkEditHandler extends Handler {
                 maintainer,
                 assign,
                 langs,
+                problemAssignees,
             });
             if (tdoc.beginAt !== beginAt.toDate()
                 || tdoc.endAt !== endAt.toDate()

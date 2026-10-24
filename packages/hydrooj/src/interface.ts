@@ -272,6 +272,8 @@ export interface Tdoc extends Document {
     content: string;
     rule: string;
     pids: number[];
+    /** Homework-only: problem id to the students required to complete that problem. */
+    problemAssignees?: Record<string, number[]>;
     rated?: boolean;
     _code?: string;
     assign?: string[];

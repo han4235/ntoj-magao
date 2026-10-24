@@ -16,10 +16,14 @@ import {
 import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
+import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
-import { emptyHomeworks, hasHomeworkSubmission, homeworkRosterStats, myAttendedHomeworkIds, myCompletedHomeworks, classCompletedHomeworks, myHomeworkGroups } from './homeworkScope';
+import {
+    emptyHomeworks, hasHomeworkSubmission, homeworkRosterStats, homeworkHasAcceptedPids,
+    myAttendedHomeworkIds, myCompletedHomeworks, classCompletedHomeworks, myHomeworkGroups,
+} from './homeworkScope';
 import {
     addableGroupMembers, applyUserGroups, canManageGroups, groupAdminUids, groupCreators, groupOwnedBy,
     groupOwnerUids, groupUsageCounts, HIDDEN_DOMAIN_USER_IDS, joinableGroups, manageableGroups,
@@ -717,7 +721,12 @@ class DtojHomeworkMergeHandler extends DtojDataHandler {
         }
 
         await ContestModel.edit(domainId, target.docId, {
-            title, pids, beginAt, penaltySince, endAt,
+            title,
+            pids,
+            beginAt,
+            penaltySince,
+            endAt,
+            problemAssignees: mergedProblemAssignees([target, ...rest]),
         });
 
         // 其余几份：附件、答疑先处理掉，再把作业本身删掉（contest.del 会清状态文档）
@@ -776,6 +785,33 @@ class DtojHomeworkUnclaimHandler extends DtojDataHandler {
 /** 这次作业算不算「我管得着」：作业归属（创建者/作业管理员）或有编辑任意作业的权限。 */
 function canManageHomework(handler: Handler, tdoc: any) {
     return handler.user.own(tdoc) || handler.user.hasPerm(PERM.PERM_EDIT_HOMEWORK);
+}
+
+/** 教师按题目设置完成名单；空名单会删掉该题的覆盖，恢复「全组都要完成」。 */
+class DtojHomeworkProblemAssigneesHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('pid', Types.PositiveInt)
+    @param('assignees', Types.ArrayOf(Types.PositiveInt), true)
+    async post(domainId: string, tid: ObjectId, pid: number, assignees: number[] = []) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+        if (!(tdoc.pids || []).includes(pid)) throw new ValidationError('pid');
+
+        const roster = (await homeworkRosterStats(domainId, [tdoc])).get(String(tdoc.docId))?.roster;
+        const students = await homeworkAssignOptions(domainId);
+        const eligible = new Set(students.students
+            .filter((student) => !roster || roster.has(student.uid))
+            .map((student) => student.uid));
+        const picked = [...new Set(assignees.map(Number))];
+        if (picked.some((uid) => !eligible.has(uid))) throw new ValidationError('assignees');
+
+        const problemAssignees = { ...(tdoc.problemAssignees || {}) };
+        if (picked.length) problemAssignees[pid] = picked;
+        else delete problemAssignees[pid];
+        await ContestModel.edit(domainId, tid, { problemAssignees });
+        this.response.redirect = this.url('homework_detail', { tid });
+    }
 }
 
 /**
@@ -1715,13 +1751,18 @@ export async function apply(ctx: Context) {
         const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));
         body.hwClaimed = stat?.claimed.size ?? (tdoc.attend || 0);
         body.hwUnclaimed = stat?.roster ? Math.max(0, stat.roster.size - stat.claimed.size) : null;
+        body.hwProblemAssignees = tdoc.problemAssignees || {};
+        const myRequiredPids = canManage ? [...tdoc.pids] : homeworkRequiredPids(tdoc, that.user._id);
+        body.hwRequiredPids = myRequiredPids;
+        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid).length;
+        if (canManage) {
+            const students = await homeworkAssignOptions(tdoc.domainId);
+            body.hwProblemMembers = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
+        }
         // 自己的完成度：每道题都 AC 才算做完。core 的 psdict 按查看者自己算，
         // 所以老师看这页时它永远是空的，不能拿它判断学生做没做完。
-        const myAc = new Set((body.tsdoc?.journal || [])
-            .filter((entry: any) => entry.status === STATUS.STATUS_ACCEPTED && tdoc.pids.includes(entry.pid))
-            .map((entry: any) => entry.pid));
         body.hwSelfDone = !!body.tsdoc?.attend && tdoc.pids.length > 0
-            && tdoc.pids.every((pid: number) => myAc.has(pid));
+            && homeworkHasAcceptedPids(myRequiredPids, body.tsdoc?.journal || []);
         // 老师/管理员还要看得到全班每道题的通过情况，不只是自己的
         if (!canManage && !that.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD)) return;
         const progress = await listHomeworkProgress(tdoc.domainId, tdoc, stat?.roster);
@@ -1771,13 +1812,15 @@ export async function apply(ctx: Context) {
         const tdoc = that.tdoc;
         if (!tdoc || tdoc.rule !== 'homework') return;
         const tsdoc = await ContestModel.getStatus(tdoc.domainId, tdoc.docId, that.user._id);
+        const required = homeworkRequiredPids(tdoc, that.user._id);
         const done = new Set<number>((tsdoc?.journal || [])
             .map((entry: any) => entry.pid)
-            .filter((pid: number) => tdoc.pids.includes(pid)));
-        if (done.size < tdoc.pids.length) return;
+            .filter((pid: number) => required.includes(pid)));
+        if (!required.length || done.size < required.length) return;
         await notifyHomeworkCompleted(
             tdoc.domainId, tdoc, that.user._id,
             that.url('homework_detail', { tid: tdoc.docId }),
+            required.length,
         );
     });
 
@@ -1799,6 +1842,10 @@ export async function apply(ctx: Context) {
 
     // 作业答疑的两条写入口，见 DtojHomeworkAskHandler / DtojHomeworkReplyHandler
     ctx.Route('homework_ask', '/homework/:tid/ask', DtojHomeworkAskHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route(
+        'homework_problem_assignees', '/homework/:tid/problem/:pid/assignees',
+        DtojHomeworkProblemAssigneesHandler, PERM.PERM_VIEW_HOMEWORK,
+    );
     ctx.Route('homework_ask_reply', '/homework/:tid/ask/:did/reply', DtojHomeworkReplyHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
 }

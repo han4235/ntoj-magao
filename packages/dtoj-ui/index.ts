@@ -221,25 +221,26 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (unknown) throw new NotAssignedError(unknown);
 
         const myGroups = loggedIn ? await myHomeworkGroups(domainId, this.user._id) : [];
-        const classroomGroups = myGroups.filter((name) => !/^\d+$/.test(name));
+        const classroomGroups = (canViewAll ? visibleGroups.map((gdoc) => gdoc.name) : myGroups)
+            .filter((name) => !/^\d+$/.test(name));
         const pickedClassGroups = [...new Set(classGroupPicked.map((name) => (name || '').trim()).filter(Boolean))];
         const unknownClassGroup = pickedClassGroups.find((name) => !classroomGroups.includes(name));
         if (unknownClassGroup) throw new NotAssignedError(unknownClassGroup);
         const attended = loggedIn ? await myAttendedHomeworkIds(domainId, this.user._id) : new Set<string>();
         const tz = this.user.timeZone || 'Asia/Shanghai';
 
-        // 学生的课堂练习直接来自其所属小组的备课；开课后持续可见，不因结束时间而收起。
-        // 训练章节来源的课时一开放就自动加入课程；TrainingModel.enroll 对重复参加有幂等保护。
+        // 学生看所属小组，教师看自己管理的小组，管理员看全部小组；开课后持续可见。
+        // 学生的训练章节课时一开放就自动加入课程；TrainingModel.enroll 对重复参加有幂等保护。
         const classroomLessons: any[] = [];
         let classroomRefreshAt: number | null = null;
         let classFrom = classFromDate;
         let classTo = classToDate;
         if (classFrom && classTo && classFrom > classTo) [classFrom, classTo] = [classTo, classFrom];
-        if (loggedIn && !canViewAll && myGroups.length) {
+        if (loggedIn && classroomGroups.length) {
             const now = new Date();
             const classroomFilter: Record<string, any> = {
                 domainId,
-                group: { $in: pickedClassGroups.length ? pickedClassGroups : myGroups },
+                group: { $in: pickedClassGroups.length ? pickedClassGroups : classroomGroups },
                 startAt: { $lte: now },
             };
             const classFromAt = classFrom ? moment.tz(classFrom, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
@@ -256,7 +257,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 .sort({ startAt: -1 }).toArray();
             const upcoming = await db.collection(LESSON_COLL).find({
                 domainId,
-                group: { $in: myGroups },
+                group: { $in: classroomGroups },
                 startAt: { $gt: now },
             }).sort({ startAt: 1 }).limit(1).toArray();
             const trainingIds = [...new Map(activeDocs
@@ -267,14 +268,16 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 ? await TrainingModel.getMulti(domainId, { docId: { $in: trainingIds } }).toArray()
                 : [];
             const trainingById = new Map(trainingDocs.map((doc) => [doc.docId.toHexString(), doc]));
-            for (const id of trainingIds) {
-                if (!trainingById.has(id.toHexString())) continue;
-                try {
-                    // eslint-disable-next-line no-await-in-loop
-                    await TrainingModel.enroll(domainId, id, this.user._id);
-                } catch (err) {
-                    const name = String((err as any)?.name || (err as any)?.constructor?.name || '');
-                    if (!name.includes('TrainingAlreadyEnroll')) throw err;
+            if (!canViewAll) {
+                for (const id of trainingIds) {
+                    if (!trainingById.has(id.toHexString())) continue;
+                    try {
+                        // eslint-disable-next-line no-await-in-loop
+                        await TrainingModel.enroll(domainId, id, this.user._id);
+                    } catch (err) {
+                        const name = String((err as any)?.name || (err as any)?.constructor?.name || '');
+                        if (!name.includes('TrainingAlreadyEnroll')) throw err;
+                    }
                 }
             }
             const classroomPids = [...new Set(activeDocs.flatMap((lesson) => lesson.pids || []))];
@@ -523,6 +526,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             classFrom,
             classTo,
             classroomGroups,
+            showClassroom: loggedIn,
             hwSelfOnly: !canViewAll && loggedIn,
         };
         this.response.template = 'homework_main.html';
@@ -537,7 +541,12 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
 
         const groups = await myHomeworkGroups(domainId, this.user._id);
-        if (!groups.includes(lesson.group)) throw new NotAssignedError('classroom practice', id);
+        if (!groups.includes(lesson.group)) {
+            const managed = await manageableGroups(domainId, this.user);
+            if (!managed.some((group) => group.name === lesson.group)) {
+                throw new NotAssignedError('classroom practice', id);
+            }
+        }
 
         const pids = [...new Set(lesson.pids || [])];
         const pdict = pids.length ? await ProblemModel.getList(

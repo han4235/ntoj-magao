@@ -5,7 +5,7 @@
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell dtoj-problem-sub">
       <p class="dtoj-problem-back">
-        <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">返回题目</a>
+        <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId} if tdoc else {}) }}">返回题目</a>
       </p>
       <div class="dtoj-problem-layout">
         <main class="dtoj-panel dtoj-problem-main dtoj-solution-main">
@@ -20,7 +20,7 @@
             </div>
             <div class="dtoj-rule" aria-hidden="true"></div>
             <p class="dtoj-sub-lead">
-              <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a>
+              <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId} if tdoc else {}) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a>
               <span>根据正式评测成绩逐步开放置顶题解内容；未解锁阶段不会展示正文。</span>
             </p>
           </header>

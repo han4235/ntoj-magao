@@ -839,7 +839,7 @@
                             {% for member in hwProblemMembers %}
                             <label>
                               <input type="checkbox" name="assignees" value="{{ member.uid }}"{% if assignedUsers and assignedUsers.includes(member.uid) %} checked{% endif %}>
-                              <span>{{ member.name }}</span>
+                              <span>{{ member.uname }}{% if member.note %}（{{ member.note }}）{% endif %}</span>
                             </label>
                             {% else %}
                             <span>当前作业名单中没有可指派的成员。</span>

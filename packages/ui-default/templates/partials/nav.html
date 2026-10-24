@@ -370,7 +370,7 @@
 <li class="nav__list-item">
   {%- if item.args.href -%}
   {# 站外或子路径入口：直接给显式地址，不走路由名解析（url() 只认已注册的路由） #}
-  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
+  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} target="_blank" rel="noopener" aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
     {% if item.name == 'dtoj_joycode' %}<span class="dtoj-joycode-title">{% for letter in item.args.displayName %}<span class="dtoj-joycode-letter">{{ letter }}</span>{% endfor %}</span>{% else %}{{ _(item.displayName or item.name) }}{% endif %}
   </a>
   {%- else -%}

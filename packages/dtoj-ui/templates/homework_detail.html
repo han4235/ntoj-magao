@@ -35,9 +35,9 @@
 {% set tSpan = tEnd - tBegin %}
 {% set pctDead = 100 if tSpan <= 0 else (((tDead - tBegin) * 100 / tSpan)|round(2)) %}
 
-{# 我的进度：psdict 每个 pid 只留一条，所以它的键数就是交过的题数 #}
-{% set hwSubmitted = psdict|length if psdict else 0 %}
-{% set hwPids = tdoc.pids|length %}
+{# 学生只按分配给自己的题目计算进度；教师仍看完整作业。 #}
+{% set hwSubmitted = hwMySubmitted %}
+{% set hwPids = hwRequiredPids|length %}
 {% set pctSubmit = 0 if hwPids <= 0 else ((hwSubmitted * 100 / hwPids)|round(1)) %}
 {% set isAdmin = handler.user.own(tdoc) or handler.user.hasPerm(perm.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD) %}
 {% set ntdoc = hwDone or (tsdoc.attend and not hwSoon) %}
@@ -337,6 +337,28 @@
     font-weight: 700;
     line-height: 1.6;
   }
+  .dtoj-hw-view .dtoj-hw-required-note {
+    display: inline-flex;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #eef2f7;
+    color: #59677a;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-hw-view .dtoj-hw-assignees { margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
+  .dtoj-hw-view .dtoj-hw-assignees summary { width: fit-content; cursor: pointer; color: var(--brand-deep); font-weight: 700; }
+  .dtoj-hw-view .dtoj-hw-assignees summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .dtoj-hw-view .dtoj-hw-assignees-form { width: min(100%, 380px); margin-top: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .dtoj-hw-view .dtoj-hw-assignees-hint { margin: 0 0 8px; line-height: 1.6; }
+  .dtoj-hw-view .dtoj-hw-assignees-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; max-height: 168px; overflow: auto; padding: 2px; }
+  .dtoj-hw-view .dtoj-hw-assignees-list label { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); line-height: 1.5; cursor: pointer; }
+  .dtoj-hw-view .dtoj-hw-assignees-list input { flex: 0 0 auto; width: auto; margin: 0; accent-color: var(--brand); }
+  .dtoj-hw-view .dtoj-hw-assignees-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .dtoj-hw-view .dtoj-hw-assignees-actions button { padding: 6px 12px; border: 0; border-radius: 9px; background: var(--brand); color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .dtoj-hw-view .dtoj-hw-assignees-actions button:hover { background: var(--brand-deep); }
   .dtoj-hw-view .dtoj-hw-table .record-status--text a { color: inherit; }
   .dtoj-hw-view .dtoj-hw-count-pill {
     display: inline-flex;
@@ -590,6 +612,7 @@
     .dtoj-hw-view .dtoj-hw-table td.col--submit-at { display: none; }
     .dtoj-hw-view .dtoj-hw-table th,
     .dtoj-hw-view .dtoj-hw-table td { padding: 12px 16px; }
+    .dtoj-hw-view .dtoj-hw-assignees-list { grid-template-columns: 1fr; }
   }
 </style>
 <div class="row">
@@ -613,6 +636,8 @@
               已经过了截止时间，延期窗口里交的题会按老师设的规则扣分。
               {%- elif hwDone -%}
               这次作业已经结束，题目和提交记录还能翻出来复习。
+              {%- elif hwFinished and hwPids == 0 -%}
+              这次作业没有分配给你需要完成的题目。
               {%- elif hwFinished -%}
               {%- if hwProgress -%}
               名单上的同学都做完了，等截止时间到了这份作业就自动结束。
@@ -728,7 +753,9 @@
                       {% endif %}
                     </td>
                     <td>
-                      <span class="dtoj-hw-done{{ ' is-full' if hwProgress.total and row.done >= hwProgress.total }}"><b>{{ row.done }}</b> / {{ hwProgress.total }}</span>
+                      {% if row.total %}
+                      <span class="dtoj-hw-done{{ ' is-full' if row.done >= row.total }}"><b>{{ row.done }}</b> / {{ row.total }}</span>
+                      {% else %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                     </td>
                     <td class="col--submit-at">{% if row.lastAt %}{{ datetimeSpan(row.lastAt)|safe }}{% else %}-{% endif %}</td>
                   </tr>
@@ -790,16 +817,40 @@
                     {# 老师/管理员看全班：core 的 psdict 是按查看者自己算的，老师看到的永远是「没有递交」 #}
                     {% set cell = hwProgress.byPid[pid] %}
                     <td class="col--status record-status--border">
-                      {% if cell and cell.ac %}
-                      <span class="record-status--text pass">{{ cell.ac }} / {{ hwProgress.denom }} 通过</span>
-                      {% elif cell and cell.submitted %}
-                      <span class="record-status--text">{{ cell.submitted }} / {{ hwProgress.denom }} 已提交</span>
+                      {% if cell and cell.denom and cell.ac %}
+                      <span class="record-status--text pass">{{ cell.ac }} / {{ cell.denom }} 通过</span>
+                      {% elif cell and cell.denom and cell.submitted %}
+                      <span class="record-status--text">{{ cell.submitted }} / {{ cell.denom }} 已提交</span>
+                      {% elif cell and not cell.denom %}
+                      暂无可统计成员
                       {% else %}
                       没有递交
                       {% endif %}
                     </td>
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
+                      {% if hwCanManage %}
+                      {% set assignedUsers = hwProblemAssignees[pid] %}
+                      <details class="dtoj-hw-assignees">
+                        <summary>{% if assignedUsers and assignedUsers.length %}指定 {{ assignedUsers.length }} 人{% else %}全组完成{% endif %}</summary>
+                        <form class="dtoj-hw-assignees-form" method="POST" action="{{ url('homework_problem_assignees', tid=tdoc.docId, pid=pid) }}">
+                          <p class="dtoj-hw-assignees-hint">勾选需要完成此题的组员。不勾选任何人时，按作业名单中的全体成员处理。</p>
+                          <div class="dtoj-hw-assignees-list">
+                            {% for member in hwProblemMembers %}
+                            <label>
+                              <input type="checkbox" name="assignees" value="{{ member.uid }}"{% if assignedUsers and assignedUsers.includes(member.uid) %} checked{% endif %}>
+                              <span>{{ member.name }}</span>
+                            </label>
+                            {% else %}
+                            <span>当前作业名单中没有可指派的成员。</span>
+                            {% endfor %}
+                          </div>
+                          <div class="dtoj-hw-assignees-actions"><button type="submit">保存名单</button></div>
+                        </form>
+                      </details>
+                      {% elif not hwRequiredPids.includes(pid) %}
+                      <span class="dtoj-hw-required-note">无需完成</span>
+                      {% endif %}
                     </td>
                     <td class="col--submit-at">{% if cell and cell.lastAt %}{{ datetimeSpan(cell.lastAt)|safe }}{% else %}-{% endif %}</td>
                   {% elif handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
@@ -816,6 +867,7 @@
                         {% else %}
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
+                        {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                       </td>
                       <td class="col--submit-at">{{ datetimeSpan(rdoc._id)|safe }}</td>
                     {% else %}
@@ -826,12 +878,14 @@
                         {% else %}
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
+                        {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                       </td>
                       <td class="col--submit-at">-</td>
                     {% endif %}
                   {% else %}
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
+                      {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                     </td>
                   {% endif %}
                   </tr>

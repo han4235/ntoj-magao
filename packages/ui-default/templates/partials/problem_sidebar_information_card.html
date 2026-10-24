@@ -1,0 +1,64 @@
+{% import "components/user.html" as user with context %}
+{% set levelRaw = pdoc['difficulty'] or 0 %}
+{% set levelName = '入门' if levelRaw == 1 else ('普及−' if levelRaw == 2 else ('普及/提高−' if levelRaw == 3 else ('普及+/提高' if levelRaw == 4 else ('提高+/省选−' if levelRaw == 5 else ('省选/NOI−' if levelRaw == 6 else ('NOI/NOI+/CTSC' if levelRaw == 7 else '')))))) %}
+<section class="section side dtoj-side-card">
+  <h2>题目信息</h2>
+  <div class="dtoj-side-id">
+    <span>ID <b>{{ pdoc.pid|default(pdoc.docId) }}</b></span>
+    <span>类型 <b>{{ _('problem_type.' + pdoc.config.type).format(pdoc.config.subType or '') }}</b></span>
+  </div>
+  {% if contestProblem and pdoc.config.timeMax %}
+  <div class="dtoj-side-stats">
+    <div>
+      <span>时间限制</span>
+      <span>{{ pdoc.config.timeMax if pdoc.config.timeMax == pdoc.config.timeMin else pdoc.config.timeMin ~ '~' ~ pdoc.config.timeMax }}ms</span>
+    </div>
+    <div>
+      <span>内存限制</span>
+      <span>{{ pdoc.config.memoryMax if pdoc.config.memoryMax == pdoc.config.memoryMin else pdoc.config.memoryMin ~ '~' ~ pdoc.config.memoryMax }}MiB</span>
+    </div>
+  </div>
+  {% elif not contestProblem and pdoc.config.type != 'objective' and pdoc.config.type != 'submit_answer' and pdoc.config.timeMax %}
+  <div class="dtoj-side-stats">
+    <div>
+      <span>提交</span>
+      <a href="{{ url('record_main', query={pid:pdoc.docId}) }}">{{ pdoc.nSubmit }}</a>
+    </div>
+    <div>
+      <span>通过</span>
+      <a href="{{ url('record_main', query={pid:pdoc.docId, status:1}) }}">{{ pdoc.nAccept }}</a>
+    </div>
+    <div>
+      <span>时间限制</span>
+      <span>{{ pdoc.config.timeMax if pdoc.config.timeMax == pdoc.config.timeMin else pdoc.config.timeMin ~ '~' ~ pdoc.config.timeMax }}ms</span>
+    </div>
+    <div>
+      <span>内存限制</span>
+      <span>{{ pdoc.config.memoryMax if pdoc.config.memoryMax == pdoc.config.memoryMin else pdoc.config.memoryMin ~ '~' ~ pdoc.config.memoryMax }}MiB</span>
+    </div>
+  </div>
+  {% endif %}
+  {% if not contestProblem %}
+  <div class="dtoj-side-line">
+    <span>难度 {% if levelName %}<b class="dtoj-side-lv" data-diff="{{ levelRaw }}">{{ levelName }}</b>{% else %}<b>暂无</b>{% endif %}</span>
+    <span>通过率 <b>{% if pdoc.nSubmit %}{{ ((pdoc.nAccept / pdoc.nSubmit) * 100)|round(0, 'floor') }}%{% else %}0%{% endif %}</b></span>
+    <span>历史记录 {% if psdoc and (psdoc.status or psdoc.status == 0) %}<a href="{{ url('record_detail', rid=psdoc.rid) }}">{{ _(model.builtin.STATUS_TEXTS[psdoc.status]) }}</a>{% else %}<b>暂无</b>{% endif %}</span>
+  </div>
+  {% endif %}
+  {% if udoc %}
+  <div class="dtoj-side-owner">上传者 {{ user.render_inline(udoc, badge=false) }}</div>
+  {% endif %}
+  {% if not contestProblem %}
+  <div class="dtoj-side-tags">
+    <span>标签 <b>{{ (pdoc.tag or [])|length }}</b></span>
+    {% if pdoc.tag and pdoc.tag.length %}
+    <button type="button" data-tags-toggle>展开</button>
+    {% endif %}
+  </div>
+  {% if pdoc.tag and pdoc.tag.length %}
+  <div class="dtoj-side-taglist" data-tags hidden>
+    {% for tag in pdoc.tag %}<span>{{ tag }}</span>{% endfor %}
+  </div>
+  {% endif %}
+  {% endif %}
+</section>

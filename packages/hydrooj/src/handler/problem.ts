@@ -24,6 +24,10 @@ import {
 import {
     ProblemDoc, ProblemSearchOptions, ProblemStatusDoc, RecordDoc, User,
 } from '../interface';
+import {
+    buildGuidedSolutionView, canViewCompleteGuidedSolution, isFullScoreAccepted, parseGuidedSolutionForm,
+    parseSolutionSections,
+} from '../lib/guidedSolution';
 import { Logger } from '../logger';
 import { PERM, PRIV, STATUS } from '../model/builtin';
 import * as contest from '../model/contest';
@@ -304,9 +308,9 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
     udoc: User;
     psdoc: ProblemStatusDoc;
 
-    /** 置顶题解按参考答案对待：学生要先 AC 本题。出题人、教师与管理员不受限。 */
+    /** 置顶题解按参考答案对待：学生要先满分 AC 本题。出题人、教师与管理员不受限。 */
     canViewPinned() {
-        if (this.psdoc?.status === STATUS.STATUS_ACCEPTED) return true;
+        if (isFullScoreAccepted(this.psdoc?.status, this.psdoc?.score)) return true;
         if (this.user.own(this.pdoc)) return true;
         return this.user.hasPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION);
     }
@@ -315,6 +319,62 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
         if (!psdoc.top || this.canViewPinned()) return;
         // 用「找不到」而不是「无权限」，不暴露这篇置顶题解存在
         throw new SolutionNotFoundError(this.pdoc.domainId, psdoc.docId);
+    }
+
+    async getGuidedSolutionAccess() {
+        const guideDoc = await problem.get(this.pdoc.domainId, this.pdoc.docId, ['guidedSolution']);
+        const config = guideDoc?.guidedSolution;
+        if (!config?.analysisSectionIds?.length && !config?.stages?.length && !config?.analysis) return null;
+        let sections = parseSolutionSections('');
+        let sourceAvailable = false;
+        if (config.sourceSolutionId && ObjectId.isValid(config.sourceSolutionId)) {
+            const [sourceDoc] = await solution.getMulti(this.pdoc.domainId, this.pdoc.docId, {
+                docId: new ObjectId(config.sourceSolutionId),
+                top: true,
+            }).limit(1).toArray();
+            if (sourceDoc) {
+                sourceAvailable = true;
+                const sourceContent = typeof sourceDoc.content === 'string'
+                    ? sourceDoc.content
+                    : Object.values(sourceDoc.content || {}).join('\n\n');
+                sections = parseSolutionSections(sourceContent);
+            }
+        }
+        const teacherPreview = this.user.own(this.pdoc, PERM.PERM_EDIT_PROBLEM_SELF)
+            || this.user.hasPerm(PERM.PERM_EDIT_PROBLEM);
+        const attempts = teacherPreview ? [] : await record.getMulti(this.pdoc.domainId, {
+            pid: this.pdoc.docId,
+            uid: this.user._id,
+            judgeAt: { $ne: null },
+            hackTarget: { $exists: false },
+            status: { $nin: [
+                STATUS.STATUS_ETC,
+                STATUS.STATUS_HACK_SUCCESSFUL,
+                STATUS.STATUS_HACK_UNSUCCESSFUL,
+                STATUS.STATUS_SYSTEM_ERROR,
+                STATUS.STATUS_CANCELED,
+                STATUS.STATUS_WAITING,
+                STATUS.STATUS_FETCHED,
+                STATUS.STATUS_COMPILING,
+                STATUS.STATUS_JUDGING,
+            ] },
+            contest: { $nin: [record.RECORD_PRETEST, record.RECORD_GENERATE] },
+        }).sort({ score: -1, _id: 1 }).limit(1).project({ score: 1 }).toArray();
+        const attempt = attempts[0];
+        const bestScore = attempt?.score || 0;
+        return {
+            view: sourceAvailable
+                ? buildGuidedSolutionView(config, sections, bestScore, !!attempt, teacherPreview)
+                : undefined,
+            canViewCompleteSolution: canViewCompleteGuidedSolution(config, bestScore, !!attempt, teacherPreview),
+        };
+    }
+
+    async assertGuidedSolutionUnlocked() {
+        const access = await this.getGuidedSolutionAccess();
+        if (access && !access.canViewCompleteSolution) {
+            throw new PermissionError(PERM.PERM_VIEW_PROBLEM_SOLUTION);
+        }
     }
 
     @route('pid', Types.ProblemId, true)
@@ -334,12 +394,14 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                     this.tsdoc.startAt = new Date();
                 }
             }
-            // Delete problem-related info in contest mode
-            if (this.pdoc.tag) this.pdoc.tag.length = 0;
-            delete this.pdoc.nAccept;
-            delete this.pdoc.nSubmit;
-            delete this.pdoc.difficulty;
-            delete this.pdoc.stats;
+            // Contest participants must not see problem-wide statistics; homework problem details do show them.
+            if (this.tdoc.rule !== 'homework') {
+                if (this.pdoc.tag) this.pdoc.tag.length = 0;
+                delete this.pdoc.nAccept;
+                delete this.pdoc.nSubmit;
+                delete this.pdoc.difficulty;
+                delete this.pdoc.stats;
+            }
         } else if (trid) {
             const tdoc = await training.get(domainId, trid);
             const inPlan = training.getPids(tdoc.dag).includes(this.pdoc.docId);
@@ -398,7 +460,7 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
         this.response.body = {
             pdoc: this.pdoc,
             udoc: this.udoc,
-            psdoc: tid ? null : this.psdoc,
+            psdoc: tid && this.tdoc.rule !== 'homework' ? null : this.psdoc,
             title: this.pdoc.title,
             solutionCount: scnt,
             hasTopSolution: canManageSolution ? topCnt > 0 : undefined,
@@ -444,6 +506,10 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                 ? 'homework_detail_problem'
                 : 'contest_detail_problem'
             : 'problem_detail';
+        if (!args[2]) {
+            const guidedSolution = await this.getGuidedSolutionAccess();
+            if (guidedSolution?.view) this.response.body.hasGuidedSolution = true;
+        }
         if (args[2]) {
             const data = { pdoc: this.pdoc, tdoc: this.tdoc };
             this.response.body = {
@@ -454,7 +520,7 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                 raw: data,
             };
         }
-        if (!this.response.body.tdoc) {
+        if (!this.tdoc || this.tdoc.rule === 'homework') {
             if (this.psdoc?.rid) {
                 this.response.body.rdoc = await record.get(this.args.domainId, this.psdoc.rid);
             }
@@ -703,6 +769,37 @@ export class ProblemEditHandler extends ProblemManageHandler {
     async get() {
         this.response.body.additional_file = sortFiles(this.pdoc.additional_file || []);
         this.response.body.statementLangs = this.ctx.i18n.langs(false);
+        const [guideDoc, pinnedDocs] = await Promise.all([
+            problem.get(this.pdoc.domainId, this.pdoc.docId, ['guidedSolution']),
+            solution.getMulti(this.pdoc.domainId, this.pdoc.docId, { top: true }).toArray(),
+        ]);
+        const guidedSolutionSources = pinnedDocs.map((doc, index) => {
+            const content = typeof doc.content === 'string'
+                ? doc.content
+                : Object.values(doc.content || {}).join('\n\n');
+            const sections = parseSolutionSections(content);
+            const firstHeading = sections.find((section) => section.level <= 2)?.heading;
+            return {
+                id: doc.docId.toString(),
+                title: `置顶题解 ${index + 1}${firstHeading ? ` · ${firstHeading}` : ''}`,
+                sections: sections.map(({ id, heading, level }) => ({ id, heading, level })),
+            };
+        });
+        const savedConfig = guideDoc?.guidedSolution as any;
+        const savedSourceExists = guidedSolutionSources.some((source) => source.id === savedConfig?.sourceSolutionId);
+        const sourceSolutionId = savedSourceExists
+            ? savedConfig.sourceSolutionId
+            : guidedSolutionSources[0]?.id || '';
+        this.response.body.guidedSolutionSources = guidedSolutionSources;
+        this.response.body.guidedSolution = {
+            sourceSolutionId,
+            analysisSectionIds: savedConfig?.analysisSectionIds || [],
+            stages: (savedConfig?.stages || []).map((stage) => ({
+                title: stage.title || '',
+                requiredScore: stage.requiredScore ?? 0,
+                sectionIds: stage.sectionIds || [],
+            })),
+        };
         this.response.template = 'problem_edit.html';
     }
 
@@ -713,14 +810,79 @@ export class ProblemEditHandler extends ProblemManageHandler {
     @post('hidden', Types.Boolean)
     @post('tag', Types.Content, true, null, parseCategory)
     @post('difficulty', Types.PositiveInt, (i) => +i <= 10, true)
+    @post('guidedSourceSolution', Types.String, true)
+    @post('guidedAnalysisSections', Types.String, true)
+    @post('guidedStageTitle', Types.ArrayOf(Types.String), true)
+    @post('guidedStageScore', Types.ArrayOf(Types.String), true)
+    @post('guidedStageSections', Types.ArrayOf(Types.String), true)
     async post(
         domainId: string, pid: string | number, title: string, content: string,
         newPid: string | number = '', hidden = false, tag: string[] = [], difficulty = 0,
+        guidedSourceSolution = '', guidedAnalysisSections = '[]', guidedStageTitle: string[] = [],
+        guidedStageScore: string[] = [], guidedStageSections: string[] = [],
     ) {
         if (typeof newPid !== 'string') newPid = `P${newPid}`;
         if (newPid !== this.pdoc.pid && await problem.get(domainId, newPid)) throw new ProblemAlreadyExistError(newPid);
+        let guidedSolution;
+        try {
+            if (!guidedSourceSolution) {
+                // 题目还没有置顶题解时，允许老师照常修改题面；旧配置继续保留门槛，不再暴露重复录入的正文。
+                guidedSolution = (await problem.get(domainId, this.pdoc.docId, ['guidedSolution']))?.guidedSolution || null;
+            } else {
+                if (!ObjectId.isValid(guidedSourceSolution)) throw new Error('置顶题解来源无效，请重新选择');
+                const [sourceDoc] = await solution.getMulti(domainId, this.pdoc.docId, {
+                    docId: new ObjectId(guidedSourceSolution),
+                    top: true,
+                }).limit(1).toArray();
+                if (!sourceDoc) throw new Error('所选题解已不再置顶，请重新选择置顶题解');
+                const sourceContent = typeof sourceDoc.content === 'string'
+                    ? sourceDoc.content
+                    : Object.values(sourceDoc.content || {}).join('\n\n');
+                const availableSectionIds = new Set(parseSolutionSections(sourceContent).map((section) => section.id));
+                guidedSolution = parseGuidedSolutionForm(
+                    guidedSourceSolution,
+                    guidedAnalysisSections,
+                    guidedStageTitle,
+                    guidedStageScore,
+                    guidedStageSections,
+                    availableSectionIds,
+                );
+            }
+        } catch (error) {
+            const parseSectionIds = (value: string) => {
+                try {
+                    const ids: unknown = JSON.parse(value || '[]');
+                    return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [];
+                } catch {
+                    return [];
+                }
+            };
+            const stageCount = Math.max(guidedStageTitle.length, guidedStageScore.length, guidedStageSections.length);
+            await this.get();
+            this.response.status = 422;
+            this.response.body.pdoc = {
+                ...this.pdoc,
+                pid: newPid,
+                title,
+                content,
+                hidden,
+                tag: tag ?? [],
+                difficulty,
+            };
+            this.response.body.guidedSolution = {
+                sourceSolutionId: guidedSourceSolution,
+                analysisSectionIds: parseSectionIds(guidedAnalysisSections),
+                stages: Array.from({ length: stageCount }, (_, index) => ({
+                    title: guidedStageTitle[index] || '',
+                    requiredScore: guidedStageScore[index] ?? '',
+                    sectionIds: parseSectionIds(guidedStageSections[index] || ''),
+                })),
+            };
+            this.response.body.guidedSolutionError = error instanceof Error ? error.message : String(error);
+            return;
+        }
         const $update: Partial<ProblemDoc> = {
-            title, content, pid: newPid, hidden, tag: tag ?? [], difficulty, html: false,
+            title, content, pid: newPid, hidden, tag: tag ?? [], difficulty, html: false, guidedSolution,
         };
         const pdoc = await problem.edit(domainId, this.pdoc.docId, $update);
         this.response.redirect = this.url('problem_detail', { pid: newPid || pdoc.docId });
@@ -926,6 +1088,11 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
         if (!accepted || !this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT)) {
             this.checkPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION);
         }
+        const guidedSolution = await this.getGuidedSolutionAccess();
+        if (guidedSolution && !guidedSolution.canViewCompleteSolution) {
+            this.response.redirect = this.url('problem_guided_solution', { pid: this.pdoc.pid || this.pdoc.docId });
+            return;
+        }
 
         // 没 AC 的学生列表里不出现置顶题解，计数也跟着走，不留下数量对不上的痕迹
         const hidePinned = !this.canViewPinned();
@@ -955,6 +1122,7 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
         const pssdict = await solution.getListStatus(domainId, docids, this.user._id);
         this.response.body = {
             psdocs, page, pcount, pscount, udict, pssdict, pdoc: this.pdoc, sid, hiddenTop,
+            hasGuidedSolution: !!guidedSolution?.view,
         };
     }
 
@@ -969,6 +1137,7 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
     @param('psid', Types.ObjectId)
     async postEditSolution(domainId: string, content: string, psid: ObjectId) {
         let psdoc = await solution.get(domainId, psid);
+        this.assertPinnedVisible(psdoc);
         if (!this.user.own(psdoc)) this.checkPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION);
         else this.checkPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION_SELF);
         psdoc = await solution.edit(domainId, psdoc.docId, content);
@@ -978,6 +1147,7 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
     @param('psid', Types.ObjectId)
     async postDeleteSolution(domainId: string, psid: ObjectId) {
         const psdoc = await solution.get(domainId, psid);
+        this.assertPinnedVisible(psdoc);
         if (!this.user.own(psdoc)) this.checkPerm(PERM.PERM_DELETE_PROBLEM_SOLUTION);
         else this.checkPerm(PERM.PERM_DELETE_PROBLEM_SOLUTION_SELF);
         await solution.del(domainId, psdoc.docId);
@@ -1065,6 +1235,25 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
     }
 }
 
+export class ProblemGuidedSolutionHandler extends ProblemDetailHandler {
+    async get() {
+        const guidedSolution = await this.getGuidedSolutionAccess();
+        if (!guidedSolution?.view) {
+            this.response.redirect = this.url('problem_detail', {
+                pid: this.pdoc.pid || this.pdoc.docId,
+                query: this.tdoc ? { tid: this.tdoc.docId } : {},
+            });
+            return;
+        }
+        this.response.template = 'problem_guided_solution.html';
+        this.response.body.guidedSolution = guidedSolution.view;
+        this.response.body.hasGuidedSolution = true;
+        this.response.body.page_name = this.tdoc?.rule === 'homework' ? 'homework_detail_problem' : 'problem_guided_solution';
+        this.response.body.client_page_name = 'problem_guided_solution';
+        this.UiContext.extraTitleContent = this.pdoc.title;
+    }
+}
+
 export class ProblemSolutionRawHandler extends ProblemDetailHandler {
     @param('psid', Types.ObjectId)
     @route('psrid', Types.ObjectId, true)
@@ -1075,6 +1264,7 @@ export class ProblemSolutionRawHandler extends ProblemDetailHandler {
         if (!accepted || !this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION_ACCEPT)) {
             this.checkPerm(PERM.PERM_VIEW_PROBLEM_SOLUTION);
         }
+        await this.assertGuidedSolutionUnlocked();
         if (psrid) {
             const [psdoc, psrdoc] = await solution.getReply(domainId, psid, psrid);
             if ((!psdoc) || psdoc.parentId !== this.pdoc.docId) throw new SolutionNotFoundError(psid, psrid);
@@ -1199,6 +1389,7 @@ export async function apply(ctx: Context) {
     ctx.Route('problem_file_download', '/p/:pid/file/:filename', ProblemFileDownloadHandler);
     ctx.Route('problem_solution', '/p/:pid/solution', ProblemSolutionHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_solution_detail', '/p/:pid/solution/:sid', ProblemSolutionHandler, PERM.PERM_VIEW_PROBLEM);
+    ctx.Route('problem_guided_solution', '/p/:pid/guided-solution', ProblemGuidedSolutionHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_solution_raw', '/p/:pid/solution/:psid/raw', ProblemSolutionRawHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_solution_reply_raw', '/p/:pid/solution/:psid/:psrid/raw', ProblemSolutionRawHandler, PERM.PERM_VIEW_PROBLEM);
     ctx.Route('problem_statistics', '/p/:pid/stat', ProblemStatisticsHandler, PERM.PERM_VIEW_PROBLEM);

@@ -121,6 +121,67 @@
     border-radius: 16px;
     background: #f4f7fb;
   }
+  .qs-guided-editor {
+    margin: 20px 0;
+    padding-top: 18px;
+    border-top: 1px solid rgba(30, 41, 59, 0.1);
+  }
+  .qs-guided-error {
+    margin: 0 0 14px;
+    padding: 10px 12px;
+    border: 1px solid #fecaca;
+    border-radius: 10px;
+    background: #fef2f2;
+    color: #b91c1c;
+    font-size: 13px;
+  }
+  .qs-guided-editor h2 { margin: 0; color: #111827; font-size: 18px; font-weight: 750; }
+  .qs-guided-editor > p { margin: 6px 0 16px; color: #526070; font-size: 13px; line-height: 1.65; }
+  .qs-guided-editor label { display: block; margin: 0 0 12px; color: #334155; font-size: 13px; font-weight: 650; }
+  .qs-guided-editor label > span { display: block; margin: 0 0 6px; }
+  .qs-guided-editor select { min-height: 42px; }
+  .qs-guided-sections {
+    display: grid;
+    gap: 7px;
+    max-height: 240px;
+    overflow: auto;
+    padding: 10px 12px;
+    border: 1px solid rgba(30, 41, 59, 0.12);
+    border-radius: 11px;
+    background: #fff;
+  }
+  .qs-guided-sections:empty::before { content: "置顶题解中没有可用的 Markdown 标题"; color: #64748b; font-weight: 400; }
+  .qs-guided-editor .qs-guided-section-option { display: flex; align-items: flex-start; gap: 8px; margin: 0 !important; color: #334155; font-weight: 500 !important; }
+  .qs-guided-section-option input { margin: 3px 0 0; }
+  .qs-guided-section-option code { color: #64748b; font-size: 11px; }
+  .qs-guided-picker-field { margin: 0 0 12px; color: #334155; font-size: 13px; font-weight: 650; }
+  .qs-guided-picker-field > span { display: block; margin: 0 0 6px; }
+  .qs-guided-stage {
+    margin-top: 12px;
+    padding-top: 14px;
+    border-top: 1px solid rgba(30, 41, 59, 0.1);
+  }
+  .qs-guided-stage__top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 10px; }
+  .qs-guided-stage__top strong { color: #1e293b; font-size: 14px; }
+  .qs-guided-stage__remove,
+  .qs-guided-stage__add {
+    min-height: 34px;
+    padding: 0 12px;
+    border: 1px solid rgba(30, 64, 175, 0.2);
+    border-radius: 9px;
+    background: #fff;
+    color: #1e40af;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .qs-guided-stage__fields { display: grid; grid-template-columns: minmax(0, 1fr) 130px; gap: 12px; }
+  .qs-guided-stage__add { margin-top: 4px; }
+  .qs-guided-stage__remove:hover,
+  .qs-guided-stage__add:hover { background: #eef3ff; }
+  .qs-guided-stage__remove:focus-visible,
+  .qs-guided-stage__add:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.35); outline-offset: 2px; }
+  .qs-guided-stage__add:disabled { opacity: 0.55; cursor: not-allowed; }
   .qs-problem-sheet .section__tab-container { margin: 0 0 12px; }
   .qs-problem-sheet .section__tab-header-item {
     border-radius: 8px 8px 0 0;
@@ -196,6 +257,7 @@
     .qs-hidden { min-height: 0; padding: 0; }
     .qs-problem-sheet { padding: 20px 16px; border-radius: 16px; }
     .qs-problem-hero h1 { font-size: 28px; }
+    .qs-guided-stage__fields { grid-template-columns: 1fr; gap: 0; }
   }
 </style>
 <div class="row qs-problem-page">
@@ -269,6 +331,54 @@
               <div><textarea data-editor{% if page_name == 'problem_edit' %} autofocus{% endif %} class="textbox auto-resize nojs--hide"></textarea></div>
               <textarea name="content" class="textbox hasjs--hide" data-markdown-upload style="height: 500px">{% if pdoc %}{{ pdoc['content']|toString }}{% else %}{% include 'partials/problem_default.md' %}{% endif %}</textarea>
             </div>
+            {% if page_name == 'problem_edit' %}
+            <section class="qs-guided-editor" aria-labelledby="qs-guided-title" data-guided-editor data-sources="{{ guidedSolutionSources|json }}">
+              <h2 id="qs-guided-title">分阶段解题引导</h2>
+              <p>内容直接取自置顶题解，不需要重复编写。按 Markdown 标题把算法分析和后续章节分配到开放阶段；阶段门槛按个人历史最高分递增，第一阶段为 0（首次正式评测后开放），最后一阶段门槛决定完整题解的开放时机。</p>
+              {% if guidedSolutionError %}
+              <div class="qs-guided-error" role="alert">{{ guidedSolutionError }}</div>
+              {% endif %}
+              {% if guidedSolutionSources.length %}
+              <label>
+                <span>置顶题解来源</span>
+                <select class="textbox" name="guidedSourceSolution" data-guided-source>
+                  <option value="" {% if not guidedSolution.sourceSolutionId %}selected{% endif %}>暂不设置</option>
+                  {% for source in guidedSolutionSources %}
+                  <option value="{{ source.id }}" {% if guidedSolution.sourceSolutionId == source.id %}selected{% endif %}>{{ source.title }}</option>
+                  {% endfor %}
+                </select>
+              </label>
+              {% else %}
+              <p class="form__help">当前题目还没有置顶题解。请先发布并置顶一篇带有 Markdown 标题的题解，再回来配置解题引导。</p>
+              <input type="hidden" name="guidedSourceSolution" value="">
+              {% endif %}
+              <div class="qs-guided-picker-field">
+                <span>题目分析（立即开放，选择置顶题解中的章节）</span>
+                <div class="qs-guided-sections" data-guided-analysis-picker data-selected="{{ guidedSolution.analysisSectionIds|json }}"></div>
+                <input type="hidden" name="guidedAnalysisSections" value="{{ guidedSolution.analysisSectionIds|json }}" data-guided-analysis-value>
+              </div>
+              <div data-guided-stages>
+                {% for stage in guidedSolution.stages %}
+                <section class="qs-guided-stage">
+                  <div class="qs-guided-stage__top">
+                    <strong>解锁阶段 {{ loop.index }}</strong>
+                    <button type="button" class="qs-guided-stage__remove" data-guided-remove>移除阶段</button>
+                  </div>
+                  <div class="qs-guided-stage__fields">
+                    <label><span>阶段标题</span><input class="textbox" name="guidedStageTitle" value="{{ stage.title }}" maxlength="80" required></label>
+                    <label><span>所需最高分</span><input class="textbox" name="guidedStageScore" type="number" min="0" max="100" step="1" value="{{ stage.requiredScore }}" required></label>
+                  </div>
+                  <div class="qs-guided-picker-field">
+                    <span>本阶段开放的题解章节</span>
+                    <div class="qs-guided-sections" data-guided-stage-picker data-selected="{{ stage.sectionIds|json }}"></div>
+                    <input type="hidden" name="guidedStageSections" value="{{ stage.sectionIds|json }}">
+                  </div>
+                </section>
+                {% endfor %}
+              </div>
+              <button type="button" class="qs-guided-stage__add" data-guided-add>添加解锁阶段</button>
+            </section>
+            {% endif %}
             <div class="qs-actions">
             {% if page_name == 'problem_edit' %}
               <button type="submit" class="rounded primary button">
@@ -343,4 +453,106 @@
   paint();
 })();
 </script>
+{% if page_name == 'problem_edit' %}
+<script>
+(function () {
+  var list = document.querySelector('[data-guided-stages]');
+  var add = document.querySelector('[data-guided-add]');
+  var editor = document.querySelector('[data-guided-editor]');
+  if (!list || !add || !editor) return;
+  var sources = [];
+  try { sources = JSON.parse(editor.getAttribute('data-sources') || '[]'); } catch (e) { sources = []; }
+  var sourceSelect = editor.querySelector('[data-guided-source]');
+  var analysisPicker = editor.querySelector('[data-guided-analysis-picker]');
+  var analysisValue = editor.querySelector('[data-guided-analysis-value]');
+
+  function currentSource() {
+    return sources.find(function (source) { return sourceSelect && source.id === sourceSelect.value; }) || null;
+  }
+
+  function selectedIds(value) {
+    try { return JSON.parse(value || '[]'); } catch (e) { return []; }
+  }
+
+  function renderPicker(picker, hidden, selected) {
+    if (!picker || !hidden) return;
+    var source = currentSource();
+    var available = source ? source.sections : [];
+    var availableIds = available.map(function (section) { return section.id; });
+    selected = selected.filter(function (id) { return availableIds.indexOf(id) !== -1; });
+    picker.textContent = '';
+    available.forEach(function (section) {
+      var label = document.createElement('label');
+      label.className = 'qs-guided-section-option';
+      label.style.marginLeft = Math.max(0, section.level - 1) * 12 + 'px';
+      var checkbox = document.createElement('input');
+      checkbox.type = 'checkbox';
+      checkbox.value = section.id;
+      checkbox.checked = selected.indexOf(section.id) !== -1;
+      var heading = document.createElement('span');
+      heading.textContent = section.heading;
+      var level = document.createElement('code');
+      level.textContent = 'H' + section.level;
+      label.appendChild(checkbox);
+      label.appendChild(heading);
+      label.appendChild(level);
+      checkbox.addEventListener('change', function () {
+        hidden.value = JSON.stringify([].map.call(picker.querySelectorAll('input:checked'), function (input) { return input.value; }));
+      });
+      picker.appendChild(label);
+    });
+    hidden.value = JSON.stringify(selected);
+  }
+
+  function renderAll(clearSelections) {
+    renderPicker(analysisPicker, analysisValue, clearSelections ? [] : selectedIds(analysisPicker && analysisPicker.getAttribute('data-selected')));
+    list.querySelectorAll('[data-guided-stage-picker]').forEach(function (picker) {
+      var hidden = picker.parentElement.querySelector('[name="guidedStageSections"]');
+      renderPicker(picker, hidden, clearSelections ? [] : selectedIds(picker.getAttribute('data-selected')));
+    });
+  }
+
+  function refreshTitles() {
+    list.querySelectorAll('.qs-guided-stage__top strong').forEach(function (label, index) {
+      label.textContent = '解锁阶段 ' + (index + 1);
+    });
+    var scoreFields = list.querySelectorAll('[name="guidedStageScore"]');
+    var lastScore = scoreFields.length ? Number(scoreFields[scoreFields.length - 1].value || 0) : -1;
+    add.disabled = list.children.length >= 8 || lastScore >= 100 || !currentSource();
+  }
+
+  list.addEventListener('input', refreshTitles);
+
+  add.addEventListener('click', function () {
+    if (list.children.length >= 8) return;
+    var scoreFields = list.querySelectorAll('[name="guidedStageScore"]');
+    var lastScore = scoreFields.length ? Number(scoreFields[scoreFields.length - 1].value || 0) : null;
+    if (lastScore >= 100) return;
+    var nextScore = lastScore === null ? 0 : Math.min(100, lastScore + 20);
+    var stage = document.createElement('section');
+    stage.className = 'qs-guided-stage';
+    stage.innerHTML = '<div class="qs-guided-stage__top"><strong></strong><button type="button" class="qs-guided-stage__remove" data-guided-remove>移除阶段</button></div>'
+      + '<div class="qs-guided-stage__fields"><label><span>阶段标题</span><input class="textbox" name="guidedStageTitle" maxlength="80" required></label>'
+      + '<label><span>所需最高分</span><input class="textbox" name="guidedStageScore" type="number" min="0" max="100" step="1" value="' + nextScore + '" required></label></div>'
+      + '<div class="qs-guided-picker-field"><span>本阶段开放的题解章节</span><div class="qs-guided-sections" data-guided-stage-picker data-selected="[]"></div>'
+      + '<input type="hidden" name="guidedStageSections" value="[]"></div>';
+    list.appendChild(stage);
+    renderPicker(stage.querySelector('[data-guided-stage-picker]'), stage.querySelector('[name="guidedStageSections"]'), []);
+    refreshTitles();
+    stage.querySelector('[name="guidedStageTitle"]').focus();
+  });
+
+  list.addEventListener('click', function (event) {
+    var remove = event.target.closest('[data-guided-remove]');
+    if (!remove) return;
+    remove.closest('.qs-guided-stage').remove();
+    refreshTitles();
+  });
+
+  if (sourceSelect) sourceSelect.addEventListener('change', function () { renderAll(true); refreshTitles(); });
+  renderAll(false);
+  refreshTitles();
+})();
+</script>
+{% endif %}
 {% endblock %}

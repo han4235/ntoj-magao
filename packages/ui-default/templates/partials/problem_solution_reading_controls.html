@@ -1,0 +1,64 @@
+<script>
+(function () {
+  var root = document.querySelector('.dtoj-problem-sub');
+  var focusBtn = document.querySelector('[data-solution-focus]');
+  var expandBtn = document.querySelector('[data-solution-expand]');
+  var wideBtn = document.querySelector('[data-solution-wide]');
+  if (!root || !focusBtn || !expandBtn || !wideBtn) return;
+
+  if (localStorage.getItem('dtoj-solution-focus') === '1') root.classList.add('is-focus');
+  if (localStorage.getItem('dtoj-solution-wide') === '1') root.classList.add('is-wide');
+
+  function contents() {
+    return document.querySelectorAll('.dtoj-solution-body .collapsible-content');
+  }
+  function toggleCount() {
+    return document.querySelectorAll('.dtoj-solution-body .collapsible-toggle__link').length;
+  }
+  function allExpanded() {
+    var list = contents();
+    if (!list.length) return false;
+    for (var i = 0; i < list.length; i += 1) {
+      if (!list[i].classList.contains('expanded')) return false;
+    }
+    return true;
+  }
+  function paint() {
+    var focus = root.classList.contains('is-focus');
+    focusBtn.classList.toggle('is-on', focus);
+    focusBtn.textContent = focus ? '退出纯享' : '纯享模式';
+    wideBtn.textContent = root.classList.contains('is-wide') ? '收窄' : '加宽';
+    expandBtn.hidden = toggleCount() === 0;
+    expandBtn.textContent = allExpanded() ? expandBtn.dataset.collapseLabel : expandBtn.dataset.expandLabel;
+  }
+  focusBtn.addEventListener('click', function () {
+    root.classList.toggle('is-focus');
+    localStorage.setItem('dtoj-solution-focus', root.classList.contains('is-focus') ? '1' : '0');
+    paint();
+  });
+  wideBtn.addEventListener('click', function () {
+    root.classList.toggle('is-wide');
+    localStorage.setItem('dtoj-solution-wide', root.classList.contains('is-wide') ? '1' : '0');
+    paint();
+  });
+  expandBtn.addEventListener('click', function () {
+    var want = !allExpanded();
+    var list = contents();
+    for (var i = 0; i < list.length; i += 1) {
+      if (list[i].classList.contains('expanded') === want) continue;
+      var link = list[i].querySelector('.collapsible-toggle__link');
+      if (link) link.click();
+    }
+  });
+  paint();
+  var body = document.querySelector('.dtoj-solution-body');
+  if (body && window.MutationObserver) {
+    new MutationObserver(paint).observe(body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['class'],
+    });
+  }
+})();
+</script>

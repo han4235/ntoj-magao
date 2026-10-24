@@ -135,7 +135,7 @@ export class ContestDetailBaseHandler extends Handler {
             {
                 name: 'contest_detail',
                 displayName: this.tdoc.title,
-                args: { tid, prefix: 'contest_detail' },
+                args: { tid, prefix: 'contest_detail', href: `/contest/${tid}` },
                 checker: () => true,
             },
             {

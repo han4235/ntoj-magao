@@ -5,98 +5,127 @@
 {% block content %}
 {{ set(UiContext, 'tdoc', tdoc) }}
 {{ set(UiContext, 'tsdoc', tsdoc) }}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-contest-problems { --ink: #111827; --muted: #5f6b7a; --brand: #2563eb; --brand-deep: #1e40af; --line: rgba(30, 41, 59, 0.09); width: min(calc(100% - 22px), 1180px); margin: 94px auto 56px; color: var(--ink); }
+  .dtoj-contest-problems .dtoj-contest-layout { display: grid; grid-template-columns: minmax(0, 1fr) 332px; align-items: start; gap: 22px; width: 100%; max-width: none; margin: 0; }
+  .dtoj-contest-problems .dtoj-contest-layout::before,
+  .dtoj-contest-problems .dtoj-contest-layout::after { display: none; }
+  .dtoj-contest-problems .dtoj-contest-layout > .columns { width: auto; min-width: 0; padding: 0; float: none; }
+  .dtoj-contest-problems .section { overflow: hidden; margin: 0 0 22px; border: 1px solid var(--line); border-radius: 22px; background: rgba(255, 255, 255, 0.96); box-shadow: 0 16px 40px rgba(28, 39, 64, 0.07); }
+  .dtoj-contest-problems .section__header { padding: 18px 22px 14px; border-bottom: 1px solid var(--line); background: transparent; }
+  .dtoj-contest-problems .section__title { margin: 0; color: var(--ink); font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: 19px; font-weight: 800; }
+  .dtoj-contest-problems .section__body { background: transparent; }
+  .dtoj-contest-problems .section__body.no-padding { overflow-x: auto; }
+  .dtoj-contest-problems .data-table { width: 100%; margin: 0; background: transparent; font-variant-numeric: tabular-nums; }
+  .dtoj-contest-problems .data-table thead th { padding-top: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); background: #f7f9fc; color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-contest-problems .data-table tbody tr:nth-child(even) td { background: #f9fbfd; }
+  .dtoj-contest-problems .data-table tbody tr:hover td { background: #f1f6fc; }
+  .dtoj-contest-problems .data-table tbody td { padding-top: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--line); vertical-align: middle; }
+  .dtoj-contest-problems .data-table tbody tr:last-child td { border-bottom: 0; }
+  .dtoj-contest-problems .dtoj-contest-aside { min-width: 0; }
+  .dtoj-contest-problems .dtoj-contest-sidebar { display: flex; flex-direction: column; gap: 12px; overflow: visible; margin: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+  .dtoj-contest-problems .dtoj-contest-sidebar > .contest-sidebar__bg { display: none; }
+  .dtoj-contest-problems .dtoj-contest-sidebar > div,
+  .dtoj-contest-problems .dtoj-contest-sidebar > .section__body { margin: 0; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 12px 28px rgba(28, 39, 64, 0.06); }
+  .dtoj-contest-problems .dtoj-contest-sidebar > .section__body { order: -1; }
+  .dtoj-contest-problems .dtoj-contest-info-title { margin: 0 0 14px; color: var(--ink); font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 16px; font-weight: 800; line-height: 1.3; }
+  .dtoj-contest-problems .dtoj-contest-sidebar dl.large.horizontal { display: grid; grid-template-columns: minmax(0, 37%) minmax(0, 1fr); gap: 6px 10px; margin: 0; }
+  .dtoj-contest-problems .dtoj-contest-sidebar dl.large.horizontal dt,
+  .dtoj-contest-problems .dtoj-contest-sidebar dl.large.horizontal dd { float: none; clear: none; width: auto; margin: 0; padding: 0; line-height: 1.45; }
+  .dtoj-contest-problems .dtoj-contest-sidebar dt { color: #66758a; font-size: 13px; font-weight: 600; }
+  .dtoj-contest-problems .dtoj-contest-sidebar dd { min-width: 0; color: var(--ink); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .dtoj-contest-problems .dtoj-contest-sidebar dd img { width: 20px; height: 20px; border-radius: 50%; vertical-align: middle; }
+  .dtoj-contest-problems .dtoj-contest-sidebar ol.menu { min-width: 0; max-width: 100%; margin: 0; padding: 0; list-style: none; }
+  .dtoj-contest-problems .dtoj-contest-sidebar .menu__link { display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: #3c4b5e; font-size: 16px; font-weight: 650; }
+  .dtoj-contest-problems .dtoj-contest-sidebar .menu__link:not(.disabled):hover { background: #f4f7fb; color: #243044; }
+  .dtoj-contest-problems .dtoj-contest-sidebar .menu__item.active .menu__link { background: #e7eefc; color: var(--brand); }
+  .dtoj-contest-problems .dtoj-contest-sidebar .menu__link .icon { flex: none; width: 18px; margin: 0; color: #7b8798; font-size: 18px; line-height: 1; text-align: center; }
+  .dtoj-contest-problems .dtoj-contest-sidebar .menu__seperator { height: 0; margin: 6px 12px; border: 0; border-top: 1px solid var(--line); }
+  .dtoj-contest-problems .section--clarifications .section__body { padding: 18px 22px; }
+  .dtoj-contest-problems .section--clarifications .section__body.no-padding { padding: 0; }
+  .dtoj-contest-problems .section--clarifications .button.primary { border-radius: 11px; }
+  .dtoj-contest-problems .dtoj-contest-layout > .medium-9 { margin-top: -46px; }
+  .dtoj-contest-problems .dtoj-contest-page-title { margin: 0 0 22px; color: #263e57; font-size: 30px; font-weight: 800; line-height: 1.3; }
+  .dtoj-contest-problems .dtoj-contest-problem-list { overflow: visible; border: 0; border-radius: 0; background: transparent; box-shadow: none; }
+  .dtoj-contest-problems .dtoj-contest-problem-list .section__header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 2px 14px; }
+  .dtoj-contest-problems .dtoj-contest-problem-list .section__title { color: #263e57; font-family: inherit; font-size: 21px; }
+  .dtoj-contest-problems .dtoj-contest-problem-count { color: #61768c; font-size: 13px; white-space: nowrap; }
+  .dtoj-contest-problems .dtoj-contest-problem-entries { margin: 0; padding: 0; list-style: none; }
+  .dtoj-contest-problems .dtoj-contest-problem-entry { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; min-height: 64px; border-bottom: 1px solid #dce5ec; }
+  .dtoj-contest-problems .dtoj-contest-problem-entry:first-child { border-top: 1px solid #dce5ec; }
+  .dtoj-contest-problems .dtoj-contest-problem-entry:hover { background: #f4f8fb; }
+  .dtoj-contest-problems .dtoj-contest-problem-link { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 64px; padding: 8px 12px; color: #1d567f; text-decoration: none; }
+  .dtoj-contest-problems .dtoj-contest-problem-link:hover { color: #164363; text-decoration: none; }
+  .dtoj-contest-problems .dtoj-contest-problem-letter { display: grid; flex: 0 0 36px; place-items: center; height: 36px; border-radius: 7px; background: #edf4fb; color: #386b95; font-size: 18px; font-weight: 800; }
+  .dtoj-contest-problems .dtoj-contest-problem-name { min-width: 0; font-size: 17px; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }
+  .dtoj-contest-problems .dtoj-contest-problem-arrow { flex: none; width: 19px; height: 19px; margin-left: auto; color: #6989a2; }
+  .dtoj-contest-problems .dtoj-contest-problem-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; max-width: 320px; margin: 0; padding: 8px 12px 8px 0; color: #61768c; font-size: 12px; font-variant-numeric: tabular-nums; }
+  .dtoj-contest-problems .dtoj-contest-problem-meta > div { display: flex; gap: 4px; }
+  .dtoj-contest-problems .dtoj-contest-problem-meta dt,
+  .dtoj-contest-problems .dtoj-contest-problem-meta dd { margin: 0; }
+  .dtoj-contest-problems .dtoj-contest-problem-meta dd { color: #52697d; font-weight: 650; }
+  .dtoj-contest-problems .dtoj-contest-problem-meta a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+  .dtoj-contest-problems .dtoj-contest-empty { margin: 0; padding: 28px 22px; color: #61768c; font-size: 15px; }
+  .dtoj-contest-problems .dtoj-contest-records .section__header,
+  .dtoj-contest-problems .section--clarifications > .section__header:first-child { padding: 18px 22px; }
+  .dtoj-contest-problems .section--clarifications .dtoj-contest-empty { padding: 10px 0; }
+  .dtoj-contest-problems :focus-visible { outline: 3px solid rgba(37, 99, 235, 0.5); outline-offset: 2px; }
+  @media (max-width: 900px) {
+    .dtoj-contest-problems { margin-top: 24px; }
+    .dtoj-contest-problems .dtoj-contest-layout { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-contest-problems .dtoj-contest-layout > .medium-9 { margin-top: 0; }
+  }
+  @media (max-width: 800px) {
+    .dtoj-contest-problems .section__header { padding: 15px 17px; }
+    .dtoj-contest-problems .data-table { min-width: 620px; }
+    .dtoj-contest-problems .section--clarifications .section__body { padding: 16px; }
+    .dtoj-contest-problems .dtoj-contest-problem-entry { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-contest-problems .dtoj-contest-problem-link { min-height: 54px; padding-bottom: 0; }
+    .dtoj-contest-problems .dtoj-contest-problem-meta { justify-content: flex-start; max-width: none; padding: 0 12px 12px 60px; }
+  }
+</style>
 {% set hasCorrection = correction and Object.keys(correction).length %}
-<div class="row" data-sticky-parent>
+<div class="dtoj-page dtoj-home dtoj-contest-problems">
+<div class="row dtoj-contest-layout" data-sticky-parent>
   <div class="medium-9 columns">
-    <div class="section">
+    <h1 class="dtoj-contest-page-title">比赛题目</h1>
+    <section class="section dtoj-contest-problem-list" aria-labelledby="dtoj-contest-problems-title">
       <div class="section__header">
-        <h1 class="section__title">{{ _('Problems') }}</h1>
+        <h2 class="section__title" id="dtoj-contest-problems-title">题目列表</h2>
+        <span class="dtoj-contest-problem-count">{{ tdoc.pids|length }} 道题目</span>
       </div>
-      <div class="section__body no-padding">
-        <table class="data-table">
-          <colgroup>
-          {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
-            <col class="col--status">
-            <col class="col--submit-at">
-          {% endif %}
-          {% if showScore %}
-            <col class="col--score">
-          {% endif %}
-            <col class="col--problem">
-          </colgroup>
-          <thead>
-            <tr>
+      <ol class="dtoj-contest-problem-entries">
+      {% for pid in tdoc.pids %}
+        {% set pdoc = pdict[pid] %}
+        {% set rdoc = rdict[psdict[pid].rid] if psdict[pid] and psdict[pid].rid else none %}
+        <li class="dtoj-contest-problem-entry">
+          <a class="dtoj-contest-problem-link" href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}">
+            <span class="dtoj-contest-problem-letter">{{ utils.getAlphabeticId(loop.index0) }}</span>
+            <span class="dtoj-contest-problem-name">{{ pdoc.title }}</span>
+            <svg class="dtoj-contest-problem-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"></path></svg>
+          </a>
+          <dl class="dtoj-contest-problem-meta">
             {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
-              <th class="col--status record-status--border">{{ _('Status') }}</th>
-              {% if hasCorrection %}
-                <th class="col--correction">{{ _('Correction') }}</th>
-              {% else %}
-                <th class="col--submit-at">{{ _('Last Submit At') }}</th>
-              {% endif %}
+            <div><dt>提交状态</dt><dd>{% if rdoc and canViewRecord and rdoc.status is defined %}<a href="{{ url('record_detail', rid=rdoc._id) }}">{{ model.builtin.STATUS_TEXTS[rdoc.status] }}</a>{% elif rdoc %}{{ _('Submitted') }}{% else %}{{ _('No Submissions') }}{% endif %}</dd></div>
+            <div><dt>提交时间</dt><dd>{{ datetimeSpan(rdoc._id)|safe if rdoc else '—' }}</dd></div>
+            {% if hasCorrection and correction[pid] %}<div><dt>补题</dt><dd><a href="{{ url('record_detail', rid=correction[pid].rid) }}">查看记录</a></dd></div>{% endif %}
             {% endif %}
-            {% if showScore %}
-              <th class="col--score">{{ _('Score') }}</th>
-            {% endif %}
-              <th class="col--problem">{{ _('Problem') }}</th>
-            </tr>
-          </thead>
-          <tbody>
-          {%- for pid in tdoc.pids -%}
-            <tr>
-            {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
-              {% if psdict[pid] and psdict[pid].rid %}
-                {% set rdoc = rdict[psdict[pid].rid] %}
-                {% if model.contest.canShowSelfRecord.call(handler, tdoc) %}
-                  {% set displayScore = ((tdoc.score[pid]|default(100)) * (psdict[pid].score|default(0)) / 100) if showScore else (psdict[pid].penaltyScore|default(psdict[pid].score)) %}
-                  {{ record.render_status_td(rdoc, displayScore=displayScore) }}
-                {% else %}
-                  <td class="col--status record-status--border"><a href="{{ url('record_detail', rid=rdoc._id) }}">{{ _('Submitted') }}</a></td>
-                {% endif %}
-                {% if not hasCorrection %}
-                  <td class="col--submit-at">{{ datetimeSpan(rdoc._id)|safe }}</td>
-                {% endif %}
-              {% else %}
-                <td class="col--status record-status--border">{{ _('No Submissions') }}</td>
-                {% if not hasCorrection %}
-                  <td class="col--submit-at">-</td>
-                {% endif %}
-              {% endif %}
-              {% if hasCorrection %}
-                {% if correction[pid] %}
-                  {{ record.render_status_td(rdict[correction[pid].rid], class="col--correction") }}
-                {% else %}
-                  <td class="col--correction">-</td>
-                {% endif %}
-              {% endif %}
-            {% endif %}
-            {% if showScore %}
-              <td class="col--score">{{ tdoc.score[pid]|default(100) }}</td>
-            {% endif %}
-              <td class="col--problem col--problem-name">
-                {{ problem.render_problem_title(pdict[pid], tdoc, alphabetic=true) }}
-                {% if pdict[pid].config.type != 'objective' and pdict[pid].config.type != 'submit_answer' %}
-                  <span class="problem__tag-item icon icon-stopwatch" style="font-size: .75rem;margin: 0;padding: 0 5px!important;">{{ pdict[pid].config.timeMax if pdict[pid].config.timeMax == pdict[pid].config.timeMin else pdict[pid].config.timeMin+'~'+pdict[pid].config.timeMax }}ms</span>
-                  <span class="problem__tag-item icon icon-comparison" style="font-size: .75rem;margin: 0;padding: 0 5px!important;">{{ pdict[pid].config.memoryMax if pdict[pid].config.memoryMax == pdict[pid].config.memoryMin else pdict[pid].config.memoryMin+'~'+pdict[pid].config.memoryMax }}MiB</span>
-                {% endif %}
-                {% if pdict[pid].config.type != 'objective' %}
-                  <a href="{{ url('problem_submit', pid=pid, query={tid:tdoc.docId}) }}" target="_blank" class="typo-a" style="float: right;"><span class="icon icon-send">{{ _('Submit') }}</span></a>
-                {% endif %}
-              </td>
-            </tr>
-          {%- endfor -%}
-          </tbody>
-        </table>
-      </div>
-    </div>
-    <div class="section">
+            {% if showScore %}<div><dt>题目分值</dt><dd>{{ tdoc.score[pid]|default(100) }}</dd></div>{% endif %}
+          </dl>
+        </li>
+      {% endfor %}
+      </ol>
+    </section>
+    <div class="section dtoj-contest-records">
       <div class="section__header">
-        <h1 class="section__title">{{ _('Submissions') }}</h1>
+        <h2 class="section__title">我的提交</h2>
       </div>
       <div class="section__body no-padding">
       {% if not canViewRecord %}
-        {{ nothing.render('According to the contest rules, you cannot view your submission details at current.', compact=true) }}
+        <p class="dtoj-contest-empty">根据比赛规则，你现在不能查看你的评测记录详情。</p>
       {% elif not rdocs.length %}
-        {{ nothing.render('Oh, there is no submission!', compact=true) }}
+        <p class="dtoj-contest-empty">暂无提交记录。</p>
       {% else %}
         <table class="data-table record_main__table">
           <colgroup>
@@ -132,11 +161,11 @@
     </div>
     <div class="section section--clarifications">
       <div class="section__header">
-        <h1 class="section__title">{{ _('Contest Clarifications') }}</h1>
+        <h2 class="section__title">比赛答疑</h2>
       </div>
       <div class="section__body">
       {% if not tcdocs.length %}
-        {{ nothing.render('Oh, there is no clarification!', compact=true) }}
+        <p class="dtoj-contest-empty">暂无答疑消息。</p>
       {% else %}
       <ul class="dczcomments__list">
         {% for doc in tcdocs %}
@@ -177,7 +206,7 @@
       </ul>
       {% endif %}
       </div>
-      {% if tsdoc.attend %}
+      {% if tsdoc.attend and model.contest.isOngoing(tdoc, tsdoc) %}
       <div class="section__header">
         <h1 class="section__title">{{ _('Send Clarification Request') }}</h1>
       </div>
@@ -205,11 +234,12 @@
             </div>
           </div>
           <button type="submit" class="rounded primary button">{{ _('Submit') }}</button>
+        </form>
       </div>
       {% endif %}
     </div>
   </div>
-  <div class="medium-3 columns" data-sticky="large">
+  <div class="medium-3 columns dtoj-contest-aside" data-sticky="large">
     {% if tdoc.privateFiles.length %}
     <div class="section side">
       <div class="section__header">
@@ -225,7 +255,9 @@
     </div>
     {% endif %}
     {% set owner_udoc = udict[tdoc.owner] %}
+    {% set dtojContestInfoCard = true %}
     {% include "partials/contest_sidebar.html" %}
   </div>
+</div>
 </div>
 {% endblock %}

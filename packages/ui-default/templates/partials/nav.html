@@ -247,6 +247,121 @@
     .dtoj-help-nav-cols { grid-template-columns: minmax(0, 1fr); }
     .dtoj-help-nav-col a { white-space: normal; }
   }
+  /* 首页采用独立的悬浮导航；其余页面仍沿用原有顶栏。 */
+  @media (min-width: 601px) {
+    body:has(.dtoj-home) .nav {
+      top: 16px;
+      left: 50%;
+      width: min(calc(100% - 32px), 1360px);
+      height: 64px;
+      transform: translateX(-50%);
+      box-sizing: border-box;
+      border: 1px solid rgba(43, 79, 92, 0.11);
+      border-radius: 999px;
+      background: #fff;
+      box-shadow: 0 12px 30px rgba(29, 55, 69, 0.12);
+    }
+    body:has(.dtoj-home) .nav > .row {
+      width: 100%;
+      max-width: none;
+      padding: 0 16px;
+      box-sizing: border-box;
+    }
+    body:has(.dtoj-home) .nav .nav__item {
+      height: 54px;
+      margin: 4px 0;
+      padding: 0 12px;
+      border: 0;
+      border-radius: 999px;
+      color: #405d67;
+      font-size: 14px;
+      font-weight: 650;
+      line-height: 54px;
+      white-space: nowrap;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__list-item { float: none; }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      height: 54px;
+      margin: 4px 0;
+      padding: 0 20px;
+      border: 0;
+      border-radius: 999px;
+      background: #eaf2f5;
+      color: #174754;
+      font-size: 14px;
+      font-weight: 750;
+      line-height: 1;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:is(:visited, :active) { color: #174754; }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:hover,
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:focus-visible {
+      background: #dceaf0;
+      color: #174754;
+    }
+    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:focus-visible {
+      outline: 3px solid rgba(37, 99, 235, 0.35);
+      outline-offset: 2px;
+    }
+    @media (min-width: 1300px) {
+      body:has(.dtoj-home) .nav {
+        width: fit-content;
+        max-width: calc(100% - 32px);
+      }
+      body:has(.dtoj-home) .nav > .row {
+        width: fit-content;
+        max-width: 100%;
+      }
+      body:has(.dtoj-home) .nav > .row > .columns {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        width: max-content;
+        max-width: 100%;
+        float: none;
+        padding: 0;
+      }
+      body:has(.dtoj-home) .nav .nav__list--main,
+      body:has(.dtoj-home) .nav .nav__list--secondary {
+        float: none;
+        flex: 0 0 max-content;
+        width: max-content;
+        max-width: 100%;
+        margin: 0;
+        white-space: nowrap;
+      }
+    }
+    body:has(.dtoj-home) .nav .nav__item:hover,
+    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn:hover,
+    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn:focus-visible {
+      background: #eef4f6;
+      color: #174754;
+    }
+    body:has(.dtoj-home) .nav .nav__item.nav--active {
+      background: #eaf2f5;
+      color: #174754;
+      font-weight: 750;
+    }
+    body:has(.dtoj-home) .nav .nav__item.nav--active::before {
+      top: -5px;
+      left: calc(50% - 20px);
+      width: 40px;
+      height: 3px;
+      border-radius: 999px;
+      background: #174754;
+      box-shadow: none;
+    }
+    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn { border: 0; }
+    body:has(.dtoj-home) .nav .nav__logo { height: 30px; margin: 17px 14px 17px 0; }
+    body:has(.dtoj-home) .nav--shadow { display: none; }
+  }
 </style>
 {%- macro nav_item(item) -%}
 {%- set isMsg = item.name == 'home_messages' -%}
@@ -255,7 +370,7 @@
 <li class="nav__list-item">
   {%- if item.args.href -%}
   {# 站外或子路径入口：直接给显式地址，不走路由名解析（url() 只认已注册的路由） #}
-  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
+  <a href="{{ item.args.href }}"{% if item.name == 'dtoj_joycode' %} target="_blank" rel="noopener" aria-label="{{ item.args.displayName }}"{% endif %} class="nav__item{% if item.args.prefix and page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
     {% if item.name == 'dtoj_joycode' %}<span class="dtoj-joycode-title">{% for letter in item.args.displayName %}<span class="dtoj-joycode-letter">{{ letter }}</span>{% endfor %}</span>{% else %}{{ _(item.displayName or item.name) }}{% endif %}
   </a>
   {%- else -%}
@@ -273,7 +388,9 @@
         <a href="/"><img class="nav__logo" src="{{ ctx.setting.get('ui-default.nav_logo_dark') }}"></a>
       </li>
       {%- for item in overrideNav|default(ui.getNodes('Nav')) -%}{% if item.checker(handler) %}
-        {% if item.name == 'training_main' %}
+        {% if item.name == 'contest_main' and overrideNav %}
+        <li class="nav__list-item"><a class="nav__item" href="{{ url('contest_main') }}">返回比赛列表</a></li>
+        {% elif item.name == 'training_main' %}
         <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('dtoj_training') or page_name.startsWith('homework') or page_name.startsWith('dtoj_contest') %} nav--active{% endif %}">
           <button type="button" class="nav__item dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_training') or page_name.startsWith('homework') or page_name.startsWith('dtoj_contest') %} nav--active{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-training">
             训练 <span class="dtoj-nav-caret" aria-hidden="true"></span>
@@ -378,7 +495,7 @@
       {% endif %}
       <li class="nav__list-item nojs--hide" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-user" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
         <a href="javascript:;" class="nav__item">
-          <span class="icon icon-global"></span>Language <span class="icon icon-expand_more"></span>
+          <span class="icon icon-global"></span>{{ '语言' if UserContext.viewLang.startsWith('zh') else _('Language') }} <span class="icon icon-expand_more"></span>
         </a>
         <ol class="dropdown-target menu" id="menu-nav-user">
           {%- for k, v in model.setting.SETTINGS_BY_KEY['viewLang'].range -%}

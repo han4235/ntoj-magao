@@ -6,7 +6,7 @@ description: >-
 
 # 青石发布
 
-仓库：`/Users/hanshilin/Desktop/hanshilin/magao/NOI/Hydro-magao`  
+仓库：`/Users/hanshilin/Desktop/hanshilin/magao/NOI/Hydro-magao`
 源码仓库：`ssh://git@ssh.github.com:443/mahao-lab/hydro-magao.git`，主干 `master`。本机远端名为 `mahao`。
 
 本地是 arm64，两台服务器是 amd64。禁止从 Mac `docker save` / `docker load` 到服务器。

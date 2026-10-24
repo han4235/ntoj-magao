@@ -3,8 +3,13 @@
 {% endif %}
 {% if tdoc %}
   {% if tdoc.rule == 'homework' %}
+    {% if page_name == 'homework_detail_problem_submit' %}
+      {% include "partials/problem_sidebar_information_card.html" %}
+    {% endif %}
+    {% if page_name != 'homework_detail_problem' %}
+      {% include "partials/homework_sidebar.html" %}
+    {% endif %}
     {% include "partials/problem_sidebar_homework.html" %}
-    {% include "partials/homework_sidebar.html" %}
   {% else %}
     {% include "partials/problem_sidebar_contest.html" %}
     {% include "partials/contest_sidebar.html" %}

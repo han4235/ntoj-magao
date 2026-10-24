@@ -14,6 +14,7 @@ import {
 } from '@hydrooj/utils/lib/utils';
 import { Context } from '../context';
 import { FileUploadError, NotFoundError, ProblemNotFoundError, ValidationError } from '../error';
+import type { GuidedSolutionConfig } from '../lib/guidedSolution';
 import type {
     Document, ProblemDict, ProblemStatusDoc, User,
 } from '../interface';
@@ -32,7 +33,9 @@ import SolutionModel from './solution';
 import storage from './storage';
 import SystemModel from './system';
 
-export interface ProblemDoc extends Document { }
+export interface ProblemDoc extends Document {
+    guidedSolution?: GuidedSolutionConfig | null;
+}
 export type Field = keyof ProblemDoc;
 
 const logger = new Logger('problem');

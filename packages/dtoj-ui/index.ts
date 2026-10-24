@@ -16,10 +16,14 @@ import {
 import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
+import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
-import { emptyHomeworks, hasHomeworkSubmission, homeworkRosterStats, myAttendedHomeworkIds, myCompletedHomeworks, classCompletedHomeworks, myHomeworkGroups } from './homeworkScope';
+import {
+    emptyHomeworks, hasHomeworkSubmission, homeworkRosterStats, homeworkHasAcceptedPids,
+    myAttendedHomeworkIds, myCompletedHomeworks, classCompletedHomeworks, myHomeworkGroups,
+} from './homeworkScope';
 import {
     addableGroupMembers, applyUserGroups, canManageGroups, groupAdminUids, groupCreators, groupOwnedBy,
     groupOwnerUids, groupUsageCounts, HIDDEN_DOMAIN_USER_IDS, joinableGroups, manageableGroups,
@@ -192,12 +196,13 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
     @param('to', Types.Date, true)
     @param('classQ', Types.String, true)
     @param('classGroup', Types.ArrayOf(Types.String, true), true)
+    @param('classTeacher', Types.PositiveInt, true)
     @param('classFrom', Types.Date, true)
     @param('classTo', Types.Date, true)
     async get(
         domainId: string, groupPicked: string[] = [], teacherPick: number, page = 1, q = '',
         fromDate = '', toDate = '', classQ = '', classGroupPicked: string[] = [],
-        classFromDate = '', classToDate = '',
+        classTeacherPick: number, classFromDate = '', classToDate = '',
     ) {
         const canViewAll = this.user.hasPerm(PERM.PERM_VIEW_HIDDEN_HOMEWORK);
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
@@ -206,6 +211,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         const isTeacher = !isAdmin && canViewAll;
         // 管理员按教师筛；教师、学生一律看自己的口径，传进来的 teacher 直接忽略
         const teacher = isAdmin && teacherPick ? teacherPick : null;
+        const classTeacher = isAdmin && classTeacherPick ? classTeacherPick : null;
 
         // 能看到的小组：管理员全部、教师只有自己名下的、学生只有自己加入的
         const groups = await UserModel.listGroup(domainId, canViewAll ? undefined : this.user._id);
@@ -221,25 +227,38 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (unknown) throw new NotAssignedError(unknown);
 
         const myGroups = loggedIn ? await myHomeworkGroups(domainId, this.user._id) : [];
-        const classroomGroups = myGroups.filter((name) => !/^\d+$/.test(name));
+        const classroomGroups = (canViewAll ? visibleGroups.map((gdoc) => gdoc.name) : myGroups)
+            .filter((name) => !/^\d+$/.test(name));
         const pickedClassGroups = [...new Set(classGroupPicked.map((name) => (name || '').trim()).filter(Boolean))];
         const unknownClassGroup = pickedClassGroups.find((name) => !classroomGroups.includes(name));
         if (unknownClassGroup) throw new NotAssignedError(unknownClassGroup);
         const attended = loggedIn ? await myAttendedHomeworkIds(domainId, this.user._id) : new Set<string>();
         const tz = this.user.timeZone || 'Asia/Shanghai';
 
-        // 学生的课堂练习直接来自其所属小组的备课；开课后持续可见，不因结束时间而收起。
-        // 训练章节来源的课时一开放就自动加入课程；TrainingModel.enroll 对重复参加有幂等保护。
+        // 学生看所属小组，教师看自己管理的小组，管理员看全部小组；开课后持续可见。
+        // 学生的训练章节课时一开放就自动加入课程；TrainingModel.enroll 对重复参加有幂等保护。
         const classroomLessons: any[] = [];
         let classroomRefreshAt: number | null = null;
         let classFrom = classFromDate;
         let classTo = classToDate;
+        const classTodayDefault = !classFrom && !classTo;
+        if (classTodayDefault) {
+            classFrom = moment().tz(tz).format('YYYY-MM-DD');
+            classTo = classFrom;
+        }
         if (classFrom && classTo && classFrom > classTo) [classFrom, classTo] = [classTo, classFrom];
-        if (loggedIn && !canViewAll && myGroups.length) {
+        if (loggedIn && classroomGroups.length) {
             const now = new Date();
+            const teacherGroups = classTeacher
+                ? visibleGroups.filter((gdoc) => ownerUidsOf(gdoc).has(classTeacher)).map((gdoc) => gdoc.name)
+                : classroomGroups;
+            const allowedClassGroups = teacherGroups.filter((name) => classroomGroups.includes(name));
+            const selectedClassGroups = pickedClassGroups.length
+                ? allowedClassGroups.filter((name) => pickedClassGroups.includes(name))
+                : allowedClassGroups;
             const classroomFilter: Record<string, any> = {
                 domainId,
-                group: { $in: pickedClassGroups.length ? pickedClassGroups : myGroups },
+                group: { $in: selectedClassGroups },
                 startAt: { $lte: now },
             };
             const classFromAt = classFrom ? moment.tz(classFrom, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
@@ -256,7 +275,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 .sort({ startAt: -1 }).toArray();
             const upcoming = await db.collection(LESSON_COLL).find({
                 domainId,
-                group: { $in: myGroups },
+                group: { $in: selectedClassGroups },
                 startAt: { $gt: now },
             }).sort({ startAt: 1 }).limit(1).toArray();
             const trainingIds = [...new Map(activeDocs
@@ -267,14 +286,16 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 ? await TrainingModel.getMulti(domainId, { docId: { $in: trainingIds } }).toArray()
                 : [];
             const trainingById = new Map(trainingDocs.map((doc) => [doc.docId.toHexString(), doc]));
-            for (const id of trainingIds) {
-                if (!trainingById.has(id.toHexString())) continue;
-                try {
-                    // eslint-disable-next-line no-await-in-loop
-                    await TrainingModel.enroll(domainId, id, this.user._id);
-                } catch (err) {
-                    const name = String((err as any)?.name || (err as any)?.constructor?.name || '');
-                    if (!name.includes('TrainingAlreadyEnroll')) throw err;
+            if (!canViewAll) {
+                for (const id of trainingIds) {
+                    if (!trainingById.has(id.toHexString())) continue;
+                    try {
+                        // eslint-disable-next-line no-await-in-loop
+                        await TrainingModel.enroll(domainId, id, this.user._id);
+                    } catch (err) {
+                        const name = String((err as any)?.name || (err as any)?.constructor?.name || '');
+                        if (!name.includes('TrainingAlreadyEnroll')) throw err;
+                    }
                 }
             }
             const classroomPids = [...new Set(activeDocs.flatMap((lesson) => lesson.pids || []))];
@@ -346,6 +367,13 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         // 这样查「这周要做哪些作业」时，跨周的作业不会漏掉。
         let from = fromDate;
         let to = toDate;
+        const hasHomeworkDateRange = Object.hasOwn(this.request.query, 'from')
+            || Object.hasOwn(this.request.query, 'to');
+        if (!from && !to && !hasHomeworkDateRange) {
+            const today = moment().tz(tz);
+            from = today.clone().startOf('isoWeek').subtract(1, 'week').format('YYYY-MM-DD');
+            to = today.format('YYYY-MM-DD');
+        }
         if (from && to && from > to) [from, to] = [to, from];
         const fromAt = from ? moment.tz(from, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
         const toAt = to ? moment.tz(to, 'YYYY-MM-DD', tz).endOf('day').toDate() : null;
@@ -496,9 +524,12 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (teacher) params.set('teacher', String(teacher));
         for (const name of picked) params.append('group', name);
         if (from) params.set('from', from);
+        else if (hasHomeworkDateRange) params.set('from', '');
         if (to) params.set('to', to);
+        else if (hasHomeworkDateRange) params.set('to', '');
         if (classQ) params.set('classQ', classQ);
         for (const name of pickedClassGroups) params.append('classGroup', name);
+        if (classTeacher) params.set('classTeacher', String(classTeacher));
         if (classFrom) params.set('classFrom', classFrom);
         if (classTo) params.set('classTo', classTo);
         this.response.body = {
@@ -522,7 +553,10 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             classQ,
             classFrom,
             classTo,
+            classTeacher,
+            classTodayDefault,
             classroomGroups,
+            showClassroom: loggedIn,
             hwSelfOnly: !canViewAll && loggedIn,
         };
         this.response.template = 'homework_main.html';
@@ -537,7 +571,12 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
 
         const groups = await myHomeworkGroups(domainId, this.user._id);
-        if (!groups.includes(lesson.group)) throw new NotAssignedError('classroom practice', id);
+        if (!groups.includes(lesson.group)) {
+            const managed = await manageableGroups(domainId, this.user);
+            if (!managed.some((group) => group.name === lesson.group)) {
+                throw new NotAssignedError('classroom practice', id);
+            }
+        }
 
         const pids = [...new Set(lesson.pids || [])];
         const pdict = pids.length ? await ProblemModel.getList(
@@ -682,7 +721,12 @@ class DtojHomeworkMergeHandler extends DtojDataHandler {
         }
 
         await ContestModel.edit(domainId, target.docId, {
-            title, pids, beginAt, penaltySince, endAt,
+            title,
+            pids,
+            beginAt,
+            penaltySince,
+            endAt,
+            problemAssignees: mergedProblemAssignees([target, ...rest]),
         });
 
         // 其余几份：附件、答疑先处理掉，再把作业本身删掉（contest.del 会清状态文档）
@@ -741,6 +785,33 @@ class DtojHomeworkUnclaimHandler extends DtojDataHandler {
 /** 这次作业算不算「我管得着」：作业归属（创建者/作业管理员）或有编辑任意作业的权限。 */
 function canManageHomework(handler: Handler, tdoc: any) {
     return handler.user.own(tdoc) || handler.user.hasPerm(PERM.PERM_EDIT_HOMEWORK);
+}
+
+/** 教师按题目设置完成名单；空名单会删掉该题的覆盖，恢复「全组都要完成」。 */
+class DtojHomeworkProblemAssigneesHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('pid', Types.PositiveInt)
+    @param('assignees', Types.ArrayOf(Types.PositiveInt), true)
+    async post(domainId: string, tid: ObjectId, pid: number, assignees: number[] = []) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+        if (!(tdoc.pids || []).includes(pid)) throw new ValidationError('pid');
+
+        const roster = (await homeworkRosterStats(domainId, [tdoc])).get(String(tdoc.docId))?.roster;
+        const students = await homeworkAssignOptions(domainId);
+        const eligible = new Set(students.students
+            .filter((student) => !roster || roster.has(student.uid))
+            .map((student) => student.uid));
+        const picked = [...new Set(assignees.map(Number))];
+        if (picked.some((uid) => !eligible.has(uid))) throw new ValidationError('assignees');
+
+        const problemAssignees = { ...(tdoc.problemAssignees || {}) };
+        if (picked.length) problemAssignees[pid] = picked;
+        else delete problemAssignees[pid];
+        await ContestModel.edit(domainId, tid, { problemAssignees });
+        this.response.redirect = this.url('homework_detail', { tid });
+    }
 }
 
 /**
@@ -1680,13 +1751,18 @@ export async function apply(ctx: Context) {
         const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));
         body.hwClaimed = stat?.claimed.size ?? (tdoc.attend || 0);
         body.hwUnclaimed = stat?.roster ? Math.max(0, stat.roster.size - stat.claimed.size) : null;
+        body.hwProblemAssignees = tdoc.problemAssignees || {};
+        const myRequiredPids = canManage ? [...tdoc.pids] : homeworkRequiredPids(tdoc, that.user._id);
+        body.hwRequiredPids = myRequiredPids;
+        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid).length;
+        if (canManage) {
+            const students = await homeworkAssignOptions(tdoc.domainId);
+            body.hwProblemMembers = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
+        }
         // 自己的完成度：每道题都 AC 才算做完。core 的 psdict 按查看者自己算，
         // 所以老师看这页时它永远是空的，不能拿它判断学生做没做完。
-        const myAc = new Set((body.tsdoc?.journal || [])
-            .filter((entry: any) => entry.status === STATUS.STATUS_ACCEPTED && tdoc.pids.includes(entry.pid))
-            .map((entry: any) => entry.pid));
         body.hwSelfDone = !!body.tsdoc?.attend && tdoc.pids.length > 0
-            && tdoc.pids.every((pid: number) => myAc.has(pid));
+            && homeworkHasAcceptedPids(myRequiredPids, body.tsdoc?.journal || []);
         // 老师/管理员还要看得到全班每道题的通过情况，不只是自己的
         if (!canManage && !that.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD)) return;
         const progress = await listHomeworkProgress(tdoc.domainId, tdoc, stat?.roster);
@@ -1700,6 +1776,24 @@ export async function apply(ctx: Context) {
             udict,
             studentNotes,
         };
+    });
+
+    // 成绩表复用 core 的 ContestScoreboard；给作业成绩表补上老师备注，权限与作业详情保持一致。
+    ctx.on('handler/after/ContestScoreboard#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        const tdoc = body?.tdoc;
+        if (!body || tdoc?.rule !== 'homework') return;
+        body.studentNotes = {};
+        if (!canManageHomework(that, tdoc)) return;
+        const userUids = Array.from(new Set<number>((body.rows || [])
+            .flatMap((row: any[]) => row)
+            .filter((cell: any) => cell?.type === 'user' && Number.isSafeInteger(cell.raw) && cell.raw > 0)
+            .map((cell: any) => cell.raw)));
+        const uids = Array.from(new Set<number>([
+            ...userUids,
+            ...userUids.flatMap((uid) => body.udict?.[uid]?.teamMembers || []),
+        ]));
+        body.studentNotes = await studentNotesForUsers(tdoc.domainId, uids);
     });
 
     // 认领后告诉老师。core 用 operation 字段派发 postAttend，钩子只报 #post，所以这里自己判
@@ -1718,13 +1812,15 @@ export async function apply(ctx: Context) {
         const tdoc = that.tdoc;
         if (!tdoc || tdoc.rule !== 'homework') return;
         const tsdoc = await ContestModel.getStatus(tdoc.domainId, tdoc.docId, that.user._id);
+        const required = homeworkRequiredPids(tdoc, that.user._id);
         const done = new Set<number>((tsdoc?.journal || [])
             .map((entry: any) => entry.pid)
-            .filter((pid: number) => tdoc.pids.includes(pid)));
-        if (done.size < tdoc.pids.length) return;
+            .filter((pid: number) => required.includes(pid)));
+        if (!required.length || done.size < required.length) return;
         await notifyHomeworkCompleted(
             tdoc.domainId, tdoc, that.user._id,
             that.url('homework_detail', { tid: tdoc.docId }),
+            required.length,
         );
     });
 
@@ -1746,6 +1842,10 @@ export async function apply(ctx: Context) {
 
     // 作业答疑的两条写入口，见 DtojHomeworkAskHandler / DtojHomeworkReplyHandler
     ctx.Route('homework_ask', '/homework/:tid/ask', DtojHomeworkAskHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route(
+        'homework_problem_assignees', '/homework/:tid/problem/:pid/assignees',
+        DtojHomeworkProblemAssigneesHandler, PERM.PERM_VIEW_HOMEWORK,
+    );
     ctx.Route('homework_ask_reply', '/homework/:tid/ask/:did/reply', DtojHomeworkReplyHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
 }

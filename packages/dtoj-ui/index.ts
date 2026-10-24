@@ -201,7 +201,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
     @param('classTo', Types.Date, true)
     @param('homeworkStatus', Types.ArrayOf(Types.String, true), true)
     @param('homeworkStatusSet', Types.PositiveInt, true)
-    @param('homeworkScroll', Types.Int, true)
+    @param('homeworkScroll', Types.Float, true)
     async get(
         domainId: string, groupPicked: string[] = [], teacherPick: number, page = 1, q = '',
         fromDate = '', toDate = '', classQ = '', classGroupPicked: string[] = [],

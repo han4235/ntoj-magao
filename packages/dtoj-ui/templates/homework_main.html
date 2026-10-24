@@ -116,6 +116,9 @@
   .dtoj-hw-chip[hidden] { display: none; }
   .dtoj-hw-tags-empty { margin: 0; padding: 8px 2px; color: var(--muted); font-size: 12px; }
   .dtoj-hw-page .dtoj-fields > .dtoj-hw-range-label { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; width: fit-content; max-width: 100%; }
+  .dtoj-hw-status-filter { display: flex; align-items: center; }
+  .dtoj-hw-page .dtoj-fields .dtoj-hw-range-label .dtoj-hw-status-checkbox { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; width: auto; color: var(--ink); font-size: 14px; white-space: nowrap; }
+  .dtoj-hw-status-checkbox input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--brand-deep); }
   .dtoj-hw-range {
     display: flex;
     align-items: center;
@@ -431,6 +434,7 @@
           {% for name in group %}<input type="hidden" name="group" value="{{ name }}">{% endfor %}
           {% if from %}<input type="hidden" name="from" value="{{ from }}">{% endif %}
           {% if to %}<input type="hidden" name="to" value="{{ to }}">{% endif %}
+          <input type="hidden" name="homeworkScroll" value="{{ homeworkScroll }}" data-homework-scroll>
           <div class="dtoj-fields">
             <div class="dtoj-hw-filter-tags">
               {% if isAdmin %}
@@ -537,13 +541,15 @@
       {% endif %}
 
       <section class="dtoj-hw-board">
-        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2><p>默认显示上周一至今天的作业，可调整时间范围。{% if hwSelfOnly %}老师另外布置给你的作业会列在这里。{% endif %}</p></div></header>
+        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2><p>默认显示上周一至今天且进行中的作业，可调整时间范围或取消状态筛选查看全部。{% if hwSelfOnly %}老师另外布置给你的作业会列在这里。{% endif %}</p></div></header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
           {% if classQ %}<input type="hidden" name="classQ" value="{{ classQ }}">{% endif %}
           {% for name in classGroup %}<input type="hidden" name="classGroup" value="{{ name }}">{% endfor %}
           {% if classFrom %}<input type="hidden" name="classFrom" value="{{ classFrom }}">{% endif %}
           {% if classTo %}<input type="hidden" name="classTo" value="{{ classTo }}">{% endif %}
           {% if classTeacher %}<input type="hidden" name="classTeacher" value="{{ classTeacher }}">{% endif %}
+          <input type="hidden" name="homeworkScroll" value="{{ homeworkScroll }}" data-homework-scroll>
+          <input type="hidden" name="homeworkStatusSet" value="1">
           <div class="dtoj-fields">
             <div class="dtoj-hw-filter-tags">
               {% if isAdmin %}
@@ -580,11 +586,17 @@
                 </div>
               </div>
             </div>
-            <div class="dtoj-hw-range-label" role="group" aria-label="课后作业时间范围">
-              <span class="dtoj-hw-range">
+            <div class="dtoj-hw-range-label">
+              <span class="dtoj-hw-range" role="group" aria-label="课后作业时间范围">
                 <input type="date" class="textbox" name="from" value="{{ from }}" aria-label="课后作业起始日期">
                 <span class="dtoj-hw-range-sep">—</span>
                 <input type="date" class="textbox" name="to" value="{{ to }}" aria-label="课后作业结束日期">
+              </span>
+              <span class="dtoj-hw-status-filter">
+                <label class="dtoj-hw-status-checkbox">
+                  <input type="checkbox" name="homeworkStatus" value="in-progress"{% if homeworkStatus.includes('in-progress') %} checked{% endif %}>
+                  <span>进行中</span>
+                </label>
               </span>
               <button type="submit" class="dtoj-hw-chip is-selected dtoj-hw-filter-submit">筛选</button>
             </div>
@@ -597,7 +609,7 @@
         </form>
         {% if not tdocs.length %}
         <div class="dtoj-hw-empty">
-          {% if q or group|length or teacher or from or to %}
+          {% if q or group|length or teacher or from or to or homeworkStatus|length %}
           <h2>没有符合条件的作业</h2>
           <p>换个关键字、调一下时间范围，或者把教师、小组筛选清掉再看看。</p>
           <a class="dtoj-hw-reset" href="{{ url('homework_main') }}">清空筛选</a>
@@ -798,6 +810,27 @@
       // 服务端现在会把这种情况当成「已经并过」，按钮这边顺手也按住，别让人看见一次白屏跳转。
       dialog.addEventListener('submit', function () {
         if (submit) submit.disabled = true;
+      });
+    });
+  }());
+
+  // 筛选用 GET 刷新页面时保留当前位置，回到筛选前正在查看的区域。
+  (function () {
+    var top = {{ homeworkScroll or 0 }};
+    if (top > 0) {
+      window.addEventListener('load', function () {
+        window.requestAnimationFrame(function () {
+          window.requestAnimationFrame(function () { window.scrollTo(0, top); });
+        });
+      }, { once: true });
+    }
+    document.querySelectorAll('[data-hw-filter]').forEach(function (form) {
+      var scroll = form.querySelector('[data-homework-scroll]');
+      if (!scroll) return;
+      var remember = function () { scroll.value = String(window.scrollY); };
+      form.addEventListener('submit', remember);
+      form.addEventListener('click', function (event) {
+        if (event.target.closest && event.target.closest('button[type="submit"]')) remember();
       });
     });
   }());

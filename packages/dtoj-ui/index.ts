@@ -199,10 +199,14 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
     @param('classTeacher', Types.PositiveInt, true)
     @param('classFrom', Types.Date, true)
     @param('classTo', Types.Date, true)
+    @param('homeworkStatus', Types.ArrayOf(Types.String, true), true)
+    @param('homeworkStatusSet', Types.PositiveInt, true)
+    @param('homeworkScroll', Types.Int, true)
     async get(
         domainId: string, groupPicked: string[] = [], teacherPick: number, page = 1, q = '',
         fromDate = '', toDate = '', classQ = '', classGroupPicked: string[] = [],
         classTeacherPick: number, classFromDate = '', classToDate = '',
+        homeworkStatusPicked: string[] = [], homeworkStatusSetPick = 0, homeworkScrollPick = 0,
     ) {
         const canViewAll = this.user.hasPerm(PERM.PERM_VIEW_HIDDEN_HOMEWORK);
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
@@ -385,6 +389,29 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             filter.$and = [...(filter.$and || []), range];
         }
 
+        const validHomeworkStatuses = ['in-progress'];
+        const homeworkStatus = homeworkStatusSetPick
+            ? [...new Set(homeworkStatusPicked.filter((status) => validHomeworkStatuses.includes(status)))]
+            : ['in-progress'];
+        if (homeworkStatus.length) {
+            const candidates = await ContestModel.getMulti(domainId, filter)
+                .sort({ penaltySince: -1, endAt: -1, beginAt: -1, _id: -1 }).toArray();
+            const candidateStats = canViewAll
+                ? await homeworkRosterStats(domainId, candidates)
+                : new Map<string, { roster: Set<number> | null, claimed: Set<number> }>();
+            const completed = canViewAll
+                ? await classCompletedHomeworks(domainId, candidates, candidateStats)
+                : loggedIn
+                    ? await myCompletedHomeworks(domainId, this.user._id, candidates)
+                    : new Set<string>();
+            const statusIds = candidates
+                .filter((tdoc) => homeworkStatus.includes(
+                    completed.has(String(tdoc.docId)) ? 'completed' : 'in-progress',
+                ))
+                .map((tdoc) => tdoc.docId);
+            filter._id = { $in: statusIds };
+        }
+
         const cursor = ContestModel.getMulti(domainId, filter)
             .sort({ penaltySince: -1, endAt: -1, beginAt: -1, _id: -1 });
         const [tdocs, tpcount] = await this.paginate(cursor, page, 'contest');
@@ -532,6 +559,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (classTeacher) params.set('classTeacher', String(classTeacher));
         if (classFrom) params.set('classFrom', classFrom);
         if (classTo) params.set('classTo', classTo);
+        params.set('homeworkStatusSet', '1');
+        for (const status of homeworkStatus) params.append('homeworkStatus', status);
         this.response.body = {
             tdocs: rows,
             classroomLessons,
@@ -554,6 +583,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             classFrom,
             classTo,
             classTeacher,
+            homeworkStatus,
+            homeworkScroll: homeworkScrollPick,
             classTodayDefault,
             classroomGroups,
             showClassroom: loggedIn,
@@ -1757,7 +1788,9 @@ export async function apply(ctx: Context) {
         body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid).length;
         if (canManage) {
             const students = await homeworkAssignOptions(tdoc.domainId);
-            body.hwProblemMembers = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
+            const members = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
+            const studentNotes = await studentNotesForUsers(tdoc.domainId, members.map((member) => member.uid));
+            body.hwProblemMembers = members.map((member) => ({ ...member, note: studentNotes[member.uid] || '' }));
         }
         // 自己的完成度：每道题都 AC 才算做完。core 的 psdict 按查看者自己算，
         // 所以老师看这页时它永远是空的，不能拿它判断学生做没做完。

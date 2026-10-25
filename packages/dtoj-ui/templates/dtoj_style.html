@@ -1824,6 +1824,200 @@
     .dtoj-scroll-top { left: 8px; width: 40px; height: 48px; }
   }
   .dtoj-record-detail-page .dtoj-shell { display: flex; flex-direction: column; gap: var(--s5); }
+  .dtoj-ac-celebration {
+    position: fixed;
+    z-index: 1600;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+    pointer-events: none;
+    background: rgba(10, 21, 39, 0.48);
+    animation: dtoj-ac-fade 4.2s ease-out forwards;
+  }
+  .dtoj-ac-celebration__scene {
+    position: relative;
+    z-index: 2;
+    width: min(1000px, 96vw);
+    aspect-ratio: 1.25;
+    max-height: 94vh;
+    animation: dtoj-ac-scene-arrive 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .dtoj-ac-celebration__ribbons {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+  .dtoj-ac-celebration__ribbon {
+    fill: none;
+    stroke-width: 48;
+    stroke-linecap: round;
+    opacity: 0.96;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: dtoj-ac-ribbon-draw 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  .dtoj-ac-celebration__ribbon--blue { stroke: url(#dtoj-ac-blue); }
+  .dtoj-ac-celebration__ribbon--pink { stroke: url(#dtoj-ac-pink); }
+  .dtoj-ac-celebration__ribbon--gold { stroke: url(#dtoj-ac-gold); }
+  .dtoj-ac-celebration__ribbon--green { stroke: url(#dtoj-ac-green); }
+  .dtoj-ac-celebration__ribbon-glint {
+    fill: none;
+    stroke: rgba(255, 255, 255, 0.62);
+    stroke-width: 5;
+    stroke-linecap: round;
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: dtoj-ac-ribbon-draw 1.25s cubic-bezier(0.16, 1, 0.3, 1) 0.08s forwards;
+  }
+  .dtoj-ac-celebration__fireworks {
+    stroke: #ffdc42;
+    stroke-width: 8;
+    opacity: 0;
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: dtoj-ac-firework-flash 0.72s ease-out 0.28s both;
+  }
+  .dtoj-ac-celebration__sparkles {
+    fill: #ffe33d;
+    stroke: #fff;
+    stroke-width: 3;
+    stroke-linejoin: round;
+    filter: drop-shadow(0 3px 4px rgba(9, 77, 134, 0.28));
+    animation: dtoj-ac-sparkle-pop 0.7s cubic-bezier(0.16, 1, 0.3, 1) 0.25s both;
+  }
+  .dtoj-ac-celebration__badge {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: min(440px, 70vw);
+    height: auto;
+    overflow: visible;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 18px 18px rgba(0, 34, 79, 0.34));
+    animation: dtoj-ac-badge-arrive 0.76s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
+  }
+  .dtoj-ac-celebration__badge-outer {
+    fill: #087bb7;
+    stroke: #fff;
+    stroke-width: 12;
+    stroke-linejoin: round;
+  }
+  .dtoj-ac-celebration__badge-inner {
+    fill: #fff;
+    stroke: #16afe9;
+    stroke-width: 7;
+    stroke-linejoin: round;
+  }
+  .dtoj-ac-celebration__badge-flash {
+    fill: #fff7c3;
+    opacity: 0.86;
+  }
+  .dtoj-ac-celebration__message {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    width: min(300px, 59vw);
+    transform: translate(-50%, -50%);
+    text-align: center;
+    text-shadow: 0 2px 0 rgba(255, 255, 255, 0.7);
+    animation: dtoj-ac-message-arrive 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both;
+  }
+  .dtoj-ac-celebration__message span {
+    color: #b87500;
+    font-size: clamp(22px, 4.3vw, 39px);
+    font-weight: 900;
+    line-height: 1.25;
+  }
+  .dtoj-ac-celebration__message strong {
+    color: #e6532a;
+    font-size: clamp(30px, 5.4vw, 50px);
+    font-weight: 900;
+    line-height: 1.15;
+  }
+  .dtoj-ac-celebration__particle {
+    position: absolute;
+    z-index: 1;
+    top: var(--y);
+    left: var(--x);
+    width: var(--size);
+    height: calc(var(--size) * 0.62);
+    border-radius: 2px;
+    background: var(--color);
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+    opacity: 0;
+    animation: dtoj-ac-confetti var(--duration) cubic-bezier(0.16, 1, 0.3, 1) var(--delay) both;
+  }
+  .dtoj-ac-celebration__particle--diamond {
+    clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%);
+  }
+  .dtoj-ac-celebration__particle--dot {
+    width: calc(var(--size) * 0.72);
+    height: calc(var(--size) * 0.72);
+    border-radius: 50%;
+  }
+  .dtoj-ac-celebration__particle--star {
+    width: calc(var(--size) * 1.2);
+    height: calc(var(--size) * 1.2);
+    clip-path: polygon(50% 0, 62% 34%, 98% 36%, 70% 58%, 80% 94%, 50% 73%, 20% 94%, 30% 58%, 2% 36%, 38% 34%);
+  }
+  @keyframes dtoj-ac-fade {
+    0%, 100% { opacity: 0; }
+    7%, 82% { opacity: 1; }
+  }
+  @keyframes dtoj-ac-scene-arrive {
+    from { opacity: 0; transform: scale(0.84); }
+    to { opacity: 1; transform: scale(1); }
+  }
+  @keyframes dtoj-ac-ribbon-draw {
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes dtoj-ac-firework-flash {
+    0% { opacity: 0; transform: scale(0.45); }
+    35% { opacity: 1; }
+    100% { opacity: 0.15; transform: scale(1.18); }
+  }
+  @keyframes dtoj-ac-sparkle-pop {
+    from { opacity: 0; transform: scale(0.45) rotate(-20deg); }
+    to { opacity: 1; transform: scale(1) rotate(0); }
+  }
+  @keyframes dtoj-ac-badge-arrive {
+    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.56) rotate(-9deg); }
+    68% { opacity: 1; transform: translate(-50%, -50%) scale(1.045) rotate(2deg); }
+    100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); }
+  }
+  @keyframes dtoj-ac-message-arrive {
+    from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); }
+    to { opacity: 1; transform: translate(-50%, -50%); }
+  }
+  @keyframes dtoj-ac-confetti {
+    0% { opacity: 0; transform: translate3d(0, 0, 0) rotate(0) scale(0.25); }
+    13% { opacity: 1; }
+    100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rotation)) scale(0.72); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-ac-celebration, .dtoj-ac-celebration__scene, .dtoj-ac-celebration__badge,
+    .dtoj-ac-celebration__ribbon, .dtoj-ac-celebration__ribbon-glint,
+    .dtoj-ac-celebration__fireworks, .dtoj-ac-celebration__sparkles,
+    .dtoj-ac-celebration__message, .dtoj-ac-celebration__particle { animation: none; }
+    .dtoj-ac-celebration__ribbon, .dtoj-ac-celebration__ribbon-glint { stroke-dashoffset: 0; }
+    .dtoj-ac-celebration__fireworks { opacity: 0.75; }
+    .dtoj-ac-celebration__particle { display: none; }
+  }
+  @media (max-width: 560px) {
+    .dtoj-ac-celebration__scene { width: 100vw; aspect-ratio: 1.05; }
+    .dtoj-ac-celebration__badge { width: min(370px, 78vw); }
+    .dtoj-ac-celebration__message { width: min(250px, 64vw); }
+    .dtoj-ac-celebration__message span { font-size: clamp(20px, 5.2vw, 29px); }
+    .dtoj-ac-celebration__message strong { font-size: clamp(27px, 7vw, 38px); }
+  }
   .dtoj-record-head { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: var(--s4) var(--s5); }
   .dtoj-record-head h1 { margin: 0 0 var(--s4); font-size: 1.35rem; font-weight: 700; }
   .dtoj-record-rid { color: var(--accent); margin-right: var(--s2); }

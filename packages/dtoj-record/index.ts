@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
 import {
-    Context, PERM, ProblemModel, RecordModel, STATUS, STATUS_CODES, STATUS_SHORT_TEXTS, STATUS_TEXTS,
+    Context, PERM, ProblemModel, RecordModel, STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS,
     SettingModel, Types, UserModel, canViewAllDomainRecords, param,
 } from 'hydrooj';
 import { RecordNotFoundError } from 'hydrooj/src/error';
@@ -14,7 +14,10 @@ import {
     canViewRecordSourceCode,
 } from './recordAccess';
 import { DtojDataHandler, dropEarlierRoutes, queryString, studentNotesForUsers } from 'dtoj-ui';
-import { buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView, canViewProblemTestdataFiles } from './dtojRecordDetail';
+import {
+    buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
+    canViewProblemTestdataFiles, recordStatusTone,
+} from './dtojRecordDetail';
 
 function memoryText(kb: number) {
     let s = kb * 1024;
@@ -118,7 +121,7 @@ class DtojRecordHandler extends DtojDataHandler {
             return {
                 id: rdoc._id,
                 statusKey: recordStatusLabel(rdoc.status),
-                code: STATUS_CODES[rdoc.status] || '',
+                code: recordStatusTone(rdoc.status),
                 progress: running.has(rdoc.status) && typeof rdoc.progress === 'number' ? rdoc.progress : null,
                 score: typeof rdoc.score === 'number' ? rdoc.score : '—',
                 time: rdoc.time ? `${Math.round(rdoc.time)}ms` : '—',

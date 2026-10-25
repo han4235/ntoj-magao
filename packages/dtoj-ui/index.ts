@@ -594,6 +594,53 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
     }
 }
 
+/** 教师查看课堂练习时，按组员的每题最新记录汇总进度。 */
+async function classroomGroupProgress(domainId: string, uids: number[], pids: number[]) {
+    const statusRows = await Promise.all(uids.map(async (uid) => [
+        uid,
+        pids.length ? await ProblemModel.getListStatus(domainId, uid, pids) : {},
+    ] as const));
+    const statusByUid = new Map<number, Record<number, any>>();
+    for (const [uid, statuses] of statusRows) statusByUid.set(uid, statuses);
+    const recordIds = [...new Map(statusRows.flatMap(([, statuses]) => Object.values(statuses)
+        .filter((status: any) => status.rid instanceof ObjectId)
+        .map((status: any) => [status.rid.toHexString(), status.rid] as const))).values()];
+    const records = recordIds.length ? await RecordModel.getMulti(domainId, {
+        _id: { $in: recordIds }, uid: { $in: uids }, pid: { $in: pids },
+    }).project<{ _id: ObjectId, uid: number, pid: number, status: number }>({
+        _id: 1, uid: 1, pid: 1, status: 1,
+    }).toArray() : [];
+    const recordById = new Map(records.map((record) => [record._id.toHexString(), record]));
+    const byPid: Record<number, { ac: number, submitted: number, total: number, lastAt: Date | null }> = {};
+    for (const pid of pids) byPid[pid] = { ac: 0, submitted: 0, total: uids.length, lastAt: null };
+
+    const rows = uids.map((uid) => {
+        let done = 0;
+        let submitted = 0;
+        let lastAt: Date | null = null;
+        const statuses = statusByUid.get(uid) || {};
+        for (const pid of pids) {
+            const status = statuses[pid];
+            if (!status) continue;
+            const record = status.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
+            const statusCode = record?.status ?? status.status;
+            const cell = byPid[pid];
+            submitted += 1;
+            cell.submitted += 1;
+            if (statusCode === STATUS.STATUS_ACCEPTED) {
+                done += 1;
+                cell.ac += 1;
+            }
+            const at = record?._id.getTimestamp?.();
+            if (at && (!lastAt || at > lastAt)) lastAt = at;
+            if (at && (!cell.lastAt || at > cell.lastAt)) cell.lastAt = at;
+        }
+        return { uid, done, submitted, total: pids.length, lastAt };
+    }).sort((a, b) => (a.done - b.done) || (a.uid - b.uid));
+
+    return { rows, byPid };
+}
+
 /** 学生查看已开放课时的个人练习进度；仅返回当前登录者自己的题目状态。 */
 class DtojClassroomLessonHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
@@ -602,12 +649,18 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
 
         const groups = await myHomeworkGroups(domainId, this.user._id);
-        if (!groups.includes(lesson.group)) {
-            const managed = await manageableGroups(domainId, this.user);
-            if (!managed.some((group) => group.name === lesson.group)) {
-                throw new NotAssignedError('classroom practice', id);
-            }
+        const managedGroups = await manageableGroups(domainId, this.user);
+        const managedGroup = managedGroups.find((group) => group.name === lesson.group);
+        const canViewGroupProgress = !!managedGroup
+            || this.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD);
+        if (!groups.includes(lesson.group) && !canViewGroupProgress) {
+            throw new NotAssignedError('classroom practice', id);
         }
+
+        // 学生页只展示自己的提交；教师与有隐藏成绩查看权的管理员沿用作业详情的口径看全组。
+        const groupDoc = managedGroup || (canViewGroupProgress
+            ? (await UserModel.listGroup(domainId, undefined, [lesson.group])).find((group) => group.name === lesson.group)
+            : null);
 
         const pids = [...new Set(lesson.pids || [])];
         const pdict = pids.length ? await ProblemModel.getList(
@@ -629,7 +682,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         }).project<{ _id: ObjectId, status: number }>({ _id: 1, status: 1 }).toArray() : [];
         const recordDict = Object.fromEntries(recordRows.map((record) => [record._id.toHexString(), record]));
 
-        const problems = pids.map((pid) => {
+        const personalProblems = pids.map((pid) => {
             const pdoc = pdict[pid];
             const status = pdoc?.pid ? statusDict[pid] : null;
             const record = status?.rid ? recordDict[status.rid.toHexString()] : null;
@@ -651,9 +704,31 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 rid: record?._id,
             };
         });
-        const acceptedCount = problems.filter((problem) => problem.state === 'accepted').length;
-        const attemptedCount = problems.filter((problem) => problem.state !== 'todo').length;
+
+        const rosterUids = canViewGroupProgress
+            ? [...new Set((groupDoc?.uids || []).filter((uid) => Number.isSafeInteger(uid) && uid > 0))]
+            : [];
+        let groupProgress: Awaited<ReturnType<typeof classroomGroupProgress>> | null = null;
+        let progressUsers: Record<number, any> = {};
+        let studentNotes: Record<number, string> = {};
+        if (canViewGroupProgress) {
+            [groupProgress, progressUsers, studentNotes] = await Promise.all([
+                classroomGroupProgress(domainId, rosterUids, visiblePids),
+                UserModel.getListForRender(domainId, rosterUids, false),
+                studentNotesForUsers(domainId, rosterUids),
+            ]);
+        }
+        const problems = personalProblems.map((problem) => ({
+            ...problem,
+            group: groupProgress?.byPid[problem.pid] || null,
+        }));
+        const acceptedCount = personalProblems.filter((problem) => problem.state === 'accepted').length;
+        const attemptedCount = personalProblems.filter((problem) => problem.state !== 'todo').length;
+        const groupAcceptedCount = groupProgress?.rows.reduce((sum, row) => sum + row.done, 0) || 0;
+        const groupAttemptedCount = groupProgress?.rows.reduce((sum, row) => sum + row.submitted, 0) || 0;
+        const groupTotalCount = groupProgress?.rows.reduce((sum, row) => sum + row.total, 0) || 0;
         const tz = this.user.timeZone || 'Asia/Shanghai';
+        const now = new Date();
 
         this.response.template = 'classroom_lesson_detail.html';
         this.response.body = {
@@ -661,11 +736,24 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             group: lesson.group,
             start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
             end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+            state: now < lesson.startAt ? '未开始' : now < lesson.endAt ? '进行中' : '已结束',
+            stateKey: now < lesson.startAt ? 'soon' : now < lesson.endAt ? 'live' : 'done',
             problems,
             acceptedCount,
             attemptedCount,
             total: problems.length,
             progress: problems.length ? Math.round(acceptedCount * 100 / problems.length) : 0,
+            canViewGroupProgress,
+            groupMemberCount: rosterUids.length,
+            groupProgress: groupProgress ? {
+                ...groupProgress,
+                udict: progressUsers,
+                studentNotes,
+                acceptedCount: groupAcceptedCount,
+                attemptedCount: groupAttemptedCount,
+                totalCount: groupTotalCount,
+                progress: groupTotalCount ? Math.round(groupAcceptedCount * 100 / groupTotalCount) : 0,
+            } : null,
             trainingId: lesson.trainingId,
         };
     }

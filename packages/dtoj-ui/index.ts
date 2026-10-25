@@ -404,11 +404,12 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 : loggedIn
                     ? await myCompletedHomeworks(domainId, this.user._id, candidates)
                     : new Set<string>();
-            const statusIds = candidates
-                .filter((tdoc) => homeworkStatus.includes(
-                    completed.has(String(tdoc.docId)) ? 'completed' : 'in-progress',
-                ))
-                .map((tdoc) => tdoc.docId);
+            const statusIds = candidates.filter((tdoc) => {
+                const status = completed.has(String(tdoc.docId)) ? 'completed' : 'in-progress';
+                if (!homeworkStatus.includes(status)) return false;
+                return status !== 'in-progress'
+                    || (!ContestModel.isNotStarted(tdoc) && !ContestModel.isDone(tdoc));
+            }).map((tdoc) => tdoc.docId);
             filter._id = { $in: statusIds };
         }
 

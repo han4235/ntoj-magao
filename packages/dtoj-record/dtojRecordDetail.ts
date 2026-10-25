@@ -27,6 +27,13 @@ export function recordStatusLabel(status: number) {
     return STATUS_TEXTS[status as STATUS] || '';
 }
 
+export function recordStatusTone(status: number) {
+    if (status === STATUS.STATUS_RUNTIME_ERROR) return 'runtime-error';
+    if (status === STATUS.STATUS_TIME_LIMIT_EXCEEDED) return 'time-limit';
+    if (status === STATUS.STATUS_MEMORY_LIMIT_EXCEEDED) return 'memory-limit';
+    return STATUS_CODES[status as STATUS] || '';
+}
+
 function codeLengthText(code: string) {
     const n = code ? Buffer.byteLength(code, 'utf8') : 0;
     if (n < 1024) return `${n}B`;
@@ -210,7 +217,7 @@ export function buildDtojRecordDetailView(
     const { rdoc, pdoc, udoc } = payload;
     const langDisplay = SettingModel.langs[rdoc.lang]?.display || rdoc.lang || '—';
     const statusKey = recordStatusLabel(rdoc.status);
-    const statusTone = STATUS_CODES[rdoc.status as STATUS] || '';
+    const statusTone = recordStatusTone(rdoc.status);
     const ge = LIMIT_GE.has(rdoc.status);
     const cases = (rdoc.testCases || [])
         .slice()
@@ -218,7 +225,7 @@ export function buildDtojRecordDetailView(
         .map((tc, i) => ({
             num: tc.id ?? i + 1,
             label: recordStatusLabel(tc.status),
-            tone: STATUS_CODES[tc.status as STATUS] || 'unknown',
+            tone: recordStatusTone(tc.status) || 'unknown',
             meta: `${caseTimeText(tc.time, tc.status)}/${memoryText(tc.memory || 0)}`,
             message: tc.message || '',
         }));

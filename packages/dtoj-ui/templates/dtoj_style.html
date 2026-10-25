@@ -148,6 +148,9 @@
   .dtoj-status[data-status="progress"],
   .dtoj-status[data-status="pending"] { background: #f8f1dc; color: #6a4b00; }
   .dtoj-status[data-status="fail"] { background: #f8e6e6; color: #8a1f1f; }
+  .dtoj-status[data-status="runtime-error"] { background: #f1eafe; color: #6d28d9; }
+  .dtoj-status[data-status="time-limit"],
+  .dtoj-status[data-status="memory-limit"] { background: #e5e7eb; color: #111827; }
   .dtoj-status a { color: inherit; text-decoration: none; }
   .dtoj-level[data-level="入门"] { background: #e5f2ea; color: #145c32; }
   .dtoj-level[data-level="普及"] { background: #e7f0f6; color: #143044; }
@@ -1892,6 +1895,8 @@
   }
   .dtoj-case.pass { background: #36d06a; }
   .dtoj-case.fail { background: #ff5858; }
+  .dtoj-case.runtime-error { background: #8b5cf6; }
+  .dtoj-case.time-limit, .dtoj-case.memory-limit { background: #1f2937; }
   .dtoj-case.progress, .dtoj-case.pending { background: #4a90ff; }
   .dtoj-case.ignored { background: #94a0ab; }
   .dtoj-case--pickable { cursor: pointer; }
@@ -2030,6 +2035,8 @@
   .dtoj-record-meta dd { margin: 4px 0 0; font-size: 14px; font-weight: 600; }
   .dtoj-record-verdict.pass { color: #2f9e55; }
   .dtoj-record-verdict.fail { color: #e04545; }
+  .dtoj-record-verdict.runtime-error { color: #7c3aed; }
+  .dtoj-record-verdict.time-limit, .dtoj-record-verdict.memory-limit { color: #111827; }
   .dtoj-record-score { color: #d98520; font-size: 1.25rem; font-weight: 800; }
   .dtoj-record-code-panel { padding-bottom: 18px !important; }
   .dtoj-record-code-head {

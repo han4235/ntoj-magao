@@ -1,5 +1,5 @@
 <dl class="dtoj-record-summary-sync" id="summary">
-  <dd data-v="verdict" data-tone="{{ model.builtin.STATUS_CODES[rdoc['status']] }}" hidden>{{ model.builtin.STATUS_TEXTS[rdoc['status']] }}</dd>
+  <dd data-v="verdict" data-tone="{{ 'runtime-error' if rdoc.status == STATUS.STATUS_RUNTIME_ERROR else ('time-limit' if rdoc.status == STATUS.STATUS_TIME_LIMIT_EXCEEDED else ('memory-limit' if rdoc.status == STATUS.STATUS_MEMORY_LIMIT_EXCEEDED else model.builtin.STATUS_CODES[rdoc['status']])) }}" hidden>{{ model.builtin.STATUS_TEXTS[rdoc['status']] }}</dd>
   <dt data-k="score">{{ _('Score') }}</dt>
   <dd data-v="score">{{ rdoc['score']|default(0) }}</dd>
   <dt data-k="time">{{ _('Total Time') }}</dt>

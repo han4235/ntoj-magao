@@ -41,7 +41,7 @@ function noStore(handler: Handler) {
 }
 
 async function identity(domainId: string, uid: number) {
-    const member = await DomainModel.getMultiUserInDomain(domainId, { uid, join: true }).limit(1).hasNext();
+    const member = await DomainModel.getMultiUserInDomain(domainId, { uid, join: true }).limit(1).next();
     if (!member) return null;
     const user = await UserModel.getById(domainId, uid);
     if (!user?.hasPriv(PRIV.PRIV_USER_PROFILE)) return null;
@@ -49,6 +49,7 @@ async function identity(domainId: string, uid: number) {
         uid: user._id,
         uname: user.uname,
         displayName: user.displayName || user.uname,
+        remark: typeof member.studentNote === 'string' ? member.studentNote.trim() : '',
         role: user.hasPerm(PERM.PERM_EDIT_DOMAIN) ? 'ADMIN' : (user.hasPerm(PERM.PERM_EDIT_PROBLEM) ? 'TEACHER' : 'USER'),
     };
 }

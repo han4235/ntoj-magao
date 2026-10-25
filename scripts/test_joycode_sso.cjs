@@ -13,6 +13,7 @@ function loadPlugin() {
     const navigation = [];
     let member = true;
     let authenticated = true;
+    let studentNote = '';
     const user = {
         _id: 101, uname: 'hydro-student', displayName: 'Hydro 同学',
         hasPriv: () => authenticated, hasPerm: () => false,
@@ -30,7 +31,7 @@ function loadPlugin() {
     class Handler {}
     const hydro = {
         Handler, db: { collection: () => collection },
-        DomainModel: { getMultiUserInDomain: () => ({ limit: () => ({ hasNext: async () => member }) }) },
+        DomainModel: { getMultiUserInDomain: () => ({ limit: () => ({ hasNext: async () => member, next: async () => member ? { uid: 101, studentNote } : null }) }) },
         UserModel: { getById: async () => user },
         PERM: { PERM_EDIT_DOMAIN: 1, PERM_EDIT_PROBLEM: 2 }, PRIV: { PRIV_USER_PROFILE: 1 },
     };
@@ -53,7 +54,7 @@ function loadPlugin() {
         await instance[method]({ domainId });
         return instance.response;
     }
-    return { call, docs, navigation, setMember: (value) => { member = value; }, setAuthenticated: (value) => { authenticated = value; } };
+    return { call, docs, navigation, setStudentNote: (value) => { studentNote = value; }, setMember: (value) => { member = value; }, setAuthenticated: (value) => { authenticated = value; } };
 }
 
 async function main() {
@@ -67,6 +68,7 @@ async function main() {
     const headers = { 'x-joycode-sso-secret': process.env.JOYCODE_SSO_SECRET };
     const authorize = () => plugin.call('/joycode-sso/authorize', 'get', { query });
     const token = (code, extra = {}) => plugin.call('/joycode-sso/token', 'post', { body: { code, code_verifier: verifier }, headers, ...extra });
+    plugin.setStudentNote('原备注');
     const first = await authorize();
     const callback = new URL(first.redirect);
     assert.equal(callback.origin, 'https://joycode.anosm.com');
@@ -77,10 +79,16 @@ async function main() {
     assert.equal((await token(code, { headers: {} })).status, 401);
     assert.equal((await token(code, { body: { code, code_verifier: state } })).status, 401);
     assert.equal((await token(code, { domainId: 'other-domain' })).status, 401);
+    plugin.setStudentNote('  六年级小林  ');
     const success = await token(code);
     assert.equal(success.status, 200);
     assert.equal(success.body.uid, 101);
     assert.equal(success.body.role, 'USER');
+    assert.equal(success.body.remark, '六年级小林');
+    assert.deepEqual([...callback.searchParams.keys()].sort(), ['code', 'state']);
+    plugin.setStudentNote('');
+    const noNoteCode = new URL((await authorize()).redirect).searchParams.get('code');
+    assert.equal((await token(noNoteCode)).body.remark, '');
     assert.equal((await token(code)).status, 401);
     const secondCode = new URL((await authorize()).redirect).searchParams.get('code');
     for (const doc of plugin.docs.values()) doc.expiresAt = new Date(0);

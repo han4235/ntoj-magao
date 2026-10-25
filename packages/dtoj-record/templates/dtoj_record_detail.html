@@ -7,7 +7,7 @@
 {% endif %}
 {% include "dtoj_style.html" %}
 <div class="row">
-  <div class="medium-12 columns dtoj-page dtoj-record-detail-page">
+  <div class="medium-12 columns dtoj-page dtoj-record-detail-page" data-record-id="{{ rdoc._id }}" data-accepted-status="{{ STATUS.STATUS_ACCEPTED }}">
     <div class="dtoj-shell">
       <header class="dtoj-record-head">
         <div class="dtoj-record-head-main">
@@ -169,6 +169,81 @@
     }
   }
   syncSidebarFromSummary();
+  var statusRoot = document.getElementById('status');
+  var acceptedStatus = root.getAttribute('data-accepted-status');
+  var previousStatus = statusRoot ? statusRoot.getAttribute('data-status') : '';
+  function showAcCelebration() {
+    var recordId = root.getAttribute('data-record-id');
+    var storageKey = 'dtoj-ac-celebration:' + recordId;
+    try {
+      if (recordId && sessionStorage.getItem(storageKey)) return;
+      if (recordId) sessionStorage.setItem(storageKey, '1');
+    } catch (e) {}
+    var overlay = document.createElement('div');
+    overlay.className = 'dtoj-ac-celebration';
+    overlay.setAttribute('role', 'status');
+    overlay.setAttribute('aria-live', 'polite');
+    overlay.innerHTML = '<div class="dtoj-ac-celebration__scene">'
+      + '<svg class="dtoj-ac-celebration__ribbons" viewBox="0 0 900 720" aria-hidden="true" focusable="false">'
+      + '<defs>'
+      + '<linearGradient id="dtoj-ac-blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#20d4ff"/><stop offset=".55" stop-color="#079de6"/><stop offset="1" stop-color="#0759d5"/></linearGradient>'
+      + '<linearGradient id="dtoj-ac-pink" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ff4fac"/><stop offset=".55" stop-color="#ed1688"/><stop offset="1" stop-color="#bd087c"/></linearGradient>'
+      + '<linearGradient id="dtoj-ac-gold" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#fff253"/><stop offset=".55" stop-color="#ffc51e"/><stop offset="1" stop-color="#ff8b10"/></linearGradient>'
+      + '<linearGradient id="dtoj-ac-green" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#b5ef55"/><stop offset=".55" stop-color="#69c936"/><stop offset="1" stop-color="#22a967"/></linearGradient>'
+      + '</defs>'
+      + '<g class="dtoj-ac-celebration__streamers">'
+      + '<path class="dtoj-ac-celebration__ribbon dtoj-ac-celebration__ribbon--blue" pathLength="1" d="M72 174 C195 108 268 178 347 290 C426 404 545 440 826 286"/>'
+      + '<path class="dtoj-ac-celebration__ribbon-glint" pathLength="1" d="M72 174 C195 108 268 178 347 290 C426 404 545 440 826 286"/>'
+      + '<path class="dtoj-ac-celebration__ribbon dtoj-ac-celebration__ribbon--pink" pathLength="1" d="M104 532 C212 440 275 346 351 314 C439 277 543 337 801 552"/>'
+      + '<path class="dtoj-ac-celebration__ribbon-glint" pathLength="1" d="M104 532 C212 440 275 346 351 314 C439 277 543 337 801 552"/>'
+      + '<path class="dtoj-ac-celebration__ribbon dtoj-ac-celebration__ribbon--gold" pathLength="1" d="M279 48 C315 156 463 166 547 272 C626 372 565 456 804 489"/>'
+      + '<path class="dtoj-ac-celebration__ribbon-glint" pathLength="1" d="M279 48 C315 156 463 166 547 272 C626 372 565 456 804 489"/>'
+      + '<path class="dtoj-ac-celebration__ribbon dtoj-ac-celebration__ribbon--green" pathLength="1" d="M92 365 C204 247 286 218 371 302 C476 406 569 495 808 400"/>'
+      + '<path class="dtoj-ac-celebration__ribbon-glint" pathLength="1" d="M92 365 C204 247 286 218 371 302 C476 406 569 495 808 400"/>'
+      + '<path class="dtoj-ac-celebration__ribbon dtoj-ac-celebration__ribbon--pink" pathLength="1" d="M721 96 C624 119 600 215 486 278 C392 330 285 274 126 126"/>'
+      + '<path class="dtoj-ac-celebration__ribbon-glint" pathLength="1" d="M721 96 C624 119 600 215 486 278 C392 330 285 274 126 126"/>'
+      + '<path class="dtoj-ac-celebration__ribbon dtoj-ac-celebration__ribbon--blue" pathLength="1" d="M793 230 C676 304 644 364 695 451 C723 499 764 534 811 566"/>'
+      + '<path class="dtoj-ac-celebration__ribbon-glint" pathLength="1" d="M793 230 C676 304 644 364 695 451 C723 499 764 534 811 566"/>'
+      + '</g>'
+      + '<g class="dtoj-ac-celebration__fireworks" fill="none" stroke-linecap="round">'
+      + '<path d="M110 286l-27-18m33 1-8-34m29 39 20-27m-4 45 34-3M689 203l-5-35m25 38 22-28m-3 47 35-4m-51 30 23 24M157 478l-30-7m38 28-4 33m27-31 22 22m-2-53 33-9M667 438l8-31m18 42 31-16m-22 40 23 29m-56-31-27 17"/>'
+      + '</g>'
+      + '<g class="dtoj-ac-celebration__sparkles">'
+      + '<path d="M160 92l9 24 24 9-24 9-9 24-9-24-24-9 24-9zm578 298 8 21 21 8-21 8-8 21-8-21-21-8 21-8zM111 416l7 18 18 7-18 7-7 18-7-18-18-7 18-7zm638-276 6 16 16 6-16 6-6 16-6-16-16-6 16-6zM288 602l6 15 15 6-15 6-6 15-6-15-15-6 15-6z"/>'
+      + '</g></svg>'
+      + '<svg class="dtoj-ac-celebration__badge" viewBox="0 0 420 420" aria-hidden="true" focusable="false">'
+      + '<path class="dtoj-ac-celebration__badge-outer" d="M210 10 250 111 360 61 312 166 410 210 312 254 360 359 250 309 210 410 170 309 60 359 108 254 10 210 108 166 60 61 170 111Z"/>'
+      + '<path class="dtoj-ac-celebration__badge-inner" d="M210 39 244 125 337 83 296 172 380 210 296 248 337 337 244 295 210 381 176 295 83 337 124 248 40 210 124 172 83 83 176 125Z"/>'
+      + '<path class="dtoj-ac-celebration__badge-flash" d="m210 57 13 32 34-15-15 33 32 13-32 13 15 34-34-15-13 32-13-32-34 15 15-34-32-13 32-13-15-33 34 15Z"/>'
+      + '</svg>'
+      + '<div class="dtoj-ac-celebration__message"><span>你通过了此题</span><strong>恭喜！</strong></div>'
+      + '</div>';
+    var colors = ['#08a8e8', '#ffd43b', '#ec4899', '#84cc16', '#fff', '#ff6b35'];
+    var shapes = ['dtoj-ac-celebration__particle--shard', 'dtoj-ac-celebration__particle--diamond', 'dtoj-ac-celebration__particle--dot', 'dtoj-ac-celebration__particle--star'];
+    for (var i = 0; i < 76; i++) {
+      var particle = document.createElement('span');
+      particle.className = 'dtoj-ac-celebration__particle ' + shapes[i % shapes.length];
+      particle.style.setProperty('--x', (39 + Math.random() * 22) + '%');
+      particle.style.setProperty('--y', (34 + Math.random() * 32) + '%');
+      particle.style.setProperty('--dx', (Math.random() * window.innerWidth * 1.05 - window.innerWidth * 0.525) + 'px');
+      particle.style.setProperty('--dy', (Math.random() * window.innerHeight * 1.05 - window.innerHeight * 0.525) + 'px');
+      particle.style.setProperty('--rotation', Math.round(Math.random() * 1080 - 540) + 'deg');
+      particle.style.setProperty('--delay', Math.random() * 0.55 + 's');
+      particle.style.setProperty('--duration', 2.25 + Math.random() * 0.75 + 's');
+      particle.style.setProperty('--size', (7 + Math.random() * 13) + 'px');
+      particle.style.setProperty('--color', colors[Math.floor(Math.random() * colors.length)]);
+      overlay.insertBefore(particle, overlay.firstChild);
+    }
+    document.body.appendChild(overlay);
+    window.setTimeout(function () { overlay.remove(); }, 4200);
+  }
+  function checkAcTransition() {
+    if (!statusRoot) return;
+    var currentStatus = statusRoot.getAttribute('data-status');
+    if (currentStatus === acceptedStatus && previousStatus !== acceptedStatus) showAcCelebration();
+    previousStatus = currentStatus;
+  }
+  if (statusRoot && previousStatus === acceptedStatus) showAcCelebration();
   if (!window.MutationObserver) return;
   var mo = { childList: true, subtree: true, characterData: true };
   function fillCaseTips(scope) {
@@ -183,7 +258,6 @@
     });
   }
   fillCaseTips(root);
-  var statusRoot = document.getElementById('status');
   var selectedCaseEl = null;
 
   function syncCaseSampleBar(tile) {
@@ -433,7 +507,8 @@
     new MutationObserver(function () {
       fillCaseTips(statusRoot);
       if (selectedCaseEl && !statusRoot.contains(selectedCaseEl)) syncCaseSampleBar(null);
-    }).observe(statusRoot, { childList: true, subtree: true });
+      checkAcTransition();
+    }).observe(statusRoot, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-status'] });
   }
   purgeCachedTestdata();
   var summaryRoot = document.getElementById('summary');

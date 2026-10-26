@@ -28,17 +28,6 @@ export const gesp1TheoryPaperNames: Record<string, string> = {
     H262: '模拟卷（十六）',
 };
 
-export const gesp1TheoryTopicPaperPids: Record<Gesp1TheoryTopicId, string> = {
-    computer: 'G1T01-PAPER',
-    syntax: 'G1T02-PAPER',
-    types: 'G1T03-PAPER',
-    operators: 'G1T04-PAPER',
-    conditions: 'G1T05-PAPER',
-    loops: 'G1T06-PAPER',
-    patterns: 'G1T07-PAPER',
-    numbers: 'G1T08-PAPER',
-};
-
 type Gesp1TheoryQuestion = { topic: Gesp1TheoryTopicId, title: string };
 
 // 每份试卷按题号顺序列出 15 道单选和 10 道判断。所有题目只归入一个主考点。
@@ -314,69 +303,6 @@ export const gesp1TheoryQuestionInventory: Record<string, Gesp1TheoryQuestion[]>
         { topic: 'conditions', title: '连续关系表达式求值' },
     ],
 };
-
-export function buildGesp1TheoryTopicGroups(
-    papers: Array<{ pid: string, chapter: string }>,
-    topicPapers: Array<{ pid: string, chapter: string }>,
-    topicCourseFound: boolean,
-) {
-    const groups = gesp1TheoryTopics.map((topic) => ({ ...topic, questions: [] as Array<{
-        pid: string,
-        number: number,
-        title: string,
-        paper: string,
-        questionLabel: string,
-    }> }));
-    const groupById = new Map<Gesp1TheoryTopicId, (typeof groups)[number]>();
-    for (const group of groups) groupById.set(group.id, group);
-    const topicPaperById = new Map<Gesp1TheoryTopicId, string>();
-    let total = 0;
-    let validInventory = true;
-    const configuredPids = Object.keys(gesp1TheoryQuestionInventory).sort();
-    const coursePids = [...new Set(papers.map((paper) => String(paper.pid)))].sort();
-
-    for (const paper of topicPapers) {
-        const topic = gesp1TheoryTopics.find((item) => item.name === paper.chapter);
-        if (!topic || paper.pid !== gesp1TheoryTopicPaperPids[topic.id] || topicPaperById.has(topic.id)) {
-            validInventory = false;
-            continue;
-        }
-        topicPaperById.set(topic.id, paper.pid);
-    }
-    if (topicPaperById.size !== gesp1TheoryTopics.length || topicPapers.length !== gesp1TheoryTopics.length) {
-        validInventory = false;
-    }
-
-    for (const [pid, questions] of Object.entries(gesp1TheoryQuestionInventory)) {
-        if (questions.length !== 25) validInventory = false;
-        for (const [index, question] of questions.entries()) {
-            const group = groupById.get(question.topic);
-            if (!group) {
-                validInventory = false;
-                continue;
-            }
-            const sourceNumber = index + 1;
-            const number = group.questions.length + 1;
-            group.questions.push({
-                pid: topicPaperById.get(question.topic) || '',
-                number,
-                title: question.title,
-                paper: gesp1TheoryPaperNames[pid] || pid,
-                questionLabel: sourceNumber <= 15 ? `原卷第${sourceNumber}题（单选）` : `原卷第${sourceNumber}题（判断）`,
-            });
-            total++;
-        }
-    }
-
-    const expectedTotal = Object.values(gesp1TheoryQuestionInventory).reduce((sum, questions) => sum + questions.length, 0);
-    const coverageComplete = validInventory
-        && total === expectedTotal
-        && configuredPids.length === coursePids.length
-        && configuredPids.every((pid, index) => pid === coursePids[index])
-        && topicCourseFound
-        && gesp1TheoryTopics.every((topic) => !!topicPaperById.get(topic.id));
-    return { groups, total, coverageComplete };
-}
 
 // 键是训练 id。表外的训练不写方向、不写类型，章节用「讲义待补充」。
 export const courseTable: Record<string, { direction: string, kind: string, notes: Record<number, string> }> = {

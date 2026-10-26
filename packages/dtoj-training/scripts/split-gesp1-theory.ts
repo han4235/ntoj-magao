@@ -59,6 +59,11 @@ export async function run(api: any, options: { apply?: boolean } = {}) {
     const sourceDocIds = [...new Set(sourceCourse.dag.flatMap((node: any) => node.pids.map(Number)))];
     const sourceDocs = await ProblemModel.getMulti(DOMAIN_ID, { docId: { $in: sourceDocIds } }, ProblemModel.PROJECTION_PUBLIC.concat('owner', 'config'))
         .toArray();
+    const foundSourceDocIds = new Set(sourceDocs.map((doc: any) => Number(doc.docId)));
+    const unresolvedSourceDocIds = sourceDocIds.filter((docId) => !foundSourceDocIds.has(docId));
+    if (options.apply && unresolvedSourceDocIds.length) {
+        throw new Error(`source course contains missing problem documents: ${unresolvedSourceDocIds.join(', ')}; refusing to import an incomplete inventory`);
+    }
     const sourceByPid = new Map(sourceDocs.map((doc: any) => [doc.pid, doc]));
     const expectedSources = Object.keys(gesp1TheoryQuestionInventory).sort();
     const actualSources = [...sourceByPid.keys()].sort();
@@ -223,6 +228,7 @@ export async function run(api: any, options: { apply?: boolean } = {}) {
     const report = {
         mode: options.apply ? 'apply' : 'dry-run',
         sourcePapers: expectedSources.length,
+        unresolvedSourceDocIds,
         sourceQuestionAppearances: plan.length,
         existingGeneratedProblems: plan.filter((item) => existingByPid.has(item.pid)).length,
         newProblemsToCreate: plan.filter((item) => !existingByPid.has(item.pid)).length,

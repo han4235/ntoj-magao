@@ -436,7 +436,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         const stats = canViewAll
             ? await homeworkRosterStats(domainId, tdocs)
             : new Map<string, { roster: Set<number> | null, claimed: Set<number> }>();
-        // 徽章上的「已完成」：老师看名单上是不是人人 AC，学生看自己是不是每道题都 AC
+        // 徽章上的「已完成」：全员/本人全 AC，或老师手动结束作业
         const myDone = loggedIn ? await myCompletedHomeworks(domainId, this.user._id, tdocs) : new Set<string>();
         const classDone = canViewAll ? await classCompletedHomeworks(domainId, tdocs, stats) : new Set<string>();
         const homeworkPids = [...new Set(tdocs.flatMap((tdoc) => tdoc.pids || []))];
@@ -905,6 +905,30 @@ class DtojHomeworkUnclaimHandler extends DtojDataHandler {
 /** 这次作业算不算「我管得着」：作业归属（创建者/作业管理员）或有编辑任意作业的权限。 */
 function canManageHomework(handler: Handler, tdoc: any) {
     return handler.user.own(tdoc) || handler.user.hasPerm(PERM.PERM_EDIT_HOMEWORK);
+}
+
+/** 老师手动结束作业：关闭后续提交，同时保留原有延期截止点以免重算历史扣分。 */
+class DtojHomeworkCompleteHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    async post(domainId: string, tid: ObjectId) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+        if (tdoc.homeworkCompletedAt || ContestModel.isDone(tdoc) || ContestModel.isNotStarted(tdoc)) {
+            this.response.redirect = this.url('homework_detail', { tid });
+            return;
+        }
+
+        const now = new Date();
+        const penaltySince = tdoc.penaltySince && tdoc.penaltySince < now ? tdoc.penaltySince : now;
+        await ContestModel.edit(domainId, tid, {
+            endAt: now,
+            penaltySince,
+            homeworkCompletedAt: now,
+            homeworkCompletedBy: this.user._id,
+        });
+        this.response.redirect = this.url('homework_detail', { tid });
+    }
 }
 
 /** 教师按题目设置完成名单；空名单会删掉该题的覆盖，恢复「全组都要完成」。 */
@@ -1807,6 +1831,10 @@ export async function apply(ctx: Context) {
 
     // 撤销认领。core 没有这个接口，见 DtojHomeworkUnclaimHandler
     ctx.Route('homework_unclaim', '/homework/:tid/unclaim', DtojHomeworkUnclaimHandler, PERM.PERM_ATTEND_HOMEWORK);
+    ctx.Route(
+        'dtoj_homework_complete', '/homework/:tid/complete', DtojHomeworkCompleteHandler,
+        PERM.PERM_VIEW_HOMEWORK,
+    );
 
     // 把分给同一批人的几份作业并成一份，见 DtojHomeworkMergeHandler。
     // 路径避开 /homework/:tid，免得被作业详情那条动态路由吃掉。

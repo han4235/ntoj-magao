@@ -2708,6 +2708,59 @@
   function trainingStale() {
     try { return sessionStorage.getItem(TRAINING_STALE_KEY) === '1'; } catch (e) { return false; }
   }
+  var HOMEWORK_STALE_KEY = 'dtoj:homework-list-stale';
+  var HOMEWORK_RETURN_KEY = 'dtoj:homework-list-return';
+  function isSamePath(url, target) {
+    try {
+      var u = new URL(url, location.origin);
+      var expected = new URL(target, location.origin);
+      var path = function (value) { return value.replace(/\/+$/, '') || '/'; };
+      return u.origin === location.origin && expected.origin === location.origin
+        && path(u.pathname) === path(expected.pathname);
+    } catch (e) {
+      return false;
+    }
+  }
+  function isHomeworkListUrl(url) { return isSamePath(url, '/homework'); }
+  function homeworkListStale() {
+    try { return sessionStorage.getItem(HOMEWORK_STALE_KEY) === '1'; } catch (e) { return false; }
+  }
+  function homeworkReturnUrl(fallback) {
+    try {
+      var saved = sessionStorage.getItem(HOMEWORK_RETURN_KEY) || '';
+      if (saved && isHomeworkListUrl(saved)) return saved;
+    } catch (e) {}
+    return fallback;
+  }
+  function rememberHomeworkListReturn() {
+    if (!/^\/homework\/[^/]+$/.test(location.pathname)) return;
+    var refHref = '';
+    var refPath = '';
+    try {
+      var ref = new URL(document.referrer);
+      if (ref.origin === location.origin) {
+        refHref = ref.href;
+        refPath = ref.pathname;
+      }
+    } catch (e) {}
+    try {
+      if (isHomeworkListUrl(refHref)) sessionStorage.setItem(HOMEWORK_RETURN_KEY, refHref);
+      else if (refPath !== location.pathname && refPath !== location.pathname + '/complete' && !homeworkListStale()) {
+        sessionStorage.removeItem(HOMEWORK_RETURN_KEY);
+      }
+    } catch (e) {}
+  }
+  function refreshHomeworkListIfStale(ev) {
+    if (!homeworkListStale() || !isHomeworkListUrl(location.href)) return;
+    try { sessionStorage.removeItem(HOMEWORK_STALE_KEY); } catch (e) {}
+    if (ev && ev.persisted) location.reload();
+  }
+  rememberHomeworkListReturn();
+  window.addEventListener('pageshow', refreshHomeworkListIfStale);
+  document.addEventListener('submit', function (ev) {
+    if (ev.defaultPrevented || !ev.target.closest || !ev.target.closest('[data-homework-complete]')) return;
+    try { sessionStorage.setItem(HOMEWORK_STALE_KEY, '1'); } catch (e) {}
+  });
   function isTrainingListUrl(url) {
     try {
       var u = new URL(url, location.origin);
@@ -2789,19 +2842,26 @@
       location.assign(fallback);
       return;
     }
+    if (homeworkListStale() && isHomeworkListUrl(fallback)) {
+      location.assign(homeworkReturnUrl(fallback));
+      return;
+    }
     var escapePrefix = el.getAttribute('data-dtoj-back-escape');
-    // 「返回题库」这类标签写死了目的地，但默认走 history.back()：
-    // 上一页是登录页（隐藏题先跳登录）时，点一下只会回到登录页再被弹回来，
-    // 看着就是「点了没反应」。上一页不在同一区块时就直奔目的地。
+    // 只有明确标记了同路径返回、且来源路径与目标完全一致时才走 history.back()；
+    // 这样可保留列表筛选状态，也避免误回到登录页或无关页面。
     var samePrefix = el.getAttribute('data-dtoj-back-same');
     if (samePrefix) {
-      var refPath = '';
+      var refHref = '';
       try {
         var ref = new URL(document.referrer);
-        if (ref.origin === location.origin) refPath = ref.pathname;
+        if (ref.origin === location.origin) refHref = ref.href;
       } catch (e) {}
-      if (!refPath || refPath.indexOf(samePrefix) !== 0) {
+      if (!isSamePath(refHref, samePrefix)) {
         if (fallback) location.assign(fallback);
+        return;
+      }
+      if (window.history.length > 1) {
+        history.back();
         return;
       }
     }
@@ -2813,11 +2873,13 @@
       backWithEscape(fallback, escapePrefix);
       return;
     }
-    if (window.history.length > 1) {
-      history.back();
+    // 有明确备用地址的返回链接应遵守它写明的目的地；只有标记了
+    // data-dtoj-back-same 且来源路径相同，才在上面使用 history.back()。
+    if (fallback) {
+      location.assign(fallback);
       return;
     }
-    if (fallback) location.assign(fallback);
+    if (window.history.length > 1) history.back();
   }
   document.addEventListener('click', function (ev) {
     var fromTraining = ev.target.closest('[data-dtoj-training-return]');
@@ -2828,6 +2890,8 @@
     }
     var el = ev.target.closest('[data-dtoj-back-fallback], [data-back]');
     if (!el) return;
+    if (ev.defaultPrevented || ev.button !== 0 || ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.altKey
+        || el.hasAttribute('download') || (el.target && el.target !== '_self')) return;
     var fallback = fallbackOf(el);
     if (!fallback) return;
     ev.preventDefault();

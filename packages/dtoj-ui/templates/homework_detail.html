@@ -20,11 +20,12 @@
 {% set hwExtended = model.contest.isExtended(tdoc) %}
 {% set hwDone = model.contest.isDone(tdoc) %}
 {% set hwSoon = model.contest.isNotStarted(tdoc) %}
-{# 时间维度和完成维度分开：倒计时永远按时间走，徽章在有完成信号时才改说「已完成」 #}
+{# 时间维度和完成维度分开：倒计时按时间走；全员/本人完成或老师手动完成时显示「已完成」 #}
 {% set hwClockState = 'late' if hwExtended else ('done' if hwDone else ('soon' if hwSoon else 'live')) %}
-{# 学生看自己有没有全 AC；老师/管理员看名单上是不是每个人都全 AC（hwProgress 只给这两种人） #}
-{% set hwFinished = hwProgress.allDone if hwProgress else hwSelfDone %}
+{# 学生看本人是否全 AC；老师/管理员看全员进度，另支持老师手动标记完成 #}
+{% set hwFinished = tdoc.homeworkCompletedAt or (hwProgress.allDone if hwProgress else hwSelfDone) %}
 {% set hwState = 'finished' if (hwFinished and hwClockState == 'live') else hwClockState %}
+{% if tdoc.homeworkCompletedAt %}{% set hwState = 'finished' %}{% endif %}
 {% set hwStateText = '已完成' if hwState == 'finished' else ('延期递交' if hwExtended else ('未开始' if hwSoon else _(model.contest.statusText(tdoc)))) %}
 {% set hwHasLate = tdoc.endAt.getTime() > tdoc.penaltySince.getTime() %}
 
@@ -126,6 +127,8 @@
   .dtoj-hw-view .dtoj-hw-actions .dtoj-alt:hover { background: #f4f7fb; border-color: #a8bdd4; }
   .dtoj-hw-view .dtoj-hw-claim { display: flex; margin: 0; }
   .dtoj-hw-view .dtoj-hw-claim button { border: 0; font-family: inherit; cursor: pointer; }
+  .dtoj-hw-view .dtoj-hw-finish { display: flex; margin: 0; }
+  .dtoj-hw-view .dtoj-hw-finish button { font-family: inherit; cursor: pointer; }
   /* 撤认领是「往回走」的一步：平时读着安静，悬停才用金色提一下小心 */
   .dtoj-hw-view .dtoj-hw-actions .dtoj-hw-unclaim {
     box-sizing: border-box;
@@ -605,7 +608,9 @@
     .dtoj-hw-view .dtoj-hw-actions .dtoj-go,
     .dtoj-hw-view .dtoj-hw-actions .dtoj-alt,
     .dtoj-hw-view .dtoj-hw-actions .dtoj-hw-unclaim,
-    .dtoj-hw-view .dtoj-hw-claim { flex: 1 1 140px; width: auto; }
+    .dtoj-hw-view .dtoj-hw-claim,
+    .dtoj-hw-view .dtoj-hw-finish { flex: 1 1 140px; width: auto; }
+    .dtoj-hw-view .dtoj-hw-finish .dtoj-alt { width: 100%; }
     .dtoj-hw-view .dtoj-hw-table col.is-state { width: 104px; }
     .dtoj-hw-view .dtoj-hw-table col.is-at { width: 0; }
     .dtoj-hw-view .dtoj-hw-table th.col--submit-at,
@@ -619,7 +624,7 @@
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-hw-view">
     <div class="dtoj-shell">
       <p class="dtoj-hw-back">
-        <a href="{{ url('homework_main') }}" data-dtoj-back-fallback="{{ url('homework_main') }}">← 返回作业列表</a>
+        <a href="{{ url('homework_main') }}" data-dtoj-back-fallback="{{ url('homework_main') }}" data-dtoj-back-same="{{ url('homework_main') }}">← 返回作业列表</a>
       </p>
 
       <header class="dtoj-hw-hero">
@@ -634,6 +639,8 @@
               开始前看不到题目，{{ datetimeSpan(tdoc['beginAt'], false, 'M-D H:mm')|safe }} 再来。
               {%- elif hwExtended -%}
               已经过了截止时间，延期窗口里交的题会按老师设的规则扣分。
+              {%- elif tdoc.homeworkCompletedAt -%}
+              老师已将这份作业设为完成，当前已停止接收提交。
               {%- elif hwDone -%}
               这次作业已经结束，题目和提交记录还能翻出来复习。
               {%- elif hwFinished and hwPids == 0 -%}
@@ -680,6 +687,12 @@
               <a class="dtoj-alt" href="{{ url('homework_scoreboard', tid=tdoc.docId) }}">成绩表（隐藏）</a>
               {% endif %}
               {% if handler.user.own(tdoc) or handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK) %}
+              {% if not hwDone and not hwSoon and not tdoc.homeworkCompletedAt %}
+              <form class="dtoj-hw-finish" method="POST" action="{{ url('dtoj_homework_complete', tid=tdoc.docId) }}" data-homework-complete
+                    onsubmit='return confirm("确定将这份作业设为已完成吗？完成后学生将不能继续提交。");'>
+                <button class="dtoj-alt" type="submit">设置作业已完成</button>
+              </form>
+              {% endif %}
               <a class="dtoj-go is-plain" href="{{ url('homework_edit', tid=tdoc.docId) }}">编辑作业</a>
               {% endif %}
             </div>

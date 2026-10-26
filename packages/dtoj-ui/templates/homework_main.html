@@ -95,8 +95,8 @@
   .dtoj-hw-page form.dtoj-sheet-pad .dtoj-hw-search-row button.dtoj-go:hover { background: var(--brand-deep); }
   .dtoj-hw-page form.dtoj-sheet-pad .dtoj-hw-search-row .dtoj-hw-new { margin-left: 0; border: 0; color: #fff; background: var(--brand); }
   .dtoj-hw-page .dtoj-hw-filter .dtoj-fields { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; border: 0; }
-  .dtoj-hw-filter-tags { display: grid; gap: 12px; }
-  .dtoj-hw-tag-row { display: flex; align-items: flex-start; gap: 16px; }
+  .dtoj-hw-filter-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .dtoj-hw-tag-row { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; max-width: 100%; }
   .dtoj-hw-tag-label { display: flex; flex: 0 0 auto; align-items: center; min-height: 34px; padding: 0; color: var(--ink); font-size: 14px; font-weight: 400; }
   .dtoj-hw-tag-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
   .dtoj-hw-chip { position: relative; display: inline-flex; align-items: center; min-height: 34px; max-width: 100%; padding: 0 14px; border: 1px solid #dfe7f2; border-radius: 999px; background: rgba(255,255,255,.92); color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.4; cursor: pointer; transition: background-color .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
@@ -115,6 +115,24 @@
   .dtoj-hw-chip.is-selected em { color: rgba(255,255,255,.82); }
   .dtoj-hw-chip[hidden] { display: none; }
   .dtoj-hw-tags-empty { margin: 0; padding: 8px 2px; color: var(--muted); font-size: 12px; }
+  .dtoj-hw-group-picker { position: relative; }
+  .dtoj-hw-filter .dtoj-hw-group-picker > summary { list-style: none; gap: 10px; justify-content: space-between; min-width: 112px; }
+  .dtoj-hw-group-picker > summary::-webkit-details-marker { display: none; }
+  .dtoj-hw-group-picker > summary::after { flex: none; width: 7px; height: 7px; margin: -4px 2px 0 0; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; content: ''; transform: rotate(45deg); }
+  .dtoj-hw-group-picker[open] > summary::after { margin-top: 4px; transform: rotate(225deg); }
+  .dtoj-hw-group-picker > summary:focus-visible { outline: 2px solid rgba(37, 99, 235, .3); outline-offset: 2px; }
+  .dtoj-hw-group-panel { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; box-sizing: border-box; display: grid; gap: 8px; width: min(300px, calc(100vw - 24px)); padding: 8px; border: 1px solid rgba(30, 41, 59, .1); border-radius: 12px; background: #fff; box-shadow: 0 10px 26px rgba(28, 39, 64, .14); }
+  .dtoj-hw-group-search { box-sizing: border-box; width: 100%; min-height: 36px; margin: 0; padding: 0 10px; border: 1px solid #dfe7f2; border-radius: 8px; background: #f8fafc; color: var(--ink); font: inherit; font-size: 14px; }
+  .dtoj-hw-group-search::placeholder { color: #64748b; opacity: 1; }
+  .dtoj-hw-group-search:focus-visible { border-color: var(--brand); outline: 2px solid rgba(37, 99, 235, .18); outline-offset: 1px; }
+  .dtoj-hw-group-options { display: grid; grid-template-columns: 1fr; gap: 2px; max-height: 220px; overflow: auto; overscroll-behavior: contain; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option { display: flex; flex-direction: row; align-items: center; gap: 8px; min-width: 0; min-height: 36px; padding: 6px 8px; border-radius: 7px; color: var(--ink); font-size: 13px; font-weight: 500; line-height: 1.4; cursor: pointer; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option:hover { background: #f4f7fb; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option:has(input:checked) { background: #eff6ff; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option--all { margin-bottom: 2px; border-bottom: 1px solid var(--line); border-radius: 0; font-weight: 700; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option input[type=checkbox] { position: static; flex: none; display: block; box-sizing: border-box; width: 16px; height: 16px; margin: 0; accent-color: var(--brand); cursor: pointer; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option[hidden] { display: none; }
   .dtoj-hw-page .dtoj-fields > .dtoj-hw-range-label { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; width: fit-content; max-width: 100%; }
   .dtoj-hw-status-filter { display: flex; align-items: center; }
   .dtoj-hw-page .dtoj-fields .dtoj-hw-range-label .dtoj-hw-status-checkbox { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; width: auto; color: var(--ink); font-size: 14px; white-space: nowrap; }
@@ -397,11 +415,12 @@
   .dtoj-hw-merge-note { margin: -4px 0 0; color: #a1472a; font-size: 12px; line-height: 1.7; }
 
   @media (max-width: 600px) {
-    .dtoj-hw-tag-row { flex-direction: column; gap: 4px; }
-    .dtoj-hw-tag-label { min-height: 0; }
+    .dtoj-hw-tag-row { gap: 8px; }
+    .dtoj-hw-tag-label { min-height: 34px; }
     .dtoj-hw-page .dtoj-fields > .dtoj-hw-range-label { align-items: flex-start; flex-direction: column; gap: 6px; width: 100%; }
     .dtoj-hw-range { width: 100%; }
     .dtoj-hw-range .textbox { flex: 1 1 0; width: 0; max-width: none; }
+    .dtoj-hw-group-panel { width: min(320px, calc(100vw - 24px)); }
     .dtoj-hw-tags-empty { margin-left: 0; }
     .dtoj-hw-empty { padding: 44px 18px 48px; }
     .dtoj-classroom-head, .dtoj-hw-section-head { align-items: flex-start; flex-direction: column; gap: 5px; }
@@ -457,19 +476,30 @@
               <div class="dtoj-hw-tag-row">
                 {% if isAdmin %}<span class="dtoj-hw-tag-label">小组</span>{% endif %}
                 <div class="dtoj-hw-tag-options" data-hw-tag-group role="group" aria-label="按小组筛选课堂练习">
-                  <label class="dtoj-hw-chip{% if not classGroup.length %} is-selected{% endif %}">
-                    <input type="checkbox" data-filter-all{% if not classGroup.length %} checked{% endif %}>
-                    <span>全部</span>
-                  </label>
-                  {% for g in groupOptions %}
-                  {% if classroomGroups.includes(g.name) %}
-                  <label class="dtoj-hw-chip{% if classGroup.includes(g.name) %} is-selected{% endif %}" data-filter-group data-owners="{{ g.owners|join(' ') }}">
-                    <input type="checkbox" name="classGroup" value="{{ g.name }}" data-filter-option{% if classGroup.includes(g.name) %} checked{% endif %}>
-                    <span>{{ g.name }}</span>
-                  </label>
-                  {% endif %}
-                  {% endfor %}
-                  <span class="dtoj-hw-tags-empty" data-filter-empty hidden>这个教师名下还没有小组</span>
+                  <details class="dtoj-hw-group-picker" data-group-picker>
+                    <summary class="dtoj-hw-chip" data-group-trigger>
+                      <span data-group-summary>{% if classGroup.length %}已选 {{ classGroup.length }} 个小组{% else %}全部小组{% endif %}</span>
+                    </summary>
+                    <div class="dtoj-hw-group-panel">
+                      <input type="search" class="dtoj-hw-group-search" data-group-search placeholder="搜索小组" aria-label="搜索小组">
+                      <div class="dtoj-hw-group-options">
+                        <label class="dtoj-hw-group-option dtoj-hw-group-option--all">
+                          <input type="checkbox" data-filter-all{% if not classGroup.length %} checked{% endif %}>
+                          <span>全部小组</span>
+                        </label>
+                        {% for g in groupOptions %}
+                        {% if classroomGroups.includes(g.name) %}
+                        <label class="dtoj-hw-group-option" data-filter-group data-owners="{{ g.owners|join(' ') }}">
+                          <input type="checkbox" name="classGroup" value="{{ g.name }}" data-filter-option{% if classGroup.includes(g.name) %} checked{% endif %}>
+                          <span>{{ g.name }}</span>
+                        </label>
+                        {% endif %}
+                        {% endfor %}
+                        <span class="dtoj-hw-tags-empty" data-filter-empty hidden>这个教师名下还没有小组</span>
+                        <span class="dtoj-hw-tags-empty" data-filter-no-match hidden>没有找到相关小组</span>
+                      </div>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -570,19 +600,30 @@
               </div>
               {% endif %}
               <div class="dtoj-hw-tag-row">
+                {% if isAdmin %}<span class="dtoj-hw-tag-label">小组</span>{% endif %}
                 <div class="dtoj-hw-tag-options" data-hw-tag-group role="group" aria-label="按小组筛选课后作业">
-                  <label class="dtoj-hw-chip{% if not group.length %} is-selected{% endif %}">
-                    <input type="checkbox" data-filter-all{% if not group.length %} checked{% endif %}>
-                    <span>全部</span>
-                  </label>
-                  {% for g in groupOptions %}
-                  <label class="dtoj-hw-chip{% if group.includes(g.name) %} is-selected{% endif %}" data-filter-group data-owners="{{ g.owners|join(' ') }}" title="{{ g.name }}{% if g.ownerName %} · {{ g.ownerName }}{% endif %}">
-                    <input type="checkbox" name="group" value="{{ g.name }}" data-filter-option{% if group.includes(g.name) %} checked{% endif %}>
-                    <span>{{ g.name }}</span>
-                    {% if isAdmin and g.ownerName %}<em>{{ g.ownerName }}</em>{% endif %}
-                  </label>
-                  {% endfor %}
-                  <span class="dtoj-hw-tags-empty" data-filter-empty hidden>这个教师名下还没有小组</span>
+                  <details class="dtoj-hw-group-picker" data-group-picker>
+                    <summary class="dtoj-hw-chip" data-group-trigger>
+                      <span data-group-summary>{% if group.length %}已选 {{ group.length }} 个小组{% else %}全部小组{% endif %}</span>
+                    </summary>
+                    <div class="dtoj-hw-group-panel">
+                      <input type="search" class="dtoj-hw-group-search" data-group-search placeholder="搜索小组" aria-label="搜索小组">
+                      <div class="dtoj-hw-group-options">
+                        <label class="dtoj-hw-group-option dtoj-hw-group-option--all">
+                          <input type="checkbox" data-filter-all{% if not group.length %} checked{% endif %}>
+                          <span>全部小组</span>
+                        </label>
+                        {% for g in groupOptions %}
+                        <label class="dtoj-hw-group-option" data-filter-group data-owners="{{ g.owners|join(' ') }}" title="{{ g.name }}{% if g.ownerName %} · {{ g.ownerName }}{% endif %}">
+                          <input type="checkbox" name="group" value="{{ g.name }}" data-filter-option{% if group.includes(g.name) %} checked{% endif %}>
+                          <span>{{ g.name }}{% if isAdmin and g.ownerName %} · {{ g.ownerName }}{% endif %}</span>
+                        </label>
+                        {% endfor %}
+                        <span class="dtoj-hw-tags-empty" data-filter-empty hidden>这个教师名下还没有小组</span>
+                        <span class="dtoj-hw-tags-empty" data-filter-no-match hidden>没有找到相关小组</span>
+                      </div>
+                    </div>
+                  </details>
                 </div>
               </div>
             </div>
@@ -630,7 +671,7 @@
           {# 五种状态：延期递交 > 已结束 > 未开始 > 已完成 > 进行中。文字走 Hydro 的 i18n，颜色由本页给。 #}
           {% set hwClockState = 'late' if model.contest.isExtended(tdoc) else ('done' if model.contest.isDone(tdoc) else ('soon' if model.contest.isNotStarted(tdoc) else 'live')) %}
           {# 只有时间上还在进行中才说「已完成」：做完了不等于截止时间到了 #}
-          {% set hwState = 'finished' if (tdoc.hwCompleted and hwClockState == 'live') else hwClockState %}
+          {% set hwState = 'finished' if (tdoc.homeworkCompletedAt or (tdoc.hwCompleted and hwClockState == 'live')) else hwClockState %}
           {# statusText 对未开始的作业返回 'New'（中文是「创建」），放在这儿读着不对，所以这两态自己写。 #}
           {% set hwStateText = '已完成' if hwState == 'finished' else ('延期递交' if model.contest.isExtended(tdoc) else ('未开始' if model.contest.isNotStarted(tdoc) else _(model.contest.statusText(tdoc)))) %}
           {% set hwHasLate = tdoc.endAt.getTime() > tdoc.penaltySince.getTime() %}
@@ -835,9 +876,15 @@
     });
   }());
 
-  // 两个作业区各自有独立筛选表单；分组用标签多选，「全部」等于不带分组参数。
-  // 管理员切换教师时，标签只显示该教师的小组，并取消隐藏小组的勾选。
+  // 两个作业区各自有独立筛选表单；分组用下拉多选，「全部」等于不带分组参数。
+  // 管理员切换教师时，只显示该教师的小组，并取消隐藏小组的勾选。
   (function () {
+    document.addEventListener('click', function (event) {
+      document.querySelectorAll('[data-group-picker][open]').forEach(function (picker) {
+        if (event.target === picker || !picker.contains(event.target)) picker.open = false;
+      });
+    });
+
     var forms = document.querySelectorAll('[data-hw-filter]');
     forms.forEach(function (form) {
       var groups = Array.prototype.slice.call(form.querySelectorAll('[data-hw-tag-group]'));
@@ -846,30 +893,41 @@
       function syncGroup(group) {
         var all = group.querySelector('[data-filter-all]');
         var items = Array.prototype.slice.call(group.querySelectorAll('[data-filter-option]'));
-        var hasPicked = items.some(function (input) { return input.checked; });
+        var picked = items.filter(function (input) { return input.checked; });
+        var hasPicked = picked.length > 0;
         if (all) all.checked = !hasPicked;
         group.querySelectorAll('.dtoj-hw-chip').forEach(function (chip) {
           var input = chip.querySelector('input');
           if (input) chip.classList.toggle('is-selected', input.checked);
         });
+        var trigger = group.querySelector('[data-group-trigger]');
+        var summary = group.querySelector('[data-group-summary]');
+        if (trigger) trigger.classList.toggle('is-selected', hasPicked);
+        if (summary) summary.textContent = hasPicked ? '已选 ' + picked.length + ' 个小组' : '全部小组';
       }
 
       function applyTeacher() {
         var selected = form.querySelector('[data-filter-teacher]:checked');
-        if (!selected) return;
-        var uid = selected.value;
+        var uid = selected ? selected.value : '';
         groups.forEach(function (group) {
           var items = Array.prototype.slice.call(group.querySelectorAll('[data-filter-group]'));
           var empty = group.querySelector('[data-filter-empty]');
-          var shown = 0;
+          var noMatch = group.querySelector('[data-filter-no-match]');
+          var search = group.querySelector('[data-group-search]');
+          var teacherMatches = 0;
+          var visible = 0;
+          var searchText = search ? search.value.trim().toLocaleLowerCase() : '';
           items.forEach(function (item) {
             var owners = (item.getAttribute('data-owners') || '').split(' ');
-            var match = !uid || owners.indexOf(uid) !== -1;
-            item.hidden = !match;
-            if (match) shown += 1;
+            var teacherMatch = !uid || owners.indexOf(uid) !== -1;
+            var matchesSearch = !searchText || item.textContent.trim().toLocaleLowerCase().includes(searchText);
+            item.hidden = !teacherMatch || !matchesSearch;
+            if (teacherMatch) teacherMatches += 1;
             else item.querySelector('[data-filter-option]').checked = false;
+            if (!item.hidden) visible += 1;
           });
-          if (empty) empty.hidden = shown > 0;
+          if (empty) empty.hidden = teacherMatches > 0;
+          if (noMatch) noMatch.hidden = teacherMatches === 0 || visible > 0;
           syncGroup(group);
         });
       }
@@ -882,6 +940,13 @@
           }
           syncGroup(group);
         });
+        var search = group.querySelector('[data-group-search]');
+        if (search) {
+          search.addEventListener('input', applyTeacher);
+          search.addEventListener('keydown', function (event) {
+            if (event.key === 'Enter') event.preventDefault();
+          });
+        }
         syncGroup(group);
       });
       teacherInputs.forEach(function (input) {

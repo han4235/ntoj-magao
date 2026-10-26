@@ -1090,7 +1090,10 @@ export class ProblemSolutionHandler extends ProblemDetailHandler {
         }
         const guidedSolution = await this.getGuidedSolutionAccess();
         if (guidedSolution && !guidedSolution.canViewCompleteSolution) {
-            this.response.redirect = this.url('problem_guided_solution', { pid: this.pdoc.pid || this.pdoc.docId });
+            this.response.redirect = this.url('problem_guided_solution', {
+                pid: this.pdoc.pid || this.pdoc.docId,
+                query: this.args.trid ? { trid: this.args.trid } : {},
+            });
             return;
         }
 

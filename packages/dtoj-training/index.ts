@@ -812,6 +812,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             chapters: body.chapters,
             error: body.error || '',
             canDelete: !!tdoc,
+            backUrl: tdoc
+                ? this.url('dtoj_training_detail', { tid: tdoc.docId })
+                : this.url('training_main'),
         });
     }
 

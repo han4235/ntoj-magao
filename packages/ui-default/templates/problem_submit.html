@@ -216,7 +216,7 @@
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell dtoj-problem-sub">
       <p class="dtoj-problem-back">
-        <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">返回题目</a>
+        <a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId} if tdoc else ({trid:handler.args.trid} if handler.args.trid else {})) }}">返回题目</a>
       </p>
       <div class="dtoj-problem-layout">
         <div class="dtoj-panel dtoj-problem-main dtoj-submit-main">

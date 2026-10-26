@@ -374,7 +374,7 @@
         </section>
         <div class="dtoj-plan-actions">
           <button class="dtoj-plan-save" type="submit" name="operation" value="save">保存</button>
-          <button class="dtoj-plan-save" type="button" data-back="{{ url('training_main') }}" data-dtoj-back-escape="/training/">返回训练</button>
+          <button class="dtoj-plan-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}" data-dtoj-back-escape="/training/">返回训练</button>
           {% if canDelete %}<button class="dtoj-plan-save" type="button" id="dtoj-plan-ask-delete">删除本训练</button>{% endif %}
         </div>
         {% if canDelete %}

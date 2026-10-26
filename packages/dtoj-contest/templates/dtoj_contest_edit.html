@@ -156,7 +156,7 @@
           </div>
           <div class="dtoj-race-actions">
             <button class="dtoj-race-save" type="submit" name="operation" value="save">保存</button>
-            <button class="dtoj-race-save" type="button" data-back="{{ url('contest_main') }}">返回比赛</button>
+            <button class="dtoj-race-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}">返回比赛</button>
             {% if canDelete %}<button class="dtoj-race-save" type="button" id="dtoj-race-ask-delete">删除</button>{% endif %}
           </div>
           {% if canDelete %}

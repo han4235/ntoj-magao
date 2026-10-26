@@ -304,6 +304,8 @@ export interface Tdoc extends Document {
     // For homework
     penaltySince?: Date;
     penaltyRules?: PenaltyRules;
+    homeworkCompletedAt?: Date | null;
+    homeworkCompletedBy?: number | null;
 
     // For training
     description?: string;

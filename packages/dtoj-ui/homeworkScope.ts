@@ -154,13 +154,15 @@ export function homeworkHasAcceptedPids(pids: number[], journal: any[]) {
 }
 
 /**
- * 列表页用：当前用户把分配给自己的题全都 AC 了的作业，键是 docId 字符串。
+ * 列表页用：当前用户把题全 AC、或老师手动标记完成的作业，键是 docId 字符串。
  *
  * 整页一次查完，避免一页 20 份作业查 20 次。只给模板改徽章用，不参与计分。
  */
 export async function myCompletedHomeworks(domainId: string, uid: number, tdocs: any[]) {
     const ids = tdocs.map((tdoc) => tdoc.docId);
-    const out = new Set<string>();
+    const out = new Set<string>(tdocs
+        .filter((tdoc) => tdoc.homeworkCompletedAt)
+        .map((tdoc) => String(tdoc.docId)));
     if (!ids.length) return out;
     const rows = await ContestModel.getMultiStatus(domainId, {
         uid, docId: { $in: ids }, attend: { $gte: 1 },
@@ -178,7 +180,7 @@ export async function myCompletedHomeworks(domainId: string, uid: number, tdocs:
 }
 
 /**
- * 列表页用：名单上的每个人都把每道题 AC 了的作业。
+ * 列表页用：名单上每个人都 AC、或老师手动标记完成的作业。
  *
  * 「都」要有名单才谈得上，所以 roster 为 null（作业对全站可见）时一律不算完成；
  * 名单为空同理，不能凭一个空集合就宣布全班做完了。
@@ -187,7 +189,9 @@ export async function classCompletedHomeworks(
     domainId: string, tdocs: any[], stats: Map<string, { roster: Set<number> | null }>,
 ) {
     const ids = tdocs.map((tdoc) => tdoc.docId);
-    const out = new Set<string>();
+    const out = new Set<string>(tdocs
+        .filter((tdoc) => tdoc.homeworkCompletedAt)
+        .map((tdoc) => String(tdoc.docId)));
     if (!ids.length) return out;
     const rows = await ContestModel.getMultiStatus(domainId, {
         docId: { $in: ids }, attend: { $gte: 1 },

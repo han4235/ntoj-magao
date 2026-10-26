@@ -239,6 +239,7 @@ class HomeworkEditHandler extends Handler {
                 { penaltySince: penaltySince.toDate(), penaltyRules, assign });
         } else {
             const problemAssignees = await normalizeProblemAssignees(domainId, tdoc, pids, assign);
+            const reopen = !!tdoc.homeworkCompletedAt && endAt.isAfter(moment());
             await contest.edit(domainId, tid, {
                 title,
                 content,
@@ -252,6 +253,7 @@ class HomeworkEditHandler extends Handler {
                 assign,
                 langs,
                 problemAssignees,
+                ...(reopen ? { homeworkCompletedAt: null, homeworkCompletedBy: null } : {}),
             });
             if (tdoc.beginAt !== beginAt.toDate()
                 || tdoc.endAt !== endAt.toDate()

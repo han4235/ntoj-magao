@@ -4,7 +4,7 @@
 {% if page_name == 'problem_detail' %}
 <div class="dtoj-side-submit-card scratchpad--hide">
 {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
-  <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId)) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
+  <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
 {% elif not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
   <a class="dtoj-side-submit" href="javascript:showSignInDialog();"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Login to Submit') }}</a>
 {% elif not handler.user._dudoc.join %}
@@ -51,13 +51,13 @@
       </a></li>
     {% endif %}
     {% else %}
-      <li class="menu__item"><a class="menu__link" href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">
+      <li class="menu__item"><a class="menu__link" href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-flag"></span> {{ _('View Problem') }}
       </a></li>
     {% endif %}
     {% if page_name != 'problem_detail' %}
     {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
-      <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId)) }}">
+      <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-send"></span> {{ _('Submit') }}
       </a></li>
     {% elif not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
@@ -91,17 +91,17 @@
       <li class="menu__seperator"></li>
     {% endif %}
     {% if handler.user.hasPerm(perm.PERM_VIEW_DISCUSSION) %}
-      <li class="menu__item"><a class="menu__link{% if page_name == 'discussion_node' or page_name == 'discussion_detail' %} active{% endif %}" href="{{ url('discussion_node', type='problem', name=pdoc.docId) }}">
+      <li class="menu__item"><a class="menu__link{% if page_name == 'discussion_node' or page_name == 'discussion_detail' %} active{% endif %}" href="{{ url('discussion_node', type='problem', name=pdoc.docId, query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-comment--text"></span> {{ _('Discussions') }}{% if discussionCount !== undefined %} ({{ discussionCount }}){% endif %}
       </a></li>
     {% endif %}
     {% if _canViewSolution %}
-      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_solution' %} active{% endif %}" href="{{ url('problem_solution', pid=pdoc.pid|default(pdoc.docId)) }}">
+      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_solution' %} active{% endif %}" href="{{ url('problem_solution', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-comment--text"></span> {{ _('Solutions') }}{% if solutionCount !== undefined %} ({{ solutionCount }}){% endif %}
       </a></li>
     {% endif %}
     {% if guidedSolution or hasGuidedSolution %}
-      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_guided_solution' %} active{% endif %}" href="{{ url('problem_guided_solution', pid=pdoc.pid|default(pdoc.docId)) }}">
+      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_guided_solution' %} active{% endif %}" href="{{ url('problem_guided_solution', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-comment--text"></span> 解题引导
       </a></li>
     {% endif %}

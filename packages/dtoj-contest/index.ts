@@ -602,6 +602,9 @@ class DtojContestEditHandler extends DtojDataHandler {
             hits: body.hits || [],
             error: body.error || '',
             canDelete: !!tdoc,
+            backUrl: tdoc
+                ? this.url('dtoj_contest_detail', { tid: tdoc.docId })
+                : this.url('contest_main'),
         });
     }
 

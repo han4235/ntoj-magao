@@ -1,5 +1,6 @@
 {% set page_name = "dtoj_training_detail" %}
 {% extends "layout/basic.html" %}
+{% set showGespOneTopics = course.direction == 'GESP' and course.kind == 'GESP理论训练' and course.title == 'GESP一级理论训练' %}
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
@@ -96,6 +97,95 @@
     grid-template-columns: minmax(0, 1fr) 240px;
     gap: 22px;
     align-items: start;
+  }
+  .dtoj-practice-mode {
+    display: inline-flex;
+    gap: 4px;
+    margin: 0 0 20px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #f4f7fb;
+  }
+  .dtoj-practice-mode button {
+    min-height: 38px;
+    padding: 0 16px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .dtoj-practice-mode button[aria-selected="true"] {
+    background: #fff;
+    color: var(--brand-deep);
+    box-shadow: 0 1px 4px rgba(30, 41, 59, 0.1);
+  }
+  .dtoj-topic-panel[hidden],
+  .dtoj-paper-panel[hidden] { display: none !important; }
+  .dtoj-topic-panel {
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #fff;
+  }
+  .dtoj-topic-panel-head { padding: 18px 20px 14px; border-bottom: 1px solid var(--line); }
+  .dtoj-topic-panel-head h2 { margin: 0; font-size: 20px; font-weight: 800; }
+  .dtoj-topic-panel-head p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .dtoj-topic-list { display: grid; gap: 8px; padding: 0 14px 14px; }
+  .dtoj-topic-group { overflow: hidden; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .dtoj-topic-group > summary { list-style: none; cursor: pointer; }
+  .dtoj-topic-group > summary::-webkit-details-marker { display: none; }
+  .dtoj-topic-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    min-height: 68px;
+    padding: 12px 14px;
+  }
+  .dtoj-topic-copy { display: flex; align-items: center; gap: 14px; min-width: 0; }
+  .dtoj-topic-number {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 0 0 34px;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #edf3fc;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-topic-copy h3 { margin: 0; color: var(--ink); font-size: 15px; font-weight: 750; }
+  .dtoj-topic-copy p { margin: 3px 0 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
+  .dtoj-topic-count { flex: 0 0 auto; color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .dtoj-topic-group[open] > summary { border-bottom: 1px solid var(--line); background: #fbfcfe; }
+  .dtoj-topic-questions { padding: 4px 14px 8px; }
+  .dtoj-topic-question {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 46px;
+    padding: 8px 0;
+  }
+  .dtoj-topic-question + .dtoj-topic-question { border-top: 1px solid #eef1f5; }
+  .dtoj-topic-question a { color: var(--brand-deep); font-weight: 650; text-decoration: none; }
+  .dtoj-topic-question a:hover { text-decoration: underline; }
+  .dtoj-topic-source { flex: 0 0 auto; color: var(--muted); font-size: 12px; text-align: right; }
+  .dtoj-topic-coverage { margin: 0 0 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-topic-warning { margin: 0 0 14px; color: #9a3412; font-size: 13px; }
+  @media (max-width: 640px) {
+    .dtoj-practice-mode { display: flex; width: 100%; }
+    .dtoj-practice-mode button { flex: 1; padding: 0 8px; }
+    .dtoj-topic-row { align-items: flex-start; flex-direction: column; gap: 8px; }
+    .dtoj-topic-question { align-items: flex-start; flex-direction: column; gap: 4px; }
+    .dtoj-topic-source { text-align: left; }
   }
   .dtoj-stage { padding: 0 0 8px; }
   .dtoj-stage + .dtoj-stage { margin-top: 22px; }
@@ -443,6 +533,41 @@
           </div>
         </section>
         {% elif part == '练习' %}
+        {% if showGespOneTopics %}
+        <div class="dtoj-practice-mode" data-practice-switch role="tablist" aria-label="训练方式">
+          <button type="button" role="tab" aria-selected="true" aria-controls="gesp1-topic-panel" data-practice-view="topics">专题训练</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="gesp1-paper-panel" data-practice-view="papers">历年真题</button>
+        </div>
+        <section class="dtoj-topic-panel" id="gesp1-topic-panel" data-practice-panel="topics" role="tabpanel">
+          <header class="dtoj-topic-panel-head">
+            <h2>一级知识专题</h2>
+            <p>按主要考点整理真题。点击题目可直接进入对应专题卷题号，并查看原卷来源。</p>
+          </header>
+          <p class="dtoj-topic-coverage">共整理 {{ gesp1TopicTotal }} 道试卷题目，保留每套试卷中的题号与来源。</p>
+          {% if not gesp1TopicCoverageComplete %}<p class="dtoj-topic-warning" role="status">专题清单与当前课程试卷不一致，需补充核对，暂不代表已覆盖全部试卷。</p>{% endif %}
+          <div class="dtoj-topic-list">
+            {% for topic in gesp1Topics %}
+            <details class="dtoj-topic-group">
+              <summary class="dtoj-topic-row">
+                <div class="dtoj-topic-copy"><span class="dtoj-topic-number">{{ loop.index }}</span><div><h3>{{ topic.name }}</h3><p>{{ topic.description }}</p></div></div>
+                <span class="dtoj-topic-count">{{ topic.questions.length }} 题 <span aria-hidden="true">⌄</span></span>
+              </summary>
+              <div class="dtoj-topic-questions">
+                {% for question in topic.questions %}
+                <div class="dtoj-topic-question">
+                  {% if question.pid and gesp1SpecializedCourseId %}
+                  <a href="{{ url('problem_detail', pid=question.pid, query={trid: gesp1SpecializedCourseId}) }}#p{{ question.number }}">{{ question.title }}</a>
+                  {% else %}<span>{{ question.title }}</span>{% endif %}
+                  <span class="dtoj-topic-source">{{ question.paper }} · {{ question.questionLabel }}</span>
+                </div>
+                {% endfor %}
+              </div>
+            </details>
+            {% endfor %}
+          </div>
+        </section>
+        <div class="dtoj-paper-panel" id="gesp1-paper-panel" data-practice-panel="papers" role="tabpanel" hidden>
+        {% endif %}
         <section>
           <div class="dtoj-practice"{% if canManageProblems %} data-manage-problems{% endif %}>
             <div>
@@ -547,6 +672,7 @@
             </aside>
           </div>
         </section>
+        {% if showGespOneTopics %}</div>{% endif %}
         {% elif part == '排行' %}
         <section>
           <h2 class="dtoj-stage-head" style="display:block">课程排行榜</h2>
@@ -865,6 +991,23 @@
     document.addEventListener('pointermove', onMove, { passive: false });
     document.addEventListener('pointerup', onUp);
     document.addEventListener('pointercancel', onUp);
+  });
+})();
+(function () {
+  var switcher = document.querySelector('[data-practice-switch]');
+  if (!switcher) return;
+  var buttons = switcher.querySelectorAll('[data-practice-view]');
+  var panels = document.querySelectorAll('[data-practice-panel]');
+  buttons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var view = button.getAttribute('data-practice-view');
+      buttons.forEach(function (item) {
+        item.setAttribute('aria-selected', item === button ? 'true' : 'false');
+      });
+      panels.forEach(function (panel) {
+        panel.hidden = panel.getAttribute('data-practice-panel') !== view;
+      });
+    });
   });
 })();
 </script>

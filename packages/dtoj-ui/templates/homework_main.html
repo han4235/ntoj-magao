@@ -99,6 +99,8 @@
   .dtoj-hw-tag-row { display: flex; flex: 0 1 auto; align-items: center; gap: 8px; max-width: 100%; }
   .dtoj-hw-tag-label { display: flex; flex: 0 0 auto; align-items: center; min-height: 34px; padding: 0; color: var(--ink); font-size: 14px; font-weight: 400; }
   .dtoj-hw-tag-options { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .dtoj-classroom .dtoj-hw-filter-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .dtoj-classroom .dtoj-hw-tag-row { flex-direction: row; align-items: center; gap: 8px; }
   .dtoj-hw-chip { position: relative; display: inline-flex; align-items: center; min-height: 34px; max-width: 100%; padding: 0 14px; border: 1px solid #dfe7f2; border-radius: 999px; background: rgba(255,255,255,.92); color: var(--ink); font-size: 14px; font-weight: 500; line-height: 1.4; cursor: pointer; transition: background-color .16s ease, color .16s ease, border-color .16s ease, box-shadow .16s ease, transform .16s ease; }
   .dtoj-hw-filter-submit { flex: 0 0 auto; font-family: inherit; }
   .dtoj-hw-filter .dtoj-hw-chip { flex-direction: row; align-items: center; justify-content: center; }
@@ -133,6 +135,7 @@
   .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option input[type=checkbox] { position: static; flex: none; display: block; box-sizing: border-box; width: 16px; height: 16px; margin: 0; accent-color: var(--brand); cursor: pointer; }
   .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option[hidden] { display: none; }
+  @media (max-width: 600px) { .dtoj-hw-group-panel { width: min(320px, calc(100vw - 24px)); } }
   .dtoj-hw-page .dtoj-fields > .dtoj-hw-range-label { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; width: fit-content; max-width: 100%; }
   .dtoj-hw-status-filter { display: flex; align-items: center; }
   .dtoj-hw-page .dtoj-fields .dtoj-hw-range-label .dtoj-hw-status-checkbox { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; width: auto; color: var(--ink); font-size: 14px; white-space: nowrap; }
@@ -876,16 +879,15 @@
     });
   }());
 
-  // 两个作业区各自有独立筛选表单；分组用下拉多选，「全部」等于不带分组参数。
+  // 两个作业区各自独立筛选；小组用可搜索的下拉多选，「全部」等于不带分组参数。
   // 管理员切换教师时，只显示该教师的小组，并取消隐藏小组的勾选。
   (function () {
+    var forms = document.querySelectorAll('[data-hw-filter]');
     document.addEventListener('click', function (event) {
       document.querySelectorAll('[data-group-picker][open]').forEach(function (picker) {
         if (event.target === picker || !picker.contains(event.target)) picker.open = false;
       });
     });
-
-    var forms = document.querySelectorAll('[data-hw-filter]');
     forms.forEach(function (form) {
       var groups = Array.prototype.slice.call(form.querySelectorAll('[data-hw-tag-group]'));
       var teacherInputs = form.querySelectorAll('[data-filter-teacher]');

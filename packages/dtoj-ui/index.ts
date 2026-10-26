@@ -1,6 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { escapeRegExp } from 'lodash';
+import * as yaml from 'js-yaml';
 import {
     canViewAllDomainRecords, ContestModel, ContestNotFoundError, Context, CreateError as Err, db, DocumentModel,
     DomainModel, ForbiddenError, Handler,
@@ -17,6 +18,7 @@ import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
+import { splitObjectiveQuestions } from './homeworkObjective';
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
@@ -970,7 +972,8 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
     @param('pid', Types.ProblemId)
     @param('title', Types.Title)
     @param('assign', Types.CommaSeperatedArray, true)
-    async post(domainId: string, pid: string | number, title: string, assign: string[] = []) {
+    @param('questions', Types.CommaSeperatedArray, true)
+    async post(domainId: string, pid: string | number, title: string, assign: string[] = [], questions: string[] = []) {
         // 校验器按逗号切但不裁空白，空值也照收，所以这里自己清一遍
         const picked = [...new Set(assign.map((i) => i.trim()).filter((i) => i))];
         if (!picked.length) throw new ValidationError('assign');
@@ -982,11 +985,83 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
         );
         const beginAt = new Date();
         const penaltySince = addOneMonth(beginAt);
-        const tid = await ContestModel.add(
-            domainId, title, '', this.user._id, 'homework', beginAt, penaltySince, [pdoc.docId], false,
-            { penaltySince, penaltyRules: HOMEWORK_PENALTY_RULES, assign: picked },
-        );
-        this.response.redirect = this.url('homework_detail', { tid });
+        const createdQuestionDocIds: number[] = [];
+        try {
+            let homeworkPids = [pdoc.docId];
+            if (typeof pdoc.config === 'object' && pdoc.config?.type === 'objective') {
+                const requested = questions.map((value) => value.trim()).filter(Boolean).map(Number);
+                if (!requested.length || requested.some((value) => !Number.isSafeInteger(value) || value < 1)) {
+                    throw new ValidationError('questions');
+                }
+                const source = await ProblemModel.get(domainId, pdoc.docId, ProblemModel.PROJECTION_PUBLIC, true);
+                if (!source || source.html) throw new ValidationError('questions');
+                let sourceConfig: any;
+                let objectiveQuestions: ReturnType<typeof splitObjectiveQuestions>;
+                try {
+                    sourceConfig = typeof source.config === 'string' ? yaml.load(source.config || '{}') : source.config;
+                    if (sourceConfig?.type !== 'objective' || !sourceConfig.answers) throw new Error('invalid objective config');
+                    objectiveQuestions = splitObjectiveQuestions(source.content, sourceConfig.answers);
+                } catch {
+                    throw new ValidationError('questions');
+                }
+                const selected = [...new Set(requested)].sort((a, b) => a - b);
+                if (selected.some((number) => number > objectiveQuestions.length)) throw new ValidationError('questions');
+
+                homeworkPids = [];
+                for (const number of selected) {
+                    const question = objectiveQuestions[number - 1];
+                    const questionPid = `hwq${source.docId}q${number}`;
+                    const questionTitle = `${source.title}（第${number}题）`;
+                    const questionContent = JSON.stringify(question.content);
+                    const questionConfig = yaml.dump({
+                        ...sourceConfig,
+                        answers: { 1: sourceConfig.answers[question.answerKey] },
+                    }, { noRefs: true, lineWidth: -1 });
+                    let questionDoc = await ProblemModel.get(domainId, questionPid, ProblemModel.PROJECTION_PUBLIC, true);
+                    if (questionDoc) {
+                        if (!questionDoc.hidden || questionDoc.title !== questionTitle
+                            || questionDoc.content !== questionContent || questionDoc.config !== questionConfig) {
+                            throw new ValidationError('questions');
+                        }
+                    } else {
+                        const meta: { hidden: boolean, difficulty?: number } = { hidden: true };
+                        if (typeof source.difficulty === 'number') meta.difficulty = source.difficulty;
+                        const questionDocId = await ProblemModel.add(
+                            domainId, questionPid, questionTitle, questionContent, this.user._id,
+                            source.tag || [], meta,
+                        );
+                        createdQuestionDocIds.push(questionDocId);
+                        questionDoc = await ProblemModel.get(domainId, questionDocId, ProblemModel.PROJECTION_PUBLIC, true);
+                    }
+                    if (!questionDoc) throw new ProblemNotFoundError(domainId, questionPid);
+                    const hasConfig = (questionDoc.data || []).some((file: any) => ['config.yaml', 'config.yml'].includes(String(file.name).toLowerCase()));
+                    if (!hasConfig) {
+                        await ProblemModel.addTestdata(domainId, questionDoc.docId, 'config.yaml', Buffer.from(questionConfig), this.user._id);
+                    }
+                    const sourceFiles = new Set((source.additional_file || []).map((file: any) => file.name));
+                    const refs = [...questionContent.matchAll(/file:\/\/([^\s)\\"]+)/g)];
+                    const filenames = [...new Set(refs.map((match) => {
+                        try { return decodeURIComponent(match[1].split(/[?#]/, 1)[0]).replace(/^\/+/, ''); } catch { return ''; }
+                    }).filter((filename) => filename && sourceFiles.has(filename)))];
+                    for (const filename of filenames) {
+                        if ((questionDoc.additional_file || []).some((file: any) => file.name === filename)) continue;
+                        const sourcePath = `problem/${domainId}/${source.docId}/additional_file/${filename}`;
+                        const targetPath = `problem/${domainId}/${questionDoc.docId}/additional_file/${filename}`;
+                        if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
+                        await ProblemModel.addAdditionalFile(domainId, questionDoc.docId, filename, '', this.user._id, true);
+                    }
+                    homeworkPids.push(questionDoc.docId);
+                }
+            }
+            const tid = await ContestModel.add(
+                domainId, title, '', this.user._id, 'homework', beginAt, penaltySince, homeworkPids, false,
+                { penaltySince, penaltyRules: HOMEWORK_PENALTY_RULES, assign: picked },
+            );
+            this.response.redirect = this.url('homework_detail', { tid });
+        } catch (error) {
+            await Promise.allSettled(createdQuestionDocIds.map((docId) => ProblemModel.del(domainId, docId)));
+            throw error;
+        }
     }
 }
 
@@ -1873,6 +1948,21 @@ export async function apply(ctx: Context) {
             beginText: timeText(beginAt, that.user.timeZone),
             endText: timeText(addOneMonth(beginAt), that.user.timeZone),
         };
+        if (body.pdoc.config?.type === 'objective') {
+            body.hwAdd.objective = true;
+            body.hwAdd.questions = [];
+            try {
+                const source = await ProblemModel.get(
+                    that.args.domainId, body.pdoc.docId, ProblemModel.PROJECTION_PUBLIC, true,
+                );
+                if (!source || source.html) throw new Error('objective content cannot be split');
+                const config = typeof source.config === 'string' ? yaml.load(source.config || '{}') as any : source.config as any;
+                body.hwAdd.questions = splitObjectiveQuestions(source.content, config?.answers || {})
+                    .map(({ number, preview }) => ({ number, preview }));
+            } catch {
+                body.hwAdd.questionError = '这份客观题的题号、题面或答案配置无法自动拆分，请先检查题目内容和评测设置。';
+            }
+        }
     });
 
     // 作业答疑与进度，见 homeworkQA。

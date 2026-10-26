@@ -213,6 +213,18 @@
   }
   .dtoj-hw-add-when { flex: none; margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
   .dtoj-hw-add-when b { color: var(--ink); font-weight: 700; }
+  .dtoj-hw-add-questions { flex: none; margin-top: 12px; }
+  .dtoj-hw-add-question-head { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; font-weight: 700; }
+  .dtoj-hw-add-question-count { color: var(--muted); font-size: 12px; font-weight: 600; }
+  .dtoj-hw-add-question-actions { display: flex; gap: 6px; margin-left: auto; }
+  .dtoj-hw-add-question-actions button { padding: 3px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 12px; cursor: pointer; }
+  .dtoj-hw-add-question-list { max-height: 150px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .dtoj-hw-add-question-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; color: var(--ink); font-size: 12px; line-height: 1.55; cursor: pointer; }
+  .dtoj-hw-add-question-item + .dtoj-hw-add-question-item { border-top: 1px solid var(--line); }
+  .dtoj-hw-add-question-item input { flex: none; margin: 3px 0 0; accent-color: var(--brand-deep); }
+  .dtoj-hw-add-question-item span { min-width: 0; }
+  .dtoj-hw-add-question-item small { display: block; color: var(--muted); font-size: 12px; }
+  .dtoj-hw-add-question-error { margin: 8px 0 0; color: #b91c1c; font-size: 12px; line-height: 1.6; }
   .dtoj-hw-add-tabs { display: flex; flex: none; gap: 8px; margin: 14px 0 0; }
   .dtoj-hw-add-tab {
     display: inline-flex;
@@ -264,13 +276,39 @@
       <h2 id="dtoj-hw-add-title">添加作业</h2>
       <button type="button" class="dtoj-group-dialog__close" data-hw-add-close aria-label="{{ _('Close') }}">&times;</button>
     </div>
-    <form method="post" action="{{ url('dtoj_problem_add_homework', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-hw-add-form">
-      <p class="dtoj-group-dialog__hint">把这题布置下去：勾上要分给的分组或同学，提交后就有一份只含这道题的作业。</p>
+    <form method="post" action="{{ url('dtoj_problem_add_homework', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-hw-add-form" data-objective="{{ 'true' if hwAdd.objective else 'false' }}">
+      <p class="dtoj-group-dialog__hint">{% if hwAdd.objective %}客观题可逐题选择；再勾选要分给的分组或同学，提交后只布置选中的题目。{% else %}把这道题布置下去：勾选要分给的分组或同学。{% endif %}</p>
       <div class="dtoj-hw-add-body">
         <label class="dtoj-hw-add-field">作业标题
           <input type="text" name="title" value="{{ pdoc['title'] }}" maxlength="64" required>
         </label>
         <p class="dtoj-hw-add-when">开始 <b>{{ hwAdd.beginText }}</b>（现在）· 截止 <b>{{ hwAdd.endText }}</b>（一个月后）</p>
+        {% if hwAdd.objective %}
+        <div class="dtoj-hw-add-questions">
+          <div class="dtoj-hw-add-question-head">
+            <span>布置题目</span>
+            <span class="dtoj-hw-add-question-count" id="dtoj-hw-add-question-count">已选 0 / {{ hwAdd.questions.length }}</span>
+            {% if hwAdd.questions.length %}
+            <span class="dtoj-hw-add-question-actions">
+              <button type="button" data-hw-add-question-all>全选</button>
+              <button type="button" data-hw-add-question-none>清空</button>
+            </span>
+            {% endif %}
+          </div>
+          {% if hwAdd.questionError %}
+          <p class="dtoj-hw-add-question-error">{{ hwAdd.questionError }}</p>
+          {% else %}
+          <div class="dtoj-hw-add-question-list">
+            {% for question in hwAdd.questions %}
+            <label class="dtoj-hw-add-question-item">
+              <input type="checkbox" data-hw-add-question value="{{ question.number }}">
+              <span><b>第{{ question.number }}题</b>{% if question.preview %}<small>{{ question.preview }}</small>{% endif %}</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
         <div class="dtoj-hw-add-tabs">
           <button type="button" class="dtoj-hw-add-tab is-on" data-hw-add-tab="group">
             按分组 <b data-hw-add-count="group">0</b>
@@ -306,6 +344,7 @@
           </div>
         </div>
         <input type="hidden" name="assign" id="dtoj-hw-add-assign">
+        <input type="hidden" name="questions" id="dtoj-hw-add-questions">
         <p class="dtoj-hw-add-note" id="dtoj-hw-add-note">先勾上分组或同学，「创建作业」就能点了。</p>
       </div>
       <div class="dtoj-group-dialog__foot">
@@ -322,12 +361,19 @@
   var form = document.getElementById('dtoj-hw-add-form');
   if (!dialog || !trigger || !form) return;
   var assignInput = document.getElementById('dtoj-hw-add-assign');
+  var questionsInput = document.getElementById('dtoj-hw-add-questions');
+  var questionCount = document.getElementById('dtoj-hw-add-question-count');
   var note = document.getElementById('dtoj-hw-add-note');
   var submitBtn = document.getElementById('dtoj-hw-add-submit');
   var search = dialog.querySelector('[data-hw-add-search]');
+  var objective = form.getAttribute('data-objective') === 'true';
 
   function picks() {
     return Array.prototype.slice.call(dialog.querySelectorAll('[data-hw-add-pick]'));
+  }
+
+  function questionPicks() {
+    return Array.prototype.slice.call(dialog.querySelectorAll('[data-hw-add-question]'));
   }
 
   /*
@@ -338,6 +384,8 @@
   function refresh() {
     var n = { group: 0, student: 0 };
     var total = 0;
+    var selectedQuestions = questionPicks().filter(function (el) { return el.checked; }).length;
+    var questionTotal = questionPicks().length;
     picks().forEach(function (el) {
       if (!el.checked) return;
       var pane = el.closest('[data-hw-add-pane]');
@@ -347,8 +395,15 @@
     dialog.querySelectorAll('[data-hw-add-count]').forEach(function (el) {
       el.textContent = n[el.getAttribute('data-hw-add-count')];
     });
-    submitBtn.disabled = !total;
-    note.hidden = !!total;
+    if (questionCount) questionCount.textContent = '已选 ' + selectedQuestions + ' / ' + questionTotal;
+    submitBtn.disabled = !total || (objective && !selectedQuestions);
+    if (objective && !selectedQuestions) {
+      note.textContent = '先选择要布置的题目，再勾选分组或同学。';
+      note.hidden = false;
+    } else if (!total) {
+      note.textContent = '先勾上分组或同学，「创建作业」就能点了。';
+      note.hidden = false;
+    } else note.hidden = true;
   }
 
   function open(on) {
@@ -366,7 +421,18 @@
   });
 
   dialog.addEventListener('change', function (e) {
-    if (e.target.closest('[data-hw-add-pick]')) refresh();
+    if (e.target.closest('[data-hw-add-pick], [data-hw-add-question]')) refresh();
+  });
+
+  var selectAllQuestions = dialog.querySelector('[data-hw-add-question-all]');
+  var clearQuestions = dialog.querySelector('[data-hw-add-question-none]');
+  if (selectAllQuestions) selectAllQuestions.addEventListener('click', function () {
+    questionPicks().forEach(function (el) { el.checked = true; });
+    refresh();
+  });
+  if (clearQuestions) clearQuestions.addEventListener('click', function () {
+    questionPicks().forEach(function (el) { el.checked = false; });
+    refresh();
   });
 
   dialog.querySelectorAll('[data-hw-add-tab]').forEach(function (btn) {
@@ -396,6 +462,8 @@
     var values = [];
     picks().forEach(function (el) { if (el.checked) values.push(el.value); });
     assignInput.value = values.join(',');
+    questionsInput.value = questionPicks().filter(function (el) { return el.checked; })
+      .map(function (el) { return el.value; }).join(',');
   });
 })();
 </script>

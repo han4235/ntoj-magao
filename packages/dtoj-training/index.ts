@@ -5,7 +5,7 @@ import {
 } from 'hydrooj';
 import { DtojDataHandler, dropEarlierRoutes, pick, queryOf, queryString } from 'dtoj-ui';
 import {
-    courseKinds, directionBucket, directions, listed, markOf, noteOf,
+    buildGesp1TheoryTopicGroups, courseKinds, directionBucket, directions, listed, markOf, noteOf,
 } from './data';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
 
@@ -569,10 +569,38 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
         if (loggedIn) joined = enrolledSelf ? (doneNids.size === dag.length && dag.length ? '已完成' : '进行中') : '未参加';
         const about = String(tdoc.description || '').trim();
         const brief = String(tdoc.content || '').trim();
+        const courseInfo = courseOf(tdoc);
+        const showGesp1TheoryTopics = courseInfo.direction === 'GESP'
+            && courseInfo.kind === 'GESP理论训练'
+            && courseInfo.title === 'GESP一级理论训练';
+        const topicCourses = showGesp1TheoryTopics
+            ? await TrainingModel.getMulti(domainId, { title: 'GESP一级理论专项训练' }).limit(2).toArray()
+            : [];
+        const topicCourse = topicCourses.length === 1 ? topicCourses[0] : null;
+        const topicCoursePids = topicCourse ? TrainingModel.getPids(topicCourse.dag || []) : [];
+        const topicCourseProblems = topicCoursePids.length
+            ? await ProblemModel.getList(domainId, topicCoursePids, canViewHidden, false)
+            : {};
+        const topicPapers = topicCourse
+            ? (topicCourse.dag || []).flatMap((node) => (node.pids || []).map((pid) => ({
+                pid: String(topicCourseProblems[pid]?.pid || ''),
+                chapter: String(node.title || ''),
+            })))
+            : [];
+        const gesp1TopicCatalog = showGesp1TheoryTopics
+            ? buildGesp1TheoryTopicGroups(chapters.flatMap((chapter) => chapter.problems.map((problem) => ({
+                pid: String(problem.show),
+                chapter: chapter.title,
+            }))), topicPapers, topicCourses.length === 1)
+            : { groups: [], total: 0, coverageComplete: false };
         this.view('dtoj_training_detail', {
-            course: courseOf(tdoc),
+            course: courseInfo,
             canEdit,
             canManageProblems,
+            gesp1Topics: gesp1TopicCatalog.groups,
+            gesp1TopicTotal: gesp1TopicCatalog.total,
+            gesp1TopicCoverageComplete: gesp1TopicCatalog.coverageComplete,
+            gesp1SpecializedCourseId: topicCourse ? courseId(topicCourse) : '',
             part: chosen,
             parts: courseParts,
             loggedIn,

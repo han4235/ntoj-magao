@@ -61,6 +61,7 @@ def build_prod_runtime(raw: dict[str, str], judge_host: str) -> str:
         'LLM_BASE_URL',
         'LLM_API_KEY',
         'LLM_MODEL',
+        'LLM_VISION_MODEL',
         'HYDRO_IMPORT_TOKEN',
         'HYDRO_AUTO_SID',
         'FETCH_COOKIE',

@@ -66,6 +66,9 @@
     display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 12px;
   }
   .ai-task-no { font-size: 13px; font-weight: 800; letter-spacing: 0.04em; color: #1e40af; }
+  .ai-model { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; color: #3d4a5c; font-weight: 700; }
+  .ai-model select { min-width: 190px; padding: 9px 12px; border: 1px solid #dbe4ef; border-radius: 10px; background: #fff; color: #111827; }
+  .ai-model select:focus { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   .ai-task-del {
     padding: 4px 8px; border: 0; border-radius: 8px; background: none;
     color: #8a1f1f; font-size: 13px; font-weight: 700; cursor: pointer;
@@ -146,6 +149,13 @@
               <span class="ai-task-no">任务 1</span>
               <button type="button" class="ai-task-del" data-del hidden>移除</button>
             </div>
+            <label class="ai-model">AI 模型
+              <select data-role="model" name="model">
+                <option value="">系统默认</option>
+                <option value="deepseek-flash">DeepSeek Flash</option>
+                <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+              </select>
+            </label>
             <div class="ai-kind">
               <label>
                 <input type="radio" data-role="kind" name="kind" value="single" required>
@@ -202,7 +212,7 @@
         var LIMIT = 5;
         // 新增的卡要各自成为一个单选组，name 得跟着序号走。第一张保持原始 name，
         // 这样即使脚本没跑起来，单任务的老表单也还能照常提交。
-        var FIELD_NAMES = { kind: 'kind', source: 'source', file: 'file', url: 'url', text: 'text', cookie: 'fetchCookie' };
+        var FIELD_NAMES = { kind: 'kind', source: 'source', file: 'file', url: 'url', text: 'text', cookie: 'fetchCookie', model: 'model' };
         var seq = 0;
         var busy = false;
 
@@ -285,6 +295,7 @@
           var data = new FormData();
           data.append('kind', kind.value);
           data.append('source', source.value);
+          data.append('model', field(block, 'model').value);
           if (source.value === 'url') {
             var url = field(block, 'url').value.trim();
             if (!url) throw new Error('请填写网页链接');

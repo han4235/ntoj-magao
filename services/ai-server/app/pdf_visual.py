@@ -147,7 +147,8 @@ def extract_pdf_visual_regions(pdf_path: Path) -> list[PdfVisualRegion]:
                         ))
                         if len(regions) > MAX_REGIONS_PER_PDF:
                             raise PdfVisualRecognitionError(
-                                f'PDF 需要核对的图像区域超过 {MAX_REGIONS_PER_PDF} 个；请拆分文件后重试'
+                                f'PDF 需要核对的图像区域超过 {MAX_REGIONS_PER_PDF} 个；'
+                                '未核对区域将留待人工检查，题包仍会继续生成'
                             )
                     continue
 
@@ -185,7 +186,8 @@ def extract_pdf_visual_regions(pdf_path: Path) -> list[PdfVisualRegion]:
                         ))
                     if len(regions) > MAX_REGIONS_PER_PDF:
                         raise PdfVisualRecognitionError(
-                            f'PDF 需要核对的图像区域超过 {MAX_REGIONS_PER_PDF} 个；请拆分文件后重试'
+                            f'PDF 需要核对的图像区域超过 {MAX_REGIONS_PER_PDF} 个；'
+                            '未核对区域将留待人工检查，题包仍会继续生成'
                         )
     except PdfVisualRecognitionError:
         raise
@@ -286,13 +288,13 @@ async def recognize_pdf_visual_regions(pdf_path: Path, llm) -> tuple[list[dict],
         checked = result.get('checked_regions')
         expected_ids = {region.region_id for region in batch}
         if not isinstance(checked, list) or set(map(str, checked)) != expected_ids:
-            raise PdfVisualRecognitionError('视觉模型没有逐一核对所有局部图像，已停止生成以避免漏掉公式')
+            raise PdfVisualRecognitionError('视觉模型没有逐一核对所有局部图像')
         uncertain = result.get('uncertain_regions', [])
         if not isinstance(uncertain, list):
             raise PdfVisualRecognitionError('视觉模型 uncertain_regions 格式不正确')
         if uncertain:
             ids = ', '.join(str(item) for item in uncertain[:10])
-            raise PdfVisualRecognitionError(f'局部图像无法可靠辨认（{ids}），已停止生成以避免丢失公式')
+            raise PdfVisualRecognitionError(f'局部图像无法可靠辨认（{ids}）')
         for row in rows:
             if not isinstance(row, dict):
                 raise PdfVisualRecognitionError('视觉模型 corrections 中有无效条目')
@@ -305,7 +307,7 @@ async def recognize_pdf_visual_regions(pdf_path: Path, llm) -> tuple[list[dict],
             except (TypeError, ValueError) as exc:
                 raise PdfVisualRecognitionError(f'{region_id} 的置信度格式不正确') from exc
             if confidence < 0.8:
-                raise PdfVisualRecognitionError(f'{region_id} 的公式识别置信度低于 0.8，已停止生成')
+                raise PdfVisualRecognitionError(f'{region_id} 的公式识别置信度低于 0.8')
             corrections.append({
                 'region_id': region_id,
                 'content': content_text[:1200],

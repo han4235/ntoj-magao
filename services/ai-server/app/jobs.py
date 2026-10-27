@@ -67,6 +67,7 @@ async def enqueue(
         'filename': src.name,
         'logs': [],
         'errors': [],
+        'warnings': [],
         'pids': [],
         'meta': meta,
         'payload': None,
@@ -102,6 +103,7 @@ async def _worker():
                 ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
+                job['warnings'].extend(result.warnings)
                 if result.errors:
                     job['status'] = 'failed'
                     job['errors'].extend(result.errors)
@@ -130,6 +132,7 @@ async def _worker():
                 ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
+                job['warnings'].extend(result.warnings)
                 if result.errors:
                     job['status'] = 'failed'
                     job['errors'].extend(result.errors)
@@ -167,6 +170,7 @@ async def _worker():
             ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
             result = await skill.run(ctx, src)
             job['logs'].extend(result.logs)
+            job['warnings'].extend(result.warnings)
             if result.errors and not result.work_dirs:
                 job['status'] = 'failed'
                 job['errors'].extend(result.errors)

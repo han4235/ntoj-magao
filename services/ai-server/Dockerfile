@@ -1,4 +1,4 @@
-# 国内构建：本机测速后选用阿里云（pip + Debian）；重测可运行 scripts/bench_mirrors.py
+# 国内构建：Python/基础工具使用阿里云源；OCR 增量包用 Debian 官方源，避免 arm64 主索引超时。
 FROM python:3.12-slim
 WORKDIR /opt/ai-server
 
@@ -22,6 +22,17 @@ ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
+
+ARG OCR_APT_MIRROR=deb.debian.org
+RUN set -eux; \
+    if [ -f /etc/apt/sources.list.d/debian.sources ]; then \
+      sed -i "s|http://${APT_MIRROR}/debian|http://${OCR_APT_MIRROR}/debian|g; s|http://${APT_MIRROR}/debian-security|http://${OCR_APT_MIRROR}/debian-security|g" /etc/apt/sources.list.d/debian.sources; \
+    elif [ -f /etc/apt/sources.list ]; then \
+      sed -i "s|${APT_MIRROR}|${OCR_APT_MIRROR}|g" /etc/apt/sources.list; \
+    fi; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-chi-sim; \
+    rm -rf /var/lib/apt/lists/*
 
 COPY app ./app
 COPY ojimport ./ojimport

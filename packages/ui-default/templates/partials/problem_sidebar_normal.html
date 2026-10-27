@@ -131,12 +131,34 @@
     {% if handler.user.own(pdoc, perm.PERM_EDIT_PROBLEM_SELF) or handler.user.hasPerm(perm.PERM_EDIT_PROBLEM) %}
       <li class="menu__seperator"></li>
       {% if page_name == 'problem_detail' %}
+      <li class="menu__item">
+        <label for="dtoj-ai-model" style="display:flex;align-items:center;gap:8px;padding:8px 12px;color:#526176;font-size:13px;">
+          AI 模型
+          <select id="dtoj-ai-model" style="min-width:0;flex:1;padding:7px;border:1px solid #dbe4ef;border-radius:8px;background:#fff;color:#26354b;">
+            <option value="">系统默认</option>
+            <option value="deepseek-flash">DeepSeek Flash</option>
+            <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+          </select>
+        </label>
+        <script>
+        (function () {
+          var select = document.getElementById('dtoj-ai-model');
+          if (!select) return;
+          select.addEventListener('change', function () {
+            document.querySelectorAll('[data-dtoj-ai-model-value]').forEach(function (input) {
+              input.value = select.value;
+            });
+          });
+        })();
+        </script>
+      </li>
       {% if handler.user.hasPerm(perm.PERM_EDIT_PROBLEM_SOLUTION) and not hasTopSolution %}
       <li class="menu__item">
         {# 没有置顶题解 = 这题还缺一份可当参考答案的题解，给管理员和教师留个入口。
            生成按 md-playwright-solution 流程走 ai-server，完成后自动作为置顶题解写入。 #}
         <form method="post" action="{{ url('dtoj_ai_problem_solution', pid=pdoc.docId) }}"
               onsubmit='return confirm("AI 会按金牌教练题解流程通读本题题面，写出分档解析、多版代码与复杂度分析，完成后自动作为置顶题解发布。过程需要几分钟，确定生成吗？");'>
+          <input type="hidden" name="model" value="" data-dtoj-ai-model-value>
           <button type="submit" class="menu__link" name="problem-sidebar__ai-solution">
             <span class="dtoj-ai-glyph" aria-hidden="true">AI</span> 生成题解
           </button>
@@ -147,6 +169,7 @@
         {# 再生会重做标程与全部测试数据，完成后自动覆盖本题，先让用户确认再进任务页 #}
         <form method="post" action="{{ url('dtoj_ai_problem_sample', pid=pdoc.docId) }}"
               onsubmit='return confirm("AI 样例再生会重新调用模型生成标程与测试数据，完成后自动覆盖本题现有的样例与数据。过程需要几分钟，确定开始吗？");'>
+          <input type="hidden" name="model" value="" data-dtoj-ai-model-value>
           <button type="submit" class="menu__link" name="problem-sidebar__ai-sample">
             <span class="icon icon-refresh"></span> AI样例再生
           </button>

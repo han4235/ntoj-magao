@@ -27,10 +27,6 @@ _SOURCE_CODE = re.compile(
     r'[;{}]|(?:\+\+|--|->|==|!=|<<|>>|\+=|-=|\*=|/=)'
 )
 _DIAGRAM_CUES = re.compile(r'图中|如下图|下图|上图|示意图|流程图|函数图像|坐标图|电路图|结构图')
-_MIME_BY_EXT = {
-    'jpg': 'image/jpeg', 'jpeg': 'image/jpeg',
-    'png': 'image/png', 'gif': 'image/gif', 'webp': 'image/webp',
-}
 
 
 class PdfVisualRecognitionError(RuntimeError):
@@ -138,12 +134,12 @@ def extract_pdf_visual_regions(pdf_path: Path) -> list[PdfVisualRegion]:
                     has_visual_context = bool(_FORMULA_CUES.search(anchor) or _DIAGRAM_CUES.search(anchor))
                     if aspect_ratio > 8 and not has_visual_context:
                         continue
-                    ext = str(block.get('ext') or '').lower()
-                    mime = _MIME_BY_EXT.get(ext)
-                    image = block.get('image') or b''
-                    if not mime or len(image) > MAX_INLINE_IMAGE_BYTES:
-                        image = _png_crop(page, pymupdf, bbox, pad_y=2.0)
-                        mime = 'image/png'
+                    # Embedded PDF bitmaps may only provide a white background or frame;
+                    # text and vector diagrams can be painted over them as separate PDF
+                    # objects. Send the rendered page crop so recognition sees the full
+                    # visible region, while still keeping the crop local to this image.
+                    image = _png_crop(page, pymupdf, bbox, pad_y=2.0)
+                    mime = 'image/png'
                     if image:
                         regions.append(PdfVisualRegion(
                             f'p{page_index + 1:03d}-r{len(regions) + 1:03d}',

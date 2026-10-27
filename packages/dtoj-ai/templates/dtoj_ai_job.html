@@ -427,6 +427,10 @@
           <dt>来源</dt>
           <dd>{% if job.source == 'url' %}链接{% elif job.source == 'text' %}文本{% else %}文件{% endif %}</dd>
         </div>
+        <div class="ai-job-meta-item">
+          <dt>AI 模型</dt>
+          <dd>{% if job.model == 'deepseek-flash' %}DeepSeek Flash{% elif job.model == 'deepseek-v4-pro' %}DeepSeek V4 Pro{% else %}系统默认{% endif %}</dd>
+        </div>
         <div class="ai-job-meta-item is-file">
           <dt>材料</dt>
           <dd id="ai-job-filename">{% if job.material and job.material.url %}<a class="ai-job-material-link" href="{{ job.material.url }}" target="_blank" rel="noopener noreferrer" title="{{ job.material.title }}">{{ job.material.text }}<svg class="ai-job-material-icon" width="12" height="12" viewBox="0 0 14 14" fill="none" aria-hidden="true"><path d="M5 3h6v6M11 3L4 10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M9 8.5V11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h2.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>{% elif job.material %}{{ job.material.text }}{% else %}{{ job.filename }}{% endif %}</dd>

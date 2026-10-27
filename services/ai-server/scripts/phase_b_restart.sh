@@ -25,7 +25,7 @@ import re, subprocess, sys, shlex
 pid = sys.argv[1]
 ps = subprocess.check_output(["ps", "eww", "-p", pid], text=True, errors="replace")
 for key in (
-    "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL",
+    "LLM_API_KEY", "LLM_BASE_URL", "LLM_MODEL", "LLM_VISION_MODEL",
     "HYDRO_BASE_URL", "HYDRO_IMPORT_TOKEN", "AI_SERVER_HMAC_SECRET",
 ):
     m = re.search(rf"{key}=(\S+)", ps)
@@ -60,6 +60,7 @@ nohup env \
   LLM_API_KEY="${LLM_API_KEY:-}" \
   LLM_BASE_URL="${LLM_BASE_URL:-}" \
   LLM_MODEL="${LLM_MODEL:-}" \
+  LLM_VISION_MODEL="${LLM_VISION_MODEL:-deepseek-flash}" \
   HYDRO_BASE_URL="${HYDRO_BASE_URL:-}" \
   HYDRO_IMPORT_TOKEN="${HYDRO_IMPORT_TOKEN:-}" \
   HYDRO_AUTO_SID="${HYDRO_AUTO_SID:-1}" \

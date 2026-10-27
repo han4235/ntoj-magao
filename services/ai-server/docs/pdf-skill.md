@@ -31,6 +31,8 @@ HMAC 摘要：文件为文件内容的 SHA256；链接与文本为对应 UTF-8 �
 
 中间文件：`extracted.md`、`llm_response.txt`。
 
+PDF 文件会额外经过视觉核对：PyMuPDF 提取 PDF 内的局部图片对象，并根据含公式/数学语义的文字行裁剪窄区域；整页扫描图不会作为整页图片发送。`LLM_VISION_MODEL`（默认 `deepseek-flash`）只负责核对局部图像中的公式、变量和图示标签，缺失内容写入 `vision_supplement.md`，随后由本任务选择的文本模型整理进题面。视觉模型没能逐一确认区域，或识别置信度不足时，任务会停止并报告错误。
+
 ## 题包与搬题姬
 
 Skill 名仍为 `pdf_to_problem_packs`（兼容旧配置）。

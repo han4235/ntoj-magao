@@ -39,6 +39,7 @@ async def enqueue(
     fetch_cookie: str = '',
     domain_id: str = '',
     doc_id: str = '',
+    model: str = '',
 ) -> dict:
     global QUEUE
     if QUEUE is None:
@@ -58,6 +59,7 @@ async def enqueue(
         'id': job_id,
         'skill': skill,
         'kind': kind,
+        'model': model,
         'source': source,
         'url': url if source == 'url' else '',
         'text': text if source == 'text' else '',
@@ -97,7 +99,7 @@ async def _worker():
                     'domain_id': meta.get('domainId', ''),
                     'doc_id': meta.get('docId', ''),
                 }
-                ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient())
+                ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
                 if result.errors:
@@ -125,7 +127,7 @@ async def _worker():
                     'domain_id': meta.get('domainId', ''),
                     'doc_id': meta.get('docId', ''),
                 }
-                ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient())
+                ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
                 if result.errors:
@@ -162,7 +164,7 @@ async def _worker():
                 opts['url'] = src.read_text(encoding='utf-8').strip()
             if opts['source'] == 'text' and not opts['text'] and src.is_file():
                 opts['text'] = src.read_text(encoding='utf-8')
-            ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient())
+            ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
             result = await skill.run(ctx, src)
             job['logs'].extend(result.logs)
             if result.errors and not result.work_dirs:

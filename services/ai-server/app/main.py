@@ -10,6 +10,7 @@ from app.solution_spec import bundle_missing as solution_bundle_missing
 from app.solution_spec import spec_version as solution_spec_version
 
 app = FastAPI(title='ai-server')
+ALLOWED_MODELS = frozenset({'deepseek-flash', 'deepseek-v4-pro'})
 
 
 @app.get('/health')
@@ -93,6 +94,7 @@ async def create(
     fetch_cookie: str = Form(''),
     domain_id: str = Form(''),
     doc_id: str = Form(''),
+    model: str = Form(''),
     x_ai_timestamp: str = Header(''),
     x_ai_signature: str = Header(''),
 ):
@@ -125,8 +127,11 @@ async def create(
                 f'题解技能材料未就绪: {", ".join(missing[:5])}'
                 + ('…' if len(missing) > 5 else ''),
             )
+    model = (model or '').strip()
+    if model and model not in ALLOWED_MODELS:
+        raise HTTPException(400, '不支持的 AI 模型')
     try:
-        check(x_ai_timestamp, skill, digest_of(data), x_ai_signature, kind)
+        check(x_ai_timestamp, skill, digest_of(data), x_ai_signature, kind, model)
     except PermissionError as e:
         raise HTTPException(401, str(e)) from e
     cookie = (fetch_cookie or '').strip()
@@ -145,4 +150,5 @@ async def create(
         fetch_cookie=cookie,
         domain_id=domain_id,
         doc_id=doc_id,
+        model=model,
     )

@@ -6,6 +6,13 @@ import { DtojPageHandler } from 'dtoj-ui';
 const SKILL = 'pdf_to_problem_packs';
 const SAMPLE_SKILL = 'problem_sample_regen';
 const SOLUTION_SKILL = 'problem_solution';
+const MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
+
+function checkedModel(model = '') {
+    const value = model.trim();
+    if (value && !MODELS.includes(value)) throw new Error('不支持的 AI 模型');
+    return value;
+}
 
 const KINDS = [
     ['single', '单题'],
@@ -25,16 +32,16 @@ function aiConfig() {
     };
 }
 
-function sign(skill: string, digest: string, kind = '') {
+function sign(skill: string, digest: string, kind = '', model = '') {
     const ts = String(Math.floor(Date.now() / 1000));
     const { secret } = aiConfig();
-    const payload = kind ? `${ts}\n${skill}\n${digest}\n${kind}` : `${ts}\n${skill}\n${digest}`;
+    const payload = [ts, skill, digest, ...(kind ? [kind] : []), ...(model ? [model] : [])].join('\n');
     const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
     return { ts, signature };
 }
 
-async function aiFetch(path: string, skill: string, digest: string, init: RequestInit = {}, kind = '') {
-    const { ts, signature } = sign(skill, digest, kind);
+async function aiFetch(path: string, skill: string, digest: string, init: RequestInit = {}, kind = '', model = '') {
+    const { ts, signature } = sign(skill, digest, kind, model);
     const res = await fetch(`${aiConfig().url}${path}`, {
         ...init,
         headers: {
@@ -112,14 +119,17 @@ class DtojAiJobsHandler extends DtojPageHandler {
     @param('url', Types.String, true)
     @param('text', Types.String, true)
     @param('fetchCookie', Types.String, true)
-    async post(domainId: string, kind: string, source = 'file', url = '', text = '', fetchCookie = '') {
+    @param('model', Types.String, true)
+    async post(domainId: string, kind: string, source = 'file', url = '', text = '', fetchCookie = '', model = '') {
         this.checkPerm(PERM.PERM_CREATE_PROBLEM);
+        model = checkedModel(model);
         kind = (kind || '').trim();
         if (!KINDS.some(([id]) => id === kind)) throw new Error('请求不合理：必须标明生成单题还是理论试卷');
         source = (source || 'file').trim();
         const form = new FormData();
         form.append('skill', SKILL);
         form.append('kind', kind);
+        if (model) form.append('model', model);
         let digest = '';
         if (source === 'url') {
             url = (url || '').trim();
@@ -147,7 +157,7 @@ class DtojAiJobsHandler extends DtojPageHandler {
             digest = digestOf(data);
             form.append('file', new Blob([data]), filename || 'upload.bin');
         }
-        const created = await aiFetch('/internal/jobs', SKILL, digest, { method: 'POST', body: form }, kind);
+        const created = await aiFetch('/internal/jobs', SKILL, digest, { method: 'POST', body: form }, kind, model);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }
@@ -171,7 +181,9 @@ class DtojAiJobHandler extends DtojPageHandler {
 
 class DtojAiProblemSampleHandler extends DtojPageHandler {
     @param('pid', Types.PositiveInt)
-    async post(domainId: string, pid: number) {
+    @param('model', Types.String, true)
+    async post(domainId: string, pid: number, model = '') {
+        model = checkedModel(model);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new Error('题目不存在');
         if (!this.user.hasPerm(PERM.PERM_EDIT_PROBLEM) && !this.user.own(pdoc, PERM.PERM_EDIT_PROBLEM_SELF)) {
@@ -183,10 +195,11 @@ class DtojAiProblemSampleHandler extends DtojPageHandler {
         const form = new FormData();
         form.append('skill', SAMPLE_SKILL);
         form.append('kind', 'sample_regen');
+        if (model) form.append('model', model);
         form.append('domain_id', domainId);
         form.append('doc_id', String(pid));
         form.append('text', text);
-        const created = await aiFetch('/internal/jobs', SAMPLE_SKILL, digest, { method: 'POST', body: form }, 'sample_regen');
+        const created = await aiFetch('/internal/jobs', SAMPLE_SKILL, digest, { method: 'POST', body: form }, 'sample_regen', model);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }
@@ -240,7 +253,9 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
 
 class DtojAiSolutionHandler extends DtojPageHandler {
     @param('pid', Types.PositiveInt)
-    async post(domainId: string, pid: number) {
+    @param('model', Types.String, true)
+    async post(domainId: string, pid: number, model = '') {
+        model = checkedModel(model);
         this.checkPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new Error('题目不存在');
@@ -253,10 +268,11 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         const form = new FormData();
         form.append('skill', SOLUTION_SKILL);
         form.append('kind', 'solution');
+        if (model) form.append('model', model);
         form.append('domain_id', domainId);
         form.append('doc_id', String(pid));
         form.append('text', text);
-        const created = await aiFetch('/internal/jobs', SOLUTION_SKILL, digest, { method: 'POST', body: form }, 'solution');
+        const created = await aiFetch('/internal/jobs', SOLUTION_SKILL, digest, { method: 'POST', body: form }, 'solution', model);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }

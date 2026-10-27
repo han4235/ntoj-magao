@@ -8,6 +8,11 @@ from pathlib import Path
 
 from app.kinds import require_kind
 from app.markdownify import file_to_markdown, text_to_markdown, url_to_markdown
+from app.pdf_visual import (
+    PdfVisualRecognitionError,
+    format_pdf_visual_supplement,
+    recognize_pdf_visual_regions,
+)
 from app.ojimport_spec import (
     SPEC_ROOT,
     normalize_tags,
@@ -74,15 +79,35 @@ class PdfToPacks(Skill):
         except (ValueError, FileNotFoundError, RuntimeError) as e:
             return SkillResult(errors=[str(e)], logs=logs)
         logs.extend(md_logs)
-        (ctx.work_root / 'extracted.md').write_text(text, encoding='utf-8')
+        raw_text = text
+        (ctx.work_root / 'extracted.md').write_text(raw_text, encoding='utf-8')
         logs.append('step02: 已写入 extracted.md')
-        if not text.strip():
+        if not raw_text.strip():
             return SkillResult(errors=['markdownify 未能抽出可用正文。'], logs=logs)
-        if len(text) > TEXT_LIMIT:
-            text = text[:TEXT_LIMIT]
-            logs.append(f'正文超过 {TEXT_LIMIT} 字，已截断后再交给模型')
         if ctx.llm is None or not ctx.llm.configured():
             return SkillResult(errors=['未配置 one-api'], logs=logs)
+        visual_supplement = ''
+        if source == 'file' and input_path.suffix.lower() == '.pdf':
+            try:
+                corrections, regions, visual_logs = await recognize_pdf_visual_regions(input_path, ctx.llm)
+            except PdfVisualRecognitionError as e:
+                return SkillResult(errors=[str(e)], logs=logs)
+            logs.extend(visual_logs)
+            visual_supplement = format_pdf_visual_supplement(corrections, regions)
+            if visual_supplement:
+                (ctx.work_root / 'vision_supplement.md').write_text(visual_supplement + '\n', encoding='utf-8')
+        text = raw_text
+        if visual_supplement:
+            text += '\n\n' + visual_supplement
+        if len(text) > TEXT_LIMIT:
+            if visual_supplement:
+                marker = '\n\n[原始正文超出长度限制，已截断]\n\n'
+                raw_limit = max(0, TEXT_LIMIT - len(visual_supplement) - len(marker))
+                text = raw_text[:raw_limit] + marker + visual_supplement
+            else:
+                text = text[:TEXT_LIMIT]
+            logs.append(f'正文超过 {TEXT_LIMIT} 字，已截断后再交给模型')
+        (ctx.work_root / 'model_input.md').write_text(text, encoding='utf-8')
         system = single_llm_system() if kind == 'single' else theory_llm_system()
         # 预检要按题面判断「该不该有测试点划分」，故把题面正文带上
         precheck = partial(_single_issues, text=text) if kind == 'single' else _no_issues
@@ -357,6 +382,43 @@ def _write_single(root: Path, item: dict, used: set[str], logs: list[str]) -> Pa
     return work
 
 
+def _theory_option_lines(option: object) -> list[str]:
+    """把一个选项保持为 Markdown 列表的一项，代码围栏缩进到列表内。"""
+    if not isinstance(option, str) or not option.strip():
+        raise ValueError('选项必须是非空文本')
+    text = option.replace('\r\n', '\n').replace('\r', '\n').strip('\n')
+    parts = text.split('\n')
+    if len(parts) == 1:
+        text = text.strip()
+        runs = re.findall(r'`+', text)
+        delimiter = '`' * (max((len(run) for run in runs), default=0) + 1)
+        padding = ' ' if text.startswith('`') or text.endswith('`') else ''
+        return [f'+  {delimiter}{padding}{text}{padding}{delimiter}']
+
+    # 保留模型给出的代码围栏；未闭合时拒绝入库，避免后续选项被吞进代码块。
+    fence = None
+    for line in parts:
+        match = re.match(r'^\s*(`{3,}|~{3,})([^\n]*)$', line)
+        if not match:
+            continue
+        marker = match.group(1)
+        if fence is None:
+            fence = marker
+        elif marker[0] == fence[0] and len(marker) >= len(fence) and not match.group(2).strip():
+            fence = None
+    if fence is not None:
+        raise ValueError('代码选项的 Markdown 围栏没有闭合')
+
+    has_fence = any(re.match(r'^\s*(?:`{3,}|~{3,})', line) for line in parts)
+    looks_like_code = any(re.search(r'[;{}]|^\s*#include\b|^\s*(?:return|if|for|while)\b', line) for line in parts)
+    if not has_fence and looks_like_code:
+        # 用长于正文中连续反引号的围栏，保留代码的每一行和缩进。
+        longest = max((len(run) for run in re.findall(r'`+', text)), default=0)
+        marker = '`' * max(3, longest + 1)
+        parts = [marker, *parts, marker]
+    return ['+  ' + parts[0], *('   ' + line for line in parts[1:])]
+
+
 def _theory_pack(root: Path, data: dict, logs: list[str]) -> SkillResult:
     title = str(data.get('title') or '').strip()
     sections = data.get('sections')
@@ -399,7 +461,10 @@ def _theory_pack(root: Path, data: dict, logs: list[str]) -> SkillResult:
                 if letter not in LETTERS[:len(options)]:
                     raise ValueError(f'第 {number} 题答案不是合法选项')
                 for option in options:
-                    lines.append(f'+  `{str(option).strip()}`')
+                    try:
+                        lines.extend(_theory_option_lines(option))
+                    except ValueError as e:
+                        raise ValueError(f'第 {number} 题: {e}') from e
                 answers.append((number, letter))
             else:
                 letter = str(question.get('answer') or '').strip().upper()

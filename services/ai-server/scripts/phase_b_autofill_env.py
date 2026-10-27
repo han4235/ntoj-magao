@@ -64,12 +64,14 @@ def main() -> int:
     model = prev.get('LLM_MODEL') or os.environ.get('LLM_MODEL') or (
         'deepseek-flash' if _direct_deepseek(base) else 'deepseek-chat'
     )
+    vision_model = prev.get('LLM_VISION_MODEL') or os.environ.get('LLM_VISION_MODEL') or 'deepseek-flash'
 
     lines = [
         '# 由 scripts/phase_b_autofill_env.py 生成，勿提交 git',
         'export AI_SERVER_HMAC_SECRET=dev-ai-secret',
         f'export LLM_BASE_URL={base}',
         f'export LLM_MODEL={model}',
+        f'export LLM_VISION_MODEL={vision_model}',
         'export HYDRO_BASE_URL=http://127.0.0.1',
         '# 留空即可：ai-server 导入时自动 mongosh 签发 sid（HYDRO_AUTO_SID=1）',
         'export HYDRO_IMPORT_TOKEN=',

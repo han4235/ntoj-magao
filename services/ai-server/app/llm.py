@@ -6,10 +6,10 @@ import urllib.request
 
 
 class LlmClient:
-    def __init__(self):
+    def __init__(self, model: str = ''):
         self.base = os.environ.get('LLM_BASE_URL', 'http://one-api:3000/v1').rstrip('/')
         self.key = os.environ.get('LLM_API_KEY', '')
-        self.model = os.environ.get('LLM_MODEL', '')
+        self.model = model or os.environ.get('LLM_MODEL', '')
 
     def configured(self) -> bool:
         return bool(self.key)

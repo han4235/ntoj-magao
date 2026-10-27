@@ -34,6 +34,9 @@ python3 scripts/phase_b_submit_theory.py
 - `LLM_BASE_URL`：one-api 的 OpenAI 兼容地址，容器网络里是 `http://one-api:3000/v1`
 - `LLM_API_KEY`：one-api 颁发的令牌，不是厂商密钥
 - `LLM_MODEL`：one-api 渠道里登记的模型名
+- `LLM_VISION_MODEL`：PDF 公式/图示局部核对模型，默认 `deepseek-flash`（需在 one-api 配置支持图片输入的渠道）
+
+PDF 转题包分两段调用模型：先用 `LLM_VISION_MODEL` 检查 PDF 中的独立图片及疑似公式文字行的局部裁剪，只把识别出的缺失内容作为校对补充；再用任务所选的 `LLM_MODEL`（或任务单独选择的文本模型）整理题目。不会把整页渲染后发送给视觉模型；视觉模型无法可靠辨认时任务会停止，避免悄悄漏掉公式。
 
 ## 材料与 markdownify
 

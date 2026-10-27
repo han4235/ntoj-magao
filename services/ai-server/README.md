@@ -35,8 +35,9 @@ python3 scripts/phase_b_submit_theory.py
 - `LLM_API_KEY`：one-api 颁发的令牌，不是厂商密钥
 - `LLM_MODEL`：one-api 渠道里登记的模型名
 - `LLM_VISION_MODEL`：PDF 公式/图示局部核对模型，默认 `deepseek-flash`（需在 one-api 配置支持图片输入的渠道）
+- `GLM_OCR_API_BASE_URL`、`GLM_OCR_API_KEY`、`GLM_OCR_MODEL`：矢量缺字识别的末级 OCR 引擎，默认智谱 `layout_parsing` / `glm-ocr`
 
-PDF 转题包分两段调用模型：先用 `LLM_VISION_MODEL` 检查 PDF 中的独立图片及疑似公式文字行的局部裁剪，只把识别出的缺失内容作为校对补充；再用任务所选的 `LLM_MODEL`（或任务单独选择的文本模型）整理题目。不会把整页渲染后发送给视觉模型；视觉模型无法可靠辨认时任务会停止，避免悄悄漏掉公式。
+PDF 转题包先用 PyMuPDF 定位题干缺字和连续空选项。对这些 PDF 矢量/文字空洞，只发送局部裁剪图像，并按 `LLM_VISION_MODEL` → 容器内 Tesseract（中文简体 + 英文）→ GLM-OCR 的顺序识别；未配置、调用失败或结果置信度不足时自动进入下一级。三级都未能可靠识别时，会把对应位置标记为“待人工核对”，记录每级的识别结果/失败原因，并继续生成题包。结果写入 `pdf_gap_ocr_supplement.md`。随后由 `LLM_VISION_MODEL` 单独核对 PDF 实际嵌入的 PNG/JPG/GIF/WebP 位图；无法读取的图片也转为待人工核对警告，不阻断题包生成。普通页面文字、整页渲染图以及未定位到缺字的矢量绘图不会发送给视觉模型。最后由任务所选的 `LLM_MODEL` 综合正文和补充内容抽取题目及原卷答案表。理论卷只有在答案未能从原卷采集时，才调用 `deepseek-v4-pro` 为缺失题目补答；已采集到的答案直接沿用，不让 Pro 重复逐题求解。one-api 中需配置 `deepseek-v4-pro` 渠道。
 
 ## 材料与 markdownify
 

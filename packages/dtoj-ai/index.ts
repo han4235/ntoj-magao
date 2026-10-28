@@ -9,6 +9,7 @@ const SOLUTION_SKILL = 'problem_solution';
 const MODELS = [
     'deepseek-flash',
     'deepseek-v4-pro',
+    'gemini-flash',
     'gpt-6-luna',
     'chatgpt-plan',
 ];

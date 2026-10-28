@@ -4,35 +4,47 @@ import os
 import urllib.error
 import urllib.request
 
-from app.siwc import ChatGPTPlanClient, MODEL_ALIAS, is_chatgpt_model
+from app.gemini import GeminiClient, MODEL_ALIAS as GEMINI_ALIAS, is_gemini_model
+from app.siwc import ChatGPTPlanClient, MODEL_ALIAS as CHATGPT_ALIAS, is_chatgpt_model
 
 
 class LlmClient:
     def __init__(self, model: str = ''):
         self.base = os.environ.get('LLM_BASE_URL', 'http://one-api:3000/v1').rstrip('/')
         self.key = os.environ.get('LLM_API_KEY', '')
-        self.model = model or os.environ.get('LLM_MODEL', '')
+        self.model = model or os.environ.get('LLM_MODEL', GEMINI_ALIAS) or GEMINI_ALIAS
         self.chatgpt = (
-            ChatGPTPlanClient(model=None if self.model == MODEL_ALIAS else self.model)
+            ChatGPTPlanClient(model=None if self.model == CHATGPT_ALIAS else self.model)
             if is_chatgpt_model(self.model) else None
         )
+        self.gemini = GeminiClient(self.model) if is_gemini_model(self.model) else None
 
     def configured(self) -> bool:
         if self.chatgpt:
             return self.chatgpt.configured()
+        if self.gemini:
+            return self.gemini.configured()
         return bool(self.key)
 
     def status(self) -> dict:
+        if self.chatgpt:
+            provider = 'chatgpt-plan'
+        elif self.gemini:
+            provider = 'gemini'
+        else:
+            provider = 'openai-compatible'
         return {
             'configured': self.configured(),
             'reachable': self.reachable(),
             'model': self.model,
-            'provider': 'chatgpt-plan' if self.chatgpt else 'openai-compatible',
+            'provider': provider,
         }
 
     def reachable(self) -> bool:
         if self.chatgpt:
             return self.chatgpt.configured()
+        if self.gemini:
+            return self.gemini.configured()
         if 'api.deepseek.com' in self.base:
             return self.configured()
         origin = self.base
@@ -49,11 +61,16 @@ class LlmClient:
         use = model or self.model
         if is_chatgpt_model(use):
             client = self.chatgpt
-            if use == MODEL_ALIAS:
-                client = client if self.model == MODEL_ALIAS else ChatGPTPlanClient()
+            if use == CHATGPT_ALIAS:
+                client = client if self.model == CHATGPT_ALIAS else ChatGPTPlanClient()
             elif client is None or client.model != use:
                 client = ChatGPTPlanClient(model=use)
             return client.chat(messages)
+        if is_gemini_model(use):
+            client = self.gemini
+            if client is None or client.model != use:
+                client = GeminiClient(use)
+            return client.chat(messages, model=use)
         if not self.key:
             raise RuntimeError('未配置 LLM_API_KEY')
         if not use:

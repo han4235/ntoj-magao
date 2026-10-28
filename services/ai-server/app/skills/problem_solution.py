@@ -1,8 +1,9 @@
-"""按 md-playwright-solution 流程生成单题题解：读题面 → 模型写题解 → 结构自检 → 交后端入库。"""
+"""按 md-playwright-solution 流程生成单题题解：读题面 → 模型写题解 → 结构与口吻自检 → 独立通俗化润色 → 交后端入库。"""
 import asyncio
 import re
 from pathlib import Path
 
+from app.gemini import LITE_MODEL_ALIAS as GEMINI_LITE_MODEL, is_gemini_model
 from app.hydro_problem import content_zh, load_problem
 from app.skills.base import Skill, SkillContext, SkillResult
 from app.solution_spec import solution_llm_system, spec_version
@@ -20,12 +21,35 @@ H2_REQUIRED = [
 ]
 H3_REQUIRED = ['问题建模', '算法演进', '算法步骤', '时间复杂度', '空间复杂度']
 
-_REPAIR_PROMPT = """你上一版题解没有通过结构校验，问题如下：
+# 方案 B：面向小学高年级 / 初中生，禁止在算法讲解中出现的大学黑话与典型 AI 套话
+BANNED_JARGON = (
+    '双射', '同构', '多重集', '不妨设', '正交', '完备性',
+    '至关重要', '值得注意的是', '综上所述', '不言而喻', '完美展现', '令人惊叹',
+)
+
+_REPAIR_PROMPT = """你上一版题解没有通过结构或口吻校验，问题如下：
 
 {issues}
 
 请只输出修正后的完整题解 Markdown（首行 `# 题号 题名`），不要任何解释文字，也不要用代码围栏把整篇包起来。
-已经写对的部分保留，只补缺的章节、把版本与档位编号对齐、把正文补足到 200 行以上。"""
+已经写对的部分保留，只补缺的章节、把版本与档位编号对齐、把禁用黑话替换成五六年级和初中生能懂的生活化大白话、把正文补足到 200 行以上。"""
+
+_HUMANIZE_SYSTEM = """你是信息学奥赛一线教练兼文字编辑，正在把一篇已经写好算法与代码的题解，润色成适合【小学高年级（五六年级）和初中生】阅读的课堂讲义。
+
+严格遵守以下铁律：
+1. 【绝对不能动的部分】：
+   - 首行 `# 题号 题名`、所有 `## ` / `### ` / `#### ` 标题文字与层级（尤其是 `#### 档位 k` 和 `### 版本 k｜档位 k`）一个字都不许改！
+   - 所有 Markdown 表格的行数、列数与数字不许改！
+   - 所有 ```cpp 代码块与 ```text 样例块的内容原封不动照抄（代码注释可以顺手改得更口语，但代码语句一行不许删改）！
+   - 所有 LaTeX 公式 `$...$` 与 `$$...$$` 里的数学符号保持正确，正文总行数不少于 200 行。
+2. 【必须改写的部分（文字叙述段落）】：
+   - 把生硬的书面语、大学教材腔、AI 味套话，全部改写成老师在黑板前给十二三岁学生面对面讲课的大白话。
+   - 问题建模：先用日常场景打比方（如分苹果、放盘子、排队、走格子、凑零钱），让学生秒懂题目在干嘛，再引出式子。
+   - 状态转移与正确性：用「分堆」「拿走一个」「一对一变过去又能变回来」讲清楚，拿题目里的小数字摆出来看，严禁出现「双射、同构、多重集、不妨设、正交、完备性、至关重要、值得注意的是、综上所述、不言而喻、完美展现、令人惊叹」等词。
+   - 手算核对：干脆利落地顺着代码列出前几步结果或几条路径，删掉「等一下、我算错了、再换个角度」之类的内心戏。
+   - 少用破折号「——」，拆掉「不仅…而且…更…」排比句，长短句自然穿插。
+
+直接输出润色后的完整 Markdown 正文，前后不要加任何说明或外层代码围栏。"""
 
 
 def _strip_outer_fence(md: str) -> str:
@@ -56,8 +80,27 @@ def _code_blocks(md: str) -> list[str]:
     return blocks
 
 
+def _analysis_prose(md: str) -> str:
+    """提取 `## 算法分析` 之后的非代码块文本，用于检测学术黑话与 AI 套话（避免题面原文误触发）。"""
+    out: list[str] = []
+    in_analysis = False
+    in_fence = False
+    for line in md.splitlines():
+        stripped = line.strip()
+        if stripped.startswith('## 算法分析'):
+            in_analysis = True
+        if not in_analysis:
+            continue
+        if stripped.startswith('```'):
+            in_fence = not in_fence
+            continue
+        if not in_fence:
+            out.append(line)
+    return '\n'.join(out)
+
+
 def issues_of(md: str, pid: str) -> list[str]:
-    """step 07 的机检部分：标题层级、版本/档位对齐、代码完整性、正文行数。"""
+    """step 07 + 方案 B 的机检部分：标题层级、版本/档位对齐、代码完整性、正文行数、禁用黑话/AI 套话。"""
     issues: list[str] = []
     lines = md.splitlines()
     if not lines or not lines[0].startswith('# '):
@@ -91,6 +134,15 @@ def issues_of(md: str, pid: str) -> list[str]:
         if 'int main' not in block:
             issues.append(f'第 {i} 段 cpp 缺 int main()，不是完整程序')
 
+    prose = _analysis_prose(md)
+    hit_jargon = [w for w in BANNED_JARGON if w in prose]
+    if hit_jargon:
+        issues.append(
+            '正文中含有不适合中小学生的学术黑话或 AI 套话（'
+            + '、'.join(hit_jargon)
+            + '），请改成五六年级和初中生能听懂的生活化大白话'
+        )
+
     if len(lines) < MIN_LINES:
         issues.append(f'正文 {len(lines)} 行，少于规范的 {MIN_LINES} 行')
     return issues
@@ -107,7 +159,9 @@ def _user_prompt(pid: str, title: str, statement: str) -> str:
         f'题目编号：{pid}\n'
         f'题目名称：{title}\n'
         f'以下是本题题面（含输入输出格式、样例、数据范围），请据此写题解：\n\n'
-        f'{statement[:TEXT_LIMIT]}'
+        f'{statement[:TEXT_LIMIT]}\n\n'
+        '【特别提醒】读者是 11~14 岁的小学高年级和初中生。讲解时先打生活比方（如分苹果、放盘子、排队、走格子）再给公式，'
+        '用具体小数字演示为什么对；严禁出现「双射、同构、多重集、不妨设、至关重要、值得注意的是、综上所述」等学术词与 AI 套话。'
     )
 
 
@@ -118,7 +172,7 @@ async def _chat_until_valid(
     pid: str,
     logs: list[str],
 ) -> tuple[str | None, str]:
-    """调模型 → 结构自检 → 没过就把问题回抛让它补齐，最多 MAX_FIX_ROUNDS 轮。
+    """调模型 → 结构与口吻自检 → 没过就把问题回抛让它补齐，最多 MAX_FIX_ROUNDS 轮。
 
     返回 (markdown, error)；error 非空表示轮次用尽仍不合格（不降级、不截断交付）。
     """
@@ -135,9 +189,9 @@ async def _chat_until_valid(
         issues = issues_of(md, pid)
         if not issues:
             if attempt > 1:
-                logs.append(f'第 {attempt} 轮通过结构自检，采用 {name}')
+                logs.append(f'第 {attempt} 轮通过结构与口吻自检，采用 {name}')
             return md, ''
-        logs.append(f'第 {attempt}/{MAX_FIX_ROUNDS} 轮结构自检未过: ' + '；'.join(issues))
+        logs.append(f'第 {attempt}/{MAX_FIX_ROUNDS} 轮自检未过: ' + '；'.join(issues))
         if attempt == MAX_FIX_ROUNDS:
             break
         messages.append({'role': 'assistant', 'content': raw})
@@ -146,6 +200,53 @@ async def _chat_until_valid(
             'content': _REPAIR_PROMPT.format(issues='\n'.join(f'- {i}' for i in issues)),
         })
     return None, f'模型 {MAX_FIX_ROUNDS} 轮输出均不合格: ' + '；'.join(issues)
+
+
+async def _humanize_pass(
+    ctx: SkillContext,
+    draft_md: str,
+    pid: str,
+    logs: list[str],
+) -> str:
+    """方案 C：独立通俗化润色 Pass。
+
+    把已通过校验的初稿发给模型做一次「去 AI 味 + 小学高年级/初中生口吻」改写；
+    若当前任务使用的是 Gemini，则润色步骤自动切到更轻快的 gemini-flash-lite（gemini-3.5-flash-lite），
+    分摊免费额度池并加快响应；润色稿若仍完全通过 issues_of 且代码块数量不减，则采用润色稿，否则安全回退初稿。
+    """
+    current_model = getattr(ctx.llm, 'model', '') or ''
+    polish_model = GEMINI_LITE_MODEL if is_gemini_model(current_model) else None
+    messages = [
+        {'role': 'system', 'content': _HUMANIZE_SYSTEM},
+        {
+            'role': 'user',
+            'content': (
+                '请在不改变任何标题、表格、LaTeX 公式和 C++ 代码块的前提下，'
+                '把下面这篇题解的文字叙述润色得更通俗易懂，适合小学五六年级和初中生阅读：\n\n'
+                + draft_md
+            ),
+        },
+    ]
+    try:
+        if polish_model:
+            raw = await asyncio.to_thread(ctx.llm.chat, messages, model=polish_model)
+        else:
+            raw = await asyncio.to_thread(ctx.llm.chat, messages)
+    except Exception as e:
+        logs.append(f'step08: 独立润色调用失败（{e}），保留已过检初稿')
+        return draft_md
+
+    (ctx.work_root / 'llm_humanized.md').write_text(raw, encoding='utf-8')
+    polished = _strip_outer_fence(raw)
+    issues = issues_of(polished, pid)
+    if issues:
+        logs.append('step08: 独立润色稿未过校验（' + '；'.join(issues) + '），保留初稿')
+        return draft_md
+    if len(_code_blocks(polished)) != len(_code_blocks(draft_md)):
+        logs.append('step08: 独立润色稿代码块数量变化，保留初稿')
+        return draft_md
+    logs.append('step08: 独立通俗化润色完成并通过二次校验')
+    return polished
 
 
 class ProblemSolutionSkill(Skill):
@@ -178,15 +279,18 @@ class ProblemSolutionSkill(Skill):
         if not llm or not llm.configured():
             return SkillResult(errors=['未配置 LLM，无法按题解流程生成'], logs=logs)
 
-        logs.append('step03~08: 调用模型按分档阶梯写题解（题面 / 分析 / 代码 / 复杂度）')
+        logs.append('step03~07: 调用模型按分档阶梯写题解初稿（题面 / 分析 / 代码 / 复杂度）')
         try:
             md, error = await _chat_until_valid(
                 ctx, solution_llm_system(), _user_prompt(pid, title, statement), pid, logs,
             )
         except Exception as e:
             return SkillResult(errors=[f'模型调用失败: {e}'], logs=logs)
-        if error:
-            return SkillResult(errors=[error], logs=logs)
+        if error or not md:
+            return SkillResult(errors=[error or '题解初稿为空'], logs=logs)
+
+        logs.append('step08: 执行独立通俗化与去 AI 味润色 Pass')
+        md = await _humanize_pass(ctx, md, pid, logs)
 
         name = _safe_name(pid, title)
         (ctx.work_root / name).write_text(md.rstrip() + '\n', encoding='utf-8')

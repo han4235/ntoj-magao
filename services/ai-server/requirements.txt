@@ -6,3 +6,4 @@ markitdown==0.0.1a3
 markdownify==0.12.1
 pymongo==4.10.1
 pymupdf>=1.24
+PyJWT[crypto]>=2.10,<3

@@ -6,7 +6,12 @@ import { DtojPageHandler } from 'dtoj-ui';
 const SKILL = 'pdf_to_problem_packs';
 const SAMPLE_SKILL = 'problem_sample_regen';
 const SOLUTION_SKILL = 'problem_solution';
-const MODELS = ['deepseek-flash', 'deepseek-v4-pro'];
+const MODELS = [
+    'deepseek-flash',
+    'deepseek-v4-pro',
+    'gpt-6-luna',
+    'chatgpt-plan',
+];
 
 function checkedModel(model = '') {
     const value = model.trim();

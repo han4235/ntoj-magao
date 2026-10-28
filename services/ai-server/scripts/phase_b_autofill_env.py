@@ -65,6 +65,15 @@ def main() -> int:
         'deepseek-flash' if _direct_deepseek(base) else 'deepseek-chat'
     )
     vision_model = prev.get('LLM_VISION_MODEL') or os.environ.get('LLM_VISION_MODEL') or 'deepseek-flash'
+    chatgpt_model = prev.get('CHATGPT_PLAN_MODEL') or os.environ.get('CHATGPT_PLAN_MODEL', '')
+    chatgpt_effort = prev.get('CHATGPT_PLAN_REASONING_EFFORT') or os.environ.get(
+        'CHATGPT_PLAN_REASONING_EFFORT', 'high'
+    )
+    chatgpt_host_id = prev.get('CHATGPT_SIWC_HOST_ID') or os.environ.get('CHATGPT_SIWC_HOST_ID', '')
+    chatgpt_key = prev.get('CHATGPT_SIWC_ENCRYPTION_KEY') or os.environ.get('CHATGPT_SIWC_ENCRYPTION_KEY', '')
+    chatgpt_credentials = prev.get('CHATGPT_SIWC_CREDENTIALS_FILE') or os.environ.get(
+        'CHATGPT_SIWC_CREDENTIALS_FILE', ''
+    )
 
     lines = [
         '# 由 scripts/phase_b_autofill_env.py 生成，勿提交 git',
@@ -72,6 +81,10 @@ def main() -> int:
         f'export LLM_BASE_URL={base}',
         f'export LLM_MODEL={model}',
         f'export LLM_VISION_MODEL={vision_model}',
+        f'export CHATGPT_PLAN_MODEL={chatgpt_model}',
+        f'export CHATGPT_PLAN_REASONING_EFFORT={chatgpt_effort}',
+        f'export CHATGPT_SIWC_HOST_ID={chatgpt_host_id}',
+        f'export CHATGPT_SIWC_ENCRYPTION_KEY={chatgpt_key}',
         'export HYDRO_BASE_URL=http://127.0.0.1',
         '# 留空即可：ai-server 导入时自动 mongosh 签发 sid（HYDRO_AUTO_SID=1）',
         'export HYDRO_IMPORT_TOKEN=',
@@ -79,6 +92,8 @@ def main() -> int:
         'export JOB_DATA_DIR=/tmp/ai-jobs',
         '',
     ]
+    if chatgpt_credentials:
+        lines.insert(8, f'export CHATGPT_SIWC_CREDENTIALS_FILE={chatgpt_credentials}')
 
     key = prev.get('LLM_API_KEY') or os.environ.get('LLM_API_KEY', '')
     if _direct_deepseek(base):

@@ -1,8 +1,10 @@
-"""通过 one-api 的 OpenAI 兼容接口调用模型。密钥只留在 one-api 渠道里。"""
+"""Route model calls to one-api or the ChatGPT subscription provider."""
 import json
 import os
 import urllib.error
 import urllib.request
+
+from app.siwc import ChatGPTPlanClient, MODEL_ALIAS, is_chatgpt_model
 
 
 class LlmClient:
@@ -10,8 +12,14 @@ class LlmClient:
         self.base = os.environ.get('LLM_BASE_URL', 'http://one-api:3000/v1').rstrip('/')
         self.key = os.environ.get('LLM_API_KEY', '')
         self.model = model or os.environ.get('LLM_MODEL', '')
+        self.chatgpt = (
+            ChatGPTPlanClient(model=None if self.model == MODEL_ALIAS else self.model)
+            if is_chatgpt_model(self.model) else None
+        )
 
     def configured(self) -> bool:
+        if self.chatgpt:
+            return self.chatgpt.configured()
         return bool(self.key)
 
     def status(self) -> dict:
@@ -19,9 +27,12 @@ class LlmClient:
             'configured': self.configured(),
             'reachable': self.reachable(),
             'model': self.model,
+            'provider': 'chatgpt-plan' if self.chatgpt else 'openai-compatible',
         }
 
     def reachable(self) -> bool:
+        if self.chatgpt:
+            return self.chatgpt.configured()
         if 'api.deepseek.com' in self.base:
             return self.configured()
         origin = self.base
@@ -36,6 +47,13 @@ class LlmClient:
 
     def chat(self, messages: list[dict], model: str | None = None) -> str:
         use = model or self.model
+        if is_chatgpt_model(use):
+            client = self.chatgpt
+            if use == MODEL_ALIAS:
+                client = client if self.model == MODEL_ALIAS else ChatGPTPlanClient()
+            elif client is None or client.model != use:
+                client = ChatGPTPlanClient(model=use)
+            return client.chat(messages)
         if not self.key:
             raise RuntimeError('未配置 LLM_API_KEY')
         if not use:

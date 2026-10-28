@@ -58,8 +58,46 @@ PDF 转题包先用 PyMuPDF 定位题干缺字和连续空选项。对这些 PDF
 - skill 更新：`scripts/sync_solution_from_skill.sh` 覆盖 `solution/SKILL.md`、`steps/`、`references/`
 - 发版前执行 `python -m app.solution_spec`；`/health.solution.bundle_ok` 须为 true，缺材料时创建任务返回 503
 
-## 模型
+## 模型与 ChatGPT 订阅
 
-ai-server 不直连厂商。Skill 需要模型时调用 `ctx.llm.chat()`，请求发到旁边的 `one-api` 容器。厂商密钥只配在 one-api 的渠道里。
+Skill 需要模型时调用 `ctx.llm.chat()`：默认及 DeepSeek 请求发到旁边的 `one-api` 容器；选择 `chatgpt-plan` 时由 ai-server 使用 SIWC 凭证直接请求 OpenAI Responses API。厂商 API 密钥仍只配在 one-api 的渠道里。
 
 `one-api` 只监听评测机本机 `127.0.0.1:3000`。管理页用 SSH 隧道打开，在渠道页填入真正的模型密钥。还没加渠道时，`/health` 里 `llm.model` 为空，聊天会报未配置模型。
+
+可选模型 `gpt-6-luna` 使用服务端统一授权的 ChatGPT 账号，通过 Sign in with ChatGPT 调用 Responses API；它与 one-api 并存，不会影响现有 DeepSeek 模型。所有选择该模型的任务共用同一账号和用量，不按教师隔离。`chatgpt-plan` 仅作为旧任务的内部兼容别名保留。启用前请确认账号、组织和使用场景符合 OpenAI 当前 SIWC 条款及预览限制。
+
+授权和部署：
+
+1. 在本机安装 ai-server 依赖，并生成一枚 Fernet 密钥。将输出值原样配置到本机授权环境和 ai-server 运行环境，不能提交到仓库或发到聊天里：
+
+   ```bash
+   cd services/ai-server
+   .venv/bin/python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+   ```
+
+2. 将密钥写入未纳入版本控制的 `scripts/phase_b_local.env`（本机测试）或服务器 `install/docker/oj-ai.runtime.env`（Docker）。本机测试时先加载本地环境文件：
+
+   ```bash
+   set -a
+   source scripts/phase_b_local.env
+   set +a
+   ```
+
+3. 用稳定的 VM host ID 在本机完成浏览器授权。首次登录会注册 SIWC 客户端；确认授权页展示的应用名及套餐用量权限。凭证默认保存到 `$JOB_DATA_DIR/siwc/credentials.fernet`，文件已加密：
+
+   ```bash
+   HOST_ID="urn:uuid:$(uuidgen | tr '[:upper:]' '[:lower:]')"
+   .venv/bin/python scripts/chatgpt_plan_login.py --host-id "$HOST_ID"
+   ```
+
+   同一 VM 后续重新授权时应继续使用原 host ID。把加密凭证通过受保护的 SSH/SCP 传到服务器持久化目录 `install/docker/data/ai-jobs/siwc/credentials.fernet`；不要把明文令牌或凭证文件提交 git。Docker 默认将该目录挂载为 `/data/jobs`。
+
+4. 设置 `CHATGPT_PLAN_MODEL` 为账号可用模型的 `slug`，并可通过 `CHATGPT_PLAN_REASONING_EFFORT` 指定思考 effort；默认 `high`，实际可用级别取决于所选模型。授权成功后可在本机（或复制到运行环境并加载同一密钥后）查询模型：
+
+   ```bash
+   .venv/bin/python -m app.siwc_admin models
+   ```
+
+   配置密钥、`CHATGPT_PLAN_MODEL` 和凭证文件后，按对应流程重启 ai-server。模型选择器提供 `gpt-6-luna`。Responses 请求固定使用 `store=false`、`stream=true`，只有收到 `response.completed` 才视为成功；服务端会加密保存轮换后的 refresh token。
+
+`CHATGPT_SIWC_ENCRYPTION_KEY`、`CHATGPT_PLAN_MODEL`、`CHATGPT_PLAN_REASONING_EFFORT` 和可选的 `CHATGPT_SIWC_CREDENTIALS_FILE` 由本机重启脚本及 Docker 环境转换脚本透传。Docker 默认凭证路径为 `/data/jobs/siwc/credentials.fernet`，通常不需要单独设置文件路径。

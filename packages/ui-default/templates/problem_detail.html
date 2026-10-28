@@ -616,6 +616,15 @@
     .dtoj-problem-main { padding: 16px; }
     .dtoj-side-stats { grid-template-columns: 1fr 1fr; }
   }
+  @media (min-width: 801px) {
+    body.mode--scratchpad { --dtoj-nav-bottom: 54px; }
+    body.mode--scratchpad #menu {
+      top: 0 !important;
+      left: 50% !important;
+      transform: translateX(-50%) scale(0.8) !important;
+      transform-origin: top center !important;
+    }
+  }
   body.mode--scratchpad .scratchpad-container {
     position: fixed !important;
     left: 0 !important;

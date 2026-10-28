@@ -3,9 +3,8 @@ import { i18n } from 'vj/utils';
 
 export default function reducer(state = {
   pretest: {
-    visible: UiContext.pdoc.config?.type === 'default'
-      ? localStorage.getItem('scratchpad/pretest') !== 'false'
-      : false,
+    // Start each default editor session with the self-test panel expanded.
+    visible: UiContext.pdoc.config?.type === 'default',
   },
   records: {
     visible: UiContext.canViewRecord && localStorage.getItem('scratchpad/records') === 'true',
@@ -31,7 +30,7 @@ export default function reducer(state = {
   switch (action.type) {
     case 'SCRATCHPAD_UI_SET_VISIBILITY': {
       const { uiElement, visibility } = action.payload;
-      localStorage.setItem(`scratchpad/${uiElement}`, visibility.toString());
+      if (uiElement !== 'pretest') localStorage.setItem(`scratchpad/${uiElement}`, visibility.toString());
       return {
         ...state,
         [uiElement]: {
@@ -42,7 +41,7 @@ export default function reducer(state = {
     }
     case 'SCRATCHPAD_UI_TOGGLE_VISIBILITY': {
       const { uiElement } = action.payload;
-      localStorage.setItem(`scratchpad/${uiElement}`, (!state[uiElement].visible).toString());
+      if (uiElement !== 'pretest') localStorage.setItem(`scratchpad/${uiElement}`, (!state[uiElement].visible).toString());
       return {
         ...state,
         [uiElement]: {

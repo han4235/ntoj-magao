@@ -4,7 +4,7 @@ import { i18n } from 'vj/utils';
 export default function reducer(state = {
   pretest: {
     visible: UiContext.pdoc.config?.type === 'default'
-      ? localStorage.getItem('scratchpad/pretest') === 'true'
+      ? localStorage.getItem('scratchpad/pretest') !== 'false'
       : false,
   },
   records: {
@@ -13,7 +13,13 @@ export default function reducer(state = {
   },
   settings: {
     visible: false,
-    config: JSON.parse(localStorage.getItem('editor.config') || '{}'),
+    config: {
+      fontSize: 20,
+      tabSize: 4,
+      wordWrap: 'on',
+      minimap: { enabled: true },
+      ...JSON.parse(localStorage.getItem('editor.config') || '{}'),
+    },
   },
   isPosting: false,
   pretestWaitSec: 0,

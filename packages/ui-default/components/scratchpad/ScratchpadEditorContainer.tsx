@@ -48,7 +48,12 @@ export default connect((state: any) => ({
       const config: monaco.editor.IStandaloneEditorConstructionOptions = {
         theme: 'vs-light',
         fontFamily: UserContext.codeFontFamily,
+        fontSize: 20,
+        tabSize: 4,
+        wordWrap: 'on',
+        minimap: { enabled: true },
         ...customOptions,
+        ...this.props.settings,
         lineNumbers: 'on',
         glyphMargin: true,
         lightbulb: { enabled: monaco.editor.ShowLightbulbIconMode.On },

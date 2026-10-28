@@ -86,7 +86,7 @@ export default function ScratchpadContainer() {
   };
 
   return (
-    <Allotment onChange={handleChangeSize}>
+    <Allotment defaultSizes={[50, 350, 650]} onChange={handleChangeSize}>
       <Allotment.Pane visible={Object.keys(pages).length > 1} minSize={50} maxSize={50}>
         <div className="scratchpad__tablist">
           {Object.keys(pages).map((key) => {

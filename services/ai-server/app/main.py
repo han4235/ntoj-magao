@@ -4,13 +4,14 @@ from app.auth import check
 from app.jobs import digest_of, enqueue, get_job, list_jobs
 from app.kinds import require_kind
 from app.llm import LlmClient
+from app.siwc import CHATGPT_PLAN_MODELS, MODEL_ALIAS, is_chatgpt_model
 from app.ojimport_spec import bundle_missing, spec_version
 from app.skills.registry import SKILLS
 from app.solution_spec import bundle_missing as solution_bundle_missing
 from app.solution_spec import spec_version as solution_spec_version
 
 app = FastAPI(title='ai-server')
-ALLOWED_MODELS = frozenset({'deepseek-flash', 'deepseek-v4-pro'})
+ALLOWED_MODELS = frozenset({'deepseek-flash', 'deepseek-v4-pro', MODEL_ALIAS}) | CHATGPT_PLAN_MODELS
 
 
 @app.get('/health')
@@ -130,6 +131,8 @@ async def create(
     model = (model or '').strip()
     if model and model not in ALLOWED_MODELS:
         raise HTTPException(400, '不支持的 AI 模型')
+    if is_chatgpt_model(model) and not LlmClient(model).configured():
+        raise HTTPException(503, 'ChatGPT 订阅模型尚未配置授权凭证或可用模型')
     try:
         check(x_ai_timestamp, skill, digest_of(data), x_ai_signature, kind, model)
     except PermissionError as e:

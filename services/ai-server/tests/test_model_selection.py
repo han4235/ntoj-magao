@@ -58,6 +58,14 @@ class ModelSelectionTests(unittest.IsolatedAsyncioTestCase):
                     signature = auth.sign(timestamp, skill, digest, kind, model)
                     await main.create(**common, skill=skill, kind=kind, model=model, x_ai_signature=signature)
                     self.assertEqual(enqueue.await_args.kwargs['model'], model)
+            with patch.object(main, 'LlmClient') as llm_client:
+                llm_client.return_value.configured.return_value = True
+                skill, kind = 'problem_solution', 'solution'
+                for model in ('chatgpt-plan', 'gpt-6-luna'):
+                    signature = auth.sign(timestamp, skill, digest, kind, model)
+                    await main.create(**common, skill=skill, kind=kind, model=model,
+                                      x_ai_signature=signature)
+                    self.assertEqual(enqueue.await_args.kwargs['model'], model)
             skill, kind = 'problem_sample_regen', 'sample_regen'
             signature = auth.sign(timestamp, skill, digest, kind, 'deepseek-flash')
             with self.assertRaises(HTTPException) as error:
@@ -66,6 +74,11 @@ class ModelSelectionTests(unittest.IsolatedAsyncioTestCase):
             with self.assertRaises(HTTPException) as error:
                 await main.create(**common, skill=skill, kind=kind, model='another-model', x_ai_signature=signature)
             self.assertEqual(error.exception.status_code, 400)
+            for model in ('gpt-6.1-terra', 'gpt-6.1-sol'):
+                with self.assertRaises(HTTPException) as error:
+                    await main.create(**common, skill=skill, kind=kind, model=model,
+                                      x_ai_signature=signature)
+                self.assertEqual(error.exception.status_code, 400)
 
     async def test_each_queued_skill_uses_its_own_model(self):
         seen = {}

@@ -66,6 +66,15 @@ Skill 需要模型时调用 `ctx.llm.chat()`：默认及 DeepSeek 请求发到�
 
 可选模型 `gpt-6-luna` 使用服务端统一授权的 ChatGPT 账号，通过 Sign in with ChatGPT 调用 Responses API；它与 one-api 并存，不会影响现有 DeepSeek 模型。所有选择该模型的任务共用同一账号和用量，不按教师隔离。`chatgpt-plan` 仅作为旧任务的内部兼容别名保留。启用前请确认账号、组织和使用场景符合 OpenAI 当前 SIWC 条款及预览限制。
 
+可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini（默认优先尝试 `gemini-3.8-flash`，失败自动切到 `gemini-3.6-flash`，若遇 429/503 高峰限流再无缝回退到 `gemini-3-flash-preview`；题解生成第 2 步通俗化润色自动走 `gemini-flash-lite` 即 `gemini-3.5-flash-lite`，分摊免费额度池）。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
+
+- `GEMINI_API_KEY`：AI Studio 创建的 Key（勿提交 git）
+- `GEMINI_FLASH_MODEL`：可选，默认 `gemini-3.8-flash`（自动降级链：`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3-flash-preview`）
+- `GEMINI_FLASH_LITE_MODEL`：可选，默认 `gemini-3.5-flash-lite`
+- `GEMINI_API_BASE_URL`：可选，默认 `https://generativelanguage.googleapis.com/v1beta/openai`
+
+教师端模型选择器会出现「Gemini Flash（免费）」；未配置 Key 时选该模型会返回 503。若把 `LLM_VISION_MODEL` 设为 `gemini-flash`，PDF 局部多模态 OCR 也会走同一 Key（需所选 Gemini 型号支持图像输入）。
+
 授权和部署：
 
 1. 在本机安装 ai-server 依赖，并生成一枚 Fernet 密钥。将输出值原样配置到本机授权环境和 ai-server 运行环境，不能提交到仓库或发到聊天里：

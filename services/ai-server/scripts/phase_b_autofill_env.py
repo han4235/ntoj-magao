@@ -61,10 +61,13 @@ def main() -> int:
     base = base.rstrip('/')
     if base == 'https://api.deepseek.com':
         base = 'https://api.deepseek.com/v1'
-    model = prev.get('LLM_MODEL') or os.environ.get('LLM_MODEL') or (
-        'deepseek-flash' if _direct_deepseek(base) else 'deepseek-chat'
-    )
+    model = prev.get('LLM_MODEL') or os.environ.get('LLM_MODEL') or 'gemini-flash'
     vision_model = prev.get('LLM_VISION_MODEL') or os.environ.get('LLM_VISION_MODEL') or 'deepseek-flash'
+    gemini_key = prev.get('GEMINI_API_KEY') or os.environ.get('GEMINI_API_KEY', '')
+    gemini_flash = prev.get('GEMINI_FLASH_MODEL') or os.environ.get('GEMINI_FLASH_MODEL', 'gemini-3.8-flash')
+    gemini_lite = prev.get('GEMINI_FLASH_LITE_MODEL') or os.environ.get(
+        'GEMINI_FLASH_LITE_MODEL', 'gemini-3.5-flash-lite'
+    )
     chatgpt_model = prev.get('CHATGPT_PLAN_MODEL') or os.environ.get('CHATGPT_PLAN_MODEL', '')
     chatgpt_effort = prev.get('CHATGPT_PLAN_REASONING_EFFORT') or os.environ.get(
         'CHATGPT_PLAN_REASONING_EFFORT', 'high'
@@ -85,6 +88,9 @@ def main() -> int:
         f'export CHATGPT_PLAN_REASONING_EFFORT={chatgpt_effort}',
         f'export CHATGPT_SIWC_HOST_ID={chatgpt_host_id}',
         f'export CHATGPT_SIWC_ENCRYPTION_KEY={chatgpt_key}',
+        f'export GEMINI_API_KEY={gemini_key}',
+        f'export GEMINI_FLASH_MODEL={gemini_flash}',
+        f'export GEMINI_FLASH_LITE_MODEL={gemini_lite}',
         'export HYDRO_BASE_URL=http://127.0.0.1',
         '# 留空即可：ai-server 导入时自动 mongosh 签发 sid（HYDRO_AUTO_SID=1）',
         'export HYDRO_IMPORT_TOKEN=',

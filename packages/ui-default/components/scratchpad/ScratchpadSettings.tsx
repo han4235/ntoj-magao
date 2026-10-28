@@ -6,7 +6,7 @@ import { RootState } from './reducers';
 export default function ScratchpadSettings() {
   const config = useSelector((state: RootState) => state.ui.settings.config);
   const parsed = React.useMemo(() => {
-    const settings = { fontSize: 14, tabSize: 4 };
+    const settings = { fontSize: 20, tabSize: 4 };
     try {
       Object.assign(settings, config);
     } catch (e) { }

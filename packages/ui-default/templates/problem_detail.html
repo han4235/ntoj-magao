@@ -619,9 +619,9 @@
   body.mode--scratchpad .scratchpad-container {
     position: fixed !important;
     left: 0 !important;
-    top: 45px !important;
+    top: var(--dtoj-nav-bottom, 45px) !important;
     width: 100% !important;
-    height: calc(100% - 45px) !important;
+    height: calc(100% - var(--dtoj-nav-bottom, 45px)) !important;
     z-index: 400;
     display: flex !important;
     flex-direction: column;
@@ -791,14 +791,21 @@
   }
   body.mode--scratchpad .scratchpad__toolbar {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 8px;
-    padding: 12px 16px;
+    gap: 4px;
+    flex: 0 0 auto;
+    min-height: 50px;
+    padding: 6px 8px;
+    box-sizing: border-box;
+    overflow-x: auto;
+    scrollbar-width: none;
     background: #fff;
     border-bottom: 1px solid rgba(30, 41, 59, 0.09);
     font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
-    font-size: 16px;
+    font-size: 15px;
   }
+  body.mode--scratchpad .scratchpad__toolbar::-webkit-scrollbar { display: none; }
   body.mode--scratchpad .scratchpad__toolbar__split { display: none; }
   body.mode--scratchpad .scratchpad__toolbar__button .icon {
     display: inline-block;
@@ -841,27 +848,39 @@
   body.mode--scratchpad .scratchpad__toolbar [name="problem-sidebar__quit-scratchpad"] .icon { display: none; }
   .dtoj-ide-tools {
     display: flex;
+    flex-wrap: nowrap;
     align-items: center;
-    gap: 12px;
-    padding: 8px 16px 10px;
+    gap: 8px;
+    flex: 0 0 auto;
+    min-height: 52px;
+    padding: 6px 10px 8px;
+    box-sizing: border-box;
     background: #fff;
     border-bottom: 1px solid rgba(30, 41, 59, 0.09);
   }
+  body.mode--scratchpad .ScratchpadMonacoEditor {
+    flex: 1 1 0;
+    min-height: 0;
+  }
   .dtoj-ide-tools-lang {
+    flex: none;
+    white-space: nowrap;
     color: #5f6b7a;
     font-size: 16px;
     font-weight: 700;
   }
-  .dtoj-ide-tools-actions { display: flex; align-items: center; gap: 4px; margin-left: auto; position: relative; }
+  .dtoj-ide-tools-actions { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px; margin-left: auto; min-width: 0; position: relative; }
   .dtoj-ide-tools-actions > button {
+    flex: none;
     min-height: 36px;
-    padding: 0 10px;
+    padding: 0 8px;
     border: 0;
     border-radius: 11px;
     background: transparent;
     color: #3c4b5e;
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 700;
+    white-space: nowrap;
     cursor: pointer;
   }
   .dtoj-ide-tools-actions > button:hover { background: #f4f7fb; }
@@ -923,9 +942,9 @@
   .dtoj-ide-config-row input { width: 18px; height: 18px; }
   body.mode--scratchpad .scratchpad__toolbar .select {
     width: auto;
-    height: 40px;
-    min-width: 148px;
-    font-size: 16px;
+    height: 36px;
+    min-width: 132px;
+    font-size: 15px;
     margin: 0;
     padding: 0 10px;
     border: 1px solid rgba(30, 41, 59, 0.14);
@@ -934,17 +953,19 @@
     color: #243044;
     font-weight: 700;
   }
-  body.mode--scratchpad .scratchpad__toolbar__item:has(select) { order: 1; }
+  body.mode--scratchpad .scratchpad__toolbar__item:has(select) { order: 1; flex: none; }
   body.mode--scratchpad .scratchpad__toolbar__button {
     order: 2;
-    min-height: 40px;
-    padding: 0 12px;
-    font-size: 16px;
+    flex: none;
+    min-height: 36px;
+    padding: 0 8px;
+    font-size: 15px;
     border: 0;
     border-radius: 11px;
     background: transparent;
     color: #3c4b5e;
     font-weight: 700;
+    white-space: nowrap;
   }
   body.mode--scratchpad .scratchpad__toolbar__button div { color: inherit; }
   body.mode--scratchpad .scratchpad__toolbar__button.enabled:hover { background: #f4f7fb; }
@@ -973,7 +994,7 @@
     background: #2563eb;
     color: #fff;
   }
-  body.mode--scratchpad button.scratchpad__toolbar__submit { border-radius: 11px; padding: 0 16px; }
+  body.mode--scratchpad button.scratchpad__toolbar__submit { border-radius: 11px; padding: 0 10px; }
   body.mode--scratchpad button.scratchpad__toolbar__pretest:hover { background: #f4f7fb; }
   body.mode--scratchpad button.scratchpad__toolbar__submit:hover,
   body.mode--scratchpad button.scratchpad__toolbar__submit:hover div { background: #1e40af; color: #fff; }
@@ -991,6 +1012,9 @@
     body.mode--scratchpad .dtoj-ide-bar { height: auto; min-height: 56px; flex-wrap: wrap; padding: 8px 12px; }
     body.mode--scratchpad .dtoj-ide-title { flex: 1 1 140px; font-size: 18px; }
     body.mode--scratchpad .dtoj-ide-back { margin-left: 0; }
+    body.mode--scratchpad .scratchpad__toolbar { flex-wrap: wrap; }
+    body.mode--scratchpad .dtoj-ide-tools { flex-wrap: wrap; }
+    body.mode--scratchpad .dtoj-ide-tools-actions { flex-wrap: wrap; margin-left: 0; }
     body.mode--scratchpad #scratchpad { padding: 8px; overflow: auto; }
     body.mode--scratchpad #scratchpad > .split-view {
       transform: none !important;
@@ -1441,10 +1465,10 @@
       var current = cfg();
       var ed = editor();
       var raw = ed && ed.getRawOptions ? ed.getRawOptions() : {};
-      panel.querySelector('[data-font]').value = String(current.fontSize || raw.fontSize || 14);
+      panel.querySelector('[data-font]').value = String(current.fontSize || raw.fontSize || 20);
       panel.querySelector('[data-tab]').value = String(current.tabSize || raw.tabSize || 4);
-      panel.querySelector('[data-wrap]').checked = (current.wordWrap || raw.wordWrap) === 'on';
-      var mini = current.minimap ? current.minimap.enabled : (raw.minimap ? raw.minimap.enabled : false);
+      panel.querySelector('[data-wrap]').checked = (current.wordWrap || raw.wordWrap || 'on') === 'on';
+      var mini = current.minimap ? current.minimap.enabled : (raw.minimap ? raw.minimap.enabled : true);
       panel.querySelector('[data-map]').checked = !!mini;
     }
     row.querySelector('[data-ide-format]').addEventListener('click', formatCode);

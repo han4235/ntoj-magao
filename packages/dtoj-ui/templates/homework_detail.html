@@ -43,6 +43,30 @@
 {% set isAdmin = handler.user.own(tdoc) or handler.user.hasPerm(perm.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD) %}
 {% set ntdoc = hwDone or (tsdoc.attend and not hwSoon) %}
 
+{% macro render_homework_review(pid, reviews) %}
+  {% if reviews and reviews[pid] %}
+  {% set review = reviews[pid] %}
+  <div class="dtoj-hw-review-note {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
+    <strong>教师批改：{{ '确认通过' if review.outcome == 'accepted' else '需要订正' }}</strong>
+    <span>{{ 'AI 辅助，老师已确认' if review.source == 'ai' else '老师人工批改' }}</span>
+    <p>{{ review.feedback }}</p>
+    {% if review.attachments and review.attachments.length %}
+    <div class="dtoj-hw-review-files">
+      <strong>老师提供的附件</strong>
+      <ul>
+        {% for attachment in review.attachments %}
+        <li>
+          <a href="{{ url('homework_review_attachment', tid=tdoc.docId, uid=handler.user._id, pid=pid, rid=review.rid, aid=attachment.id) }}">下载 {{ attachment.filename }}</a>
+          <small>{{ (attachment.size / 1024)|round(1) }} KB</small>
+        </li>
+        {% endfor %}
+      </ul>
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+{% endmacro %}
+
 <style>
   .dtoj-hw-view .dtoj-hw-card {
     overflow: hidden;
@@ -402,6 +426,18 @@
   .dtoj-hw-view .dtoj-hw-rowstate.is-todo { background: #6a4b00; color: #f8f1dc; }
   .dtoj-hw-view .dtoj-hw-rowstate.is-done { background: #eef1f5; color: #4b5563; }
   .dtoj-hw-view .dtoj-hw-student-note { margin-left: 4px; color: var(--muted); font-size: 12px; }
+  .dtoj-hw-view .dtoj-hw-review-note { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; white-space: normal; }
+  .dtoj-hw-view .dtoj-hw-review-note.is-pass { background: #eef7f0; }
+  .dtoj-hw-view .dtoj-hw-review-note.is-revise { background: #fbf3e5; }
+  .dtoj-hw-view .dtoj-hw-review-note strong { color: var(--ink); font-size: 12px; }
+  .dtoj-hw-view .dtoj-hw-review-note span { margin-left: 8px; color: var(--muted); font-size: 11px; }
+  .dtoj-hw-view .dtoj-hw-review-note p { margin: 4px 0 0; color: var(--ink); font-size: 12px; line-height: 1.7; }
+  .dtoj-hw-view .dtoj-hw-review-files { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .dtoj-hw-view .dtoj-hw-review-files strong { font-size: 12px; }
+  .dtoj-hw-view .dtoj-hw-review-files ul { display: grid; gap: 5px; margin: 5px 0 0; padding: 0; list-style: none; }
+  .dtoj-hw-view .dtoj-hw-review-files li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 12px; }
+  .dtoj-hw-view .dtoj-hw-review-files a { color: var(--brand-deep); font-weight: 700; overflow-wrap: anywhere; }
+  .dtoj-hw-view .dtoj-hw-review-files small { color: var(--muted); }
 
   /* 作业答疑：提问框与往返记录 */
   .dtoj-hw-view .dtoj-hw-ask { display: flex; flex-direction: column; gap: 10px; }
@@ -686,6 +722,9 @@
               {% elif model.contest.canViewHiddenScoreboard(handler, tdoc) %}
               <a class="dtoj-alt" href="{{ url('homework_scoreboard', tid=tdoc.docId) }}">成绩表（隐藏）</a>
               {% endif %}
+              {% if hwCanManage and hwReviewAvailable %}
+              <a class="dtoj-go is-plain" href="{{ url('homework_grade', tid=tdoc.docId) }}">批改作业</a>
+              {% endif %}
               {% if handler.user.own(tdoc) or handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK) %}
               {% if not hwDone and not hwSoon and not tdoc.homeworkCompletedAt %}
               <form class="dtoj-hw-finish" method="POST" action="{{ url('dtoj_homework_complete', tid=tdoc.docId) }}" data-homework-complete
@@ -825,7 +864,7 @@
                 </thead>
                 <tbody>
                 {%- for pid in tdoc.pids -%}
-                  <tr>
+                  <tr id="problem-{{ pid }}">
                   {% if hwProgress %}
                     {# 老师/管理员看全班：core 的 psdict 是按查看者自己算的，老师看到的永远是「没有递交」 #}
                     {% set cell = hwProgress.byPid[pid] %}
@@ -842,6 +881,7 @@
                     </td>
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
+                      {{ render_homework_review(pid, hwReviews) }}
                       {% if hwCanManage %}
                       {% set assignedUsers = hwProblemAssignees[pid] %}
                       <details class="dtoj-hw-assignees">
@@ -880,6 +920,7 @@
                         {% else %}
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
+                        {{ render_homework_review(pid, hwReviews) }}
                         {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                       </td>
                       <td class="col--submit-at">{{ datetimeSpan(rdoc._id)|safe }}</td>
@@ -891,6 +932,7 @@
                         {% else %}
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
+                        {{ render_homework_review(pid, hwReviews) }}
                         {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                       </td>
                       <td class="col--submit-at">-</td>
@@ -898,6 +940,7 @@
                   {% else %}
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
+                      {{ render_homework_review(pid, hwReviews) }}
                       {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                     </td>
                   {% endif %}

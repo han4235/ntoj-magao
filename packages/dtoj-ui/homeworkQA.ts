@@ -252,12 +252,25 @@ export async function notifyHomeworkCompleted(
     });
 }
 
+/** 老师保存新的或有变更的批改后提醒学生查看教师意见。 */
+export async function notifyHomeworkReviewed(
+    tdoc: any, teacherUid: number, studentUid: number, url: string,
+) {
+    await sendTo(teacherUid, [studentUid], {
+        message: '老师更新了作业 {0} 的批改内容或附件，请查看。',
+        params: [tdoc.title],
+        url,
+    });
+}
+
 export interface HomeworkProgressRow {
     uid: number;
     /** 名单里但还没认领，进度表照样列出来，标「待认领」 */
     attended: boolean;
     /** 已通过的应做题目数 */
     done: number;
+    /** 至少提交过一次的应做题目数 */
+    submitted: number;
     total: number;
     lastAt: Date | null;
 }
@@ -341,6 +354,7 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
             uid,
             attended: done.has(uid),
             done: required.filter((pid) => submitted?.get(pid)?.status === STATUS.STATUS_ACCEPTED).length,
+            submitted: required.filter((pid) => submitted?.has(pid)).length,
             total: required.length,
             lastAt,
         };

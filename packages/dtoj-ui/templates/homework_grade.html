@@ -1,0 +1,309 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-hw-grade { --grade-ink: #111827; --grade-muted: #5f6b7a; --grade-line: rgba(30, 41, 59, 0.1); --grade-blue: #1e40af; }
+  .dtoj-hw-grade .dtoj-hg-back { margin: 0 0 18px; }
+  .dtoj-hw-grade .dtoj-hg-back a { display: inline-flex; align-items: center; min-height: 44px; color: var(--grade-muted); font-size: 14px; font-weight: 700; text-decoration: none; }
+  .dtoj-hw-grade .dtoj-hg-back a:hover { color: var(--grade-blue); }
+  .dtoj-hw-grade .dtoj-hg-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px 24px; margin-bottom: 18px; }
+  .dtoj-hw-grade .dtoj-hg-head h1 { margin: 0; color: var(--grade-ink); font-size: 26px; font-weight: 800; letter-spacing: -0.035em; line-height: 1.3; }
+  .dtoj-hw-grade .dtoj-hg-head p { max-width: 68ch; margin: 7px 0 0; color: var(--grade-muted); font-size: 13px; line-height: 1.7; }
+  .dtoj-hw-grade .dtoj-hg-homework { padding: 8px 12px; border: 1px solid var(--grade-line); border-radius: 10px; background: rgba(255,255,255,.75); color: var(--grade-ink); font-size: 13px; font-weight: 700; }
+  .dtoj-hw-grade .dtoj-hg-layout { display: grid; grid-template-columns: minmax(220px, 270px) minmax(0, 1fr); gap: 18px; align-items: start; }
+  .dtoj-hw-grade .dtoj-hg-panel { overflow: hidden; border: 1px solid var(--grade-line); border-radius: 18px; background: rgba(255,255,255,.94); box-shadow: 0 16px 40px rgba(28,39,64,.07); }
+  .dtoj-hw-grade .dtoj-hg-panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 16px 18px; border-bottom: 1px solid var(--grade-line); }
+  .dtoj-hw-grade .dtoj-hg-panel-head h2 { margin: 0; color: var(--grade-ink); font-size: 16px; font-weight: 800; }
+  .dtoj-hw-grade .dtoj-hg-total { color: var(--grade-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .dtoj-hw-grade .dtoj-hg-students { margin: 0; padding: 8px; list-style: none; }
+  .dtoj-hw-grade .dtoj-hg-students a { box-sizing: border-box; display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 44px; padding: 10px 12px; border-radius: 11px; color: var(--grade-ink); text-decoration: none; transition: background .16s ease, color .16s ease; }
+  .dtoj-hw-grade .dtoj-hg-students a:hover { background: #f4f7fb; }
+  .dtoj-hw-grade .dtoj-hg-students a:focus-visible,
+  .dtoj-hw-grade .dtoj-hg-code summary:focus-visible,
+  .dtoj-hw-grade .dtoj-hg-button:focus-visible { outline: 3px solid rgba(37,99,235,.28); outline-offset: 2px; }
+  .dtoj-hw-grade .dtoj-hg-students a.is-selected { background: #eaf0fb; color: var(--grade-blue); }
+  .dtoj-hw-grade .dtoj-hg-student-name { min-width: 0; overflow: hidden; font-size: 13px; font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .dtoj-hw-grade .dtoj-hg-student-progress { flex: 0 0 auto; color: var(--grade-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+  .dtoj-hw-grade .dtoj-hg-student-progress small { margin-left: 3px; font-size: 11px; }
+  .dtoj-hw-grade .dtoj-hg-content { padding: 18px 20px; }
+  .dtoj-hw-grade .dtoj-hg-student-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 14px; padding-bottom: 16px; border-bottom: 1px solid var(--grade-line); }
+  .dtoj-hw-grade .dtoj-hg-student-head h2 { margin: 0; color: var(--grade-ink); font-size: 18px; font-weight: 800; }
+  .dtoj-hw-grade .dtoj-hg-student-head p { margin: 0; color: var(--grade-muted); font-size: 13px; }
+  .dtoj-hw-grade .dtoj-hg-problem { padding: 18px 0; border-bottom: 1px solid var(--grade-line); scroll-margin-top: 16px; }
+  .dtoj-hw-grade .dtoj-hg-problem:last-child { padding-bottom: 0; border-bottom: 0; }
+  .dtoj-hw-grade .dtoj-hg-problem-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; }
+  .dtoj-hw-grade .dtoj-hg-problem-head a { color: var(--grade-ink); font-size: 15px; font-weight: 800; text-decoration: none; }
+  .dtoj-hw-grade .dtoj-hg-problem-head a:hover { color: var(--grade-blue); }
+  .dtoj-hw-grade .dtoj-hg-status { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; background: #f8e6e6; color: #8a1f1f; font-size: 11px; font-weight: 800; }
+  .dtoj-hw-grade .dtoj-hg-status.is-pass { background: #e5f2ea; color: #145c32; }
+  .dtoj-hw-grade .dtoj-hg-status.is-wait { background: #f8f1dc; color: #6a4b00; }
+  .dtoj-hw-grade .dtoj-hg-meta { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 8px 0 0; color: var(--grade-muted); font-size: 12px; }
+  .dtoj-hw-grade .dtoj-hg-meta a { color: var(--grade-blue); font-weight: 700; text-decoration: none; }
+  .dtoj-hw-grade .dtoj-hg-code { margin-top: 12px; }
+  .dtoj-hw-grade .dtoj-hg-code summary { display: flex; align-items: center; width: fit-content; min-height: 44px; color: var(--grade-blue); font-size: 12px; font-weight: 700; cursor: pointer; }
+  .dtoj-hw-grade .dtoj-hg-code pre { max-height: 340px; margin: 9px 0 0; padding: 13px 14px; overflow: auto; border: 1px solid var(--grade-line); border-radius: 11px; background: #f5f7fa; color: #172237; font: 12px/1.65 "JetBrains Mono", "Cascadia Code", monospace; white-space: pre; tab-size: 4; }
+  .dtoj-hw-grade .dtoj-hg-code-note,.dtoj-hw-grade .dtoj-hg-empty { margin: 10px 0 0; color: var(--grade-muted); font-size: 13px; line-height: 1.7; }
+  .dtoj-hw-grade .dtoj-hg-review { display: grid; grid-template-columns: minmax(150px, 205px) minmax(0, 1fr); gap: 10px 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--grade-line); }
+  .dtoj-hw-grade .dtoj-hg-review label { display: flex; flex-direction: column; gap: 6px; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
+  .dtoj-hw-grade .dtoj-hg-review select,.dtoj-hw-grade .dtoj-hg-review textarea { box-sizing: border-box; width: 100%; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: var(--grade-ink); font: inherit; font-size: 13px; }
+  .dtoj-hw-grade .dtoj-hg-review select { min-height: 44px; padding: 0 10px; }
+  .dtoj-hw-grade .dtoj-hg-review textarea { min-height: 240px; padding: 12px 13px; line-height: 1.7; resize: vertical; }
+  .dtoj-hw-grade .dtoj-hg-review select:focus,.dtoj-hw-grade .dtoj-hg-review textarea:focus { border-color: #2563eb; outline: 3px solid rgba(37,99,235,.16); }
+  .dtoj-hw-grade .dtoj-hg-review-actions { display: flex; flex-direction: column; align-items: stretch; gap: 9px; grid-column: 1; }
+  .dtoj-hw-grade .dtoj-hg-model-select { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
+  .dtoj-hw-grade .dtoj-hg-model-select select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: var(--grade-ink); font: inherit; font-size: 13px; }
+  .dtoj-hw-grade .dtoj-hg-model-select select:focus { border-color: #2563eb; outline: 3px solid rgba(37,99,235,.16); }
+  .dtoj-hw-grade .dtoj-hg-button { min-height: 44px; padding: 0 14px; border: 1px solid #c5d4e8; border-radius: 10px; background: #fff; color: var(--grade-blue); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+  .dtoj-hw-grade .dtoj-hg-review-actions .dtoj-hg-button { width: 100%; min-height: 48px; }
+  .dtoj-hw-grade .dtoj-hg-button:hover { background: #f4f7fb; }
+  .dtoj-hw-grade .dtoj-hg-button.is-primary { border-color: #1e40af; background: #1e40af; color: #fff; }
+  .dtoj-hw-grade .dtoj-hg-button.is-primary:hover { background: #1d3690; }
+  .dtoj-hw-grade .dtoj-hg-button:disabled { opacity: .6; cursor: wait; }
+  .dtoj-hw-grade .dtoj-hg-ai-state { color: var(--grade-muted); font-size: 12px; }
+  .dtoj-hw-grade .dtoj-hg-ai-state.is-error { color: #8a1f1f; }
+  .dtoj-hw-grade .dtoj-hg-saved { margin: 12px 0 0; padding: 11px 12px; border-radius: 10px; background: #f4f7fb; }
+  .dtoj-hw-grade .dtoj-hg-saved strong { color: var(--grade-ink); font-size: 12px; }
+  .dtoj-hw-grade .dtoj-hg-saved p { margin: 4px 0 0; color: var(--grade-ink); font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments { grid-column: 2; margin: 0; padding: 0; border: 0; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments strong { display: block; margin-bottom: 6px; color: var(--grade-muted); font-size: 12px; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments ul,.dtoj-hw-grade .dtoj-hg-pending-attachments { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; color: var(--grade-muted); font-size: 12px; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments a { color: var(--grade-blue); font-weight: 700; overflow-wrap: anywhere; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments label { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; font-weight: 500; }
+  .dtoj-hw-grade .dtoj-hg-add-attachment-hint { margin: -3px 0 0; color: var(--grade-muted); font-size: 14px; line-height: 1.55; }
+  .dtoj-hw-grade .dtoj-hg-pending-attachments { color: var(--grade-muted); font-size: 12px; overflow-wrap: anywhere; }
+  .dtoj-hw-grade .dtoj-hg-pending-attachments[hidden] { display: none; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments input:focus-visible { outline: 3px solid rgba(37,99,235,.22); outline-offset: 2px; }
+  .dtoj-hw-grade .dtoj-hg-empty-state { padding: 36px 24px; text-align: center; }
+  .dtoj-hw-grade .dtoj-hg-empty-state h2 { margin: 0; color: var(--grade-ink); font-size: 17px; }
+  .dtoj-hw-grade .dtoj-hg-empty-state p { margin: 8px auto 0; max-width: 58ch; color: var(--grade-muted); font-size: 13px; line-height: 1.7; }
+  @media (max-width: 780px) {
+    .dtoj-hw-grade .dtoj-hg-layout { grid-template-columns: 1fr; }
+    .dtoj-hw-grade .dtoj-hg-students { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 560px) {
+    .dtoj-hw-grade .dtoj-hg-content { padding: 15px; }
+    .dtoj-hw-grade .dtoj-hg-students { grid-template-columns: 1fr; }
+    .dtoj-hw-grade .dtoj-hg-review { grid-template-columns: 1fr; }
+    .dtoj-hw-grade .dtoj-hg-review-actions,.dtoj-hw-grade .dtoj-hg-existing-attachments { grid-column: 1; }
+    .dtoj-hw-grade .dtoj-hg-button { flex: 0 0 auto; }
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home dtoj-hw-grade">
+    <div class="dtoj-shell">
+      <p class="dtoj-hg-back"><a href="{{ url('homework_detail', tid=tdoc.docId) }}">← 返回作业</a></p>
+      <header class="dtoj-hg-head">
+        <div>
+          <h1>批改作业</h1>
+          <p>查看每位同学的最新提交。人工批改或 AI 建议都作为教师反馈保存，不会改写 Hydro 的自动评测结果。</p>
+        </div>
+        <div class="dtoj-hg-homework">{{ tdoc.title }}</div>
+      </header>
+
+      <div class="dtoj-hg-layout">
+        <aside class="dtoj-hg-panel">
+          <div class="dtoj-hg-panel-head">
+            <h2>学生</h2>
+            <span class="dtoj-hg-total">{{ students.length }} 人</span>
+          </div>
+          {% if students.length %}
+          <ul class="dtoj-hg-students">
+            {% for row in students %}
+            <li>
+              <a href="{{ row.url }}" class="{{ 'is-selected' if selected and selected.uid == row.uid }}"{% if selected and selected.uid == row.uid %} aria-current="page"{% endif %}>
+                <span class="dtoj-hg-student-name">{% if row.user %}{{ row.user.displayName or row.user.uname }}{% else %}#{{ row.uid }}{% endif %}</span>
+                <span class="dtoj-hg-student-progress">{{ row.done }} / {{ row.total }}<small>已交 {{ row.submitted }}</small></span>
+              </a>
+            </li>
+            {% endfor %}
+          </ul>
+          {% else %}
+          <div class="dtoj-hg-content"><p class="dtoj-hg-empty">还没有学生认领或提交这份作业。</p></div>
+          {% endif %}
+        </aside>
+
+        <main class="dtoj-hg-panel">
+          {% if selected %}
+          <div class="dtoj-hg-content">
+            <div class="dtoj-hg-student-head">
+              <h2>{% if student %}{{ student.displayName or student.uname }}{% else %}#{{ selected.uid }}{% endif %}</h2>
+              <p>{% if selected.attended %}已认领 · 已通过 {{ selected.done }} / {{ selected.total }} 道 · 已提交 {{ selected.submitted }} 道{% else %}尚未认领{% endif %}</p>
+            </div>
+            {% if problems.length %}
+            {% for problem in problems %}
+            <article class="dtoj-hg-problem" id="problem-{{ problem.pid }}">
+              <div class="dtoj-hg-problem-head">
+                <a href="{{ problem.problemUrl }}">{{ loop.index }}. {{ problem.title }}</a>
+                <span class="dtoj-hg-status{{ ' is-pass' if problem.isAccepted else (' is-wait' if problem.isPending else '') }}">{{ problem.statusText }}</span>
+                {% if problem.review %}
+                <span class="dtoj-hg-status{{ ' is-pass' if problem.review.outcome == 'accepted' else '' }}">{{ '教师确认通过' if problem.review.outcome == 'accepted' else '教师要求订正' }}</span>
+                {% endif %}
+              </div>
+              {% if problem.rid %}
+              <div class="dtoj-hg-meta">
+                <span>语言：{{ problem.lang or '未知' }}</span>
+                {% if problem.submittedAt %}<span>{{ datetimeSpan(problem.submittedAt)|safe }}</span>{% endif %}
+                {% if problem.recordUrl %}<a href="{{ problem.recordUrl }}" target="_blank" rel="noopener">打开评测记录</a>{% endif %}
+              </div>
+              {% if problem.codeAvailable %}
+              <details class="dtoj-hg-code">
+                <summary>查看最新提交代码</summary>
+                <pre><code>{{ problem.code }}</code></pre>
+                {% if problem.codeTruncated %}<p class="dtoj-hg-code-note">页面仅显示前 12,000 个字符；完整内容请打开评测记录。</p>{% endif %}
+              </details>
+              {% elif problem.recordUrl %}
+              <p class="dtoj-hg-code-note">此提交未内嵌代码或附件，请打开评测记录查看。</p>
+              {% endif %}
+              {% endif %}
+
+              {% if problem.review %}
+              <div class="dtoj-hg-saved">
+                <strong>{{ 'AI 辅助，老师已确认' if problem.review.source == 'ai' else '老师人工批改' }}</strong>
+                <p>{{ problem.review.feedback }}</p>
+              </div>
+              {% endif %}
+
+              {% if problem.isPending %}
+              <p class="dtoj-hg-empty">评测进行中，完成后再批改。</p>
+              {% elif problem.rid and problem.canReviewCode %}
+              {% if problem.isAccepted %}<p class="dtoj-hg-empty">自动评测已通过；仍可补充教师意见或发送附件。</p>{% endif %}
+              <form class="dtoj-hg-review" method="POST" enctype="multipart/form-data" action="{{ url('homework_grade_save', tid=tdoc.docId) }}" data-homework-review-form>
+                <input type="hidden" name="uid" value="{{ selected.uid }}">
+                <input type="hidden" name="pid" value="{{ problem.pid }}">
+                <input type="hidden" name="rid" value="{{ problem.rid }}">
+                <input type="hidden" name="source" value="{{ problem.review.source if problem.review else 'manual' }}" data-review-source>
+                <label>教师结论
+                  <select name="outcome">
+                    <option value="" disabled{% if not problem.review %} selected{% endif %}>选择教师结论</option>
+                    <option value="revise"{% if problem.review and problem.review.outcome == 'revise' %} selected{% endif %}>需要订正</option>
+                    <option value="accepted"{% if problem.review and problem.review.outcome == 'accepted' %} selected{% endif %}>确认通过</option>
+                  </select>
+                </label>
+                <label>批改意见
+                  <textarea name="feedback" maxlength="4000" required placeholder="写清楚错误位置、原因或下一步提示……">{{ problem.review.feedback if problem.review else '' }}</textarea>
+                </label>
+                {% if problem.review and problem.review.attachments and problem.review.attachments.length %}
+                <div class="dtoj-hg-existing-attachments">
+                  <strong>已发送给学生的附件（勾选后随本次保存移除）</strong>
+                  <ul>
+                    {% for attachment in problem.review.attachments %}
+                    <li>
+                      <a href="{{ url('homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=problem.rid, aid=attachment.id) }}">{{ attachment.filename }}</a>
+                      <label><input type="checkbox" name="removeAttachments" value="{{ attachment.id }}"> 移除</label>
+                    </li>
+                    {% endfor %}
+                  </ul>
+                </div>
+                {% endif %}
+                <div class="dtoj-hg-review-actions">
+                  {% if problem.codeAvailable and not problem.isAccepted %}
+                  <label class="dtoj-hg-model-select">AI 模型
+                    <select name="model" aria-label="选择 AI 批改模型">
+                      <option value="">系统默认 (gemini)</option>
+                      <option value="deepseek-flash">DeepSeek Flash</option>
+                      <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+                      <option value="gemini-flash">Gemini Flash（免费）</option>
+                      <option value="gpt-6-luna">gpt-6-luna</option>
+                    </select>
+                  </label>
+                  <button class="dtoj-hg-button" type="button" data-homework-ai-review data-url="{{ url('homework_grade_ai', tid=tdoc.docId) }}">生成 AI 批改建议</button>
+                  {% endif %}
+                  <input type="file" name="attachments" multiple hidden data-homework-attachment-input>
+                  <button class="dtoj-hg-button" type="button" data-homework-add-attachment>添加附件</button>
+                  <p class="dtoj-hg-add-attachment-hint">保存批改后发送给这位学生；最多 5 个附件，每个不超过 20 MB。</p>
+                  <ul class="dtoj-hg-pending-attachments" data-homework-pending-files aria-live="polite" hidden></ul>
+                  <button class="dtoj-hg-button is-primary" type="submit">保存教师批改</button>
+                  <span class="dtoj-hg-ai-state" aria-live="polite" data-ai-state></span>
+                </div>
+              </form>
+              {% elif problem.rid %}
+              <p class="dtoj-hg-empty">当前账号没有查看提交代码的权限，暂时无法批改。</p>
+              {% else %}
+              <p class="dtoj-hg-empty">这道题还没有提交记录。</p>
+              {% endif %}
+            </article>
+            {% endfor %}
+            {% else %}
+            <p class="dtoj-hg-empty">这位同学没有需要完成的题目。</p>
+            {% endif %}
+          </div>
+          {% else %}
+          <div class="dtoj-hg-empty-state">
+            <h2>等学生提交后，这里会显示批改内容</h2>
+            <p>左侧会按作业名单列出学生，并展示每题的完成情况和最新评测记录。</p>
+          </div>
+          {% endif %}
+        </main>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  document.addEventListener('click', async function (event) {
+    const addAttachment = event.target.closest('[data-homework-add-attachment]');
+    if (addAttachment) {
+      const form = addAttachment.closest('[data-homework-review-form]');
+      const input = form && form.querySelector('[data-homework-attachment-input]');
+      if (input) input.click();
+      return;
+    }
+    const button = event.target.closest('[data-homework-ai-review]');
+    if (!button) return;
+    const form = button.closest('[data-homework-review-form]');
+    const feedback = form && form.querySelector('[name="feedback"]');
+    const outcome = form && form.querySelector('[name="outcome"]');
+    const source = form && form.querySelector('[data-review-source]');
+    const state = form && form.querySelector('[data-ai-state]');
+    if (!form || !feedback || !source || !state) return;
+    button.disabled = true;
+    button.textContent = '正在生成建议…';
+    state.classList.remove('is-error');
+    state.textContent = 'AI 正在阅读题面和代码，请稍候。';
+    try {
+      const response = await fetch(button.dataset.url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        body: (() => {
+          const data = new FormData(form);
+          data.delete('attachments');
+          data.delete('removeAttachments');
+          return data;
+        })(),
+      });
+      const result = await response.json();
+      if (!response.ok || result.error) throw new Error(result.error || 'AI 批改暂时不可用。');
+      feedback.value = result.feedback || '';
+      source.value = 'ai';
+      if (outcome && /^建议结论：通过/.test(feedback.value.trimStart())) outcome.value = 'accepted';
+      else if (outcome && /^建议结论：需订正/.test(feedback.value.trimStart())) outcome.value = 'revise';
+      state.textContent = '建议已填入批改意见；请核对结论和内容，再保存。';
+      feedback.focus();
+    } catch (error) {
+      state.classList.add('is-error');
+      state.textContent = error.message || 'AI 批改暂时不可用，请稍后再试。';
+    } finally {
+      button.disabled = false;
+      button.textContent = '生成 AI 批改建议';
+    }
+  });
+
+  document.addEventListener('change', function (event) {
+    const input = event.target.closest('[data-homework-attachment-input]');
+    if (!input) return;
+    const form = input.closest('[data-homework-review-form]');
+    const list = form && form.querySelector('[data-homework-pending-files]');
+    if (!list) return;
+    list.replaceChildren();
+    for (const file of Array.from(input.files || [])) {
+      const item = document.createElement('li');
+      const size = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      item.textContent = `${file.name} · ${size}`;
+      list.append(item);
+    }
+    list.hidden = !input.files?.length;
+  });
+</script>
+{% endblock %}

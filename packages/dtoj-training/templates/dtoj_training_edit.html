@@ -285,6 +285,12 @@
           <h2>课程</h2>
           <div class="dtoj-plan-stack">
             <label>标题<input name="title" value="{{ title }}"></label>
+            <label>编程语言
+              <select name="language">
+                <option value="cpp"{% if language == 'cpp' %} selected{% endif %}>C++</option>
+                <option value="python"{% if language == 'python' %} selected{% endif %}>Python</option>
+              </select>
+            </label>
             <div class="dtoj-plan-meta">
               <div class="dtoj-tag-field" data-field="direction">
                 <span>学习方向</span>
@@ -374,7 +380,7 @@
         </section>
         <div class="dtoj-plan-actions">
           <button class="dtoj-plan-save" type="submit" name="operation" value="save">保存</button>
-          <button class="dtoj-plan-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}" data-dtoj-back-escape="/training/">返回训练</button>
+          <button class="dtoj-plan-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}" data-dtoj-back-escape="{% if language == 'python' %}/training/python/{% else %}/training/{% endif %}">返回训练</button>
           {% if canDelete %}<button class="dtoj-plan-save" type="button" id="dtoj-plan-ask-delete">删除本训练</button>{% endif %}
         </div>
         {% if canDelete %}

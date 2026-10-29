@@ -1,4 +1,4 @@
-{% set page_name = "dtoj_training" %}
+{% set page_name = pageName %}
 {% extends "layout/basic.html" %}
 {% import "components/paginator.html" as paginator with context %}
 {% macro course_card(c) %}
@@ -65,6 +65,31 @@
     line-height: 1.16;
   }
   .dtoj-train-head p { margin: 8px 0 0; max-width: 42rem; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .dtoj-training-languages {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 16px;
+    padding: 4px;
+    border-radius: 999px;
+    background: #e9eff5;
+  }
+  .dtoj-training-languages a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    color: #3e4c63;
+    font-size: 14px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  }
+  .dtoj-training-languages a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.65); }
+  .dtoj-training-languages a.is-on { color: #fff; background: var(--brand); box-shadow: 0 3px 9px rgba(28, 39, 64, 0.14); }
+  .dtoj-training-languages a:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   .dtoj-train-head a.dtoj-train-new,
   .dtoj-train-head a.dtoj-train-new:link,
   .dtoj-train-head a.dtoj-train-new:visited,
@@ -114,6 +139,21 @@
     font-weight: 700;
   }
   .dtoj-train-block > p { margin: 6px 0 0; color: var(--muted); }
+  .dtoj-train-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    grid-column: 1 / -1;
+    width: 100%;
+    padding: 24px;
+    border-radius: 16px;
+    background: #eef3f7;
+  }
+  .dtoj-train-empty h3 { margin: 0; color: var(--ink); font-size: 18px; font-weight: 800; }
+  .dtoj-train-empty p { margin: 0; color: #3e4c63; font-size: 14px; line-height: 1.7; }
+  .dtoj-train-empty a { margin-top: 4px; color: var(--brand-deep); font-size: 14px; font-weight: 800; text-underline-offset: 3px; }
+  .dtoj-train-empty-note { grid-column: 1 / -1; margin: 0; color: var(--muted); }
   /* 顶部「继续上次」：一条窄链接，指向最近浏览过、还没做出来的那道题 */
   .dtoj-train-resume {
     display: flex;
@@ -580,10 +620,14 @@
     <div class="dtoj-shell dtoj-train">
       <header class="dtoj-train-head">
         <div>
-          <h1>训练课程</h1>
-          <p>选择一门课程，阅读讲义并完成对应练习。</p>
+          <h1>{{ trainingTitle }}</h1>
+          <p>{{ trainingDescription }}</p>
+          <nav class="dtoj-training-languages" aria-label="训练语言">
+            <a href="{{ cppTrainingUrl }}"{% if language == 'cpp' %} class="is-on" aria-current="page"{% endif %}>C++训练</a>
+            <a href="{{ pythonTrainingUrl }}"{% if language == 'python' %} class="is-on" aria-current="page"{% endif %}>Python训练</a>
+          </nav>
         </div>
-        {% if canCreate %}<a class="dtoj-train-new" href="{{ url('dtoj_training_create') }}">新建训练</a>{% endif %}
+        {% if canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建训练</a>{% endif %}
       </header>
       {% if lastProblem %}
       <a class="dtoj-train-resume" href="{{ url('problem_detail', pid=lastProblem.pid) }}">
@@ -597,45 +641,41 @@
         </span>
       </a>
       {% endif %}
-      {% if learning.length %}
       <section class="dtoj-train-block">
         <h2>继续学习</h2>
         <p>接着上次的进度完成练习。</p>
         <div class="dtoj-learn{% if learning.length > 3 %} is-scroll{% endif %}">
-          {% for c in learning %}{{ course_card(c) }}{% endfor %}
+          {% for c in learning %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">{% if language == 'python' %}暂无正在学习的 Python 课程。加入课程并开始练习后，进度会显示在这里。{% else %}暂无正在学习的 C++ 课程。加入课程并开始练习后，进度会显示在这里。{% endif %}</p>{% endfor %}
         </div>
       </section>
-      {% endif %}
-      {% if hot.length %}
       <section class="dtoj-train-block">
         <div class="dtoj-train-kicker">
           <h2>热门课程</h2>
           <span class="dtoj-train-pick">精选</span>
         </div>
-        <p>置顶的课程放在这里。</p>
+        <p>{% if hot.length %}置顶的课程放在这里。{% else %}教师置顶的课程会显示在这里。{% endif %}</p>
         <div class="dtoj-course-grid">
-          {% for c in hot %}{{ course_card(c) }}{% endfor %}
+          {% for c in hot %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">暂时没有置顶课程。</p>{% endfor %}
         </div>
       </section>
-      {% endif %}
       <section class="dtoj-train-block" id="dtoj-course-board">
         <h2>全部课程</h2>
         <p>按竞赛方向选择课程，用专题学习与阶段练习巩固。</p>
         <div class="dtoj-facet">
           <p class="dtoj-facet-label">学习方向</p>
           <div class="dtoj-facet-row{% if canSort %} is-sortable{% endif %}" data-sort="direction">
-            <a class="{% if not direction %}on{% endif %}" href="{{ url('training_main', query={kind: kind, q: q}) }}" {% if not direction %}aria-current="true"{% endif %}>全部课程 <span>{{ counts.total }}</span></a>
+            <a class="{% if not direction %}on{% endif %}" href="{{ url(trainingRoute, query={kind: kind, q: q}) }}" {% if not direction %}aria-current="true"{% endif %}>全部课程 <span>{{ counts.total }}</span></a>
             {% for d in directions %}
-            <a data-name="{{ d }}" draggable="false" class="{% if direction == d %}on{% endif %}" href="{{ url('training_main', query={direction: d, kind: kind, q: q}) }}" {% if direction == d %}aria-current="true"{% endif %}>{% if d == '其他' %}其他课程{% else %}{{ d }}{% endif %} <span>{{ counts.direction[d] }}</span></a>
+            <a data-name="{{ d }}" draggable="false" class="{% if direction == d %}on{% endif %}" href="{{ url(trainingRoute, query={direction: d, kind: kind, q: q}) }}" {% if direction == d %}aria-current="true"{% endif %}>{% if d == '其他' %}其他课程{% else %}{{ d }}{% endif %} <span>{{ counts.direction[d] }}</span></a>
             {% endfor %}
           </div>
         </div>
         <div class="dtoj-facet">
           <p class="dtoj-facet-label">课程类型</p>
           <div class="dtoj-facet-row{% if canSort %} is-sortable{% endif %}" data-sort="kind">
-            <a class="{% if not kind %}on{% endif %}" href="{{ url('training_main', query={direction: direction, q: q}) }}" {% if not kind %}aria-current="true"{% endif %}>全部类型 <span>{{ counts.total }}</span></a>
+            <a class="{% if not kind %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, q: q}) }}" {% if not kind %}aria-current="true"{% endif %}>全部类型 <span>{{ counts.total }}</span></a>
             {% for k in kinds %}
-            <a data-name="{{ k }}" draggable="false" class="{% if kind == k %}on{% endif %}" href="{{ url('training_main', query={direction: direction, kind: k, q: q}) }}" {% if kind == k %}aria-current="true"{% endif %}>{{ k }} <span>{{ counts.kind[k] }}</span></a>
+            <a data-name="{{ k }}" draggable="false" class="{% if kind == k %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: k, q: q}) }}" {% if kind == k %}aria-current="true"{% endif %}>{{ k }} <span>{{ counts.kind[k] }}</span></a>
             {% endfor %}
           </div>
         </div>
@@ -653,7 +693,11 @@
           {% for c in courses %}
           {{ course_card(c) }}
           {% else %}
-          <p>没有课程。</p>
+          <div class="dtoj-train-empty">
+            <h3>{% if language == 'python' %}还没有 Python 训练课程{% else %}没有找到 C++ 训练课程{% endif %}</h3>
+            <p>{% if q or direction or kind %}试试调整搜索词或筛选条件。{% else %}课程发布后会显示在这里，讲义、练习和学习进度都与 C++ 训练页保持一致。{% endif %}</p>
+            {% if canCreate and not q and not direction and not kind %}<a href="{{ newTrainingUrl }}">创建第一门{{ 'Python' if language == 'python' else 'C++' }}训练</a>{% endif %}
+          </div>
           {% endfor %}
         </div>
         {% if canSort and courses.length > 1 %}<p class="dtoj-sort-note">长按卡片拖动，可以调整这一页的顺序。</p>{% endif %}

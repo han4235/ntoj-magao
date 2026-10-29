@@ -1,6 +1,12 @@
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 from app.auth import check
+from app.cursor_agent import (
+    CursorAgentDisabled,
+    CursorAgentError,
+    enabled as cursor_agent_enabled,
+    run_prompt as run_cursor_prompt,
+)
 from app.jobs import digest_of, enqueue, get_job, list_jobs
 from app.kinds import require_kind
 from app.llm import LlmClient
@@ -12,6 +18,7 @@ from app.solution_spec import bundle_missing as solution_bundle_missing
 from app.solution_spec import spec_version as solution_spec_version
 
 app = FastAPI(title='ai-server')
+MAX_CURSOR_PROMPT_BYTES = 64 * 1024
 MAX_HOMEWORK_REVIEW_BYTES = 60 * 1024
 ALLOWED_MODELS = (
     frozenset({'deepseek-flash', 'deepseek-v4-pro', MODEL_ALIAS})
@@ -96,6 +103,31 @@ def homework_review(
     if not text:
         raise HTTPException(502, 'AI 没有返回批改建议')
     return {'text': text[:4000]}
+
+
+@app.post('/internal/cursor/agent')
+def cursor_agent(
+    prompt: str = Form(...),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    prompt_bytes = prompt.encode('utf-8')
+    if not prompt.strip():
+        raise HTTPException(400, 'prompt 不能为空')
+    if len(prompt_bytes) > MAX_CURSOR_PROMPT_BYTES:
+        raise HTTPException(413, 'prompt 超过 64KB')
+    try:
+        check(x_ai_timestamp, 'cursor_agent', digest_of(prompt_bytes), x_ai_signature)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    if not cursor_agent_enabled():
+        raise HTTPException(503, 'Cursor Agent 尚未启用或未配置 API Key')
+    try:
+        return {'text': run_cursor_prompt(prompt)}
+    except CursorAgentDisabled as e:
+        raise HTTPException(503, 'Cursor Agent 尚未启用或未配置 API Key') from e
+    except CursorAgentError as e:
+        raise HTTPException(502, str(e)) from e
 
 
 def _pick_source(

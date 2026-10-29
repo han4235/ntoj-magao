@@ -391,14 +391,19 @@
         {% if item.name == 'contest_main' and overrideNav %}
         <li class="nav__list-item"><a class="nav__item" href="{{ url('contest_main') }}">返回比赛列表</a></li>
         {% elif item.name == 'training_main' %}
+        {% set isTrainingPage = page_name.startsWith('dtoj_training') %}
+        {% set isPythonTraining = page_name == 'dtoj_training_python' or (page_name == 'dtoj_training_detail' and language == 'python') or ((page_name == 'dtoj_training_create' or page_name == 'dtoj_training_edit') and language == 'python') %}
         <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('dtoj_training') or page_name.startsWith('homework') or page_name.startsWith('dtoj_contest') %} nav--active{% endif %}">
           <button type="button" class="nav__item dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_training') or page_name.startsWith('homework') or page_name.startsWith('dtoj_contest') %} nav--active{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-training">
             训练 <span class="dtoj-nav-caret" aria-hidden="true"></span>
           </button>
           <div class="dtoj-nav-panel" id="dtoj-nav-training" hidden>
             <p class="dtoj-nav-space">训练与比赛</p>
-            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_training') %} is-on{% endif %}" href="{{ url('training_main') }}">
-              <strong>训练</strong><small>浏览课程与练习</small>
+            <a class="dtoj-nav-link{% if isTrainingPage and not isPythonTraining %} is-on{% endif %}" href="{{ url('training_main') }}">
+              <strong>C++训练</strong><small>浏览 C++ 课程与练习</small>
+            </a>
+            <a class="dtoj-nav-link{% if isTrainingPage and isPythonTraining %} is-on{% endif %}" href="{{ url('dtoj_training_python') }}">
+              <strong>Python训练</strong><small>浏览 Python 课程与练习</small>
             </a>
             <a class="dtoj-nav-link{% if page_name.startsWith('homework') %} is-on{% endif %}" href="{{ url('homework_main') }}">
               <strong>作业</strong><small>查看与完成作业</small>

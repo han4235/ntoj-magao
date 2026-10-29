@@ -63,8 +63,9 @@ export interface LastProblem {
  * 别人的浏览记录在我们这里也要按同一把尺子过滤掉，不然会给出一个点进去 404 的链接。
  */
 export async function lastUnfinishedProblem(
-    domainId: string, user: any, canViewHidden: number | boolean,
+    domainId: string, user: any, canViewHidden: number | boolean, allowedPids?: ReadonlySet<number>,
 ): Promise<LastProblem | null> {
+    if (!allowedPids?.size) return null;
     if (!user?.hasPriv?.(PRIV.PRIV_USER_PROFILE)) return null;
     const rows = await db.collection(COLL)
         .find({ domainId, uid: user._id })
@@ -73,12 +74,15 @@ export async function lastUnfinishedProblem(
         .toArray();
     if (!rows.length) return null;
 
-    const pids = rows.map((row) => +row.pid);
+    const languageRows = rows.filter((row) => allowedPids.has(+row.pid));
+    if (!languageRows.length) return null;
+
+    const pids = languageRows.map((row) => +row.pid);
     const [pdict, psdict] = await Promise.all([
         ProblemModel.getList(domainId, pids, canViewHidden, false),
         ProblemModel.getListStatus(domainId, user._id, pids),
     ]);
-    for (const row of rows) {
+    for (const row of languageRows) {
         const pid = +row.pid;
         if (psdict[pid]?.status === STATUS.STATUS_ACCEPTED) continue;
         const pdoc = pdict[pid];

@@ -394,7 +394,7 @@
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell">
       <div class="dtoj-course-view">
-        <p class="dtoj-course-back"><a href="{{ url('training_main') }}" data-dtoj-back-fallback="{{ url('training_main') }}" data-dtoj-back-same="{{ url('training_main') }}" data-dtoj-back-escape="/training/">返回训练</a></p>
+        <p class="dtoj-course-back"><a href="{{ trainingHomeUrl }}" data-dtoj-back-fallback="{{ trainingHomeUrl }}" data-dtoj-back-same="{{ trainingHomeUrl }}" data-dtoj-back-escape="{{ trainingHomePath }}">返回{{ 'Python' if language == 'python' else 'C++' }}训练</a></p>
         <header class="dtoj-course-title">
           <div>
             <h1>{{ course.title }}</h1>

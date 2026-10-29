@@ -8,7 +8,16 @@ import { courseKinds, directionBucket, directions, listed, markOf, noteOf } from
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
 
 const blankChapter = { title: '', note: '', pids: '' };
+type TrainingLanguage = 'cpp' | 'python';
 const luoguLevels = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
+
+function normalizeTrainingLanguage(raw: unknown): TrainingLanguage {
+    return String(raw || '').trim().toLowerCase() === 'python' ? 'python' : 'cpp';
+}
+
+function languageOf(tdoc: any): TrainingLanguage {
+    return normalizeTrainingLanguage(tdoc?.dtoj?.language);
+}
 
 function luoguLevel(difficulty: unknown) {
     const n = Number(difficulty);
@@ -96,6 +105,7 @@ function courseOf(tdoc: any) {
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
+        language: languageOf(tdoc),
         brief: intro,
         chapters: dag.length,
         problems: TrainingModel.getPids(dag).length,
@@ -234,7 +244,7 @@ async function buildPlan(domainId: string, rows: { title: string, note: string, 
     return { dag, notes };
 }
 
-async function learningOf(domainId: string, user: any) {
+async function learningOf(domainId: string, user: any, language: TrainingLanguage) {
     if (!user.hasPriv(PRIV.PRIV_USER_PROFILE)) return [];
     const statuses = await TrainingModel.getMultiStatus(domainId, { uid: user._id, enroll: 1 }).limit(40).toArray();
     if (!statuses.length) return [];
@@ -245,6 +255,7 @@ async function learningOf(domainId: string, user: any) {
     for (const status of statuses) {
         const tdoc = byId.get(status.docId.toHexString());
         if (!tdoc) continue;
+        if (languageOf(tdoc) !== language) continue;
         const pids = TrainingModel.getPids(tdoc.dag || []);
         const doneSet = new Set((status.donePids || []).map((pid: number) => +pid));
         const done = pids.filter((pid) => doneSet.has(+pid)).length;
@@ -259,17 +270,26 @@ class DtojTrainingHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
     async get(domainId: string, page = 1, q = '') {
+        await this.renderLanguage(domainId, page, q, 'cpp');
+    }
+
+    protected async renderLanguage(domainId: string, page: number, q: string, language: TrainingLanguage) {
         const vocab = await loadVocab(domainId);
         const direction = pick(queryOf(this, 'direction'), vocab.directions, '');
         const kind = pick(queryOf(this, 'kind'), vocab.kinds, '');
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
-        const searched = sortCourses(await TrainingModel.getMulti(domainId, query).toArray(), vocab.order);
+        const allCourses = sortCourses(await TrainingModel.getMulti(domainId, {}).toArray(), vocab.order);
+        const languageCourses = allCourses.filter((tdoc) => languageOf(tdoc) === language);
+        const searched = languageCourses.filter((tdoc) => !q || new RegExp(escapeRegExp(q), 'i').test(tdoc.title || ''));
         const hotDocs = searched.filter((tdoc) => tdoc.pin > 0);
-        const learning = await learningOf(domainId, this.user);
+        const learning = await learningOf(domainId, this.user, language);
+        const languageProblemIds = new Set<number>(languageCourses.flatMap((tdoc) =>
+            TrainingModel.getPids(tdoc.dag || []).map((pid) => +pid)));
         const lastProblem = await lastUnfinishedProblem(
             domainId, this.user, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
+            languageProblemIds,
         );
         const counts = tally(searched, vocab.directions, vocab.kinds);
         const matched = searched.filter((tdoc) => listed(tdoc, direction, kind, vocab.directions));
@@ -277,6 +297,16 @@ class DtojTrainingHandler extends DtojDataHandler {
         const pages = matched.length ? Math.floor((matched.length + pageSize - 1) / pageSize) : 0;
         const tdocs = matched.slice((page - 1) * pageSize, page * pageSize);
         this.view('dtoj_training', {
+            pageName: language === 'python' ? 'dtoj_training_python' : 'dtoj_training',
+            language,
+            trainingTitle: language === 'python' ? 'Python训练' : 'C++训练',
+            trainingDescription: language === 'python'
+                ? '选择一门 Python 课程，阅读讲义并完成对应练习。'
+                : '选择一门 C++ 课程，阅读讲义并完成对应练习。',
+            trainingRoute: language === 'python' ? 'dtoj_training_python' : 'training_main',
+            cppTrainingUrl: this.url('training_main'),
+            pythonTrainingUrl: this.url('dtoj_training_python'),
+            newTrainingUrl: this.url('dtoj_training_create', { query: { language } }),
             directions: vocab.directions,
             kinds: vocab.kinds,
             direction,
@@ -302,6 +332,13 @@ class DtojTrainingHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '') {
+        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'cpp');
+    }
+
+    protected async reorderLanguage(
+        domainId: string, ids: string[], page: number, q: string, direction: string, kind: string,
+        language: TrainingLanguage,
+    ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const vocab = await loadVocab(domainId);
         direction = pick(direction, vocab.directions, '');
@@ -309,7 +346,10 @@ class DtojTrainingHandler extends DtojDataHandler {
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
-        const catalog = sortCourses(await TrainingModel.getMulti(domainId, query).toArray(), vocab.order);
+        const allCourses = sortCourses(await TrainingModel.getMulti(domainId, query).toArray(), vocab.order);
+        const titleRegex = q ? new RegExp(escapeRegExp(q), 'i') : null;
+        const catalog = allCourses.filter((tdoc) => languageOf(tdoc) === language
+            && (!titleRegex || titleRegex.test(String(tdoc.title || ''))));
         const matched = catalog.filter((tdoc) => listed(tdoc, direction, kind, vocab.directions));
         const pageSize = 12;
         const start = (page - 1) * pageSize;
@@ -328,7 +368,7 @@ class DtojTrainingHandler extends DtojDataHandler {
         const nextVisible = matched.map(courseId);
         posted.forEach((id, index) => { nextVisible[start + index] = id; });
         const queue = nextVisible.slice();
-        const next = catalog.map((tdoc) => (visible.has(courseId(tdoc)) ? queue.shift() : courseId(tdoc)));
+        const next = allCourses.map((tdoc) => (visible.has(courseId(tdoc)) ? queue.shift() : courseId(tdoc)));
         while (queue.length) next.push(queue.shift());
         const ddoc = await DomainModel.get(domainId);
         const saved = (ddoc as any)?.dtojTraining || {};
@@ -340,6 +380,10 @@ class DtojTrainingHandler extends DtojDataHandler {
     @param('names', Types.ArrayOf(Types.String))
     @param('field', Types.String)
     async postReorderTags(domainId: string, names: string[] = [], field = '') {
+        await this.reorderTags(domainId, names, field);
+    }
+
+    protected async reorderTags(domainId: string, names: string[], field: string) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const key = field === 'direction' || field === 'kind' ? field : '';
         if (!key) {
@@ -367,6 +411,29 @@ class DtojTrainingHandler extends DtojDataHandler {
         );
         this.response.body = { ok: true };
         this.response.template = '';
+    }
+}
+
+class DtojPythonTrainingHandler extends DtojTrainingHandler {
+    @param('page', Types.PositiveInt, true)
+    @param('q', Types.String, true)
+    async get(domainId: string, page = 1, q = '') {
+        await this.renderLanguage(domainId, page, q, 'python');
+    }
+
+    @param('ids', Types.ArrayOf(Types.String))
+    @param('page', Types.PositiveInt, true)
+    @param('q', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '') {
+        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'python');
+    }
+
+    @param('names', Types.ArrayOf(Types.String))
+    @param('field', Types.String)
+    async postReorderTags(domainId: string, names: string[] = [], field = '') {
+        await this.reorderTags(domainId, names, field);
     }
 }
 
@@ -570,6 +637,9 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
         const courseInfo = courseOf(tdoc);
         this.view('dtoj_training_detail', {
             course: courseInfo,
+            language: courseInfo.language,
+            trainingHomeUrl: this.url(courseInfo.language === 'python' ? 'dtoj_training_python' : 'training_main'),
+            trainingHomePath: courseInfo.language === 'python' ? '/training/python/' : '/training/',
             canEdit,
             canManageProblems,
             part: chosen,
@@ -799,8 +869,10 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     async form(body: Record<string, any>) {
         const tdoc = this.tdoc;
         const vocab = body.vocab || await loadVocab(this.args.domainId);
+        const language = normalizeTrainingLanguage(body.language ?? (tdoc ? languageOf(tdoc) : 'cpp'));
         this.view('dtoj_training_edit', {
             pageName: tdoc ? 'dtoj_training_edit' : 'dtoj_training_create',
+            language,
             directions: vocab.directions,
             kinds: vocab.kinds,
             title: body.title ?? tdoc?.title ?? '',
@@ -813,20 +885,23 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             canDelete: !!tdoc,
             backUrl: tdoc
                 ? this.url('dtoj_training_detail', { tid: tdoc.docId })
-                : this.url('training_main'),
+                : this.url(language === 'python' ? 'dtoj_training_python' : 'training_main'),
         });
     }
 
     async get() {
         await this.form({
+            language: this.tdoc ? languageOf(this.tdoc) : normalizeTrainingLanguage(queryOf(this, 'language')),
             chapters: await chaptersFromDoc(this.tdoc),
         });
     }
 
-    draft(domainId: string, title: string, content: string, direction: string, kind: string, pin: string) {
+    draft(
+        domainId: string, title: string, content: string, direction: string, kind: string, pin: string, language: string,
+    ) {
         const chapters = chaptersOf(this.args);
         return {
-            domainId, title, content, direction, kind, pin, chapters,
+            domainId, title, content, direction, kind, pin, language: normalizeTrainingLanguage(language), chapters,
         };
     }
 
@@ -835,8 +910,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
-    async postAdd(domainId: string, title = '', content = '', direction = '', kind = '', pin = '') {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+    @param('language', Types.String, true)
+    async postAdd(domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '') {
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.form({
             ...draft,
             chapters: draft.chapters.concat([{ ...blankChapter }]),
@@ -848,11 +924,12 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('chapterIndex', Types.String, true)
     async postDropChapter(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', chapterIndex = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', chapterIndex = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         const index = Number(chapterIndex);
         const chapters = Number.isInteger(index) && index >= 0
             ? draft.chapters.filter((_, i) => i !== index)
@@ -925,11 +1002,12 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('newDirection', Types.String, true)
     async postAddDirection(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', newDirection = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', newDirection = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.changeTag(domainId, draft, 'direction', 'add', newDirection);
     }
 
@@ -938,11 +1016,12 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('tagName', Types.String, true)
     async postDropDirection(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', tagName = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.changeTag(domainId, draft, 'direction', 'drop', tagName);
     }
 
@@ -951,11 +1030,12 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('newKind', Types.String, true)
     async postAddKind(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', newKind = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', newKind = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.changeTag(domainId, draft, 'kind', 'add', newKind);
     }
 
@@ -964,11 +1044,12 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('tagName', Types.String, true)
     async postDropKind(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', tagName = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.changeTag(domainId, draft, 'kind', 'drop', tagName);
     }
 
@@ -977,12 +1058,13 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('tagName', Types.String, true)
     @param('tagNext', Types.String, true)
     async postRenameDirection(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', tagName = '', tagNext = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '', tagNext = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.changeTag(domainId, draft, 'direction', 'rename', tagName, tagNext);
     }
 
@@ -991,12 +1073,13 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     @param('tagName', Types.String, true)
     @param('tagNext', Types.String, true)
     async postRenameKind(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', tagName = '', tagNext = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '', tagNext = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.changeTag(domainId, draft, 'kind', 'rename', tagName, tagNext);
     }
 
@@ -1004,6 +1087,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
         const domainId = this.args.domainId;
         if (!this.tdoc) return;
         const tid = this.tdoc.docId;
+        const language = languageOf(this.tdoc);
         await TrainingModel.del(domainId, tid);
         if (this.tdoc.files?.length) {
             await StorageModel.del(
@@ -1011,7 +1095,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
                 this.user._id,
             );
         }
-        this.response.redirect = this.url('training_main');
+        this.response.redirect = this.url(language === 'python' ? 'dtoj_training_python' : 'training_main');
     }
 
     @param('title', Types.String, true)
@@ -1019,15 +1103,11 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
+    @param('language', Types.String, true)
     async postSave(
-        domainId: string,
-        title = '',
-        content = '',
-        direction = '',
-        kind = '',
-        pin = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin);
+        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         const nextTitle = title.trim();
         const nextContent = content.trim();
         const vocab = await loadVocab(domainId);
@@ -1057,7 +1137,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             await this.form({ ...draft, vocab, error: plan.error });
             return;
         }
-        const dtoj = { direction: nextDirection, kind: nextKind, notes: plan.notes };
+        const dtoj = {
+            ...(this.tdoc?.dtoj || {}), direction: nextDirection, kind: nextKind, language: draft.language, notes: plan.notes,
+        };
         let tid = this.tdoc?.docId as ObjectId | undefined;
         if (!tid) {
             tid = await TrainingModel.add(domainId, nextTitle, nextContent, this.user._id, plan.dag, '', nextPin);
@@ -1078,6 +1160,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
 
 const titles = {
     dtoj_training: '训练',
+    dtoj_training_python: 'Python训练',
     dtoj_training_detail: '课程',
     dtoj_training_create: '新建训练',
     dtoj_training_edit: '编辑训练',
@@ -1085,6 +1168,7 @@ const titles = {
 
 export async function apply(ctx: Context) {
     ctx.Route('training_main', '/training', DtojTrainingHandler, PERM.PERM_VIEW_TRAINING);
+    ctx.Route('dtoj_training_python', '/training/python', DtojPythonTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_create', '/training/create', DtojTrainingEditHandler);
     ctx.Route('dtoj_training_detail', '/training/:tid', DtojTrainingDetailHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_edit', '/training/:tid/edit', DtojTrainingEditHandler);

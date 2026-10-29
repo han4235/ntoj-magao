@@ -47,8 +47,10 @@
   {% if reviews and reviews[pid] %}
   {% set review = reviews[pid] %}
   <div class="dtoj-hw-review-note {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
-    <strong>教师批改：{{ '确认通过' if review.outcome == 'accepted' else '需要订正' }}</strong>
-    <p>{{ review.feedback }}</p>
+    <div class="dtoj-hw-review-meta">
+      <strong>教师批改：{{ '确认通过' if review.outcome == 'accepted' else '需要订正' }}</strong>
+    </div>
+    <div class="typo richmedia dtoj-hw-review-content">{{ review.feedback|markdown|safe }}</div>
     {% if review.attachments and review.attachments.length %}
     <div class="dtoj-hw-review-files">
       <strong>老师提供的附件</strong>
@@ -428,9 +430,14 @@
   .dtoj-hw-view .dtoj-hw-review-note { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; white-space: normal; }
   .dtoj-hw-view .dtoj-hw-review-note.is-pass { background: #eef7f0; }
   .dtoj-hw-view .dtoj-hw-review-note.is-revise { background: #fbf3e5; }
-  .dtoj-hw-view .dtoj-hw-review-note strong { color: var(--ink); font-size: 12px; }
-  .dtoj-hw-view .dtoj-hw-review-note span { margin-left: 8px; color: var(--muted); font-size: 11px; }
-  .dtoj-hw-view .dtoj-hw-review-note p { margin: 4px 0 0; color: var(--ink); font-size: 12px; line-height: 1.7; }
+  .dtoj-hw-view .dtoj-hw-review-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
+  .dtoj-hw-view .dtoj-hw-review-meta strong { color: var(--ink); font-size: 12px; }
+  .dtoj-hw-view .dtoj-hw-review-meta span { color: var(--muted); font-size: 11px; }
+  .dtoj-hw-view .dtoj-hw-review-content { margin-top: 8px; color: var(--ink); font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+  .dtoj-hw-view .dtoj-hw-review-content > :first-child { margin-top: 0; }
+  .dtoj-hw-view .dtoj-hw-review-content > :last-child { margin-bottom: 0; }
+  .dtoj-hw-view .dtoj-hw-review-content pre { max-width: 100%; overflow-x: auto; }
+  .dtoj-hw-view .dtoj-hw-review-content p { margin: 5px 0; }
   .dtoj-hw-view .dtoj-hw-review-files { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
   .dtoj-hw-view .dtoj-hw-review-files strong { font-size: 12px; }
   .dtoj-hw-view .dtoj-hw-review-files ul { display: grid; gap: 5px; margin: 5px 0 0; padding: 0; list-style: none; }

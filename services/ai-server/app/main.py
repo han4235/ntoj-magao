@@ -12,6 +12,7 @@ from app.solution_spec import bundle_missing as solution_bundle_missing
 from app.solution_spec import spec_version as solution_spec_version
 
 app = FastAPI(title='ai-server')
+MAX_HOMEWORK_REVIEW_BYTES = 60 * 1024
 ALLOWED_MODELS = (
     frozenset({'deepseek-flash', 'deepseek-v4-pro', MODEL_ALIAS})
     | CHATGPT_PLAN_MODELS
@@ -61,6 +62,40 @@ def job(job_id: str, x_ai_timestamp: str = Header(''), x_ai_signature: str = Hea
     if not found:
         raise HTTPException(404, '任务不存在')
     return found
+
+
+@app.post('/internal/homework-review')
+def homework_review(
+    prompt: str = Form(...),
+    model: str = Form(''),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    prompt_bytes = prompt.encode('utf-8')
+    if not prompt.strip():
+        raise HTTPException(400, 'prompt 不能为空')
+    if len(prompt_bytes) > MAX_HOMEWORK_REVIEW_BYTES:
+        raise HTTPException(413, '批改材料超过 60KB')
+    model = (model or '').strip()
+    if model and model not in ALLOWED_MODELS:
+        raise HTTPException(400, '不支持的 AI 模型')
+    try:
+        check(x_ai_timestamp, 'homework_code_review', digest_of(prompt_bytes), x_ai_signature, model=model)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    client = LlmClient(model)
+    if not client.configured():
+        raise HTTPException(503, 'AI 服务尚未配置可用模型')
+    try:
+        text = client.chat([
+            {'role': 'system', 'content': '你是作业批改助手。严格按照用户消息中的评审要求，使用简体中文，给出可核对且简洁的建议。'},
+            {'role': 'user', 'content': prompt},
+        ], model=model or None).strip()
+    except Exception as e:
+        raise HTTPException(502, 'AI 批改请求失败，请稍后重试') from e
+    if not text:
+        raise HTTPException(502, 'AI 没有返回批改建议')
+    return {'text': text[:4000]}
 
 
 def _pick_source(

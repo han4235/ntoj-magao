@@ -1,0 +1,251 @@
+import React from 'react';
+import { connect } from 'react-redux';
+import { i18n } from 'vj/utils';
+
+interface TurtlePreviewProps {
+  code: string;
+  runId: number;
+  close: () => void;
+}
+
+interface TurtlePreviewState {
+  output: string;
+  running: boolean;
+  error: string;
+  status: string;
+}
+
+const MAX_OUTPUT_LENGTH = 50000;
+const MAX_EXECUTION_TIME_MS = 60000;
+const INITIAL_LAYOUT_STABILIZE_MS = 120;
+const TURTLE_CANVAS_ID = 'scratchpad-turtle-canvas';
+
+export default connect((state: any) => ({
+  code: state.editor.code,
+  runId: state.ui.turtlePreview.runId,
+}), (dispatch) => ({
+  close() {
+    dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
+  },
+}))(class ScratchpadTurtlePreview extends React.PureComponent<TurtlePreviewProps, TurtlePreviewState> {
+  state: TurtlePreviewState = {
+    output: '',
+    running: false,
+    error: '',
+    status: '',
+  };
+
+  private target: HTMLDivElement;
+  private runToken = 0;
+  private runtime: any;
+  private resizeObserver: ResizeObserver;
+  private resizeFrame = 0;
+  private initialRunTimer = 0;
+  private observedSize = { width: 0, height: 0 };
+  private canvasSize = { width: 0, height: 0 };
+  private runActive = false;
+  private paused = false;
+  private initialRunStarted = false;
+  private rerunAfterResize = false;
+
+  componentDidMount() {
+    this.observedSize = this.getCanvasSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      this.resizeObserver = new ResizeObserver(this.handleResize);
+      this.resizeObserver.observe(this.target);
+    } else {
+      window.addEventListener('resize', this.handleResize);
+    }
+    this.scheduleInitialRun();
+  }
+
+  componentDidUpdate(prevProps: TurtlePreviewProps) {
+    if (prevProps.runId !== this.props.runId) this.runCode();
+  }
+
+  componentWillUnmount() {
+    this.runToken += 1;
+    this.resizeObserver?.disconnect();
+    window.removeEventListener('resize', this.handleResize);
+    if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
+    if (this.initialRunTimer) window.clearTimeout(this.initialRunTimer);
+    if (this.runtime) {
+      this.runtime.TurtleGraphics?.stop?.();
+      this.runtime.execLimit = 0;
+      if (this.runtime.TurtleGraphics?.target === this.target) this.runtime.TurtleGraphics.target = null;
+    }
+  }
+
+  private getCanvasSize = () => ({
+    width: Math.max(1, this.target?.clientWidth || 0),
+    height: Math.max(1, this.target?.clientHeight || 0),
+  });
+
+  private handleResize = () => {
+    const size = this.getCanvasSize();
+    if (!size.width || !size.height
+      || (size.width === this.observedSize.width && size.height === this.observedSize.height)) return;
+    this.observedSize = size;
+    if (!this.initialRunStarted) {
+      this.scheduleInitialRun();
+      return;
+    }
+    if (this.runActive) {
+      this.rerunAfterResize = true;
+      return;
+    }
+    if (this.paused) return;
+    this.scheduleResizeRun();
+  };
+
+  private scheduleInitialRun = () => {
+    if (this.initialRunTimer) window.clearTimeout(this.initialRunTimer);
+    this.initialRunTimer = window.setTimeout(() => {
+      this.initialRunTimer = 0;
+      this.runCode();
+    }, INITIAL_LAYOUT_STABILIZE_MS);
+  };
+
+  private scheduleResizeRun = () => {
+    if (this.paused) return;
+    if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
+    this.resizeFrame = requestAnimationFrame(() => {
+      this.resizeFrame = 0;
+      const size = this.getCanvasSize();
+      if (size.width !== this.canvasSize.width || size.height !== this.canvasSize.height) this.runCode();
+    });
+  };
+
+  private runCode = async () => {
+    if (this.initialRunTimer) {
+      window.clearTimeout(this.initialRunTimer);
+      this.initialRunTimer = 0;
+    }
+    this.initialRunStarted = true;
+    this.paused = false;
+    const token = ++this.runToken;
+    this.runActive = true;
+    this.canvasSize = this.getCanvasSize();
+    this.setState({ output: '', running: true, error: '', status: i18n('Turtle Graphics Running') });
+    this.target?.replaceChildren();
+
+    try {
+      const imported = await import('skulpt');
+      const Sk = (imported as any).default || imported;
+      this.runtime = Sk;
+      if (token !== this.runToken || !this.target) return;
+
+      const builtinRead = (path: string) => {
+        const source = Sk.builtinFiles?.files?.[path];
+        if (source === undefined) throw new Error(`Python module is unavailable: ${path}`);
+        return source;
+      };
+      const turtleConfig = Sk.TurtleGraphics || {};
+      Object.assign(turtleConfig, {
+        target: TURTLE_CANVAS_ID,
+        width: this.canvasSize.width,
+        height: this.canvasSize.height,
+        animate: true,
+      });
+      Sk.TurtleGraphics = turtleConfig;
+      turtleConfig.reset?.();
+      Sk.configure({
+        __future__: Sk.python3,
+        output: (text: string) => {
+          if (token !== this.runToken) return;
+          this.setState((state) => ({
+            output: `${state.output}${text}`.slice(-MAX_OUTPUT_LENGTH),
+          }));
+        },
+        read: builtinRead,
+        execLimit: MAX_EXECUTION_TIME_MS,
+      });
+
+      if (token !== this.runToken) return;
+      await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<stdin>', false, this.props.code || '', true));
+      if (token === this.runToken) {
+        this.setState({ running: false, status: i18n('Turtle Graphics Completed') });
+      }
+    } catch (error) {
+      if (token === this.runToken) {
+        const errorMessage = error instanceof Error ? error.message : String(error);
+        const timedOut = (error as any)?.tp$name === 'TimeLimitError'
+          || (error as any)?.name === 'TimeLimitError'
+          || errorMessage.includes('Program exceeded run time limit');
+        this.setState({
+          running: false,
+          status: timedOut ? i18n('Turtle Graphics Timed Out') : i18n('Turtle Graphics Failed'),
+          error: timedOut ? i18n('Turtle Graphics Timeout Message') : errorMessage,
+        });
+      }
+    } finally {
+      if (token === this.runToken) {
+        this.runActive = false;
+        if (this.rerunAfterResize) {
+          this.rerunAfterResize = false;
+          this.scheduleResizeRun();
+        }
+      }
+    }
+  };
+
+  private pauseCode = () => {
+    if (!this.state.running) return;
+    this.runToken += 1;
+    this.runActive = false;
+    this.paused = true;
+    this.rerunAfterResize = false;
+    if (this.resizeFrame) {
+      cancelAnimationFrame(this.resizeFrame);
+      this.resizeFrame = 0;
+    }
+    this.runtime?.TurtleGraphics?.stop?.();
+    this.setState({ running: false, status: i18n('Turtle Graphics Paused') });
+  };
+
+  private clear = () => {
+    this.paused = false;
+    this.target?.replaceChildren();
+    this.setState({ output: '', error: '', status: '' });
+  };
+
+  private assignTarget = (element: HTMLDivElement | null) => {
+    this.target = element;
+  };
+
+  render() {
+    return (
+      <section
+        className="scratchpad__turtle-preview"
+        aria-label={i18n('Turtle Graphics')}
+      >
+        <header className="scratchpad__turtle-preview__header">
+          <div>
+            <strong>{i18n('Turtle Graphics')}</strong>
+            {this.state.status && (
+              <span className={this.state.error ? 'is-error' : ''}>{this.state.status}</span>
+            )}
+          </div>
+          <div className="scratchpad__turtle-preview__actions">
+            <button
+              type="button"
+              className={this.state.running ? 'is-running' : ''}
+              onClick={this.state.running ? this.pauseCode : this.runCode}
+            >
+              {i18n(this.state.running ? 'Pause' : 'Run')}
+            </button>
+            <button type="button" disabled={this.state.running} onClick={this.clear}>{i18n('Clear')}</button>
+            <button type="button" onClick={this.props.close}>{i18n('Close')}</button>
+          </div>
+        </header>
+        <div id={TURTLE_CANVAS_ID} className="scratchpad__turtle-preview__canvas" ref={this.assignTarget} />
+        {(this.state.error || this.state.output) && (
+          <div className={`scratchpad__turtle-preview__output${this.state.error ? ' is-error' : ''}`}>
+            <div>{this.state.error ? i18n('Error') : i18n('Output')}</div>
+            <pre>{this.state.error || this.state.output}</pre>
+          </div>
+        )}
+      </section>
+    );
+  }
+});

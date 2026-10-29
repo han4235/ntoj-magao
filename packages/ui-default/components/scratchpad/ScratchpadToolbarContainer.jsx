@@ -20,6 +20,7 @@ const mapStateToProps = (state) => ({
   editorLang: state.editor.lang,
   editorCode: state.editor.code,
   pretestInput: state.pretest.input,
+  turtlePreviewVisible: state.ui.turtlePreview.visible,
 });
 
 const mapDispatchToProps = (dispatch) => ({
@@ -34,6 +35,12 @@ const mapDispatchToProps = (dispatch) => ({
       type: 'SCRATCHPAD_EDITOR_SET_LANG',
       payload: lang,
     });
+    if (lang !== 'py.py3') {
+      dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
+    }
+  },
+  openTurtlePreview() {
+    dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
   },
   postPretest(props) {
     const req = request.post(UiContext.postSubmitUrl, {
@@ -160,6 +167,17 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
           </select>
         </ToolbarItem>
         <ToolbarSplit />
+        {this.props.editorLang === 'py.py3' && (
+          <ToolbarButton
+            activated={this.props.turtlePreviewVisible}
+            onClick={this.props.openTurtlePreview}
+            data-tooltip={i18n('Turtle Graphics Preview')}
+          >
+            <Icon name="play" />
+            {' '}
+            {i18n('Turtle Graphics')}
+          </ToolbarButton>
+        )}
         {canUsePretest && (
           <ToolbarButton
             activated={this.props.pretestVisible}

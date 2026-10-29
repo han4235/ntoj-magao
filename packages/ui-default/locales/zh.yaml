@@ -849,7 +849,19 @@ rpDetailText_contest: 比赛
 rpDetailText_problem: 题目
 Rule: 规则
 Run Pretest: 运行自测
+Clear: 清空
+Close: 关闭
+Error: 错误
+Turtle Graphics: 海龟绘图
+Turtle Graphics Preview: 运行 Python 海龟绘图预览
+Turtle Graphics Running: 正在运行绘图...
+Turtle Graphics Completed: 绘图完成
+Turtle Graphics Failed: 绘图运行失败
+Turtle Graphics Timed Out: 绘图超时，已自动停止
+Turtle Graphics Timeout Message: 绘图运行超过 60 秒，已自动停止。请检查是否存在死循环，或减少绘图步骤。
+Turtle Graphics Paused: 绘图已暂停
 Run: 运行
+Pause: 暂停
 Sample Input: 输入数据
 Sample Output: 输出数据
 Save All Changes: 保存所有修改

@@ -10,6 +10,11 @@ export default function reducer(state = {
     visible: UiContext.canViewRecord && localStorage.getItem('scratchpad/records') === 'true',
     isLoading: false,
   },
+  turtlePreview: {
+    visible: false,
+    runId: 0,
+    restorePretestVisible: null,
+  },
   settings: {
     visible: false,
     config: {
@@ -149,6 +154,38 @@ export default function reducer(state = {
       return {
         ...state,
         activePage: newPage,
+      };
+    }
+    case 'SCRATCHPAD_TURTLE_PREVIEW_RUN': {
+      const restorePretestVisible = state.turtlePreview.visible
+        ? state.turtlePreview.restorePretestVisible
+        : state.pretest.visible;
+      return {
+        ...state,
+        pretest: {
+          ...state.pretest,
+          visible: false,
+        },
+        turtlePreview: {
+          ...state.turtlePreview,
+          visible: true,
+          runId: state.turtlePreview.runId + 1,
+          restorePretestVisible,
+        },
+      };
+    }
+    case 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE': {
+      return {
+        ...state,
+        pretest: {
+          ...state.pretest,
+          visible: state.turtlePreview.restorePretestVisible ?? state.pretest.visible,
+        },
+        turtlePreview: {
+          ...state.turtlePreview,
+          visible: false,
+          restorePretestVisible: null,
+        },
       };
     }
     default:

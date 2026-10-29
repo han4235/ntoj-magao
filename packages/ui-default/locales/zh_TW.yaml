@@ -825,7 +825,19 @@ rpDetailText_contest: 比賽
 rpDetailText_problem: 題目
 Rule: 規則
 Run Pretest: 執行自測
+Clear: 清除
+Close: 關閉
+Error: 錯誤
+Turtle Graphics: 海龜繪圖
+Turtle Graphics Preview: 執行 Python 海龜繪圖預覽
+Turtle Graphics Running: 正在繪圖...
+Turtle Graphics Completed: 繪圖完成
+Turtle Graphics Failed: 繪圖執行失敗
+Turtle Graphics Timed Out: 繪圖逾時，已自動停止
+Turtle Graphics Timeout Message: 繪圖執行超過 60 秒，已自動停止。請檢查是否存在無限迴圈，或減少繪圖步驟。
+Turtle Graphics Paused: 繪圖已暫停
 Run: 執行
+Pause: 暫停
 Sample Input: 輸入資料
 Sample Output: 輸出資料
 Save All Changes: 儲存所有修改

@@ -12,6 +12,7 @@ import ScratchpadEditor from './ScratchpadEditorContainer';
 import ScratchpadPretest from './ScratchpadPretestContainer';
 import ScratchpadRecords from './ScratchpadRecordsContainer';
 import ScratchpadSettings from './ScratchpadSettings';
+import ScratchpadTurtlePreview from './ScratchpadTurtlePreview';
 import ScratchpadToolbar from './ScratchpadToolbarContainer';
 
 const pages = {
@@ -117,8 +118,11 @@ export default function ScratchpadContainer() {
       </Allotment.Pane>
       <Allotment vertical onChange={handleChangeSize}>
         <div key="editor" className="flex-col splitpane-fill">
-          <ScratchpadToolbar />
-          <ScratchpadEditor />
+          <div className="scratchpad__editor-view">
+            <ScratchpadToolbar />
+            <ScratchpadEditor />
+            {ui.turtlePreview.visible && <ScratchpadTurtlePreview />}
+          </div>
         </div>
         <Allotment.Pane visible={ui.pretest.visible}>
           <ScratchpadPretest key="pretest" />

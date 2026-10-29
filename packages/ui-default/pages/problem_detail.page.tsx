@@ -111,6 +111,63 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
   let unmountReact = null;
   const extender = new ProblemPageExtender();
 
+  function setupTurtleProject() {
+    const tags = (UiContext.pdoc?.tag || []) as string[];
+    if (!tags.includes('Turtle作品')) return;
+
+    document.body.classList.add('mode--turtle-project');
+    const root = document.querySelector<HTMLElement>('.problem-content .typo');
+    if (!root) return;
+
+    const codeBlocks = Array.from(root.querySelectorAll<HTMLElement>('pre > code'));
+    if (!codeBlocks.length) return;
+
+    const intro = document.createElement('section');
+    intro.className = 'dtoj-turtle-workshop';
+    intro.innerHTML = '<div><strong>作品创作 · 分步绘制</strong>'
+      + '<p>点每段代码下方的“运行本步”，代码会自动载入 Python 编辑器，并在海龟画布中呈现累计效果。可以继续修改和创作，不需要提交评测。</p></div>';
+    root.insertBefore(intro, root.firstChild);
+
+    const snippets: string[] = [];
+    codeBlocks.forEach((code) => {
+      const snippet = code.textContent || '';
+      if (!snippet.trim()) return;
+      snippets.push(snippet.trimEnd());
+      const step = snippets.length;
+      const cumulativeCode = snippets.join('\n\n');
+
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'dtoj-turtle-run-step';
+      button.textContent = `运行本步 · 第 ${step} 步`;
+      button.setAttribute('aria-label', `在海龟画布中运行第 ${step} 步`);
+      button.addEventListener('click', async () => {
+        button.disabled = true;
+        button.textContent = '正在打开作品画布…';
+        try {
+          await enterScratchpadMode();
+          const store = (window as any).store;
+          if (!store) throw new Error('作品编辑器尚未准备好，请稍后重试。');
+          store.dispatch({ type: 'SCRATCHPAD_EDITOR_SET_LANG', payload: 'py.py3' });
+          store.dispatch({
+            type: 'SCRATCHPAD_EDITOR_UPDATE_CODE',
+            payload: cumulativeCode,
+          });
+          store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
+          button.disabled = false;
+          button.textContent = `重新运行第 ${step} 步`;
+        } catch (error) {
+          Notification.error(error instanceof Error ? error.message : String(error));
+          button.disabled = false;
+          button.textContent = `运行本步 · 第 ${step} 步`;
+        }
+      });
+      code.parentElement?.insertAdjacentElement('afterend', button);
+    });
+  }
+
+  setupTurtleProject();
+
   async function handleClickDownloadProblem() {
     await downloadProblemSet([UiContext.problemNumId], UiContext.pdoc.title);
   }

@@ -1,4 +1,93 @@
 .page--training_detail
+  .training__section.is-turtle-project-section
+    .training__section__detail
+      display: block !important
+
+    .training-section-status--text
+      color: #2563eb
+      font-size: rem(14px)
+      font-weight: 700
+
+    .training-section-status--icon
+      display: none
+
+    .supplementary.dot.list
+      display: none
+
+  .training__problems.is-turtle-project-list
+    margin: 0
+
+    table
+      border-collapse: separate
+      border-spacing: 0 rem(10px)
+
+    thead
+      display: none
+
+    .training__turtle-project-row td
+      padding: 0
+      border: 0
+
+  .training__turtle-project-card
+    display: flex
+    align-items: center
+    gap: rem(16px)
+    min-height: rem(82px)
+    padding: rem(16px) rem(20px)
+    border: 1px solid #e2e8f0
+    border-radius: rem(16px)
+    background: #fff
+    color: #172b4d
+    text-decoration: none
+    transition: border-color .16s ease, box-shadow .16s ease, transform .16s ease
+
+    &:hover
+      border-color: #9db9ee
+      box-shadow: 0 8px 22px rgba(37, 99, 235, .09)
+      transform: translateY(-1px)
+
+  .training__turtle-project-mark
+    display: grid
+    width: rem(44px)
+    height: rem(44px)
+    flex: none
+    place-items: center
+    border-radius: rem(13px)
+    background: #edf4ff
+    font-size: rem(22px)
+
+  .training__turtle-project-copy
+    display: flex
+    min-width: 0
+    flex: 1
+    flex-direction: column
+    gap: rem(5px)
+
+    strong
+      color: #17468e
+      font-size: rem(17px)
+
+    span
+      color: #68788f
+      font-size: rem(13px)
+
+  .training__turtle-project-action
+    flex: none
+    color: #2563eb
+    font-weight: 700
+
+  .medium-3 .section__body dl dt[hidden],
+  .medium-3 .section__body dl dd[hidden]
+    display: none
+
+  +mobile()
+    .training__turtle-project-card
+      align-items: flex-start
+      padding: rem(14px)
+
+    .training__turtle-project-action
+      display: none
+
   .col--status
     width: rem(150px)
     position: relative

@@ -103,6 +103,20 @@
                   {% set pdoc=pdict[pid] %}
                   {% set psdoc=psdict[pid] %}
                   {% set self_psdoc=selfPsdict[pid] %}
+                  {% if 'Turtle作品' in (pdoc.tag or []) %}
+                  <tr data-pid="{{ pid }}" class="training__turtle-project-row">
+                    <td colspan="99" class="training__turtle-project-cell">
+                      <a class="training__turtle-project-card" href="{{ url('problem_detail', pid=pdoc.docId, query={trid:tdoc.docId}) }}">
+                        <span class="training__turtle-project-mark" aria-hidden="true">🐢</span>
+                        <span class="training__turtle-project-copy">
+                          <strong>{{ pdoc.title }}</strong>
+                          <span>分步创作 · Python Turtle 画布 · 无需提交评测</span>
+                        </span>
+                        <span class="training__turtle-project-action">开始创作 <span aria-hidden="true">→</span></span>
+                      </a>
+                    </td>
+                  </tr>
+                  {% else %}
                   <tr data-pid="{{ pid }}">
                     {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
                       {% if psdoc['rid'] %}
@@ -129,6 +143,7 @@
                     <td class="col--ac">{{ pdoc.nAccept }}</td>
                     <td class="col--difficulty">{{ pdoc['difficulty'] or lib.difficulty(pdoc.nSubmit, pdoc.nAccept) or _('(None)') }}</td>
                   </tr>
+                  {% endif %}
                 {% else %}
                   {% set pdoc = {'_id': pid, 'hidden': true, 'title': '*'} %}
                   <tr>

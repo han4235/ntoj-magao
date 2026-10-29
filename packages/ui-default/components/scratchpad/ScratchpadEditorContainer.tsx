@@ -51,7 +51,7 @@ export default connect((state: any) => ({
         fontSize: 20,
         tabSize: 4,
         wordWrap: 'on',
-        minimap: { enabled: true },
+        minimap: { enabled: false },
         ...customOptions,
         ...this.props.settings,
         lineNumbers: 'on',

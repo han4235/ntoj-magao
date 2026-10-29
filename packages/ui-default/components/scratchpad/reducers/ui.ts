@@ -21,7 +21,7 @@ export default function reducer(state = {
       fontSize: 20,
       tabSize: 4,
       wordWrap: 'on',
-      minimap: { enabled: true },
+      minimap: { enabled: false },
       ...JSON.parse(localStorage.getItem('editor.config') || '{}'),
     },
   },

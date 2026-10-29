@@ -43,19 +43,20 @@
   .dtoj-hw-grade .dtoj-hg-code summary { display: flex; align-items: center; width: fit-content; min-height: 44px; color: var(--grade-blue); font-size: 12px; font-weight: 700; cursor: pointer; }
   .dtoj-hw-grade .dtoj-hg-code pre { max-height: 340px; margin: 9px 0 0; padding: 13px 14px; overflow: auto; border: 1px solid var(--grade-line); border-radius: 11px; background: #f5f7fa; color: #172237; font: 12px/1.65 "JetBrains Mono", "Cascadia Code", monospace; white-space: pre; tab-size: 4; }
   .dtoj-hw-grade .dtoj-hg-code-note,.dtoj-hw-grade .dtoj-hg-empty { margin: 10px 0 0; color: var(--grade-muted); font-size: 13px; line-height: 1.7; }
-  .dtoj-hw-grade .dtoj-hg-review { display: grid; grid-template-columns: minmax(150px, 205px) minmax(0, 1fr); gap: 10px 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--grade-line); }
-  .dtoj-hw-grade .dtoj-hg-review label { display: flex; flex-direction: column; gap: 6px; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
+  .dtoj-hw-grade .dtoj-hg-review { display: grid; grid-template-columns: minmax(150px, 205px) minmax(0, 1fr); grid-template-areas: "outcome feedback" "actions feedback" "footer footer"; gap: 10px 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--grade-line); }
+  .dtoj-hw-grade .dtoj-hg-review label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
+  .dtoj-hw-grade .dtoj-hg-review-outcome { grid-area: outcome; }
+  .dtoj-hw-grade .dtoj-hg-review-feedback { grid-area: feedback; min-height: 0; }
   .dtoj-hw-grade .dtoj-hg-review select,.dtoj-hw-grade .dtoj-hg-review textarea { box-sizing: border-box; width: 100%; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: var(--grade-ink); font: inherit; font-size: 13px; }
   .dtoj-hw-grade .dtoj-hg-review select { min-height: 44px; padding: 0 10px; }
-  .dtoj-hw-grade .dtoj-hg-review textarea { min-height: 240px; padding: 12px 13px; line-height: 1.7; resize: vertical; }
+  .dtoj-hw-grade .dtoj-hg-review textarea { box-sizing: border-box; flex: 1 1 auto; min-height: 240px; padding: 12px 13px; line-height: 1.7; resize: vertical; }
   .dtoj-hw-grade .dtoj-hg-review select:focus,.dtoj-hw-grade .dtoj-hg-review textarea:focus { border-color: #2563eb; outline: 3px solid rgba(37,99,235,.16); }
-  .dtoj-hw-grade .dtoj-hg-review-actions { display: flex; flex-direction: column; align-items: stretch; gap: 9px; grid-column: 1; }
+  .dtoj-hw-grade .dtoj-hg-review-actions { display: flex; min-width: 0; flex-direction: column; align-items: stretch; gap: 9px; grid-area: actions; }
   .dtoj-hw-grade .dtoj-hg-model-select { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin: 0; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
   .dtoj-hw-grade .dtoj-hg-model-select select { box-sizing: border-box; width: 100%; min-height: 44px; padding: 0 10px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: var(--grade-ink); font: inherit; font-size: 13px; }
   .dtoj-hw-grade .dtoj-hg-model-select select:focus { border-color: #2563eb; outline: 3px solid rgba(37,99,235,.16); }
-  .dtoj-hw-grade .dtoj-hg-button { min-height: 44px; padding: 0 14px; border: 1px solid #c5d4e8; border-radius: 10px; background: #fff; color: var(--grade-blue); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
-  .dtoj-hw-grade .dtoj-hg-review-actions .dtoj-hg-button { width: 100%; min-height: 48px; }
-  .dtoj-hw-grade .dtoj-hg-button:hover { background: #f4f7fb; }
+  .dtoj-hw-grade .dtoj-hg-button { box-sizing: border-box; display: flex; width: 100%; min-height: 48px; align-items: center; justify-content: center; padding: 0 14px; border: 1px solid #c5d4e8; border-radius: 10px; background: #fff; color: var(--grade-blue); font: inherit; font-size: 13px; font-weight: 800; line-height: 1.4; cursor: pointer; transition: background .16s ease, border-color .16s ease, color .16s ease; }
+  .dtoj-hw-grade .dtoj-hg-button:hover { border-color: #9db5d8; background: #f4f7fb; }
   .dtoj-hw-grade .dtoj-hg-button.is-primary { border-color: #1e40af; background: #1e40af; color: #fff; }
   .dtoj-hw-grade .dtoj-hg-button.is-primary:hover { background: #1d3690; }
   .dtoj-hw-grade .dtoj-hg-button:disabled { opacity: .6; cursor: wait; }
@@ -64,15 +65,18 @@
   .dtoj-hw-grade .dtoj-hg-saved { margin: 12px 0 0; padding: 11px 12px; border-radius: 10px; background: #f4f7fb; }
   .dtoj-hw-grade .dtoj-hg-saved strong { color: var(--grade-ink); font-size: 12px; }
   .dtoj-hw-grade .dtoj-hg-saved p { margin: 4px 0 0; color: var(--grade-ink); font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
-  .dtoj-hw-grade .dtoj-hg-existing-attachments { grid-column: 2; margin: 0; padding: 0; border: 0; }
+  .dtoj-hw-grade .dtoj-hg-review-footer { display: grid; min-width: 0; grid-area: footer; grid-template-columns: minmax(150px, 205px) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
+  .dtoj-hw-grade .dtoj-hg-existing-attachments { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments strong { display: block; margin-bottom: 6px; color: var(--grade-muted); font-size: 12px; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments ul,.dtoj-hw-grade .dtoj-hg-pending-attachments { display: grid; gap: 5px; margin: 0; padding: 0; list-style: none; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; color: var(--grade-muted); font-size: 12px; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments a { color: var(--grade-blue); font-weight: 700; overflow-wrap: anywhere; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments label { display: inline-flex; flex-direction: row; align-items: center; gap: 5px; font-weight: 500; }
-  .dtoj-hw-grade .dtoj-hg-add-attachment-hint { margin: -3px 0 0; color: var(--grade-muted); font-size: 14px; line-height: 1.55; }
+  .dtoj-hw-grade .dtoj-hg-add-attachment-hint { grid-column: 1; margin: 0; color: var(--grade-muted); font-size: 12px; line-height: 1.55; }
   .dtoj-hw-grade .dtoj-hg-pending-attachments { color: var(--grade-muted); font-size: 12px; overflow-wrap: anywhere; }
   .dtoj-hw-grade .dtoj-hg-pending-attachments[hidden] { display: none; }
+  .dtoj-hw-grade .dtoj-hg-review-footer .dtoj-hg-button { grid-column: 1; }
+  .dtoj-hw-grade .dtoj-hg-ai-state { grid-column: 2; align-self: center; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments input:focus-visible { outline: 3px solid rgba(37,99,235,.22); outline-offset: 2px; }
   .dtoj-hw-grade .dtoj-hg-empty-state { padding: 36px 24px; text-align: center; }
   .dtoj-hw-grade .dtoj-hg-empty-state h2 { margin: 0; color: var(--grade-ink); font-size: 17px; }
@@ -84,9 +88,9 @@
   @media (max-width: 560px) {
     .dtoj-hw-grade .dtoj-hg-content { padding: 15px; }
     .dtoj-hw-grade .dtoj-hg-students { grid-template-columns: 1fr; }
-    .dtoj-hw-grade .dtoj-hg-review { grid-template-columns: 1fr; }
-    .dtoj-hw-grade .dtoj-hg-review-actions,.dtoj-hw-grade .dtoj-hg-existing-attachments { grid-column: 1; }
-    .dtoj-hw-grade .dtoj-hg-button { flex: 0 0 auto; }
+    .dtoj-hw-grade .dtoj-hg-review { grid-template-columns: minmax(0, 1fr); grid-template-areas: "outcome" "feedback" "actions" "footer"; }
+    .dtoj-hw-grade .dtoj-hg-review-footer { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-hw-grade .dtoj-hg-ai-state { grid-column: 1; }
   }
 </style>
 <div class="row">
@@ -173,29 +177,16 @@
                 <input type="hidden" name="pid" value="{{ problem.pid }}">
                 <input type="hidden" name="rid" value="{{ problem.rid }}">
                 <input type="hidden" name="source" value="{{ problem.review.source if problem.review else 'manual' }}" data-review-source>
-                <label>教师结论
+                <label class="dtoj-hg-review-outcome">教师结论
                   <select name="outcome">
                     <option value="" disabled{% if not problem.review %} selected{% endif %}>选择教师结论</option>
                     <option value="revise"{% if problem.review and problem.review.outcome == 'revise' %} selected{% endif %}>需要订正</option>
                     <option value="accepted"{% if problem.review and problem.review.outcome == 'accepted' %} selected{% endif %}>确认通过</option>
                   </select>
                 </label>
-                <label>批改意见
+                <label class="dtoj-hg-review-feedback">批改意见
                   <textarea name="feedback" maxlength="4000" required placeholder="写清楚错误位置、原因或下一步提示……">{{ problem.review.feedback if problem.review else '' }}</textarea>
                 </label>
-                {% if problem.review and problem.review.attachments and problem.review.attachments.length %}
-                <div class="dtoj-hg-existing-attachments">
-                  <strong>已发送给学生的附件（勾选后随本次保存移除）</strong>
-                  <ul>
-                    {% for attachment in problem.review.attachments %}
-                    <li>
-                      <a href="{{ url('homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=problem.rid, aid=attachment.id) }}">{{ attachment.filename }}</a>
-                      <label><input type="checkbox" name="removeAttachments" value="{{ attachment.id }}"> 移除</label>
-                    </li>
-                    {% endfor %}
-                  </ul>
-                </div>
-                {% endif %}
                 <div class="dtoj-hg-review-actions">
                   {% if problem.codeAvailable and not problem.isAccepted %}
                   <label class="dtoj-hg-model-select">AI 模型
@@ -211,6 +202,21 @@
                   {% endif %}
                   <input type="file" name="attachments" multiple hidden data-homework-attachment-input>
                   <button class="dtoj-hg-button" type="button" data-homework-add-attachment>添加附件</button>
+                </div>
+                <div class="dtoj-hg-review-footer">
+                  {% if problem.review and problem.review.attachments and problem.review.attachments.length %}
+                  <div class="dtoj-hg-existing-attachments">
+                    <strong>已发送给学生的附件（勾选后随本次保存移除）</strong>
+                    <ul>
+                      {% for attachment in problem.review.attachments %}
+                      <li>
+                        <a href="{{ url('homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=problem.rid, aid=attachment.id) }}">{{ attachment.filename }}</a>
+                        <label><input type="checkbox" name="removeAttachments" value="{{ attachment.id }}"> 移除</label>
+                      </li>
+                      {% endfor %}
+                    </ul>
+                  </div>
+                  {% endif %}
                   <p class="dtoj-hg-add-attachment-hint">保存批改后发送给这位学生；最多 5 个附件，每个不超过 20 MB。</p>
                   <ul class="dtoj-hg-pending-attachments" data-homework-pending-files aria-live="polite" hidden></ul>
                   <button class="dtoj-hg-button is-primary" type="submit">保存教师批改</button>

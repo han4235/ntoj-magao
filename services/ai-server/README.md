@@ -110,3 +110,11 @@ Skill 需要模型时调用 `ctx.llm.chat()`：默认及 DeepSeek 请求发到�
    配置密钥、`CHATGPT_PLAN_MODEL` 和凭证文件后，按对应流程重启 ai-server。模型选择器提供 `gpt-6-luna`。Responses 请求固定使用 `store=false`、`stream=true`，只有收到 `response.completed` 才视为成功；服务端会加密保存轮换后的 refresh token。
 
 `CHATGPT_SIWC_ENCRYPTION_KEY`、`CHATGPT_PLAN_MODEL`、`CHATGPT_PLAN_REASONING_EFFORT` 和可选的 `CHATGPT_SIWC_CREDENTIALS_FILE` 由本机重启脚本及 Docker 环境转换脚本透传。Docker 默认凭证路径为 `/data/jobs/siwc/credentials.fernet`，通常不需要单独设置文件路径。
+
+## Cursor Agent API
+
+Cursor Agent 接口独立于 `ctx.llm.chat()`，不会作为普通模型出现在题目生成器的模型选择器中。它使用 Cursor Python SDK 在 Cursor Cloud 的无仓库隔离环境中运行 Agent，不访问 ai-server 本地文件、Hydro 仓库或传入额外环境变量。提示词会发送到 Cursor，并按 Cursor 账号的隐私模式和用量规则处理。
+
+接口为 `POST /internal/cursor/agent`，表单字段 `prompt`，需使用 `AI_SERVER_HMAC_SECRET` 签名。签名摘要为 `sha256(prompt.encode("utf-8"))`，签名消息为 `timestamp + "\n" + "cursor_agent" + "\n" + digest`；提示词上限 64KB。接口同步等待 Agent 返回文本。
+
+默认关闭。设置 `CURSOR_AGENT_ENABLED=1` 和 `CURSOR_API_KEY` 后启用；可选 `CURSOR_AGENT_MODEL` 指定账号可用的模型，留空使用账号/团队默认模型。无仓库 Cloud Agent 需要账号或团队启用该功能，且仓库范围受限的 API Key 不能创建无仓库 Agent。SDK 调用按 Cursor 的计划和用量计费。供多个 OJ 用户使用时应采用获准的团队 Service Account Key，不要未经 Cursor 确认就把个人订阅包装成面向用户的共享代理。

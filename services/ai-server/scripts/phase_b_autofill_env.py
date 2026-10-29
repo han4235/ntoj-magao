@@ -77,6 +77,11 @@ def main() -> int:
     chatgpt_credentials = prev.get('CHATGPT_SIWC_CREDENTIALS_FILE') or os.environ.get(
         'CHATGPT_SIWC_CREDENTIALS_FILE', ''
     )
+    cursor_agent_enabled = prev.get('CURSOR_AGENT_ENABLED') or os.environ.get(
+        'CURSOR_AGENT_ENABLED', '0'
+    )
+    cursor_api_key = prev.get('CURSOR_API_KEY') or os.environ.get('CURSOR_API_KEY', '')
+    cursor_agent_model = prev.get('CURSOR_AGENT_MODEL') or os.environ.get('CURSOR_AGENT_MODEL', '')
 
     lines = [
         '# 由 scripts/phase_b_autofill_env.py 生成，勿提交 git',
@@ -88,6 +93,9 @@ def main() -> int:
         f'export CHATGPT_PLAN_REASONING_EFFORT={chatgpt_effort}',
         f'export CHATGPT_SIWC_HOST_ID={chatgpt_host_id}',
         f'export CHATGPT_SIWC_ENCRYPTION_KEY={chatgpt_key}',
+        f'export CURSOR_AGENT_ENABLED={cursor_agent_enabled}',
+        f'export CURSOR_API_KEY={cursor_api_key}',
+        f'export CURSOR_AGENT_MODEL={cursor_agent_model}',
         f'export GEMINI_API_KEY={gemini_key}',
         f'export GEMINI_FLASH_MODEL={gemini_flash}',
         f'export GEMINI_FLASH_LITE_MODEL={gemini_lite}',

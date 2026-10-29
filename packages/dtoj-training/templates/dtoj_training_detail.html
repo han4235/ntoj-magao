@@ -398,7 +398,7 @@
         <header class="dtoj-course-title">
           <div>
             <h1>{{ course.title }}</h1>
-            <p>{% if course.direction %}{{ course.direction }}{% endif %}{% if course.kind %}{% if course.direction %} · {% endif %}{{ course.kind }}{% endif %}{% if course.direction or course.kind %} · {% endif %}{{ course.chapters }} 章 · {{ course.problems }} 道练习</p>
+            <p>{% if course.language == 'python' %}阶段：{{ course.direction or '未分类' }} · 主题：{{ course.kind or '未分类' }} · {% else %}{% if course.direction %}{{ course.direction }}{% endif %}{% if course.kind %}{% if course.direction %} · {% endif %}{{ course.kind }}{% endif %}{% if course.direction or course.kind %} · {% endif %}{% endif %}{{ course.chapters }} 章 · {{ course.problems }} 道练习</p>
           </div>
           <div class="dtoj-course-actions">
             <div class="dtoj-course-join">

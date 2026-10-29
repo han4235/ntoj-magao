@@ -1,5 +1,7 @@
 export const directions = ['CSP-X', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI', 'GESP', '其他'];
 export const courseKinds = ['基础入门', '算法专题', '真题训练', '集训', '日常'];
+export const pythonLearningStages = ['入门', '基础', '进阶'];
+export const pythonCourseTopics = ['Python基础', '海龟绘图', '算法训练', '综合项目'];
 export const missingNote = '讲义待补充';
 
 export type Gesp1TheoryTopicId = 'computer' | 'syntax' | 'types' | 'operators' | 'conditions' | 'loops' | 'patterns' | 'numbers';
@@ -367,21 +369,32 @@ export function markOf(tdoc: MarkDoc) {
 }
 
 /** 与训练列表 tally 一致：未配置或不在词表里的方向归入「其他」。 */
-export function directionBucket(raw: string, vocabDirections: string[]) {
+export function directionBucket(raw: string, vocabDirections: string[], fallback = '其他') {
     const d = (raw || '').trim();
-    if (!d || d === '其他') return '其他';
-    const known = vocabDirections.filter((name) => name !== '其他');
+    if (!d || d === fallback) return fallback;
+    const known = vocabDirections.filter((name) => name !== fallback);
     if (known.includes(d)) return d;
-    return '其他';
+    return fallback;
 }
 
-export function listed(tdoc: MarkDoc, direction: string, kind: string, vocabDirections: string[] = directions) {
+function tagBucket(raw: string, vocabulary: string[], fallback: string) {
+    const value = (raw || '').trim();
+    if (!value || value === fallback) return fallback;
+    const known = vocabulary.filter((name) => name !== fallback);
+    return known.includes(value) ? value : fallback;
+}
+
+export function listed(
+    tdoc: MarkDoc, direction: string, kind: string, vocabDirections: string[] = directions,
+    fallback = '其他', vocabKinds?: string[], kindFallback = '',
+) {
     const mark = markOf(tdoc);
-    const bucket = directionBucket(mark.direction, vocabDirections);
+    const bucket = directionBucket(mark.direction, vocabDirections, fallback);
     let byDirection = true;
-    if (direction === '其他') byDirection = bucket === '其他';
+    if (direction === fallback) byDirection = bucket === fallback;
     else if (direction) byDirection = bucket === direction;
-    const byKind = kind ? mark.kind === kind : true;
+    const kindBucket = vocabKinds ? tagBucket(mark.kind, vocabKinds, kindFallback) : mark.kind;
+    const byKind = kind ? kindBucket === kind : true;
     return byDirection && byKind;
 }
 

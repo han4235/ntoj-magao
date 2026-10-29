@@ -163,7 +163,6 @@
 
               {% if problem.review %}
               <div class="dtoj-hg-saved">
-                <strong>{{ 'AI 辅助，老师已确认' if problem.review.source == 'ai' else '老师人工批改' }}</strong>
                 <p>{{ problem.review.feedback }}</p>
               </div>
               {% endif %}
@@ -185,7 +184,7 @@
                   </select>
                 </label>
                 <label class="dtoj-hg-review-feedback">批改意见
-                  <textarea name="feedback" maxlength="4000" required placeholder="写清楚错误位置、原因或下一步提示……">{{ problem.review.feedback if problem.review else '' }}</textarea>
+                  <textarea name="feedback" maxlength="20000" required placeholder="写清楚错误位置、原因或下一步提示……">{{ problem.review.feedback if problem.review else '' }}</textarea>
                 </label>
                 <div class="dtoj-hg-review-actions">
                   {% if problem.codeAvailable and not problem.isAccepted %}

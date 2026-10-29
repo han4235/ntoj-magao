@@ -15,7 +15,8 @@ import {
     notifyHomeworkAttended, notifyHomeworkCompleted, notifyHomeworkReviewed, replyHomeworkQuestion,
 } from './homeworkQA';
 import {
-    listHomeworkReviews, markHomeworkReviewNotified, requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
+    HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, listHomeworkReviews, markHomeworkReviewNotified,
+    requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
 import {
@@ -1062,7 +1063,11 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
         const value = outcome as HomeworkReviewOutcome;
         if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
         const text = feedback.trim();
-        if (!text || text.length > 4000) throw new ValidationError('feedback', null, '批改意见须填写且不超过 4000 字。');
+        if (!text || text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+            throw new ValidationError(
+                'feedback', null, `批改意见须填写且不超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`,
+            );
+        }
         const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
         const previousReview = (await listHomeworkReviews(domainId, tid, uid, [rdoc._id]))
             .find((review) => review.pid === pid);

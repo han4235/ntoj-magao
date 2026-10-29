@@ -31,6 +31,7 @@ declare module 'hydrooj' {
 }
 
 const REVIEW_COLL = 'dtoj_homework_review';
+export const HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS = 20000;
 let reviewIndexEnsured = false;
 
 function collection() {
@@ -143,5 +144,5 @@ export async function requestHomeworkAiFeedback(prompt: string, model = '') {
     }
     const feedback = String(body.text || '').trim();
     if (!feedback) throw new Error('AI 没有返回批改建议');
-    return truncateUtf8(feedback, 12 * 1024);
+    return truncateUtf8(feedback, 80 * 1024);
 }

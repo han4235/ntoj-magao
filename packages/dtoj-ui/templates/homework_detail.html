@@ -967,7 +967,7 @@
           </section>
 
           {# 作业答疑。学生在这里问、老师在这里回，来往都发站内消息，见 homeworkQA #}
-          <section class="dtoj-hw-card">
+          <section class="dtoj-hw-card" id="homework-questions">
             <div class="dtoj-hw-card-head">
               <h2>{{ '作业答疑' if hwCanManage else '我的提问' }}</h2>
               {% if hwQuestions.length %}
@@ -1005,7 +1005,7 @@
               {% if hwQuestions.length %}
               <ul class="dtoj-hw-qa">
                 {% for q in hwQuestions %}
-                <li class="dtoj-hw-qa-item">
+                <li class="dtoj-hw-qa-item" id="homework-question-{{ q._id }}">
                   <div class="dtoj-hw-qa-head">
                     {% if hwQuestionUsers[q.owner] %}{{ user.render_inline(hwQuestionUsers[q.owner], badge=false) }}{% else %}#{{ q.owner }}{% endif %}
                     <span class="dtoj-hw-qa-tag">{{ q.subjectLabel }}</span>

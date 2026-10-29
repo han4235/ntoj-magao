@@ -4,7 +4,9 @@ import {
     Types, UserModel, ValidationError, param,
 } from 'hydrooj';
 import { DtojDataHandler, dropEarlierRoutes, pick, queryOf, queryString } from 'dtoj-ui';
-import { courseKinds, directionBucket, directions, listed, markOf, noteOf } from './data';
+import {
+    courseKinds, directionBucket, directions, listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
+} from './data';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
 
 const blankChapter = { title: '', note: '', pids: '' };
@@ -101,11 +103,14 @@ function courseIntro(title: string, tdoc: any) {
 function courseOf(tdoc: any) {
     const dag = tdoc.dag || [];
     const mark = markOf(tdoc);
+    const language = languageOf(tdoc);
     const intro = courseIntro(tdoc.title, tdoc);
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
-        language: languageOf(tdoc),
+        language,
+        directionLabel: language === 'python' ? '学习阶段' : '学习方向',
+        kindLabel: language === 'python' ? '课程主题' : '课程类型',
         brief: intro,
         chapters: dag.length,
         problems: TrainingModel.getPids(dag).length,
@@ -157,30 +162,39 @@ function sortCourses(docs: any[], order: string[]) {
     });
 }
 
-async function loadVocab(domainId: string) {
+async function loadVocab(domainId: string, language: TrainingLanguage = 'cpp') {
     const ddoc = await DomainModel.get(domainId);
     const saved = (ddoc as any)?.dtojTraining;
     const order = Array.isArray(saved?.order)
         ? saved.order.map((id: unknown) => String(id || '')).filter((id: string) => /^[a-f0-9]{24}$/.test(id))
         : [];
     return {
-        directions: namesOf(saved?.directions, directions),
-        kinds: namesOf(saved?.kinds, courseKinds),
+        directions: language === 'python'
+            ? namesOf(saved?.pythonDirections, pythonLearningStages)
+            : namesOf(saved?.directions, directions),
+        kinds: language === 'python'
+            ? namesOf(saved?.pythonKinds, pythonCourseTopics)
+            : namesOf(saved?.kinds, courseKinds),
         order,
     };
 }
 
-async function saveVocab(domainId: string, nextDirections: string[], nextKinds: string[]) {
+async function saveVocab(
+    domainId: string, nextDirections: string[], nextKinds: string[], language: TrainingLanguage = 'cpp',
+) {
     const ddoc = await DomainModel.get(domainId);
     const saved = (ddoc as any)?.dtojTraining || {};
+    const directionKey = language === 'python' ? 'pythonDirections' : 'directions';
+    const kindKey = language === 'python' ? 'pythonKinds' : 'kinds';
     await DomainModel.edit(domainId, {
-        dtojTraining: { ...saved, directions: nextDirections, kinds: nextKinds },
+        dtojTraining: { ...saved, [directionKey]: nextDirections, [kindKey]: nextKinds },
     } as any);
 }
 
-async function clearMark(domainId: string, field: 'direction' | 'kind', name: string) {
+async function clearMark(domainId: string, field: 'direction' | 'kind', name: string, language: TrainingLanguage) {
     const docs = await TrainingModel.getMulti(domainId, {}).toArray();
     for (const tdoc of docs) {
+        if (languageOf(tdoc) !== language) continue;
         if (markOf(tdoc)[field] !== name) continue;
         const dtoj = { ...(tdoc.dtoj || {}), [field]: '' };
         // eslint-disable-next-line no-await-in-loop
@@ -188,9 +202,12 @@ async function clearMark(domainId: string, field: 'direction' | 'kind', name: st
     }
 }
 
-async function renameMark(domainId: string, field: 'direction' | 'kind', from: string, to: string) {
+async function renameMark(
+    domainId: string, field: 'direction' | 'kind', from: string, to: string, language: TrainingLanguage,
+) {
     const docs = await TrainingModel.getMulti(domainId, {}).toArray();
     for (const tdoc of docs) {
+        if (languageOf(tdoc) !== language) continue;
         const mark = markOf(tdoc);
         if (mark[field] !== from) continue;
         const dtoj = {
@@ -203,16 +220,21 @@ async function renameMark(domainId: string, field: 'direction' | 'kind', from: s
     }
 }
 
-function tally(docs: any[], dirs: string[], kinds: string[]) {
+function tally(docs: any[], dirs: string[], kinds: string[], fallback = '其他', kindFallback = '') {
     const direction: Record<string, number> = {};
     const kind: Record<string, number> = {};
     for (const name of dirs) direction[name] = 0;
+    direction[fallback] = 0;
     for (const name of kinds) kind[name] = 0;
+    if (kindFallback) kind[kindFallback] = 0;
     for (const tdoc of docs) {
         const mark = markOf(tdoc);
-        const dir = directionBucket(mark.direction, dirs);
+        const dir = directionBucket(mark.direction, dirs, fallback);
         if (direction[dir] != null) direction[dir] += 1;
-        if (mark.kind && kind[mark.kind] != null) kind[mark.kind] += 1;
+        const courseKind = kindFallback
+            ? (kinds.includes(mark.kind) ? mark.kind : kindFallback)
+            : mark.kind;
+        if (courseKind && kind[courseKind] != null) kind[courseKind] += 1;
     }
     return { total: docs.length, direction, kind };
 }
@@ -274,9 +296,15 @@ class DtojTrainingHandler extends DtojDataHandler {
     }
 
     protected async renderLanguage(domainId: string, page: number, q: string, language: TrainingLanguage) {
-        const vocab = await loadVocab(domainId);
-        const direction = pick(queryOf(this, 'direction'), vocab.directions, '');
-        const kind = pick(queryOf(this, 'kind'), vocab.kinds, '');
+        const vocab = await loadVocab(domainId, language);
+        const unclassifiedLabel = language === 'python' ? '未分类' : '其他';
+        const unclassifiedKindLabel = language === 'python' ? '未分类' : '';
+        const availableDirections = Array.from(new Set([...vocab.directions, unclassifiedLabel]));
+        const availableKinds = unclassifiedKindLabel
+            ? Array.from(new Set([...vocab.kinds, unclassifiedKindLabel]))
+            : vocab.kinds;
+        const direction = pick(queryOf(this, 'direction'), availableDirections, '');
+        const kind = pick(queryOf(this, 'kind'), availableKinds, '');
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
@@ -291,8 +319,10 @@ class DtojTrainingHandler extends DtojDataHandler {
             domainId, this.user, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
             languageProblemIds,
         );
-        const counts = tally(searched, vocab.directions, vocab.kinds);
-        const matched = searched.filter((tdoc) => listed(tdoc, direction, kind, vocab.directions));
+        const counts = tally(searched, vocab.directions, vocab.kinds, unclassifiedLabel, unclassifiedKindLabel);
+        const matched = searched.filter((tdoc) => listed(
+            tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel,
+        ));
         const pageSize = 12;
         const pages = matched.length ? Math.floor((matched.length + pageSize - 1) / pageSize) : 0;
         const tdocs = matched.slice((page - 1) * pageSize, page * pageSize);
@@ -303,6 +333,14 @@ class DtojTrainingHandler extends DtojDataHandler {
             trainingDescription: language === 'python'
                 ? '选择一门 Python 课程，阅读讲义并完成对应练习。'
                 : '选择一门 C++ 课程，阅读讲义并完成对应练习。',
+            boardDescription: language === 'python'
+                ? '按学习阶段和课程主题筛选，找到适合自己的 Python 课程。'
+                : '按竞赛方向选择课程，用专题学习与阶段练习巩固。',
+            directionLabel: language === 'python' ? '学习阶段' : '学习方向',
+            kindLabel: language === 'python' ? '课程主题' : '课程类型',
+            directionAllLabel: language === 'python' ? '全部阶段' : '全部课程',
+            kindAllLabel: language === 'python' ? '全部主题' : '全部类型',
+            unclassifiedLabel,
             trainingRoute: language === 'python' ? 'dtoj_training_python' : 'training_main',
             cppTrainingUrl: this.url('training_main'),
             pythonTrainingUrl: this.url('dtoj_training_python'),
@@ -340,9 +378,14 @@ class DtojTrainingHandler extends DtojDataHandler {
         language: TrainingLanguage,
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
-        const vocab = await loadVocab(domainId);
-        direction = pick(direction, vocab.directions, '');
-        kind = pick(kind, vocab.kinds, '');
+        const vocab = await loadVocab(domainId, language);
+        const unclassifiedLabel = language === 'python' ? '未分类' : '其他';
+        const unclassifiedKindLabel = language === 'python' ? '未分类' : '';
+        const availableKinds = unclassifiedKindLabel
+            ? Array.from(new Set([...vocab.kinds, unclassifiedKindLabel]))
+            : vocab.kinds;
+        direction = pick(direction, Array.from(new Set([...vocab.directions, unclassifiedLabel])), '');
+        kind = pick(kind, availableKinds, '');
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
@@ -350,7 +393,9 @@ class DtojTrainingHandler extends DtojDataHandler {
         const titleRegex = q ? new RegExp(escapeRegExp(q), 'i') : null;
         const catalog = allCourses.filter((tdoc) => languageOf(tdoc) === language
             && (!titleRegex || titleRegex.test(String(tdoc.title || ''))));
-        const matched = catalog.filter((tdoc) => listed(tdoc, direction, kind, vocab.directions));
+        const matched = catalog.filter((tdoc) => listed(
+            tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel,
+        ));
         const pageSize = 12;
         const start = (page - 1) * pageSize;
         const windowIds = matched.slice(start, start + pageSize).map(courseId);
@@ -380,10 +425,12 @@ class DtojTrainingHandler extends DtojDataHandler {
     @param('names', Types.ArrayOf(Types.String))
     @param('field', Types.String)
     async postReorderTags(domainId: string, names: string[] = [], field = '') {
-        await this.reorderTags(domainId, names, field);
+        await this.reorderTags(domainId, names, field, 'cpp');
     }
 
-    protected async reorderTags(domainId: string, names: string[], field: string) {
+    protected async reorderTags(
+        domainId: string, names: string[], field: string, language: TrainingLanguage = 'cpp',
+    ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const key = field === 'direction' || field === 'kind' ? field : '';
         if (!key) {
@@ -392,7 +439,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             this.response.template = '';
             return;
         }
-        const vocab = await loadVocab(domainId);
+        const vocab = await loadVocab(domainId, language);
         const current = key === 'kind' ? vocab.kinds : vocab.directions;
         const posted = names.map((name) => String(name || '').trim());
         const same = posted.length === current.length
@@ -408,6 +455,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             domainId,
             key === 'direction' ? posted : vocab.directions,
             key === 'kind' ? posted : vocab.kinds,
+            language,
         );
         this.response.body = { ok: true };
         this.response.template = '';
@@ -433,7 +481,7 @@ class DtojPythonTrainingHandler extends DtojTrainingHandler {
     @param('names', Types.ArrayOf(Types.String))
     @param('field', Types.String)
     async postReorderTags(domainId: string, names: string[] = [], field = '') {
-        await this.reorderTags(domainId, names, field);
+        await this.reorderTags(domainId, names, field, 'python');
     }
 }
 
@@ -750,19 +798,24 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
  * 只有 get() 会把它转成数字，这里走的是前者。
  */
 async function courseAddOptions(domainId: string, pid: number) {
-    const vocab = await loadVocab(domainId);
-    const docs = sortCourses(await TrainingModel.getMulti(domainId, {}).toArray(), vocab.order);
+    const [cppVocab, pythonVocab] = await Promise.all([
+        loadVocab(domainId, 'cpp'), loadVocab(domainId, 'python'),
+    ]);
+    const docs = sortCourses(await TrainingModel.getMulti(domainId, {}).toArray(), cppVocab.order);
     const courses = [];
     let total = 0;
     for (const tdoc of docs) {
         const dag = tdoc.dag || [];
         if (!dag.length) continue;
         total += dag.length;
+        const language = languageOf(tdoc);
+        const vocab = language === 'python' ? pythonVocab : cppVocab;
         const mark = markOf(tdoc);
         courses.push({
             id: courseId(tdoc),
             title: tdoc.title,
-            direction: directionBucket(mark.direction, vocab.directions),
+            language,
+            direction: directionBucket(mark.direction, vocab.directions, language === 'python' ? '未分类' : '其他'),
             kind: vocab.kinds.includes(mark.kind) ? mark.kind : '',
             chapters: dag.map((node, index) => {
                 const pids = (node.pids || []).map((item) => +item);
@@ -776,7 +829,7 @@ async function courseAddOptions(domainId: string, pid: number) {
         });
     }
     // 词表也一并给模板：标签要按 /training 的那套名字和顺序渲染
-    return { courses, total, directions: vocab.directions, kinds: vocab.kinds };
+    return { courses, total, directions: cppVocab.directions, kinds: cppVocab.kinds };
 }
 
 /**
@@ -868,8 +921,8 @@ class DtojTrainingEditHandler extends DtojDataHandler {
 
     async form(body: Record<string, any>) {
         const tdoc = this.tdoc;
-        const vocab = body.vocab || await loadVocab(this.args.domainId);
         const language = normalizeTrainingLanguage(body.language ?? (tdoc ? languageOf(tdoc) : 'cpp'));
+        const vocab = body.vocab || await loadVocab(this.args.domainId, language);
         this.view('dtoj_training_edit', {
             pageName: tdoc ? 'dtoj_training_edit' : 'dtoj_training_create',
             language,
@@ -879,6 +932,8 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             content: body.content ?? tdoc?.content ?? '',
             direction: body.direction ?? tdoc?.dtoj?.direction ?? '',
             kind: body.kind ?? tdoc?.dtoj?.kind ?? '',
+            directionLabel: language === 'python' ? '学习阶段' : '学习方向',
+            kindLabel: language === 'python' ? '课程主题' : '课程类型',
             pin: body.pin ?? tdoc?.pin ?? 0,
             chapters: body.chapters,
             error: body.error || '',
@@ -948,10 +1003,12 @@ class DtojTrainingEditHandler extends DtojDataHandler {
         raw: string,
         nextRaw = '',
     ) {
-        const vocab = await loadVocab(domainId);
+        const vocab = await loadVocab(domainId, draft.language);
         const key = which === 'direction' ? 'directions' : 'kinds';
         const name = cleanName(raw);
-        const label = which === 'direction' ? '学习方向' : '课程类型';
+        const label = which === 'direction'
+            ? (draft.language === 'python' ? '学习阶段' : '学习方向')
+            : (draft.language === 'python' ? '课程主题' : '课程类型');
         if (mode === 'add') {
             if (!name) {
                 await this.form({ ...draft, vocab, error: `先写${label}。` });
@@ -967,15 +1024,15 @@ class DtojTrainingEditHandler extends DtojDataHandler {
                     return;
                 }
                 vocab[key].push(name);
-                await saveVocab(domainId, vocab.directions, vocab.kinds);
+                await saveVocab(domainId, vocab.directions, vocab.kinds, draft.language);
             }
             draft[which] = name;
-        } else if (name && vocab[key].includes(name)) {
+        } else if (mode === 'drop' && name && vocab[key].includes(name)) {
             vocab[key] = vocab[key].filter((item) => item !== name);
-            await saveVocab(domainId, vocab.directions, vocab.kinds);
-            await clearMark(domainId, which, name);
+            await saveVocab(domainId, vocab.directions, vocab.kinds, draft.language);
+            await clearMark(domainId, which, name, draft.language);
             if (draft[which] === name) draft[which] = '';
-        } else if (name && vocab[key].includes(name)) {
+        } else if (mode === 'rename' && name && vocab[key].includes(name)) {
             const next = cleanName(nextRaw);
             if (!next) {
                 await this.form({ ...draft, vocab, error: `先写新的${label}。` });
@@ -989,8 +1046,8 @@ class DtojTrainingEditHandler extends DtojDataHandler {
                 const at = vocab[key].indexOf(name);
                 if (vocab[key].includes(next)) vocab[key].splice(at, 1);
                 else vocab[key][at] = next;
-                await saveVocab(domainId, vocab.directions, vocab.kinds);
-                await renameMark(domainId, which, name, next);
+                await saveVocab(domainId, vocab.directions, vocab.kinds, draft.language);
+                await renameMark(domainId, which, name, next, draft.language);
                 if (draft[which] === name) draft[which] = next;
             }
         }
@@ -1110,7 +1167,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
         const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         const nextTitle = title.trim();
         const nextContent = content.trim();
-        const vocab = await loadVocab(domainId);
+        const vocab = await loadVocab(domainId, draft.language);
         const nextDirection = pick(direction, vocab.directions, '');
         const nextKind = pick(kind, vocab.kinds, '');
         const nextPin = pinOf(pin);

@@ -293,7 +293,7 @@
             </label>
             <div class="dtoj-plan-meta">
               <div class="dtoj-tag-field" data-field="direction">
-                <span>学习方向</span>
+                <span>{{ directionLabel }}</span>
                 <input type="hidden" name="direction" value="{{ direction }}">
                 <div class="dtoj-tag-row">
                   {% for d in directions %}
@@ -305,12 +305,12 @@
                   {% endfor %}
                 </div>
                 <div class="dtoj-tag-add">
-                  <input name="newDirection" placeholder="新的学习方向" aria-label="新的学习方向">
+                  <input name="newDirection" placeholder="新的{{ directionLabel }}" aria-label="新的{{ directionLabel }}">
                   <button class="dtoj-plan-quiet" type="button" data-op="addDirection">添加</button>
                 </div>
               </div>
               <div class="dtoj-tag-field" data-field="kind">
-                <span>课程类型</span>
+                <span>{{ kindLabel }}</span>
                 <input type="hidden" name="kind" value="{{ kind }}">
                 <div class="dtoj-tag-row">
                   {% for k in kinds %}
@@ -322,7 +322,7 @@
                   {% endfor %}
                 </div>
                 <div class="dtoj-tag-add">
-                  <input name="newKind" placeholder="新的课程类型" aria-label="新的课程类型">
+                  <input name="newKind" placeholder="新的{{ kindLabel }}" aria-label="新的{{ kindLabel }}">
                   <button class="dtoj-plan-quiet" type="button" data-op="addKind">添加</button>
                 </div>
               </div>
@@ -330,7 +330,7 @@
                 <input name="pin" value="{{ pin }}" inputmode="numeric">
               </label>
             </div>
-            <p class="dtoj-plan-note">点标签选用。点「改」可以改名，回车确认，已经用过这个标签的课程会一起换成新名字。删掉后，这些课程不再带着它。置顶写 0 就是不放进热门。</p>
+            <p class="dtoj-plan-note">{% if language == 'python' %}Python 课程使用独立的学习阶段和课程主题，不会影响 C++ 课程分类。{% else %}点标签选用。点「改」可以改名，回车确认，已经用过这个标签的课程会一起换成新名字。删掉后，这些课程不再带着它。{% endif %}置顶写 0 就是不放进热门。</p>
             <label>简介<textarea name="content">{{ content }}</textarea></label>
           </div>
         </section>

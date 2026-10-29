@@ -64,7 +64,10 @@
   .dtoj-hw-grade .dtoj-hg-ai-state.is-error { color: #8a1f1f; }
   .dtoj-hw-grade .dtoj-hg-saved { margin: 12px 0 0; padding: 11px 12px; border-radius: 10px; background: #f4f7fb; }
   .dtoj-hw-grade .dtoj-hg-saved strong { color: var(--grade-ink); font-size: 12px; }
-  .dtoj-hw-grade .dtoj-hg-saved p { margin: 4px 0 0; color: var(--grade-ink); font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+  .dtoj-hw-grade .dtoj-hg-saved-content { margin-top: 4px; color: var(--grade-ink); font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+  .dtoj-hw-grade .dtoj-hg-saved-content > :first-child { margin-top: 0; }
+  .dtoj-hw-grade .dtoj-hg-saved-content > :last-child { margin-bottom: 0; }
+  .dtoj-hw-grade .dtoj-hg-saved-content pre { max-width: 100%; overflow-x: auto; }
   .dtoj-hw-grade .dtoj-hg-review-footer { display: grid; min-width: 0; grid-area: footer; grid-template-columns: minmax(150px, 205px) minmax(0, 1fr); gap: 8px 12px; align-items: start; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; }
   .dtoj-hw-grade .dtoj-hg-existing-attachments strong { display: block; margin-bottom: 6px; color: var(--grade-muted); font-size: 12px; }
@@ -163,7 +166,7 @@
 
               {% if problem.review %}
               <div class="dtoj-hg-saved">
-                <p>{{ problem.review.feedback }}</p>
+                <div class="typo richmedia dtoj-hg-saved-content">{{ problem.review.feedback|markdown|safe }}</div>
               </div>
               {% endif %}
 

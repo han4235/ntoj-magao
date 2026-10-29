@@ -9,7 +9,7 @@
   height: rem($nav-item-height)
   font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif
   font-size: 13px
-  transition: background .2s
+  transition: background .2s, translate .25s ease-out
   transition-timing-function: ease-out-cubic
   z-index: 500
   background: rgba(#FFF, 0.98)
@@ -56,12 +56,25 @@
   width: 100%
   height: rem($nav-item-height)
   z-index: 300
-  transition: box-shadow .2s
+  transition: box-shadow .2s, opacity .2s
   transition-timing-function: ease-out-cubic
   box-shadow: 0 0 6px rgba(#000, 0.3)
 
   .nojs &
     display: none
+
+html.nav--hidden
+  .nav
+    translate: 0 calc(-100% - 24px)
+
+  .nav--shadow
+    opacity: 0
+
+body.mode--scratchpad .nav,
+body.mode--scratchpad .nav--shadow,
+body.mode--scratchpad .nav--placeholder,
+body.mode--scratchpad .header--mobile
+  display: none !important
 
 .nav__list, .nav__list-item
   list-style: none

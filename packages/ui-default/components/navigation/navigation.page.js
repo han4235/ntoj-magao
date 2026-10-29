@@ -99,6 +99,52 @@ const navigationPage = new AutoloadPage('navigationPage', () => {
     return $(document).width() <= responsiveCutoff.mobile;
   }
 
+  const $html = $('html');
+  let previousScrollY = window.scrollY || 0;
+  let scrollDirection = 0;
+  let scrollDistanceInDirection = 0;
+  let visibilityFrameScheduled = false;
+
+  function updateNavVisibility() {
+    visibilityFrameScheduled = false;
+    const currentScrollY = Math.max(window.scrollY || 0, document.documentElement.scrollTop || 0);
+    const delta = currentScrollY - previousScrollY;
+    previousScrollY = currentScrollY;
+
+    if (isMobileLayout() || $html.hasClass('slideout-open')) {
+      $html.removeClass('nav--hidden');
+      scrollDirection = 0;
+      scrollDistanceInDirection = 0;
+      return;
+    }
+
+    if (currentScrollY <= 8) {
+      $html.removeClass('nav--hidden');
+      scrollDirection = 0;
+      scrollDistanceInDirection = 0;
+      return;
+    }
+
+    if (!delta) return;
+    const nextDirection = Math.sign(delta);
+    if (nextDirection !== scrollDirection) {
+      scrollDirection = nextDirection;
+      scrollDistanceInDirection = 0;
+    }
+    if (scrollDirection < 0) return;
+    scrollDistanceInDirection += Math.abs(delta);
+    if (scrollDistanceInDirection < 8) return;
+    $html.addClass('nav--hidden');
+  }
+
+  function scheduleNavVisibilityUpdate() {
+    if (visibilityFrameScheduled) return;
+    visibilityFrameScheduled = true;
+    window.requestAnimationFrame(updateNavVisibility);
+  }
+
+  $(window).off('scroll.navVisibility').on('scroll.navVisibility', scheduleNavVisibilityUpdate);
+
   function setTranslateX(x) {
     panel.style.transform = x ? `translateX(${x}px)` : '';
   }
@@ -182,6 +228,7 @@ const navigationPage = new AutoloadPage('navigationPage', () => {
   $('.header__hamburger').on('click', () => (isOpen ? close() : open()));
   $(window).on('resize', () => {
     handleNavbar();
+    if (isMobileLayout()) $html.removeClass('nav--hidden');
     if (!isMobileLayout()) close();
   });
   setInterval(handleNavbar, 3000);

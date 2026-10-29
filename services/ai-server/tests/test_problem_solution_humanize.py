@@ -78,8 +78,11 @@ class ProblemSolutionHumanizeTests(unittest.IsolatedAsyncioTestCase):
         class DummyLlm:
             def __init__(self, reply: str):
                 self.reply = reply
+                self.model = 'deepseek-v4-pro'
+                self.models: list[str | None] = []
 
-            def chat(self, _messages):
+            def chat(self, _messages, model=None):
+                self.models.append(model)
                 return self.reply
 
         with tempfile.TemporaryDirectory() as tmp:
@@ -87,7 +90,8 @@ class ProblemSolutionHumanizeTests(unittest.IsolatedAsyncioTestCase):
             logs: list[str] = []
             out = await _humanize_pass(ctx, draft, 'P1303', logs)
             self.assertIn('润色后的五六年级课堂大白话', out)
-            self.assertTrue(any('通过二次校验' in x for x in logs))
+            self.assertEqual(ctx.llm.models, ['gemini-flash-lite'])
+            self.assertTrue(any('通过校验，采用润色稿' in x for x in logs))
 
         broken = _build_valid_solution('润色结果却冒出了双射这个词。')
         with tempfile.TemporaryDirectory() as tmp:
@@ -95,7 +99,51 @@ class ProblemSolutionHumanizeTests(unittest.IsolatedAsyncioTestCase):
             logs = []
             out = await _humanize_pass(ctx, draft, 'P1303', logs)
             self.assertEqual(out, draft)
-            self.assertTrue(any('保留初稿' in x for x in logs))
+            self.assertEqual(ctx.llm.models, ['gemini-flash-lite', 'deepseek-v4-pro'])
+            self.assertTrue(any('保留已过检初稿' in x for x in logs))
+
+    async def test_lite_code_change_falls_back_to_selected_model(self):
+        draft = _build_valid_solution('初稿说明。')
+        changed_code = draft.replace('int main() { return 0; }', 'int main() { return 1; }', 1)
+        fallback = _build_valid_solution('原选模型润色后的课堂大白话。')
+
+        class DummyLlm:
+            model = 'deepseek-v4-pro'
+
+            def __init__(self):
+                self.models: list[str | None] = []
+
+            def chat(self, _messages, model=None):
+                self.models.append(model)
+                return changed_code if model == 'gemini-flash-lite' else fallback
+
+        with tempfile.TemporaryDirectory() as tmp:
+            llm = DummyLlm()
+            ctx = SkillContext(job_id='t3', work_root=Path(tmp), llm=llm, options={})
+            logs: list[str] = []
+            out = await _humanize_pass(ctx, draft, 'P1303', logs)
+
+        self.assertEqual(llm.models, ['gemini-flash-lite', 'deepseek-v4-pro'])
+        self.assertIn('原选模型润色后的课堂大白话', out)
+        self.assertEqual(issues_of(out, 'P1303'), [])
+
+    async def test_code_change_from_both_polish_models_keeps_original_draft(self):
+        draft = _build_valid_solution('初稿说明。')
+        changed_code = draft.replace('int main() { return 0; }', 'int main() { return 1; }', 1)
+
+        class DummyLlm:
+            model = 'deepseek-v4-pro'
+
+            def chat(self, _messages, model=None):
+                return changed_code
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = SkillContext(job_id='t4', work_root=Path(tmp), llm=DummyLlm(), options={})
+            logs: list[str] = []
+            out = await _humanize_pass(ctx, draft, 'P1303', logs)
+
+        self.assertEqual(out, draft)
+        self.assertTrue(any('改动了代码块' in x for x in logs))
 
 
 if __name__ == '__main__':

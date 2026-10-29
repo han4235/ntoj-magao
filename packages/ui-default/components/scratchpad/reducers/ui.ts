@@ -34,8 +34,8 @@ export default function reducer(state = {
 }, action: any = {}) {
   switch (action.type) {
     case 'SCRATCHPAD_UI_SET_VISIBILITY': {
-      const { uiElement, visibility } = action.payload;
-      if (uiElement !== 'pretest') localStorage.setItem(`scratchpad/${uiElement}`, visibility.toString());
+      const { uiElement, visibility, persist = true } = action.payload;
+      if (uiElement !== 'pretest' && persist) localStorage.setItem(`scratchpad/${uiElement}`, visibility.toString());
       return {
         ...state,
         [uiElement]: {

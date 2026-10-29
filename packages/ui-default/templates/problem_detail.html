@@ -45,6 +45,40 @@
 {% include "dtoj_style.html" %}
 <style>
   .dtoj-problem { display: flex; flex-direction: column; gap: 12px; }
+  body.mode--turtle-project .dtoj-problem aside { display: none; }
+  body.mode--turtle-project .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
+  body.mode--turtle-project .dtoj-problem-modes { display: none; }
+  body.mode--turtle-project .dtoj-turtle-workshop {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 20px;
+    margin: 0 0 24px;
+    padding: 20px 22px;
+    border: 1px solid #d8e5f5;
+    border-radius: 16px;
+    background: linear-gradient(120deg, #f3f7ff, #f2fbfa);
+  }
+  body.mode--turtle-project .dtoj-turtle-workshop strong { color: #17468e; font-size: 18px; }
+  body.mode--turtle-project .dtoj-turtle-workshop p { margin: 5px 0 0; color: #617187; line-height: 1.65; }
+  body.mode--turtle-project .dtoj-turtle-run-step {
+    display: inline-flex;
+    align-items: center;
+    margin: 8px 0 18px;
+    padding: 8px 14px;
+    border: 0;
+    border-radius: 10px;
+    background: #2563eb;
+    color: #fff;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  body.mode--turtle-project .dtoj-turtle-run-step:hover { background: #1d4ed8; }
+  body.mode--turtle-project .dtoj-turtle-run-step:disabled { cursor: wait; opacity: 0.7; }
+  body.mode--scratchpad.mode--turtle-project .dtoj-ide-foot { display: none; }
+  @media (max-width: 700px) {
+    body.mode--turtle-project .dtoj-turtle-workshop { align-items: flex-start; flex-direction: column; }
+  }
   .dtoj-problem-back { margin: 0; }
   .dtoj-problem-back a { color: var(--muted); font-weight: 700; text-decoration: none; }
   .dtoj-problem-back a:hover { color: var(--brand-deep); }

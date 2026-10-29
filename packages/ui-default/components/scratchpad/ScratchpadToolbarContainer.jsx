@@ -39,6 +39,16 @@ const mapDispatchToProps = (dispatch) => ({
       dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
     }
   },
+  hideProjectJudgingPanels() {
+    dispatch({
+      type: 'SCRATCHPAD_UI_SET_VISIBILITY',
+      payload: { uiElement: 'pretest', visibility: false, persist: false },
+    });
+    dispatch({
+      type: 'SCRATCHPAD_UI_SET_VISIBILITY',
+      payload: { uiElement: 'records', visibility: false, persist: false },
+    });
+  },
   openTurtlePreview() {
     dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
   },
@@ -79,6 +89,7 @@ const mapDispatchToProps = (dispatch) => ({
 
 const availableLangs = getAvailableLangs(UiContext.pdoc.config.langs);
 const keys = Object.keys(availableLangs);
+const isTurtleProject = (UiContext.pdoc?.tag || []).includes('Turtle作品');
 
 export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadToolbarContainer extends React.PureComponent {
   static contextTypes = {
@@ -96,7 +107,8 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
   }
 
   componentDidMount() {
-    if (this.props.recordsVisible) this.props.loadSubmissions();
+    if (isTurtleProject) this.props.hideProjectJudgingPanels();
+    else if (this.props.recordsVisible) this.props.loadSubmissions();
   }
 
   componentDidUpdate() {
@@ -106,7 +118,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
   }
 
   render() {
-    let canUsePretest = UiContext.pdoc.config?.type === 'default';
+    let canUsePretest = !isTurtleProject && UiContext.pdoc.config?.type === 'default';
     const langInfo = availableLangs[this.props.editorLang];
     if (UiContext.pdoc.config?.type === 'remote_judge' && langInfo) {
       if (langInfo.pretest) canUsePretest = true;
@@ -130,19 +142,21 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
             {this.props.pretestWaitSec ? `(${this.props.pretestWaitSec}s)` : '(F9)'}
           </ToolbarButton>
         )}
-        <ToolbarButton
-          disabled={this.props.isPosting || !!this.props.submitWaitSec}
-          className="scratchpad__toolbar__submit"
-          onClick={() => this.props.postSubmit(this.props)}
-          data-global-hotkey="f10"
-          data-tooltip={`${i18n('Submit Your Code')} (F10)`}
-        >
-          <Icon name="play" />
-          {' '}
-          {i18n('Submit Solution')}
-          {' '}
-          {this.props.submitWaitSec ? `(${this.props.submitWaitSec}s)` : '(F10)'}
-        </ToolbarButton>
+        {!isTurtleProject && (
+          <ToolbarButton
+            disabled={this.props.isPosting || !!this.props.submitWaitSec}
+            className="scratchpad__toolbar__submit"
+            onClick={() => this.props.postSubmit(this.props)}
+            data-global-hotkey="f10"
+            data-tooltip={`${i18n('Submit Your Code')} (F10)`}
+          >
+            <Icon name="play" />
+            {' '}
+            {i18n('Submit Solution')}
+            {' '}
+            {this.props.submitWaitSec ? `(${this.props.submitWaitSec}s)` : '(F10)'}
+          </ToolbarButton>
+        )}
         <ToolbarButton
           data-global-hotkey="alt+q"
           data-tooltip={`${i18n('Quit Scratchpad')} (Alt+Q)`}
@@ -175,7 +189,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
           >
             <Icon name="play" />
             {' '}
-            {i18n('Turtle Graphics')}
+            {isTurtleProject ? '运行绘图' : i18n('Turtle Graphics')}
           </ToolbarButton>
         )}
         {canUsePretest && (
@@ -190,7 +204,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
             {i18n('Pretest')}
           </ToolbarButton>
         )}
-        {UiContext.canViewRecord && (
+        {!isTurtleProject && UiContext.canViewRecord && (
           <ToolbarButton
             activated={this.props.recordsVisible}
             onClick={() => this.props.togglePanel('records')}

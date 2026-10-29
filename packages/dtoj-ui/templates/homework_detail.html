@@ -44,11 +44,12 @@
 {% set ntdoc = hwDone or (tsdoc.attend and not hwSoon) %}
 
 {% macro render_homework_review(pid, reviews) %}
-  {% if reviews and reviews[pid] %}
-  {% set review = reviews[pid] %}
+  {% if reviews and reviews[pid] and reviews[pid].length %}
+  {% if reviews[pid].length > 1 %}<details class="dtoj-hw-review-history"><summary>查看 {{ reviews[pid].length }} 条提交批注</summary>{% endif %}
+  {% for review in reviews[pid] %}
   <div class="dtoj-hw-review-note {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
     <div class="dtoj-hw-review-meta">
-      <strong>教师批改：{{ '确认通过' if review.outcome == 'accepted' else '需要订正' }}</strong>
+      <strong>第 {{ review.attemptNumber }} 次提交 · {{ '教师确认通过' if review.outcome == 'accepted' else '教师要求订正' }}</strong>
     </div>
     <div class="typo richmedia dtoj-hw-review-content">{{ review.feedback|markdown|safe }}</div>
     {% if review.attachments and review.attachments.length %}
@@ -65,6 +66,8 @@
     </div>
     {% endif %}
   </div>
+  {% endfor %}
+  {% if reviews[pid].length > 1 %}</details>{% endif %}
   {% endif %}
 {% endmacro %}
 
@@ -428,6 +431,7 @@
   .dtoj-hw-view .dtoj-hw-rowstate.is-done { background: #eef1f5; color: #4b5563; }
   .dtoj-hw-view .dtoj-hw-student-note { margin-left: 4px; color: var(--muted); font-size: 12px; }
   .dtoj-hw-view .dtoj-hw-review-note { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; white-space: normal; }
+  .dtoj-hw-view .dtoj-hw-review-history > summary { margin-top: 10px; color: var(--brand-deep); font-size: 13px; font-weight: 700; cursor: pointer; }
   .dtoj-hw-view .dtoj-hw-review-note.is-pass { background: #eef7f0; }
   .dtoj-hw-view .dtoj-hw-review-note.is-revise { background: #fbf3e5; }
   .dtoj-hw-view .dtoj-hw-review-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }

@@ -1477,7 +1477,7 @@
       panel.querySelector('[data-font]').value = String(current.fontSize || raw.fontSize || 20);
       panel.querySelector('[data-tab]').value = String(current.tabSize || raw.tabSize || 4);
       panel.querySelector('[data-wrap]').checked = (current.wordWrap || raw.wordWrap || 'on') === 'on';
-      var mini = current.minimap ? current.minimap.enabled : (raw.minimap ? raw.minimap.enabled : true);
+      var mini = current.minimap ? current.minimap.enabled : (raw.minimap ? raw.minimap.enabled : false);
       panel.querySelector('[data-map]').checked = !!mini;
     }
     row.querySelector('[data-ide-format]').addEventListener('click', formatCode);

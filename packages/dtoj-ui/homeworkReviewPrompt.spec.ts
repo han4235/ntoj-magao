@@ -35,7 +35,7 @@ describe('homework review prompt materials', () => {
         assert.equal(homeworkReviewStatement(null), '');
     });
 
-    it('sends the actual question, normalized answer, and student answer together', () => {
+    it('sends the actual question, normalized answer, and submitted answer together', () => {
         const config = parseHomeworkReviewConfig([
             'type: objective',
             'answers:',
@@ -57,7 +57,10 @@ describe('homework review prompt materials', () => {
 
         assert.match(prompt, /选中文件后，立即完成什么操作/);
         assert.match(prompt, /标准答案（已去除分值）：\{"1":"A"\}/);
-        assert.match(prompt, /学生提交答案：\n\n'1': B/);
+        assert.match(prompt, /提交答案：\n\n'1': B/);
+        assert.match(prompt, /作答与正确性/);
+        assert.match(prompt, /不要称呼阅读者/);
+        assert.doesNotMatch(prompt, /学生作答与正确性|学生提交答案：/);
         assert.match(prompt, /结论必须为需订正/);
     });
 });

@@ -48,7 +48,6 @@
   {% set review = reviews[pid] %}
   <div class="dtoj-hw-review-note {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
     <strong>教师批改：{{ '确认通过' if review.outcome == 'accepted' else '需要订正' }}</strong>
-    <span>{{ 'AI 辅助，老师已确认' if review.source == 'ai' else '老师人工批改' }}</span>
     <p>{{ review.feedback }}</p>
     {% if review.attachments and review.attachments.length %}
     <div class="dtoj-hw-review-files">

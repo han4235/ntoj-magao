@@ -20,7 +20,7 @@ const MAX_EXECUTION_TIME_MS = 60000;
 const INITIAL_LAYOUT_STABILIZE_MS = 120;
 const TURTLE_CANVAS_ID = 'scratchpad-turtle-canvas';
 
-export default connect((state: any) => ({
+const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: any) => ({
   code: state.editor.code,
   runId: state.ui.turtlePreview.runId,
 }), (dispatch) => ({
@@ -249,3 +249,5 @@ export default connect((state: any) => ({
     );
   }
 });
+
+export default ConnectedScratchpadTurtlePreview;

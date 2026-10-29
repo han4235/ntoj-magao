@@ -1,19 +1,33 @@
-import { timingSafeEqual } from 'node:crypto';
+import { randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { escapeRegExp } from 'lodash';
 import * as yaml from 'js-yaml';
 import {
     canViewAllDomainRecords, ContestModel, ContestNotFoundError, Context, CreateError as Err, db, DocumentModel,
     DomainModel, ForbiddenError, Handler,
-    HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, ObjectId, OplogModel, param,
+    HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, NotFoundError, ObjectId, OplogModel, param,
     PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, STATUS,
     STATUS_SHORT_TEXTS,
     StorageModel, TrainingModel, Types, UserModel, ValidationError,
 } from 'hydrooj';
 import {
     askHomeworkQuestion, bridgeInboxReply, listHomeworkProgress, listHomeworkQuestions,
-    notifyHomeworkAttended, notifyHomeworkCompleted, replyHomeworkQuestion,
+    notifyHomeworkAttended, notifyHomeworkCompleted, notifyHomeworkReviewed, replyHomeworkQuestion,
 } from './homeworkQA';
+import {
+    listHomeworkReviews, markHomeworkReviewNotified, requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
+} from './homeworkGrading';
+import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
+import {
+    homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
+    HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
+    sanitizeHomeworkAttachmentFilename,
+} from './homeworkReviewAttachment';
+import type { HomeworkReviewAttachment } from './homeworkReviewAttachment';
+import type { HomeworkReviewOutcome, HomeworkReviewSource } from './homeworkGrading';
+import {
+    buildHomeworkReviewPrompt, homeworkReviewStatement, normalizeHomeworkReviewAnswers, parseHomeworkReviewConfig,
+} from './homeworkReviewPrompt';
 import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
@@ -907,6 +921,285 @@ class DtojHomeworkUnclaimHandler extends DtojDataHandler {
 /** 这次作业算不算「我管得着」：作业归属（创建者/作业管理员）或有编辑任意作业的权限。 */
 function canManageHomework(handler: Handler, tdoc: any) {
     return handler.user.own(tdoc) || handler.user.hasPerm(PERM.PERM_EDIT_HOMEWORK);
+}
+
+function canReviewHomeworkCode(handler: Handler, tdoc: any) {
+    return handler.user.own(tdoc)
+        || handler.user.hasPerm(PERM.PERM_READ_RECORD_CODE)
+        || handler.user.hasPriv(PRIV.PRIV_READ_RECORD_CODE);
+}
+
+function isHomeworkJudgePending(status: number) {
+    return [
+        STATUS.STATUS_WAITING, STATUS.STATUS_FETCHED,
+        STATUS.STATUS_COMPILING, STATUS.STATUS_JUDGING,
+    ].includes(status as STATUS);
+}
+
+async function homeworkGradeStudents(domainId: string, tdoc: any) {
+    const stat = (await homeworkRosterStats(domainId, [tdoc])).get(String(tdoc.docId));
+    return await listHomeworkProgress(domainId, tdoc, stat?.roster);
+}
+
+async function assertHomeworkGradeAccess(handler: Handler, tdoc: any, uid: number) {
+    if (!canManageHomework(handler, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+    const progress = await homeworkGradeStudents(tdoc.domainId, tdoc);
+    if (!progress.rows.some((row) => row.uid === uid)) throw new NotAssignedError('homework student', uid);
+}
+
+async function currentHomeworkSubmission(
+    handler: Handler, domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
+) {
+    const tdoc = await ContestModel.get(domainId, tid);
+    if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+    await assertHomeworkGradeAccess(handler, tdoc, uid);
+    if (!canReviewHomeworkCode(handler, tdoc)) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
+    if (!homeworkRequiredPids(tdoc, uid).includes(pid)) throw new NotAssignedError('homework problem', pid);
+    const tsdoc = await ContestModel.getStatus(domainId, tid, uid);
+    let latest: any;
+    for (const entry of tsdoc?.journal || []) if (entry.pid === pid) latest = entry;
+    if (!latest || !latest.rid?.equals?.(rid)) throw new ValidationError('rid', null, '学生已有更新的提交，请刷新批改页。');
+    const rdoc = await RecordModel.get(domainId, rid);
+    if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || !rdoc.contest?.equals?.(tid)) {
+        throw new NotAssignedError('homework submission', rid);
+    }
+    if (isHomeworkJudgePending(rdoc.status)) throw new ValidationError('rid', null, '评测尚未完成，稍后再批改。');
+    return { tdoc, rdoc };
+}
+
+class DtojHomeworkGradeHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('uid', Types.PositiveInt, true)
+    async get(domainId: string, tid: ObjectId, uid?: number) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+
+        const progress = await homeworkGradeStudents(domainId, tdoc);
+        const selected = (uid ? progress.rows.find((row) => row.uid === uid) : null)
+            || progress.rows.find((row) => row.submitted > 0 && row.done < row.total)
+            || progress.rows.find((row) => row.submitted > 0)
+            || progress.rows.find((row) => row.attended)
+            || progress.rows[0]
+            || null;
+        if (uid && !selected) throw new NotAssignedError('homework student', uid);
+        const udict = await UserModel.getListForRender(domainId, progress.rows.map((row) => row.uid), false);
+        const students = progress.rows.map((row) => ({
+            ...row,
+            user: udict[row.uid],
+            url: `${this.url('homework_grade', { tid })}?uid=${row.uid}`,
+        }));
+
+        let problems: any[] = [];
+        const student: any = selected ? udict[selected.uid] : null;
+        if (selected) {
+            const required = homeworkRequiredPids(tdoc, selected.uid);
+            const tsdoc = await ContestModel.getStatus(domainId, tid, selected.uid);
+            const entries = new Map<number, any>();
+            for (const entry of tsdoc?.journal || []) if (required.includes(entry.pid)) entries.set(entry.pid, entry);
+            const rids = [...entries.values()].map((entry) => entry.rid).filter((rid) => rid instanceof ObjectId);
+            const records = rids.length ? await RecordModel.getMulti(domainId, {
+                uid: selected.uid, contest: tid, _id: { $in: rids },
+            }).toArray() : [];
+            const rdict = new Map<string, typeof records[number]>();
+            for (const record of records) rdict.set(record._id.toHexString(), record);
+            const reviewDocs = await listHomeworkReviews(domainId, tid, selected.uid, rids);
+            const reviewByRid = new Map<string, typeof reviewDocs[number]>();
+            for (const review of reviewDocs) reviewByRid.set(review.rid.toHexString(), review);
+            const pdict = required.length ? await ProblemModel.getList(domainId, required, this.user._id, false) : {};
+            const canReviewCode = canReviewHomeworkCode(this, tdoc);
+            problems = required.map((pid) => {
+                const entry = entries.get(pid);
+                const rdoc = entry?.rid ? rdict.get(entry.rid.toHexString()) : null;
+                const status = rdoc?.status ?? entry?.status;
+                const review = entry?.rid ? reviewByRid.get(entry.rid.toHexString()) : null;
+                return {
+                    pid,
+                    title: pdict[pid]?.title || `P${pid}`,
+                    problemUrl: this.url('problem_detail', { pid }),
+                    rid: rdoc?._id || entry?.rid || null,
+                    recordUrl: entry?.rid ? this.url('record_detail', { rid: entry.rid }) : '',
+                    statusText: status === undefined ? '未提交' : (STATUS_SHORT_TEXTS[status as STATUS] || '已提交'),
+                    isAccepted: status === STATUS.STATUS_ACCEPTED,
+                    isPending: status !== undefined && isHomeworkJudgePending(status),
+                    submittedAt: rdoc?._id?.getTimestamp?.() || null,
+                    lang: rdoc?.lang || '',
+                    codeAvailable: canReviewCode && typeof rdoc?.code === 'string' && !!rdoc.code.trim(),
+                    code: canReviewCode && typeof rdoc?.code === 'string' ? rdoc.code.slice(0, 12000) : '',
+                    codeTruncated: canReviewCode && typeof rdoc?.code === 'string' && rdoc.code.length > 12000,
+                    review: review || null,
+                    canReviewCode,
+                };
+            });
+        }
+
+        this.view('homework_grade', {
+            title: `批改作业 - ${tdoc.title}`,
+            tdoc,
+            students,
+            selected,
+            student,
+            problems,
+            canReviewCode: canReviewHomeworkCode(this, tdoc),
+        });
+    }
+}
+
+class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('rid', Types.ObjectId)
+    @param('outcome', Types.String)
+    @param('source', Types.String, true)
+    @param('feedback', Types.String)
+    @param('removeAttachments', Types.ArrayOf(Types.String), true)
+    async post(
+        domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
+        outcome: string, source = 'manual', feedback = '', removeAttachments: string[] = [],
+    ) {
+        const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid);
+        const value = outcome as HomeworkReviewOutcome;
+        if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
+        const text = feedback.trim();
+        if (!text || text.length > 4000) throw new ValidationError('feedback', null, '批改意见须填写且不超过 4000 字。');
+        const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
+        const previousReview = (await listHomeworkReviews(domainId, tid, uid, [rdoc._id]))
+            .find((review) => review.pid === pid);
+        const existingAttachments = previousReview?.attachments || [];
+        const removeIds = new Set(Array.isArray(removeAttachments) ? removeAttachments : [removeAttachments]);
+        const removedAttachments = existingAttachments.filter((attachment) => removeIds.has(attachment.id));
+        const retainedAttachments = existingAttachments.filter((attachment) => !removeIds.has(attachment.id));
+        const rawUploads = this.request.files?.attachments;
+        const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
+            .filter((file) => !!file.originalFilename);
+        const attachmentLimitError = homeworkReviewAttachmentLimitError(retainedAttachments, uploadFiles);
+        if (attachmentLimitError === 'count') {
+            throw new ValidationError('attachments', null, `每道题最多保留 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
+        }
+        if (attachmentLimitError === 'file-size') {
+            throw new ValidationError('attachments', null, `单个附件不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB。`);
+        }
+        if (attachmentLimitError === 'total-size') {
+            throw new ValidationError('attachments', null, `每道题的附件总大小不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES / 1024 / 1024} MB。`);
+        }
+
+        const storedPaths: string[] = [];
+        const uploadedAttachments: HomeworkReviewAttachment[] = [];
+        try {
+            for (const file of uploadFiles) {
+                const filename = sanitizeHomeworkAttachmentFilename(file.originalFilename);
+                const id = randomUUID();
+                const path = `homework-review/${domainId}/${tid}/${uid}/${pid}/${rdoc._id}/${id}-${filename}`;
+                await StorageModel.put(path, file.filepath, this.user._id);
+                storedPaths.push(path);
+                if (!await StorageModel.getMeta(path)) throw new ValidationError('attachments', null, '附件保存失败，请重试。');
+                uploadedAttachments.push({ id, path, filename, size: file.size });
+            }
+        } catch (error) {
+            if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
+            throw error;
+        }
+
+        const nextReview = {
+            outcome: value,
+            source: reviewSource,
+            feedback: text,
+            attachments: [...retainedAttachments, ...uploadedAttachments],
+        };
+        const shouldNotify = homeworkReviewNeedsNotification(previousReview, nextReview);
+        const noticeKey = homeworkReviewNoticeKey(nextReview);
+        try {
+            await saveHomeworkReview({
+                domainId, tid, uid, pid, rid: rdoc._id,
+                ...nextReview,
+                reviewer: this.user._id,
+            });
+        } catch (error) {
+            if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
+            throw error;
+        }
+        if (shouldNotify) {
+            const reviewUrl = `${this.url('homework_detail', { tid })}#problem-${pid}`;
+            await notifyHomeworkReviewed(tdoc, this.user._id, uid, reviewUrl);
+            await markHomeworkReviewNotified(domainId, tid, uid, pid, rdoc._id, noticeKey);
+        }
+        if (removedAttachments.length) {
+            await StorageModel.del(removedAttachments.map((attachment) => attachment.path), this.user._id);
+        }
+        this.response.redirect = `${this.url('homework_grade', { tid })}?uid=${uid}#problem-${pid}`;
+    }
+}
+
+class DtojHomeworkReviewAttachmentHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('rid', Types.ObjectId)
+    @param('aid', Types.String)
+    async get(domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId, aid: string) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        const isTeacher = canManageHomework(this, tdoc);
+        if (!isTeacher && (this.user._id !== uid || !homeworkRequiredPids(tdoc, uid).includes(pid))) {
+            throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
+        }
+        const rdoc = await RecordModel.get(domainId, rid);
+        if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || !rdoc.contest?.equals?.(tid)) {
+            throw new NotFoundError('homework attachment');
+        }
+        const reviews = await listHomeworkReviews(domainId, tid, uid, [rdoc._id]);
+        const attachment = reviews.find((review) => review.pid === pid)?.attachments?.find((item) => item.id === aid);
+        if (!attachment || !await StorageModel.getMeta(attachment.path)) throw new NotFoundError('homework attachment');
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.redirect = await StorageModel.signDownloadLink(attachment.path, attachment.filename, false, 'user');
+    }
+}
+
+class DtojHomeworkGradeAiHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('rid', Types.ObjectId)
+    @param('model', Types.String, true)
+    async post(domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId, model = '') {
+        this.response.type = 'application/json';
+        try {
+            const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid);
+            if (!canReviewHomeworkCode(this, tdoc)) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
+            if (rdoc.status === STATUS.STATUS_ACCEPTED) throw new ValidationError('rid', null, '已通过的提交不需要 AI 批改。');
+            if (typeof rdoc.code !== 'string' || !rdoc.code.trim()) throw new ValidationError('rid', null, '这条提交没有可供 AI 阅读的代码。');
+            // ProblemModel.get parses testdata config into a display-only object and drops answers.
+            // Keep the raw config here because objective grading needs its answer key.
+            const pdoc = await ProblemModel.get(domainId, pid, ProblemModel.PROJECTION_PUBLIC, true);
+            const statement = homeworkReviewStatement(pdoc?.content);
+            if (!statement.trim()) throw new ValidationError('pid', null, '未读取到题目题面，无法生成 AI 批改建议。');
+            const problemConfig = parseHomeworkReviewConfig(pdoc?.config);
+            const isObjective = problemConfig?.type === 'objective';
+            const expectedAnswer = isObjective ? normalizeHomeworkReviewAnswers(problemConfig?.answers) : null;
+            if (isObjective && !expectedAnswer) {
+                throw new ValidationError('pid', null, '未读取到客观题标准答案，请先检查题目评测配置。');
+            }
+            const judgeStatus = STATUS_SHORT_TEXTS[rdoc.status as STATUS] || String(rdoc.status);
+            const prompt = buildHomeworkReviewPrompt({
+                title: pdoc?.title || `P${pid}`,
+                judgeStatus,
+                statement: truncateUtf8(statement, 24 * 1024),
+                language: rdoc.lang || '未知',
+                isObjective,
+                expectedAnswers: expectedAnswer,
+                submission: truncateUtf8(rdoc.code, 30 * 1024),
+            });
+            const feedback = await requestHomeworkAiFeedback(prompt, model.trim());
+            this.response.body = { feedback };
+        } catch (error: any) {
+            this.response.status = error instanceof ForbiddenError || error instanceof NotAssignedError ? 403
+                : error instanceof ValidationError ? 400
+                    : error instanceof ContestNotFoundError ? 404
+                        : 502;
+            this.response.body = { error: error?.message || 'AI 批改暂时不可用，请稍后再试。' };
+        }
+    }
 }
 
 /** 老师手动结束作业：关闭后续提交，同时保留原有延期截止点以免重算历史扣分。 */
@@ -1985,6 +2278,15 @@ export async function apply(ctx: Context) {
             tdoc.domainId, [...uids], that.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO),
         );
         body.hwCanManage = canManage;
+        if (!canManage) {
+            const latestRids = new Map<number, ObjectId>();
+            for (const entry of body.tsdoc?.journal || []) {
+                if (tdoc.pids.includes(entry.pid) && entry.rid instanceof ObjectId) latestRids.set(entry.pid, entry.rid);
+            }
+            const currentRids = [...latestRids.values()];
+            const ownReviews = await listHomeworkReviews(tdoc.domainId, tdoc.docId, that.user._id, currentRids);
+            body.hwReviews = Object.fromEntries(ownReviews.map((review) => [review.pid, review]));
+        }
         // 「作业概况」里的 已认领 / 未认领，同样按名单算，口径和列表页一致
         const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));
         body.hwClaimed = stat?.claimed.size ?? (tdoc.attend || 0);
@@ -2016,6 +2318,7 @@ export async function apply(ctx: Context) {
             udict,
             studentNotes,
         };
+        body.hwReviewAvailable = Object.values(progress.byPid).some((problem: any) => problem.submitted > 0);
     });
 
     // 成绩表复用 core 的 ContestScoreboard；给作业成绩表补上老师备注，权限与作业详情保持一致。
@@ -2088,4 +2391,11 @@ export async function apply(ctx: Context) {
     );
     ctx.Route('homework_ask_reply', '/homework/:tid/ask/:did/reply', DtojHomeworkReplyHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_grade_save', '/homework/:tid/grade/save', DtojHomeworkGradeSaveHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route(
+        'homework_review_attachment', '/homework/:tid/grade/attachment/:uid/:pid/:rid/:aid',
+        DtojHomeworkReviewAttachmentHandler, PERM.PERM_VIEW_HOMEWORK,
+    );
+    ctx.Route('homework_grade_ai', '/homework/:tid/grade/ai', DtojHomeworkGradeAiHandler, PERM.PERM_VIEW_HOMEWORK);
 }

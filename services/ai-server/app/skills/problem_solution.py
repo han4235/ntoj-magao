@@ -3,7 +3,7 @@ import asyncio
 import re
 from pathlib import Path
 
-from app.gemini import LITE_MODEL_ALIAS as GEMINI_LITE_MODEL, is_gemini_model
+from app.gemini import LITE_MODEL_ALIAS as GEMINI_LITE_MODEL
 from app.hydro_problem import content_zh, load_problem
 from app.skills.base import Skill, SkillContext, SkillResult
 from app.solution_spec import solution_llm_system, spec_version
@@ -40,7 +40,7 @@ _HUMANIZE_SYSTEM = """你是信息学奥赛一线教练兼文字编辑，正在�
 1. 【绝对不能动的部分】：
    - 首行 `# 题号 题名`、所有 `## ` / `### ` / `#### ` 标题文字与层级（尤其是 `#### 档位 k` 和 `### 版本 k｜档位 k`）一个字都不许改！
    - 所有 Markdown 表格的行数、列数与数字不许改！
-   - 所有 ```cpp 代码块与 ```text 样例块的内容原封不动照抄（代码注释可以顺手改得更口语，但代码语句一行不许删改）！
+   - 所有 ```cpp 代码块的内容（代码、注释、空白和缩进）必须原样照抄，不得修改任何字符；所有 ```text 样例块也必须原样照抄！
    - 所有 LaTeX 公式 `$...$` 与 `$$...$$` 里的数学符号保持正确，正文总行数不少于 200 行。
 2. 【必须改写的部分（文字叙述段落）】：
    - 把生硬的书面语、大学教材腔、AI 味套话，全部改写成老师在黑板前给十二三岁学生面对面讲课的大白话。
@@ -210,12 +210,13 @@ async def _humanize_pass(
 ) -> str:
     """方案 C：独立通俗化润色 Pass。
 
-    把已通过校验的初稿发给模型做一次「去 AI 味 + 小学高年级/初中生口吻」改写；
-    若当前任务使用的是 Gemini，则润色步骤自动切到更轻快的 gemini-flash-lite（gemini-3.5-flash-lite），
-    分摊免费额度池并加快响应；润色稿若仍完全通过 issues_of 且代码块数量不减，则采用润色稿，否则安全回退初稿。
+    把已通过校验的初稿先交给 gemini-flash-lite 做去 AI 味润色；调用失败或结果未通过校验时，
+    再尝试本任务原选模型。润色稿只有通过 issues_of 且代码块内容逐块与初稿完全一致时才采用，否则保留初稿。
     """
     current_model = getattr(ctx.llm, 'model', '') or ''
-    polish_model = GEMINI_LITE_MODEL if is_gemini_model(current_model) else None
+    polish_models = [GEMINI_LITE_MODEL]
+    if current_model and current_model not in polish_models:
+        polish_models.append(current_model)
     messages = [
         {'role': 'system', 'content': _HUMANIZE_SYSTEM},
         {
@@ -227,26 +228,27 @@ async def _humanize_pass(
             ),
         },
     ]
-    try:
-        if polish_model:
-            raw = await asyncio.to_thread(ctx.llm.chat, messages, model=polish_model)
-        else:
-            raw = await asyncio.to_thread(ctx.llm.chat, messages)
-    except Exception as e:
-        logs.append(f'step08: 独立润色调用失败（{e}），保留已过检初稿')
-        return draft_md
+    for model in polish_models:
+        try:
+            raw = await asyncio.to_thread(ctx.llm.chat, messages, model=model)
+        except Exception as e:
+            logs.append(f'step08: 润色模型 {model} 调用失败（{e}）')
+            continue
 
-    (ctx.work_root / 'llm_humanized.md').write_text(raw, encoding='utf-8')
-    polished = _strip_outer_fence(raw)
-    issues = issues_of(polished, pid)
-    if issues:
-        logs.append('step08: 独立润色稿未过校验（' + '；'.join(issues) + '），保留初稿')
-        return draft_md
-    if len(_code_blocks(polished)) != len(_code_blocks(draft_md)):
-        logs.append('step08: 独立润色稿代码块数量变化，保留初稿')
-        return draft_md
-    logs.append('step08: 独立通俗化润色完成并通过二次校验')
-    return polished
+        (ctx.work_root / 'llm_humanized.md').write_text(raw, encoding='utf-8')
+        polished = _strip_outer_fence(raw)
+        issues = issues_of(polished, pid)
+        if issues:
+            logs.append(f'step08: 润色模型 {model} 输出未过校验（' + '；'.join(issues) + '）')
+            continue
+        if _code_blocks(polished) != _code_blocks(draft_md):
+            logs.append(f'step08: 润色模型 {model} 改动了代码块，拒绝该稿')
+            continue
+        logs.append(f'step08: 润色模型 {model} 通过校验，采用润色稿')
+        return polished
+
+    logs.append('step08: 润色候选模型均失败或未通过校验，保留已过检初稿')
+    return draft_md
 
 
 class ProblemSolutionSkill(Skill):

@@ -2399,6 +2399,61 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
     }
 }
 
+/** 题目页侧栏：把当前题目追加到老师已备课、尚未结束的一节课堂练习。 */
+class DtojProblemAddClassroomHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    @param('lessonId', Types.ObjectId)
+    @param('trid', Types.String, true)
+    async post(domainId: string, pid: string | number, lessonId: ObjectId, trid = '') {
+        requireLessonTeacher(this);
+        const pdoc = await ProblemModel.get(domainId, pid);
+        if (!pdoc) throw new ProblemNotFoundError(domainId, pid);
+        await ProblemModel.getList(
+            domainId, [pdoc.docId], this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
+        );
+
+        const lesson = await lessonEditDoc(domainId, this, lessonId);
+        const groups = await lessonGroups(domainId, this);
+        if (!groups.some((group) => group.name === lesson.group)) {
+            throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+        }
+        const now = new Date();
+        if (lesson.endAt <= now) {
+            throw new ValidationError('lessonId', null, '这节课堂练习已结束，不能再添加题目。');
+        }
+        const currentPids = [...new Set((lesson.pids || []).map(Number))];
+        if (!currentPids.includes(pdoc.docId) && currentPids.length >= 50) {
+            throw new ValidationError('lessonId', null, '这节课堂练习已达到 50 道题上限。');
+        }
+
+        if (!currentPids.includes(pdoc.docId)) {
+            const result = await db.collection(LESSON_COLL).updateOne({
+                _id: lessonId,
+                domainId,
+                endAt: { $gt: now },
+                pids: { $ne: pdoc.docId },
+                $expr: { $lt: [{ $size: { $ifNull: ['$pids', []] } }, 50] },
+            }, {
+                $addToSet: { pids: pdoc.docId },
+                $set: { updatedAt: now },
+            });
+            if (!result.matchedCount) {
+                const latest = await db.collection(LESSON_COLL).findOne({ _id: lessonId, domainId });
+                if (!latest) throw new NotFoundError('classroom practice');
+                if (latest.endAt <= now) {
+                    throw new ValidationError('lessonId', null, '这节课堂练习已结束，不能再添加题目。');
+                }
+                if (!(latest.pids || []).includes(pdoc.docId) && (latest.pids || []).length >= 50) {
+                    throw new ValidationError('lessonId', null, '这节课堂练习已达到 50 道题上限。');
+                }
+            }
+        }
+
+        const query = /^[a-f\d]{24}$/i.test(trid) ? { trid } : {};
+        this.response.redirect = this.url('problem_detail', { pid: pdoc.pid || pdoc.docId, query });
+    }
+}
+
 class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('id', Types.ObjectId)
     @query('merged', Types.String, true)
@@ -2617,6 +2672,10 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_lesson_prep_new', '/lesson-prep/new', DtojLessonPrepNewHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_lesson_prep_edit', '/lesson-prep/:id/edit', DtojLessonPrepEditHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_lesson_prep_delete', '/lesson-prep/:id/delete', DtojLessonPrepDeleteHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route(
+        'dtoj_problem_add_classroom', '/p/:pid/add-classroom',
+        DtojProblemAddClassroomHandler, PRIV.PRIV_USER_PROFILE,
+    );
 
     // 作业列表按「只看自己的作业」重写过滤条件，见 DtojHomeworkMainHandler
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
@@ -2709,6 +2768,47 @@ export async function apply(ctx: Context) {
                 body.hwAdd.questionError = '这份客观题的题号、题面或答案配置无法自动拆分，请先检查题目内容和评测设置。';
             }
         }
+    });
+
+    // 题目页侧栏「添加到课堂练习」：仅列出当前教师可管理、还没结束的备课时间段。
+    ctx.on('handler/after/ProblemDetail#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        if (!body?.pdoc || !canManageGroups(that.user)) return;
+        const groups = await lessonGroups(that.args.domainId, that);
+        const now = new Date();
+        const filter: Record<string, any> = {
+            domainId: that.args.domainId,
+            group: { $in: groups.map((group) => group.name) },
+            endAt: { $gt: now },
+        };
+        if (!managesAllGroups(that.user)) filter.owner = that.user._id;
+        const docs = await db.collection(LESSON_COLL).find(filter)
+            .sort({ startAt: 1 }).limit(200).toArray();
+        const ownerIds = [...new Set(docs.map((lesson) => lesson.owner))];
+        const owners = ownerIds.length ? await UserModel.getList(that.args.domainId, ownerIds) : {};
+        const tz = that.user.timeZone || 'Asia/Shanghai';
+        const dateFrom = moment(now).tz(tz).format('YYYY-MM-DD');
+        const dateTo = docs.reduce((latest, lesson) => {
+            const endDate = moment(lesson.endAt).tz(tz).format('YYYY-MM-DD');
+            return endDate > latest ? endDate : latest;
+        }, dateFrom);
+        body.lessonAdd = {
+            isAdmin: managesAllGroups(that.user),
+            dateFrom,
+            dateTo,
+            lessons: docs.map((lesson) => ({
+                id: lesson._id.toHexString(),
+                title: lesson.title,
+                group: lesson.group,
+                start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+                end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+                startDate: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD'),
+                endDate: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD'),
+                teacher: owners[lesson.owner]?.displayName || owners[lesson.owner]?.uname || `#${lesson.owner}`,
+                count: (lesson.pids || []).length,
+                hasProblem: (lesson.pids || []).includes(body.pdoc.docId),
+            })),
+        };
     });
 
     // 作业答疑与进度，见 homeworkQA。

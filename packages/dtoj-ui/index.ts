@@ -2369,6 +2369,27 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         if (end <= start) throw new ValidationError('endAt');
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids);
         const now = new Date();
+        const mergeFilter: Record<string, any> = {
+            domainId, group, startAt: start, endAt: end,
+            trainingId: source.trainingId, trainingNodeId: source.trainingNodeId,
+        };
+        if (!managesAllGroups(this.user)) mergeFilter.owner = this.user._id;
+        const [mergeTarget] = await db.collection(LESSON_COLL).find(mergeFilter)
+            .sort({ createdAt: 1, _id: 1 }).limit(1).toArray();
+        if (mergeTarget) {
+            const mergedPids = [...new Set([...(mergeTarget.pids || []), ...source.pids])];
+            if (mergedPids.length > 50) {
+                throw new ValidationError('pids', null, '合并后的课堂题单超过 50 道上限，请先整理已有题单。');
+            }
+            await db.collection(LESSON_COLL).updateOne({ _id: mergeTarget._id, domainId }, {
+                $addToSet: { pids: { $each: source.pids } },
+                $set: { updatedAt: now },
+            });
+            this.response.redirect = this.url('dtoj_lesson_prep_edit', {
+                id: mergeTarget._id, query: { merged: '1' },
+            });
+            return;
+        }
         await db.collection(LESSON_COLL).insertOne({
             _id: new ObjectId(), domainId, owner: this.user._id, title: name, group,
             startAt: start, endAt: end, pids: source.pids,
@@ -2381,13 +2402,15 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
 
 class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('id', Types.ObjectId)
-    async get(domainId: string, id: ObjectId) {
+    @query('merged', Types.String, true)
+    async get(domainId: string, id: ObjectId, merged = '') {
         const [doc, groups, trainingOptions] = await Promise.all([
             lessonEditDoc(domainId, this, id), lessonGroups(domainId, this), lessonTrainingOptions(domainId, this),
         ]);
         this.view('dtoj_lesson_prep_edit', {
             groups: groups.map((group) => group.name),
             trainingOptions,
+            merged: merged === '1',
             lesson: {
                 id: doc._id.toHexString(), title: doc.title, group: doc.group,
                 startAt: lessonTimeText(doc.startAt), endAt: lessonTimeText(doc.endAt), pids: doc.pids.join(','),

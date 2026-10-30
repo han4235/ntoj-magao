@@ -46,6 +46,8 @@ async function ensureIndexes() {
         collection().createIndex({ domainId: 1, tid: 1, uid: 1, pid: 1, version: -1 }),
         collection().createIndex({ domainId: 1, tid: 1, uid: 1, pid: 1, createdAt: -1 }),
         collection().createIndex({ domainId: 1, contextType: 1, contextId: 1, uid: 1, pid: 1, version: -1 }),
+        collection().createIndex({ domainId: 1, createdAt: -1, _id: -1 }),
+        collection().createIndex({ domainId: 1, uid: 1, createdAt: -1, _id: -1 }),
     ]);
     indexesReady = true;
 }
@@ -148,6 +150,38 @@ export async function listTurtleArtworksForProblem(
     }
     const rows = await collection().find(query).sort({ createdAt: -1, _id: -1 }).limit(500).toArray();
     return rows as TurtleArtworkDoc[];
+}
+
+export async function listTurtleArtworksForRecordList(
+    domainId: string,
+    options: {
+        uid?: number;
+        pid?: number;
+        source?: 'practice' | 'contest';
+        limit?: number;
+    } = {},
+) {
+    await ensureIndexes();
+    const query: Record<string, any> = { domainId };
+    if (options.uid !== undefined) query.uid = options.uid;
+    if (options.pid !== undefined) query.pid = options.pid;
+    if (options.source === 'contest') {
+        query.$or = [
+            { contextType: 'homework' },
+            { tid: { $exists: true } },
+        ];
+    } else if (options.source === 'practice') {
+        query.$and = [
+            { contextType: { $ne: 'homework' } },
+            { tid: { $exists: false } },
+        ];
+    }
+    const limit = Math.max(1, Math.min(options.limit || 100, 500));
+    const [rows, total] = await Promise.all([
+        collection().find(query).sort({ createdAt: -1, _id: -1 }).limit(limit).toArray(),
+        collection().countDocuments(query),
+    ]);
+    return { rows: rows as TurtleArtworkDoc[], total };
 }
 
 export async function reviewTurtleArtwork(

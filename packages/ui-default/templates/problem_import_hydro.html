@@ -95,8 +95,8 @@
           </label>
           {% if handler.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM) %}
           <label class="hi-check">
-            <input type="checkbox" name="keepUser" value="on">
-            <span><strong>保留原作者</strong>仅当题包从本系统导出时使用，导入后题目标仍归原用户。</span>
+            <input type="checkbox" name="keepUser" value="on" checked>
+            <span><strong>保留原作者（默认）</strong>本系统导出的题包会按每道题的原作者记录，可恢复不同老师。其他来源的题包请取消勾选；若题包没有有效作者，则使用当前账号。</span>
           </label>
           {% endif %}
         </div>

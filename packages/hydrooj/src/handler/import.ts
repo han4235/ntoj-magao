@@ -23,7 +23,8 @@ class ProblemImportHydroHandler extends Handler {
             {
                 preferredPrefix,
                 progress: this.progress.bind(this),
-                operator: keepUser ? null : this.user._id,
+                operator: this.user._id,
+                preserveOwner: keepUser,
                 delSource: true,
                 hidden,
             },

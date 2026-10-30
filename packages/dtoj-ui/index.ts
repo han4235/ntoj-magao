@@ -4,7 +4,7 @@ import { escapeRegExp } from 'lodash';
 import * as yaml from 'js-yaml';
 import {
     canViewAllDomainRecords, ContestModel, ContestNotFoundError, Context, CreateError as Err, db, DocumentModel,
-    DomainModel, ForbiddenError, Handler,
+    DomainModel, ForbiddenError, formatHomeworkTitle, Handler,
     HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, NotFoundError, ObjectId, OplogModel, param,
     PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, STATUS,
     STATUS_SHORT_TEXTS,
@@ -1723,7 +1723,9 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
                 }
             }
             const tid = await ContestModel.add(
-                domainId, title, '', this.user._id, 'homework', beginAt, penaltySince, homeworkPids, false,
+                domainId,
+                await formatHomeworkTitle(domainId, title, this.user.displayName || this.user.uname, picked),
+                '', this.user._id, 'homework', beginAt, penaltySince, homeworkPids, false,
                 { penaltySince, penaltyRules: HOMEWORK_PENALTY_RULES, assign: picked },
             );
             this.response.redirect = this.url('homework_detail', { tid });

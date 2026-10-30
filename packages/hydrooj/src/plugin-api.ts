@@ -27,6 +27,7 @@ export * as ContestModel from './model/contest';
 export { default as TokenModel } from './model/token';
 export { default as UserModel } from './model/user';
 export { canViewAllDomainRecords } from './lib/recordVisibility';
+export { formatHomeworkTitle } from './lib/homeworkNaming';
 export { default as ProblemModel } from './model/problem';
 export { default as RecordModel } from './model/record';
 export { default as ScheduleModel } from './model/schedule';

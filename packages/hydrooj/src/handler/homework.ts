@@ -7,6 +7,7 @@ import {
     ContestNotFoundError, FileLimitExceededError, FileUploadError, HomeworkNotLiveError, NotAssignedError, ValidationError,
 } from '../error';
 import { PenaltyRules, Tdoc } from '../interface';
+import { formatHomeworkTitle } from '../lib/homeworkNaming';
 import { PERM } from '../model/builtin';
 import * as contest from '../model/contest';
 import * as discussion from '../model/discussion';
@@ -194,6 +195,7 @@ class HomeworkEditHandler extends Handler {
             extensionDays,
             penaltyRules: tid ? yaml.dump(tdoc.penaltyRules) : null,
             pids: tid ? tdoc.pids.join(',') : '',
+            homeworkTitleTeacher: this.user.displayName || this.user.uname,
             page_name: tid ? 'homework_edit' : 'homework_create',
         };
     }
@@ -234,7 +236,10 @@ class HomeworkEditHandler extends Handler {
         if (penaltySince.isAfter(endAt)) throw new ValidationError('extensionDays');
         await problem.getList(domainId, pids, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id, true);
         if (!tid) {
-            tid = await contest.add(domainId, title, content, this.user._id,
+            const homeworkTitle = await formatHomeworkTitle(
+                domainId, title, this.user.displayName || this.user.uname, assign,
+            );
+            tid = await contest.add(domainId, homeworkTitle, content, this.user._id,
                 'homework', beginAt.toDate(), endAt.toDate(), pids, rated,
                 { penaltySince: penaltySince.toDate(), penaltyRules, assign });
         } else {

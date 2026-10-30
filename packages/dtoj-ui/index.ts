@@ -665,6 +665,58 @@ async function classroomGroupProgress(domainId: string, uids: number[], pids: nu
     return { rows, byPid };
 }
 
+/** 课堂成绩表：每位组员、每道题显示当前最新提交状态。 */
+async function classroomScoreboardRows(domainId: string, uids: number[], pids: number[]) {
+    const statusRows = await Promise.all(uids.map(async (uid) => [
+        uid,
+        pids.length ? await ProblemModel.getListStatus(domainId, uid, pids) : {},
+    ] as const));
+    const statusByUid = new Map<number, Record<number, any>>();
+    for (const [uid, statuses] of statusRows) statusByUid.set(uid, statuses);
+    const recordIds = [...new Map(statusRows.flatMap(([, statuses]) => Object.values(statuses)
+        .filter((status: any) => status.rid instanceof ObjectId)
+        .map((status: any) => [status.rid.toHexString(), status.rid] as const))).values()];
+    const records = recordIds.length ? await RecordModel.getMulti(domainId, {
+        _id: { $in: recordIds }, uid: { $in: uids }, pid: { $in: pids },
+    }).project<{ _id: ObjectId, uid: number, pid: number, status: number, contest?: ObjectId }>({
+        _id: 1, uid: 1, pid: 1, status: 1, contest: 1,
+    }).toArray() : [];
+    const recordById = new Map(records.map((record) => [record._id.toHexString(), record]));
+
+    return uids.map((uid) => {
+        let done = 0;
+        let submitted = 0;
+        let lastAt: Date | null = null;
+        const statuses = statusByUid.get(uid) || {};
+        const problems = pids.map((pid) => {
+            const status = statuses[pid];
+            if (!status) return { pid, state: 'todo', statusText: '—', rid: null };
+            const record = status.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
+            const statusCode = record?.status ?? status.status;
+            const statusKey = statusCode as STATUS;
+            const isAccepted = statusCode === STATUS.STATUS_ACCEPTED;
+            const isPending = [
+                STATUS.STATUS_WAITING, STATUS.STATUS_FETCHED,
+                STATUS.STATUS_COMPILING, STATUS.STATUS_JUDGING,
+            ].includes(statusKey);
+            const at = record?._id.getTimestamp?.()
+                || (status.rid instanceof ObjectId ? status.rid.getTimestamp() : null);
+            submitted += 1;
+            if (isAccepted) done += 1;
+            if (at && (!lastAt || at > lastAt)) lastAt = at;
+            return {
+                pid,
+                state: isAccepted ? 'accepted' : isPending ? 'pending' : 'attempted',
+                statusText: isAccepted ? 'AC'
+                    : isPending ? '评测中' : STATUS_SHORT_TEXTS[statusKey] || '已提交',
+                // 竞赛中的提交仍受竞赛成绩表规则保护；课堂表只链接可直接访问的常规提交。
+                rid: record && !record.contest ? record._id : null,
+            };
+        });
+        return { uid, done, submitted, total: pids.length, lastAt, problems };
+    }).sort((a, b) => (b.done - a.done) || (b.submitted - a.submitted) || (a.uid - b.uid));
+}
+
 /** 学生查看已开放课时的个人练习进度；仅返回当前登录者自己的题目状态。 */
 class DtojClassroomLessonHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
@@ -779,6 +831,71 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 progress: groupTotalCount ? Math.round(groupAcceptedCount * 100 / groupTotalCount) : 0,
             } : null,
             trainingId: lesson.trainingId,
+            scoreboardUrl: this.url('dtoj_classroom_scoreboard', { id }),
+        };
+    }
+}
+
+/** 课堂练习成绩表：只允许管理该组的老师和有隐藏成绩权限的账号查看全组数据。 */
+class DtojClassroomScoreboardHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async get(domainId: string, id: ObjectId) {
+        const lesson = await db.collection(LESSON_COLL).findOne({ _id: id, domainId });
+        if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
+
+        const managedGroups = await manageableGroups(domainId, this.user);
+        const managedGroup = managedGroups.find((group) => group.name === lesson.group);
+        const canViewGroupProgress = !!managedGroup
+            || this.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD);
+        if (!canViewGroupProgress) throw new NotAssignedError('classroom practice scoreboard', id);
+        const groupDoc = managedGroup || (await UserModel.listGroup(domainId, undefined, [lesson.group]))
+            .find((group) => group.name === lesson.group);
+        if (!groupDoc) throw new NotAssignedError('classroom practice group', lesson.group);
+
+        const rosterUids = [...new Set((groupDoc.uids || [])
+            .filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
+        const pids = [...new Set(lesson.pids || [])];
+        const pdict = pids.length ? await ProblemModel.getList(
+            domainId, pids,
+            this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
+            false,
+        ) : {};
+        const problems = pids.filter((pid) => pdict[pid]?.pid).map((pid) => ({
+            pid,
+            title: pdict[pid].title,
+            url: this.url('problem_detail', { pid: pdict[pid].pid || pid }),
+        }));
+        const visiblePids = problems.map((problem) => problem.pid);
+        const [scoreRows, udict, studentNotes] = await Promise.all([
+            classroomScoreboardRows(domainId, rosterUids, visiblePids),
+            UserModel.getListForRender(domainId, rosterUids, false),
+            studentNotesForUsers(domainId, rosterUids),
+        ]);
+        const rows = scoreRows.map((row, index) => ({ ...row, rank: row.submitted ? index + 1 : 0 }));
+        const tz = this.user.timeZone || 'Asia/Shanghai';
+        const now = new Date();
+
+        this.response.template = 'classroom_scoreboard.html';
+        this.response.body = {
+            title: lesson.title,
+            group: lesson.group,
+            start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+            end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
+            state: now < lesson.endAt ? '进行中' : '已结束',
+            stateKey: now < lesson.endAt ? 'live' : 'done',
+            lessonId: id,
+            problems,
+            rows,
+            udict,
+            studentNotes,
+            memberCount: rosterUids.length,
+            boardCount: rows.filter((row) => row.submitted > 0).length,
+            canViewRecords: canViewAllDomainRecords(this.user) || this.user.hasPerm(PERM.PERM_VIEW_RECORD),
+            scoreboardUrl: this.url('dtoj_classroom_scoreboard', { id }),
+            scoreboardTdoc: {
+                domainId, docId: id, title: lesson.title, rule: 'homework',
+                beginAt: lesson.startAt, endAt: lesson.endAt,
+            },
         };
     }
 }
@@ -2455,6 +2572,10 @@ export async function apply(ctx: Context) {
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
     dropEarlierRoutes(ctx, ['/homework']);
     ctx.Route('dtoj_classroom_lesson', '/homework/classroom/:id', DtojClassroomLessonHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route(
+        'dtoj_classroom_scoreboard', '/homework/classroom/:id/scoreboard',
+        DtojClassroomScoreboardHandler, PRIV.PRIV_USER_PROFILE,
+    );
 
     // 撤销认领。core 没有这个接口，见 DtojHomeworkUnclaimHandler
     ctx.Route('homework_unclaim', '/homework/:tid/unclaim', DtojHomeworkUnclaimHandler, PERM.PERM_ATTEND_HOMEWORK);

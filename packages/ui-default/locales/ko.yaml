@@ -599,7 +599,8 @@ Clear: 지우기
 Close: 닫기
 Error: 오류
 Turtle Graphics: 터틀 그래픽
-Turtle Graphics Preview: Python 터틀 미리보기 실행
+Turtle Graphics Open: 캔버스 열기
+Turtle Graphics Preview: Python 터틀 캔버스 열기
 Turtle Graphics Running: 그리는 중...
 Turtle Graphics Completed: 그리기 완료
 Turtle Graphics Failed: 그리기 실패

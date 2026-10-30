@@ -13,6 +13,7 @@ export default function reducer(state = {
   turtlePreview: {
     visible: false,
     runId: 0,
+    pendingRun: false,
     restorePretestVisible: null,
     lastRun: null,
   },
@@ -157,7 +158,9 @@ export default function reducer(state = {
         activePage: newPage,
       };
     }
+    case 'SCRATCHPAD_TURTLE_PREVIEW_OPEN':
     case 'SCRATCHPAD_TURTLE_PREVIEW_RUN': {
+      const shouldRun = action.type === 'SCRATCHPAD_TURTLE_PREVIEW_RUN';
       const restorePretestVisible = state.turtlePreview.visible
         ? state.turtlePreview.restorePretestVisible
         : state.pretest.visible;
@@ -170,14 +173,20 @@ export default function reducer(state = {
         turtlePreview: {
           ...state.turtlePreview,
           visible: true,
-          runId: state.turtlePreview.runId + 1,
           restorePretestVisible,
-          lastRun: null,
+          ...(shouldRun ? {
+            runId: state.turtlePreview.runId + 1,
+            pendingRun: true,
+            lastRun: null,
+          } : {}),
         },
       };
     }
     case 'SCRATCHPAD_TURTLE_PREVIEW_STARTED':
-      return { ...state, turtlePreview: { ...state.turtlePreview, lastRun: null } };
+      return {
+        ...state,
+        turtlePreview: { ...state.turtlePreview, pendingRun: false, lastRun: null },
+      };
     case 'SCRATCHPAD_TURTLE_PREVIEW_RESULT':
       return { ...state, turtlePreview: { ...state.turtlePreview, lastRun: action.payload } };
     case 'SCRATCHPAD_TURTLE_PREVIEW_CLEAR':
@@ -192,6 +201,7 @@ export default function reducer(state = {
         turtlePreview: {
           ...state.turtlePreview,
           visible: false,
+          pendingRun: false,
           restorePretestVisible: null,
         },
       };

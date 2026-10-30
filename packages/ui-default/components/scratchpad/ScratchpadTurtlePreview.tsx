@@ -28,9 +28,73 @@ interface TurtlePreviewState {
 }
 
 const MAX_OUTPUT_LENGTH = 50000;
-const MAX_EXECUTION_TIME_MS = 60000;
+const TURTLE_IDLE_TIMEOUT_MS = 60000;
+const MAX_TURTLE_DRAW_OPERATIONS = 1000000;
 const INITIAL_LAYOUT_STABILIZE_MS = 120;
 const TURTLE_CANVAS_ID = 'scratchpad-turtle-canvas';
+const TURTLE_DRAW_METHODS = [
+  'arc', 'arcTo', 'beginPath', 'bezierCurveTo', 'clearRect', 'closePath', 'drawImage', 'ellipse',
+  'fill', 'fillRect', 'fillText', 'lineTo', 'moveTo', 'putImageData', 'quadraticCurveTo', 'rect',
+  'stroke', 'strokeRect', 'strokeText',
+];
+
+type TurtleRunawayReason = 'idle-timeout' | 'drawing-limit' | null;
+
+interface TurtleRunawayGuard {
+  dispose: () => void;
+  getReason: () => TurtleRunawayReason;
+}
+
+function installTurtleRunawayGuard(Sk: any, target: HTMLDivElement): TurtleRunawayGuard {
+  const contextPrototype = (window as any).CanvasRenderingContext2D?.prototype;
+  const originalDescriptors = new Map<string, PropertyDescriptor>();
+  let drawOperations = 0;
+  let reason: TurtleRunawayReason = null;
+  let disposed = false;
+  let lastDrawAt = Date.now();
+  const idleTimer = window.setInterval(() => {
+    if (reason !== null || Date.now() - lastDrawAt < TURTLE_IDLE_TIMEOUT_MS) return;
+    reason = 'idle-timeout';
+    Sk.execLimit = 1;
+    Sk.execStart = 0;
+  }, 1000);
+
+  if (contextPrototype) {
+    for (const method of TURTLE_DRAW_METHODS) {
+      const descriptor = Object.getOwnPropertyDescriptor(contextPrototype, method);
+      if (typeof descriptor?.value !== 'function') continue;
+      originalDescriptors.set(method, descriptor);
+      const original = descriptor.value;
+      Object.defineProperty(contextPrototype, method, {
+        ...descriptor,
+        value: function (this: CanvasRenderingContext2D, ...args: any[]) {
+          if (!disposed && reason === null && target.contains(this.canvas)) {
+            drawOperations += 1;
+            lastDrawAt = Date.now();
+            if (drawOperations > MAX_TURTLE_DRAW_OPERATIONS) {
+              reason = 'drawing-limit';
+              Sk.execLimit = 1;
+              Sk.execStart = 0;
+            }
+          }
+          return original.apply(this, args);
+        },
+      });
+    }
+  }
+
+  return {
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      window.clearInterval(idleTimer);
+      for (const [method, descriptor] of originalDescriptors) {
+        Object.defineProperty(contextPrototype, method, descriptor);
+      }
+    },
+    getReason: () => reason,
+  };
+}
 
 const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: any) => ({
   code: state.editor.code,
@@ -59,6 +123,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
   private resizeObserver: ResizeObserver;
   private resizeFrame = 0;
   private initialRunTimer = 0;
+  private runawayGuard: TurtleRunawayGuard | null = null;
   private observedSize = { width: 0, height: 0 };
   private canvasSize = { width: 0, height: 0 };
   private runActive = false;
@@ -89,6 +154,8 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     window.removeEventListener('resize', this.handleResize);
     if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
     if (this.initialRunTimer) window.clearTimeout(this.initialRunTimer);
+    this.runawayGuard?.dispose();
+    this.runawayGuard = null;
     if (this.runtime) {
       this.runtime.TurtleGraphics?.stop?.();
       this.runtime.execLimit = 0;
@@ -143,6 +210,8 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     }
     this.initialRunStarted = true;
     this.paused = false;
+    this.runawayGuard?.dispose();
+    this.runawayGuard = null;
     const token = ++this.runToken;
     this.activeRunCode = this.props.code || '';
     this.runActive = true;
@@ -151,6 +220,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     this.props.started();
     this.setState({ output: '', running: true, error: '', status: i18n('Turtle Graphics Running') });
     this.target?.replaceChildren();
+    let runawayGuard: TurtleRunawayGuard | null = null;
 
     try {
       const imported = await import('skulpt');
@@ -174,6 +244,8 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
       });
       Sk.TurtleGraphics = turtleConfig;
       turtleConfig.reset?.();
+      runawayGuard = installTurtleRunawayGuard(Sk, this.target);
+      this.runawayGuard = runawayGuard;
       Sk.configure({
         __future__: Sk.python3,
         output: (text: string) => {
@@ -184,7 +256,9 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
           }));
         },
         read: builtinRead,
-        execLimit: MAX_EXECUTION_TIME_MS,
+        // Skulpt's execLimit is a wall-clock cap. The guard below only interrupts
+        // runs that stop making drawing progress or exceed the draw-operation budget.
+        execLimit: 0,
       });
 
       if (token !== this.runToken) return;
@@ -208,22 +282,31 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     } catch (error) {
       if (token === this.runToken) {
         const errorMessage = error instanceof Error ? error.message : String(error);
-        const timedOut = (error as any)?.tp$name === 'TimeLimitError'
+        const runawayReason = runawayGuard?.getReason();
+        const timedOut = Boolean(runawayReason)
+          || (error as any)?.tp$name === 'TimeLimitError'
           || (error as any)?.name === 'TimeLimitError'
           || errorMessage.includes('Program exceeded run time limit');
+        const displayError = runawayReason === 'drawing-limit'
+          ? i18n('Turtle Graphics Drawing Limit Message')
+          : runawayReason === 'idle-timeout' || timedOut
+            ? i18n('Turtle Graphics Timeout Message')
+            : errorMessage;
         this.props.result({
           code: this.activeRunCode,
           status: timedOut ? 'timeout' : 'failed',
           output: this.runOutput,
-          error: errorMessage,
+          error: displayError,
         });
         this.setState({
           running: false,
           status: timedOut ? i18n('Turtle Graphics Timed Out') : i18n('Turtle Graphics Failed'),
-          error: timedOut ? i18n('Turtle Graphics Timeout Message') : errorMessage,
+          error: displayError,
         });
       }
     } finally {
+      runawayGuard?.dispose();
+      if (this.runawayGuard === runawayGuard) this.runawayGuard = null;
       if (token === this.runToken) {
         this.runActive = false;
         if (this.rerunAfterResize) {

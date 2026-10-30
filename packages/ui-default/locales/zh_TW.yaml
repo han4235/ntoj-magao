@@ -834,7 +834,8 @@ Turtle Graphics Running: 正在繪圖...
 Turtle Graphics Completed: 繪圖完成
 Turtle Graphics Failed: 繪圖執行失敗
 Turtle Graphics Timed Out: 繪圖逾時，已自動停止
-Turtle Graphics Timeout Message: 繪圖執行超過 60 秒，已自動停止。請檢查是否存在無限迴圈，或減少繪圖步驟。
+Turtle Graphics Timeout Message: 連續 60 秒沒有畫布繪圖操作，程式已自動停止。請檢查繪圖前是否存在無限迴圈。
+Turtle Graphics Drawing Limit Message: 繪圖操作過多，程式已自動停止。請檢查是否存在無限繪圖迴圈，或減少繪圖步驟。
 Turtle Graphics Paused: 繪圖已暫停
 Run: 執行
 Pause: 暫停

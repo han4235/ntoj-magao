@@ -18,12 +18,31 @@
   {{ set(UiContext, 'getSubmissionsUrl', url('record_main', query={fullStatus:'true', pid:pdoc.docId, tid:tdoc.docId})) }}
   {{ set(UiContext, 'getRecordDetailUrl', url('record_detail', rid='{rid}', query={tid:tdoc.docId})) }}
   {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId + "&tid=" + tdoc.docId) }}
+{% elif tdoc and tdoc.rule == 'homework' %}
+  {{ set(UiContext, 'canViewRecord', true) }}
+  {{ set(UiContext, 'postSubmitUrl', url('problem_submit', pid=pdoc.docId, query={tid:tdoc.docId})) }}
+  {{ set(UiContext, 'getSubmissionsUrl', url('record_main', query={fullStatus:'true', pid:pdoc.docId, tid:tdoc.docId})) }}
+  {{ set(UiContext, 'getRecordDetailUrl', url('record_detail', rid='{rid}', query={tid:tdoc.docId})) }}
+  {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId + "&tid=" + tdoc.docId) }}
 {% else %}
   {{ set(UiContext, 'canViewRecord', true) }}
   {{ set(UiContext, 'postSubmitUrl', url('problem_submit', pid=pdoc.docId)) }}
-  {{ set(UiContext, 'getSubmissionsUrl', url('record_main', query={fullStatus:'true', pid:pdoc.docId})) }}
+  {{ set(UiContext, 'getSubmissionsUrl', url('record_main', query={fullStatus:'true', pid:pdoc.docId, trid:handler.args.trid} if handler.args.trid else {fullStatus:'true', pid:pdoc.docId})) }}
   {{ set(UiContext, 'getRecordDetailUrl', url('record_detail', rid='{rid}')) }}
   {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId) }}
+{% endif %}
+{% if 'Turtle作品' in (pdoc.tag|default([])) and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
+  and (not tdoc or tdoc.rule == 'homework') %}
+  {% if tdoc and tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK) %}
+    {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={tid:tdoc.docId})) }}
+    {{ set(UiContext, 'turtleArtworkReviewRequired', true) }}
+  {% elif handler.args.trid %}
+    {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={trid:handler.args.trid})) }}
+    {{ set(UiContext, 'turtleArtworkReviewRequired', false) }}
+  {% elif not tdoc %}
+    {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId)) }}
+    {{ set(UiContext, 'turtleArtworkReviewRequired', false) }}
+  {% endif %}
 {% endif %}
 </script>
 {% if not tdoc %}
@@ -45,8 +64,6 @@
 {% include "dtoj_style.html" %}
 <style>
   .dtoj-problem { display: flex; flex-direction: column; gap: 12px; }
-  body.mode--turtle-project .dtoj-problem aside { display: none; }
-  body.mode--turtle-project .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
   body.mode--turtle-project .dtoj-problem-modes { display: none; }
   body.mode--turtle-project .dtoj-turtle-workshop {
     display: flex;
@@ -414,6 +431,7 @@
   }
   a.dtoj-side-submit:hover { background: var(--brand-deep); }
   .dtoj-side-submit.is-disabled { background: #d5dde4; color: #3e4c59; pointer-events: none; }
+  .dtoj-side-submit-hint { padding: 8px 6px 2px; color: var(--muted); font-size: 13px; line-height: 1.55; text-align: center; }
   .dtoj-problem .section.side { background: #fff; }
   .dtoj-problem .section--problem-sidebar { padding: 10px 8px; }
   .dtoj-problem .dtoj-homework-sidebar.section--problem-sidebar { padding: 16px; }
@@ -1127,7 +1145,9 @@
           <div class="dtoj-problem-modes">
             <button type="button" data-problem-focus>纯享模式</button>
             <button type="button" data-problem-wide>展开题目</button>
+            {% if 'Turtle作品' not in (pdoc.tag|default([])) %}
             <a data-problem-submit hidden href="{% if tdoc %}{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}{% elif handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId)) }}{% elif not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}javascript:showSignInDialog();{% elif not handler.user._dudoc.join %}/domain/join?target={{ pdoc.domainId }}{% else %}javascript:;{% endif %}">递交题目</a>
+            {% endif %}
           </div>
         </div>
         {% if tdoc and tdoc.pids|length <= 26 and tdoc.pids|length > 1 %}

@@ -42,6 +42,9 @@
   .dtoj-hw-grade .dtoj-hg-code { margin-top: 12px; }
   .dtoj-hw-grade .dtoj-hg-code summary { display: flex; align-items: center; width: fit-content; min-height: 44px; color: var(--grade-blue); font-size: 12px; font-weight: 700; cursor: pointer; }
   .dtoj-hw-grade .dtoj-hg-code pre { max-height: 340px; margin: 9px 0 0; padding: 13px 14px; overflow: auto; border: 1px solid var(--grade-line); border-radius: 11px; background: #f5f7fa; color: #172237; font: 12px/1.65 "JetBrains Mono", "Cascadia Code", monospace; white-space: pre; tab-size: 4; }
+  .dtoj-hw-grade .dtoj-hg-artwork { display: grid; gap: 12px; margin-top: 12px; }
+  .dtoj-hw-grade .dtoj-hg-artwork img { display: block; width: min(100%, 720px); max-height: 480px; object-fit: contain; object-position: left top; border: 1px solid var(--grade-line); border-radius: 12px; background: #fff; }
+  .dtoj-hw-grade .dtoj-hg-artwork a { width: fit-content; color: var(--grade-blue); font-size: 13px; font-weight: 700; }
   .dtoj-hw-grade .dtoj-hg-code-note,.dtoj-hw-grade .dtoj-hg-empty { margin: 10px 0 0; color: var(--grade-muted); font-size: 13px; line-height: 1.7; }
   .dtoj-hw-grade .dtoj-hg-review { display: grid; grid-template-columns: minmax(150px, 205px) minmax(0, 1fr); grid-template-areas: "outcome feedback" "actions feedback" "footer footer"; gap: 10px 12px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--grade-line); }
   .dtoj-hw-grade .dtoj-hg-review label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
@@ -144,6 +147,26 @@
                 <span class="dtoj-hg-status{{ ' is-pass' if problem.review.outcome == 'accepted' else '' }}">{{ '教师确认通过' if problem.review.outcome == 'accepted' else '教师要求订正' }}</span>
                 {% endif %}
               </div>
+              {% if problem.artwork %}
+              <div class="dtoj-hg-artwork">
+                <div class="dtoj-hg-meta"><span>作品版本：第 {{ problem.artwork.version }} 版</span>{% if problem.submittedAt %}<span>{{ datetimeSpan(problem.submittedAt)|safe }}</span>{% endif %}</div>
+                <div class="dtoj-hg-meta"><span>本次运行：{{ problem.artwork.runStatusText }}</span></div>
+                {% if problem.artwork.previewUrl %}
+                <a href="{{ problem.artwork.previewUrl }}" target="_blank" rel="noopener">查看画布截图原图</a>
+                <img src="{{ problem.artwork.previewUrl }}" alt="学生提交的 Turtle 作品画面">
+                {% else %}
+                <p class="dtoj-hg-code-note">本次没有可用画布截图，仍可根据运行信息和代码审核。</p>
+                {% endif %}
+                {% if problem.artwork.runError %}<details class="dtoj-hg-code" open><summary>运行错误</summary><pre><code>{{ problem.artwork.runError }}</code></pre></details>{% endif %}
+                {% if problem.artwork.runOutput %}<details class="dtoj-hg-code"><summary>查看程序输出</summary><pre><code>{{ problem.artwork.runOutput }}</code></pre></details>{% endif %}
+                {% if problem.codeAvailable %}
+                <details class="dtoj-hg-code"><summary>查看本版作品代码</summary><pre><code>{{ problem.code }}</code></pre></details>
+                {% else %}
+                <p class="dtoj-hg-code-note">当前账号没有查看作品代码的权限；仍可根据画面进行审核。</p>
+                {% endif %}
+                {% if problem.artwork.feedback %}<div class="dtoj-hg-saved"><strong>上次批改意见</strong><p>{{ problem.artwork.feedback }}</p></div>{% endif %}
+              </div>
+              {% endif %}
               {% if problem.rid %}
               <div class="dtoj-hg-meta">
                 <span>语言：{{ problem.lang or '未知' }}</span>
@@ -167,7 +190,28 @@
               </div>
               {% endif %}
 
-              {% if problem.isPending %}
+              {% if problem.artwork %}
+              {% if problem.canReviewArtwork %}
+              <form class="dtoj-hg-review" method="POST" action="{{ url('homework_artwork_review', tid=tdoc.docId) }}">
+                <input type="hidden" name="sid" value="{{ problem.artwork.id }}">
+                <input type="hidden" name="uid" value="{{ selected.uid }}">
+                <input type="hidden" name="pid" value="{{ problem.pid }}">
+                <label class="dtoj-hg-review-outcome">教师结论
+                  <select name="outcome" required>
+                    <option value="" disabled{% if problem.artwork.outcome == 'pending' %} selected{% endif %}>选择审核结果</option>
+                    <option value="revise"{% if problem.artwork.outcome == 'revise' %} selected{% endif %}>需要订正</option>
+                    <option value="accepted"{% if problem.artwork.outcome == 'accepted' %} selected{% endif %}>确认通过</option>
+                  </select>
+                </label>
+                <label class="dtoj-hg-review-feedback">批改意见
+                  <textarea name="feedback" maxlength="20000" placeholder="通过时可留空；要求订正时请写明修改方向。">{{ problem.artwork.feedback }}</textarea>
+                </label>
+                <div class="dtoj-hg-review-footer">
+                  <button class="dtoj-hg-button is-primary" type="submit">保存作品审核</button>
+                </div>
+              </form>
+              {% endif %}
+              {% elif problem.isPending %}
               <p class="dtoj-hg-empty">评测进行中，完成后再批改。</p>
               {% elif problem.rid and problem.canReviewCode %}
               {% if problem.isAccepted %}<p class="dtoj-hg-empty">自动评测已通过；仍可补充教师意见或发送附件。</p>{% endif %}

@@ -47,8 +47,8 @@ const mergeProps = (stateProps, dispatchProps, ownProps) => ({
 });
 
 export default connect(mapStateToProps, null, mergeProps)(class ScratchpadRecordsRowContainer extends React.PureComponent {
-  handleRowClick(ev, id) {
-    const url = substitute(
+  handleRowClick(ev, id, data) {
+    const url = data.kind === 'turtleArtwork' ? data.link : substitute(
       decodeURIComponent(UiContext.getRecordDetailUrl),
       { rid: id },
     );
@@ -57,10 +57,28 @@ export default connect(mapStateToProps, null, mergeProps)(class ScratchpadRecord
 
   render() {
     const { data } = this.props;
+    if (data.kind === 'turtleArtwork') {
+      const submittedAt = new Date(data.createdAt).getTime();
+      return (
+        <tr onClick={(ev) => this.handleRowClick(ev, data._id, data)}>
+          <td className="col--detail record-status--border">
+            <span className="record-status--text">海龟作品 · {data.outcome}</span>
+            <small>{data.runStatus} · 第 {data.version} 版</small>
+          </td>
+          <td className="col--memory">—</td>
+          <td className="col--time">—</td>
+          <td className="col--at">
+            <time data-tooltip={moment(submittedAt).format('YYYY-MM-DD HH:mm:ss')}>
+              <TimeAgo datetime={submittedAt} locale={i18n('timeago_locale')} />
+            </time>
+          </td>
+        </tr>
+      );
+    }
     const submitAt = mongoId(data._id).timestamp * 1000;
     // Is pretest
     return data.contest?.toString() === '000000000000000000000000' ? null : (
-      <tr onClick={(ev) => this.handleRowClick(ev, data._id)}>
+      <tr onClick={(ev) => this.handleRowClick(ev, data._id, data)}>
         <td className={`col--detail record-status--border ${STATUS_CODES[data.status]}`}>
           <span className={`icon record-status--icon ${STATUS_CODES[data.status]}`}></span>
           <span className="icol icol--pretest"></span>

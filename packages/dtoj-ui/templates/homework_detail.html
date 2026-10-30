@@ -68,6 +68,24 @@
   {% endif %}
 {% endmacro %}
 
+{% macro render_turtle_artwork(pid, artworks) %}
+  {% if artworks and artworks[pid] %}
+  {% set artwork = artworks[pid] %}
+  <div class="dtoj-hw-artwork-note {{ 'is-pass' if artwork.outcome == 'accepted' else ('is-revise' if artwork.outcome == 'revise' else '') }}">
+    <strong>作品第 {{ artwork.version }} 版 · {{ '老师已确认' if artwork.outcome == 'accepted' else ('请按意见修改' if artwork.outcome == 'revise' else '等待老师确认') }}</strong>
+    <details>
+      <summary>查看运行记录、画面和代码</summary>
+      <div>本次运行：{{ '尚未运行' if artwork.runStatus == 'not_run' else ('绘图完成' if artwork.runStatus == 'completed' else ('运行失败' if artwork.runStatus == 'failed' else ('运行超时' if artwork.runStatus == 'timeout' else ('已停止' if artwork.runStatus == 'stopped' else '运行结果未知')))) }}</div>
+      {% if artwork.previewPath %}<a href="{{ url('homework_artwork_preview', tid=tdoc.docId, sid=artwork._id) }}" target="_blank" rel="noopener">打开画布截图</a>{% endif %}
+      {% if artwork.runError %}<pre><code>{{ artwork.runError }}</code></pre>{% endif %}
+      {% if artwork.runOutput %}<div>程序输出</div><pre><code>{{ artwork.runOutput }}</code></pre>{% endif %}
+      {% if artwork.feedback %}<div class="typo richmedia">{{ artwork.feedback|markdown|safe }}</div>{% endif %}
+      <pre><code>{{ artwork.code }}</code></pre>
+    </details>
+  </div>
+  {% endif %}
+{% endmacro %}
+
 <style>
   .dtoj-hw-view .dtoj-hw-card {
     overflow: hidden;
@@ -430,6 +448,12 @@
   .dtoj-hw-view .dtoj-hw-review-note { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; white-space: normal; }
   .dtoj-hw-view .dtoj-hw-review-note.is-pass { background: #eef7f0; }
   .dtoj-hw-view .dtoj-hw-review-note.is-revise { background: #fbf3e5; }
+  .dtoj-hw-view .dtoj-hw-artwork-note { display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; font-size: 13px; }
+  .dtoj-hw-view .dtoj-hw-artwork-note.is-pass { background: #eef7f0; }
+  .dtoj-hw-view .dtoj-hw-artwork-note.is-revise { background: #fbf3e5; }
+  .dtoj-hw-view .dtoj-hw-artwork-note details { display: grid; gap: 8px; }
+  .dtoj-hw-view .dtoj-hw-artwork-note summary { cursor: pointer; color: var(--brand-deep); font-weight: 700; }
+  .dtoj-hw-view .dtoj-hw-artwork-note pre { max-width: 100%; max-height: 320px; overflow: auto; margin: 0; padding: 10px; border-radius: 8px; background: #f1f5f9; }
   .dtoj-hw-view .dtoj-hw-review-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; }
   .dtoj-hw-view .dtoj-hw-review-meta strong { color: var(--ink); font-size: 12px; }
   .dtoj-hw-view .dtoj-hw-review-meta span { color: var(--muted); font-size: 11px; }
@@ -888,6 +912,7 @@
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
                       {{ render_homework_review(pid, hwReviews) }}
+                      {{ render_turtle_artwork(pid, hwArtwork) }}
                       {% if hwCanManage %}
                       {% set assignedUsers = hwProblemAssignees[pid] %}
                       <details class="dtoj-hw-assignees">
@@ -927,6 +952,7 @@
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
                         {{ render_homework_review(pid, hwReviews) }}
+                        {{ render_turtle_artwork(pid, hwArtwork) }}
                         {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                       </td>
                       <td class="col--submit-at">{{ datetimeSpan(rdoc._id)|safe }}</td>
@@ -939,6 +965,7 @@
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
                         {{ render_homework_review(pid, hwReviews) }}
+                        {{ render_turtle_artwork(pid, hwArtwork) }}
                         {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                       </td>
                       <td class="col--submit-at">-</td>
@@ -947,6 +974,7 @@
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
                       {{ render_homework_review(pid, hwReviews) }}
+                      {{ render_turtle_artwork(pid, hwArtwork) }}
                       {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
                     </td>
                   {% endif %}

@@ -1,5 +1,5 @@
 <div class="section__body typo richmedia" data-fragment-id="problem-description">
-  {% if not pdoc.data.length and not pdoc.reference %}
+  {% if not pdoc.data.length and not pdoc.reference and 'Turtle作品' not in (pdoc.tag|default([])) %}
     <blockquote class="warn">
       <p>{{ _('No {0} at current.').format(_("testdata")) }}</p>
     </blockquote>

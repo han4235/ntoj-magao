@@ -12,7 +12,8 @@ import {
 } from 'hydrooj';
 import {
     askHomeworkQuestion, bridgeInboxReply, listHomeworkProgress, listHomeworkQuestions,
-    notifyHomeworkAttended, notifyHomeworkCompleted, notifyHomeworkReviewed, replyHomeworkQuestion,
+    notifyHomeworkArtworkSubmitted, notifyHomeworkAttended, notifyHomeworkCompleted, notifyHomeworkReviewed,
+    replyHomeworkQuestion,
 } from './homeworkQA';
 import {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, listHomeworkReviews, markHomeworkReviewNotified,
@@ -34,6 +35,11 @@ import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import { splitObjectiveQuestions } from './homeworkObjective';
+import {
+    createTurtleArtwork, getTurtleArtwork, listLatestTurtleArtworks,
+    listTurtleArtworksForProblem, reviewTurtleArtwork,
+} from './turtleArtwork';
+export { getTurtleArtwork, listTurtleArtworksForProblem };
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
@@ -968,6 +974,201 @@ async function currentHomeworkSubmission(
     return { tdoc, rdoc };
 }
 
+class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
+    @param('pid', Types.PositiveInt)
+    @param('code', Types.String)
+    @param('runStatus', Types.String, true)
+    @param('runOutput', Types.String, true)
+    @param('runError', Types.String, true)
+    @param('tid', Types.ObjectId, true)
+    @param('trid', Types.ObjectId, true)
+    async post(
+        domainId: string, pid: number, code: string, runStatus = 'not_run',
+        runOutput = '', runError = '', tid?: ObjectId, trid?: ObjectId,
+    ) {
+        this.response.type = 'application/json';
+        const pdoc = await ProblemModel.get(domainId, pid);
+        if (!pdoc || !(pdoc.tag || []).includes('Turtle作品')) throw new ProblemNotFoundError(domainId, pid);
+        if (pdoc.hidden && !this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
+            throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
+        }
+        if (!code.trim() || code.length > 100_000) throw new ValidationError('code', null, '作品代码不能为空，且不能超过 100,000 个字符。');
+        if (!['not_run', 'completed', 'failed', 'timeout', 'stopped'].includes(runStatus)) {
+            throw new ValidationError('runStatus', null, '作品运行状态无效。');
+        }
+        if (runOutput.length > 50_000 || runError.length > 20_000) {
+            throw new ValidationError('runOutput', null, '运行信息过长，请重新运行后提交。');
+        }
+        if (tid && trid) throw new ValidationError('tid', null, '作业和训练入口不能同时提交。');
+        let tdoc: any;
+        let contextType: 'homework' | 'training' | 'problem' = 'problem';
+        let contextId: ObjectId | undefined;
+        if (tid) {
+            tdoc = await ContestModel.get(domainId, tid);
+            if (tdoc?.rule !== 'homework' || !tdoc.pids.includes(pid)) throw new NotAssignedError('homework problem', pid);
+            if (canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_SUBMIT_PROBLEM);
+            const tsdoc = await ContestModel.getStatus(domainId, tid, this.user._id);
+            if (tdoc.homeworkCompletedAt || ContestModel.isDone(tdoc) || ContestModel.isNotStarted(tdoc)) {
+                throw new HomeworkNotLiveError(tid);
+            }
+            if (!tsdoc?.attend) throw new HomeworkNotAttendedError(this.user._id);
+            if (!homeworkRequiredPids(tdoc, this.user._id).includes(pid)) throw new NotAssignedError('homework problem', pid);
+            contextType = 'homework';
+            contextId = tid;
+        } else if (trid) {
+            const trainingDoc = await TrainingModel.get(domainId, trid);
+            if (!TrainingModel.getPids(trainingDoc.dag || []).includes(pid)) {
+                throw new ValidationError('trid', null, '本题不属于该训练课程。');
+            }
+            const status = await TrainingModel.getStatus(domainId, trid, this.user._id);
+            const canManageTraining = trainingDoc.owner === this.user._id
+                || this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+            if (!canManageTraining && !status?.enroll) throw new ForbiddenError(PERM.PERM_VIEW_TRAINING);
+            contextType = 'training';
+            contextId = trid;
+        } else if (!ProblemModel.canViewBy(pdoc, this.user)) {
+            throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM);
+        }
+
+        const rawPreview = this.request.files?.preview;
+        const preview = Array.isArray(rawPreview) ? rawPreview[0] : rawPreview;
+        let previewPath: string | undefined;
+        if (preview?.size) {
+            if (preview.size > 5 * 1024 * 1024) {
+                throw new ValidationError('preview', null, '画布截图不能超过 5 MB。');
+            }
+            if (preview.size < 24) throw new ValidationError('preview', null, '画布截图文件无效，请重新运行绘图后提交。');
+            const header = Buffer.alloc(24);
+            const fd = await import('node:fs/promises').then(({ open }) => open(preview.filepath, 'r'));
+            try {
+                await fd.read(header, 0, header.length, 0);
+            } finally {
+                await fd.close();
+            }
+            const isPng = header.subarray(0, 8)
+                .equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+            const hasIhdr = header.subarray(12, 16).equals(Buffer.from('IHDR'));
+            const width = header.readUInt32BE(16);
+            const height = header.readUInt32BE(20);
+            if (!isPng || !hasIhdr || !width || !height || width > 1600 || height > 1200) {
+                throw new ValidationError('preview', null, '作品截图格式或尺寸无效，请重新运行画布后提交。');
+            }
+        }
+
+        await this.limitRate('add_turtle_artwork', 60, 30, '{{user}}');
+        const id = randomUUID();
+        const contextPart = contextId?.toHexString() || 'problem';
+        if (preview?.size) {
+            previewPath = `turtle-artwork/${domainId}/${contextType}/${contextPart}/${this.user._id}/${pid}/${id}.png`;
+            await StorageModel.put(previewPath, preview.filepath, this.user._id);
+        }
+        try {
+            if (previewPath && !await StorageModel.getMeta(previewPath)) {
+                throw new ValidationError('preview', null, '作品截图保存失败，请重试。');
+            }
+            const submission = await createTurtleArtwork({
+                domainId,
+                contextType,
+                contextId,
+                ...(contextType === 'homework' ? { tid: contextId } : {}),
+                uid: this.user._id,
+                pid,
+                code,
+                previewPath,
+                runStatus: runStatus as 'not_run' | 'completed' | 'failed' | 'timeout' | 'stopped',
+                runOutput: runOutput.slice(0, 50_000),
+                runError: runError.slice(0, 20_000),
+            });
+            if (contextType === 'homework') {
+                await notifyHomeworkArtworkSubmitted(
+                    tdoc, this.user._id, pid, submission.version,
+                    `${this.url('homework_grade', { tid: contextId })}?uid=${this.user._id}#problem-${pid}`,
+                );
+            }
+            this.response.body = {
+                ok: true,
+                version: submission.version,
+                status: submission.outcome,
+                requiresReview: contextType === 'homework',
+            };
+        } catch (error) {
+            if (previewPath) await StorageModel.del([previewPath], this.user._id).catch(() => undefined);
+            throw error;
+        }
+    }
+}
+
+class DtojHomeworkArtworkReviewHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('outcome', Types.String)
+    @param('feedback', Types.String, true)
+    async post(
+        domainId: string, tid: ObjectId, sid: ObjectId, uid: number, pid: number,
+        outcome: string, feedback = '',
+    ) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+        await assertHomeworkGradeAccess(this, tdoc, uid);
+        if (!homeworkRequiredPids(tdoc, uid).includes(pid)) throw new NotAssignedError('homework problem', pid);
+        const submission = await getTurtleArtwork(domainId, sid);
+        if (!submission || !submission.tid?.equals(tid) || submission.uid !== uid || submission.pid !== pid) {
+            throw new NotFoundError('Turtle artwork submission');
+        }
+        const latest = await listLatestTurtleArtworks(domainId, tid, [uid], [pid]);
+        if (!latest[0]?._id.equals(sid)) throw new ValidationError('sid', null, '学生已有更新的作品，请刷新批改页。');
+        if (!['accepted', 'revise'].includes(outcome)) throw new ValidationError('outcome');
+        const text = feedback.trim();
+        if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+            throw new ValidationError('feedback', null, `批改意见不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
+        }
+        if (outcome === 'revise' && !text) throw new ValidationError('feedback', null, '要求订正时请填写修改意见。');
+        const changed = submission.outcome !== outcome || submission.feedback !== text;
+        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome as 'accepted' | 'revise', text);
+        if (changed) {
+            await notifyHomeworkReviewed(tdoc, this.user._id, uid, `${this.url('homework_detail', { tid })}#problem-${pid}`);
+        }
+        if (outcome === 'accepted' && submission.outcome !== 'accepted') {
+            const required = homeworkRequiredPids(tdoc, uid);
+            const [tsdoc, artworks] = await Promise.all([
+                ContestModel.getStatus(domainId, tid, uid),
+                listLatestTurtleArtworks(domainId, tid, [uid], required),
+            ]);
+            const artworkOutcomes = new Map<number, string>();
+            for (const item of artworks) artworkOutcomes.set(item.pid, item.outcome);
+            if (required.length && homeworkHasAcceptedPids(required, tsdoc?.journal || [], artworkOutcomes)) {
+                await notifyHomeworkCompleted(
+                    domainId, tdoc, uid, this.url('homework_detail', { tid }), required.length,
+                );
+            }
+        }
+        this.response.redirect = `${this.url('homework_grade', { tid })}?uid=${uid}#problem-${pid}`;
+    }
+}
+
+class DtojHomeworkArtworkPreviewHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, sid: ObjectId) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        const submission = await getTurtleArtwork(domainId, sid);
+        if (!submission || !submission.tid?.equals(tid)) throw new NotFoundError('Turtle artwork preview');
+        if (!canManageHomework(this, tdoc)
+            && (submission.uid !== this.user._id || !homeworkRequiredPids(tdoc, this.user._id).includes(submission.pid))) {
+            throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
+        }
+        if (!submission.previewPath || !await StorageModel.getMeta(submission.previewPath)) {
+            throw new NotFoundError('Turtle artwork preview');
+        }
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.redirect = await StorageModel.signDownloadLink(submission.previewPath, `作品第${submission.version}版.png`, false, 'user');
+    }
+}
+
 class DtojHomeworkGradeHandler extends DtojPageHandler {
     @param('tid', Types.ObjectId)
     @param('uid', Types.PositiveInt, true)
@@ -995,6 +1196,8 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
         const student: any = selected ? udict[selected.uid] : null;
         if (selected) {
             const required = homeworkRequiredPids(tdoc, selected.uid);
+            const turtleArtworks = await listLatestTurtleArtworks(domainId, tid, [selected.uid], required);
+            const artworkByPid = new Map(turtleArtworks.map((artwork) => [artwork.pid, artwork]));
             const tsdoc = await ContestModel.getStatus(domainId, tid, selected.uid);
             const entries = new Map<number, any>();
             for (const entry of tsdoc?.journal || []) if (required.includes(entry.pid)) entries.set(entry.pid, entry);
@@ -1014,22 +1217,45 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                 const rdoc = entry?.rid ? rdict.get(entry.rid.toHexString()) : null;
                 const status = rdoc?.status ?? entry?.status;
                 const review = entry?.rid ? reviewByRid.get(entry.rid.toHexString()) : null;
+                const artwork = artworkByPid.get(pid);
+                const isTurtleArtwork = !!(pdict[pid]?.tag || []).includes('Turtle作品');
                 return {
                     pid,
                     title: pdict[pid]?.title || `P${pid}`,
                     problemUrl: this.url('problem_detail', { pid }),
                     rid: rdoc?._id || entry?.rid || null,
                     recordUrl: entry?.rid ? this.url('record_detail', { rid: entry.rid }) : '',
-                    statusText: status === undefined ? '未提交' : (STATUS_SHORT_TEXTS[status as STATUS] || '已提交'),
-                    isAccepted: status === STATUS.STATUS_ACCEPTED,
-                    isPending: status !== undefined && isHomeworkJudgePending(status),
-                    submittedAt: rdoc?._id?.getTimestamp?.() || null,
+                    statusText: artwork
+                        ? (artwork.outcome === 'accepted' ? '作品已通过' : (artwork.outcome === 'revise' ? '需要订正' : '等待老师确认'))
+                        : status === undefined ? '未提交' : (STATUS_SHORT_TEXTS[status as STATUS] || '已提交'),
+                    isAccepted: artwork ? artwork.outcome === 'accepted' : status === STATUS.STATUS_ACCEPTED,
+                    isPending: artwork ? artwork.outcome === 'pending' : status !== undefined && isHomeworkJudgePending(status),
+                    submittedAt: rdoc?._id?.getTimestamp?.() || artwork?.createdAt || null,
                     lang: rdoc?.lang || '',
-                    codeAvailable: canReviewCode && typeof rdoc?.code === 'string' && !!rdoc.code.trim(),
-                    code: canReviewCode && typeof rdoc?.code === 'string' ? rdoc.code.slice(0, 12000) : '',
-                    codeTruncated: canReviewCode && typeof rdoc?.code === 'string' && rdoc.code.length > 12000,
+                    codeAvailable: canReviewCode && (typeof rdoc?.code === 'string' && !!rdoc.code.trim()
+                        || !!artwork?.code.trim()),
+                    code: canReviewCode ? (rdoc?.code || artwork?.code || '').slice(0, 12000) : '',
+                    codeTruncated: canReviewCode && (rdoc?.code || artwork?.code || '').length > 12000,
                     review: review || null,
+                    isTurtleArtwork,
+                    artwork: artwork ? {
+                        id: artwork._id,
+                        version: artwork.version,
+                        outcome: artwork.outcome,
+                        feedback: artwork.feedback,
+                        runStatus: artwork.runStatus,
+                        runStatusText: ({
+                            not_run: '尚未运行', completed: '绘图完成', failed: '运行失败',
+                            timeout: '运行超时', stopped: '已停止',
+                        } as Record<string, string>)[artwork.runStatus] || '运行结果未知',
+                        runOutput: artwork.runOutput,
+                        runError: artwork.runError,
+                        previewPath: artwork.previewPath,
+                        previewUrl: artwork.previewPath
+                            ? this.url('homework_artwork_preview', { tid, sid: artwork._id }) : '',
+                    } : null,
                     canReviewCode,
+                    canReviewArtwork: canManageHomework(this, tdoc),
                 };
             });
         }
@@ -2299,7 +2525,11 @@ export async function apply(ctx: Context) {
         body.hwProblemAssignees = tdoc.problemAssignees || {};
         const myRequiredPids = canManage ? [...tdoc.pids] : homeworkRequiredPids(tdoc, that.user._id);
         body.hwRequiredPids = myRequiredPids;
-        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid).length;
+        const myArtworkRows = canManage || !body.tsdoc?.attend
+            ? [] : await listLatestTurtleArtworks(tdoc.domainId, tdoc.docId, [that.user._id], myRequiredPids);
+        const myArtworkByPid = new Map(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
+        body.hwArtwork = Object.fromEntries(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
+        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid || myArtworkByPid.has(pid)).length;
         if (canManage) {
             const students = await homeworkAssignOptions(tdoc.domainId);
             const members = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
@@ -2309,7 +2539,11 @@ export async function apply(ctx: Context) {
         // 自己的完成度：每道题都 AC 才算做完。core 的 psdict 按查看者自己算，
         // 所以老师看这页时它永远是空的，不能拿它判断学生做没做完。
         body.hwSelfDone = !!body.tsdoc?.attend && tdoc.pids.length > 0
-            && homeworkHasAcceptedPids(myRequiredPids, body.tsdoc?.journal || []);
+            && homeworkHasAcceptedPids(
+                myRequiredPids,
+                body.tsdoc?.journal || [],
+                new Map<number, string>(myArtworkRows.map((artwork) => [artwork.pid, artwork.outcome] as const)),
+            );
         // 老师/管理员还要看得到全班每道题的通过情况，不只是自己的
         if (!canManage && !that.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD)) return;
         const progress = await listHomeworkProgress(tdoc.domainId, tdoc, stat?.roster);
@@ -2399,8 +2633,17 @@ export async function apply(ctx: Context) {
     ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade_save', '/homework/:tid/grade/save', DtojHomeworkGradeSaveHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route(
+        'homework_artwork_review', '/homework/:tid/artwork/review',
+        DtojHomeworkArtworkReviewHandler, PERM.PERM_VIEW_HOMEWORK,
+    );
+    ctx.Route(
+        'homework_artwork_preview', '/homework/:tid/artwork/:sid/preview',
+        DtojHomeworkArtworkPreviewHandler, PERM.PERM_VIEW_HOMEWORK,
+    );
+    ctx.Route(
         'homework_review_attachment', '/homework/:tid/grade/attachment/:uid/:pid/:rid/:aid',
         DtojHomeworkReviewAttachmentHandler, PERM.PERM_VIEW_HOMEWORK,
     );
     ctx.Route('homework_grade_ai', '/homework/:tid/grade/ai', DtojHomeworkGradeAiHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('turtle_artwork_submit', '/p/:pid/artwork', DtojTurtleArtworkSubmitHandler, PERM.PERM_SUBMIT_PROBLEM);
 }

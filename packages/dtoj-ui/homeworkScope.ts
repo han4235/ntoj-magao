@@ -2,6 +2,7 @@ import {
     ContestModel, ObjectId, RecordModel, STATUS, UserModel,
 } from 'hydrooj';
 import { homeworkRequiredPids } from './homeworkAssignments';
+import { listLatestTurtleArtworksForHomeworks } from './turtleArtwork';
 
 export { homeworkRequiredPids } from './homeworkAssignments';
 
@@ -143,14 +144,18 @@ export async function emptyHomeworks(domainId: string, tdocs: any[]) {
     return empty;
 }
 
-/** 一个学生应完成的题目是否全部通过。每题只看 journal 中最后一条记录。 */
-export function homeworkHasAcceptedPids(pids: number[], journal: any[]) {
+/** 一个学生应完成的题目是否全部通过。作品提交优先于历史 OJ 记录。 */
+export function homeworkHasAcceptedPids(
+    pids: number[], journal: any[], artworkOutcomes = new Map<number, string>(),
+) {
     const last = new Map<number, number>();
     for (const entry of journal || []) {
         if (!pids.includes(entry.pid)) continue;
         last.set(entry.pid, entry.status);
     }
-    return pids.every((pid) => last.get(pid) === STATUS.STATUS_ACCEPTED);
+    return pids.every((pid) => artworkOutcomes.has(pid)
+        ? artworkOutcomes.get(pid) === 'accepted'
+        : last.get(pid) === STATUS.STATUS_ACCEPTED);
 }
 
 /**
@@ -167,12 +172,21 @@ export async function myCompletedHomeworks(domainId: string, uid: number, tdocs:
     const rows = await ContestModel.getMultiStatus(domainId, {
         uid, docId: { $in: ids }, attend: { $gte: 1 },
     }).project({ docId: 1, journal: 1 }).toArray();
+    const artworks = await listLatestTurtleArtworksForHomeworks(domainId, ids, [uid]);
+    const outcomesByTid = new Map<string, Map<number, string>>();
+    for (const artwork of artworks) {
+        const key = String(artwork.tid);
+        if (!outcomesByTid.has(key)) outcomesByTid.set(key, new Map());
+        outcomesByTid.get(key)!.set(artwork.pid, artwork.outcome);
+    }
     const byTid = new Map<string, any>();
     for (const tdoc of tdocs) byTid.set(String(tdoc.docId), tdoc);
     for (const row of rows as any[]) {
         const tdoc = byTid.get(String(row.docId));
         if (tdoc && (tdoc.pids || []).length
-            && homeworkHasAcceptedPids(homeworkRequiredPids(tdoc, uid), row.journal || [])) {
+            && homeworkHasAcceptedPids(
+                homeworkRequiredPids(tdoc, uid), row.journal || [], outcomesByTid.get(String(row.docId)),
+            )) {
             out.add(String(row.docId));
         }
     }
@@ -196,6 +210,15 @@ export async function classCompletedHomeworks(
     const rows = await ContestModel.getMultiStatus(domainId, {
         docId: { $in: ids }, attend: { $gte: 1 },
     }).project({ docId: 1, uid: 1, journal: 1 }).toArray();
+    const artworks = await listLatestTurtleArtworksForHomeworks(
+        domainId, ids, [...new Set((rows as any[]).map((row) => row.uid))],
+    );
+    const outcomesByTidUid = new Map<string, Map<number, string>>();
+    for (const artwork of artworks) {
+        const key = `${artwork.tid}:${artwork.uid}`;
+        if (!outcomesByTidUid.has(key)) outcomesByTidUid.set(key, new Map());
+        outcomesByTidUid.get(key)!.set(artwork.pid, artwork.outcome);
+    }
     const byTid = new Map<string, Map<number, any[]>>();
     for (const row of rows as any[]) {
         const key = String(row.docId);
@@ -209,7 +232,9 @@ export async function classCompletedHomeworks(
         const submitted = byTid.get(key);
         if (!submitted) continue;
         if ([...roster].every((uid) => submitted.has(uid)
-            && homeworkHasAcceptedPids(homeworkRequiredPids(tdoc, uid), submitted.get(uid)))) {
+            && homeworkHasAcceptedPids(
+                homeworkRequiredPids(tdoc, uid), submitted.get(uid), outcomesByTidUid.get(`${key}:${uid}`),
+            ))) {
             out.add(key);
         }
     }

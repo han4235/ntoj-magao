@@ -1,7 +1,7 @@
 {% if page_name == 'homework_detail_problem' %}
   {% include "partials/problem_sidebar_information_card.html" %}
 {% endif %}
-{% if page_name == 'homework_detail_problem' and (model.contest.isOngoing(tdoc, tsdoc) or model.contest.isExtended(tdoc, tsdoc)) %}
+{% if page_name == 'homework_detail_problem' and 'Turtle作品' not in (pdoc.tag|default([])) and (model.contest.isOngoing(tdoc, tsdoc) or model.contest.isExtended(tdoc, tsdoc)) %}
 <div class="dtoj-side-submit-card scratchpad--hide">
 {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
   <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
@@ -36,7 +36,7 @@
         <span class="icon icon-flag"></span> {{ _('View Problem') }}
       </a></li>
     {% endif %}
-      {% if page_name != 'homework_detail_problem' %}
+      {% if page_name != 'homework_detail_problem' and 'Turtle作品' not in (pdoc.tag|default([])) %}
       <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'homework_detail_problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}">
         <span class="icon icon-send"></span> {{ _('Submit') }}
       </a></li>

@@ -1,0 +1,62 @@
+{% set page_name = "turtle_artwork_record" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-turtle-artwork-record-page">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head">
+        <a class="dtoj-record-back" href="{{ returnUrl }}">← 返回评测记录</a>
+        <h1>海龟作品记录</h1>
+        <div class="dtoj-rule" aria-hidden="true"></div>
+        <p><a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a></p>
+      </header>
+      <section class="dtoj-sheet dtoj-turtle-artwork-summary">
+        <div><span>提交者</span><strong>{{ udoc.uname|default('—') }}</strong></div>
+        <div><span>入口</span><strong>{% if contextType == 'homework' %}作业{% elif contextType == 'training' %}训练课程{% else %}普通题目{% endif %}</strong></div>
+        {% if contextTitle %}<div><span>所属内容</span><strong>{{ contextTitle }}</strong></div>{% endif %}
+        <div><span>作品版本</span><strong>第 {{ submission.version }} 版</strong></div>
+        <div><span>保存时间</span><strong>{{ datetimeSpan(submission.createdAt, false)|safe }}</strong></div>
+        <div><span>作品状态</span><strong>{% if submission.outcome == 'accepted' %}老师已确认{% elif submission.outcome == 'revise' %}需要修改{% elif submission.outcome == 'pending' %}等待老师确认{% else %}已保存{% endif %}</strong></div>
+        <div><span>运行状态</span><strong>{% if submission.runStatus == 'not_run' %}尚未运行{% elif submission.runStatus == 'completed' %}绘图完成{% elif submission.runStatus == 'timeout' %}运行超时{% elif submission.runStatus == 'stopped' %}已停止{% else %}运行失败{% endif %}</strong></div>
+      </section>
+      {% if submission.feedback %}
+      <section class="dtoj-sheet dtoj-turtle-artwork-feedback">
+        <h2>老师点评</h2><p>{{ submission.feedback }}</p>
+      </section>
+      {% endif %}
+      {% if previewUrl %}
+      <section class="dtoj-sheet dtoj-turtle-artwork-preview">
+        <h2>作品画面</h2><img src="{{ previewUrl }}" alt="第 {{ submission.version }} 版海龟绘图作品">
+      </section>
+      {% endif %}
+      <section class="dtoj-sheet dtoj-turtle-artwork-code">
+        <h2>作品代码</h2><pre><code>{{ submission.code }}</code></pre>
+      </section>
+      {% if submission.runOutput %}
+      <section class="dtoj-sheet dtoj-turtle-artwork-log">
+        <h2>运行输出</h2><pre>{{ submission.runOutput }}</pre>
+      </section>
+      {% endif %}
+      {% if submission.runError %}
+      <section class="dtoj-sheet dtoj-turtle-artwork-log is-error">
+        <h2>运行信息</h2><pre>{{ submission.runError }}</pre>
+      </section>
+      {% endif %}
+    </div>
+  </div>
+</div>
+<style>
+  .dtoj-turtle-artwork-record-page .dtoj-record-back { display: inline-block; margin-bottom: 12px; color: var(--muted); font-weight: 700; text-decoration: none; }
+  .dtoj-turtle-artwork-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 18px; padding: 22px; }
+  .dtoj-turtle-artwork-summary div { display: grid; gap: 6px; }
+  .dtoj-turtle-artwork-summary span { color: var(--muted); font-size: 13px; }
+  .dtoj-turtle-artwork-summary strong { color: var(--ink); }
+  .dtoj-turtle-artwork-record-page .dtoj-sheet { margin-bottom: 16px; padding: 22px; }
+  .dtoj-turtle-artwork-record-page h2 { margin: 0 0 14px; font-size: 19px; }
+  .dtoj-turtle-artwork-preview img { display: block; max-width: 100%; max-height: 720px; margin: auto; object-fit: contain; border: 1px solid var(--line); border-radius: 12px; }
+  .dtoj-turtle-artwork-code pre, .dtoj-turtle-artwork-log pre { overflow: auto; margin: 0; padding: 18px; border-radius: 12px; background: #f4f7fb; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .dtoj-turtle-artwork-log.is-error pre { color: #991b1b; background: #fff1f2; }
+  .dtoj-record-back:hover { color: var(--brand-deep); }
+</style>
+{% endblock %}

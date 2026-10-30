@@ -1,7 +1,21 @@
 {% if page_name == 'problem_detail' or page_name == 'problem_submit' %}
 {% include "partials/problem_sidebar_information_card.html" %}
 {% endif %}
-{% if page_name == 'problem_detail' %}
+{% set _isPythonProblem = 'Python' in (pdoc.tag|default([])) or 'Turtle作品' in (pdoc.tag|default([])) %}
+{% set _isTurtleProject = 'Turtle作品' in (pdoc.tag|default([])) %}
+{% if page_name == 'problem_detail' and _isTurtleProject
+  and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
+  and (not tdoc or (tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK))) %}
+<div class="dtoj-side-submit-card scratchpad--hide">
+  <a class="dtoj-side-submit" href="javascript:;" name="problem-sidebar__open-scratchpad" data-global-hotkey="alt+e">
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg>
+    {% if tdoc and tdoc.rule == 'homework' %}进入编辑器提交作品{% else %}进入编辑器保存作品{% endif %}
+  </a>
+  <div class="dtoj-side-submit-hint">
+    {% if tdoc and tdoc.rule == 'homework' %}运行绘图后提交，等待老师点评确认。{% else %}运行绘图后保存到评测记录，老师和你都能查看代码。{% endif %}
+  </div>
+</div>
+{% elif page_name == 'problem_detail' and not _isTurtleProject %}
 <div class="dtoj-side-submit-card scratchpad--hide">
 {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
   <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
@@ -55,7 +69,7 @@
         <span class="icon icon-flag"></span> {{ _('View Problem') }}
       </a></li>
     {% endif %}
-    {% if page_name != 'problem_detail' %}
+    {% if page_name != 'problem_detail' and not _isTurtleProject %}
     {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
       <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-send"></span> {{ _('Submit') }}
@@ -110,10 +124,12 @@
         <span class="icon icon-statistics"></span> 提交记录
       </a></li>
     {% endif %}
-    {% if handler.user.hasPerm(perm.PERM_EDIT_DOMAIN) %}
+    {% if handler.user.hasPerm(perm.PERM_EDIT_DOMAIN) and not _isPythonProblem %}
       <li class="menu__item"><a class="menu__link{% if page_name == 'problem_files' %} active{% endif %}" href="{{ url('problem_files', pid=pdoc.pid|default(pdoc.docId)) }}">
         <span class="icon icon-file"></span> {{ _('Files') }}
       </a></li>
+    {% endif %}
+    {% if handler.user.hasPerm(perm.PERM_EDIT_DOMAIN, perm.PERM_EDIT_PROBLEM) and not _isPythonProblem %}
       <li class="menu__item"><a class="menu__link{% if page_name == 'problem_statistics' %} active{% endif %}" href="{{ url('problem_statistics', pid=pdoc.pid|default(pdoc.docId)) }}">
         <span class="icon icon-statistics"></span> {{ _('Statistics') }}
       </a></li>
@@ -167,6 +183,7 @@
         </form>
       </li>
       {% endif %}
+      {% if not _isPythonProblem %}
       <li class="menu__item">
         {# 再生会重做标程与全部测试数据，完成后自动覆盖本题，先让用户确认再进任务页 #}
         <form method="post" action="{{ url('dtoj_ai_problem_sample', pid=pdoc.docId) }}"
@@ -178,6 +195,7 @@
         </form>
       </li>
       {% endif %}
+      {% endif %}
       <li class="menu__item"><a class="menu__link{% if page_name == 'problem_edit' %} active{% endif %}" href="{{ url('problem_edit', pid=pdoc.pid|default(pdoc.docId)) }}">
         <span class="icon icon-edit"></span> {{ _('Edit') }}
       </a></li>
@@ -187,7 +205,7 @@
         </a></li>
       {% endif %}
     {% endif %}
-    {% if page_name == 'problem_detail' and handler.user.hasPerm(perm.PERM_EDIT_DOMAIN) %}
+    {% if page_name == 'problem_detail' and handler.user.hasPerm(perm.PERM_EDIT_DOMAIN, perm.PERM_EDIT_PROBLEM) and not _isPythonProblem %}
       <li class="menu__seperator nojs--hide"></li>
       <li class="menu__item nojs--hide"><a class="menu__link" href="javascript:;" name="problem-sidebar__download">
         <span class="icon icon-download"></span> {{ _('Download') }}

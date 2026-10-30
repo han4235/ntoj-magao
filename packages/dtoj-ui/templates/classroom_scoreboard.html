@@ -1,0 +1,141 @@
+{% set page_name = 'homework_scoreboard' %}
+{% extends "layout/basic.html" %}
+{% import "components/user.html" as user with context %}
+{{ set(UiContext, 'tdoc', scoreboardTdoc) }}
+{{ set(UiContext, 'scoreboardUrl', scoreboardUrl) }}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-classroom-sb { gap: 18px; }
+  .dtoj-classroom-sb-back { margin: 0 0 8px; }
+  .dtoj-classroom-sb-back a { color: var(--muted); font-size: 14px; font-weight: 700; text-decoration: none; }
+  .dtoj-classroom-sb-back a:hover { color: var(--brand-deep); }
+  .dtoj-classroom-sb-hero,
+  .dtoj-classroom-sb-card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: rgba(255,255,255,.96); box-shadow: 0 14px 36px rgba(28,39,64,.07); }
+  .dtoj-classroom-sb-hero { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px 24px; padding: 24px 26px 22px; }
+  .dtoj-classroom-sb-hero-main { min-width: 0; flex: 1 1 320px; }
+  .dtoj-classroom-sb-kicker { margin: 0 0 8px; color: var(--muted); font-size: 13px; font-weight: 800; }
+  .dtoj-classroom-sb-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; }
+  .dtoj-classroom-sb-title { margin: 0; color: var(--ink); font: 800 clamp(24px, 3vw, 34px)/1.25 "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; letter-spacing: -.03em; overflow-wrap: anywhere; }
+  .dtoj-classroom-sb-state { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; color: var(--brand-deep); background: #e7eefb; font-size: 12px; font-weight: 800; white-space: nowrap; }
+  .dtoj-classroom-sb-state[data-state="done"] { color: var(--muted); background: #eef1f5; }
+  .dtoj-classroom-sb-sub { margin: 10px 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .dtoj-classroom-sb-facts { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
+  .dtoj-classroom-sb-facts > div { min-width: 90px; padding: 10px 14px; border: 1px solid var(--line); border-radius: 13px; background: #f8fafc; text-align: center; }
+  .dtoj-classroom-sb-facts dt { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-classroom-sb-facts dd { margin: 3px 0 0; color: var(--ink); font-size: 17px; font-weight: 800; }
+  .dtoj-classroom-sb-card-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 10px 20px; padding: 20px 22px; border-bottom: 1px solid var(--line); }
+  .dtoj-classroom-sb-card-head h2 { margin: 0; color: var(--ink); font-size: 19px; font-weight: 800; }
+  .dtoj-classroom-sb-card-head p { margin: 5px 0 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .dtoj-classroom-sb-tools { display: flex; align-items: center; gap: 10px; }
+  .dtoj-classroom-sb-filter { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 700; }
+  .dtoj-classroom-sb-filter select { min-width: 145px; }
+  .dtoj-classroom-sb-table-wrap { overflow: auto; }
+  .dtoj-classroom-sb-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+  .dtoj-classroom-sb-table th,
+  .dtoj-classroom-sb-table td { padding: 13px 15px; border-bottom: 1px solid var(--line); color: var(--ink); text-align: center; white-space: nowrap; }
+  .dtoj-classroom-sb-table th { position: sticky; top: 0; z-index: 1; background: #f6f8fb; color: var(--muted); font-size: 12px; font-weight: 800; }
+  .dtoj-classroom-sb-table th:nth-child(2),
+  .dtoj-classroom-sb-table td:nth-child(2) { min-width: 150px; text-align: left; }
+  .dtoj-classroom-sb-table tbody tr:last-child td { border-bottom: 0; }
+  .dtoj-classroom-sb-table tbody tr:hover td { background: #f8fafc; }
+  .dtoj-classroom-sb-rank { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 800; }
+  .dtoj-classroom-sb-user { display: inline-flex; align-items: center; gap: 7px; }
+  .dtoj-classroom-sb-count { font-variant-numeric: tabular-nums; font-weight: 800; }
+  .dtoj-classroom-sb-count.is-full { color: #166534; }
+  .dtoj-classroom-sb-status { display: inline-flex; align-items: center; justify-content: center; min-width: 54px; min-height: 28px; padding: 2px 9px; border-radius: 999px; background: #eef1f5; color: #64748b; font-size: 12px; font-weight: 800; text-decoration: none; }
+  .dtoj-classroom-sb-status.is-accepted { background: #e4f3ea; color: #166534; }
+  .dtoj-classroom-sb-status.is-pending { background: #e7eefb; color: #1d4ed8; }
+  .dtoj-classroom-sb-status.is-attempted { background: #fff0e5; color: #9a3412; }
+  .dtoj-classroom-sb-status:hover { filter: brightness(.97); }
+  .dtoj-classroom-sb-problem a { display: block; max-width: 180px; overflow: hidden; color: var(--ink); font-weight: 800; text-decoration: none; text-overflow: ellipsis; }
+  .dtoj-classroom-sb-problem a:hover { color: var(--brand-deep); }
+  .dtoj-classroom-sb-last { color: var(--muted) !important; font-size: 13px; }
+  .dtoj-classroom-sb-empty { padding: 32px 22px; color: var(--muted); text-align: center; }
+  .dtoj-classroom-sb-foot { margin: 0; padding: 14px 22px 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.6; }
+  @media (max-width: 700px) {
+    .dtoj-classroom-sb-hero { padding: 20px 18px; }
+    .dtoj-classroom-sb-facts { width: 100%; }
+    .dtoj-classroom-sb-facts > div { flex: 1; }
+    .dtoj-classroom-sb-card-head { padding: 16px; }
+    .dtoj-classroom-sb-table th, .dtoj-classroom-sb-table td { padding: 11px 12px; }
+    .dtoj-classroom-sb-foot { padding: 12px 16px 16px; }
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home dtoj-classroom-sb">
+    <div class="dtoj-shell">
+      <p class="dtoj-classroom-sb-back"><a href="{{ url('dtoj_classroom_lesson', id=lessonId) }}" data-dtoj-back-fallback="{{ url('dtoj_classroom_lesson', id=lessonId) }}">← 返回课堂练习</a></p>
+      <header class="dtoj-classroom-sb-hero">
+        <div class="dtoj-classroom-sb-hero-main">
+          <p class="dtoj-classroom-sb-kicker">{{ group }} · 课堂练习成绩表</p>
+          <div class="dtoj-classroom-sb-title-row">
+            <h1 class="dtoj-classroom-sb-title">{{ title }}</h1>
+            <span class="dtoj-classroom-sb-state" data-state="{{ stateKey }}">{{ state }}</span>
+          </div>
+          <p class="dtoj-classroom-sb-sub">{{ start }} 至 {{ end }} · 每道题显示最近一次提交状态</p>
+        </div>
+        <dl class="dtoj-classroom-sb-facts">
+          <div><dt>组员</dt><dd>{{ memberCount }}</dd></div>
+          <div><dt>题目</dt><dd>{{ problems.length }}</dd></div>
+          <div><dt>有提交</dt><dd>{{ boardCount }}</dd></div>
+        </dl>
+      </header>
+
+      <section class="dtoj-classroom-sb-card" aria-labelledby="dtoj-classroom-sb-title">
+        <header class="dtoj-classroom-sb-card-head">
+          <div><h2 id="dtoj-classroom-sb-title">成绩表</h2><p>按通过题数排序；{% if canViewRecords %}点击状态可打开常规提交记录。{% else %}当前账号只查看判题状态。{% endif %}</p></div>
+          <div class="dtoj-classroom-sb-tools">
+            <label class="dtoj-classroom-sb-filter"><span>筛选</span>
+              <select class="select filter" name="list">
+                <option value="all">所有组员</option>
+                <option value="star">已星标</option>
+                <option value="rank">有提交</option>
+              </select>
+            </label>
+          </div>
+        </header>
+        <div data-fragment-id="scoreboard">
+        {% if problems.length and rows.length %}
+        <div class="dtoj-classroom-sb-table-wrap">
+          <table class="data-table dtoj-classroom-sb-table">
+            <thead>
+              <tr>
+                <th scope="col">排名</th><th scope="col">组员</th><th scope="col">通过</th>
+                {% for problem in problems %}<th scope="col" class="dtoj-classroom-sb-problem"><a href="{{ problem.url }}" title="{{ problem.title }}">{{ problem.title }}</a></th>{% endfor %}
+                <th scope="col">最后提交</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in rows %}
+              <tr>
+                <td><span class="{{ 'rank--unrank' if row.rank == 0 }} dtoj-classroom-sb-rank">{{ '*' if row.rank == 0 else row.rank }}</span></td>
+                <td><span class="dtoj-classroom-sb-user">
+                  <button class="star user--{{ row.uid }}" data-uid="{{ row.uid }}"><span class="starred--hide"><span class="icon icon-star--outline" data-tooltip="星标"></span></span><span class="starred--show"><span class="icon icon-star" data-tooltip="取消星标"></span></span></button>
+                  {% if udict[row.uid] %}{{ user.render_inline(udict[row.uid], badge=false) }}{% else %}#{{ row.uid }}{% endif %}
+                </span>{% if studentNotes[row.uid] %}<br><span class="dtoj-classroom-note">（{{ studentNotes[row.uid] }}）</span>{% endif %}</td>
+                <td><span class="dtoj-classroom-sb-count{{ ' is-full' if row.total and row.done >= row.total }}">{{ row.done }} / {{ row.total }}</span></td>
+                {% for cell in row.problems %}
+                <td>
+                  {% if canViewRecords and cell.rid %}<a class="dtoj-classroom-sb-status is-{{ cell.state }}" href="{{ url('record_detail', rid=cell.rid) }}" title="打开最近提交记录">{{ cell.statusText }}</a>
+                  {% else %}<span class="dtoj-classroom-sb-status is-{{ cell.state }}" title="{{ '未提交' if cell.state == 'todo' else cell.statusText }}">{{ cell.statusText }}</span>{% endif %}
+                </td>
+                {% endfor %}
+                <td class="dtoj-classroom-sb-last">{% if row.lastAt %}{{ datetimeSpan(row.lastAt)|safe }}{% else %}-{% endif %}</td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <p class="dtoj-classroom-sb-foot">统计当前组员在本节题目上的最近提交，包含课堂开始前的记录。{% if canViewRecords %}代码是否可见仍按账号权限控制。{% endif %}</p>
+        {% elif not problems.length %}
+        <div class="dtoj-classroom-sb-empty">目前没有可显示的题目。</div>
+        {% else %}
+        <div class="dtoj-classroom-sb-empty">这个小组还没有成员。</div>
+        {% endif %}
+        </div>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

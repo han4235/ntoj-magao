@@ -767,6 +767,9 @@
               </form>
               {% endif %}
               <a class="dtoj-go is-plain" href="{{ url('homework_edit', tid=tdoc.docId) }}">编辑作业</a>
+              {% if hwCanCreateClassroomFromHomework %}
+              <a class="dtoj-alt" href="{{ classroomCreateUrl }}">转为课堂练习</a>
+              {% endif %}
               {% endif %}
             </div>
           </div>

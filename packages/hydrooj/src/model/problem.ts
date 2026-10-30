@@ -68,6 +68,7 @@ interface ProblemImportOptions {
     progress?: any;
     override?: boolean;
     operator?: number;
+    preserveOwner?: boolean;
     delSource?: boolean;
     hidden?: boolean;
 }
@@ -608,7 +609,9 @@ export class ProblemModel {
                     })).docId
                     : await ProblemModel.add(
                         ddoc._id, pid, title.trim(), overrideContent || pdoc.content?.toString() || 'No content',
-                        operator || pdoc.owner, tag, { hidden: options.hidden || pdoc.hidden, difficulty: pdoc.difficulty },
+                        options.preserveOwner && Number.isSafeInteger(pdoc.owner) && pdoc.owner > 0
+                            ? pdoc.owner : operator,
+                        tag, { hidden: options.hidden || pdoc.hidden, difficulty: pdoc.difficulty },
                     );
                 // TODO delete unused file when updating pdoc
                 for (const [f, loc] of await getFiles('testdata', 'attachments', 'generators', 'include')) {

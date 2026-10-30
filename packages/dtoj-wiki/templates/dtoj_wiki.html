@@ -2,33 +2,60 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_style.html" %}
+<style>
+  .dtoj-wiki-hero {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 28px;
+    padding: clamp(26px, 4vw, 42px);
+    border: 1px solid var(--line);
+    border-radius: 22px;
+    background: linear-gradient(125deg, #edf4ff 0%, #ffffff 58%, #edf8f7 100%);
+  }
+  .dtoj-wiki-eyebrow { margin: 0 0 8px; color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; }
+  .dtoj-wiki-hero h1 { margin: 0; font-size: clamp(30px, 4vw, 46px); font-weight: 800; letter-spacing: -.045em; line-height: 1.15; }
+  .dtoj-wiki-hero p { max-width: 62ch; margin: 12px 0 0; color: var(--muted); font-size: 16px; line-height: 1.75; }
+  .dtoj-wiki-count { flex: 0 0 auto; padding: 14px 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(255,255,255,.76); color: var(--ink-2); font-weight: 700; }
+  .dtoj-wiki-group { display: flex; flex-direction: column; gap: 16px; }
+  .dtoj-wiki-group > h2 { margin: 0; font-size: 22px; font-weight: 800; letter-spacing: -.025em; }
+  .dtoj-wiki-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 16px; }
+  .dtoj-wiki-card { display: flex; min-height: 178px; flex-direction: column; align-items: flex-start; padding: 22px; border: 1px solid var(--line); border-radius: 16px; background: #fff; color: inherit; text-decoration: none; transition: border-color .16s ease, transform .16s ease, box-shadow .16s ease; }
+  .dtoj-wiki-card:hover { transform: translateY(-2px); border-color: #9bb8d3; box-shadow: 0 12px 28px rgba(31, 55, 79, .08); }
+  .dtoj-wiki-card small { margin-bottom: 14px; color: var(--accent); font-size: 12px; font-weight: 800; letter-spacing: .06em; }
+  .dtoj-wiki-card h3 { margin: 0; font-size: 19px; font-weight: 800; line-height: 1.35; }
+  .dtoj-wiki-card p { margin: 10px 0 18px; color: var(--muted); line-height: 1.7; }
+  .dtoj-wiki-card span { margin-top: auto; color: var(--accent); font-weight: 800; }
+  @media (max-width: 620px) {
+    .dtoj-wiki-hero { align-items: flex-start; flex-direction: column; gap: 18px; }
+    .dtoj-wiki-count { padding: 10px 14px; }
+  }
+</style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell">
-      <article class="dtoj-panel">
-        <header class="dtoj-panel-head">
-          <div>
-            <h2>知识库索引</h2>
-            <p>这里是索引格子，不是题目列表，也没有正文库。</p>
-          </div>
-        </header>
+      <article class="dtoj-panel dtoj-wiki-hero">
+        <div>
+          <p class="dtoj-wiki-eyebrow">青石练习场 · 本地 Wiki</p>
+          <h1>Wiki 知识库</h1>
+          <p>整理竞赛环境安装、题目操作和编程工具说明，方便在本地快速查阅。</p>
+        </div>
+        <div class="dtoj-wiki-count">{{ groups[0].cells.length }} 篇操作指南</div>
       </article>
       {% for group in groups %}
-      <article class="dtoj-panel" id="{{ group.id }}">
-        <header class="dtoj-panel-head">
-          <div>
-            <h2>{{ group.title }}</h2>
-          </div>
-        </header>
-        <div class="dtoj-room">
+      <section class="dtoj-wiki-group" id="{{ group.id }}">
+        <h2>{{ group.title }}</h2>
+        <div class="dtoj-wiki-grid">
           {% for cell in group.cells %}
-          <a class="dtoj-tile" href="{{ url('dtoj_wiki_article', slug=cell.id) }}">
+          <a class="dtoj-wiki-card" href="{{ url('wiki_article', slug=cell.id) }}">
+            <small>操作指南</small>
             <h3>{{ cell.title }}</h3>
-            <p>占位文章</p>
+            <p>{{ cell.summary }}</p>
+            <span>阅读文章 <span aria-hidden="true">→</span></span>
           </a>
           {% endfor %}
         </div>
-      </article>
+      </section>
       {% endfor %}
     </div>
   </div>

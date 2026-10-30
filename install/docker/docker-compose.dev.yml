@@ -31,6 +31,7 @@ services:
     volumes:
       - ../../packages/dtoj-ui:/opt/hydro/packages/dtoj-ui
       - ../../packages/dtoj-home:/opt/hydro/packages/dtoj-home
+      - ../../packages/dtoj-wiki:/opt/hydro/packages/dtoj-wiki
       - ../../packages/dtoj-ai:/opt/hydro/packages/dtoj-ai
       # ui-default 逐子目录挂：backendlib 是题面渲染（含表格/公式）要改的地方，
       # templates 是页面模板。整个 ui-default 不能挂，镜像里它的 node_modules 有内容。

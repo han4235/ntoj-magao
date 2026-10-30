@@ -414,8 +414,8 @@
           </div>
         </li>
         {% elif item.name == 'dtoj_community' %}
-        <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_rank') %} nav--active{% endif %}">
-          <button type="button" class="nav__item dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_rank') %} nav--active{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-community">
+        <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_rank') or page_name.startsWith('dtoj_wiki') %} nav--active{% endif %}">
+          <button type="button" class="nav__item dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_rank') or page_name.startsWith('dtoj_wiki') %} nav--active{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-community">
             社区 <span class="dtoj-nav-caret" aria-hidden="true"></span>
           </button>
           <div class="dtoj-nav-panel" id="dtoj-nav-community" hidden>
@@ -425,6 +425,9 @@
             </a>
             <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_discuss') %} is-on{% endif %}" href="{{ url('discussion_main') }}">
               <strong>讨论</strong><small>交流题目与解法</small>
+            </a>
+            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" href="{{ url('wiki_main') }}">
+              <strong>Wiki</strong><small>浏览本地教程与知识文章</small>
             </a>
             <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_rank') %} is-on{% endif %}" href="{{ url('dtoj_rank') }}">
               <strong>等级分</strong><small>查看等级分排名</small>

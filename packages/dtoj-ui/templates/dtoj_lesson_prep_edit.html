@@ -96,10 +96,11 @@
   <header>
     <h1>{% if lesson %}编辑课时{% else %}新建课时{% endif %}</h1>
     {% if prefill %}
-    <p class="lead">已从作业带入标题、时间和题目。{% if prefill.groupNeedsSelection %}原作业没有唯一对应当前可管理的小组，请选择本次课堂练习的班级。{% else %}请核对预选小组和题目。{% endif %}保存会新建课堂练习，原作业保持不变。</p>
+    <p class="lead">已从作业带入标题、时间和题目。{% if prefill.groupNeedsSelection %}原作业没有唯一对应当前可管理的小组，请选择本次课堂练习的班级。{% else %}请核对预选小组和题目。{% endif %}提交后若已有同小组、同开始和结束时间、且题单来源一致的课时，会合并题目并沿用原课时标题。</p>
     {% else %}
-    <p class="lead">按北京时间安排一节课，选择题库题目或训练课程章节。开始时间到后，学生会在所属小组的作业页看到课堂练习。</p>
+    <p class="lead">按北京时间安排一节课，选择题库题目或训练课程章节。开始时间到后，学生会在所属小组的作业页看到课堂练习。若已有同小组、同开始和结束时间、且题单来源一致的课时，会合并到已有课时并沿用原课时标题。</p>
     {% endif %}
+    {% if merged %}<p class="lead">已合并到同小组、同时间的课堂练习，重复题目已去重；请检查合并后的题单。</p>{% endif %}
   </header>
   <form class="dtoj-prep-form" method="post" action="{% if lesson %}{{ url('dtoj_lesson_prep_edit', id=lesson.id) }}{% else %}{{ url('dtoj_lesson_prep_new') }}{% endif %}">
     <label>课时名称<input name="title" type="text" maxlength="100" required value="{{ editValues.title if editValues else '' }}" placeholder="例如：循环结构 · 第 1 课"></label>

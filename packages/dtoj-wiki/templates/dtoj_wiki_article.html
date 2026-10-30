@@ -2,21 +2,51 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_style.html" %}
+<style>
+  .dtoj-wiki-article-shell { max-width: 1100px; margin: 0 auto; }
+  .dtoj-wiki-crumb { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--muted); font-size: 14px; font-weight: 700; }
+  .dtoj-wiki-crumb a { color: var(--accent); text-decoration: none; }
+  .dtoj-wiki-crumb a:hover { text-decoration: underline; text-underline-offset: .18em; }
+  .dtoj-wiki-article-head { padding: clamp(22px, 3vw, 34px); border-bottom: 1px solid var(--line); }
+  .dtoj-wiki-article-head small { color: var(--accent); font-weight: 800; letter-spacing: .04em; }
+  .dtoj-wiki-article-head h1 { margin: 8px 0 10px; font-size: clamp(25px, 3vw, 36px); font-weight: 800; letter-spacing: -.035em; line-height: 1.25; }
+  .dtoj-wiki-article-head p { max-width: 75ch; margin: 0; color: var(--muted); line-height: 1.7; }
+  .dtoj-wiki-article-body { padding: clamp(22px, 3.5vw, 42px); }
+  .dtoj-wiki-content { max-width: 82ch; margin: 0 auto; font-size: 16px; line-height: 1.85; overflow-wrap: anywhere; }
+  .dtoj-wiki-content h2 { margin: 34px 0 14px; padding-bottom: 9px; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 1.35; }
+  .dtoj-wiki-content h2:first-child { margin-top: 0; }
+  .dtoj-wiki-content p { margin: 0 0 16px; }
+  .dtoj-wiki-content ul, .dtoj-wiki-content ol { margin: 0 0 18px; padding-left: 26px; }
+  .dtoj-wiki-content li { margin: 5px 0; }
+  .dtoj-wiki-content img { display: block; max-width: 100%; height: auto; margin: 18px auto 26px; border: 1px solid var(--line); border-radius: 12px; background: #f7f9fc; }
+  .dtoj-wiki-content blockquote { margin: 22px 0 0; padding: 14px 18px; border-left: 4px solid var(--accent); border-radius: 0 10px 10px 0; background: #f1f6fa; color: var(--ink-2); }
+  .dtoj-wiki-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+  .dtoj-wiki-source a { color: var(--accent); font-weight: 700; }
+  @media (max-width: 620px) { .dtoj-wiki-content { font-size: 15px; } }
+</style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
-    <div class="dtoj-shell">
+    <div class="dtoj-shell dtoj-wiki-article-shell">
+      <p class="dtoj-wiki-crumb"><a href="{{ url('wiki_main') }}">Wiki</a><span aria-hidden="true">/</span><span>{{ group }}</span></p>
       <article class="dtoj-panel">
-        <header class="dtoj-panel-head">
+        <header class="dtoj-wiki-article-head">
           <div>
-            <h2>{{ title }}</h2>
-            <p>{{ group }}</p>
+            <small>{{ group }}</small>
+            <h1>{{ title }}</h1>
+            <p>{{ summary }}</p>
           </div>
         </header>
-        <div class="dtoj-pad">
-          <p>这是一篇占位文章。正文库还没有接上，所以这里没有条目内容。</p>
-          <p class="dtoj-back"><a href="{{ url('dtoj_wiki') }}" data-dtoj-back-fallback="{{ url('dtoj_wiki') }}">返回 WIKI</a></p>
+        <div class="dtoj-wiki-article-body">
+          <div class="dtoj-wiki-content typo">{{ content | markdown | safe }}</div>
+          {% if source %}
+          <footer class="dtoj-wiki-source">
+            <span>原文来源：Hydro 题目文档</span>
+            <a href="{{ source }}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
+          </footer>
+          {% endif %}
         </div>
       </article>
+      <p class="dtoj-back"><a href="{{ url('wiki_main') }}" data-dtoj-back-fallback="{{ url('wiki_main') }}">返回 Wiki 索引</a></p>
     </div>
   </div>
 </div>

@@ -320,7 +320,7 @@
       <button type="button" class="dtoj-group-dialog__close" data-hw-add-close aria-label="{{ _('Close') }}">&times;</button>
     </div>
     <form method="post" action="{{ url('dtoj_problem_add_homework', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-hw-add-form" data-objective="{{ 'true' if hwAdd.objective else 'false' }}">
-      <p class="dtoj-group-dialog__hint">{% if hwAdd.objective %}客观题可逐题选择；再勾选要分给的分组或同学，提交后只布置选中的题目。{% else %}把这道题布置下去：勾选要分给的分组或同学。{% endif %}</p>
+      <p class="dtoj-group-dialog__hint">{% if hwAdd.objective %}客观题可逐题选择；再勾选要分给的分组或同学，提交后只布置选中的题目。{% else %}把这道题布置下去：勾选要分给的分组或同学。{% endif %} 创建后会自动整理为「老师名 · 标题简写 · 接收人/小组简称」。</p>
       <div class="dtoj-hw-add-body">
         <label class="dtoj-hw-add-field">作业标题
           <input type="text" name="title" value="{{ pdoc['title'] }}" maxlength="64" required>

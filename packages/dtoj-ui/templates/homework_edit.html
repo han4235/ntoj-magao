@@ -165,12 +165,15 @@
             <p class="dtoj-hw-note">标题会出现在作业列表、日历和同学的作业页上。</p>
             {{ form.form_text({
                 columns:12,
-                label:'Title',
+                label:'作业标题',
                 name:'title',
                 placeholder:_('title'),
                 value:tdoc['title']|default(''),
                 autofocus:true
             }) }}
+            {% if page_name != 'homework_edit' %}
+            <p class="dtoj-hw-note">创建后自动整理为「{{ homeworkTitleTeacher }} · 标题简写 · 接收人/小组简称」。未分配对象时显示“全体”。</p>
+            {% endif %}
           </section>
 
           <section class="dtoj-sheet dtoj-hw-sec">

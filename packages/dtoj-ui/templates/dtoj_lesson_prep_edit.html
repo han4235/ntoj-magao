@@ -92,22 +92,31 @@
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
   <div class="dtoj-shell dtoj-prep-edit">
-  <header><h1>{% if lesson %}编辑课时{% else %}新建课时{% endif %}</h1><p class="lead">按北京时间安排一节课，选择题库题目或训练课程章节。开始时间到后，学生会在所属小组的作业页看到课堂练习。</p></header>
+  {% set editValues = lesson or prefill %}
+  <header>
+    <h1>{% if lesson %}编辑课时{% else %}新建课时{% endif %}</h1>
+    {% if prefill %}
+    <p class="lead">已从作业带入标题、时间和题目。{% if prefill.groupNeedsSelection %}原作业没有唯一对应当前可管理的小组，请选择本次课堂练习的班级。{% else %}请核对预选小组和题目。{% endif %}保存会新建课堂练习，原作业保持不变。</p>
+    {% else %}
+    <p class="lead">按北京时间安排一节课，选择题库题目或训练课程章节。开始时间到后，学生会在所属小组的作业页看到课堂练习。</p>
+    {% endif %}
+  </header>
   <form class="dtoj-prep-form" method="post" action="{% if lesson %}{{ url('dtoj_lesson_prep_edit', id=lesson.id) }}{% else %}{{ url('dtoj_lesson_prep_new') }}{% endif %}">
-    <label>课时名称<input name="title" type="text" maxlength="100" required value="{{ lesson.title if lesson else '' }}" placeholder="例如：循环结构 · 第 1 课"></label>
-    <label>班级（分组）<select name="group" required><option value="">请选择班级</option>{% for group in groups %}<option value="{{ group }}"{% if lesson and group == lesson.group %} selected{% endif %}>{{ group }}</option>{% endfor %}</select></label>
+    <label>课时名称<input name="title" type="text" maxlength="100" required value="{{ editValues.title if editValues else '' }}" placeholder="例如：循环结构 · 第 1 课"></label>
+    <label>班级（分组）<select name="group" required><option value="">请选择班级</option>{% for group in groups %}<option value="{{ group }}"{% if editValues and group == editValues.group %} selected{% endif %}>{{ group }}</option>{% endfor %}</select></label>
     <div class="times">
-      <label>开始时间<input name="startAt" type="datetime-local" required value="{{ lesson.startAt if lesson else '' }}"><small>北京时间</small></label>
-      <label>结束时间<input name="endAt" type="datetime-local" required value="{{ lesson.endAt if lesson else '' }}"><small>需晚于开始时间</small></label>
+      <label>开始时间<input name="startAt" type="datetime-local" required value="{{ editValues.startAt if editValues else '' }}"><small>北京时间</small></label>
+      <label>结束时间<input name="endAt" type="datetime-local" required value="{{ editValues.endAt if editValues else '' }}"><small>需晚于开始时间</small></label>
     </div>
     <label>题单来源
       <select name="trainingChapter" data-training-chapter>
         <option value="">从题库手动选题</option>
-        {% for option in trainingOptions %}<option value="{{ option.value }}"{% if lesson and lesson.trainingChapter == option.value %} selected{% endif %}>{{ option.title }}（{{ option.count }} 题）</option>{% endfor %}
+        {% for option in trainingOptions %}<option value="{{ option.value }}"{% if editValues and editValues.trainingChapter == option.value %} selected{% endif %}>{{ option.title }}（{{ option.count }} 题）</option>{% endfor %}
       </select>
       <small>选择训练课程章节后，本节题单直接使用该章题目；课堂开始时，学生会自动加入这门课程，之后可继续学习。</small>
     </label>
-    <label data-manual-pids>本节题单<input class="dtoj-pids" name="pids" type="text" required value="{{ lesson.pids if lesson else '' }}" placeholder="输入题号或标题搜索"><small>手动选题时最多 50 道；选择训练章节后，此项由章节题单替代。</small></label>
+    <label data-manual-pids>本节题单<input class="dtoj-pids" name="pids" type="text" required value="{{ editValues.pids if editValues else '' }}" placeholder="输入题号或标题搜索"><small>手动选题时最多 50 道；选择训练章节后，此项由章节题单替代。</small></label>
+    {% if prefill and prefill.tooManyProblems %}<p class="lead">原作业超过 50 道题，课堂练习最多 50 道；请先调整题单再保存。</p>{% endif %}
     <div class="actions"><button type="submit">保存课时</button><a href="{{ url('dtoj_lesson_prep') }}">返回备课</a></div>
   </form>
   {% if lesson %}<form class="dtoj-prep-delete" method="post" action="{{ url('dtoj_lesson_prep_delete', id=lesson.id) }}" onsubmit="return confirm('确定删除这节备课？此操作无法撤销。')"><button type="submit">删除这节备课</button></form>{% endif %}

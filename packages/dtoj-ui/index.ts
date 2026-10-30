@@ -832,6 +832,10 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             } : null,
             trainingId: lesson.trainingId,
             scoreboardUrl: this.url('dtoj_classroom_scoreboard', { id }),
+            canCreateHomeworkFromLesson: this.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)
+                && canManageGroups(this.user)
+                && (managesAllGroups(this.user) || lesson.owner === this.user._id),
+            homeworkCreateUrl: this.url('homework_create', { query: { fromLesson: id.toHexString() } }),
         };
     }
 }
@@ -2322,9 +2326,31 @@ class DtojLessonPrepHandler extends DtojDataHandler {
 }
 
 class DtojLessonPrepNewHandler extends DtojDataHandler {
-    async get({ domainId }: { domainId: string }) {
+    @query('fromHomework', Types.ObjectId, true)
+    async get({ domainId }: { domainId: string }, fromHomework?: ObjectId) {
         const [groups, trainingOptions] = await Promise.all([lessonGroups(domainId, this), lessonTrainingOptions(domainId, this)]);
-        this.view('dtoj_lesson_prep_edit', { groups: groups.map((group) => group.name), trainingOptions, lesson: null });
+        let prefill = null;
+        if (fromHomework) {
+            const homework = await ContestModel.get(domainId, fromHomework);
+            if (homework.rule !== 'homework' || !canManageHomework(this, homework)) {
+                throw new PermissionError(PERM.PERM_EDIT_HOMEWORK);
+            }
+            const assignments: string[] = Array.isArray(homework.assign) ? homework.assign : [];
+            const assignedGroups = assignments
+                .filter((name: string) => groups.some((group) => group.name === name));
+            prefill = {
+                title: String(homework.title || '').slice(0, 100),
+                group: assignments.length === 1 && assignedGroups.length === 1 ? assignedGroups[0] : '',
+                groupNeedsSelection: assignments.length !== 1 || assignedGroups.length !== 1,
+                startAt: lessonTimeText(homework.beginAt),
+                endAt: lessonTimeText(homework.endAt),
+                pids: (homework.pids || []).join(','),
+                tooManyProblems: (homework.pids || []).length > 50,
+            };
+        }
+        this.view('dtoj_lesson_prep_edit', {
+            groups: groups.map((group) => group.name), trainingOptions, lesson: null, prefill,
+        });
     }
 
     @param('title', Types.String)
@@ -2612,6 +2638,29 @@ export async function apply(ctx: Context) {
         DtojProblemAddHomeworkHandler, PERM.PERM_CREATE_HOMEWORK,
     );
 
+    // 从课堂练习创建作业：只预填表单，新建作业，不修改原课堂练习。
+    ctx.on('handler/after/HomeworkEdit#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        if (body?.page_name !== 'homework_create') return;
+        const rawId = that.request.query.fromLesson;
+        const idText = Array.isArray(rawId) ? String(rawId[0] || '') : String(rawId || '');
+        if (!idText) return;
+        if (!ObjectId.isValid(idText)) throw new ValidationError('fromLesson');
+        const lesson = await lessonEditDoc(that.args.domainId, that, new ObjectId(idText));
+        const beginAt = moment(lesson.startAt).tz(that.user.timeZone || 'Asia/Shanghai');
+        const endAt = moment(lesson.endAt).tz(that.user.timeZone || 'Asia/Shanghai');
+        body.homeworkPrefill = {
+            title: String(lesson.title || '').slice(0, 100),
+            assign: lesson.group,
+            pids: (lesson.pids || []).join(','),
+            dateBeginText: beginAt.format('YYYY-M-D'),
+            timeBeginText: beginAt.format('H:mm'),
+            datePenaltyText: endAt.format('YYYY-M-D'),
+            timePenaltyText: endAt.format('H:mm'),
+            extensionDays: 0,
+        };
+    });
+
     // 弹层要的分组与人员清单。只给建得了作业的人算，学生看题目页时这一段直接跳过。
     ctx.on('handler/after/ProblemDetail#get', async (that) => {
         const body = that.response.body as Record<string, any> | undefined;
@@ -2647,6 +2696,10 @@ export async function apply(ctx: Context) {
         const tdoc = body?.tdoc;
         if (!tdoc || tdoc.rule !== 'homework') return;
         const canManage = canManageHomework(that, tdoc);
+        body.hwCanCreateClassroomFromHomework = canManage && canManageGroups(that.user);
+        body.classroomCreateUrl = that.url('dtoj_lesson_prep_new', {
+            query: { fromHomework: tdoc.docId.toHexString() },
+        });
         const questions = await listHomeworkQuestions(tdoc.domainId, tdoc, {
             uid: that.user._id, canManage,
         });

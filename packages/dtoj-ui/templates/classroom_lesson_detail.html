@@ -19,8 +19,12 @@
   .dtoj-classroom-hero h1 { margin: 0; color: var(--ink); font: 800 clamp(24px, 3vw, 34px)/1.25 "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; letter-spacing: -.03em; overflow-wrap: anywhere; }
   .dtoj-classroom-hero a.dtoj-classroom-score-link,
   .dtoj-classroom-hero a.dtoj-classroom-score-link:visited { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 16px; min-height: 52px; padding: 0 20px; border: 1px solid #1e40af; border-radius: 14px; color: #fff; background: #1e40af; box-shadow: 0 8px 18px rgba(30,64,175,.16); font-size: 14px; font-weight: 800; line-height: 1.4; text-decoration: none; white-space: nowrap; transition: background .15s ease, box-shadow .15s ease, transform .15s ease; }
+  .dtoj-classroom-hero a.dtoj-classroom-convert-link,
+  .dtoj-classroom-hero a.dtoj-classroom-convert-link:visited { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 52px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px; color: var(--brand-deep); background: #fff; font-size: 14px; font-weight: 800; line-height: 1.4; text-decoration: none; white-space: nowrap; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
+  .dtoj-classroom-hero a.dtoj-classroom-convert-link:hover { border-color: #bfd0e5; background: #f4f7fb; transform: translateY(-1px); }
   .dtoj-classroom-hero a.dtoj-classroom-score-link:hover { color: #fff; background: #173b9f; box-shadow: 0 10px 22px rgba(30,64,175,.2); transform: translateY(-1px); }
   .dtoj-classroom-hero a.dtoj-classroom-score-link:focus-visible { outline: 3px solid rgba(37,99,235,.32); outline-offset: 3px; }
+  .dtoj-classroom-hero a.dtoj-classroom-convert-link:focus-visible { outline: 3px solid rgba(37,99,235,.32); outline-offset: 3px; }
   .dtoj-classroom-score-link span { color: inherit; font-size: 18px; line-height: 1; }
   .dtoj-classroom-state { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; color: var(--brand-deep); background: #e7eefb; font-size: 12px; font-weight: 800; white-space: nowrap; }
   .dtoj-classroom-state[data-state="soon"] { color: #6b5528; background: #f8efd2; }
@@ -95,6 +99,7 @@
           <div class="dtoj-classroom-title-row">
             <h1 id="dtoj-classroom-title">{{ title }}</h1>
             {% if canViewGroupProgress %}<a class="dtoj-classroom-score-link" href="{{ scoreboardUrl }}">成绩查询 <span aria-hidden="true">→</span></a>{% endif %}
+            {% if canCreateHomeworkFromLesson %}<a class="dtoj-classroom-convert-link" href="{{ homeworkCreateUrl }}">转为作业</a>{% endif %}
           </div>
           <p class="dtoj-classroom-dates"><span><b>开始</b> {{ start }}</span><span><b>结束</b> {{ end }}</span></p>
         </div>

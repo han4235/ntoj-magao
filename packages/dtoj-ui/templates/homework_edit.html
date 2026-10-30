@@ -1,6 +1,7 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_style.html" %}
+{% set hwPrefill = homeworkPrefill|default(null) %}
 {#
   创建 / 编辑作业。表单字段全部沿用 components/form.html 的宏，
   因为 name="pids" / "assign" / "maintainer" / "langs" 会被
@@ -153,6 +154,8 @@
         <div class="dtoj-rule" aria-hidden="true"></div>
         {% if page_name == 'homework_edit' %}
         <p>改完点「保存」立即生效。动了开始、结束时间或题目，系统会重算所有同学的提交状态。</p>
+        {% elif hwPrefill %}
+        <p>已从课堂练习带入标题、小组、时间和题目。保存会新建作业，原课堂练习保持不变。</p>
         {% else %}
         <p>写好标题和收作业的时间，填上题号，再决定分给谁。提交后还能随时回来改。</p>
         {% endif %}
@@ -168,7 +171,7 @@
                 label:'作业标题',
                 name:'title',
                 placeholder:_('title'),
-                value:tdoc['title']|default(''),
+                value:(hwPrefill.title if hwPrefill else (tdoc['title']|default(''))),
                 autofocus:true
             }) }}
             {% if page_name != 'homework_edit' %}
@@ -185,7 +188,7 @@
                   label:'Begin Date',
                   name:'beginAtDate',
                   placeholder:'YYYY-mm-dd',
-                  value:dateBeginText,
+                  value:(hwPrefill.dateBeginText if hwPrefill else dateBeginText),
                   date:true,
                   row:false
               }) }}
@@ -194,7 +197,7 @@
                   label:'Begin Time',
                   name:'beginAtTime',
                   placeholder:'HH:MM',
-                  value:timeBeginText,
+                  value:(hwPrefill.timeBeginText if hwPrefill else timeBeginText),
                   time:true,
                   row:false
               }) }}
@@ -203,7 +206,7 @@
                   label:'End Date',
                   name:'penaltySinceDate',
                   placeholder:'YYYY-mm-dd',
-                  value:datePenaltyText,
+                  value:(hwPrefill.datePenaltyText if hwPrefill else datePenaltyText),
                   date:true,
                   row:false
               }) }}
@@ -212,7 +215,7 @@
                   label:'End Time',
                   name:'penaltySinceTime',
                   placeholder:'HH:MM',
-                  value:timePenaltyText,
+                  value:(hwPrefill.timePenaltyText if hwPrefill else timePenaltyText),
                   time:true,
                   row:false
               }) }}
@@ -222,7 +225,7 @@
                   columns:2,
                   label:'Extension (days)',
                   name:'extensionDays',
-                  value:extensionDays
+                  value:(hwPrefill.extensionDays if hwPrefill else extensionDays)
               }) }}
             </div>
           </section>
@@ -237,7 +240,7 @@
                   label:'Assign',
                   name:'assign',
                   placeholder:_('Group / UID'),
-                  value:tdoc.assign|default('')
+                  value:(hwPrefill.assign if hwPrefill else (tdoc.assign|default('')))
               }) }}
               {{ form.form_text({
                   row:false,
@@ -258,7 +261,7 @@
                 columns:12,
                 label:'Problems',
                 name:'pids',
-                value:pids
+                value:(hwPrefill.pids if hwPrefill else pids)
             }) }}
             {{ form.form_textarea({
                 columns:12,

@@ -139,6 +139,11 @@
         <span class="icon icon-calendar"></span> 添加作业
       </a></li>
     {% endif %}
+    {% if page_name == 'problem_detail' and lessonAdd %}
+      <li class="menu__item"><a class="menu__link" href="javascript:;" name="problem-sidebar__add-classroom" id="dtoj-classroom-add-open">
+        <span class="icon icon-calendar"></span> 添加到课堂练习
+      </a></li>
+    {% endif %}
     {% if page_name == 'problem_detail' and courseAdd and courseAdd.courses.length %}
       <li class="menu__item"><a class="menu__link" href="javascript:;" name="problem-sidebar__add-course" id="dtoj-course-add-open">
         <span class="icon icon-book"></span> 添加至课程
@@ -508,6 +513,168 @@
     questionsInput.value = questionPicks().filter(function (el) { return el.checked; })
       .map(function (el) { return el.value; }).join(',');
   });
+})();
+</script>
+{% endif %}
+{#
+  「添加到课堂练习」：从当前老师可管理的备课中选一节未结束的课时，按时间段追加当前题目。
+  课堂与题目都在服务端再次做权限、可见性、重复项和题数上限校验。
+#}
+{% if page_name == 'problem_detail' and lessonAdd %}
+<style>
+  .dtoj-classroom-add .dtoj-group-dialog__panel { width: min(560px, calc(100vw - 32px)); max-height: min(620px, calc(100vh - 32px)); }
+  .dtoj-classroom-add__filters { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 12px 20px 0; }
+  .dtoj-classroom-add__date-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 700; }
+  .dtoj-classroom-add__date-field input {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    height: 36px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #f8fafc;
+    color: var(--ink);
+    font: inherit;
+    font-size: 12px;
+  }
+  .dtoj-classroom-add__date-field input:focus { outline: none; border-color: var(--brand); background: #fff; box-shadow: 0 0 0 3px rgba(37,99,235,.16); }
+  .dtoj-classroom-add__range-separator { padding-bottom: 9px; color: var(--muted); font-size: 13px; }
+  .dtoj-classroom-add__filter-btn { flex: none; height: 36px; padding: 0 14px; white-space: nowrap; }
+  .dtoj-classroom-add__list { margin-top: 10px; }
+  .dtoj-classroom-add__row { align-items: flex-start !important; }
+  .dtoj-classroom-add__row input[type="radio"] {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    margin: 3px 0 0;
+    accent-color: var(--brand);
+  }
+  .dtoj-classroom-add__main { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+  .dtoj-classroom-add__title { color: var(--ink); font-size: 13px; font-weight: 800; overflow-wrap: anywhere; }
+  .dtoj-classroom-add__meta { color: var(--muted); font-size: 12px; font-weight: 500; line-height: 1.55; }
+  .dtoj-classroom-add__badge { flex: none; align-self: center; color: var(--muted); font-size: 11px; font-weight: 700; }
+  .dtoj-classroom-add__row:has(input:disabled) { cursor: default; opacity: .65; }
+  .dtoj-classroom-add__row[hidden] { display: none; }
+  .dtoj-classroom-add__empty { margin: 14px 20px 0; padding: 18px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); font-size: 13px; line-height: 1.7; }
+  .dtoj-classroom-add__empty a { color: var(--brand-deep); font-weight: 800; text-decoration: none; }
+  .dtoj-classroom-add__empty a:hover { text-decoration: underline; }
+  .dtoj-classroom-add__note { flex: none; margin: 8px 20px 0; color: var(--muted); font-size: 12px; line-height: 1.6; }
+  @media (max-width: 480px) {
+    .dtoj-classroom-add .dtoj-group-dialog__panel { max-height: calc(100vh - 24px); }
+    .dtoj-classroom-add__filters { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+    .dtoj-classroom-add__filter-btn { grid-column: 1 / -1; justify-self: end; }
+  }
+</style>
+<div class="dtoj-group-dialog dtoj-classroom-add" id="dtoj-classroom-add-dialog" hidden>
+  <div class="dtoj-group-dialog__mask" data-classroom-add-close></div>
+  <div class="dtoj-group-dialog__panel" role="dialog" aria-modal="true" aria-labelledby="dtoj-classroom-add-title">
+    <div class="dtoj-group-dialog__head">
+      <h2 id="dtoj-classroom-add-title">添加到课堂练习</h2>
+      <button type="button" class="dtoj-group-dialog__close" data-classroom-add-close aria-label="{{ _('Close') }}">&times;</button>
+    </div>
+    {% if lessonAdd.lessons.length %}
+    <form method="post" action="{{ url('dtoj_problem_add_classroom', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-classroom-add-form">
+      <p class="dtoj-group-dialog__hint">选择起止日期，查看这段时间内的课堂练习；选中课时后，当前题目会追加到它的题单。</p>
+      <div class="dtoj-classroom-add__filters" aria-label="课堂练习日期筛选">
+        <label class="dtoj-classroom-add__date-field">开始日期
+          <input type="date" id="dtoj-classroom-add-from" value="{{ lessonAdd.dateFrom }}">
+        </label>
+        <span class="dtoj-classroom-add__range-separator" aria-hidden="true">至</span>
+        <label class="dtoj-classroom-add__date-field">结束日期
+          <input type="date" id="dtoj-classroom-add-to" value="{{ lessonAdd.dateTo }}">
+        </label>
+        <button type="button" class="dtoj-user-btn dtoj-classroom-add__filter-btn" id="dtoj-classroom-add-filter">筛选</button>
+      </div>
+      <div class="dtoj-group-dialog__list dtoj-classroom-add__list" id="dtoj-classroom-add-list">
+        {% for lesson in lessonAdd.lessons %}
+        <label class="dtoj-group-dialog__item dtoj-classroom-add__row" data-classroom-add-row data-start-date="{{ lesson.startDate }}" data-end-date="{{ lesson.endDate }}">
+          <input type="radio" name="lessonId" value="{{ lesson.id }}"{% if lesson.hasProblem %} disabled{% endif %}>
+          <span class="dtoj-classroom-add__main">
+            <b class="dtoj-classroom-add__title">{{ lesson.title }}</b>
+            <span class="dtoj-classroom-add__meta">{{ lesson.group }} · {{ lesson.start }} 至 {{ lesson.end }}{% if lessonAdd.isAdmin %} · {{ lesson.teacher }}{% endif %}</span>
+          </span>
+          <em class="dtoj-classroom-add__badge">{% if lesson.hasProblem %}已在题单{% else %}{{ lesson.count }} 道题{% endif %}</em>
+        </label>
+        {% endfor %}
+      </div>
+      <p class="dtoj-classroom-add__empty" id="dtoj-classroom-add-range-empty" hidden>这个日期范围内没有课堂练习，请调整起止日期。</p>
+      <input type="hidden" name="trid" value="{{ handler.args.trid if handler.args.trid else '' }}">
+      <p class="dtoj-classroom-add__note" id="dtoj-classroom-add-note">请选择一个课时后添加。</p>
+      <div class="dtoj-group-dialog__foot">
+        <button type="button" class="dtoj-user-btn" data-classroom-add-close>取消</button>
+        <button type="submit" class="dtoj-user-btn dtoj-user-btn--primary" id="dtoj-classroom-add-submit" disabled>添加到课堂练习</button>
+      </div>
+    </form>
+    {% else %}
+    <p class="dtoj-classroom-add__empty">当前没有尚未结束的备课课时。可以先去<a href="{{ url('dtoj_lesson_prep_new') }}">新建课堂练习</a>，再回到题目页添加。</p>
+    <div class="dtoj-group-dialog__foot"><button type="button" class="dtoj-user-btn" data-classroom-add-close>关闭</button></div>
+    {% endif %}
+  </div>
+</div>
+<script>
+(function () {
+  var dialog = document.getElementById('dtoj-classroom-add-dialog');
+  var trigger = document.getElementById('dtoj-classroom-add-open');
+  if (!dialog || !trigger) return;
+  var form = document.getElementById('dtoj-classroom-add-form');
+  var from = document.getElementById('dtoj-classroom-add-from');
+  var to = document.getElementById('dtoj-classroom-add-to');
+  var filterButton = document.getElementById('dtoj-classroom-add-filter');
+  var submit = document.getElementById('dtoj-classroom-add-submit');
+  var note = document.getElementById('dtoj-classroom-add-note');
+  var empty = document.getElementById('dtoj-classroom-add-range-empty');
+  var rows = Array.prototype.slice.call(dialog.querySelectorAll('[data-classroom-add-row]'));
+
+  function refresh() {
+    var startDate = from ? from.value : '';
+    var endDate = to ? to.value : '';
+    var invalidRange = !startDate || !endDate || startDate > endDate;
+    var visibleCount = 0;
+    rows.forEach(function (row) {
+      var visible = !invalidRange
+        && row.getAttribute('data-start-date') <= endDate
+        && row.getAttribute('data-end-date') >= startDate;
+      row.hidden = !visible;
+      if (visible) visibleCount += 1;
+      else {
+        var radio = row.querySelector('input[name="lessonId"]');
+        if (radio) radio.checked = false;
+      }
+    });
+    if (empty) {
+      empty.hidden = visibleCount > 0;
+      if (invalidRange) empty.textContent = '请选择有效的起止日期。';
+      else empty.textContent = '这个日期范围内没有课堂练习，请调整起止日期。';
+    }
+    var selected = dialog.querySelector('input[name="lessonId"]:checked');
+    if (submit) submit.disabled = !selected;
+    if (note) note.textContent = selected ? '添加后会保留原课时和其他题目。' : '请选择一个课时后添加。';
+  }
+
+  function open(on) {
+    dialog.hidden = !on;
+    document.body.classList.toggle('dtoj-group-dialog-open', on);
+    if (!on) return;
+    refresh();
+    if (from) from.focus();
+  }
+
+  trigger.addEventListener('click', function () { open(true); });
+  dialog.addEventListener('click', function (event) {
+    if (event.target.closest('[data-classroom-add-close]')) open(false);
+  });
+  dialog.addEventListener('change', function (event) {
+    if (event.target.matches('input[name="lessonId"]')) refresh();
+  });
+  if (filterButton) filterButton.addEventListener('click', refresh);
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape' && !dialog.hidden) open(false);
+  });
+  if (form) form.addEventListener('submit', function (event) {
+    if (!dialog.querySelector('input[name="lessonId"]:checked')) event.preventDefault();
+  });
+  refresh();
 })();
 </script>
 {% endif %}

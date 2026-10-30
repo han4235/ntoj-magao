@@ -829,7 +829,8 @@ Clear: 清除
 Close: 關閉
 Error: 錯誤
 Turtle Graphics: 海龜繪圖
-Turtle Graphics Preview: 執行 Python 海龜繪圖預覽
+Turtle Graphics Open: 開啟畫布
+Turtle Graphics Preview: 開啟 Python 海龜畫布
 Turtle Graphics Running: 正在繪圖...
 Turtle Graphics Completed: 繪圖完成
 Turtle Graphics Failed: 繪圖執行失敗

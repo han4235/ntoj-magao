@@ -853,7 +853,8 @@ Clear: 清空
 Close: 关闭
 Error: 错误
 Turtle Graphics: 海龟绘图
-Turtle Graphics Preview: 运行 Python 海龟绘图预览
+Turtle Graphics Open: 打开画布
+Turtle Graphics Preview: 打开 Python 海龟画布
 Turtle Graphics Running: 正在运行绘图...
 Turtle Graphics Completed: 绘图完成
 Turtle Graphics Failed: 绘图运行失败

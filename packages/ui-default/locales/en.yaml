@@ -2,6 +2,8 @@ __langname: English
 'Turtle Graphics Timed Out': 'Turtle drawing exceeded its time limit and was stopped.'
 'Turtle Graphics Timeout Message': 'Drawing was stopped because there was no canvas activity for 60 seconds. Check for an infinite loop before drawing.'
 'Turtle Graphics Drawing Limit Message': 'Drawing was stopped after too many canvas operations. Check for an infinite drawing loop or reduce the drawing steps.'
+'Turtle Graphics Open': 'Open canvas'
+'Turtle Graphics Preview': 'Open Python Turtle canvas'
 'File IO: {0}': 'File IO: {0}'
 'Tip: You are entering sudo mode.': 'Tip: You are entering <a href="https://docs.github.com/articles/sudo-mode">sudo mode</a>.'
 Can be Extended For: Extension

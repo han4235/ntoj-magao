@@ -15,6 +15,7 @@ interface TurtleRunResult {
 interface TurtlePreviewProps {
   code: string;
   runId: number;
+  pendingRun: boolean;
   close: () => void;
   started: () => void;
   result: (value: TurtleRunResult) => void;
@@ -30,7 +31,7 @@ interface TurtlePreviewState {
 const MAX_OUTPUT_LENGTH = 50000;
 const TURTLE_IDLE_TIMEOUT_MS = 60000;
 const MAX_TURTLE_DRAW_OPERATIONS = 1000000;
-const INITIAL_LAYOUT_STABILIZE_MS = 120;
+const RUN_REQUEST_DELAY_MS = 120;
 const TURTLE_CANVAS_ID = 'scratchpad-turtle-canvas';
 const TURTLE_DRAW_METHODS = [
   'arc', 'arcTo', 'beginPath', 'bezierCurveTo', 'clearRect', 'closePath', 'drawImage', 'ellipse',
@@ -99,6 +100,7 @@ function installTurtleRunawayGuard(Sk: any, target: HTMLDivElement): TurtleRunaw
 const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: any) => ({
   code: state.editor.code,
   runId: state.ui.turtlePreview.runId,
+  pendingRun: state.ui.turtlePreview.pendingRun,
 }), (dispatch) => ({
   close() {
     dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
@@ -122,13 +124,13 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
   private runtime: any;
   private resizeObserver: ResizeObserver;
   private resizeFrame = 0;
-  private initialRunTimer = 0;
+  private runRequestTimer = 0;
   private runawayGuard: TurtleRunawayGuard | null = null;
   private observedSize = { width: 0, height: 0 };
   private canvasSize = { width: 0, height: 0 };
   private runActive = false;
   private paused = false;
-  private initialRunStarted = false;
+  private hasRun = false;
   private rerunAfterResize = false;
   private runOutput = '';
   private activeRunCode = '';
@@ -141,11 +143,11 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     } else {
       window.addEventListener('resize', this.handleResize);
     }
-    this.scheduleInitialRun();
+    if (this.props.pendingRun) this.scheduleRequestedRun();
   }
 
   componentDidUpdate(prevProps: TurtlePreviewProps) {
-    if (prevProps.runId !== this.props.runId) this.runCode();
+    if (prevProps.runId !== this.props.runId && this.props.pendingRun) this.scheduleRequestedRun();
   }
 
   componentWillUnmount() {
@@ -153,7 +155,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     this.resizeObserver?.disconnect();
     window.removeEventListener('resize', this.handleResize);
     if (this.resizeFrame) cancelAnimationFrame(this.resizeFrame);
-    if (this.initialRunTimer) window.clearTimeout(this.initialRunTimer);
+    if (this.runRequestTimer) window.clearTimeout(this.runRequestTimer);
     this.runawayGuard?.dispose();
     this.runawayGuard = null;
     if (this.runtime) {
@@ -173,10 +175,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     if (!size.width || !size.height
       || (size.width === this.observedSize.width && size.height === this.observedSize.height)) return;
     this.observedSize = size;
-    if (!this.initialRunStarted) {
-      this.scheduleInitialRun();
-      return;
-    }
+    if (!this.hasRun) return;
     if (this.runActive) {
       this.rerunAfterResize = true;
       return;
@@ -185,12 +184,17 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     this.scheduleResizeRun();
   };
 
-  private scheduleInitialRun = () => {
-    if (this.initialRunTimer) window.clearTimeout(this.initialRunTimer);
-    this.initialRunTimer = window.setTimeout(() => {
-      this.initialRunTimer = 0;
-      this.runCode();
-    }, INITIAL_LAYOUT_STABILIZE_MS);
+  private scheduleRequestedRun = () => {
+    if (this.runRequestTimer) window.clearTimeout(this.runRequestTimer);
+    this.runRequestTimer = window.setTimeout(() => {
+      this.runRequestTimer = 0;
+      if (this.props.pendingRun) this.runCode();
+    }, RUN_REQUEST_DELAY_MS);
+  };
+
+  private cancelRequestedRun = () => {
+    if (this.runRequestTimer) window.clearTimeout(this.runRequestTimer);
+    this.runRequestTimer = 0;
   };
 
   private scheduleResizeRun = () => {
@@ -204,11 +208,8 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
   };
 
   private runCode = async () => {
-    if (this.initialRunTimer) {
-      window.clearTimeout(this.initialRunTimer);
-      this.initialRunTimer = 0;
-    }
-    this.initialRunStarted = true;
+    this.cancelRequestedRun();
+    this.hasRun = true;
     this.paused = false;
     this.runawayGuard?.dispose();
     this.runawayGuard = null;
@@ -334,6 +335,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
 
   private clear = () => {
     this.paused = false;
+    this.hasRun = false;
     this.target?.replaceChildren();
     this.props.started();
     this.setState({ output: '', error: '', status: '' });

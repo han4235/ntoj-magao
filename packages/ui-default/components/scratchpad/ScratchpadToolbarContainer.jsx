@@ -52,7 +52,7 @@ const mapDispatchToProps = (dispatch) => ({
     });
   },
   openTurtlePreview() {
-    dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
+    dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_OPEN' });
   },
   postPretest(props) {
     const req = request.post(UiContext.postSubmitUrl, {
@@ -289,7 +289,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
           >
             <Icon name="play" />
             {' '}
-            {isTurtleProject ? '运行绘图' : i18n('Turtle Graphics')}
+            {isTurtleProject ? i18n('Turtle Graphics Open') : i18n('Turtle Graphics')}
           </ToolbarButton>
         )}
         {canUsePretest && (

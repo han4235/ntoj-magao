@@ -120,11 +120,11 @@
         {% if tid %}<input type="hidden" name="tid" value="{{ tid }}">{% endif %}
         {% if trid %}<input type="hidden" name="trid" value="{{ trid }}">{% endif %}
         <div class="dtoj-fields">
-          <label>提交者<input class="textbox" name="uidOrName" value="{{ uidOrName }}" placeholder="用户名或 ID"></label>
+          <label>提交者<input class="textbox" name="uidOrName" value="{{ uidOrName }}" placeholder="输入用户名或 ID 搜索" autocomplete="off"></label>
           {% if problemRecordList and pdoc %}
           <input type="hidden" name="pid" value="{{ pdoc.pid|default(pdoc.docId) }}">
           {% else %}
-          <label>题目<input class="textbox" name="pid" value="{{ pid }}"></label>
+          <label>题目<input class="textbox" name="pid" value="{{ pid }}" placeholder="输入题号或题目名称搜索" autocomplete="off"></label>
           {% endif %}
           <label>语言
             <select class="select" name="lang">

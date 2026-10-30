@@ -32,6 +32,15 @@ $corner-size = 10px
     content: ''
     top: 0
 
+.messagepad__message__link
+  color: inherit
+  text-decoration: underline
+  text-underline-offset: 2px
+
+  &:focus-visible
+    outline: 2px solid currentColor
+    outline-offset: 2px
+
 .side--other
   .messagepad__message__body
     margin-left: rem($corner-size + 10px)

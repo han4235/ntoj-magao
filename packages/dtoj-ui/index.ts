@@ -963,9 +963,8 @@ async function currentHomeworkSubmission(
     if (!canReviewHomeworkCode(handler, tdoc)) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
     if (!homeworkRequiredPids(tdoc, uid).includes(pid)) throw new NotAssignedError('homework problem', pid);
     const tsdoc = await ContestModel.getStatus(domainId, tid, uid);
-    let latest: any;
-    for (const entry of tsdoc?.journal || []) if (entry.pid === pid) latest = entry;
-    if (!latest || !latest.rid?.equals?.(rid)) throw new ValidationError('rid', null, '学生已有更新的提交，请刷新批改页。');
+    const belongsToHomework = (tsdoc?.journal || []).some((entry) => entry.pid === pid && entry.rid?.equals?.(rid));
+    if (!belongsToHomework) throw new NotAssignedError('homework submission', rid);
     const rdoc = await RecordModel.get(domainId, rid);
     if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || !rdoc.contest?.equals?.(tid)) {
         throw new NotAssignedError('homework submission', rid);
@@ -1199,12 +1198,20 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             const turtleArtworks = await listLatestTurtleArtworks(domainId, tid, [selected.uid], required);
             const artworkByPid = new Map(turtleArtworks.map((artwork) => [artwork.pid, artwork]));
             const tsdoc = await ContestModel.getStatus(domainId, tid, selected.uid);
-            const entries = new Map<number, any>();
-            for (const entry of tsdoc?.journal || []) if (required.includes(entry.pid)) entries.set(entry.pid, entry);
-            const rids = [...entries.values()].map((entry) => entry.rid).filter((rid) => rid instanceof ObjectId);
+            const entriesByPid = new Map<number, any[]>();
+            for (const entry of tsdoc?.journal || []) {
+                if (!required.includes(entry.pid) || !(entry.rid instanceof ObjectId)) continue;
+                if (!entriesByPid.has(entry.pid)) entriesByPid.set(entry.pid, []);
+                entriesByPid.get(entry.pid)!.push(entry);
+            }
+            for (const entries of entriesByPid.values()) {
+                entries.sort((a, b) => b.rid.toHexString().localeCompare(a.rid.toHexString()));
+            }
+            const rids = [...new Map([...entriesByPid.values()].flat()
+                .map((entry) => [entry.rid.toHexString(), entry.rid] as const)).values()];
             const records = rids.length ? await RecordModel.getMulti(domainId, {
                 uid: selected.uid, contest: tid, _id: { $in: rids },
-            }).toArray() : [];
+            }).project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1 }).toArray() : [];
             const rdict = new Map<string, typeof records[number]>();
             for (const record of records) rdict.set(record._id.toHexString(), record);
             const reviewDocs = await listHomeworkReviews(domainId, tid, selected.uid, rids);
@@ -1213,29 +1220,49 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             const pdict = required.length ? await ProblemModel.getList(domainId, required, this.user._id, false) : {};
             const canReviewCode = canReviewHomeworkCode(this, tdoc);
             problems = required.map((pid) => {
-                const entry = entries.get(pid);
-                const rdoc = entry?.rid ? rdict.get(entry.rid.toHexString()) : null;
-                const status = rdoc?.status ?? entry?.status;
-                const review = entry?.rid ? reviewByRid.get(entry.rid.toHexString()) : null;
+                const pidEntries = entriesByPid.get(pid) || [];
+                const submissions = pidEntries.map((entry, index) => {
+                    const rid = entry.rid as ObjectId;
+                    const rdoc = rdict.get(rid.toHexString());
+                    const status = rdoc?.status ?? entry.status;
+                    const review = reviewByRid.get(rid.toHexString()) || null;
+                    const code = typeof rdoc?.code === 'string' ? rdoc.code : '';
+                    return {
+                        rid,
+                        number: pidEntries.length - index,
+                        recordUrl: this.url('record_detail', { rid }),
+                        statusText: status === undefined ? '已提交' : (STATUS_SHORT_TEXTS[status as STATUS] || '已提交'),
+                        isAccepted: status === STATUS.STATUS_ACCEPTED,
+                        isPending: status !== undefined && isHomeworkJudgePending(status),
+                        submittedAt: rdoc?._id?.getTimestamp?.() || rid.getTimestamp(),
+                        lang: rdoc?.lang || '',
+                        codeAvailable: canReviewCode && !!code.trim(),
+                        code: canReviewCode ? code.slice(0, 12000) : '',
+                        codeTruncated: canReviewCode && code.length > 12000,
+                        review,
+                    };
+                });
+                const latest = submissions[0];
+                const review = latest?.review || null;
                 const artwork = artworkByPid.get(pid);
                 const isTurtleArtwork = !!(pdict[pid]?.tag || []).includes('Turtle作品');
                 return {
                     pid,
                     title: pdict[pid]?.title || `P${pid}`,
                     problemUrl: this.url('problem_detail', { pid }),
-                    rid: rdoc?._id || entry?.rid || null,
-                    recordUrl: entry?.rid ? this.url('record_detail', { rid: entry.rid }) : '',
+                    rid: latest?.rid || null,
+                    recordUrl: latest?.recordUrl || '',
                     statusText: artwork
                         ? (artwork.outcome === 'accepted' ? '作品已通过' : (artwork.outcome === 'revise' ? '需要订正' : '等待老师确认'))
-                        : status === undefined ? '未提交' : (STATUS_SHORT_TEXTS[status as STATUS] || '已提交'),
-                    isAccepted: artwork ? artwork.outcome === 'accepted' : status === STATUS.STATUS_ACCEPTED,
-                    isPending: artwork ? artwork.outcome === 'pending' : status !== undefined && isHomeworkJudgePending(status),
-                    submittedAt: rdoc?._id?.getTimestamp?.() || artwork?.createdAt || null,
-                    lang: rdoc?.lang || '',
-                    codeAvailable: canReviewCode && (typeof rdoc?.code === 'string' && !!rdoc.code.trim()
-                        || !!artwork?.code.trim()),
-                    code: canReviewCode ? (rdoc?.code || artwork?.code || '').slice(0, 12000) : '',
-                    codeTruncated: canReviewCode && (rdoc?.code || artwork?.code || '').length > 12000,
+                        : latest?.statusText || '未提交',
+                    isAccepted: artwork ? artwork.outcome === 'accepted' : !!latest?.isAccepted,
+                    isPending: artwork ? artwork.outcome === 'pending' : !!latest?.isPending,
+                    submittedAt: artwork?.createdAt || latest?.submittedAt || null,
+                    lang: latest?.lang || '',
+                    codeAvailable: canReviewCode && (artwork ? !!artwork.code.trim() : !!latest?.codeAvailable),
+                    code: canReviewCode ? (artwork ? artwork.code.slice(0, 12000) : (latest?.code || '')) : '',
+                    codeTruncated: canReviewCode && (artwork
+                        ? artwork.code.length > 12000 : !!latest?.codeTruncated),
                     review: review || null,
                     isTurtleArtwork,
                     artwork: artwork ? {
@@ -1254,6 +1281,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                         previewUrl: artwork.previewPath
                             ? this.url('homework_artwork_preview', { tid, sid: artwork._id }) : '',
                     } : null,
+                    submissions,
                     canReviewCode,
                     canReviewArtwork: canManageHomework(this, tdoc),
                 };
@@ -2510,13 +2538,26 @@ export async function apply(ctx: Context) {
         );
         body.hwCanManage = canManage;
         if (!canManage) {
-            const latestRids = new Map<number, ObjectId>();
+            const entriesByPid = new Map<number, any[]>();
             for (const entry of body.tsdoc?.journal || []) {
-                if (tdoc.pids.includes(entry.pid) && entry.rid instanceof ObjectId) latestRids.set(entry.pid, entry.rid);
+                if (!tdoc.pids.includes(entry.pid) || !(entry.rid instanceof ObjectId)) continue;
+                if (!entriesByPid.has(entry.pid)) entriesByPid.set(entry.pid, []);
+                entriesByPid.get(entry.pid)!.push(entry);
             }
-            const currentRids = [...latestRids.values()];
-            const ownReviews = await listHomeworkReviews(tdoc.domainId, tdoc.docId, that.user._id, currentRids);
-            body.hwReviews = Object.fromEntries(ownReviews.map((review) => [review.pid, review]));
+            for (const entries of entriesByPid.values()) {
+                entries.sort((a, b) => a.rid.toHexString().localeCompare(b.rid.toHexString()));
+            }
+            const reviewRids = [...new Map([...entriesByPid.values()].flat()
+                .map((entry) => [entry.rid.toHexString(), entry.rid] as const)).values()];
+            const ownReviews = await listHomeworkReviews(tdoc.domainId, tdoc.docId, that.user._id, reviewRids);
+            const reviewByRid = new Map(ownReviews.map((review) => [review.rid.toHexString(), review]));
+            body.hwReviews = Object.fromEntries([...entriesByPid].map(([pid, entries]) => [
+                pid,
+                entries.flatMap((entry, index) => {
+                    const review = reviewByRid.get(entry.rid.toHexString());
+                    return review ? [{ ...review, attemptNumber: index + 1 }] : [];
+                }),
+            ]));
         }
         // 「作业概况」里的 已认领 / 未认领，同样按名单算，口径和列表页一致
         const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));

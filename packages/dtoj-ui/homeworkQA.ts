@@ -128,7 +128,7 @@ export async function askHomeworkQuestion(
     await notifyTeachers(tdoc, uid, {
         message: '想请教作业 {0}（{1}），点进来看看。',
         params: [tdoc.title, about],
-        url,
+        url: `${url}#homework-question-${did}`,
         did: String(did),
     });
 }
@@ -149,7 +149,7 @@ export async function replyHomeworkQuestion(
     await sendTo(uid, [qdoc.owner], {
         message: '回复了你在作业 {0} 里的提问，点进来看看。',
         params: [tdoc.title],
-        url,
+        url: `${url}#homework-question-${did}`,
     });
 }
 

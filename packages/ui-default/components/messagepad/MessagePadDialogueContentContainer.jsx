@@ -60,6 +60,18 @@ export default connect(mapStateToProps)(class MessagePadDialogueContentContainer
       } catch (e) { }
       return i18n(msg.content);
     }
+    if (typeof msg.url === 'string' && msg.url) {
+      try {
+        const target = new URL(msg.url, window.location.href);
+        if (target.origin === window.location.origin) {
+          return (
+            <a className="messagepad__message__link" href={target.href}>
+              {msg.content}
+            </a>
+          );
+        }
+      } catch (e) { }
+    }
     return msg.content;
   }
 

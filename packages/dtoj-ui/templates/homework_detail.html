@@ -44,11 +44,12 @@
 {% set ntdoc = hwDone or (tsdoc.attend and not hwSoon) %}
 
 {% macro render_homework_review(pid, reviews) %}
-  {% if reviews and reviews[pid] %}
-  {% set review = reviews[pid] %}
+  {% if reviews and reviews[pid] and reviews[pid].length %}
+  {% if reviews[pid].length > 1 %}<details class="dtoj-hw-review-history"><summary>查看 {{ reviews[pid].length }} 条提交批注</summary>{% endif %}
+  {% for review in reviews[pid] %}
   <div class="dtoj-hw-review-note {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
     <div class="dtoj-hw-review-meta">
-      <strong>教师批改：{{ '确认通过' if review.outcome == 'accepted' else '需要订正' }}</strong>
+      <strong>第 {{ review.attemptNumber }} 次提交 · {{ '教师确认通过' if review.outcome == 'accepted' else '教师要求订正' }}</strong>
     </div>
     <div class="typo richmedia dtoj-hw-review-content">{{ review.feedback|markdown|safe }}</div>
     {% if review.attachments and review.attachments.length %}
@@ -65,6 +66,8 @@
     </div>
     {% endif %}
   </div>
+  {% endfor %}
+  {% if reviews[pid].length > 1 %}</details>{% endif %}
   {% endif %}
 {% endmacro %}
 
@@ -446,6 +449,7 @@
   .dtoj-hw-view .dtoj-hw-rowstate.is-done { background: #eef1f5; color: #4b5563; }
   .dtoj-hw-view .dtoj-hw-student-note { margin-left: 4px; color: var(--muted); font-size: 12px; }
   .dtoj-hw-view .dtoj-hw-review-note { margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; white-space: normal; }
+  .dtoj-hw-view .dtoj-hw-review-history > summary { margin-top: 10px; color: var(--brand-deep); font-size: 13px; font-weight: 700; cursor: pointer; }
   .dtoj-hw-view .dtoj-hw-review-note.is-pass { background: #eef7f0; }
   .dtoj-hw-view .dtoj-hw-review-note.is-revise { background: #fbf3e5; }
   .dtoj-hw-view .dtoj-hw-artwork-note { display: grid; gap: 8px; margin-top: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 11px; background: #f8fafc; font-size: 13px; }
@@ -995,7 +999,7 @@
           </section>
 
           {# 作业答疑。学生在这里问、老师在这里回，来往都发站内消息，见 homeworkQA #}
-          <section class="dtoj-hw-card">
+          <section class="dtoj-hw-card" id="homework-questions">
             <div class="dtoj-hw-card-head">
               <h2>{{ '作业答疑' if hwCanManage else '我的提问' }}</h2>
               {% if hwQuestions.length %}
@@ -1033,7 +1037,7 @@
               {% if hwQuestions.length %}
               <ul class="dtoj-hw-qa">
                 {% for q in hwQuestions %}
-                <li class="dtoj-hw-qa-item">
+                <li class="dtoj-hw-qa-item" id="homework-question-{{ q._id }}">
                   <div class="dtoj-hw-qa-head">
                     {% if hwQuestionUsers[q.owner] %}{{ user.render_inline(hwQuestionUsers[q.owner], badge=false) }}{% else %}#{{ q.owner }}{% endif %}
                     <span class="dtoj-hw-qa-tag">{{ q.subjectLabel }}</span>

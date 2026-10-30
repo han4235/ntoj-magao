@@ -245,8 +245,6 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
       });
       Sk.TurtleGraphics = turtleConfig;
       turtleConfig.reset?.();
-      runawayGuard = installTurtleRunawayGuard(Sk, this.target);
-      this.runawayGuard = runawayGuard;
       Sk.configure({
         __future__: Sk.python3,
         output: (text: string) => {
@@ -257,9 +255,9 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
           }));
         },
         read: builtinRead,
-        // Skulpt's execLimit is a wall-clock cap. The guard below only interrupts
-        // runs that stop making drawing progress or exceed the draw-operation budget.
-        execLimit: 0,
+        // Skulpt treats 0 as an immediate timeout. Keep its generated execution
+        // checks enabled, but let the turtle guard decide when a run must stop.
+        execLimit: Number.POSITIVE_INFINITY,
       });
 
       if (token !== this.runToken) return;
@@ -271,6 +269,10 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
         if (turtleModule?.$d?.Turtle) turtleModule.$d.Pen = turtleModule.$d.Turtle;
       };
       Sk.onAfterImport = onAfterImport;
+      // Loading Skulpt can take time on a cold page load. Start the no-drawing
+      // watchdog only once the runtime is ready to execute the user's code.
+      runawayGuard = installTurtleRunawayGuard(Sk, this.target);
+      this.runawayGuard = runawayGuard;
       try {
         await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<stdin>', false, this.activeRunCode, true));
       } finally {

@@ -37,9 +37,9 @@ import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignme
 import { splitObjectiveQuestions } from './homeworkObjective';
 import {
     createTurtleArtwork, getTurtleArtwork, listLatestTurtleArtworks,
-    listTurtleArtworksForProblem, reviewTurtleArtwork,
+    listTurtleArtworksForProblem, listTurtleArtworksForRecordList, reviewTurtleArtwork,
 } from './turtleArtwork';
-export { getTurtleArtwork, listTurtleArtworksForProblem };
+export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList };
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';

@@ -16,7 +16,7 @@ import {
 } from './recordAccess';
 import {
     DtojDataHandler, dropEarlierRoutes, getTurtleArtwork, listTurtleArtworksForProblem,
-    queryString, studentNotesForUsers,
+    listTurtleArtworksForRecordList, queryString, studentNotesForUsers,
 } from 'dtoj-ui';
 import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
@@ -199,6 +199,8 @@ class DtojRecordHandler extends DtojDataHandler {
             ? (uidOrName ? (typeof q.uid === 'number' ? [q.uid] : []) : undefined)
             : (q.uid === undefined || q.uid === this.user._id ? [this.user._id] : []);
         let artworkRows: any[] = [];
+        let artworkTotal = 0;
+        let showTurtleArtworkList = problemRecordList && isTurtleProblem;
         if (isTurtleProblem && !invalid && (!artworkUids || artworkUids.length)) {
             const submissions = await listTurtleArtworksForProblem(domainId, pdocForView.docId, {
                 uids: artworkUids,
@@ -206,6 +208,8 @@ class DtojRecordHandler extends DtojDataHandler {
                 ...(trid ? { contextType: 'training' as const, contextId: trid } : {}),
             });
             const artworkUsers = await UserModel.getList(domainId, submissions.map((row) => row.uid));
+            artworkTotal = submissions.length;
+            showTurtleArtworkList = true;
             artworkRows = submissions.map((row) => ({
                 id: row._id,
                 uid: row.uid,
@@ -214,12 +218,90 @@ class DtojRecordHandler extends DtojDataHandler {
                 runStatus: turtleArtworkRunLabel(row.runStatus),
                 version: row.version,
                 submittedAt: row.createdAt || row._id,
+                problem: pdocForView.title,
+                source: tid ? '课后作业' : (trid ? '训练课程' : '题库练习'),
                 link: this.url('turtle_artwork_record', {
                     pid: pdocForView.docId,
                     sid: row._id,
                     query: { ...(tid ? { tid } : {}), ...(trid ? { trid } : {}) },
                 }),
             }));
+        } else if (!fullStatus && !invalid && !problemRecordList) {
+            // Turtle 作品保存在独立集合，不会出现在 Hydro 的自动评测记录集合中。
+            // 普通评测记录页按当前提交者/题目/来源筛选后，另列最近保存的作品。
+            const selectedPid = isTurtleProblem ? pdocForView.docId : undefined;
+            if (!pdocForView || isTurtleProblem) {
+                const result = await listTurtleArtworksForRecordList(domainId, {
+                    uid: typeof q.uid === 'number' ? q.uid : undefined,
+                    pid: selectedPid,
+                    source: src === 'practice' || src === 'contest' ? src : undefined,
+                    limit: 100,
+                });
+                const submissions = result.rows;
+                artworkTotal = result.total;
+                showTurtleArtworkList = true;
+                if (submissions.length) {
+                    const pids = [...new Set(submissions.map((row) => row.pid))];
+                    const homeworkIds = [...new Map(submissions
+                        .filter((row) => (row.contextType || (row.tid ? 'homework' : 'problem')) === 'homework')
+                        .map((row) => row.contextId || row.tid)
+                        .filter(Boolean)
+                        .map((id: any) => [id.toHexString(), id])).values()];
+                    const trainingIds = [...new Map(submissions
+                        .filter((row) => row.contextType === 'training' && row.contextId)
+                        .map((row) => row.contextId!)
+                        .map((id: any) => [id.toHexString(), id])).values()];
+                    const [artworkUsers, artworkProblems, homeworks, trainings] = await Promise.all([
+                        UserModel.getList(domainId, submissions.map((row) => row.uid)),
+                        this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
+                            ? ProblemModel.getList(domainId, pids, canViewHidden, false, ProblemModel.PROJECTION_LIST)
+                            : {},
+                        homeworkIds.length
+                            ? ContestModel.getMulti(domainId, { docId: { $in: homeworkIds } }).toArray()
+                            : [],
+                        trainingIds.length
+                            ? TrainingModel.getMulti(domainId, { docId: { $in: trainingIds } }).toArray()
+                            : [],
+                    ]);
+                    const homeworkById = new Map(homeworks.map((doc: any) => [doc.docId.toHexString(), doc]));
+                    const trainingById = new Map(trainings.map((doc: any) => [doc.docId.toHexString(), doc]));
+                    artworkRows = submissions.map((row) => {
+                        const pdoc = artworkProblems[row.pid];
+                        const contextType = row.contextType || (row.tid ? 'homework' : 'problem');
+                        const contextId = row.contextId || row.tid;
+                        const context = contextId
+                            ? (contextType === 'homework'
+                                ? homeworkById.get(contextId.toHexString())
+                                : contextType === 'training'
+                                    ? trainingById.get(contextId.toHexString())
+                                    : undefined)
+                            : undefined;
+                        const canManageContext = contextType === 'homework'
+                            ? !!context && (this.user.own(context) || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK))
+                            : contextType === 'training'
+                                ? !!context && (context.owner === this.user._id || this.user.hasPerm(PERM.PERM_EDIT_TRAINING))
+                                : false;
+                        const canOpen = row.uid === this.user._id
+                            || canManageContext
+                            || (!!pdoc && canReadTurtleArtworkCodes(this.user, pdoc));
+                        const visible = pdoc?.title && pdoc.title !== '*';
+                        return {
+                            id: row._id,
+                            uid: row.uid,
+                            user: artworkUsers[row.uid]?.uname || '—',
+                            outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
+                            runStatus: turtleArtworkRunLabel(row.runStatus),
+                            version: row.version,
+                            submittedAt: row.createdAt || row._id,
+                            problem: visible ? pdoc.title : '不可见题目',
+                            problemLink: visible ? (pdoc.pid || pdoc.docId) : '',
+                            source: contextType === 'homework' ? '课后作业'
+                                : contextType === 'training' ? '训练课程' : '题库练习',
+                            link: canOpen ? this.url('turtle_artwork_record', { pid: row.pid, sid: row._id }) : '',
+                        };
+                    });
+                }
+            }
         }
         if (fullStatus) {
             // Scratchpad 的“评测记录”面板使用 rdocs JSON 结构；作品是自定义记录，
@@ -252,6 +334,9 @@ class DtojRecordHandler extends DtojDataHandler {
             records,
             isTurtleProblem,
             artworkRows,
+            artworkTotal,
+            showTurtleArtworkList,
+            artworkRowsTruncated: artworkTotal > artworkRows.length,
             langs: langChoices(),
             statuses: Object.entries(STATUS_TEXTS).map(([id]) => ({
                 id,

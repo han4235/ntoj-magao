@@ -42,13 +42,22 @@
   .dtoj-turtle-record-count strong { color: var(--brand-deep); font-size: 15px; }
   .dtoj-turtle-record-table-wrap { overflow-x: auto; }
   .dtoj-turtle-record-list table { min-width: 680px; table-layout: fixed; }
+  .dtoj-turtle-record-list--all table { min-width: 1000px; }
   .dtoj-turtle-record-list th, .dtoj-turtle-record-list td { padding: 15px 18px; }
-  .dtoj-turtle-record-list th:nth-child(1), .dtoj-turtle-record-list td:nth-child(1) { width: 14%; }
-  .dtoj-turtle-record-list th:nth-child(2), .dtoj-turtle-record-list td:nth-child(2) { width: 18%; }
-  .dtoj-turtle-record-list th:nth-child(3), .dtoj-turtle-record-list td:nth-child(3) { width: 18%; }
-  .dtoj-turtle-record-list th:nth-child(4), .dtoj-turtle-record-list td:nth-child(4) { width: 13%; }
-  .dtoj-turtle-record-list th:nth-child(5), .dtoj-turtle-record-list td:nth-child(5) { width: 24%; white-space: nowrap; }
-  .dtoj-turtle-record-list th:nth-child(6), .dtoj-turtle-record-list td:nth-child(6) { width: 13%; }
+  .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) th:nth-child(1), .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) td:nth-child(1) { width: 14%; }
+  .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) th:nth-child(2), .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) td:nth-child(2) { width: 18%; }
+  .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) th:nth-child(3), .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) td:nth-child(3) { width: 18%; }
+  .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) th:nth-child(4), .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) td:nth-child(4) { width: 13%; }
+  .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) th:nth-child(5), .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) td:nth-child(5) { width: 24%; white-space: nowrap; }
+  .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) th:nth-child(6), .dtoj-turtle-record-list:not(.dtoj-turtle-record-list--all) td:nth-child(6) { width: 13%; }
+  .dtoj-turtle-record-list--all th:nth-child(1), .dtoj-turtle-record-list--all td:nth-child(1) { width: 11%; }
+  .dtoj-turtle-record-list--all th:nth-child(2), .dtoj-turtle-record-list--all td:nth-child(2) { width: 20%; }
+  .dtoj-turtle-record-list--all th:nth-child(3), .dtoj-turtle-record-list--all td:nth-child(3) { width: 13%; }
+  .dtoj-turtle-record-list--all th:nth-child(4), .dtoj-turtle-record-list--all td:nth-child(4) { width: 13%; }
+  .dtoj-turtle-record-list--all th:nth-child(5), .dtoj-turtle-record-list--all td:nth-child(5) { width: 11%; }
+  .dtoj-turtle-record-list--all th:nth-child(6), .dtoj-turtle-record-list--all td:nth-child(6) { width: 8%; }
+  .dtoj-turtle-record-list--all th:nth-child(7), .dtoj-turtle-record-list--all td:nth-child(7) { width: 14%; white-space: nowrap; }
+  .dtoj-turtle-record-list--all th:nth-child(8), .dtoj-turtle-record-list--all td:nth-child(8) { width: 10%; }
   .dtoj-turtle-state {
     display: inline-flex;
     align-items: center;
@@ -82,6 +91,7 @@
     white-space: nowrap;
   }
   .dtoj-turtle-record-link:hover { border-color: #a9c2e9; background: #eef4ff; }
+  .dtoj-turtle-record-no-access { color: var(--muted); font-size: 13px; }
   .dtoj-turtle-record-empty { padding: 28px 18px !important; color: var(--muted); text-align: center; }
   @media (max-width: 640px) {
     .dtoj-turtle-record-head { align-items: flex-start; padding: 17px 16px; }
@@ -151,30 +161,32 @@
           {% endif %}
         </div>
       </form>
-      {% if problemRecordList and isTurtleProblem %}
-      <section class="dtoj-sheet dtoj-record-list-table dtoj-turtle-record-list" aria-label="海龟作品记录">
+      {% if showTurtleArtworkList %}
+      <section class="dtoj-sheet dtoj-record-list-table dtoj-turtle-record-list{% if not problemRecordList %} dtoj-turtle-record-list--all{% endif %}" aria-label="海龟作品记录">
         <div class="dtoj-turtle-record-head">
           <div class="dtoj-turtle-record-heading">
             <h2>海龟作品记录</h2>
-            <p>独立保存作品代码与运行信息，不参与自动评测</p>
+            <p>{% if problemRecordList %}独立保存作品代码与运行信息，不参与自动评测{% else %}作品保存记录独立于自动评测；语言和评测状态筛选不适用于此列表{% endif %}</p>
           </div>
-          <span class="dtoj-turtle-record-count">共 <strong>{{ artworkRows.length }}</strong> 条</span>
+          <span class="dtoj-turtle-record-count">共 <strong>{{ artworkTotal }}</strong> 条{% if artworkRowsTruncated %}，显示最近 {{ artworkRows.length }} 条{% endif %}</span>
         </div>
         <div class="dtoj-turtle-record-table-wrap">
           <table>
-            <thead><tr><th>提交者</th><th>作品状态</th><th>运行状态</th><th>版本</th><th>时间</th><th>作品</th></tr></thead>
+            <thead><tr><th>提交者</th>{% if not problemRecordList %}<th>题目</th>{% endif %}<th>作品状态</th><th>运行状态</th>{% if not problemRecordList %}<th>来源</th>{% endif %}<th>版本</th><th>时间</th><th>作品</th></tr></thead>
             <tbody>
               {% for row in artworkRows %}
               <tr>
                 <td>{{ row.user }}</td>
+                {% if not problemRecordList %}<td>{% if row.problemLink %}<a href="{{ url('problem_detail', pid=row.problemLink) }}">{{ row.problem }}</a>{% else %}{{ row.problem }}{% endif %}</td>{% endif %}
                 <td><span class="dtoj-turtle-state{% if row.outcome == '等待老师确认' %} is-waiting{% elif row.outcome == '老师已确认' %} is-accepted{% elif row.outcome == '需要修改' %} is-revise{% endif %}">{{ row.outcome }}</span></td>
                 <td><span class="dtoj-turtle-state{% if row.runStatus == '尚未运行' %} is-idle{% elif row.runStatus == '绘图完成' %} is-complete{% elif row.runStatus == '运行失败' or row.runStatus == '运行超时' %} is-error{% endif %}">{{ row.runStatus }}</span></td>
+                {% if not problemRecordList %}<td>{{ row.source }}</td>{% endif %}
                 <td>第 {{ row.version }} 版</td>
                 <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>
-                <td><a class="dtoj-turtle-record-link" href="{{ row.link }}">查看作品 <span aria-hidden="true">→</span></a></td>
+                <td>{% if row.link %}<a class="dtoj-turtle-record-link" href="{{ row.link }}">查看作品 <span aria-hidden="true">→</span></a>{% else %}<span class="dtoj-turtle-record-no-access">无查看权限</span>{% endif %}</td>
               </tr>
               {% else %}
-              <tr><td class="dtoj-turtle-record-empty" colspan="6">暂时还没有保存的作品，保存后会显示在这里。</td></tr>
+              <tr><td class="dtoj-turtle-record-empty" colspan="{% if problemRecordList %}6{% else %}8{% endif %}">暂时还没有保存的作品，保存后会显示在这里。</td></tr>
               {% endfor %}
             </tbody>
           </table>

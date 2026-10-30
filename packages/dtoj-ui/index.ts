@@ -2371,7 +2371,6 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         const now = new Date();
         const mergeFilter: Record<string, any> = {
             domainId, group, startAt: start, endAt: end,
-            trainingId: source.trainingId, trainingNodeId: source.trainingNodeId,
         };
         if (!managesAllGroups(this.user)) mergeFilter.owner = this.user._id;
         const [mergeTarget] = await db.collection(LESSON_COLL).find(mergeFilter)

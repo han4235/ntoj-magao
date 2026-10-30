@@ -14,6 +14,7 @@ export default function reducer(state = {
     visible: false,
     runId: 0,
     restorePretestVisible: null,
+    lastRun: null,
   },
   settings: {
     visible: false,
@@ -171,9 +172,16 @@ export default function reducer(state = {
           visible: true,
           runId: state.turtlePreview.runId + 1,
           restorePretestVisible,
+          lastRun: null,
         },
       };
     }
+    case 'SCRATCHPAD_TURTLE_PREVIEW_STARTED':
+      return { ...state, turtlePreview: { ...state.turtlePreview, lastRun: null } };
+    case 'SCRATCHPAD_TURTLE_PREVIEW_RESULT':
+      return { ...state, turtlePreview: { ...state.turtlePreview, lastRun: action.payload } };
+    case 'SCRATCHPAD_TURTLE_PREVIEW_CLEAR':
+      return { ...state, turtlePreview: { ...state.turtlePreview, lastRun: null } };
     case 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE': {
       return {
         ...state,

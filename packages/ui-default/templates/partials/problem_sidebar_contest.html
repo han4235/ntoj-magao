@@ -2,7 +2,7 @@
 {% set contestProblem = true %}
 {% include "partials/problem_sidebar_information_card.html" %}
 {% set contestProblem = false %}
-{% if mode == 'contest' and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
+{% if mode == 'contest' and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) and 'Turtle作品' not in (pdoc.tag|default([])) %}
 <div class="dtoj-side-submit-card scratchpad--hide">
   <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId}) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
 </div>
@@ -28,7 +28,7 @@
         <span class="icon icon-flag"></span> {{ _('View Problem') }}
       </a></li>
     {% endif %}
-      {% if mode != 'contest' %}
+      {% if mode != 'contest' and 'Turtle作品' not in (pdoc.tag|default([])) %}
       <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'contest_detail_problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={tid:tdoc.docId} if mode=='contest' else {}) }}">
         <span class="icon icon-send"></span> {{ _('Submit') }}
       </a></li>

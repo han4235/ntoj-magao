@@ -1,11 +1,23 @@
 import React from 'react';
 import { connect } from 'react-redux';
 import { i18n } from 'vj/utils';
+import { SKULPT_COLORSYS_MODULE_PATH, SKULPT_COLORSYS_MODULE_SOURCE } from './skulptColorsys';
+
+type TurtleRunStatus = 'completed' | 'failed' | 'timeout' | 'stopped';
+
+interface TurtleRunResult {
+  code: string;
+  status: TurtleRunStatus;
+  output: string;
+  error: string;
+}
 
 interface TurtlePreviewProps {
   code: string;
   runId: number;
   close: () => void;
+  started: () => void;
+  result: (value: TurtleRunResult) => void;
 }
 
 interface TurtlePreviewState {
@@ -27,6 +39,12 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
   close() {
     dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
   },
+  started() {
+    dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_STARTED' });
+  },
+  result(value: TurtleRunResult) {
+    dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RESULT', payload: value });
+  },
 }))(class ScratchpadTurtlePreview extends React.PureComponent<TurtlePreviewProps, TurtlePreviewState> {
   state: TurtlePreviewState = {
     output: '',
@@ -47,6 +65,8 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
   private paused = false;
   private initialRunStarted = false;
   private rerunAfterResize = false;
+  private runOutput = '';
+  private activeRunCode = '';
 
   componentDidMount() {
     this.observedSize = this.getCanvasSize();
@@ -124,8 +144,11 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     this.initialRunStarted = true;
     this.paused = false;
     const token = ++this.runToken;
+    this.activeRunCode = this.props.code || '';
     this.runActive = true;
     this.canvasSize = this.getCanvasSize();
+    this.runOutput = '';
+    this.props.started();
     this.setState({ output: '', running: true, error: '', status: i18n('Turtle Graphics Running') });
     this.target?.replaceChildren();
 
@@ -136,6 +159,8 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
       if (token !== this.runToken || !this.target) return;
 
       const builtinRead = (path: string) => {
+        const normalizedPath = path.replace(/\\/g, '/').replace(/^\/+/, '');
+        if (normalizedPath === SKULPT_COLORSYS_MODULE_PATH) return SKULPT_COLORSYS_MODULE_SOURCE;
         const source = Sk.builtinFiles?.files?.[path];
         if (source === undefined) throw new Error(`Python module is unavailable: ${path}`);
         return source;
@@ -153,8 +178,9 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
         __future__: Sk.python3,
         output: (text: string) => {
           if (token !== this.runToken) return;
+          this.runOutput = `${this.runOutput}${text}`.slice(-MAX_OUTPUT_LENGTH);
           this.setState((state) => ({
-            output: `${state.output}${text}`.slice(-MAX_OUTPUT_LENGTH),
+            output: this.runOutput,
           }));
         },
         read: builtinRead,
@@ -162,8 +188,21 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
       });
 
       if (token !== this.runToken) return;
-      await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<stdin>', false, this.props.code || '', true));
+      const previousOnAfterImport = Sk.onAfterImport;
+      const onAfterImport = (name: string) => {
+        previousOnAfterImport?.(name);
+        if (name !== 'turtle') return;
+        const turtleModule = Sk.sysmodules?.quick$lookup?.(new Sk.builtin.str(name));
+        if (turtleModule?.$d?.Turtle) turtleModule.$d.Pen = turtleModule.$d.Turtle;
+      };
+      Sk.onAfterImport = onAfterImport;
+      try {
+        await Sk.misceval.asyncToPromise(() => Sk.importMainWithBody('<stdin>', false, this.activeRunCode, true));
+      } finally {
+        if (Sk.onAfterImport === onAfterImport) Sk.onAfterImport = previousOnAfterImport;
+      }
       if (token === this.runToken) {
+        this.props.result({ code: this.activeRunCode, status: 'completed', output: this.runOutput, error: '' });
         this.setState({ running: false, status: i18n('Turtle Graphics Completed') });
       }
     } catch (error) {
@@ -172,6 +211,12 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
         const timedOut = (error as any)?.tp$name === 'TimeLimitError'
           || (error as any)?.name === 'TimeLimitError'
           || errorMessage.includes('Program exceeded run time limit');
+        this.props.result({
+          code: this.activeRunCode,
+          status: timedOut ? 'timeout' : 'failed',
+          output: this.runOutput,
+          error: errorMessage,
+        });
         this.setState({
           running: false,
           status: timedOut ? i18n('Turtle Graphics Timed Out') : i18n('Turtle Graphics Failed'),
@@ -200,12 +245,14 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
       this.resizeFrame = 0;
     }
     this.runtime?.TurtleGraphics?.stop?.();
+    this.props.result({ code: this.activeRunCode, status: 'stopped', output: this.runOutput, error: '' });
     this.setState({ running: false, status: i18n('Turtle Graphics Paused') });
   };
 
   private clear = () => {
     this.paused = false;
     this.target?.replaceChildren();
+    this.props.started();
     this.setState({ output: '', error: '', status: '' });
   };
 

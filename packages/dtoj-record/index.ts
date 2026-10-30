@@ -1,7 +1,8 @@
 import { ObjectId } from 'mongodb';
 import {
-    Context, PERM, ProblemModel, RecordModel, STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS,
-    SettingModel, Types, UserModel, canViewAllDomainRecords, param,
+    Context, ContestModel, ForbiddenError, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
+    STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, SettingModel, StorageModel, TrainingModel,
+    Types, UserModel, canViewAllDomainRecords, param,
 } from 'hydrooj';
 import { RecordNotFoundError } from 'hydrooj/src/error';
 import * as contest from 'hydrooj/src/model/contest';
@@ -13,7 +14,10 @@ import {
     canViewPracticeRecordDetail,
     canViewRecordSourceCode,
 } from './recordAccess';
-import { DtojDataHandler, dropEarlierRoutes, queryString, studentNotesForUsers } from 'dtoj-ui';
+import {
+    DtojDataHandler, dropEarlierRoutes, getTurtleArtwork, listTurtleArtworksForProblem,
+    queryString, studentNotesForUsers,
+} from 'dtoj-ui';
 import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
     canViewProblemTestdataFiles, recordStatusTone,
@@ -49,6 +53,29 @@ function langChoices() {
     return choices;
 }
 
+function canReadTurtleArtworkCodes(user: any, pdoc: any) {
+    return canViewAllDomainRecords(user)
+        || user.hasPerm(PERM.PERM_READ_RECORD_CODE)
+        || user.hasPriv(PRIV.PRIV_READ_RECORD_CODE)
+        || user.hasPerm(PERM.PERM_EDIT_PROBLEM)
+        || user.own(pdoc, PERM.PERM_EDIT_PROBLEM_SELF);
+}
+
+function turtleArtworkOutcomeLabel(outcome: string) {
+    if (outcome === 'accepted') return '老师已确认';
+    if (outcome === 'revise') return '需要修改';
+    if (outcome === 'pending') return '等待老师确认';
+    return '已保存';
+}
+
+function turtleArtworkRunLabel(status: string) {
+    if (status === 'not_run') return '尚未运行';
+    if (status === 'completed') return '绘图完成';
+    if (status === 'timeout') return '运行超时';
+    if (status === 'stopped') return '已停止';
+    return '运行失败';
+}
+
 class DtojRecordHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('pid', Types.ProblemId, true)
@@ -56,9 +83,13 @@ class DtojRecordHandler extends DtojDataHandler {
     @param('lang', Types.String, true)
     @param('status', Types.Int, true)
     @param('source', Types.String, true)
+    @param('fullStatus', Types.Boolean, true)
+    @param('tid', Types.ObjectId, true)
+    @param('trid', Types.ObjectId, true)
     async get(
         domainId: string, page = 1, pid?: string | number,
         uidOrName?: string, lang?: string, status?: number, source?: string,
+        fullStatus = false, tid?: ObjectId, trid?: ObjectId,
     ) {
         const q: any = {};
         let invalid = false;
@@ -77,9 +108,35 @@ class DtojRecordHandler extends DtojDataHandler {
             else invalid = true;
         }
         const problemRecordList = !!pdocForView && !invalid;
+        if (tid && trid) throw new NotFoundError('Turtle artwork context');
+        let canManageArtworkContext = false;
+        if (tid && pdocForView) {
+            const homework = await ContestModel.get(domainId, tid);
+            if (!homework || homework.rule !== 'homework' || !homework.pids.includes(pdocForView.docId)) {
+                throw new NotFoundError('Homework problem');
+            }
+            canManageArtworkContext = this.user.own(homework)
+                || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK);
+            const attendance = await ContestModel.getStatus(domainId, tid, this.user._id);
+            if (!canManageArtworkContext && !attendance?.attend) throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
+        }
+        if (trid && pdocForView) {
+            const training = await TrainingModel.get(domainId, trid);
+            if (!training || !TrainingModel.getPids(training.dag || []).includes(pdocForView.docId)) {
+                throw new NotFoundError('Training problem');
+            }
+            canManageArtworkContext = training.owner === this.user._id
+                || this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+            const enrollment = await TrainingModel.getStatus(domainId, trid, this.user._id);
+            if (!canManageArtworkContext && !enrollment?.enroll) throw new ForbiddenError(PERM.PERM_VIEW_TRAINING);
+        }
         if (!canViewAllRecords) {
             if (problemRecordList) {
-                this.checkPerm(PERM.PERM_VIEW_PROBLEM);
+                // 学生从已授权的作业/训练入口进入时，只列自己的普通评测记录；
+                // 上面的出勤/报名校验已经授权了该上下文，不要求其另有全题记录权限。
+                if (tid || trid) {
+                    if (!canManageArtworkContext) q.uid = this.user._id;
+                } else this.checkPerm(PERM.PERM_VIEW_PROBLEM);
             } else if (q.uid !== undefined && q.uid !== this.user._id) {
                 this.checkPerm(PERM.PERM_VIEW_RECORD);
             } else {
@@ -135,10 +192,66 @@ class DtojRecordHandler extends DtojDataHandler {
                 submittedAt: rdoc._id,
             };
         });
+        const isTurtleProblem = !!(pdocForView?.tag || []).includes('Turtle作品');
+        const canViewAllArtworkCodes = isTurtleProblem
+            && (canManageArtworkContext || canReadTurtleArtworkCodes(this.user, pdocForView));
+        const artworkUids = canViewAllArtworkCodes
+            ? (uidOrName ? (typeof q.uid === 'number' ? [q.uid] : []) : undefined)
+            : (q.uid === undefined || q.uid === this.user._id ? [this.user._id] : []);
+        let artworkRows: any[] = [];
+        if (isTurtleProblem && !invalid && (!artworkUids || artworkUids.length)) {
+            const submissions = await listTurtleArtworksForProblem(domainId, pdocForView.docId, {
+                uids: artworkUids,
+                ...(tid ? { contextType: 'homework' as const, contextId: tid } : {}),
+                ...(trid ? { contextType: 'training' as const, contextId: trid } : {}),
+            });
+            const artworkUsers = await UserModel.getList(domainId, submissions.map((row) => row.uid));
+            artworkRows = submissions.map((row) => ({
+                id: row._id,
+                uid: row.uid,
+                user: artworkUsers[row.uid]?.uname || '—',
+                outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
+                runStatus: turtleArtworkRunLabel(row.runStatus),
+                version: row.version,
+                submittedAt: row.createdAt || row._id,
+                link: this.url('turtle_artwork_record', {
+                    pid: pdocForView.docId,
+                    sid: row._id,
+                    query: { ...(tid ? { tid } : {}), ...(trid ? { trid } : {}) },
+                }),
+            }));
+        }
+        if (fullStatus) {
+            // Scratchpad 的“评测记录”面板使用 rdocs JSON 结构；作品是自定义记录，
+            // 用独立 kind 标识，由面板行组件跳转到经过权限校验的作品详情。
+            const panelRows = [
+                ...rdocs.map((rdoc) => ({
+                    _id: rdoc._id,
+                    status: rdoc.status,
+                    testCases: rdoc.testCases,
+                    memory: rdoc.memory,
+                    time: rdoc.time,
+                    contest: rdoc.contest,
+                })),
+                ...artworkRows.slice(0, 10).map((row) => ({
+                    _id: row.id,
+                    kind: 'turtleArtwork',
+                    outcome: row.outcome,
+                    runStatus: row.runStatus,
+                    version: row.version,
+                    createdAt: row.submittedAt,
+                    link: row.link,
+                })),
+            ].sort((a, b) => b._id.getTimestamp().getTime() - a._id.getTimestamp().getTime());
+            this.response.body = { rdocs: panelRows };
+            return;
+        }
         this.view('dtoj_record', {
             problemRecordList,
             pdoc: pdocForView,
             records,
+            isTurtleProblem,
+            artworkRows,
             langs: langChoices(),
             statuses: Object.entries(STATUS_TEXTS).map(([id]) => ({
                 id,
@@ -149,11 +262,80 @@ class DtojRecordHandler extends DtojDataHandler {
             lang: lang || '',
             status: typeof status === 'number' ? String(status) : '',
             source: src,
+            tid: tid?.toHexString() || '',
+            trid: trid?.toHexString() || '',
             canFilterSource,
             page,
             pages: rpcount,
             qs: queryString({
                 uidOrName, pid, lang, status, source: src || undefined,
+                tid: tid?.toHexString(), trid: trid?.toHexString(),
+            }),
+        });
+    }
+}
+
+class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
+    noCheckPermView = true;
+
+    @param('pid', Types.PositiveInt)
+    @param('sid', Types.ObjectId)
+    async get(domainId: string, pid: number, sid: ObjectId) {
+        const [pdoc, submission] = await Promise.all([
+            ProblemModel.get(domainId, pid),
+            getTurtleArtwork(domainId, sid),
+        ]);
+        if (!pdoc || !submission || submission.pid !== pdoc.docId
+            || !(pdoc.tag || []).includes('Turtle作品')) throw new NotFoundError('Turtle artwork');
+
+        const isOwn = submission.uid === this.user._id;
+        const contextType = submission.contextType || (submission.tid ? 'homework' : 'problem');
+        let context: any;
+        let canManageContext = false;
+        if (contextType === 'homework') {
+            const tid = submission.contextId || submission.tid;
+            if (tid) {
+                context = await ContestModel.get(domainId, tid);
+                canManageContext = context?.rule === 'homework'
+                    && (this.user.own(context) || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK));
+            }
+        } else if (contextType === 'training' && submission.contextId) {
+            context = await TrainingModel.get(domainId, submission.contextId);
+            canManageContext = context?.owner === this.user._id || this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+        }
+        const canViewCode = isOwn || canManageContext || canReadTurtleArtworkCodes(this.user, pdoc);
+        if (!canViewCode) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
+        if (contextType === 'homework' && context && !context.pids?.includes(pdoc.docId)) {
+            throw new NotFoundError('Turtle artwork');
+        }
+        if (contextType === 'training' && context
+            && !TrainingModel.getPids(context.dag || []).includes(pdoc.docId)) {
+            throw new NotFoundError('Turtle artwork');
+        }
+        if (!isOwn && !canManageContext && !ProblemModel.canViewBy(pdoc, this.user)) {
+            throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
+        }
+        const udoc = await UserModel.getById(domainId, submission.uid);
+        let previewUrl = '';
+        if (submission.previewPath && await StorageModel.getMeta(submission.previewPath)) {
+            previewUrl = await StorageModel.signDownloadLink(
+                submission.previewPath, `作品第${submission.version}版.png`, false, 'user',
+            );
+        }
+        const contextId = submission.contextId || submission.tid;
+        this.view('dtoj_turtle_artwork_record', {
+            pdoc,
+            submission,
+            udoc,
+            previewUrl,
+            contextType,
+            contextTitle: context?.title || '',
+            returnUrl: this.url('record_main', {
+                query: {
+                    pid: pdoc.pid || pdoc.docId,
+                    ...(contextType === 'homework' && contextId ? { tid: contextId } : {}),
+                    ...(contextType === 'training' && submission.contextId ? { trid: submission.contextId } : {}),
+                },
             }),
         });
     }
@@ -254,6 +436,8 @@ function dropEarlierWs(ctx: Context, path: string) {
 
 export async function apply(ctx: Context) {
     ctx.Route('record_main', '/record', DtojRecordHandler);
+    // Handler performs owner, context-manager, and read-code permission checks itself.
+    ctx.Route('turtle_artwork_record', '/p/:pid/artwork/record/:sid', DtojTurtleArtworkRecordHandler);
     ctx.Route('record_detail', '/record/:rid', DtojRecordDetailHandler);
     ctx.Connection('record_detail_conn', '/record-detail-conn', DtojRecordDetailConnectionHandler);
     dropEarlierRoutes(ctx, ['/record', '/record/:rid']);

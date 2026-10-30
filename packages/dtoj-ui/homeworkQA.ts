@@ -1,7 +1,11 @@
 import {
     ContestModel, DocumentModel, MessageModel, ObjectId, STATUS, db,
 } from 'hydrooj';
+import { Logger } from 'hydrooj/src/logger';
 import { homeworkRequiredPids } from './homeworkAssignments';
+import { listLatestTurtleArtworks } from './turtleArtwork';
+
+const logger = new Logger('dtoj-homework');
 
 /**
  * 作业答疑：学生在自己的作业页提问，老师收到站内消息；老师回复后学生也收到。
@@ -201,6 +205,23 @@ export async function notifyHomeworkAttended(
     });
 }
 
+/** 学生提交 Turtle 作品后提醒作业老师人工审核。通知失败不影响作品保存。 */
+export async function notifyHomeworkArtworkSubmitted(
+    tdoc: any, uid: number, pid: number, version: number, url: string,
+) {
+    const index = (tdoc.pids || []).indexOf(pid);
+    const problemLabel = index >= 0 ? `第 ${index + 1} 题` : `P${pid}`;
+    try {
+        await notifyTeachers(tdoc, uid, {
+            message: '提交了作业 {0}（{1}）的第 {2} 版 Turtle 作品，请查看。',
+            params: [tdoc.title, problemLabel, version],
+            url,
+        });
+    } catch (e: any) {
+        logger.error('homework turtle artwork notification failed: %s', e?.stack || e);
+    }
+}
+
 interface HomeworkDoneDoc {
     _id: ObjectId;
     domainId: string;
@@ -318,6 +339,14 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
         done.add(tsdoc.uid);
         effectiveByUid.set(tsdoc.uid, effective);
     }
+    const artworkRows = await listLatestTurtleArtworks(
+        domainId, tdoc.docId, [...new Set([...done, ...(roster || [])])], tdoc.pids || [],
+    );
+    const artworkByUid = new Map<number, Map<number, typeof artworkRows[number]>>();
+    for (const artwork of artworkRows) {
+        if (!artworkByUid.has(artwork.uid)) artworkByUid.set(artwork.uid, new Map());
+        artworkByUid.get(artwork.uid)!.set(artwork.pid, artwork);
+    }
     // 按每题的应完成人统计：未指定时仍是全组；指定名单只影响该题。
     for (const pid of tdoc.pids || []) {
         const cell = byPid[pid];
@@ -328,10 +357,11 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
         cell.denom = eligible.size;
         for (const uid of eligible) {
             const entry = effectiveByUid.get(uid)?.get(pid);
-            if (!entry) continue;
+            const artwork = artworkByUid.get(uid)?.get(pid);
+            if (!entry && !artwork) continue;
             cell.submitted += 1;
-            if (entry.status === STATUS.STATUS_ACCEPTED) cell.ac += 1;
-            const at = entry.rid?.getTimestamp?.();
+            if (artwork ? artwork.outcome === 'accepted' : entry?.status === STATUS.STATUS_ACCEPTED) cell.ac += 1;
+            const at = artwork?.createdAt || entry?.rid?.getTimestamp?.();
             if (at && (!cell.lastAt || at > cell.lastAt)) cell.lastAt = at;
         }
     }
@@ -347,14 +377,19 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
         const submitted = effectiveByUid.get(uid);
         let lastAt: Date | null = null;
         for (const pid of required) {
-            const at = submitted?.get(pid)?.rid?.getTimestamp?.();
+            const artwork = artworkByUid.get(uid)?.get(pid);
+            const at = artwork?.createdAt || submitted?.get(pid)?.rid?.getTimestamp?.();
             if (at && (!lastAt || at > lastAt)) lastAt = at;
         }
         return {
             uid,
             attended: done.has(uid),
-            done: required.filter((pid) => submitted?.get(pid)?.status === STATUS.STATUS_ACCEPTED).length,
-            submitted: required.filter((pid) => submitted?.has(pid)).length,
+            done: required.filter((pid) => {
+                const artwork = artworkByUid.get(uid)?.get(pid);
+                return artwork ? artwork.outcome === 'accepted'
+                    : submitted?.get(pid)?.status === STATUS.STATUS_ACCEPTED;
+            }).length,
+            submitted: required.filter((pid) => artworkByUid.get(uid)?.has(pid) || submitted?.has(pid)).length,
             total: required.length,
             lastAt,
         };
@@ -366,9 +401,11 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
     // 名单已知才谈「全班都做完了」：对全站可见的作业，谁也不知道还会有谁来认领
     const allDone = !!roster?.size && total > 0
         && [...roster].every((uid) => done.has(uid)
-            && homeworkRequiredPids(tdoc, uid).every((pid) => (
-                effectiveByUid.get(uid)?.get(pid)?.status === STATUS.STATUS_ACCEPTED
-            )));
+            && homeworkRequiredPids(tdoc, uid).every((pid) => {
+                const artwork = artworkByUid.get(uid)?.get(pid);
+                return artwork ? artwork.outcome === 'accepted'
+                    : effectiveByUid.get(uid)?.get(pid)?.status === STATUS.STATUS_ACCEPTED;
+            }));
     return {
         rows,
         total,

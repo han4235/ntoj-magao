@@ -600,6 +600,17 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
     }
 
     async get() {
+        // Turtle 作品没有在线判题提交入口。训练链接常带 trid，若落入通用提交页
+        // 会显示默认的 C++ 语言表单；退回题面，让作品继续在 Turtle 画布中运行。
+        if ((this.pdoc.tag || []).includes('Turtle作品')) {
+            const query = this.args.tid ? { tid: this.args.tid }
+                : this.args.trid ? { trid: this.args.trid } : {};
+            this.response.redirect = this.url('problem_detail', {
+                pid: this.pdoc.pid || this.pdoc.docId,
+                query,
+            });
+            return;
+        }
         this.response.template = 'problem_submit.html';
         const langRange = (typeof this.pdoc.config === 'object' && this.pdoc.config.langs)
             ? Object.fromEntries(this.pdoc.config.langs.map((i) => [i, setting.langs[i]?.display || i]))
@@ -618,6 +629,9 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
     @param('input', Types.ArrayOf(Types.String, true), true)
     @param('tid', Types.ObjectId, true)
     async post(domainId: string, lang: string, code: string, pretest = false, input: string[] = [], tid?: ObjectId) {
+        if ((this.pdoc.tag || []).includes('Turtle作品')) {
+            throw new ValidationError('code', null, '海龟作品不使用在线评测，请返回题目页在海龟画布中运行作品。');
+        }
         const config = this.pdoc.config;
         if (typeof config === 'string' || config === null) throw new ProblemConfigError();
         if (['submit_answer', 'objective'].includes(config.type)) {
@@ -806,7 +820,7 @@ export class ProblemEditHandler extends ProblemManageHandler {
     @route('pid', Types.ProblemId)
     @post('title', Types.Title)
     @post('content', Types.Content)
-    @post('pid', Types.ProblemId, true, (i) => /^(?:[a-z0-9]{1,10}-)?[a-z][a-z0-9]*$/i.test(i))
+    @post('pid', Types.ProblemId, true, (i) => /^(?:[a-z0-9]{1,10}-)?[a-z0-9]+$/i.test(i))
     @post('hidden', Types.Boolean)
     @post('tag', Types.Content, true, null, parseCategory)
     @post('difficulty', Types.PositiveInt, (i) => +i <= 10, true)
@@ -1320,7 +1334,7 @@ export class ProblemCreateHandler extends Handler {
 
     @post('title', Types.Title)
     @post('content', Types.Content)
-    @post('pid', Types.ProblemId, true, (i) => /^(?:[a-z0-9]{1,10}-)?[a-z][a-z0-9]*$/i.test(i))
+    @post('pid', Types.ProblemId, true, (i) => /^(?:[a-z0-9]{1,10}-)?[a-z0-9]+$/i.test(i))
     @post('hidden', Types.Boolean)
     @post('difficulty', Types.PositiveInt, (i) => +i <= 10, true)
     @post('tag', Types.Content, true, null, parseCategory)

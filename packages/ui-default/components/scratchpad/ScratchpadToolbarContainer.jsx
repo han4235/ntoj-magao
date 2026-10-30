@@ -4,6 +4,7 @@ import React from 'react';
 import { connect } from 'react-redux';
 import Icon from 'vj/components/react/IconComponent';
 import { getAvailableLangs, i18n, request } from 'vj/utils';
+import Notification from 'vj/components/notification';
 import Toolbar, {
   ToolbarButtonComponent as ToolbarButton,
   ToolbarItemComponent as ToolbarItem,
@@ -21,6 +22,7 @@ const mapStateToProps = (state) => ({
   editorCode: state.editor.code,
   pretestInput: state.pretest.input,
   turtlePreviewVisible: state.ui.turtlePreview.visible,
+  turtlePreviewLastRun: state.ui.turtlePreview.lastRun,
 });
 
 const mapDispatchToProps = (dispatch) => ({
@@ -91,6 +93,50 @@ const availableLangs = getAvailableLangs(UiContext.pdoc.config.langs);
 const keys = Object.keys(availableLangs);
 const isTurtleProject = (UiContext.pdoc?.tag || []).includes('Turtle作品');
 
+function captureTurtleArtworkPreview() {
+  return new Promise((resolve, reject) => {
+    const source = document.querySelector('#scratchpad-turtle-canvas svg');
+    if (!source) {
+      reject(new Error('请先运行绘图，画布完成后再提交作品。'));
+      return;
+    }
+    const bounds = source.getBoundingClientRect();
+    const viewBox = source.viewBox?.baseVal;
+    const width = Math.max(1, Math.round(viewBox?.width || bounds.width || source.width?.baseVal?.value || 1));
+    const height = Math.max(1, Math.round(viewBox?.height || bounds.height || source.height?.baseVal?.value || 1));
+    const scale = Math.min(1, 1600 / width, 1200 / height);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(width * scale));
+    canvas.height = Math.max(1, Math.round(height * scale));
+    const xml = new XMLSerializer().serializeToString(source);
+    const svgBlob = new Blob([xml], { type: 'image/svg+xml;charset=utf-8' });
+    const objectUrl = URL.createObjectURL(svgBlob);
+    const image = new Image();
+    image.onload = () => {
+      try {
+        const context = canvas.getContext('2d');
+        if (!context) throw new Error('无法生成画布截图。');
+        context.fillStyle = '#ffffff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+        context.drawImage(image, 0, 0, canvas.width, canvas.height);
+        canvas.toBlob((blob) => {
+          URL.revokeObjectURL(objectUrl);
+          if (blob) resolve(blob);
+          else reject(new Error('无法生成画布截图，请重新运行绘图。'));
+        }, 'image/png');
+      } catch (error) {
+        URL.revokeObjectURL(objectUrl);
+        reject(error);
+      }
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('画布截图生成失败，请重新运行绘图。'));
+    };
+    image.src = objectUrl;
+  });
+}
+
 export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadToolbarContainer extends React.PureComponent {
   static contextTypes = {
     store: PropTypes.object,
@@ -98,6 +144,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
 
   constructor(props) {
     super(props);
+    this.state = { submittingArtwork: false };
     if (!availableLangs[this.props.editorLang]) {
       // preference not allowed
       const key = this.props.editorLang ? keys.filter((i) => availableLangs[i].pretest)
@@ -116,6 +163,42 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
       setTimeout(() => this.props.tick(), 1000);
     }
   }
+
+  submitArtwork = async () => {
+    if (this.state.submittingArtwork) return;
+    if (!this.props.editorCode?.trim()) {
+      Notification.error('请先填写作品代码。');
+      return;
+    }
+    const latestRun = this.props.turtlePreviewLastRun;
+    const run = latestRun?.code === this.props.editorCode ? latestRun : null;
+    this.setState({ submittingArtwork: true });
+    try {
+      let preview = null;
+      if (run) {
+        try {
+          preview = await captureTurtleArtworkPreview();
+        } catch {
+          // The source and run details remain useful when the canvas cannot be captured.
+        }
+      }
+      const form = new FormData();
+      form.append('code', this.props.editorCode);
+      form.append('runStatus', run?.status || 'not_run');
+      form.append('runOutput', run?.output || '');
+      form.append('runError', run?.error || '');
+      if (preview) form.append('preview', preview, 'artwork.png');
+      await request.postFile(UiContext.turtleArtworkSubmitUrl, form);
+      const reviewRequired = !!UiContext.turtleArtworkReviewRequired;
+      Notification.success(reviewRequired
+        ? '作品已提交，等待老师确认。'
+        : '作品已保存到评测记录，可在记录页查看代码。');
+    } catch (error) {
+      Notification.error(error?.message || '作品提交失败，请稍后重试。');
+    } finally {
+      this.setState({ submittingArtwork: false });
+    }
+  };
 
   render() {
     let canUsePretest = !isTurtleProject && UiContext.pdoc.config?.type === 'default';
@@ -155,6 +238,23 @@ export default connect(mapStateToProps, mapDispatchToProps)(class ScratchpadTool
             {i18n('Submit Solution')}
             {' '}
             {this.props.submitWaitSec ? `(${this.props.submitWaitSec}s)` : '(F10)'}
+          </ToolbarButton>
+        )}
+        {isTurtleProject && UiContext.turtleArtworkSubmitUrl && (
+          <ToolbarButton
+            disabled={this.props.isPosting || this.state.submittingArtwork || !this.props.editorCode?.trim()}
+            className="scratchpad__toolbar__submit"
+            onClick={this.submitArtwork}
+            data-tooltip={UiContext.turtleArtworkReviewRequired
+              ? '提交当前作品代码供老师确认；已运行的画面和结果也会一并提交'
+              : '保存当前作品代码；已运行的画面和结果也会一并保存'}
+          >
+            <Icon name="play" />
+            {' '}
+            {this.state.submittingArtwork ? '正在提交…'
+              : (UiContext.turtleArtworkReviewRequired
+                ? '提交作品'
+                : '保存作品')}
           </ToolbarButton>
         )}
         <ToolbarButton

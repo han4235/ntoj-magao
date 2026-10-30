@@ -109,6 +109,7 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
   let reactLoaded = false;
   let renderReact = null;
   let unmountReact = null;
+  let reactRoot: ReturnType<typeof createRoot> | null = null;
   const extender = new ProblemPageExtender();
 
   function setupTurtleProject() {
@@ -243,13 +244,20 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
     };
 
     renderReact = () => {
+      // The turtle step buttons can fire while the scratchpad is already open.
+      // Re-creating the root moves the problem DOM again and resets its scroll position.
+      if (reactRoot) return;
       const root = createRoot($('#scratchpad').get(0));
+      reactRoot = root;
       root.render(
         <Provider store={store}>
           <ScratchpadApp />
         </Provider>,
       );
-      unmountReact = () => root.unmount();
+      unmountReact = () => {
+        root.unmount();
+        if (reactRoot === root) reactRoot = null;
+      };
     };
     reactLoaded = true;
     $('.loader-container').hide();
@@ -259,6 +267,7 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
 
   async function enterScratchpadMode() {
     if (progress) return;
+    if (extender.isExtended && reactRoot) return;
     progress = true;
     await extender.extend();
     await loadReact();
@@ -273,7 +282,8 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
     await scratchpadFadeOut();
     $('.problem-content-container').append($('.problem-content'));
     await extender.collapse();
-    unmountReact();
+    unmountReact?.();
+    unmountReact = null;
     progress = false;
   }
 

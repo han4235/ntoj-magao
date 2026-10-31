@@ -36,7 +36,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadDial
             summary={dialogue.messages.length
               ? (_.maxBy(dialogue.messages, '_id').flag & 4)
                 ? i18n('[Richtext message]')
-                : _.maxBy(dialogue.messages, '_id').content
+                : (_.maxBy(dialogue.messages, '_id').content || (_.maxBy(dialogue.messages, '_id').attachments?.length ? '截图' : ''))
               : ''}
             faceUrl={dialogue.udoc.avatarUrl}
             active={dialogue._id === this.props.activeId}

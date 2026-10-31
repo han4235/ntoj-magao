@@ -3,12 +3,13 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { escapeRegExp } from 'lodash';
 import * as yaml from 'js-yaml';
 import {
-    canViewAllDomainRecords, ContestModel, ContestNotFoundError, Context, CreateError as Err, db, DocumentModel,
+    canViewAllDomainRecords, ContestModel, ContestNotFoundError, Context, CreateError as Err, db,
+    deleteImageAttachments, DocumentModel, getImageUploadFiles,
     DomainModel, ForbiddenError, formatHomeworkTitle, Handler,
     HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, NotFoundError, ObjectId, OplogModel, param,
     PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, STATUS,
     STATUS_SHORT_TEXTS,
-    StorageModel, TrainingModel, Types, UserModel, ValidationError,
+    StorageModel, storeImageAttachments, TrainingModel, Types, UserModel, ValidationError,
 } from 'hydrooj';
 import {
     askHomeworkQuestion, bridgeInboxReply, listHomeworkProgress, listHomeworkQuestions,
@@ -1748,10 +1749,10 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
  */
 class DtojHomeworkAskHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
-    @param('content', Types.Content)
+    @param('content', Types.Content, true)
     @param('subject', Types.Int, true)
     @param('isPublic', Types.Boolean, true)
-    async post(domainId: string, tid: ObjectId, content: string, subject = 0, isPublic = false) {
+    async post(domainId: string, tid: ObjectId, content = '', subject = 0, isPublic = false) {
         const tdoc = await ContestModel.get(domainId, tid);
         if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
         this.checkPerm(PERM.PERM_VIEW_HOMEWORK);
@@ -1761,10 +1762,16 @@ class DtojHomeworkAskHandler extends DtojDataHandler {
                 throw new NotAssignedError('homework', tid);
             }
         }
+        const uploads = getImageUploadFiles(this.request.files?.attachments);
+        if (!content.trim() && !uploads.length) throw new ValidationError('content', null, '请输入文字或添加截图。');
         await this.limitRate('add_discussion', 3600, 60);
+        const attachments = await storeImageAttachments(
+            uploads, this.user._id,
+            'homework-qa/' + domainId + '/' + tid + '/' + this.user._id + '/' + randomUUID(),
+        );
         await askHomeworkQuestion(
             domainId, tdoc, this.user._id, content, !!isPublic, +subject || 0,
-            this.request.ip, this.url('homework_detail', { tid }),
+            this.request.ip, this.url('homework_detail', { tid }), attachments,
         );
         this.back();
     }
@@ -1774,18 +1781,24 @@ class DtojHomeworkAskHandler extends DtojDataHandler {
 class DtojHomeworkReplyHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('did', Types.ObjectId)
-    @param('content', Types.Content)
-    async post(domainId: string, tid: ObjectId, did: ObjectId, content: string) {
+    @param('content', Types.Content, true)
+    async post(domainId: string, tid: ObjectId, did: ObjectId, content = '') {
         const tdoc = await ContestModel.get(domainId, tid);
         if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
         if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
         // 只认挂在这份作业下的提问，免得拿别的作业的 did 来回帖
         const qdoc = await DocumentModel.get(domainId, DocumentModel.TYPE_CONTEST_CLARIFICATION, did);
         if (!qdoc || String(qdoc.parentId) !== String(tid)) throw new ContestNotFoundError(domainId, tid);
+        const uploads = getImageUploadFiles(this.request.files?.attachments);
+        if (!content.trim() && !uploads.length) throw new ValidationError('content', null, '请输入文字或添加截图。');
         await this.limitRate('add_discussion', 3600, 60);
+        const attachments = await storeImageAttachments(
+            uploads, this.user._id,
+            'homework-qa/' + domainId + '/' + tid + '/' + did + '/' + randomUUID(),
+        );
         await replyHomeworkQuestion(
             domainId, tdoc, did, this.user._id, content, this.request.ip,
-            this.url('homework_detail', { tid }),
+            this.url('homework_detail', { tid }), attachments,
         );
         this.back();
     }
@@ -1807,19 +1820,59 @@ class DtojHomeworkDeleteMessageHandler extends DtojDataHandler {
         }
 
         if (replyId) {
-            const exists = (qdoc.reply || []).some((reply: any) => String(reply._id) === String(replyId));
-            if (!exists) throw new ValidationError('replyId');
+            const targetReply = (qdoc.reply || []).find((reply: any) => String(reply._id) === String(replyId));
+            if (!targetReply) throw new ValidationError('replyId');
             await DocumentModel.deleteSub(domainId, DocumentModel.TYPE_CONTEST_CLARIFICATION, did, 'reply', replyId);
+            await deleteImageAttachments(targetReply.attachments || [], this.user._id);
             await OplogModel.log(this, 'dtoj.homeworkQA.deleteReply', {
                 domainId, tid: String(tid), did: String(did), replyId: String(replyId),
             });
         } else {
+            const attachments = [
+                ...(qdoc.attachments || []),
+                ...(qdoc.reply || []).flatMap((reply: any) => reply.attachments || []),
+            ];
             await DocumentModel.deleteOne(domainId, DocumentModel.TYPE_CONTEST_CLARIFICATION, did);
+            await deleteImageAttachments(attachments, this.user._id);
             await OplogModel.log(this, 'dtoj.homeworkQA.deleteQuestion', {
                 domainId, tid: String(tid), did: String(did),
             });
         }
         this.response.redirect = this.url('homework_detail', { tid });
+    }
+}
+
+class DtojHomeworkQAImageHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('did', Types.ObjectId)
+    @param('aid', Types.String)
+    async get(domainId: string, tid: ObjectId, did: ObjectId, aid: string) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        this.checkPerm(PERM.PERM_VIEW_HOMEWORK);
+        const qdoc = await DocumentModel.get(domainId, DocumentModel.TYPE_CONTEST_CLARIFICATION, did) as any;
+        if (!qdoc || qdoc.parentType !== DocumentModel.TYPE_CONTEST || String(qdoc.parentId) !== String(tid)) {
+            throw new NotFoundError('homework Q&A image');
+        }
+
+        const canManage = canManageHomework(this, tdoc);
+        if (!canManage && qdoc.owner !== this.user._id && !qdoc.isPublic) {
+            throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
+        }
+        if (
+            !canManage && tdoc.assign?.length && !this.user.own(tdoc)
+            && !this.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD)
+            && !new Set(tdoc.assign).intersection(new Set(this.user.group || [])).size
+        ) throw new NotAssignedError('homework', tid);
+
+        const attachments = [
+            ...(qdoc.attachments || []),
+            ...(qdoc.reply || []).flatMap((reply: any) => reply.attachments || []),
+        ];
+        const attachment = attachments.find((item: any) => item.id === aid);
+        if (!attachment || !await StorageModel.getMeta(attachment.path)) throw new NotFoundError('homework Q&A image');
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.redirect = await StorageModel.signDownloadLink(attachment.path, undefined, false, 'user');
     }
 }
 
@@ -2948,10 +3001,10 @@ export async function apply(ctx: Context) {
     // 老师在站内消息会话里直接回话，也写进他回的那条提问，见 bridgeInboxReply。
     // postSend 与 postDeleteMessage 都报 #post，靠参数区分：删消息那条没有 uid/content
     ctx.on('handler/after/HomeMessages#post', async (that) => {
-        const args = that.args as { uid?: number, content?: string };
-        if (!args.uid || !args.content) return;
+        const args = that.args as { uid?: number, content?: string, attachments?: any[] };
+        if (!args.uid || (!args.content && !args.attachments?.length)) return;
         await bridgeInboxReply(
-            that.user._id, +args.uid, String(args.content), that.request.ip,
+            that.user._id, +args.uid, String(args.content || ''), that.request.ip, args.attachments || [],
         );
     });
 
@@ -2969,6 +3022,7 @@ export async function apply(ctx: Context) {
     );
     ctx.Route('homework_ask_reply', '/homework/:tid/ask/:did/reply', DtojHomeworkReplyHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_qa_attachment', '/homework/:tid/ask/:did/attachment/:aid', DtojHomeworkQAImageHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade_save', '/homework/:tid/grade/save', DtojHomeworkGradeSaveHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route(

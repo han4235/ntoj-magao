@@ -33,6 +33,10 @@ export { default as RecordModel } from './model/record';
 export { default as ScheduleModel } from './model/schedule';
 export { default as SolutionModel } from './model/solution';
 export { default as MessageModel } from './model/message';
+export {
+    deleteImageAttachments, getImageUploadFiles, IMAGE_ATTACHMENT_MAX_BYTES,
+    IMAGE_ATTACHMENT_MAX_COUNT, IMAGE_ATTACHMENT_MAX_TOTAL_BYTES, storeImageAttachments,
+} from './lib/imageAttachment';
 export { default as OauthModel } from './model/oauth';
 export { default as BlackListModel } from './model/blacklist';
 export { default as DomainModel } from './model/domain';

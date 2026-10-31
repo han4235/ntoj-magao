@@ -1,6 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import {
-    ContestModel, DocumentModel, MessageModel, ObjectId, STATUS, db,
+    ContestModel, ContestNotFoundError, deleteImageAttachments, DocumentModel, MessageModel, ObjectId,
+    STATUS, StorageModel, db,
 } from 'hydrooj';
+import type { ImageAttachment } from 'hydrooj';
 import { Logger } from 'hydrooj/src/logger';
 import { homeworkRequiredPids } from './homeworkAssignments';
 import { listLatestTurtleArtworks } from './turtleArtwork';
@@ -38,7 +41,8 @@ export interface HomeworkQuestion {
     /** 问的是哪道题，由 listHomeworkQuestions 补好给模板直接用 */
     subjectLabel?: string;
     isPublic?: boolean;
-    reply?: { content: string, owner: number, isTeacher?: boolean }[];
+    attachments?: ImageAttachment[];
+    reply?: { content: string, owner: number, isTeacher?: boolean, attachments?: ImageAttachment[] }[];
 }
 
 /** 一条站内通知：说什么、占位符填什么、点进去看哪里。 */
@@ -117,11 +121,11 @@ export async function listHomeworkQuestions(
 /** 学生提问。落库后给这次作业的老师都发一条消息。 */
 export async function askHomeworkQuestion(
     domainId: string, tdoc: any, uid: number, content: string,
-    isPublic: boolean, subject: number, ip: string, url: string,
+    isPublic: boolean, subject: number, ip: string, url: string, attachments: ImageAttachment[] = [],
 ) {
     const did = await DocumentModel.add(
         domainId, content, uid, DOC_TYPE, null, PARENT_TYPE, tdoc.docId,
-        { ip, subject, isPublic } as any,
+        { ip, subject, isPublic, ...(attachments.length ? { attachments } : {}) } as any,
     );
     const idx = (tdoc.pids || []).indexOf(subject);
     const about = idx >= 0 ? `第 ${idx + 1} 题` : '整份作业';
@@ -136,11 +140,11 @@ export async function askHomeworkQuestion(
 /** 老师回复一条提问，并通知提问的人。 */
 export async function replyHomeworkQuestion(
     domainId: string, tdoc: any, did: ObjectId, uid: number,
-    content: string, ip: string, url: string,
+    content: string, ip: string, url: string, attachments: ImageAttachment[] = [],
 ) {
     await DocumentModel.push(
         domainId, DOC_TYPE, did, 'reply',
-        { content, owner: uid, ip } as any,
+        { content, owner: uid, ip, ...(attachments.length ? { attachments } : {}) } as any,
     );
     const qdoc = await DocumentModel.get(domainId, DOC_TYPE, did) as unknown as HomeworkQuestion | null;
     if (!qdoc?.owner) return;
@@ -163,7 +167,19 @@ export async function replyHomeworkQuestion(
  * 学生即便伪造出 did，也过不了这一关，写不进答疑。
  */
 export async function bridgeInboxReply(
-    fromUid: number, toUid: number, content: string, ip: string,
+    fromUid: number, toUid: number, content: string, ip: string, attachments: ImageAttachment[] = [],
+) {
+    try {
+        await mirrorInboxReply(fromUid, toUid, content, ip, attachments);
+    } catch (error) {
+        // A secondary homework sync must never make an already-sent private message look failed.
+        logger.error('failed to mirror private message into homework discussion: %s',
+            error instanceof Error ? error.stack : String(error));
+    }
+}
+
+async function mirrorInboxReply(
+    fromUid: number, toUid: number, content: string, ip: string, attachments: ImageAttachment[] = [],
 ) {
     if (fromUid === toUid) return;
     const recent = await db.collection('message')
@@ -186,12 +202,33 @@ export async function bridgeInboxReply(
     }
     const qdoc = await db.collection('document').findOne({ _id: qid, docType: DOC_TYPE }) as any;
     if (!qdoc) return;
-    const tdoc = await ContestModel.get(qdoc.domainId, qdoc.parentId) as any;
+    let tdoc: any;
+    try {
+        tdoc = await ContestModel.get(qdoc.domainId, qdoc.parentId) as any;
+    } catch (error) {
+        // The linked homework may have been deleted. Keep the private message sent;
+        // it no longer has a homework discussion to mirror into.
+        if (error instanceof ContestNotFoundError) return;
+        throw error;
+    }
     if (!tdoc || !teacherIds(tdoc).includes(fromUid)) return;
-    await DocumentModel.push(
-        qdoc.domainId, DOC_TYPE, qdoc._id, 'reply',
-        { content, owner: fromUid, ip } as any,
-    );
+    const mirroredAttachments: ImageAttachment[] = [];
+    try {
+        for (const attachment of attachments) {
+            const id = randomUUID();
+            const extension = attachment.path.split('.').pop() || 'png';
+            const path = 'homework-qa/' + qdoc.domainId + '/' + qdoc.parentId + '/' + qdoc._id + '/inbox/' + id + '.' + extension;
+            await StorageModel.copy(attachment.path, path);
+            mirroredAttachments.push({ ...attachment, id, path });
+        }
+        await DocumentModel.push(
+            qdoc.domainId, DOC_TYPE, qdoc._id, 'reply',
+            { content, owner: fromUid, ip, ...(mirroredAttachments.length ? { attachments: mirroredAttachments } : {}) } as any,
+        );
+    } catch (error) {
+        await deleteImageAttachments(mirroredAttachments, fromUid).catch(() => undefined);
+        throw error;
+    }
 }
 
 /** 学生认领作业时告诉老师，消息以该学生的身份发出。 */

@@ -15,7 +15,7 @@
                                         —— 组件用这批类名定位，样式全靠命中它们
     - .messagepad__input.visible        —— 有会话时才加上，输入区靠它显形
     - .messagepad__list-item            —— 点它切会话
-    - .messagepad__input button         —— 发送按钮
+    - .messagepad__input > button       —— 发送按钮
 
   原来侧栏、头部、正文、输入区四处都是绝对定位，尺寸写死 250/30/80px，
   窄屏下会话区只剩一百多像素宽，等于不可用。这里换成 grid：桌面两列，
@@ -338,7 +338,7 @@
   .dtoj-inbox .messagepad__textarea-container textarea:focus { outline: 0; }
 
   /* 发送：整页唯一一块招牌蓝 */
-  .dtoj-inbox .messagepad__input button {
+  .dtoj-inbox .messagepad__input > button {
     position: static;
     flex: none;
     display: flex;
@@ -355,18 +355,18 @@
     text-align: center;
     transition: background-color .15s ease, box-shadow .15s ease, transform .1s ease;
   }
-  .dtoj-inbox .messagepad__input button:enabled {
+  .dtoj-inbox .messagepad__input > button:enabled {
     background: var(--brand);
     color: #fff;
     box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
     cursor: pointer;
   }
-  .dtoj-inbox .messagepad__input button:enabled:hover {
+  .dtoj-inbox .messagepad__input > button:enabled:hover {
     background: var(--brand-deep);
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
   }
-  .dtoj-inbox .messagepad__input button:enabled:active { transform: translateY(1px); }
-  .dtoj-inbox .messagepad__input button:disabled {
+  .dtoj-inbox .messagepad__input > button:enabled:active { transform: translateY(1px); }
+  .dtoj-inbox .messagepad__input > button:disabled {
     background: #e7ecf3;
     color: #a9b4c2;
     opacity: 1;
@@ -420,7 +420,7 @@
     .dtoj-inbox .messagepad__list-item,
     .dtoj-inbox .messagepad__sidebar .section__header .button,
     .dtoj-inbox .messagepad__textarea-container,
-    .dtoj-inbox .messagepad__input button { transition: none; }
+    .dtoj-inbox .messagepad__input > button { transition: none; }
   }
 </style>
 

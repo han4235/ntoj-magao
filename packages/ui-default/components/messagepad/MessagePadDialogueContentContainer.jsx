@@ -5,8 +5,20 @@ import moment from 'moment';
 import React from 'react';
 import { connect } from 'react-redux';
 import TimeAgo from 'timeago-react';
-import { i18n, mongoId } from 'vj/utils';
+import { InfoDialog } from 'vj/components/dialog';
+import { i18n, mongoId, tpl } from 'vj/utils';
 import Message from './MessageComponent';
+
+function previewAttachment(url, filename) {
+  new InfoDialog({
+    classes: 'messagepad__attachment-preview-dialog',
+    width: `${Math.min(window.innerWidth * 0.9, 1000)}px`,
+    $body: tpl`
+      <div class="messagepad__attachment-preview">
+        <img src="${url}" alt="${filename}" referrerpolicy="no-referrer" />
+      </div>`,
+  }).open();
+}
 
 const mapStateToProps = (state) => ({
   activeId: state.activeId,
@@ -90,6 +102,24 @@ export default connect(mapStateToProps)(class MessagePadDialogueContentContainer
         }
       >
         <div>{this.renderContent(msg)}</div>
+        {msg.attachments?.length > 0 && (
+          <div className="messagepad__attachments">
+            {msg.attachments.map((attachment) => {
+              const url = '/home/messages/attachment/' + msg._id + '/' + attachment.id;
+              return (
+                <button
+                  key={attachment.id}
+                  type="button"
+                  className="messagepad__attachment-preview-trigger"
+                  aria-label={'查看截图：' + attachment.filename}
+                  onClick={() => previewAttachment(url, attachment.filename)}
+                >
+                  <img src={url} alt={attachment.filename} loading="lazy" referrerPolicy="no-referrer" />
+                </button>
+              );
+            })}
+          </div>
+        )}
         <time data-tooltip={moment(mongoId(msg._id).timestamp * 1000).format('YYYY-MM-DD HH:mm:ss')}>
           <TimeAgo datetime={mongoId(msg._id).timestamp * 1000} locale={i18n('timeago_locale')} />
         </time>

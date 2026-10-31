@@ -473,6 +473,53 @@
   .dtoj-hw-view .dtoj-hw-review-files a { color: var(--brand-deep); font-weight: 700; overflow-wrap: anywhere; }
   .dtoj-hw-view .dtoj-hw-review-files small { color: var(--muted); }
 
+  .dtoj-hw-view .dtoj-hw-ask-attachments {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  .dtoj-hw-view .dtoj-hw-attachment-input { display: none; }
+  .dtoj-hw-view .dtoj-hw-paste-preview {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .dtoj-hw-view .dtoj-hw-paste-preview:empty { display: none; }
+  .dtoj-hw-view .dtoj-hw-paste-preview-item {
+    position: relative;
+    display: block;
+    width: 88px;
+    height: 64px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #f8fafc;
+  }
+  .dtoj-hw-view .dtoj-hw-paste-preview-item img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: contain;
+  }
+  .dtoj-hw-view .dtoj-hw-qa-images {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 10px;
+  }
+  .dtoj-hw-view .dtoj-hw-qa-images img {
+    display: block;
+    max-width: min(100%, 360px);
+    max-height: 280px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    object-fit: contain;
+  }
+
   /* 作业答疑：提问框与往返记录 */
   .dtoj-hw-view .dtoj-hw-ask { display: flex; flex-direction: column; gap: 10px; }
   .dtoj-hw-view .dtoj-hw-ask textarea {
@@ -587,10 +634,10 @@
     background: #eef4fd;
   }
   .dtoj-hw-view .dtoj-hw-qa-reply .dtoj-hw-qa-body { margin-top: 4px; font-size: 13px; }
-  .dtoj-hw-view .dtoj-hw-qa-form { display: flex; align-items: flex-end; gap: 10px; margin: 12px 0 0; }
+  .dtoj-hw-view .dtoj-hw-qa-form { display: flex; flex-direction: column; align-items: stretch; gap: 10px; margin: 12px 0 0; }
   .dtoj-hw-view .dtoj-hw-qa-form textarea {
     box-sizing: border-box;
-    flex: 1 1 auto;
+    width: 100%;
     min-height: 46px;
     padding: 10px 12px;
     border: 1px solid var(--line);
@@ -602,6 +649,7 @@
     resize: vertical;
   }
   .dtoj-hw-view .dtoj-hw-qa-form textarea:focus { border-color: var(--brand); outline: none; }
+  .dtoj-hw-view .dtoj-hw-qa-form > button { align-self: flex-end; }
   .dtoj-hw-view .dtoj-hw-qa-form button {
     flex: 0 0 auto;
     height: 40px;
@@ -617,6 +665,21 @@
     transition: background 0.15s ease, border-color 0.15s ease;
   }
   .dtoj-hw-view .dtoj-hw-qa-form button:hover { background: #f4f7fb; border-color: #a8bdd4; }
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-paste-preview-item button {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: #333;
+    color: #fff;
+    font-size: 15px;
+    line-height: 20px;
+    cursor: pointer;
+  }
 
   /* 侧栏 */
   .dtoj-hw-view .dtoj-hw-facts { display: flex; flex-direction: column; gap: 10px; margin: 0; }
@@ -1019,9 +1082,14 @@
               </p>
 
               {% if tsdoc.attend or hwCanManage %}
-              <form class="dtoj-hw-ask" method="POST" action="{{ url('homework_ask', tid=tdoc.docId) }}">
-                <textarea name="content" rows="3" required
-                          placeholder="{{ '补充说明或统一解答，勾上「公开」全班都能看到……' if hwCanManage else '把问题写清楚：哪道题、卡在哪一步、你试过什么……' }}"></textarea>
+              <form class="dtoj-hw-ask" method="POST" enctype="multipart/form-data" action="{{ url('homework_ask', tid=tdoc.docId) }}">
+                <textarea name="content" rows="3"
+                          placeholder="{{ '补充说明或统一解答，勾上「公开」全班都能看到……' if hwCanManage else '把问题写清楚：哪道题、卡在哪一步、你试过什么……' }}；截图可直接粘贴到这里"></textarea>
+                <div class="dtoj-hw-ask-attachments">
+                  <input class="dtoj-hw-attachment-input" type="file" name="attachments" accept="image/png,image/jpeg,image/webp" multiple>
+                  <div class="dtoj-hw-paste-preview" data-attachment-preview aria-label="待发送截图"></div>
+                  <span data-attachment-names aria-live="polite">直接在输入框粘贴截图；支持 PNG、JPG、WebP，最多 5 张</span>
+                </div>
                 <div class="dtoj-hw-ask-row">
                   <label>针对
                     <select name="subject">
@@ -1055,6 +1123,15 @@
                     {% endif %}
                   </div>
                   <p class="dtoj-hw-qa-body">{{ q.content }}</p>
+                  {% if q.attachments and q.attachments.length %}
+                  <div class="dtoj-hw-qa-images">
+                    {% for attachment in q.attachments %}
+                    <a href="{{ url('homework_qa_attachment', tid=tdoc.docId, did=q._id, aid=attachment.id) }}" target="_blank" rel="noopener">
+                      <img src="{{ url('homework_qa_attachment', tid=tdoc.docId, did=q._id, aid=attachment.id) }}" alt="{{ attachment.filename }}" loading="lazy" referrerpolicy="no-referrer">
+                    </a>
+                    {% endfor %}
+                  </div>
+                  {% endif %}
                   {% for r in q.reply or [] %}
                   <div class="dtoj-hw-qa-reply">
                     <div class="dtoj-hw-qa-head">
@@ -1070,11 +1147,25 @@
                       {% endif %}
                     </div>
                     <p class="dtoj-hw-qa-body">{{ r.content }}</p>
+                    {% if r.attachments and r.attachments.length %}
+                    <div class="dtoj-hw-qa-images">
+                      {% for attachment in r.attachments %}
+                      <a href="{{ url('homework_qa_attachment', tid=tdoc.docId, did=q._id, aid=attachment.id) }}" target="_blank" rel="noopener">
+                        <img src="{{ url('homework_qa_attachment', tid=tdoc.docId, did=q._id, aid=attachment.id) }}" alt="{{ attachment.filename }}" loading="lazy" referrerpolicy="no-referrer">
+                      </a>
+                      {% endfor %}
+                    </div>
+                    {% endif %}
                   </div>
                   {% endfor %}
                   {% if hwCanManage %}
-                  <form class="dtoj-hw-qa-form" method="POST" action="{{ url('homework_ask_reply', tid=tdoc.docId, did=q._id) }}">
-                    <textarea name="content" rows="2" required placeholder="回复这位同学……"></textarea>
+                  <form class="dtoj-hw-qa-form" method="POST" enctype="multipart/form-data" action="{{ url('homework_ask_reply', tid=tdoc.docId, did=q._id) }}">
+                    <textarea name="content" rows="2" placeholder="回复这位同学；截图可直接粘贴到这里"></textarea>
+                    <div class="dtoj-hw-ask-attachments">
+                      <input class="dtoj-hw-attachment-input" type="file" name="attachments" accept="image/png,image/jpeg,image/webp" multiple>
+                      <div class="dtoj-hw-paste-preview" data-attachment-preview aria-label="待发送截图"></div>
+                      <span data-attachment-names aria-live="polite">直接在输入框粘贴截图；支持 PNG、JPG、WebP，最多 5 张</span>
+                    </div>
                     <button type="submit">回复</button>
                   </form>
                   {% endif %}
@@ -1131,6 +1222,104 @@
   </div>
 </div>
 <script>
+  (function () {
+    var maxImages = 5;
+    var maxImageSize = 10 * 1024 * 1024;
+    var maxTotalSize = 20 * 1024 * 1024;
+    var supportedTypes = ['image/png', 'image/jpeg', 'image/webp'];
+    document.querySelectorAll('.dtoj-hw-ask, .dtoj-hw-qa-form').forEach(function (form) {
+      var input = form.querySelector('input[type="file"][name="attachments"]');
+      var names = form.querySelector('[data-attachment-names]');
+      var preview = form.querySelector('[data-attachment-preview]');
+      var textarea = form.querySelector('textarea');
+      if (!input || !names || !preview || !textarea) return;
+      var previewUrls = [];
+
+      function setStatus(message) {
+        names.textContent = message;
+      }
+
+      function renderAttachments() {
+        previewUrls.forEach(function (url) { URL.revokeObjectURL(url); });
+        previewUrls = [];
+        preview.textContent = '';
+        var files = Array.from(input.files);
+        setStatus(files.length
+          ? '已粘贴 ' + files.length + ' 张截图，发送时会一起附上。'
+          : '直接在输入框粘贴截图；支持 PNG、JPG、WebP，最多 5 张');
+        files.forEach(function (file, index) {
+          var item = document.createElement('span');
+          item.className = 'dtoj-hw-paste-preview-item';
+          var image = document.createElement('img');
+          image.alt = file.name || '待发送截图';
+          image.src = URL.createObjectURL(file);
+          previewUrls.push(image.src);
+          var remove = document.createElement('button');
+          remove.type = 'button';
+          remove.setAttribute('aria-label', '移除截图 ' + (index + 1));
+          remove.textContent = '×';
+          remove.addEventListener('click', function () {
+            var transfer = new DataTransfer();
+            files.forEach(function (candidate, candidateIndex) {
+              if (candidateIndex !== index) transfer.items.add(candidate);
+            });
+            input.files = transfer.files;
+            renderAttachments();
+          });
+          item.appendChild(image);
+          item.appendChild(remove);
+          preview.appendChild(item);
+        });
+      }
+
+      textarea.addEventListener('paste', function (event) {
+        var imageItems = Array.from(event.clipboardData && event.clipboardData.items || [])
+          .filter(function (item) { return item.kind === 'file' && item.type.indexOf('image/') === 0; });
+        if (!imageItems.length) return;
+        event.preventDefault();
+        if (imageItems.some(function (item) { return supportedTypes.indexOf(item.type) < 0; })) {
+          setStatus('截图仅支持 PNG、JPG 或 WebP。');
+          return;
+        }
+        var pasted = imageItems.map(function (item) { return item.getAsFile(); }).filter(Boolean);
+        if (!pasted.length) {
+          setStatus('没有读到剪贴板中的截图，请重新复制后粘贴。');
+          return;
+        }
+        var existing = Array.from(input.files);
+        var next = existing.concat(pasted);
+        if (next.length > maxImages) {
+          setStatus('最多粘贴 5 张截图。');
+          return;
+        }
+        if (next.some(function (file) { return file.size <= 0 || file.size > maxImageSize; })) {
+          setStatus('单张截图不能超过 10 MB。');
+          return;
+        }
+        if (next.reduce(function (sum, file) { return sum + file.size; }, 0) > maxTotalSize) {
+          setStatus('截图总大小不能超过 20 MB。');
+          return;
+        }
+        var transfer = new DataTransfer();
+        existing.forEach(function (file) { transfer.items.add(file); });
+        pasted.forEach(function (file, index) {
+          var extension = file.type === 'image/webp' ? '.webp' : file.type === 'image/jpeg' ? '.jpg' : '.png';
+          var filename = '截图-' + Date.now() + '-' + index + extension;
+          transfer.items.add(new File([file], filename, { type: file.type }));
+        });
+        input.files = transfer.files;
+        renderAttachments();
+      });
+      form.addEventListener('submit', function (event) {
+        if (!textarea.value.trim() && !input.files.length) {
+          event.preventDefault();
+          window.alert('请输入文字说明或添加截图。');
+          textarea.focus();
+        }
+      });
+    });
+  }());
+
   // 「现在」标记的位置和倒计时都按浏览器本地时间算，服务端只给三个时间点。
   (function () {
     var box = document.querySelector('[data-clock]');

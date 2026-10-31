@@ -113,6 +113,11 @@
     letter-spacing: -0.03em;
     line-height: 1.4;
   }
+  .dtoj-hw-view .dtoj-hw-paper-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
+  .dtoj-hw-view .dtoj-hw-paper-actions form { margin: 0; }
+  .dtoj-hw-view .dtoj-hw-paper-merge { min-height: 40px; padding: 0 15px; border: 1px solid #c5d4e8; border-radius: 11px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+  .dtoj-hw-view .dtoj-hw-paper-merge:hover { border-color: #9db5d8; background: #f4f7fb; }
+  .dtoj-hw-view .dtoj-hw-paper-notice { margin: 14px 18px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 12px; background: #eff6ff; color: #1e40af; font-size: 14px; line-height: 1.6; }
   .dtoj-hw-view .dtoj-hw-card-body { padding: 18px 22px 22px; }
   .dtoj-hw-view .dtoj-hw-card-body.is-flush { padding: 0; overflow-x: auto; }
 
@@ -746,6 +751,8 @@
     .dtoj-hw-view .dtoj-hw-finish .dtoj-alt { width: 100%; }
     .dtoj-hw-view .dtoj-hw-table col.is-state { width: 104px; }
     .dtoj-hw-view .dtoj-hw-table col.is-at { width: 0; }
+    .dtoj-hw-view .dtoj-hw-card-head { align-items: flex-start; }
+    .dtoj-hw-view .dtoj-hw-paper-actions { align-items: flex-end; }
     .dtoj-hw-view .dtoj-hw-table th.col--submit-at,
     .dtoj-hw-view .dtoj-hw-table td.col--submit-at { display: none; }
     .dtoj-hw-view .dtoj-hw-table th,
@@ -937,9 +944,20 @@
           <section class="dtoj-hw-card">
             <div class="dtoj-hw-card-head">
               <h2>题目</h2>
-              <span class="dtoj-hw-count-pill">{{ hwPids }} 道</span>
+              <div class="dtoj-hw-paper-actions">
+                <span class="dtoj-hw-count-pill">{{ hwPids }} 道</span>
+                {% if hwCanManage and hwObjectivePaperAvailable %}
+                <form method="POST" action="{{ url('homework_objective_paper', tid=tdoc.docId) }}"
+                      onsubmit='return confirm("将这份作业中的客观题合成试卷。逐题完成名单不同会自动生成对应版本，每位同学只看到自己需要完成的版本。已有提交记录的理论题不能合并。确认继续？");'>
+                  <button class="dtoj-hw-paper-merge" type="submit">合并理论题成试卷</button>
+                </form>
+                {% endif %}
+              </div>
             </div>
-            {% if pdict %}
+            {% if hwCanManage and hwObjectivePaperMerged %}
+            <p class="dtoj-hw-paper-notice" role="status">理论题已合并成 {{ hwObjectivePaperVariantCount }} 个试卷版本；每位同学只会看到自己需要完成的版本。</p>
+            {% endif %}
+            {% if pdict and hwVisiblePids.length %}
             <div class="dtoj-hw-card-body is-flush">
               <table class="dtoj-hw-table">
                 <colgroup>
@@ -963,7 +981,7 @@
                   </tr>
                 </thead>
                 <tbody>
-                {%- for pid in tdoc.pids -%}
+                {%- for pid in hwVisiblePids -%}
                   <tr id="problem-{{ pid }}">
                   {% if hwProgress %}
                     {# 老师/管理员看全班：core 的 psdict 是按查看者自己算的，老师看到的永远是「没有递交」 #}
@@ -1053,6 +1071,10 @@
                 </tbody>
               </table>
             </div>
+            {% elif pdict %}
+            <div class="dtoj-hw-card-body">
+              <p class="dtoj-hw-blank">这份作业的理论题按完成名单分成了不同试卷；当前没有分配给你的试卷。</p>
+            </div>
             {% else %}
             <div class="dtoj-hw-card-body">
               {% if tsdoc.attend %}
@@ -1094,7 +1116,7 @@
                   <label>针对
                     <select name="subject">
                       <option value="0">整份作业</option>
-                      {% for pid in tdoc.pids %}
+                      {% for pid in hwVisiblePids %}
                       <option value="{{ pid }}">第 {{ loop.index }} 题</option>
                       {% endfor %}
                     </select>

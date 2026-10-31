@@ -1,4 +1,4 @@
-import { randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, randomUUID, timingSafeEqual } from 'node:crypto';
 
 import { escapeRegExp } from 'lodash';
 import * as yaml from 'js-yaml';
@@ -35,7 +35,7 @@ import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
-import { splitObjectiveQuestions } from './homeworkObjective';
+import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObjective';
 import {
     createTurtleArtwork, getTurtleArtwork, listLatestTurtleArtworks,
     listTurtleArtworksForProblem, listTurtleArtworksForRecordList, reviewTurtleArtwork,
@@ -146,6 +146,139 @@ async function homeworkAssignOptions(domainId: string) {
         groups: groups.map((g) => ({ name: g.name, count: g.uids?.length || 0 })),
         students,
     };
+}
+
+function parseObjectiveProblemConfig(value: any) {
+    try {
+        const config = typeof value === 'string' ? yaml.load(value || '{}') : value;
+        return config?.type === 'objective' && config.answers && typeof config.answers === 'object' ? config : null;
+    } catch {
+        return null;
+    }
+}
+
+async function homeworkObjectiveProblems(domainId: string, tdoc: any) {
+    const candidates = await ProblemModel.getMulti(
+        domainId, { docId: { $in: tdoc.pids || [] } }, ['docId', 'config'] as any,
+    ).toArray();
+    const objectivePids = candidates.flatMap((pdoc: any) =>
+        parseObjectiveProblemConfig(pdoc.config) ? [pdoc.docId] : []);
+    if (!objectivePids.length) return [];
+    const docs = await ProblemModel.getMulti(
+        domainId, { docId: { $in: objectivePids } }, ProblemModel.PROJECTION_PUBLIC,
+    ).toArray();
+    const byPid = new Map(docs.map((pdoc: any) => [pdoc.docId, pdoc] as [number, any]));
+    return [...new Set(tdoc.pids || [])].flatMap((pid: number) => {
+        const pdoc: any = byPid.get(pid);
+        const config = pdoc && parseObjectiveProblemConfig(pdoc.config);
+        return config ? [{ ...pdoc, objectiveConfig: config }] : [];
+    });
+}
+
+function objectiveProblemAssignees(tdoc: any, pid: number) {
+    const raw = tdoc.problemAssignees?.[pid] ?? tdoc.problemAssignees?.[String(pid)];
+    const picked = Array.isArray(raw)
+        ? [...new Set(raw.map(Number).filter((uid: number) => Number.isSafeInteger(uid) && uid > 0))].sort((a, b) => a - b)
+        : [];
+    return picked.length ? picked : null;
+}
+
+async function homeworkObjectivePaperGroups(domainId: string, tdoc: any, pids: number[]) {
+    const scopes = pids.map((pid) => objectiveProblemAssignees(tdoc, pid));
+    const signatures = [...new Set(scopes.map((scope) => JSON.stringify(scope)))];
+    if (signatures.length === 1) {
+        return [{ pids, assignees: scopes[0] || [], appliesToWholeHomework: !scopes[0] }];
+    }
+
+    const rosterStats = await homeworkRosterStats(domainId, [tdoc]);
+    let roster = rosterStats.get(String(tdoc.docId))?.roster;
+    if (!roster) {
+        const options = await homeworkAssignOptions(domainId);
+        roster = new Set(options.students.map((student) => student.uid));
+    }
+    if (!roster.size) throw new ValidationError('pid', null, '无法确认这份作业的学生名单，暂时不能按名单合成试卷。');
+
+    const grouped = new Map<string, { pids: number[], assignees: number[] }>();
+    for (const uid of roster) {
+        const required = pids.filter((pid, index) => !scopes[index] || scopes[index]!.includes(uid));
+        if (!required.length) continue;
+        const key = required.join(',');
+        if (!grouped.has(key)) grouped.set(key, { pids: required, assignees: [] });
+        grouped.get(key)!.assignees.push(uid);
+    }
+    const groups = [...grouped.values()]
+        .map((group) => ({ ...group, assignees: group.assignees.sort((a, b) => a - b), appliesToWholeHomework: false }))
+        .sort((a, b) => pids.indexOf(a.pids[0]) - pids.indexOf(b.pids[0])
+            || a.pids.join(',').localeCompare(b.pids.join(','), 'en', { numeric: true }));
+    const covered = new Set(groups.flatMap((group) => group.pids));
+    if (!groups.length || pids.some((pid) => !covered.has(pid))) {
+        throw new ValidationError('pid', null, '有理论题没有分配给这份作业名单中的任何同学，无法安全合并。');
+    }
+    return groups;
+}
+
+function objectivePaperPid(tid: ObjectId, pids: number[]) {
+    const signature = [...pids].sort((a, b) => a - b).join(',');
+    const suffix = createHash('sha256').update(signature).digest('hex').slice(0, 10);
+    return `hwpaper${tid.toHexString()}${suffix}`;
+}
+
+async function hasHomeworkObjectiveSubmission(domainId: string, tid: ObjectId, pids: number[]) {
+    const pidSet = new Set(pids);
+    const [statuses, records] = await Promise.all([
+        ContestModel.getMultiStatus(domainId, { docId: tid }).project({ journal: 1 }).toArray(),
+        RecordModel.getMulti(domainId, { contest: tid, pid: { $in: pids } }, { projection: { _id: 1 } })
+            .limit(1).toArray(),
+    ]);
+    return records.length > 0 || statuses.some((status: any) =>
+        (status.journal || []).some((entry: any) => pidSet.has(entry.pid)));
+}
+
+function rewriteObjectiveFileRefs(content: string, pdoc: any, sourceIndex: number) {
+    let locales: Record<string, string>;
+    try {
+        const parsed = JSON.parse(content);
+        locales = parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            && Object.values(parsed).every((value) => typeof value === 'string')
+            ? parsed : { zh: content };
+    } catch {
+        locales = { zh: content };
+    }
+    const referencedNames = new Set<string>();
+    for (const markdown of Object.values(locales)) {
+        for (const match of markdown.matchAll(/file:\/\/([^\s)\\"]+)/g)) {
+            const rawPath = match[1].split(/[?#]/, 1)[0];
+            try { referencedNames.add(decodeURIComponent(rawPath).replace(/^\/+/, '')); } catch { /* Keep malformed references unchanged. */ }
+        }
+    }
+    const fileByName = new Map<string, any>((pdoc.additional_file || [])
+        .map((file: any) => [file.name, file] as [string, any]));
+    const copies: { sourceName: string, targetName: string }[] = [];
+    const targetBySource = new Map<string, string>();
+    let fileIndex = 0;
+    for (const name of referencedNames) {
+        const file = fileByName.get(name);
+        if (!file) continue;
+        fileIndex++;
+        const basename = String(file.name).split('/').pop() || 'attachment';
+        const safeName = basename.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80) || 'attachment';
+        const targetName = `q${sourceIndex + 1}-f${fileIndex}-${safeName}`;
+        targetBySource.set(name, targetName);
+        copies.push({ sourceName: file.name, targetName });
+    }
+    const remapped = Object.fromEntries(Object.entries(locales).map(([locale, markdown]) => [
+        locale,
+        markdown.replace(/file:\/\/([^\s)\\"]+)/g, (whole, reference: string) => {
+            const suffixIndex = reference.search(/[?#]/);
+            const rawPath = suffixIndex < 0 ? reference : reference.slice(0, suffixIndex);
+            const suffix = suffixIndex < 0 ? '' : reference.slice(suffixIndex);
+            let decoded = '';
+            try { decoded = decodeURIComponent(rawPath).replace(/^\/+/, ''); } catch { return whole; }
+            const targetName = targetBySource.get(decoded);
+            return targetName ? `file://${encodeURIComponent(targetName)}${suffix}` : whole;
+        }),
+    ]));
+    return { content: JSON.stringify(remapped), copies };
 }
 
 function filterDomainUserRudocs(rudocs: Record<string, { _id: number }[]>) {
@@ -1638,6 +1771,142 @@ class DtojHomeworkProblemAssigneesHandler extends DtojDataHandler {
     }
 }
 
+/** 把作业里的客观理论题按完成名单合成客观题试卷，老师批改和学生提交都按试卷版本记录。 */
+class DtojHomeworkObjectivePaperHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    async post(domainId: string, tid: ObjectId) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+
+        const objectiveProblems = await homeworkObjectiveProblems(domainId, tdoc);
+        const objectivePids = [...new Set(objectiveProblems.map((pdoc: any) => pdoc.docId))];
+        if (objectivePids.length < 2) {
+            throw new ValidationError('pid', null, '这份作业至少需要两道客观题，才能合成试卷。');
+        }
+        const paperPrefix = `hwpaper${tid.toHexString()}`;
+        if (objectiveProblems.every((pdoc: any) =>
+            String(pdoc.pid || '').startsWith(paperPrefix) && (pdoc.tag || []).includes('作业理论试卷'))) {
+            throw new ValidationError('pid', null, '这份作业的理论题已经按指定名单合并成试卷了。');
+        }
+        const groups = await homeworkObjectivePaperGroups(domainId, tdoc, objectivePids);
+        const objectivePidSet = new Set(objectivePids);
+        if (await hasHomeworkObjectiveSubmission(domainId, tid, objectivePids)) {
+            throw new ValidationError('pid', null, '这些理论题已有学生提交记录，为保留原提交和批注，不能直接合并。');
+        }
+
+        const createdPaperIds: number[] = [];
+        let homeworkUpdated = false;
+        try {
+            const paperDocIds: number[] = [];
+            for (const [groupIndex, group] of groups.entries()) {
+                const groupedProblems = objectiveProblems.filter((pdoc: any) => group.pids.includes(pdoc.docId));
+                const sources: { title: string, content: string, answers: Record<string, unknown> }[] = [];
+                const fileCopies: { sourceDocId: number, sourceName: string, targetName: string }[] = [];
+                try {
+                    for (const pdoc of groupedProblems) {
+                        if (pdoc.html) throw new Error(`${pdoc.title}: HTML 题面不能自动合并`);
+                        const sourceIndex = objectiveProblems.findIndex((item: any) => item.docId === pdoc.docId);
+                        const rewritten = rewriteObjectiveFileRefs(pdoc.content, pdoc, sourceIndex);
+                        fileCopies.push(...rewritten.copies.map((file) => ({ sourceDocId: pdoc.docId, ...file })));
+                        sources.push({ title: pdoc.title, content: rewritten.content, answers: pdoc.objectiveConfig.answers });
+                    }
+                } catch (error: any) {
+                    throw new ValidationError('pid', null, `理论题准备失败：${error?.message || '题面或评测配置无法读取'}`);
+                }
+                let combined: ReturnType<typeof combineObjectiveProblems>;
+                try {
+                    combined = combineObjectiveProblems(sources);
+                } catch (error: any) {
+                    throw new ValidationError('pid', null, `理论题无法自动合并：${error?.message || '题号、题面或答案配置不匹配'}`);
+                }
+
+                const paperPid = objectivePaperPid(tid, group.pids);
+                const existingPaper = await ProblemModel.get(domainId, paperPid, ProblemModel.PROJECTION_PUBLIC, true);
+                const titleSuffix = groups.length > 1 ? `（理论试卷·版本${groupIndex + 1}）` : '（理论试卷）';
+                const title = truncateUtf8(`${tdoc.title}${titleSuffix}`, 240);
+                const content = combined.content;
+                const config = yaml.dump({ type: 'objective', answers: combined.answers }, { noRefs: true, lineWidth: -1 });
+                const tags = [...new Set(groupedProblems.flatMap((pdoc: any) => pdoc.tag || [])
+                    .concat(['理论试卷', '作业理论试卷']))];
+                let paperDocId = existingPaper?.docId || 0;
+                if (existingPaper) {
+                    if (!existingPaper.hidden || existingPaper.content !== content
+                        || (existingPaper.config && existingPaper.config !== config)) {
+                        throw new ValidationError('pid', null, '试卷编号已被其他题目占用，请联系管理员处理。');
+                    }
+                    if (existingPaper.title !== title
+                        || JSON.stringify(existingPaper.tag || []) !== JSON.stringify(tags)) {
+                        await ProblemModel.edit(domainId, existingPaper.docId, { title, tag: tags });
+                    }
+                } else {
+                    const difficulty = groupedProblems.find((pdoc: any) => Number.isSafeInteger(pdoc.difficulty))?.difficulty;
+                    paperDocId = await ProblemModel.add(
+                        domainId, paperPid, title, content, this.user._id, tags,
+                        { hidden: true, ...(difficulty ? { difficulty } : {}) },
+                    );
+                    createdPaperIds.push(paperDocId);
+                }
+
+                const paperDoc = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
+                if (!paperDoc) throw new ProblemNotFoundError(domainId, paperPid);
+                const hasConfig = (paperDoc.data || []).some((file: any) =>
+                    ['config.yaml', 'config.yml'].includes(String(file.name).toLowerCase()));
+                if (!hasConfig) {
+                    await ProblemModel.addTestdata(domainId, paperDocId, 'config.yaml', Buffer.from(config), this.user._id);
+                }
+                for (const file of fileCopies) {
+                    const sourcePath = `problem/${domainId}/${file.sourceDocId}/additional_file/${file.sourceName}`;
+                    const targetPath = `problem/${domainId}/${paperDocId}/additional_file/${file.targetName}`;
+                    if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
+                    if (!(paperDoc.additional_file || []).some((item: any) => item.name === file.targetName)) {
+                        await ProblemModel.addAdditionalFile(domainId, paperDocId, file.targetName, '', this.user._id, true);
+                    }
+                }
+                const verifiedPaper = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
+                if (!verifiedPaper || !verifiedPaper.hidden || verifiedPaper.title !== title
+                    || verifiedPaper.content !== content || verifiedPaper.config !== config) {
+                    throw new ValidationError('pid', null, '合成试卷保存后校验失败，请稍后重试。');
+                }
+                paperDocIds.push(paperDocId);
+            }
+
+            const latestTdoc = await ContestModel.get(domainId, tid);
+            if (latestTdoc.pids.join(',') !== tdoc.pids.join(',')) {
+                throw new ValidationError('pid', null, '作业题目刚刚发生变化，请刷新页面后重试。');
+            }
+            const latestGroups = await homeworkObjectivePaperGroups(domainId, latestTdoc, objectivePids);
+            if (JSON.stringify(latestGroups) !== JSON.stringify(groups)) {
+                throw new ValidationError('pid', null, '理论题的完成名单刚刚发生变化，请刷新页面后重试。');
+            }
+            if (await hasHomeworkObjectiveSubmission(domainId, tid, objectivePids)) {
+                throw new ValidationError('pid', null, '理论题刚刚出现学生提交记录，为保护原记录，本次没有合并。');
+            }
+            const firstObjectiveIndex = tdoc.pids.findIndex((pid) => objectivePidSet.has(pid));
+            const beforeFirst = tdoc.pids.slice(0, firstObjectiveIndex).filter((pid) => !objectivePidSet.has(pid));
+            const pids = tdoc.pids.filter((pid) => !objectivePidSet.has(pid));
+            pids.splice(beforeFirst.length, 0, ...paperDocIds);
+            const problemAssignees = { ...(latestTdoc.problemAssignees || {}) };
+            for (const pid of objectivePids) delete problemAssignees[pid];
+            for (const [index, group] of groups.entries()) {
+                if (!group.appliesToWholeHomework) problemAssignees[paperDocIds[index]] = group.assignees;
+            }
+            await ContestModel.edit(domainId, tid, { pids, problemAssignees });
+            homeworkUpdated = true;
+            await ContestModel.recalcStatus(domainId, tid);
+        } catch (error) {
+            if (!homeworkUpdated && createdPaperIds.length) {
+                await Promise.allSettled(createdPaperIds.map((paperId) => ProblemModel.del(domainId, paperId)));
+            }
+            throw error;
+        }
+
+        this.response.redirect = this.url('homework_detail', {
+            tid, query: { objectivePaper: 'merged', paperCount: groups.length },
+        });
+    }
+}
+
 /**
  * 题目页侧栏的「添加作业」：给这道题现建一份作业，分给勾中的分组或同学。
  *
@@ -2892,6 +3161,23 @@ export async function apply(ctx: Context) {
             tdoc.domainId, [...uids], that.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO),
         );
         body.hwCanManage = canManage;
+        const problemDocs = await ProblemModel.getMulti(
+            tdoc.domainId, { docId: { $in: tdoc.pids || [] } }, ['docId', 'config', 'pid', 'tag'] as any,
+        ).toArray();
+        const objectivePaperPids = new Set(problemDocs.flatMap((pdoc: any) =>
+            (pdoc.tag || []).includes('作业理论试卷') ? [pdoc.docId] : []));
+        if (canManage) {
+            const objectivePids = [...new Set(problemDocs.flatMap((pdoc: any) =>
+                parseObjectiveProblemConfig(pdoc.config) ? [pdoc.docId] : []))];
+            const paperPrefix = `hwpaper${tdoc.docId.toHexString()}`;
+            const objectiveDocs = problemDocs.filter((pdoc: any) => objectivePids.includes(pdoc.docId));
+            const alreadyMerged = objectiveDocs.length > 0 && objectiveDocs.every((pdoc: any) =>
+                String(pdoc.pid || '').startsWith(paperPrefix) && (pdoc.tag || []).includes('作业理论试卷'));
+            body.hwObjectivePaperCount = objectivePids.length;
+            body.hwObjectivePaperAvailable = objectivePids.length >= 2 && !alreadyMerged;
+            body.hwObjectivePaperMerged = that.request.query.objectivePaper === 'merged';
+            body.hwObjectivePaperVariantCount = Number(that.request.query.paperCount) || 1;
+        }
         if (!canManage) {
             const entriesByPid = new Map<number, any[]>();
             for (const entry of body.tsdoc?.journal || []) {
@@ -2921,6 +3207,8 @@ export async function apply(ctx: Context) {
         body.hwProblemAssignees = tdoc.problemAssignees || {};
         const myRequiredPids = canManage ? [...tdoc.pids] : homeworkRequiredPids(tdoc, that.user._id);
         body.hwRequiredPids = myRequiredPids;
+        body.hwVisiblePids = canManage ? [...tdoc.pids] : tdoc.pids.filter((pid: number) =>
+            !objectivePaperPids.has(pid) || myRequiredPids.includes(pid));
         const myArtworkRows = canManage || !body.tsdoc?.attend
             ? [] : await listLatestTurtleArtworks(tdoc.domainId, tdoc.docId, [that.user._id], myRequiredPids);
         const myArtworkByPid = new Map(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
@@ -3023,6 +3311,10 @@ export async function apply(ctx: Context) {
     ctx.Route(
         'homework_problem_assignees', '/homework/:tid/problem/:pid/assignees',
         DtojHomeworkProblemAssigneesHandler, PERM.PERM_VIEW_HOMEWORK,
+    );
+    ctx.Route(
+        'homework_objective_paper', '/homework/:tid/objective-paper',
+        DtojHomeworkObjectivePaperHandler, PERM.PERM_VIEW_HOMEWORK,
     );
     ctx.Route('homework_ask_reply', '/homework/:tid/ask/:did/reply', DtojHomeworkReplyHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);

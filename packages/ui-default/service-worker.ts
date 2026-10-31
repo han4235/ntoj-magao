@@ -87,7 +87,8 @@ self.addEventListener('notificationclick', (event) => {
   }));
 });
 
-const PRECACHE = 'ui-resources-cache';
+const PRECACHE = 'ui-resources-cache-v2';
+const RESOURCE_CACHE_PREFIX = 'ui-resources-cache';
 const DO_NOT_PRECACHE = ['.worker.js', 'fonts'];
 
 function shouldCachePath(path: string) {
@@ -141,12 +142,15 @@ self.addEventListener('install', (event) => event.waitUntil((async () => {
 })()));
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
-  const valid = [PRECACHE];
-  caches.keys().then((names) => names
-    .filter((name) => name.startsWith('precache-'))
-    .filter((name) => !valid.includes(name))
-    .map((p) => caches.delete(p)));
+  event.waitUntil((async () => {
+    const valid = [PRECACHE, 'assets'];
+    const names = await caches.keys();
+    await Promise.all(names
+      .filter((name) => name.startsWith(RESOURCE_CACHE_PREFIX) || name.startsWith('precache-'))
+      .filter((name) => !valid.includes(name))
+      .map((name) => caches.delete(name)));
+    await self.clients.claim();
+  })());
 });
 
 async function get(request: Request) {
@@ -203,20 +207,18 @@ async function cached(request: Request, cacheKey: string, fetchFunc: () => Promi
 
   if (!shouldCache(request)) return rewritable ? fetchFunc() : fetch(request);
 
-  const results = await Promise.all(targets.map((i) => caches.match(i)));
+  const cache = await caches.open(cacheKey);
+  const results = await Promise.all(targets.map((i) => cache.match(i)));
   const found = results.find((i) => i);
   if (found) {
     console.debug('Serve from cache %s <- %s', request.url, found.url);
     return found;
   }
-  const [cache, response] = await Promise.all([
-    caches.open(cacheKey),
-    fetchFunc().catch(() => null),
-  ]);
+  const response = await fetchFunc().catch(() => null);
   if (response?.status === 206) return response; // partial response cannot be cached
   if (response?.ok) {
     console.log(`Cached ${url}`);
-    cache.put(url, response.clone());
+    await cache.put(url, response.clone());
     return response;
   }
   console.log(`Failed to cache ${url}`, response);

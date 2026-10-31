@@ -1850,11 +1850,10 @@ class DtojHomeworkObjectivePaperHandler extends DtojDataHandler {
 
                 const paperDoc = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
                 if (!paperDoc) throw new ProblemNotFoundError(domainId, paperPid);
-                const hasConfig = (paperDoc.data || []).some((file: any) =>
-                    ['config.yaml', 'config.yml'].includes(String(file.name).toLowerCase()));
-                if (!hasConfig) {
-                    await ProblemModel.addTestdata(domainId, paperDocId, 'config.yaml', Buffer.from(config), this.user._id);
-                }
+                // addTestdata's config sync runs through an event listener; explicitly update the
+                // document here so the verification below never races that asynchronous write.
+                await ProblemModel.addTestdata(domainId, paperDocId, 'config.yaml', Buffer.from(config), this.user._id);
+                await ProblemModel.edit(domainId, paperDocId, { config });
                 for (const file of fileCopies) {
                     const sourcePath = `problem/${domainId}/${file.sourceDocId}/additional_file/${file.sourceName}`;
                     const targetPath = `problem/${domainId}/${paperDocId}/additional_file/${file.targetName}`;

@@ -224,7 +224,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     let runawayGuard: TurtleRunawayGuard | null = null;
 
     try {
-      const imported = await import('skulpt');
+      const imported = await import('./skulptRuntime');
       const Sk = (imported as any).default || imported;
       this.runtime = Sk;
       if (token !== this.runToken || !this.target) return;

@@ -533,7 +533,13 @@
               </div>
               <section class="dtoj-classroom-problems">
                 <div class="dtoj-classroom-problems-head"><h3>本节题单</h3><span>共 {{ lesson.problems.length }} 道</span></div>
-                <ol>{% for problem in lesson.problems %}<li><span class="dtoj-classroom-problem-n">{{ loop.index }}.</span>{% if problem.url %}<a href="{{ problem.url }}">{{ problem.title }}</a>{% else %}<span>{{ problem.title }}</span>{% endif %}</li>{% endfor %}</ol>
+                <ol>
+                  {% for problem in lesson.problems %}
+                  {% if loop.index <= 5 %}
+                  <li><span class="dtoj-classroom-problem-n">{{ loop.index }}.</span>{% if problem.url %}<a href="{{ problem.url }}">{{ problem.title }}</a>{% else %}<span>{{ problem.title }}</span>{% endif %}</li>
+                  {% endif %}
+                  {% endfor %}
+                </ol>
               </section>
               <footer class="dtoj-classroom-course">
                 <a href="{{ url('dtoj_classroom_lesson', id=lesson.id) }}">查看课堂练习 <span aria-hidden="true">→</span></a>

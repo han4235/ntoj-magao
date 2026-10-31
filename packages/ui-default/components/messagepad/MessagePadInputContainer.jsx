@@ -5,6 +5,14 @@ import { connect } from 'react-redux';
 import Icon from 'vj/components/react/IconComponent';
 import { request } from 'vj/utils';
 
+const emojis = [
+  '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
+  '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔',
+  '🤗', '🥳', '😭', '😱', '😴', '🙏', '👏', '👍',
+  '👎', '🤝', '💪', '❤️', '💯', '✨', '🔥', '🎉',
+  '🌹', '💐', '🙌', '🤩', '😇', '😋', '🤭', '🫡',
+];
+
 const mapStateToProps = (state) => ({
   activeId: state.activeId,
   isPosting: state.activeId !== null
@@ -53,17 +61,24 @@ const mapDispatchToProps = (dispatch) => ({
 export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadInputContainer extends React.PureComponent {
   constructor(props) {
     super(props);
-    this.state = { attachments: [], attachmentError: '' };
+    this.state = { attachments: [], attachmentError: '', emojiPickerOpen: false };
+    this.handleOutsideClick = this.handleOutsideClick.bind(this);
+    this.handleDocumentKeyDown = this.handleDocumentKeyDown.bind(this);
   }
 
   static contextTypes = {
     store: PropTypes.object,
   };
 
+  componentDidMount() {
+    document.addEventListener('mousedown', this.handleOutsideClick);
+    document.addEventListener('keydown', this.handleDocumentKeyDown);
+  }
+
   componentDidUpdate(prevProps) {
     if (this.props.activeId !== prevProps.activeId) {
       this.clearAttachments();
-      this.setState({ attachments: [], attachmentError: '' });
+      this.setState({ attachments: [], attachmentError: '', emojiPickerOpen: false });
     }
     this.focusInput = (
       this.props.activeId !== prevProps.activeId
@@ -71,13 +86,27 @@ export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadInpu
     );
     if (this.focusInput) {
       const { scrollX, scrollY } = window;
-      this.state.ref?.focus();
+      this.textarea?.focus();
       window.scrollTo(scrollX, scrollY);
     }
   }
 
   componentWillUnmount() {
+    document.removeEventListener('mousedown', this.handleOutsideClick);
+    document.removeEventListener('keydown', this.handleDocumentKeyDown);
     this.clearAttachments();
+  }
+
+  handleOutsideClick(ev) {
+    if (this.state.emojiPickerOpen && this.root && !this.root.contains(ev.target)) {
+      this.setState({ emojiPickerOpen: false });
+    }
+  }
+
+  handleDocumentKeyDown(ev) {
+    if (ev.key === 'Escape' && this.state.emojiPickerOpen) {
+      this.setState({ emojiPickerOpen: false });
+    }
   }
 
   clearAttachments(attachments = this.state.attachments) {
@@ -88,6 +117,24 @@ export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadInpu
     if (ev.keyCode === 13 && (ev.ctrlKey || ev.metaKey)) {
       this.submit();
     }
+  }
+
+  insertEmoji(emoji) {
+    const textarea = this.textarea;
+    const value = this.props.inputValue || '';
+    const hasInputFocus = textarea && document.activeElement === textarea;
+    const start = hasInputFocus ? textarea.selectionStart : value.length;
+    const end = hasInputFocus ? textarea.selectionEnd : value.length;
+    const nextValue = value.slice(0, start) + emoji + value.slice(end);
+    this.props.handleChange(this.props.activeId, nextValue);
+    this.setState({ emojiPickerOpen: false }, () => {
+      if (!textarea) return;
+      const nextCursor = start + emoji.length;
+      window.requestAnimationFrame(() => {
+        textarea.focus();
+        textarea.setSelectionRange(nextCursor, nextCursor);
+      });
+    });
   }
 
   addAttachments(files) {
@@ -159,7 +206,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadInpu
       visible: this.props.activeId !== null,
     });
     return (
-      <div className={cn}>
+      <div className={cn} ref={(ref) => { this.root = ref; }}>
         <div className="messagepad__textarea-container">
           {this.state.attachments.length > 0 && (
             <div className="messagepad__paste-preview" aria-label="待发送截图">
@@ -183,7 +230,7 @@ export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadInpu
             </div>
           )}
           <textarea
-            ref={(ref) => this.setState({ ...this.state, ref })}
+            ref={(ref) => { this.textarea = ref; }}
             data-markdown
             disabled={this.props.isPosting}
             value={this.props.inputValue}
@@ -194,12 +241,58 @@ export default connect(mapStateToProps, mapDispatchToProps)(class MessagePadInpu
           />
           {this.state.attachmentError && <div className="messagepad__attachment-error" role="alert">{this.state.attachmentError}</div>}
         </div>
-        <button
-          disabled={(!this.props.inputValue.trim().length && !this.state.attachments.length) || this.props.isPosting}
-          onClick={() => this.submit()}
-        >
-          <Icon name="send" />
-        </button>
+        <div className="messagepad__actions">
+          <div className="messagepad__emoji-control">
+            <button
+              className="messagepad__emoji-toggle"
+              type="button"
+              aria-label="打开表情包"
+              aria-haspopup="dialog"
+              aria-expanded={this.state.emojiPickerOpen}
+              aria-controls="messagepad-emoji-picker"
+              title="表情包"
+              disabled={this.props.isPosting}
+              onMouseDown={(ev) => ev.preventDefault()}
+              onClick={() => this.setState({ emojiPickerOpen: !this.state.emojiPickerOpen })}
+            >😊</button>
+            {this.state.emojiPickerOpen && (
+              <div
+                id="messagepad-emoji-picker"
+                className="messagepad__emoji-picker"
+                role="dialog"
+                aria-label="选择表情包"
+                onMouseDown={(ev) => ev.preventDefault()}
+              >
+                <div className="messagepad__emoji-picker-header">
+                  <strong>表情包</strong>
+                  <button
+                    type="button"
+                    aria-label="关闭表情包"
+                    onClick={() => this.setState({ emojiPickerOpen: false })}
+                  >×</button>
+                </div>
+                <div className="messagepad__emoji-grid">
+                  {emojis.map((emoji) => (
+                    <button
+                      key={emoji}
+                      type="button"
+                      aria-label={'插入 ' + emoji}
+                      title={emoji}
+                      onClick={() => this.insertEmoji(emoji)}
+                    >{emoji}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <button
+            className="messagepad__send"
+            disabled={(!this.props.inputValue.trim().length && !this.state.attachments.length) || this.props.isPosting}
+            onClick={() => this.submit()}
+          >
+            <Icon name="send" />
+          </button>
+        </div>
       </div>
     );
   }

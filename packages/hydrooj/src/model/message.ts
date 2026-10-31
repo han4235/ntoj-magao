@@ -20,9 +20,10 @@ class MessageModel {
     static async send(
         from: number, to: number | number[],
         content: string, flag: number = MessageModel.FLAG_UNREAD,
+        attachments: MessageDoc['attachments'] = [],
     ) {
         if (!Array.isArray(to)) to = [to];
-        const base = { from, content, flag, to };
+        const base = { from, content, flag, to, ...(attachments?.length ? { attachments } : {}) };
         if (!to.length) return base;
         await MessageModel.coll.insertOne(base);
         bus.broadcast('user/message', to, base);

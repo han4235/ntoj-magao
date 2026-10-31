@@ -334,12 +334,21 @@ export interface DomainDoc extends Record<string, any> {
     host?: string[];
 }
 
+// Image attachments shared by private messages and homework Q&A.
+export interface ImageAttachment {
+    id: string;
+    path: string;
+    filename: string;
+    size: number;
+}
+
 // Message
 export interface MessageDoc {
     from: number;
     to: number | number[];
     content: string;
     flag: number;
+    attachments?: ImageAttachment[];
 }
 
 // Blacklist

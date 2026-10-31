@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import path from 'path';
 import { generateRegistrationOptions, verifyRegistrationResponse } from '@simplewebauthn/server';
 import { isoBase64URL, isoUint8Array } from '@simplewebauthn/server/helpers';
@@ -15,6 +16,9 @@ import { DomainDoc, Setting } from '../interface';
 import avatar, { validate } from '../lib/avatar';
 import * as mail from '../lib/mail';
 import { verifyTFA } from '../lib/verifyTFA';
+import {
+    deleteImageAttachments, getImageUploadFiles, storeImageAttachments,
+} from '../lib/imageAttachment';
 import BlackListModel from '../model/blacklist';
 import { PERM, PRIV } from '../model/builtin';
 import * as contest from '../model/contest';
@@ -599,22 +603,50 @@ class HomeMessagesHandler extends Handler {
     }
 
     @param('uid', Types.Int)
-    @param('content', Types.Content)
-    async postSend({ }, uid: number, content: string) {
+    @param('content', Types.Content, true)
+    async postSend({ }, uid: number, content = '') {
         this.checkPriv(PRIV.PRIV_SEND_MESSAGE);
         const udoc = await user.getById('system', uid);
         if (!udoc) throw new UserNotFoundError(uid);
         if (udoc.avatar) udoc.avatarUrl = avatar(udoc.avatar);
-        const mdoc = await message.send(this.user._id, uid, content, message.FLAG_UNREAD);
-        this.back({ mdoc, udoc });
+        const uploads = getImageUploadFiles(this.request.files?.attachments);
+        if (!content.trim() && !uploads.length) throw new ValidationError('content', null, '请输入文字或添加截图。');
+        const attachments = await storeImageAttachments(
+            uploads, this.user._id, 'message/' + this.user._id + '/' + uid + '/' + randomUUID(),
+        );
+        try {
+            const mdoc = await message.send(this.user._id, uid, content, message.FLAG_UNREAD, attachments);
+            this.args.attachments = attachments;
+            this.back({ mdoc, udoc });
+        } catch (error) {
+            await deleteImageAttachments(attachments, this.user._id).catch(() => undefined);
+            throw error;
+        }
     }
 
     @param('messageId', Types.ObjectId)
     async postDeleteMessage({ }, messageId: ObjectId) {
         const msg = await message.get(messageId);
-        if (msg.from === this.user._id) await message.del(messageId);
-        else throw new PermissionError();
+        if (msg.from === this.user._id) {
+            await message.del(messageId);
+            await deleteImageAttachments(msg.attachments || [], this.user._id);
+        } else throw new PermissionError();
         this.back();
+    }
+}
+
+class HomeMessageAttachmentHandler extends Handler {
+    @param('id', Types.ObjectId)
+    @param('aid', Types.String)
+    async get({ }, id: ObjectId, aid: string) {
+        const mdoc = await message.get(id);
+        if (!mdoc) throw new NotFoundError('message attachment');
+        const recipients = Array.isArray(mdoc.to) ? mdoc.to : [mdoc.to];
+        if (mdoc.from !== this.user._id && !recipients.includes(this.user._id)) throw new PermissionError();
+        const attachment = mdoc.attachments?.find((item) => item.id === aid);
+        if (!attachment || !await storage.getMeta(attachment.path)) throw new NotFoundError('message attachment');
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.redirect = await storage.signDownloadLink(attachment.path, undefined, false, 'user');
     }
 }
 
@@ -628,6 +660,10 @@ export function apply(ctx: Context) {
     ctx.Route('home_domain', '/home/domain', HomeDomainHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('home_domain_create', '/home/domain/create', HomeDomainCreateHandler, PRIV.PRIV_CREATE_DOMAIN);
     ctx.Route('home_messages', '/home/messages', HomeMessagesHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route(
+        'home_message_attachment', '/home/messages/attachment/:id/:aid',
+        HomeMessageAttachmentHandler, PRIV.PRIV_USER_PROFILE,
+    );
 
     async function notifyMessage(uid: number[], mdoc: any, h) {
         const udoc = (await user.getById('system', mdoc.from))!;

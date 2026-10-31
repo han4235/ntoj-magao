@@ -670,6 +670,71 @@
     transition: background 0.15s ease, border-color 0.15s ease;
   }
   .dtoj-hw-view .dtoj-hw-qa-form button:hover { background: #f4f7fb; border-color: #a8bdd4; }
+  .dtoj-hw-view .dtoj-hw-qa-actions {
+    display: flex;
+    align-self: flex-end;
+    align-items: center;
+    gap: 8px;
+  }
+  .dtoj-hw-view .dtoj-hw-emoji-control { position: relative; }
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-toggle {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    font-size: 20px;
+    line-height: 1;
+  }
+  .dtoj-hw-view .dtoj-hw-emoji-toggle:focus-visible,
+  .dtoj-hw-view .dtoj-hw-emoji-picker button:focus-visible {
+    outline: 2px solid var(--brand);
+    outline-offset: 2px;
+  }
+  .dtoj-hw-view .dtoj-hw-emoji-picker[hidden] { display: none; }
+  .dtoj-hw-view .dtoj-hw-emoji-picker {
+    position: absolute;
+    z-index: 5;
+    right: 0;
+    bottom: calc(100% + 8px);
+    width: min(300px, calc(100vw - 48px));
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 12px 30px rgba(28, 39, 64, 0.18);
+  }
+  .dtoj-hw-view .dtoj-hw-emoji-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-picker-header button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 20px;
+    line-height: 1;
+  }
+  .dtoj-hw-view .dtoj-hw-emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    gap: 3px;
+  }
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-grid button {
+    width: 32px;
+    height: 32px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-size: 20px;
+    line-height: 1;
+  }
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-grid button:hover { background: #edf3ff; }
   .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-paste-preview-item button {
     position: absolute;
     top: -6px;
@@ -1188,7 +1253,22 @@
                       <div class="dtoj-hw-paste-preview" data-attachment-preview aria-label="待发送截图"></div>
                       <span data-attachment-names aria-live="polite">直接在输入框粘贴截图；支持 PNG、JPG、WebP，最多 5 张</span>
                     </div>
-                    <button type="submit">回复</button>
+                    <div class="dtoj-hw-qa-actions">
+                      <div class="dtoj-hw-emoji-control">
+                        <button class="dtoj-hw-emoji-toggle" type="button" data-homework-emoji-toggle
+                                aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false"
+                                aria-controls="homework-emoji-picker-{{ q._id }}" title="表情">😊</button>
+                        <div class="dtoj-hw-emoji-picker" id="homework-emoji-picker-{{ q._id }}"
+                             data-homework-emoji-picker role="dialog" aria-label="选择表情" hidden>
+                          <div class="dtoj-hw-emoji-picker-header">
+                            <strong>选择表情</strong>
+                            <button type="button" data-homework-emoji-close aria-label="关闭表情选择器">×</button>
+                          </div>
+                          <div class="dtoj-hw-emoji-grid" data-homework-emoji-grid></div>
+                        </div>
+                      </div>
+                      <button type="submit">回复</button>
+                    </div>
                   </form>
                   {% endif %}
                 </li>
@@ -1339,6 +1419,93 @@
           textarea.focus();
         }
       });
+    });
+  }());
+
+  // 作业回复框的表情会插入正文，随回复一起保存并通知学生。
+  (function () {
+    var emojis = [
+      '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
+      '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔',
+      '🤗', '🥳', '😭', '😱', '😴', '🙏', '👏', '👍',
+      '👎', '🤝', '💪', '❤️', '💯', '✨', '🔥', '🎉',
+      '🌹', '💐', '🙌', '🤩', '😇', '😋', '🤭', '🫡',
+    ];
+    var forms = Array.from(document.querySelectorAll('.dtoj-hw-qa-form'));
+    if (!forms.length) return;
+
+    function closeAll() {
+      forms.forEach(function (form) {
+        var picker = form.querySelector('[data-homework-emoji-picker]');
+        var toggle = form.querySelector('[data-homework-emoji-toggle]');
+        if (picker) picker.hidden = true;
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    function populateGrid(grid) {
+      if (!grid || grid.getAttribute('data-loaded') === 'true') return;
+      emojis.forEach(function (emoji) {
+        var option = document.createElement('button');
+        option.type = 'button';
+        option.setAttribute('data-homework-emoji-option', '');
+        option.setAttribute('aria-label', '插入表情 ' + emoji);
+        option.textContent = emoji;
+        grid.appendChild(option);
+      });
+      grid.setAttribute('data-loaded', 'true');
+    }
+
+    forms.forEach(function (form) {
+      var textarea = form.querySelector('textarea[name="content"]');
+      var controls = form.querySelectorAll('[data-homework-emoji-toggle], [data-homework-emoji-picker] button');
+      if (!textarea || !form.querySelector('[data-homework-emoji-grid]')) return;
+      controls.forEach(function (control) {
+        control.addEventListener('mousedown', function (event) { event.preventDefault(); });
+      });
+      form.querySelector('[data-homework-emoji-picker]').addEventListener('mousedown', function (event) {
+        if (event.target.closest('button')) event.preventDefault();
+      });
+    });
+
+    document.addEventListener('click', function (event) {
+      var target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      var toggle = target.closest('[data-homework-emoji-toggle]');
+      if (toggle) {
+        var form = toggle.closest('.dtoj-hw-qa-form');
+        var picker = form && form.querySelector('[data-homework-emoji-picker]');
+        var shouldOpen = picker && picker.hidden;
+        closeAll();
+        if (shouldOpen) {
+          populateGrid(form.querySelector('[data-homework-emoji-grid]'));
+          picker.hidden = false;
+          toggle.setAttribute('aria-expanded', 'true');
+        }
+        return;
+      }
+      var close = target.closest('[data-homework-emoji-close]');
+      if (close) {
+        closeAll();
+        return;
+      }
+      var option = target.closest('[data-homework-emoji-option]');
+      if (option) {
+        var optionForm = option.closest('.dtoj-hw-qa-form');
+        var textarea = optionForm && optionForm.querySelector('textarea[name="content"]');
+        if (!textarea) return;
+        var start = textarea.selectionStart;
+        var end = textarea.selectionEnd;
+        textarea.setRangeText(option.textContent, start, end, 'end');
+        textarea.focus();
+        closeAll();
+        return;
+      }
+      if (!target.closest('[data-homework-emoji-picker]')) closeAll();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') closeAll();
     });
   }());
 

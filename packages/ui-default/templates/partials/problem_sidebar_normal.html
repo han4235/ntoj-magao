@@ -382,6 +382,7 @@
         </div>
         <div class="dtoj-hw-add-pane" data-hw-add-pane="student" hidden>
           <input type="search" class="dtoj-hw-add-search" data-hw-add-search placeholder="搜姓名或账号">
+          {% if hwAdd.students.length %}
           <div class="dtoj-group-dialog__list">
             {% for s in hwAdd.students %}
             <label class="dtoj-group-dialog__item" data-hw-add-row data-hw-add-key="{{ s.name }} {{ s.uname }} {{ s.uid }}">
@@ -390,6 +391,10 @@
             </label>
             {% endfor %}
           </div>
+          <p class="dtoj-hw-add-empty" data-hw-add-no-match hidden>没有找到匹配的同学，请检查输入的姓名或账号。</p>
+          {% else %}
+          <p class="dtoj-hw-add-empty">当前域还没有可选的学生。</p>
+          {% endif %}
         </div>
         <input type="hidden" name="assign" id="dtoj-hw-add-assign">
         <input type="hidden" name="questions" id="dtoj-hw-add-questions">
@@ -498,10 +503,15 @@
   if (search) {
     search.addEventListener('input', function () {
       var q = search.value.trim().toLowerCase();
+      var matches = 0;
       dialog.querySelectorAll('[data-hw-add-row]').forEach(function (row) {
         var key = (row.getAttribute('data-hw-add-key') || '').toLowerCase();
-        row.hidden = !!q && key.indexOf(q) === -1;
+        var matched = !q || key.indexOf(q) !== -1;
+        row.hidden = !matched;
+        if (matched) matches++;
       });
+      var noMatch = dialog.querySelector('[data-hw-add-no-match]');
+      if (noMatch) noMatch.hidden = !q || matches > 0;
     });
   }
 

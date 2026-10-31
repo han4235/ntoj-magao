@@ -134,7 +134,8 @@ function timeText(date: Date, timeZone: string) {
 async function homeworkAssignOptions(domainId: string) {
     const [groups, dudocs] = await Promise.all([
         UserModel.listGroup(domainId),
-        DomainModel.getMultiUserInDomain(domainId, { join: true }).project({ uid: 1 }).toArray(),
+        // 管理域里已分配角色、但还没首次加入的学生也要能提前布置作业，不能只查 join:true。
+        DomainModel.getMultiUserInDomain(domainId).project({ uid: 1 }).toArray(),
     ]);
     const udict = await UserModel.getList(domainId, dudocs.map((d) => d.uid));
     const students = Object.values(udict)

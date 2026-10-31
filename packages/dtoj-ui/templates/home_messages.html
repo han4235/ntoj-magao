@@ -290,9 +290,12 @@
   /* 输入区 */
   .dtoj-inbox .messagepad__input {
     grid-area: composer;
-    position: static;
+    position: relative;
+    inset: auto;
     display: none;
     gap: 10px;
+    align-items: stretch;
+    overflow: visible;
     height: auto;
     padding: 14px 18px;
     border-top: 1px solid var(--line);
@@ -300,14 +303,80 @@
   .dtoj-inbox .messagepad__input.visible { display: flex; }
 
   .dtoj-inbox .messagepad__textarea-container {
-    position: static;
+    position: relative;
+    inset: auto;
     flex: 1 1 auto;
     min-width: 0;
+    min-height: 60px;
+    max-height: 180px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: hidden;
     padding: 7px 12px;
     border: 1px solid var(--line);
     border-radius: 12px;
     background: #fbfcfe;
     transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+  }
+  .dtoj-inbox .messagepad__paste-preview {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    max-height: 56px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item {
+    position: relative;
+    display: block;
+    flex: 0 0 64px;
+    width: 64px;
+    height: 48px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: contain;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item .messagepad__paste-preview-remove:enabled {
+    position: absolute;
+    z-index: 1;
+    top: 3px;
+    right: 3px;
+    bottom: auto;
+    left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(31, 41, 55, 0.88);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item:hover .messagepad__paste-preview-remove:enabled,
+  .dtoj-inbox .messagepad__paste-preview-item:focus-within .messagepad__paste-preview-remove:enabled {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  @media (hover: none) {
+    .dtoj-inbox .messagepad__paste-preview-remove:enabled { opacity: 1; pointer-events: auto; }
   }
   .dtoj-inbox .messagepad__textarea-container:focus-within {
     border-color: var(--brand);
@@ -316,6 +385,7 @@
   }
   .dtoj-inbox .messagepad__textarea-container textarea {
     display: block;
+    flex: 1 1 42px;
     width: 100%;
     min-height: 42px;
     max-height: 128px;
@@ -337,17 +407,53 @@
   /* 焦点环交给外层容器画，见上面的 :focus-within */
   .dtoj-inbox .messagepad__textarea-container textarea:focus { outline: 0; }
 
-  /* 发送：整页唯一一块招牌蓝 */
-  .dtoj-inbox .messagepad__input > button {
-    position: static;
+  .dtoj-inbox .messagepad__actions {
+    position: relative;
+    display: flex;
     flex: none;
+    align-self: center;
+    align-items: center;
+    gap: 8px;
+  }
+  .dtoj-inbox .messagepad__emoji-control {
+    position: static;
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .dtoj-inbox .messagepad__emoji-toggle {
+    position: static;
+    top: auto;
+    right: auto;
     display: flex;
     align-items: center;
     justify-content: center;
-    align-self: stretch;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 20px;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+  }
+  .dtoj-inbox .messagepad__emoji-toggle:hover:enabled {
+    border-color: rgba(37, 99, 235, 0.32);
+    background: #f3f7fe;
+  }
+  .dtoj-inbox .messagepad__emoji-toggle:disabled { cursor: not-allowed; opacity: .55; }
+
+  .dtoj-inbox .messagepad__input > button.messagepad__send,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send {
+    position: static;
+    flex: none;
+    align-self: center;
     width: 46px;
-    height: auto;
-    min-height: 44px;
+    height: 46px;
+    min-height: 46px;
     border: 0;
     border-radius: 11px;
     font-size: 17px;
@@ -355,23 +461,90 @@
     text-align: center;
     transition: background-color .15s ease, box-shadow .15s ease, transform .1s ease;
   }
-  .dtoj-inbox .messagepad__input > button:enabled {
+  .dtoj-inbox .messagepad__input > button.messagepad__send:enabled,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:enabled {
     background: var(--brand);
     color: #fff;
     box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
     cursor: pointer;
   }
-  .dtoj-inbox .messagepad__input > button:enabled:hover {
+  .dtoj-inbox .messagepad__input > button.messagepad__send:enabled:hover,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:enabled:hover {
     background: var(--brand-deep);
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
   }
-  .dtoj-inbox .messagepad__input > button:enabled:active { transform: translateY(1px); }
-  .dtoj-inbox .messagepad__input > button:disabled {
+  .dtoj-inbox .messagepad__input > button.messagepad__send:enabled:active,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:enabled:active { transform: translateY(1px); }
+  .dtoj-inbox .messagepad__input > button.messagepad__send:disabled,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:disabled {
     background: #e7ecf3;
     color: #a9b4c2;
     opacity: 1;
     cursor: not-allowed;
   }
+
+  .dtoj-inbox .messagepad__emoji-picker {
+    position: absolute;
+    z-index: 20;
+    right: 0;
+    bottom: calc(100% + 9px);
+    width: min(310px, calc(100vw - 36px));
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgba(28, 39, 64, 0.18);
+  }
+  .dtoj-inbox .messagepad__emoji-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: var(--ink);
+    font-size: 13px;
+  }
+  .dtoj-inbox .messagepad__emoji-picker-header button {
+    position: static;
+    top: auto;
+    right: auto;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 21px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dtoj-inbox .messagepad__emoji-picker-header button:hover { background: #f1f4f8; }
+  .dtoj-inbox .messagepad__emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-auto-rows: 34px;
+    gap: 3px;
+  }
+  .dtoj-inbox .messagepad__emoji-grid button {
+    position: static;
+    top: auto;
+    right: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    width: auto;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-size: 21px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dtoj-inbox .messagepad__emoji-grid button:hover,
+  .dtoj-inbox .messagepad__emoji-grid button:focus-visible { background: #edf3ff; }
 
   /* 滚动条也归这套色，浏览器默认那条不属于任何设计 */
   .dtoj-inbox .messagepad__list::-webkit-scrollbar,
@@ -420,7 +593,9 @@
     .dtoj-inbox .messagepad__list-item,
     .dtoj-inbox .messagepad__sidebar .section__header .button,
     .dtoj-inbox .messagepad__textarea-container,
-    .dtoj-inbox .messagepad__input > button { transition: none; }
+    .dtoj-inbox .messagepad__emoji-toggle,
+    .dtoj-inbox .messagepad__input > button.messagepad__send,
+    .dtoj-inbox .messagepad__actions > button.messagepad__send { transition: none; }
   }
 </style>
 

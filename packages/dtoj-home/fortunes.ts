@@ -4,7 +4,8 @@ export type CheckinFortune = {
     taboos: { title: string; note: string }[];
 };
 
-const levels = ['大吉', '中吉', '小吉', '吉', '末吉', '凶', '小凶', '中凶', '大凶'];
+const levelsGood = ['大吉', '中吉', '小吉', '吉', '末吉'];
+const levelsBad = ['凶', '小凶', '中凶', '大凶'];
 const advicesGood = [
     '宜：写题', '宜：复盘', '宜：早睡', '宜：手敲一遍', '宜：对拍', '宜：看题解', '宜：整理错题',
 ];
@@ -25,8 +26,9 @@ function pick<T>(arr: T[], n: number) {
 }
 
 function buildFortune(i: number): CheckinFortune {
-    const bad = i % 9 >= 5;
-    const level = pick(levels, i * 7 + 3);
+    // 365 条运势中 73 条凶向、292 条吉向，比例为 20% / 80%。
+    const bad = i % 5 === 0;
+    const level = pick(bad ? levelsBad : levelsGood, i * 7 + 3);
     const advice = bad ? pick(advicesBad, i) : pick(advicesGood, i * 5);
     const t1 = pick(tabooTitles, i * 11);
     const t2 = pick(tabooTitles, i * 13 + 5);

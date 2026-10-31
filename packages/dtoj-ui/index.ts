@@ -745,7 +745,9 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
             false,
         ) : {};
-        const visiblePids = pids.filter((pid) => pdict[pid]?.pid);
+        // Numeric document IDs are valid problem routes even when a problem has no textual pid/slug.
+        // getList returns a default document (docId 0) for problems the viewer cannot access.
+        const visiblePids = pids.filter((pid) => pdict[pid]?.docId === pid);
         const statusDict = visiblePids.length
             ? await ProblemModel.getListStatus(domainId, this.user._id, visiblePids)
             : {};
@@ -761,7 +763,8 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
 
         const personalProblems = pids.map((pid) => {
             const pdoc = pdict[pid];
-            const status = pdoc?.pid ? statusDict[pid] : null;
+            const availableProblem = pdoc?.docId === pid ? pdoc : null;
+            const status = availableProblem ? statusDict[pid] : null;
             const record = status?.rid ? recordDict[status.rid.toHexString()] : null;
             const statusCode = record?.status ?? status?.status;
             const statusKey = statusCode as STATUS;
@@ -772,8 +775,8 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             ].includes(statusKey);
             return {
                 pid,
-                title: pdoc?.pid ? pdoc.title : '题目当前不可见',
-                url: pdoc?.pid ? this.url('problem_detail', { pid: pdoc.pid || pid }) : '',
+                title: availableProblem ? availableProblem.title : '题目当前不可见',
+                url: availableProblem ? this.url('problem_detail', { pid: availableProblem.pid || pid }) : '',
                 statusText: !status ? '未提交'
                     : isAccepted ? '已通过'
                         : isPending ? '评测中' : `最近状态 ${STATUS_SHORT_TEXTS[statusKey] || '已提交'}`,

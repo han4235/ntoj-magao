@@ -5,7 +5,7 @@
 | 00 | `00-detect-url.md` | 前端 `source` + 日志 `step00` |
 | 01 | `01-init.md` | `init_question_skeleton` 复制 `mkdata.cpp` |
 | 02 | `02-get-info.md` | markdownify → `extracted.md`，日志 `step02` |
-| 03 | `03-gesp.md` + `gesp/training_materials/` | LLM JSON：竞赛来源、`gesp_level`（CSP-J 为 null）、`tags`、`difficulty`（0~7 OJ 难度） |
+| 03 | `03-gesp.md` + `gesp/training_materials/` | LLM JSON：竞赛来源、`gesp_level`（CSP-J / CSP-S 为 null）、`tags`、`difficulty`（0~7 OJ 难度） |
 | 04 | `04-problem.md` | LLM + 写 `problem_zh.md` |
 | 05 | `05-config.md` | 写 `problem.yaml`；`testdata/config.yaml` 按 `subtasks`（题面测试点优先，否则默认分组） |
 | 06 | `06-std.md` | LLM `std_cpp` → `std.cpp` |

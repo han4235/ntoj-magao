@@ -34,7 +34,7 @@
 ```
 
 - Step 03：先按 `steps/03-gesp.md` 识别竞赛来源，再确定 `contest_type`、`gesp_level`、`tags` 和 `difficulty`（0~7，即 OJ 难度：入门 / 普及− / 普及/提高− / 普及+/提高 / 提高+/省选− / 省选/NOI− / NOI/NOI+/CTSC，0 为不设定）。
-- 若来源明确是 CSP-J 官方题，`contest_type` 填 `CSP-J`、`gesp_level` 填 `null`；标签须含 `CSP-J`、`官方真题` 和 2~4 个知识点标签。其他 GESP 来源填 `contest_type: "GESP"` 并按 GESP 规则填写等级。
+- 若来源明确是 CSP-J / CSP-S 官方题，`contest_type` 分别填 `CSP-J` / `CSP-S`、`gesp_level` 填 `null`；标签须含对应竞赛标签、`官方真题` 和 2~4 个知识点标签。其他 GESP 来源填 `contest_type: "GESP"` 并按 GESP 规则填写等级。
 - Step 05：`yaml_title` / `heading` 均只写 `中文标题(英文原标题)`，**不带** `GESP X级｜` 前缀；`tags` 与 `steps/05-config.md` 一致——优先复用站内已有标签，多级完整（大类 + 子类），GESP 等级标签写 `GESP四级`（中文数字、无空格）。
 - Step 04~05：题面字段与 `steps/04-problem.md`、`05-config.md` 一致。
 - Step 07：测试点划分照题面（详见 `steps/07-testdata.md`、`05-config.md`）：

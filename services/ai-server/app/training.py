@@ -27,7 +27,7 @@ TRAINING_DOC_TYPE = 40
 THEORY_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级理论$')
 LEVEL_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级$')
 THEORY_TITLE_RE = re.compile(r'^GESP(20\d{2})(\d{2})([一二三四五六七八])级客观题(模拟题)?')
-SKIP_TAGS = {'官方真题', '其他', 'CSP-J'}
+SKIP_TAGS = {'官方真题', '其他', 'CSP-J', 'CSP-S'}
 
 # 子类标签 → 大类标签；表外的标签本身即大类
 SUBCLASS_MAJOR = {
@@ -81,8 +81,10 @@ def plan(tags: list[str], title: str) -> list[dict]:
     if level:
         return [{'course': f'GESP{level.group(1)}级真题训练', 'kind': 'GESP真题训练',
                  'direction': 'GESP', 'chapter': major, 'major': major, 'algo': algo}]
-    direction = 'CSP-J' if 'CSP-J' in tags else (
-        'CSP-S' if major in CSP_S_MAJORS else 'CSP-J'
+    direction = 'CSP-S' if 'CSP-S' in tags else (
+        'CSP-J' if 'CSP-J' in tags else (
+            'CSP-S' if major in CSP_S_MAJORS else 'CSP-J'
+        )
     )
     return [{'course': major, 'kind': '算法专题', 'direction': direction,
              'chapter': chapter, 'major': major, 'algo': algo}]

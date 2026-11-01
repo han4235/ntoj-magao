@@ -1,4 +1,4 @@
-# Step 3: GESP 等级或 CSP-J 来源判定
+# Step 3: GESP 等级或 CSP 竞赛来源判定
 
 ## 目标
 
@@ -9,14 +9,15 @@
 ### 先识别竞赛来源
 
 - 来源页、标题或材料明确属于 CSP-J 官方比赛题时，输出 `contest_type: "CSP-J"`、`gesp_level: null`。标签包含 2~4 个主要知识点、`CSP-J`、`官方真题`；不得添加任何 GESP 等级标签，也不要把 CSP-J 题强行对照 GESP 大纲定级。
+- 来源页、标题或材料明确属于 CSP-S 官方比赛题时，输出 `contest_type: "CSP-S"`、`gesp_level: null`。标签包含 2~4 个主要知识点、`CSP-S`、`官方真题`；不得添加任何 GESP 等级标签，也不要把 CSP-S 题强行对照 GESP 大纲定级。
 - 其他 GESP 来源输出 `contest_type: "GESP"`，再按下方等级表和近年真题基准定 `gesp_level`。
 - 无法确认来源时不要臆测 CSP-J；沿用 GESP 判级，留待后续人工核对来源。
 
 知识点等级 ≠ 题目难度。同知识点可出简题，亦可出难题。
 
-先识别来源。GESP 题先按知识点定级，再独立评估 OJ 难度；CSP-J 题不定 GESP 等级，只评估 OJ 难度。
+先识别来源。GESP 题先按知识点定级，再独立评估 OJ 难度；CSP-J、CSP-S 官方题不定 GESP 等级，只评估 OJ 难度。
 
-产出 JSON 字段：`contest_type`、`gesp_level`（GESP 为 1~8，CSP-J 为 null）、`tags`、`difficulty`（0~7，见第二步）。
+产出 JSON 字段：`contest_type`、`gesp_level`（GESP 为 1~8，CSP-J/CSP-S 为 null）、`tags`、`difficulty`（0~7，见第二步）。
 
 ---
 

@@ -18,9 +18,9 @@ def gesp_tag(level: int) -> str:
 
 
 def normalize_gesp_level(value: object, contest_type: str | None = None) -> int | None:
-    """GESP 等级只对 GESP 题生效；CSP-J 必须显式传 null。"""
-    if contest_type == 'CSP-J' and value is not None:
-        raise ValueError('CSP-J 题目须将 gesp_level 设为 null')
+    """GESP 等级只对 GESP 题生效；CSP 官方题必须显式传 null。"""
+    if contest_type in {'CSP-J', 'CSP-S'} and value is not None:
+        raise ValueError(f'{contest_type} 题目须将 gesp_level 设为 null')
     if isinstance(value, str) and value.isdigit():
         value = int(value)
     if not isinstance(value, int) or not 1 <= value <= 8:
@@ -184,21 +184,21 @@ def normalize_tags(
     tags: list[str], gesp_level: int | None = None, contest_type: str | None = None,
 ) -> list[str]:
     cleaned = [str(t).strip() for t in tags if str(t).strip()]
-    if contest_type == 'CSP-J':
+    if contest_type in {'CSP-J', 'CSP-S'}:
         if gesp_level is not None:
-            raise ValueError('CSP-J 题目不得设置 GESP 等级')
+            raise ValueError(f'{contest_type} 题目不得设置 GESP 等级')
         if any(GESP_LEVEL_OR_THEORY_TAG_RE.match(t) for t in cleaned):
-            raise ValueError('CSP-J 题目不得包含 GESP 等级标签')
-        if 'CSP-J' not in cleaned or '官方真题' not in cleaned:
-            raise ValueError('CSP-J 官方真题须同时包含「CSP-J」和「官方真题」标签')
-        knowledge = list(dict.fromkeys(t for t in cleaned if t not in {'CSP-J', '官方真题'}))
+            raise ValueError(f'{contest_type} 题目不得包含 GESP 等级标签')
+        if contest_type not in cleaned or '官方真题' not in cleaned:
+            raise ValueError(f'{contest_type} 官方真题须同时包含「{contest_type}」和「官方真题」标签')
+        knowledge = list(dict.fromkeys(t for t in cleaned if t not in {'CSP-J', 'CSP-S', '官方真题'}))
         if not 2 <= len(knowledge) <= KNOWLEDGE_TAG_MAX:
-            raise ValueError('CSP-J 题目须含 2~4 个知识点标签')
-        return knowledge + ['CSP-J', '官方真题']
+            raise ValueError(f'{contest_type} 题目须含 2~4 个知识点标签')
+        return knowledge + [contest_type, '官方真题']
     if contest_type not in (None, '', 'GESP'):
         raise ValueError(f'不支持的竞赛类型「{contest_type}」')
-    if contest_type == 'GESP' and 'CSP-J' in cleaned:
-        raise ValueError('GESP 题目不得包含 CSP-J 竞赛标签')
+    if contest_type == 'GESP' and {'CSP-J', 'CSP-S'} & set(cleaned):
+        raise ValueError('GESP 题目不得包含 CSP 竞赛标签')
     knowledge = [t for t in cleaned if not GESP_TAG_RE.match(t)]
     gesp = [gesp_tag(gesp_level)] if gesp_level in _GESP_CN else []
     if len(gesp) != 1:

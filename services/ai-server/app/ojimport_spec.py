@@ -8,12 +8,24 @@ SPEC_ROOT = Path(__file__).resolve().parent.parent / 'ojimport'
 # 站内既有等级标签为中文数字、无空格（GESP一级…GESP八级），此处按此归一
 _GESP_CN = {1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '七', 8: '八'}
 GESP_TAG_RE = re.compile(r'^GESP\s*([1-8]|[一二三四五六七八])\s*级$')
+GESP_LEVEL_OR_THEORY_TAG_RE = re.compile(r'^GESP\s*([1-8]|[一二三四五六七八])\s*级(?:理论)?$')
 # 知识点标签上限：多级完整（大类 + 子类），再加等级标签合计 ≤5
 KNOWLEDGE_TAG_MAX = 4
 
 
 def gesp_tag(level: int) -> str:
     return f'GESP{_GESP_CN[level]}级'
+
+
+def normalize_gesp_level(value: object, contest_type: str | None = None) -> int | None:
+    """GESP 等级只对 GESP 题生效；CSP-J 必须显式传 null。"""
+    if contest_type == 'CSP-J' and value is not None:
+        raise ValueError('CSP-J 题目须将 gesp_level 设为 null')
+    if isinstance(value, str) and value.isdigit():
+        value = int(value)
+    if not isinstance(value, int) or not 1 <= value <= 8:
+        return None
+    return value
 
 # 部署镜像须全部存在；缺失则 /health 报错、任务前可发现
 _STEP_FILES = [
@@ -168,8 +180,25 @@ def full_testdata_config() -> str:
     return _read('question/testdata/config.full.yaml') + '\n'
 
 
-def normalize_tags(tags: list[str], gesp_level: int | None = None) -> list[str]:
+def normalize_tags(
+    tags: list[str], gesp_level: int | None = None, contest_type: str | None = None,
+) -> list[str]:
     cleaned = [str(t).strip() for t in tags if str(t).strip()]
+    if contest_type == 'CSP-J':
+        if gesp_level is not None:
+            raise ValueError('CSP-J 题目不得设置 GESP 等级')
+        if any(GESP_LEVEL_OR_THEORY_TAG_RE.match(t) for t in cleaned):
+            raise ValueError('CSP-J 题目不得包含 GESP 等级标签')
+        if 'CSP-J' not in cleaned or '官方真题' not in cleaned:
+            raise ValueError('CSP-J 官方真题须同时包含「CSP-J」和「官方真题」标签')
+        knowledge = list(dict.fromkeys(t for t in cleaned if t not in {'CSP-J', '官方真题'}))
+        if not 2 <= len(knowledge) <= KNOWLEDGE_TAG_MAX:
+            raise ValueError('CSP-J 题目须含 2~4 个知识点标签')
+        return knowledge + ['CSP-J', '官方真题']
+    if contest_type not in (None, '', 'GESP'):
+        raise ValueError(f'不支持的竞赛类型「{contest_type}」')
+    if contest_type == 'GESP' and 'CSP-J' in cleaned:
+        raise ValueError('GESP 题目不得包含 CSP-J 竞赛标签')
     knowledge = [t for t in cleaned if not GESP_TAG_RE.match(t)]
     gesp = [gesp_tag(gesp_level)] if gesp_level in _GESP_CN else []
     if len(gesp) != 1:

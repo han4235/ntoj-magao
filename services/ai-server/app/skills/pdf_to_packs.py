@@ -15,6 +15,7 @@ from app.pdf_visual import (
 )
 from app.ojimport_spec import (
     SPEC_ROOT,
+    normalize_gesp_level,
     normalize_tags,
     pick_titles,
     single_llm_system,
@@ -534,10 +535,11 @@ def _normalize_single_item(item) -> tuple[dict, list[str]]:
         return {}, ['题目不是对象']
     issues: list[str] = []
     yaml_title, heading = pick_titles(item)
-    gesp_level = item.get('gesp_level')
-    if isinstance(gesp_level, str) and gesp_level.isdigit():
-        gesp_level = int(gesp_level)
-    if not isinstance(gesp_level, int) or not 1 <= gesp_level <= 8:
+    contest_type = str(item.get('contest_type') or '').strip() or None
+    try:
+        gesp_level = normalize_gesp_level(item.get('gesp_level'), contest_type)
+    except ValueError as e:
+        issues.append(str(e))
         gesp_level = None
     description = str(item.get('description') or '').strip()
     if not description:
@@ -559,7 +561,11 @@ def _normalize_single_item(item) -> tuple[dict, list[str]]:
             clean.append((inp, out, str(sample.get('explanation') or '').strip()))
     tags: list[str] = []
     try:
-        tags = normalize_tags(item.get('tags') if isinstance(item.get('tags'), list) else [], gesp_level)
+        tags = normalize_tags(
+            item.get('tags') if isinstance(item.get('tags'), list) else [],
+            gesp_level,
+            contest_type,
+        )
     except ValueError as e:
         issues.append(str(e))
     std_cpp = str(item.get('std_cpp') or '').strip()

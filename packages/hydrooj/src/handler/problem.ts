@@ -413,7 +413,11 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
                 if (!tsdoc?.enroll) throw new TrainingNotEnrolledError(trid);
             }
         } else if (!problem.canViewBy(this.pdoc, this.user)) {
-            throw new PermissionError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
+            const hiddenAccess = { allowed: false };
+            if (this.pdoc.hidden && this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)) {
+                await this.ctx.parallel('problem/hidden-access', this.pdoc, this, hiddenAccess);
+            }
+            if (!hiddenAccess.allowed) throw new PermissionError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
         }
         let ddoc = this.domain;
         if (this.pdoc.reference) {

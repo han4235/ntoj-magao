@@ -461,11 +461,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 }
             }
             const classroomPids = [...new Set(activeDocs.flatMap((lesson) => lesson.pids || []))];
-            const classroomPdict = await ProblemModel.getList(
-                domainId, classroomPids,
-                this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
-                false,
-            );
+            const classroomPdict = await ProblemModel.getList(domainId, classroomPids, true, false);
             classroomLessons.push(...activeDocs.map((lesson) => {
                 const training = lesson.trainingId ? trainingById.get(lesson.trainingId.toHexString()) : null;
                 return {
@@ -874,11 +870,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             : null);
 
         const pids = [...new Set(lesson.pids || [])];
-        const pdict = pids.length ? await ProblemModel.getList(
-            domainId, pids,
-            this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
-            false,
-        ) : {};
+        const pdict = pids.length ? await ProblemModel.getList(domainId, pids, true, false) : {};
         // Numeric document IDs are valid problem routes even when a problem has no textual pid/slug.
         // getList returns a default document (docId 0) for problems the viewer cannot access.
         const visiblePids = pids.filter((pid) => pdict[pid]?.docId === pid);
@@ -2848,6 +2840,22 @@ const nav: [string, string, string][] = [
 ];
 
 export async function apply(ctx: Context) {
+    // 隐藏题只对已开课、且明确列入学生所属小组题单的学生开放。
+    ctx.on('problem/hidden-access', async (pdoc, handler, access) => {
+        const uid = handler.user?._id;
+        if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) return;
+        if (!handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)) return;
+        const groups = await myHomeworkGroups(pdoc.domainId, uid);
+        if (!groups.length) return;
+        const lesson = await db.collection(LESSON_COLL).findOne({
+            domainId: pdoc.domainId,
+            group: { $in: groups },
+            pids: pdoc.docId,
+            startAt: { $lte: new Date() },
+        }, { projection: { _id: 1 } });
+        if (lesson) access.allowed = true;
+    });
+
     ctx.on('handler/after/DomainUser#get', async (that) => {
         const rudocs = that.response.body?.rudocs as Record<string, { _id: number }[]> | undefined;
         if (rudocs) filterDomainUserRudocs(rudocs);

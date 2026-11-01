@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cramped-padding",
+        "value": "*",
+        "files": [
+          "packages/dtoj-ui/templates/home_messages.html"
+        ],
+        "createdAt": "2026-10-31T14:38:49.690Z",
+        "reason": "Agent: zero-padding controls are fixed 28px or 44px targets, media children sit inside 10px-padded rows, and the borderless textarea sits inside an 8px-padded bordered container; visible text is not flush with a boundary."
+      }
+    ]
+  }
+}

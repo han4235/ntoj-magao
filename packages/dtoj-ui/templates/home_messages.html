@@ -29,13 +29,47 @@
   不属于任何设计系统，不写上就永远是默认的那套。
 #}
 <style>
+  /* 站内消息使用整行宽度；个人资料菜单在其他个人中心页面保留。 */
+  html[data-page="home_messages"] .main > .row[data-sticky-parent] {
+    box-sizing: border-box;
+    width: calc(100% - 40px);
+    max-width: 1680px !important;
+  }
+  html[data-page="home_messages"] .main > .row[data-sticky-parent] > .medium-2.columns {
+    display: none !important;
+  }
+  html[data-page="home_messages"] .main > .row[data-sticky-parent] > .medium-10.columns {
+    float: none;
+    width: 100%;
+    padding-right: 0;
+    padding-left: 0;
+  }
+
+  .dtoj-inbox {
+    gap: 0;
+    padding: 20px 0 28px;
+  }
+  .dtoj-inbox .dtoj-shell {
+    gap: 18px;
+  }
+  .dtoj-inbox .dtoj-page-head h1 {
+    font-size: clamp(32px, 2.8vw, 38px);
+    letter-spacing: -0.035em;
+    line-height: 1.18;
+  }
+  .dtoj-inbox .dtoj-page-head p {
+    max-width: 68ch;
+    font-size: 15px;
+    line-height: 1.75;
+  }
+
   /* 一张白纸，坐在冷色场地上 */
   .dtoj-inbox .dtoj-inbox-sheet {
     overflow: hidden;
     background: #fff;
     border: 1px solid var(--line);
-    border-radius: 20px;
-    box-shadow: 0 16px 40px rgba(28, 39, 64, 0.07);
+    border-radius: 24px;
+    box-shadow: 0 16px 40px rgba(28, 39, 64, 0.075);
   }
 
   /* 骨架 */
@@ -43,13 +77,15 @@
   .dtoj-inbox .messagepad {
     position: static;
     display: grid;
-    grid-template-columns: minmax(0, 288px) minmax(0, 1fr);
+    grid-template-columns: minmax(240px, 288px) minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
     grid-template-areas:
       "aside head"
       "aside thread"
       "aside composer";
-    height: min(74vh, 700px);
+    height: min(78vh, 820px);
+    min-height: 520px;
+    background: url("{{ UiContext.cdn_prefix }}message-conversation-surface.png") center / cover no-repeat;
   }
 
   .dtoj-inbox .messagepad__sidebar {
@@ -59,6 +95,7 @@
     float: none;
     width: auto;
     min-height: 0;
+    background: transparent;
     border-right: 1px solid var(--line);
   }
 
@@ -67,7 +104,7 @@
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    height: 64px;
+    height: 72px;
     padding: 0 14px;
     border-bottom: 1px solid var(--line);
   }
@@ -77,7 +114,7 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    height: 38px;
+    height: 44px;
     padding: 0 14px;
     border: 1px solid var(--line);
     border-radius: 11px;
@@ -115,18 +152,26 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    padding: 10px 12px;
-    border: 0;
+    padding: 12px;
+    border: 1px solid transparent;
     border-radius: 12px;
     background: transparent;
     text-decoration: none;
     transition: background-color .15s ease, box-shadow .15s ease;
   }
   .dtoj-inbox .messagepad__list li + li .messagepad__list-item { margin-top: 2px; }
-  .dtoj-inbox .messagepad__list-item:hover { background: rgba(28, 39, 64, 0.05); }
+  .dtoj-inbox .messagepad__list-item:hover { background: var(--wash); }
   .dtoj-inbox .messagepad__list-item.active {
     background: var(--note);
-    box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.14);
+    border-color: rgba(37, 99, 235, 0.14);
+  }
+  .dtoj-inbox .messagepad__list-item:focus-visible,
+  .dtoj-inbox .messagepad__sidebar .section__header .button:focus-visible,
+  .dtoj-inbox .messagepad__emoji-toggle:focus-visible,
+  .dtoj-inbox .messagepad__input > button.messagepad__send:focus-visible,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, 0.34);
+    outline-offset: 2px;
   }
 
   /* 头像与两行文字：.media 原本是 table 布局，这里收成 flex 的子项 */
@@ -150,9 +195,9 @@
   .dtoj-inbox .messagepad__username {
     margin: 0;
     color: var(--ink);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
-    line-height: 1.45;
+    line-height: 1.4;
   }
   .dtoj-inbox .messagepad__list-item.active .messagepad__username { color: var(--brand-deep); }
 
@@ -164,8 +209,8 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
     color: var(--muted);
-    font-size: 12.5px;
-    line-height: 1.5;
+    font-size: 14px;
+    line-height: 1.45;
     overflow-wrap: anywhere;
   }
   .dtoj-inbox .messagepad__list-item.active .messagepad__desc { color: var(--note-ink); opacity: .76; }
@@ -177,15 +222,16 @@
     position: static;
     display: flex;
     align-items: center;
-    height: 64px;
-    padding: 0 22px;
+    height: 72px;
+    padding: 0 24px;
     text-align: left;
+    background: transparent;
     border-bottom: 1px solid var(--line);
   }
-  .dtoj-inbox .messagepad__header:empty { border-bottom-color: transparent; }
+  .dtoj-inbox .messagepad__header:empty { display: none; border-bottom-color: transparent; }
   .dtoj-inbox .messagepad__content__header__title {
     color: var(--ink);
-    font-size: 15px;
+    font-size: 16px;
     font-weight: 700;
     letter-spacing: -0.01em;
     line-height: 1.4;
@@ -198,11 +244,11 @@
     grid-area: thread;
     position: static;
     margin: 0;
-    padding: 22px;
+    padding: 24px 28px;
     list-style: none;
     overflow-y: auto;
     overscroll-behavior: contain;
-    background: #fbfcfe;
+    background: transparent;
     scrollbar-width: thin;
     scrollbar-color: rgba(28, 39, 64, 0.22) transparent;
   }
@@ -215,10 +261,15 @@
   }
   .dtoj-inbox .messagepad__content:empty::before {
     content: "还没有消息，说点什么吧。";
-    max-width: 22ch;
+    max-width: 32ch;
+    padding: 14px 18px;
+    border: 1px solid rgba(255, 255, 255, 0.82);
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.84);
+    box-shadow: 0 8px 24px rgba(38, 62, 91, 0.06);
     color: var(--muted);
-    font-size: 14px;
-    line-height: 1.8;
+    font-size: 16px;
+    line-height: 1.7;
     text-align: center;
   }
   .dtoj-inbox .messagepad:has(.messagepad__header:empty) .messagepad__content:empty::before {
@@ -229,8 +280,8 @@
   .dtoj-inbox .messagepad__message {
     display: flex;
     align-items: flex-start;
-    gap: 10px;
-    margin-bottom: 16px;
+    gap: 12px;
+    margin-bottom: 18px;
     overflow: visible;
   }
   .dtoj-inbox .messagepad__message:last-child { margin-bottom: 0; }
@@ -246,10 +297,12 @@
     min-width: 0;
     max-width: 62ch;
     margin-bottom: 0;
-    padding: 10px 14px;
+    padding: 12px 16px;
+    border: 1px solid rgba(114, 137, 164, 0.12);
     border-radius: 16px;
-    font-size: 14px;
-    line-height: 1.65;
+    box-shadow: 0 3px 10px rgba(37, 55, 79, 0.045);
+    font-size: 15px;
+    line-height: 1.7;
     overflow-wrap: anywhere;
   }
   /* 原来用 border 拼的直角三角尾巴 */
@@ -257,7 +310,7 @@
   .dtoj-inbox .messagepad__message__body time {
     display: block;
     margin-top: 3px;
-    font-size: 11.5px;
+    font-size: 13px;
     font-weight: 600;
     letter-spacing: 0.01em;
     font-variant-numeric: tabular-nums;
@@ -268,12 +321,20 @@
     text-decoration: underline;
     text-underline-offset: 2px;
   }
+  .dtoj-inbox .messagepad__message__body img:not(.user-profile-avatar) {
+    display: block;
+    max-width: min(100%, 520px);
+    height: auto;
+    border: 1px solid rgba(114, 137, 164, 0.14);
+    border-radius: 10px;
+    background: #fff;
+  }
 
   /* 对方：冷白底、墨色字，读起来最稳 */
   .dtoj-inbox .side--other .messagepad__message__body {
     order: 1;
     margin-left: 0;
-    background: #eef2f7;
+    background: rgba(255, 255, 255, 0.96);
     color: var(--ink);
   }
   .dtoj-inbox .side--other .messagepad__message__body time { color: var(--muted); }
@@ -285,29 +346,100 @@
     background: var(--note);
     color: var(--note-ink);
   }
-  .dtoj-inbox .side--self .messagepad__message__body time { color: var(--note-ink); opacity: .66; }
+  .dtoj-inbox .side--self .messagepad__message__body time { color: var(--note-ink); opacity: 1; }
 
   /* 输入区 */
   .dtoj-inbox .messagepad__input {
     grid-area: composer;
-    position: static;
+    position: relative;
+    inset: auto;
     display: none;
     gap: 10px;
+    align-items: stretch;
+    overflow: visible;
     height: auto;
-    padding: 14px 18px;
+    padding: 14px 20px;
+    background: transparent;
+    box-shadow: none;
     border-top: 1px solid var(--line);
   }
   .dtoj-inbox .messagepad__input.visible { display: flex; }
 
   .dtoj-inbox .messagepad__textarea-container {
-    position: static;
+    position: relative;
+    inset: auto;
     flex: 1 1 auto;
     min-width: 0;
-    padding: 7px 12px;
+    min-height: 60px;
+    max-height: 180px;
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    overflow: hidden;
+    padding: 8px 12px;
     border: 1px solid var(--line);
     border-radius: 12px;
-    background: #fbfcfe;
+    background: #f8fafd;
     transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+  }
+  .dtoj-inbox .messagepad__paste-preview {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+    max-height: 56px;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item {
+    position: relative;
+    display: block;
+    flex: 0 0 64px;
+    width: 64px;
+    height: 48px;
+    border: 1px solid var(--line);
+    border-radius: 7px;
+    background: #fff;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: contain;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item .messagepad__paste-preview-remove:enabled {
+    position: absolute;
+    z-index: 1;
+    top: 3px;
+    right: 3px;
+    bottom: auto;
+    left: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: rgba(31, 41, 55, 0.88);
+    color: #fff;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .dtoj-inbox .messagepad__paste-preview-item:hover .messagepad__paste-preview-remove:enabled,
+  .dtoj-inbox .messagepad__paste-preview-item:focus-within .messagepad__paste-preview-remove:enabled {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  @media (hover: none) {
+    .dtoj-inbox .messagepad__paste-preview-remove:enabled { opacity: 1; pointer-events: auto; }
   }
   .dtoj-inbox .messagepad__textarea-container:focus-within {
     border-color: var(--brand);
@@ -316,6 +448,7 @@
   }
   .dtoj-inbox .messagepad__textarea-container textarea {
     display: block;
+    flex: 1 1 42px;
     width: 100%;
     min-height: 42px;
     max-height: 128px;
@@ -327,7 +460,7 @@
        （misc/typography.styl），那条是给写代码和 markdown 用的。这里回一句，是因为
        消息正文本来就是纯文本、气泡里也是无衬线 —— 输入框跟上，写的时候所见即所得。 */
     font-family: inherit !important;
-    font-size: 14px;
+    font-size: 16px;
     line-height: 1.6;
     resize: none;
     overflow-y: auto;
@@ -337,17 +470,53 @@
   /* 焦点环交给外层容器画，见上面的 :focus-within */
   .dtoj-inbox .messagepad__textarea-container textarea:focus { outline: 0; }
 
-  /* 发送：整页唯一一块招牌蓝 */
-  .dtoj-inbox .messagepad__input > button {
-    position: static;
+  .dtoj-inbox .messagepad__actions {
+    position: relative;
+    display: flex;
     flex: none;
+    align-self: center;
+    align-items: center;
+    gap: 8px;
+  }
+  .dtoj-inbox .messagepad__emoji-control {
+    position: static;
+    display: flex;
+    flex: none;
+    align-items: center;
+  }
+
+  .dtoj-inbox .messagepad__emoji-toggle {
+    position: static;
+    top: auto;
+    right: auto;
     display: flex;
     align-items: center;
     justify-content: center;
-    align-self: stretch;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 20px;
+    cursor: pointer;
+    transition: background-color .15s ease, border-color .15s ease;
+  }
+  .dtoj-inbox .messagepad__emoji-toggle:hover:enabled {
+    border-color: rgba(37, 99, 235, 0.32);
+    background: #f3f7fe;
+  }
+  .dtoj-inbox .messagepad__emoji-toggle:disabled { cursor: not-allowed; opacity: .55; }
+
+  .dtoj-inbox .messagepad__input > button.messagepad__send,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send {
+    position: static;
+    flex: none;
+    align-self: center;
     width: 46px;
-    height: auto;
-    min-height: 44px;
+    height: 46px;
+    min-height: 46px;
     border: 0;
     border-radius: 11px;
     font-size: 17px;
@@ -355,23 +524,90 @@
     text-align: center;
     transition: background-color .15s ease, box-shadow .15s ease, transform .1s ease;
   }
-  .dtoj-inbox .messagepad__input > button:enabled {
+  .dtoj-inbox .messagepad__input > button.messagepad__send:enabled,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:enabled {
     background: var(--brand);
     color: #fff;
     box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
     cursor: pointer;
   }
-  .dtoj-inbox .messagepad__input > button:enabled:hover {
+  .dtoj-inbox .messagepad__input > button.messagepad__send:enabled:hover,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:enabled:hover {
     background: var(--brand-deep);
     box-shadow: 0 4px 14px rgba(37, 99, 235, 0.28);
   }
-  .dtoj-inbox .messagepad__input > button:enabled:active { transform: translateY(1px); }
-  .dtoj-inbox .messagepad__input > button:disabled {
+  .dtoj-inbox .messagepad__input > button.messagepad__send:enabled:active,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:enabled:active { transform: translateY(1px); }
+  .dtoj-inbox .messagepad__input > button.messagepad__send:disabled,
+  .dtoj-inbox .messagepad__actions > button.messagepad__send:disabled {
     background: #e7ecf3;
     color: #a9b4c2;
     opacity: 1;
     cursor: not-allowed;
   }
+
+  .dtoj-inbox .messagepad__emoji-picker {
+    position: absolute;
+    z-index: 20;
+    right: 0;
+    bottom: calc(100% + 9px);
+    width: min(320px, calc(100vw - 36px));
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fff;
+    box-shadow: 0 12px 32px rgba(28, 39, 64, 0.18);
+  }
+  .dtoj-inbox .messagepad__emoji-picker-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: var(--ink);
+    font-size: 14px;
+  }
+  .dtoj-inbox .messagepad__emoji-picker-header button {
+    position: static;
+    top: auto;
+    right: auto;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 21px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dtoj-inbox .messagepad__emoji-picker-header button:hover { background: #f1f4f8; }
+  .dtoj-inbox .messagepad__emoji-grid {
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-auto-rows: 44px;
+    gap: 4px;
+  }
+  .dtoj-inbox .messagepad__emoji-grid button {
+    position: static;
+    top: auto;
+    right: auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    width: 100%;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    font-size: 21px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dtoj-inbox .messagepad__emoji-grid button:hover,
+  .dtoj-inbox .messagepad__emoji-grid button:focus-visible { background: #edf3ff; }
 
   /* 滚动条也归这套色，浏览器默认那条不属于任何设计 */
   .dtoj-inbox .messagepad__list::-webkit-scrollbar,
@@ -405,6 +641,7 @@
         "thread"
         "composer";
       height: auto;
+      min-height: 0;
     }
     .dtoj-inbox .messagepad__sidebar {
       border-right: 0;
@@ -412,15 +649,27 @@
     }
     .dtoj-inbox .messagepad__list { max-height: 40vh; }
     .dtoj-inbox .messagepad__content { min-height: 46vh; max-height: 62vh; padding: 16px; }
-    .dtoj-inbox .messagepad__header:empty { display: none; }
     .dtoj-inbox .messagepad__message__body { max-width: 84%; }
+  }
+
+  @media (max-width: 520px) {
+    html[data-page="home_messages"] .main > .row[data-sticky-parent] {
+      width: calc(100% - 20px);
+    }
+    .dtoj-inbox { padding: 12px 0 18px; }
+    .dtoj-inbox .dtoj-shell { gap: 14px; }
+    .dtoj-inbox .dtoj-page-head h1 { font-size: 28px; }
+    .dtoj-inbox .messagepad__input { padding: 10px; gap: 8px; }
+    .dtoj-inbox .messagepad__emoji-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .dtoj-inbox .messagepad__list-item,
     .dtoj-inbox .messagepad__sidebar .section__header .button,
     .dtoj-inbox .messagepad__textarea-container,
-    .dtoj-inbox .messagepad__input > button { transition: none; }
+    .dtoj-inbox .messagepad__emoji-toggle,
+    .dtoj-inbox .messagepad__input > button.messagepad__send,
+    .dtoj-inbox .messagepad__actions > button.messagepad__send { transition: none; }
   }
 </style>
 

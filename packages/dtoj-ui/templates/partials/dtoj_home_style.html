@@ -1,0 +1,254 @@
+<style>
+  .dtoj-account-area {
+    --ink: #111827;
+    --ink-2: var(--muted);
+    --muted: #5f6b7a;
+    --brand: #2563eb;
+    --brand-deep: #1e40af;
+    --line: rgba(30, 41, 59, 0.09);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 260px;
+    align-items: start;
+    gap: 18px;
+    width: calc(100% - 40px);
+    max-width: 1180px;
+    /* Keep account pages clear of the floating navbar, like dtoj-shell pages. */
+    margin: 94px auto 48px;
+    padding: 0;
+    color: var(--ink);
+  }
+
+  /* Foundation's row clearfix pseudo-elements must not consume CSS grid cells. */
+  .dtoj-account-area::before,
+  .dtoj-account-area::after { display: none; }
+
+  .dtoj-account-area > .dtoj-account-main,
+  .dtoj-account-area > .dtoj-account-aside {
+    float: none;
+    width: auto;
+    min-width: 0;
+    padding: 0;
+  }
+
+  .dtoj-account-main {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    color: var(--ink);
+  }
+
+  .dtoj-account-main .section,
+  .dtoj-account-aside .section.side {
+    margin: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.96);
+    box-shadow: 0 16px 40px rgba(28, 39, 64, 0.06);
+  }
+
+  .dtoj-account-main .section__header {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    padding: 18px 20px;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+  }
+
+  .dtoj-account-main .section__title {
+    flex: 1 1 12rem;
+    margin: 0;
+    color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    line-height: 1.25;
+  }
+
+  .dtoj-account-main .section__header .section__tools {
+    position: static;
+    display: flex;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    margin: 0;
+  }
+
+  .dtoj-account-main .section__body {
+    padding: 18px 20px;
+    background: transparent;
+  }
+
+  .dtoj-account-main .section__body.no-padding { padding: 0; }
+  .dtoj-account-main .section__body.no-padding + .section__body,
+  .dtoj-account-main .section__body + .section__body {
+    border-top: 1px solid var(--line);
+  }
+
+  .dtoj-account-main .data-table {
+    width: 100%;
+    border: 0;
+    color: var(--ink);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dtoj-account-main .data-table th {
+    padding: 13px 16px;
+    border-bottom: 1px solid var(--line);
+    background: #f4f7fb;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    text-align: left;
+  }
+
+  .dtoj-account-main .data-table td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+  }
+
+  .dtoj-account-main .data-table tbody tr:last-child td { border-bottom: 0; }
+
+  .dtoj-account-area .button.rounded,
+  .dtoj-account-area input.button.rounded {
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.2;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+  }
+
+  .dtoj-account-area .button.rounded:hover,
+  .dtoj-account-area input.button.rounded:hover {
+    border-color: rgba(37, 99, 235, 0.35);
+    background: #f8fafc;
+    color: var(--brand-deep);
+  }
+
+  .dtoj-account-area .button.rounded.primary,
+  .dtoj-account-area input.button.rounded.primary {
+    border-color: var(--brand);
+    background: var(--brand);
+    color: #fff;
+  }
+
+  .dtoj-account-area .button.rounded.primary:hover,
+  .dtoj-account-area input.button.rounded.primary:hover {
+    border-color: var(--brand-deep);
+    background: var(--brand-deep);
+    color: #fff;
+  }
+
+  .dtoj-account-area .textbox,
+  .dtoj-account-area select,
+  .dtoj-account-area textarea {
+    border-color: var(--line);
+    border-radius: 11px;
+    background-color: #fff;
+    color: var(--ink);
+  }
+
+  .dtoj-account-area .textbox:focus,
+  .dtoj-account-area select:focus,
+  .dtoj-account-area textarea:focus {
+    border-color: rgba(37, 99, 235, 0.6);
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.13);
+    outline: 0;
+  }
+
+  .dtoj-account-area label,
+  .dtoj-account-area .form__item-label { color: var(--ink); }
+  .dtoj-account-area .form__item-help,
+  .dtoj-account-area .form__item-desc,
+  .dtoj-account-area .help-text { color: var(--muted); }
+
+  .dtoj-account-aside [data-sticky="large"] { position: sticky; top: 84px; }
+  .dtoj-account-aside .section.side { padding: 12px; }
+  .dtoj-account-aside .menu {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .dtoj-account-aside .menu__item { margin: 0; }
+  .dtoj-account-aside .menu__seperator {
+    height: 0;
+    margin: 8px 10px;
+    border: 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .dtoj-account-aside .menu__link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 8px 12px;
+    border-radius: 11px;
+    color: var(--ink-2);
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+
+  .dtoj-account-aside .menu__link:hover {
+    background: #f4f7fb;
+    color: var(--brand-deep);
+  }
+
+  .dtoj-account-aside .menu__link.active {
+    background: #e7eefb;
+    color: var(--brand);
+    font-weight: 700;
+  }
+
+  .dtoj-account-aside .menu__link .icon {
+    flex: none;
+    width: 18px;
+    color: var(--muted);
+    font-size: inherit;
+    text-align: center;
+  }
+
+  .dtoj-account-aside .menu__link.active .icon { color: var(--brand); }
+
+  @media (max-width: 960px) {
+    .dtoj-account-area {
+      grid-template-columns: minmax(0, 1fr);
+      width: calc(100% - 32px);
+      margin-top: 94px;
+    }
+
+    .dtoj-account-aside [data-sticky="large"] { position: static; }
+  }
+
+  @media (max-width: 600px) {
+    .dtoj-account-area { width: calc(100% - 20px); margin: 12px auto 28px; gap: 12px; }
+    .dtoj-account-main { gap: 12px; }
+    .dtoj-account-main .section,
+    .dtoj-account-aside .section.side { border-radius: 24px; }
+    .dtoj-account-main .section__header { padding: 15px 16px; }
+    .dtoj-account-main .section__body { padding: 15px 16px; }
+    .dtoj-account-main .section__body.no-padding { padding: 0; }
+    .dtoj-account-main .data-table { min-width: 560px; }
+    .dtoj-account-main .section__body:has(> .data-table) { overflow-x: auto; }
+  }
+</style>

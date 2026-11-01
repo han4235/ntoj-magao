@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-10-31T14:38:49.690Z",
         "reason": "Agent: zero-padding controls are fixed 28px or 44px targets, media children sit inside 10px-padded rows, and the borderless textarea sits inside an 8px-padded bordered container; visible text is not flush with a boundary."
+      },
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "packages/ui-default/templates/partials/nav.html"
+        ],
+        "createdAt": "2026-11-01T15:08:37.780Z",
+        "reason": "Agent: single-line inline-flex brand wordmark; compact line-height 1.15 is intentional"
       }
     ]
   }

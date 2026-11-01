@@ -173,7 +173,7 @@
   .dtoj-help-nav-col p {
     margin: 0 0 4px;
     padding: 0 10px;
-    color: #8b95a5;
+    color: #5f6b7a;
     font-size: 12px;
     font-weight: 700;
   }
@@ -213,7 +213,7 @@
   #menu-nav-more .dtoj-help-nav-col a { white-space: normal; }
   .dtoj-nav-space {
     margin: 0 12px 6px;
-    color: #8b95a5;
+    color: #5f6b7a;
     font-size: 13px;
     font-weight: 650;
   }
@@ -227,7 +227,7 @@
     text-decoration: none;
   }
   .dtoj-nav-link strong { font-size: 16px; font-weight: 760; }
-  .dtoj-nav-link small { color: #8b95a5; font-size: 13px; font-weight: 500; }
+  .dtoj-nav-link small { color: #5f6b7a; font-size: 13px; font-weight: 500; }
   .dtoj-nav-link:hover, .dtoj-nav-link.is-on { background: #f4f7fb; }
   .drop.nav__dropdown .menu,
   .drop.nav__dropdown .menu__link {
@@ -239,6 +239,70 @@
   .drop.nav__dropdown .menu .icon {
     font-size: 13px;
     line-height: 18px;
+  }
+  .drop.nav__dropdown:has(.dtoj-user-dropdown) {
+    overflow: hidden;
+    border: 1px solid rgba(30, 41, 59, 0.09);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 16px 36px rgba(28, 39, 64, 0.14);
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown {
+    min-width: 224px;
+    max-width: calc(100vw - 24px);
+    margin: 0;
+    padding: 8px;
+    border: 0;
+    border-radius: inherit;
+    background: #fff;
+    box-shadow: none;
+    list-style: none;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__link {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    box-sizing: border-box;
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 10px;
+    color: #475569;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background-color 0.15s ease, color 0.15s ease;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__link:hover,
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__link:focus-visible {
+    border: 0;
+    background: #f4f7fb;
+    color: #1e40af;
+    outline: 0;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__link .icon {
+    display: inline-flex;
+    flex: 0 0 18px;
+    align-items: center;
+    justify-content: center;
+    width: 18px;
+    margin: 0;
+    color: #5f6b7a;
+    font-size: 15px;
+    line-height: 1;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__link:hover .icon,
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__link:focus-visible .icon {
+    color: #2563eb;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .menu__seperator {
+    height: 0;
+    margin: 6px 12px;
+    border: 0;
+    border-top: 1px solid rgba(30, 41, 59, 0.09);
+    background: transparent;
   }
   @media (max-width: 800px) {
     .dtoj-nav-panel { position: static; width: auto; margin-top: 4px; box-shadow: none; }
@@ -552,7 +616,7 @@
     {% endif %}
       <li class="nav__list-item" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-user" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
         <a href="{{ url('user_detail', uid=handler.user._id) }}" class="nav__item">{% if handler.user.displayName and handler.user.displayName != handler.user.uname %}{{ handler.user.displayName }} ({{ handler.user.uname }}){% else %}{{ handler.user.uname }}{% endif %} <span class="icon icon-expand_more nojs--hide"></span></a>
-        <ol class="dropdown-target menu" id="menu-nav-user">
+        <ol class="dropdown-target menu dtoj-user-dropdown" id="menu-nav-user">
           <li class="menu__item">
             <a href="{{ url('user_detail', uid=handler.user._id) }}" class="menu__link">
               <span class="icon icon-account--circle"></span> {{ _('My Profile') }}

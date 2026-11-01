@@ -1,11 +1,16 @@
 {% import "components/home.html" as home with context %}
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="row" data-sticky-parent>
-  <div class="medium-10 columns">
+{% set is_account_layout = page_name != 'home_messages' %}
+{% if is_account_layout %}
+{% include "dtoj_style.html" %}
+{% include "partials/dtoj_home_style.html" %}
+{% endif %}
+<div class="row{% if is_account_layout %} dtoj-home dtoj-skin dtoj-account-area{% endif %}" data-sticky-parent>
+  <div class="medium-10 columns{% if is_account_layout %} dtoj-account-main{% endif %}"{% if is_account_layout %} role="main"{% endif %}>
     {% block home_content %}{% endblock %}
   </div>
-  <div class="medium-2 columns"><div data-sticky="large">
+  <div class="medium-2 columns{% if is_account_layout %} dtoj-account-aside{% endif %}"><div data-sticky="large">
     {{ home.render_sidebar() }}
     {% block home_sidebar %}{% endblock %}
   </div></div>

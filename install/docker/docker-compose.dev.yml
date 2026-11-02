@@ -36,6 +36,8 @@ services:
       # ui-default 逐子目录挂：backendlib 是题面渲染（含表格/公式）要改的地方，
       # templates 是页面模板。整个 ui-default 不能挂，镜像里它的 node_modules 有内容。
       - ../../packages/ui-default/backendlib:/opt/hydro/packages/ui-default/backendlib
+      # Frontend page handlers (NamedPage) need to be built from the active worktree.
+      - ../../packages/ui-default/pages:/opt/hydro/packages/ui-default/pages
       - ../../packages/ui-default/templates:/opt/hydro/packages/ui-default/templates
       - ../../packages/ui-default/locales:/opt/hydro/packages/ui-default/locales
       # dtoj-contest 逐文件挂：整个目录挂会盖住镜像里生成的 tsconfig.json

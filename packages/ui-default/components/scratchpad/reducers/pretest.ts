@@ -21,6 +21,7 @@ export default function reducer(state = {
       return {
         ...state,
         output: output.join('\n'),
+        status: rdoc.status,
       };
     }
   }

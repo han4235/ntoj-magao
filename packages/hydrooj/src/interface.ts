@@ -262,6 +262,27 @@ export interface TrainingNode {
     pids: number[];
 }
 
+export interface TrainingLessonResource {
+    label: string;
+    href: string;
+}
+
+/** A manually completed learning unit; separate from problem judging status. */
+export interface TrainingLesson {
+    id: string;
+    nodeId: number;
+    title: string;
+    periods: number;
+    summary: string;
+    objectives: string[];
+    concepts: string[];
+    activity: string;
+    workedExample?: string;
+    exercise: string;
+    sampleCode?: string;
+    resources?: TrainingLessonResource[];
+}
+
 export interface Tdoc extends Document {
     docId: ObjectId;
     docType: document['TYPE_CONTEST'];
@@ -314,6 +335,9 @@ export interface Tdoc extends Document {
         overview?: string;
         direction?: string;
         kind?: string;
+        notes?: Record<string, string>;
+        lessons?: TrainingLesson[];
+        curriculumKey?: string;
     };
 }
 
@@ -510,6 +534,8 @@ export interface TrainingStatusDoc extends StatusDocBase, Record<string, any> {
     attend?: number;
     doneNids?: number[];
     donePids?: number[];
+    /** Lesson ids completed manually by this user, independent of AC status. */
+    doneLessonIds?: string[];
     done?: boolean;
 }
 

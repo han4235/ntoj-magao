@@ -1,0 +1,167 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-course-view { display: flex; flex-direction: column; gap: 16px; }
+  .dtoj-course-back { margin: 0; }
+  .dtoj-course-back a { color: var(--muted); font-weight: 700; text-decoration: none; }
+  .dtoj-course-back a:hover { color: var(--brand-deep); }
+  .dtoj-course-title { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .dtoj-course-title h1 {
+    margin: 0; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(32px, 4vw, 48px); font-weight: 760; letter-spacing: -0.04em; line-height: 1.16;
+  }
+  .dtoj-course-title p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .dtoj-course-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
+  .dtoj-course-join { margin: 0; color: #145c32; font-weight: 700; white-space: nowrap; }
+  .dtoj-course-join button, .dtoj-course-join a.dtoj-course-go {
+    display: inline-flex; align-items: center; min-height: 40px; padding: 0 14px;
+    border: 0; border-radius: 11px; background: var(--brand); color: #fff; font-weight: 700; text-decoration: none; cursor: pointer;
+  }
+  .dtoj-course-join button:hover, .dtoj-course-join a.dtoj-course-go:hover { background: var(--brand-deep); }
+  .dtoj-edit { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
+  .dtoj-course-body { padding: 22px 24px 28px; }
+  .dtoj-about { margin: 0 0 22px; max-width: 72ch; color: var(--ink); line-height: 1.8; }
+  .dtoj-about p { margin: 0 0 10px; }
+  .dtoj-lesson-progress-summary { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: #f5f8fc; color: var(--muted); font-size: 14px; }
+  .dtoj-lesson-progress-summary strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .dtoj-practice { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 22px; align-items: start; }
+  .dtoj-stage { padding: 0 0 8px; }
+  .dtoj-stage + .dtoj-stage { margin-top: 22px; }
+  .dtoj-practice .dtoj-stage-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; padding: 12px 16px; border-radius: 14px; background: #e7eefb; }
+  .dtoj-practice .dtoj-stage-head h2 { margin: 0; font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
+  .dtoj-practice .dtoj-sheet { overflow: hidden; border-radius: 14px; background: #fff; }
+  .dtoj-practice .dtoj-sheet th { background: #f4f7fb; }
+  .dtoj-sheet { width: 100%; overflow-x: auto; }
+  .dtoj-sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  .dtoj-col-state { width: 96px; }
+  .dtoj-col-id { width: 88px; }
+  .dtoj-col-note { width: 180px; }
+  .dtoj-sheet th { padding: 10px 12px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 13px; font-weight: 700; text-align: left; }
+  .dtoj-sheet td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
+  .dtoj-sheet a { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
+  .dtoj-sheet a:hover { text-decoration: underline; text-underline-offset: 0.18em; }
+  .dtoj-name .is-locked { color: var(--muted); font-weight: 600; }
+  .dtoj-pass { color: #145c32; font-weight: 700; }
+  .dtoj-try { color: #6a4b00; font-weight: 700; }
+  .dtoj-side { position: sticky; top: 16px; padding: 16px 12px 8px; border-radius: 16px; background: #e7f3f1; }
+  .dtoj-side h2 { margin: 0 0 10px; font-size: 15px; font-weight: 800; }
+  .dtoj-side ol { margin: 0; padding: 0; list-style: none; }
+  .dtoj-side a:link, .dtoj-side a:visited, .dtoj-side a:hover, .dtoj-side a:active {
+    display: block; padding: 8px 10px; border-radius: 10px; color: var(--ink); font-size: 14px; font-weight: 400; text-decoration: none;
+  }
+  .dtoj-side a:hover, .dtoj-side a.on { background: #fff; color: var(--brand-deep); }
+  .dtoj-source { margin: 0 0 18px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  @media (max-width: 900px) {
+    .dtoj-practice { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-side { position: static; }
+    .dtoj-course-body { padding: 16px; }
+    .dtoj-course-title { align-items: flex-start; flex-direction: column; }
+    .dtoj-course-title h1 { font-size: 32px; }
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <div class="dtoj-course-view">
+        <p class="dtoj-course-back"><a href="{{ trainingUrl }}">返回Scratch训练</a></p>
+        <header class="dtoj-course-title">
+          <div>
+            <h1>{{ course.title }}</h1>
+            <p>{{ course.grade }} · {{ course.kind }} · {{ course.stages }} 章 · {{ course.lessons }} 节课</p>
+          </div>
+          <div class="dtoj-course-actions">
+            {% if canReview %}<a class="dtoj-edit" href="{{ reviewUrl }}">作品审核</a>{% endif %}
+            <div class="dtoj-course-join">
+              {% if enrolled %}
+              已参加训练计划
+              {% elif loggedIn %}
+              <form method="post" action="{{ url('dtoj_scratch_course', tid=course.id) }}">
+                <input type="hidden" name="operation" value="enroll">
+                <button type="submit">参加训练计划</button>
+              </form>
+              {% else %}
+              <a class="dtoj-course-go" href="{{ url('user_login') }}">登录后参加</a>
+              {% endif %}
+            </div>
+          </div>
+        </header>
+        <article class="dtoj-panel">
+          <nav class="dtoj-tabs" aria-label="课程内容">
+            <a class="on" href="{{ url('dtoj_scratch_course', tid=course.id) }}" aria-current="page">课时</a>
+          </nav>
+          <div class="dtoj-course-body">
+            {% if course.description %}<div class="dtoj-about"><p>{{ course.description }}</p></div>{% endif %}
+            {% if course.sourceNote %}<p class="dtoj-source">目录核对：{{ course.sourceNote }}</p>{% endif %}
+            <p class="dtoj-lesson-progress-summary">
+              {% if enrolled %}我的课时进度：<strong>{{ completed }} / {{ course.lessons }}</strong>{% else %}本课程包含 {{ course.lessons }} 个课时；参加训练计划后可以进入每一课。{% endif %}
+            </p>
+            <div class="dtoj-practice">
+              <div>
+                {% for stage in stages %}
+                <article class="dtoj-stage" id="chapter-{{ stage.number }}">
+                  <div class="dtoj-stage-head">
+                    <h2>章节 {{ stage.number }}. {{ stage.title }}</h2>
+                    {% if enrolled %}<span class="dtoj-pass">{{ stage.done }}/{{ stage.lessons.length }} 已完成</span>{% endif %}
+                  </div>
+                  <div class="dtoj-sheet">
+                    <table>
+                      <colgroup>
+                        <col class="dtoj-col-state">
+                        <col class="dtoj-col-id">
+                        <col>
+                        <col class="dtoj-col-note">
+                      </colgroup>
+                      <thead>
+                        <tr>
+                          <th>状态</th>
+                          <th>课次</th>
+                          <th class="dtoj-name">课时名称</th>
+                          <th>内容</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {% for lesson in stage.lessons %}
+                        <tr>
+                          <td>
+                            {% if lesson.done %}<span class="dtoj-pass">已完成</span>
+                            {% elif lesson.submissionStatus == 'submitted' %}<span class="dtoj-try">待审核</span>
+                            {% elif lesson.submissionStatus == 'revise' %}<span class="dtoj-try">需修改</span>
+                            {% elif lesson.submissionStatus == 'approved' %}<span class="dtoj-pass">已通过</span>
+                            {% endif %}
+                          </td>
+                          <td>{{ lesson.number }}</td>
+                          <td class="dtoj-name">
+                            {% if enrolled or canEdit %}
+                            <a href="{{ lesson.href }}">{{ lesson.title }}</a>
+                            {% else %}
+                            <span class="is-locked" title="请先点击「参加训练计划」">{{ lesson.title }}</span>
+                            {% endif %}
+                          </td>
+                          <td>{% if lesson.contentReady %}可以学习{% elif lesson.sourceStatus == 'partial' %}部分已核对{% else %}待补充{% endif %}</td>
+                        </tr>
+                        {% endfor %}
+                      </tbody>
+                    </table>
+                  </div>
+                </article>
+                {% endfor %}
+              </div>
+              <aside class="dtoj-side">
+                <h2>训练阶段</h2>
+                <ol>
+                  {% for stage in stages %}
+                  <li><a href="#chapter-{{ stage.number }}">章节 {{ stage.number }}. {{ stage.title }}</a></li>
+                  {% endfor %}
+                </ol>
+              </aside>
+            </div>
+          </div>
+        </article>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

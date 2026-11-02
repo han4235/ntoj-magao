@@ -1,0 +1,155 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-problem { display: flex; flex-direction: column; gap: 12px; }
+  .dtoj-problem-back { margin: 0; }
+  .dtoj-problem-back a { color: var(--muted); font-weight: 700; text-decoration: none; }
+  .dtoj-problem-back a:hover { color: var(--brand-deep); }
+  .dtoj-problem-layout { display: grid; grid-template-columns: minmax(0, 1fr) 332px; gap: 22px; align-items: start; }
+  .dtoj-problem aside { position: static; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .dtoj-page .dtoj-problem .dtoj-panel { background: rgba(255, 255, 255, 0.92); }
+  .dtoj-problem-main { padding: 24px 24px 32px; }
+  .dtoj-problem-head { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
+  .dtoj-problem-titleline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .dtoj-problem-main .section__title {
+    flex: 1; margin: 0; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 28px; font-weight: 760; letter-spacing: -0.03em; line-height: 1.3;
+  }
+  .dtoj-problem .problem-content { margin-top: 20px; }
+  .dtoj-problem .typo { color: var(--ink); font-size: 16px; line-height: 1.85; }
+  .dtoj-problem .typo h2, .dtoj-problem .typo h3 {
+    margin: 32px 0 8px; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 22px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.35;
+  }
+  .dtoj-problem .typo h3 { font-size: 18px; }
+  .dtoj-problem .typo > h2:first-child { margin-top: 20px; }
+  .dtoj-problem .typo p, .dtoj-problem .typo li { max-width: none; }
+  .dtoj-problem .typo .dtoj-meta { margin: 0 0 8px; color: var(--muted); font-size: 15px; }
+  .dtoj-problem .typo .dtoj-meta b { color: var(--ink); font-weight: 700; }
+  .dtoj-side-card { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  .dtoj-side-card h2 { margin: 0; color: var(--ink); font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 16px; font-weight: 800; line-height: 1.3; }
+  .dtoj-side-id { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-side-id b { color: var(--ink); font-weight: 800; }
+  .dtoj-side-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+  .dtoj-side-stats div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .dtoj-side-stats span:first-child { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-side-stats span:last-child { color: var(--ink); font-size: 16px; font-weight: 800; }
+  .dtoj-side-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-side-line b { color: var(--ink); font-weight: 800; }
+  .dtoj-side-tags { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .dtoj-side-tags b { color: var(--ink); }
+  .dtoj-side-taglist { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .dtoj-side-taglist span { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: #f4f7fb; color: var(--ink); font-size: 13px; font-weight: 700; }
+  .dtoj-side-submit-card { padding: 10px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 12px 28px rgba(28, 39, 64, 0.06); }
+  .dtoj-side-submit { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border-radius: 10px; background: var(--brand); color: #fff; font-size: 16px; font-weight: 800; text-decoration: none; }
+  a.dtoj-side-submit, a.dtoj-side-submit:visited, a.dtoj-side-submit:hover, a.dtoj-side-submit:active { color: #fff; }
+  a.dtoj-side-submit:hover { background: var(--brand-deep); }
+  .dtoj-side-submit.is-disabled { background: #d5dde4; color: #3e4c59; pointer-events: none; }
+  .dtoj-side-submit-hint { padding: 8px 6px 2px; color: var(--muted); font-size: 13px; line-height: 1.55; text-align: center; }
+  .dtoj-problem .section.side { background: #fff; }
+  .dtoj-problem .section--problem-sidebar { padding: 10px 8px; border: 1px solid var(--line); border-radius: 16px; }
+  .dtoj-problem .section--problem-sidebar ol.menu { margin: 0; padding: 0; list-style: none; }
+  .dtoj-problem .section--problem-sidebar .menu__link {
+    display: flex; align-items: center; gap: 12px; min-height: 44px; margin: 0; padding: 0 12px;
+    border: 0; border-radius: 10px; background: transparent; color: #3c4b5e; font-size: 16px; font-weight: 650; text-decoration: none;
+  }
+  .dtoj-problem .section--problem-sidebar a.menu__link:hover { background: #f4f7fb; color: #243044; }
+  .sl-preview { display: block; width: 100%; height: auto; margin-top: 10px; border: 1px solid #dce4eb; border-radius: 12px; }
+  @media (max-width: 980px) {
+    .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-problem-main { padding: 16px; }
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-problem is-wide">
+      <p class="dtoj-problem-back"><a href="{{ courseUrl }}">返回训练</a></p>
+      <div class="dtoj-problem-layout">
+        <div>
+          <div class="section dtoj-panel dtoj-problem-main">
+            <div class="section__header dtoj-problem-head">
+              <div class="dtoj-problem-titleline">
+                <h1 class="section__title">{{ lesson.title }}</h1>
+              </div>
+            </div>
+            <div class="problem-content">
+              <div class="typo">
+                <p class="dtoj-meta">课程：<b>{{ course.title }}</b>　章节：<b>{{ lesson.stageTitle }}</b></p>
+                {% if lesson.sourceSummary %}<p>{{ lesson.sourceSummary }}</p>{% endif %}
+                {% if lesson.outcomes and lesson.outcomes.length %}
+                <h2>作品目标</h2>
+                <ul>{% for item in lesson.outcomes %}<li>{{ item }}</li>{% endfor %}</ul>
+                {% endif %}
+                {% if lesson.steps and lesson.steps.length %}
+                <h2>分步绘制</h2>
+                {% for item in lesson.steps %}
+                <h3>第 {{ loop.index }} 步</h3>
+                <p>{{ item }}</p>
+                {% endfor %}
+                {% endif %}
+                {% if lesson.tweak or (lesson.drills and lesson.drills.length) or lesson.extend %}
+                <h2>练习建议</h2>
+                {% if lesson.tweak %}<p>先运行并观察，再只改一个参数：{{ lesson.tweak }}</p>{% endif %}
+                {% if lesson.drills and lesson.drills.length %}
+                <ul>{% for item in lesson.drills %}<li>{{ item }}</li>{% endfor %}</ul>
+                {% endif %}
+                {% if lesson.extend %}<p>{{ lesson.extend }}</p>{% endif %}
+                {% endif %}
+                {% if not lesson.contentReady %}
+                <p>这节课的讲义还没写完。{% if canEdit %}<a href="{{ editUrl }}">去编辑课时</a>{% endif %}</p>
+                {% endif %}
+                {% if submission %}
+                <p>作品版本 {{ submission.version }} · {% if submission.status == 'approved' %}教师已通过{% elif submission.status == 'revise' %}教师要求修改{% elif submission.status == 'submitted' %}等待教师审核{% else %}已保存草稿{% endif %}{% if submission.feedback %}。{{ submission.feedback }}{% endif %}</p>
+                {% if submission.previewUrl %}<p><img class="sl-preview" src="{{ submission.previewUrl }}" alt="Scratch作品预览"></p>{% endif %}
+                {% endif %}
+              </div>
+            </div>
+          </div>
+        </div>
+        <aside>
+          <section class="section side dtoj-side-card">
+            <h2>题目信息</h2>
+            <div class="dtoj-side-id">
+              <span>课次 <b>{{ lesson.lessonNumber }}</b></span>
+              <span>类型 <b>Scratch</b></span>
+            </div>
+            <div class="dtoj-side-stats">
+              <div><span>阶段</span><span>{{ lesson.stageTitle }}</span></div>
+              <div><span>步骤</span><span>{{ lesson.steps.length if lesson.steps else 0 }}</span></div>
+              <div><span>内容</span><span>{% if lesson.contentReady %}可学习{% else %}待补充{% endif %}</span></div>
+              <div><span>进度</span><span>{% if completed %}已完成{% elif submission and submission.status == 'submitted' %}待审核{% elif submission and submission.status == 'revise' %}需修改{% else %}未完成{% endif %}</span></div>
+            </div>
+            <div class="dtoj-side-line">
+              <span>课程 <b>{{ course.title }}</b></span>
+            </div>
+            {% if lesson.knowledge and lesson.knowledge.length %}
+            <div class="dtoj-side-tags"><span>积木 <b>{{ lesson.knowledge.length }}</b></span></div>
+            <div class="dtoj-side-taglist">{% for item in lesson.knowledge %}<span>{{ item }}</span>{% endfor %}</div>
+            {% endif %}
+          </section>
+          {% if canEdit or (loggedIn and enrolled) %}
+          <div class="dtoj-side-submit-card">
+            <a class="dtoj-side-submit" href="{{ editorUrl }}">进入编辑器保存作品</a>
+            <div class="dtoj-side-submit-hint">搭完积木后保存草稿或提交。老师对照作品目标审核。</div>
+          </div>
+          {% else %}
+          <div class="dtoj-side-submit-card">
+            <a class="dtoj-side-submit is-disabled" href="javascript:;">参加课程后进入编辑器</a>
+          </div>
+          {% endif %}
+          <div class="section side section--problem-sidebar">
+            <ol class="menu">
+              <li class="menu__item"><a class="menu__link" href="{{ courseUrl }}">返回课程</a></li>
+              {% if canEdit %}<li class="menu__item"><a class="menu__link" href="{{ editUrl }}">编辑课时</a></li>{% endif %}
+            </ol>
+          </div>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

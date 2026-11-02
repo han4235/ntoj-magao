@@ -20,7 +20,11 @@
     line-height: 1.16;
     color: #1e40af;
   }
-  .qs-problem-hero--edit h1 { font-size: 26px; }
+  .qs-kind { display: grid; grid-template-columns: minmax(160px, 220px) minmax(180px, 260px); gap: 16px 20px; margin: 0 0 18px; }
+  .qs-kind label { display: block; margin: 0; }
+  .qs-kind span { display: block; margin-bottom: 6px; color: #334155; font-size: 13px; font-weight: 700; }
+  .qs-kind select { width: 100%; }
+  .qs-kind [hidden] { display: none; }
   .qs-rule {
     width: 72px; height: 4px; margin: 12px 0 14px; border-radius: 999px;
     background: linear-gradient(90deg, #2563eb, #1e40af);
@@ -263,19 +267,17 @@
 <div class="row qs-problem-page">
   <div class="medium-9 columns">
     <div class="qs-problem-sheet">
-      <header class="qs-problem-hero{% if page_name == 'problem_edit' %} qs-problem-hero--edit{% endif %}">
-        {% if page_name == 'problem_create' %}
-          <h1>创建题目</h1>
-          <div class="qs-rule"></div>
-          <p class="qs-lead">填写题目 ID、标题与 Markdown 题面。留空题目 ID 可由系统分配；保存后可在题目管理中上传测试数据。</p>
-        {% else %}
-          <h1>编辑题目</h1>
-          <div class="qs-rule"></div>
-        {% endif %}
+      {% set tags = pdoc['tag']|default([]) %}
+      {% set problemLang = 'scratch' if 'Scratch' in tags else ('python' if ('Python' in tags or 'Turtle作品' in tags or '海龟绘图' in tags) else 'cpp') %}
+      {% set pythonKind = 'teach' if '教学题' in tags else ('turtle' if ('Turtle作品' in tags or '海龟绘图' in tags or 'Turtle' in tags) else 'program') %}
+      <header class="qs-problem-hero">
+        <h1>{% if page_name == 'problem_create' %}创建题目{% else %}编辑题目{% endif %}</h1>
+        <div class="qs-rule"></div>
+        <p class="qs-lead">先选语言。Python 再选海龟画图、编程或教学。C++ 的创建和编辑用同一张表。</p>
       </header>
       <div class="section">
         <div class="section__body">
-          <form method="post">
+          <form method="post" id="qs-problem-form">
             <div class="qs-meta">
               <label class="qs-field">
                 <span>{{ _('pid') }}</span>
@@ -290,6 +292,24 @@
                   <input type="checkbox" name="hidden" value="on"{% if pdoc['hidden'] %} checked{% endif %} class="checkbox">{{ _('Hidden') }}
                 </label>
               </div>
+            </div>
+            <div class="qs-kind">
+              <label>
+                <span>编程语言</span>
+                <select class="textbox" name="problemLang" data-problem-lang>
+                  <option value="cpp"{% if problemLang == 'cpp' %} selected{% endif %}>C++</option>
+                  <option value="python"{% if problemLang == 'python' %} selected{% endif %}>Python</option>
+                  <option value="scratch"{% if problemLang == 'scratch' %} selected{% endif %}>Scratch</option>
+                </select>
+              </label>
+              <label data-python-kind{% if problemLang != 'python' %} hidden{% endif %}>
+                <span>Python 题目类型</span>
+                <select class="textbox" name="pythonKind">
+                  <option value="turtle"{% if pythonKind == 'turtle' %} selected{% endif %}>Python海龟画图题</option>
+                  <option value="program"{% if pythonKind == 'program' %} selected{% endif %}>Python编程题</option>
+                  <option value="teach"{% if pythonKind == 'teach' %} selected{% endif %}>Python教学题</option>
+                </select>
+              </label>
             </div>
             <div class="row">
             {{ form.form_text({
@@ -331,8 +351,9 @@
               <div><textarea data-editor{% if page_name == 'problem_edit' %} autofocus{% endif %} class="textbox auto-resize nojs--hide"></textarea></div>
               <textarea name="content" class="textbox hasjs--hide" data-markdown-upload style="height: 500px">{% if pdoc %}{{ pdoc['content']|toString }}{% else %}{% include 'partials/problem_default.md' %}{% endif %}</textarea>
             </div>
-            {% if page_name == 'problem_edit' %}
-            <section class="qs-guided-editor" aria-labelledby="qs-guided-title" data-guided-editor data-sources="{{ guidedSolutionSources|json }}">
+            {% set guidedSolution = guidedSolution|default({ sourceSolutionId: '', analysisSectionIds: [], stages: [] }, true) %}
+            {% set guidedSolutionSources = guidedSolutionSources|default([], true) %}
+            <section class="qs-guided-editor" data-cpp-guided{% if problemLang != 'cpp' %} hidden{% endif %} aria-labelledby="qs-guided-title" data-guided-editor data-sources="{{ guidedSolutionSources|json }}">
               <h2 id="qs-guided-title">分阶段解题引导</h2>
               <p>内容直接取自置顶题解，不需要重复编写。按 Markdown 标题把算法分析和后续章节分配到开放阶段；阶段门槛按个人历史最高分递增，第一阶段为 0（首次正式评测后开放），最后一阶段门槛决定完整题解的开放时机。</p>
               {% if guidedSolutionError %}
@@ -378,7 +399,6 @@
               </div>
               <button type="button" class="qs-guided-stage__add" data-guided-add>添加解锁阶段</button>
             </section>
-            {% endif %}
             <div class="qs-actions">
             {% if page_name == 'problem_edit' %}
               <button type="submit" class="rounded primary button">
@@ -452,8 +472,21 @@
   });
   paint();
 })();
+(function () {
+  var form = document.getElementById('qs-problem-form');
+  if (!form) return;
+  var lang = form.querySelector('[data-problem-lang]');
+  var kind = form.querySelector('[data-python-kind]');
+  var guided = form.querySelector('[data-cpp-guided]');
+  function sync() {
+    var value = lang ? lang.value : '';
+    if (kind) kind.hidden = value !== 'python';
+    if (guided) guided.hidden = value !== 'cpp';
+  }
+  if (lang) lang.addEventListener('change', sync);
+  sync();
+})();
 </script>
-{% if page_name == 'problem_edit' %}
 <script>
 (function () {
   var list = document.querySelector('[data-guided-stages]');
@@ -554,5 +587,4 @@
   refreshTitles();
 })();
 </script>
-{% endif %}
 {% endblock %}

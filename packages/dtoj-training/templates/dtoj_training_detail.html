@@ -84,6 +84,116 @@
   .dtoj-lecture blockquote { max-width: 68ch; }
   .dtoj-lecture p { margin: 0 0 14px; }
   .dtoj-lecture img { display: block; width: 100%; max-width: 100%; height: auto; margin: 0 0 18px; border-radius: 16px; }
+  .dtoj-lesson-progress-summary { display: flex; align-items: center; gap: 12px; margin: 0 0 20px; padding: 12px 16px; border: 1px solid var(--line); border-radius: 14px; background: #f5f8fc; color: var(--muted); font-size: 14px; }
+  .dtoj-lesson-progress-summary strong { color: var(--ink); font-variant-numeric: tabular-nums; }
+  .dtoj-lesson-card { margin: 18px 0; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 8px 24px rgba(25, 47, 78, 0.045); }
+  .dtoj-lesson-card.is-done { border-color: #b7dcc5; background: #fbfefc; }
+  .dtoj-lesson-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+  .dtoj-lesson-card h3 { margin: 0 0 8px; color: var(--ink); font-size: 19px; line-height: 1.4; }
+  .dtoj-lesson-meta { margin: 0; color: var(--muted); font-size: 13px; }
+  .dtoj-lesson-summary { color: #34445b; }
+  .dtoj-lesson-label { margin: 18px 0 6px; color: var(--ink); font-size: 14px; font-weight: 800; }
+  .dtoj-lesson-objectives { margin: 0; padding-left: 22px; color: #34445b; }
+  .dtoj-lesson-objectives li { margin: 4px 0; }
+  .dtoj-lesson-concepts { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
+  .dtoj-lesson-concepts li { padding: 4px 10px; border-radius: 999px; background: #edf3fb; color: #355276; font-size: 13px; }
+  .dtoj-lesson-activity, .dtoj-lesson-exercise { color: #34445b; white-space: pre-line; }
+  .dtoj-lesson-code { overflow-x: auto; margin: 12px 0 0; padding: 14px 16px; border-radius: 12px; background: #f3f6fa; color: #243247; font: 13px/1.65 ui-monospace, monospace; }
+  .dtoj-lesson-resources { display: flex; flex-wrap: wrap; gap: 10px 16px; margin-top: 12px; }
+  .dtoj-lesson-resources a { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
+  .dtoj-lesson-resources a:hover { text-decoration: underline; }
+  .dtoj-lesson-done { flex: 0 0 auto; min-height: 38px; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 10px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+  .dtoj-lesson-done:hover { border-color: var(--brand); background: #f4f7ff; }
+  .dtoj-lesson-done.is-done { border-color: #b7dcc5; background: #eaf6ee; color: #17643a; }
+  .dtoj-lesson-done:disabled { opacity: .6; cursor: wait; }
+  .dtoj-lesson-feedback { min-height: 20px; margin: 8px 0 0; color: var(--muted); font-size: 13px; }
+  .dtoj-classroom-intro {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin: 0 0 20px;
+    padding: 14px 18px;
+    border-radius: 14px;
+    background: #edf4f7;
+    color: #294452;
+    font-size: 14px;
+    line-height: 1.65;
+  }
+  .dtoj-classroom-intro strong { color: #174754; }
+  .dtoj-lesson-card { padding: 0; overflow: hidden; }
+  .dtoj-lesson-flow > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 18px 20px;
+    cursor: pointer;
+    list-style: none;
+  }
+  .dtoj-lesson-flow > summary::-webkit-details-marker { display: none; }
+  .dtoj-lesson-flow > summary:focus-visible { outline: 3px solid rgba(37, 99, 235, .42); outline-offset: -3px; }
+  .dtoj-lesson-flow > summary h3 { margin: 2px 0 4px; font-size: 18px; }
+  .dtoj-lesson-kicker { color: var(--brand-deep); font-size: 12px; font-weight: 800; }
+  .dtoj-lesson-summary { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+  .dtoj-lesson-toggle { flex: 0 0 auto; color: var(--brand-deep); font-size: 13px; font-weight: 800; }
+  .dtoj-lesson-toggle::after { content: '＋'; margin-left: 6px; }
+  .dtoj-lesson-flow[open] .dtoj-lesson-toggle::after { content: '−'; }
+  .dtoj-lesson-flow-body { padding: 0 20px 20px; }
+  .dtoj-lesson-scene {
+    margin: 0;
+    padding: 16px 18px;
+    border-radius: 12px;
+    background: #f2f7f8;
+    color: #253e49;
+  }
+  .dtoj-lesson-scene-label { display: block; margin-bottom: 5px; color: #426a75; font-size: 12px; font-weight: 800; }
+  .dtoj-lesson-scene p { margin: 0; font-size: 15px; line-height: 1.7; }
+  .dtoj-lesson-scene .dtoj-lesson-question { margin-top: 10px; color: #174754; font-weight: 700; }
+  .dtoj-classroom-section { margin-top: 18px; }
+  .dtoj-classroom-section h4 { margin: 0 0 6px; color: var(--ink); font-size: 15px; font-weight: 800; }
+  .dtoj-classroom-section > p { margin: 0; color: #34445b; font-size: 14px; line-height: 1.75; }
+  .dtoj-classroom-explanation { margin-top: 12px; padding: 12px 14px; border: 1px solid #e2e9ef; border-radius: 10px; background: #f6f9fa; color: #34445b; font-size: 14px; line-height: 1.7; white-space: pre-line; }
+  .dtoj-classroom-concepts { display: flex; flex-wrap: wrap; gap: 7px; margin: 10px 0 0; padding: 0; list-style: none; }
+  .dtoj-classroom-concepts li { padding: 5px 10px; border-radius: 999px; background: #f2f5f9; color: #43566e; font-size: 13px; }
+  .dtoj-turtle-workshop { margin-top: 20px; padding: 18px; border: 1px solid #dce6ec; border-radius: 14px; background: #f7fafb; }
+  .dtoj-turtle-workshop-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 14px; margin-bottom: 14px; }
+  .dtoj-turtle-workshop-head h4 { margin: 0; color: var(--ink); font-size: 16px; }
+  .dtoj-turtle-workshop-head p { margin: 0; color: var(--muted); font-size: 13px; }
+  .dtoj-turtle-steps { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; counter-reset: turtle-step; }
+  .dtoj-turtle-step { padding: 14px; border: 1px solid #e1e8ee; border-radius: 12px; background: #fff; counter-increment: turtle-step; }
+  .dtoj-turtle-step h5 { display: flex; align-items: center; gap: 9px; margin: 0 0 6px; color: var(--ink); font-size: 14px; }
+  .dtoj-turtle-step h5::before { display: inline-grid; width: 24px; height: 24px; place-items: center; border-radius: 50%; background: #e8f1f6; color: #31586b; content: counter(turtle-step); font-size: 12px; }
+  .dtoj-turtle-step p { margin: 0; color: #45586a; font-size: 13px; line-height: 1.65; }
+  .dtoj-turtle-step .dtoj-turtle-observation { margin-top: 7px; color: #31586b; }
+  .dtoj-turtle-step pre { overflow-x: auto; margin: 10px 0; padding: 12px 14px; border-radius: 9px; background: #f3f6fa; color: #243247; font: 13px/1.65 ui-monospace, monospace; }
+  .dtoj-turtle-run { min-height: 36px; padding: 0 12px; border: 1px solid #b9cad7; border-radius: 9px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+  .dtoj-turtle-run:hover { border-color: var(--brand); background: #f4f8ff; }
+  .dtoj-turtle-dialog[hidden] { display: none !important; }
+  .dtoj-turtle-dialog { position: fixed; z-index: 1500; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(23, 35, 52, .48); }
+  .dtoj-turtle-dialog-panel { display: grid; width: min(1120px, 100%); height: min(820px, 90vh); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid #d5dfe8; border-radius: 18px; background: #fff; box-shadow: 0 24px 80px rgba(12, 27, 44, .24); }
+  .dtoj-turtle-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #e3e9ef; }
+  .dtoj-turtle-dialog-head h3 { margin: 0; color: var(--ink); font-size: 16px; }
+  .dtoj-turtle-dialog-close { width: 36px; height: 36px; border: 0; border-radius: 9px; background: #f2f5f8; color: #3f5367; font-size: 20px; cursor: pointer; }
+  .dtoj-turtle-dialog-body { display: grid; min-height: 0; grid-template-columns: minmax(280px, .8fr) minmax(320px, 1.2fr); }
+  .dtoj-turtle-editor { display: flex; min-height: 0; flex-direction: column; padding: 16px; border-right: 1px solid #e3e9ef; }
+  .dtoj-turtle-editor label { margin-bottom: 8px; color: #526577; font-size: 13px; font-weight: 700; }
+  .dtoj-turtle-editor textarea { flex: 1 1 auto; min-height: 160px; resize: vertical; padding: 12px; border: 1px solid #cbd6e0; border-radius: 10px; background: #fbfcfe; color: #1f2937; font: 13px/1.65 ui-monospace, monospace; tab-size: 4; }
+  .dtoj-turtle-dialog-preview { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .dtoj-turtle-dialog-preview .scratchpad__turtle-preview { position: absolute; inset: 0; z-index: 1; }
+  .dtoj-lesson-challenge { margin-top: 18px; padding: 14px 16px; border: 1px dashed #b8cbd4; border-radius: 12px; }
+  .dtoj-lesson-challenge strong { display: block; margin-bottom: 4px; color: #174754; font-size: 14px; }
+  .dtoj-lesson-challenge p { margin: 0; color: #34445b; font-size: 14px; line-height: 1.7; }
+  .dtoj-lesson-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; }
+  @media (max-width: 620px) {
+    .dtoj-lesson-flow > summary { align-items: flex-start; padding: 16px; }
+    .dtoj-lesson-flow-body { padding: 0 16px 16px; }
+    .dtoj-turtle-workshop { padding: 14px; }
+    .dtoj-turtle-dialog { padding: 10px; }
+    .dtoj-turtle-dialog-panel { height: min(900px, 96vh); }
+    .dtoj-turtle-dialog-body { grid-template-columns: 1fr; grid-template-rows: minmax(180px, .8fr) minmax(240px, 1.2fr); }
+    .dtoj-turtle-editor { border-right: 0; border-bottom: 1px solid #e3e9ef; }
+  }
   .dtoj-course-view a:focus-visible,
   .dtoj-course-view button:focus-visible,
   .dtoj-course-view input:focus-visible,
@@ -228,15 +338,15 @@
   .dtoj-practice-sort { display: inline-flex; flex-direction: column; gap: 2px; }
   .dtoj-practice-sort i {
     display: block;
-    width: 0;
-    height: 0;
-    border-left: 4px solid transparent;
-    border-right: 4px solid transparent;
+    color: #c5ced9;
+    font-size: 8px;
+    font-style: normal;
+    line-height: 1;
   }
-  .dtoj-practice-sort .up { border-bottom: 5px solid #c5ced9; }
-  .dtoj-practice-sort .down { border-top: 5px solid #c5ced9; }
-  .dtoj-practice-sort .up.is-on { border-bottom-color: var(--brand); }
-  .dtoj-practice-sort .down.is-on { border-top-color: var(--brand); }
+  .dtoj-practice-sort .up::before { content: '▲'; }
+  .dtoj-practice-sort .down::before { content: '▼'; }
+  .dtoj-practice-sort .up.is-on,
+  .dtoj-practice-sort .down.is-on { color: var(--brand); }
   .dtoj-sheet td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
   .dtoj-sheet .dtoj-name { text-align: left; }
   .dtoj-sheet .dtoj-name > a.is-hang { margin-left: -0.7em; }
@@ -398,9 +508,10 @@
         <header class="dtoj-course-title">
           <div>
             <h1>{{ course.title }}</h1>
-            <p>{% if course.language == 'python' %}阶段：{{ course.direction or '未分类' }} · 主题：{{ course.kind or '未分类' }} · {% else %}{% if course.direction %}{{ course.direction }}{% endif %}{% if course.kind %}{% if course.direction %} · {% endif %}{{ course.kind }}{% endif %}{% if course.direction or course.kind %} · {% endif %}{% endif %}{{ course.chapters }} 章 · {{ course.problems }} 道练习</p>
+            <p>{% if course.language == 'python' %}阶段：{{ course.direction or '未分类' }} · 主题：{{ course.kind or '未分类' }} · {% if course.pythonTaskLabel %}题目类型：{{ course.pythonTaskLabel }} · {% endif %}{% else %}{% if course.direction %}{{ course.direction }}{% endif %}{% if course.kind %}{% if course.direction %} · {% endif %}{{ course.kind }}{% endif %}{% if course.direction or course.kind %} · {% endif %}{% endif %}{{ course.chapters }} 章 · {% if lessonCount %}{% if course.pythonTask == 'program' %}{{ lessonCount }} 道编程题{% else %}{{ lessonCount }} 节课{% endif %}{% else %}{{ course.problems }} 道练习{% endif %}</p>
           </div>
           <div class="dtoj-course-actions">
+            {% if canEdit %}<a class="dtoj-edit" href="{{ trainingFilesUrl }}">课程附件</a>{% endif %}
             <div class="dtoj-course-join">
               {% if enrolled %}
               已参加训练计划
@@ -423,19 +534,182 @@
             {% endfor %}
           </nav>
           <div class="dtoj-course-body">
-        {% if part == '讲义' %}
+        {% if part == '讲义' and language == 'python' and lessonCount %}
         <section>
+          <div class="dtoj-practice">
+            <div>
+              {% for ch in chapters %}
+              <article class="dtoj-stage" id="chapter-{{ ch.index }}">
+                <div class="dtoj-stage-head">
+                  <h2>章节 {{ ch.index }}. {{ ch.title }}</h2>
+                  <span class="dtoj-stage-meta">
+                    {% if ch.state %}<span class="dtoj-state is-{{ ch.stateKey }}"><i></i>{{ ch.state }}</span>{% endif %}
+                  </span>
+                </div>
+                <div class="dtoj-sheet">
+                  <table>
+                    <colgroup>
+                      <col class="dtoj-col-state">
+                      <col class="dtoj-col-id">
+                      <col>
+                      <col class="dtoj-col-diff">
+                      <col class="dtoj-col-rate">
+                    </colgroup>
+                    <thead>
+                      <tr>
+                        <th class="dtoj-col-state">状态</th>
+                        <th class="dtoj-col-id">课次</th>
+                        <th class="dtoj-name">题目名称</th>
+                        <th class="dtoj-col-diff">难度</th>
+                        <th class="dtoj-col-rate">通过率</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {% for lesson in ch.lessons %}
+                      <tr>
+                        <td class="dtoj-col-state">
+                          {% if lesson.completed %}
+                          <span class="dtoj-pass"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8.5l3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>已完成</span>
+                          {% endif %}
+                        </td>
+                        <td class="dtoj-col-id">{{ loop.index }}</td>
+                        <td class="dtoj-name">
+                          {% if enrolled or canEdit %}
+                          <a href="{% if lesson.problemDocId and (course.pythonTask == 'program' or course.pythonTask == 'teach') %}{{ url('problem_detail', pid=lesson.problemDocId, query={trid:course.id}) }}{% else %}{{ url('dtoj_python_lesson', tid=course.id, lessonId=lesson.id) }}{% endif %}">{{ lesson.title }}</a>
+                          {% else %}
+                          <span class="is-locked" title="请先点击「参加训练计划」">{{ lesson.title }}</span>
+                          {% endif %}
+                        </td>
+                        <td class="dtoj-col-diff">—</td>
+                        <td class="dtoj-col-rate">—</td>
+                      </tr>
+                      {% else %}
+                      <tr><td colspan="5">这一章还没有课时。</td></tr>
+                      {% endfor %}
+                    </tbody>
+                  </table>
+                </div>
+              </article>
+              {% else %}
+              <p class="dtoj-empty">这门课还没有讲义。</p>
+              {% endfor %}
+            </div>
+            <aside class="dtoj-side">
+              <h2>训练阶段</h2>
+              <ol>
+                {% for ch in chapters %}
+                <li><a href="#chapter-{{ ch.index }}">章节 {{ ch.index }}. {{ ch.title }}</a></li>
+                {% endfor %}
+              </ol>
+            </aside>
+          </div>
+        </section>
+        {% elif part == '讲义' %}
+        <section>
+          {% if course.files and course.files.length %}
+          <section class="dtoj-lesson-resources" aria-label="课程附件">
+            <h3 class="dtoj-lesson-label">课程附件</h3>
+            {% for file in course.files %}<a href="{{ file.url }}">{{ file.name }}</a>{% endfor %}
+          </section>
+          {% endif %}
           <div class="dtoj-type">
             <span>字号</span>
             <button type="button" data-size="-1">A−</button>
             <b data-size-label>14px</b>
             <button type="button" data-size="1">A+</button>
           </div>
+          {% if lessonCount %}
+          <p class="dtoj-lesson-progress-summary" data-lesson-progress-summary data-total="{{ lessonCount }}" data-done="{{ lessonDoneCount }}">
+            {% if enrolled %}我的课时进度：<strong><span data-done-count>{{ lessonDoneCount }}</span> / {{ lessonCount }}</strong>（完成课时由自己确认，与题目 AC 分开记录）{% else %}本课程包含 {{ lessonCount }} 个课时；加入课程后可以单独记录每课完成情况。{% endif %}
+          </p>
+          {% endif %}
+          {% if language == 'python' %}
+          <div class="dtoj-classroom-intro">
+            <strong>作品式课堂</strong>
+            <span>先看本课要完成的作品，跟着老师一步步写代码、运行到海龟画布，再改一处参数观察变化。每一步都会接上前面的代码。</span>
+          </div>
+          {% endif %}
           <div class="dtoj-lecture" data-lecture>
             {% for ch in chapters %}
             <section class="dtoj-lecture-ch">
               <h2>第 {{ ch.index }} 章 {{ ch.title }}</h2>
               <div class="typo">{{ ch.note|markdown|safe }}</div>
+              {% for lesson in ch.lessons %}
+              <article class="dtoj-lesson-card{% if lesson.completed %} is-done{% endif %}" data-lesson-card data-lesson-id="{{ lesson.id }}">
+                {% if lesson.classroom %}
+                <details class="dtoj-lesson-flow" data-lesson-flow {% if ch.index == 1 and loop.index == 1 %}open{% endif %}>
+                  <summary>
+                    <div>
+                      <span class="dtoj-lesson-kicker" data-lesson-kicker>情境课堂 · 第 {{ loop.index }} 课{% if lesson.completed %} · 已完成{% endif %}</span>
+                      <h3>{{ lesson.title }}</h3>
+                      <p class="dtoj-lesson-summary">{{ lesson.summary }}</p>
+                    </div>
+                    <span class="dtoj-lesson-toggle">展开课堂</span>
+                  </summary>
+                  <div class="dtoj-lesson-flow-body">
+                    <div class="dtoj-lesson-scene">
+                      <span class="dtoj-lesson-scene-label">本课作品目标</span>
+                      <p>{{ lesson.workshop.target }}</p>
+                      <p class="dtoj-lesson-question">老师先问：{{ lesson.classroom.teacherQuestion }}</p>
+                    </div>
+                    <section class="dtoj-classroom-section">
+                      <h4>老师讲解</h4>
+                      <p>{{ lesson.classroom.teacherTalk }}</p>
+                      {% if lesson.activity %}<div class="dtoj-classroom-explanation"><strong>这节课怎么想：</strong>{{ lesson.activity }}</div>{% endif %}
+                      {% if lesson.concepts.length %}<ul class="dtoj-classroom-concepts">{% for concept in lesson.concepts %}<li>{{ concept }}</li>{% endfor %}</ul>{% endif %}
+                    </section>
+                    <section class="dtoj-turtle-workshop" data-turtle-workshop>
+                      <div class="dtoj-turtle-workshop-head">
+                        <h4>跟老师一步步做</h4>
+                        <p>点“运行本步”后会累积运行前面步骤</p>
+                      </div>
+                      <ol class="dtoj-turtle-steps">
+                        {% for step in lesson.workshop.steps %}
+                        <li class="dtoj-turtle-step">
+                          <h5>{{ step.title }}</h5>
+                          <p>{{ step.teacherTalk }}</p>
+                          <pre><code data-turtle-code>{{ step.code }}</code></pre>
+                          <p class="dtoj-turtle-observation">观察：{{ step.observation }}</p>
+                          <button type="button" class="dtoj-turtle-run" data-turtle-run-step="{{ loop.index0 }}">在海龟画布中运行第 {{ loop.index }} 步</button>
+                        </li>
+                        {% endfor %}
+                      </ol>
+                    </section>
+                    <section class="dtoj-lesson-challenge">
+                      <strong>轮到你改一改</strong>
+                      <p>{{ lesson.workshop.challenge }}</p>
+                    </section>
+                    {% if lesson.resources.length %}<div class="dtoj-lesson-resources">{% for resource in lesson.resources %}<a href="{{ resource.href }}" target="_blank" rel="noopener">{{ resource.label }} ↗</a>{% endfor %}</div>{% endif %}
+                    <div class="dtoj-lesson-actions">
+                      {% if enrolled and loggedIn %}
+                      <button type="button" class="dtoj-lesson-done{% if lesson.completed %} is-done{% endif %}" data-lesson-progress data-url="{{ lessonProgressUrl }}" data-lesson-id="{{ lesson.id }}" data-done="{{ '1' if lesson.completed else '0' }}" aria-pressed="{{ 'true' if lesson.completed else 'false' }}">{% if lesson.completed %}已完成 ✓{% else %}我学会了，完成本课{% endif %}</button>
+                      <p class="dtoj-lesson-feedback" data-lesson-feedback aria-live="polite"></p>
+                      {% endif %}
+                    </div>
+                  </div>
+                </details>
+                {% else %}
+                <div class="dtoj-lesson-card-head">
+                  <div>
+                    <h3>{{ lesson.title }}</h3>
+                    <p class="dtoj-lesson-meta">第 {{ loop.index }} 课 · {{ lesson.periods }} 课时{% if lesson.completed %} · 已完成{% endif %}</p>
+                  </div>
+                  {% if enrolled and loggedIn %}
+                  <button type="button" class="dtoj-lesson-done{% if lesson.completed %} is-done{% endif %}" data-lesson-progress data-url="{{ lessonProgressUrl }}" data-lesson-id="{{ lesson.id }}" data-done="{{ '1' if lesson.completed else '0' }}" aria-pressed="{{ 'true' if lesson.completed else 'false' }}">{% if lesson.completed %}已完成 ✓{% else %}完成本课{% endif %}</button>
+                  {% endif %}
+                </div>
+                {% if lesson.summary %}<p class="dtoj-lesson-summary">{{ lesson.summary }}</p>{% endif %}
+                {% if lesson.objectives.length %}<h4 class="dtoj-lesson-label">学习目标</h4><ul class="dtoj-lesson-objectives">{% for objective in lesson.objectives %}<li>{{ objective }}</li>{% endfor %}</ul>{% endif %}
+                {% if lesson.concepts.length %}<h4 class="dtoj-lesson-label">关键概念</h4><ul class="dtoj-lesson-concepts">{% for concept in lesson.concepts %}<li>{{ concept }}</li>{% endfor %}</ul>{% endif %}
+                {% if lesson.activity %}<h4 class="dtoj-lesson-label">课堂讲解与实践</h4><div class="dtoj-lesson-activity">{{ lesson.activity }}</div>{% endif %}
+                {% if lesson.workedExample %}<h4 class="dtoj-lesson-label">分步示例</h4><div class="dtoj-lesson-activity">{{ lesson.workedExample }}</div>{% endif %}
+                {% if lesson.exercise %}<h4 class="dtoj-lesson-label">课后练习</h4><div class="dtoj-lesson-exercise">{{ lesson.exercise }}</div>{% endif %}
+                {% if lesson.sampleCode %}<h4 class="dtoj-lesson-label">示例代码</h4><pre class="dtoj-lesson-code"><code>{{ lesson.sampleCode }}</code></pre>{% endif %}
+                {% if lesson.resources.length %}<div class="dtoj-lesson-resources">{% for resource in lesson.resources %}<a href="{{ resource.href }}" target="_blank" rel="noopener">{{ resource.label }} ↗</a>{% endfor %}</div>{% endif %}
+                {% if enrolled and loggedIn %}<p class="dtoj-lesson-feedback" data-lesson-feedback aria-live="polite"></p>{% endif %}
+                {% endif %}
+              </article>
+              {% endfor %}
             </section>
             {% else %}
             <p class="dtoj-empty">这门课还没有讲义。</p>
@@ -645,8 +919,79 @@
     </div>
   </div>
 </div>
+{% if language == 'python' %}
+<div class="dtoj-turtle-dialog" data-turtle-dialog role="dialog" aria-modal="true" aria-labelledby="dtoj-turtle-dialog-title" hidden>
+  <div class="dtoj-turtle-dialog-panel">
+    <header class="dtoj-turtle-dialog-head">
+      <h3 id="dtoj-turtle-dialog-title">海龟作品画布</h3>
+      <button type="button" class="dtoj-turtle-dialog-close" data-turtle-dialog-close aria-label="关闭画布">×</button>
+    </header>
+    <div class="dtoj-turtle-dialog-body">
+      <div class="dtoj-turtle-editor">
+        <label for="dtoj-turtle-code">Python 代码 · 可以继续修改</label>
+        <textarea id="dtoj-turtle-code" data-turtle-code-editor spellcheck="false" aria-label="可编辑的 Python 海龟绘图代码"></textarea>
+        <p class="dtoj-lesson-meta">改完代码后，点右侧画布上方的“运行”。作品练习不提交评测。</p>
+      </div>
+      <div class="dtoj-turtle-dialog-preview" data-turtle-preview></div>
+    </div>
+  </div>
+</div>
+{% endif %}
 <script>
 (function () {
+  var progressButtons = Array.prototype.slice.call(document.querySelectorAll('[data-lesson-progress]'));
+  var summary = document.querySelector('[data-lesson-progress-summary]');
+  document.querySelectorAll('[data-lesson-flow]').forEach(function (flow) {
+    var toggleLabel = flow.querySelector('.dtoj-lesson-toggle');
+    function updateToggleLabel() {
+      if (toggleLabel) toggleLabel.textContent = flow.open ? '收起课堂' : '展开课堂';
+    }
+    updateToggleLabel();
+    flow.addEventListener('toggle', updateToggleLabel);
+  });
+  function updateLessonProgress() {
+    if (!summary) return;
+    var done = progressButtons.filter(function (button) { return button.getAttribute('data-done') === '1'; }).length;
+    var total = Number(summary.getAttribute('data-total')) || 0;
+    summary.setAttribute('data-done', String(done));
+    var count = summary.querySelector('[data-done-count]');
+    if (count) count.textContent = String(done);
+    var label = summary.querySelector('strong');
+    if (label) label.setAttribute('aria-label', done + ' / ' + total + ' 节课已完成');
+  }
+  progressButtons.forEach(function (button) {
+    button.addEventListener('click', function () {
+      var next = button.getAttribute('data-done') !== '1';
+      var cardForFeedback = button.closest('[data-lesson-card]');
+      var feedback = cardForFeedback ? cardForFeedback.querySelector('[data-lesson-feedback]') : null;
+      button.disabled = true;
+      if (feedback) feedback.textContent = '正在保存…';
+      fetch(button.getAttribute('data-url'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ lessonId: button.getAttribute('data-lesson-id'), done: next }),
+      }).then(function (response) {
+        if (!response.ok) throw new Error('保存失败');
+        return response.json();
+      }).then(function () {
+        button.setAttribute('data-done', next ? '1' : '0');
+        button.setAttribute('aria-pressed', next ? 'true' : 'false');
+        button.classList.toggle('is-done', next);
+        button.textContent = next ? '已完成 ✓' : '我学会了，完成本课';
+        var card = button.closest('[data-lesson-card]');
+        if (card) card.classList.toggle('is-done', next);
+        var kicker = card && card.querySelector('[data-lesson-kicker]');
+        if (kicker) kicker.textContent = kicker.textContent.replace(/ · 已完成$/, '') + (next ? ' · 已完成' : '');
+        var meta = card && card.querySelector('.dtoj-lesson-meta');
+        if (meta) meta.textContent = meta.textContent.replace(/ · 已完成$/, '') + (next ? ' · 已完成' : '');
+        if (feedback) feedback.textContent = '进度已保存';
+        updateLessonProgress();
+      }).catch(function () {
+        if (feedback) feedback.textContent = '保存失败，请检查网络后重试。';
+      }).finally(function () { button.disabled = false; });
+    });
+  });
   var root = document.querySelector('[data-lecture]');
   if (root) {
     var key = 'dtoj-lecture-size';

@@ -4,6 +4,11 @@ export type TurtleArtworkContextType = 'homework' | 'training' | 'problem';
 export type TurtleArtworkOutcome = 'pending' | 'accepted' | 'revise' | 'saved';
 export type TurtleArtworkRunStatus = 'not_run' | 'completed' | 'failed' | 'timeout' | 'stopped';
 
+export function isPythonArtworkProblem(pdoc: { tag?: string[] } | null | undefined) {
+    const tags = pdoc?.tag || [];
+    return tags.includes('Turtle作品') || tags.includes('教学题');
+}
+
 export interface TurtleArtworkDoc {
     _id: ObjectId;
     domainId: string;

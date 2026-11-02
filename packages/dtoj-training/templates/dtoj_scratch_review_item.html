@@ -1,0 +1,50 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .sri-page { --brand: var(--accent); --brand-deep: var(--note-ink); display: grid; gap: 20px; max-width: 1040px; margin: 0 auto; color: var(--ink); }
+  .sri-page > a { color: var(--brand-deep); font-size: 13px; font-weight: 750; text-decoration: none; }
+  .sri-head { padding: 22px 24px; border: 1px solid #dce5ee; border-radius: 18px; background: linear-gradient(130deg,#e6f0f3,#eef2fa); }
+  .sri-head h1 { margin: 0; color: #203b50; font-size: clamp(26px,4vw,36px); font-weight: 800; letter-spacing: -.035em; }
+  .sri-head p { margin: 8px 0 0; color: #4b6074; line-height: 1.7; }
+  .sri-state { color: #53667a; font-size: 13px; line-height: 1.65; }
+  .sri-card { padding: 20px; border: 1px solid #e1e8ef; border-radius: 17px; background: #fff; }
+  .sri-card h2 { margin: 0 0 12px; color: #30475d; font-size: 17px; font-weight: 800; }
+  .sri-card img { display: block; width: min(100%, 760px); height: auto; border: 1px solid #dce4eb; border-radius: 13px; }
+  .sri-links { display: flex; flex-wrap: wrap; gap: 9px; }
+  .sri-links a { display: inline-flex; min-height: 38px; align-items: center; padding: 0 13px; border: 1px solid #cfdae4; border-radius: 10px; color: #304d66; font-size: 13px; font-weight: 750; text-decoration: none; }
+  .sri-form { display: grid; gap: 13px; }
+  .sri-form label { color: #354b61; font-size: 13px; font-weight: 800; }
+  .sri-form textarea { width: 100%; min-height: 150px; padding: 12px 14px; border: 1px solid #cbd7e2; border-radius: 12px; color: #233448; font: inherit; line-height: 1.7; resize: vertical; }
+  .sri-form textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
+  .sri-buttons { display: flex; flex-wrap: wrap; gap: 9px; }
+  .sri-buttons button { min-height: 43px; padding: 0 17px; border: 1px solid; border-radius: 11px; font-size: 14px; font-weight: 800; cursor: pointer; }
+  .sri-approve { border-color: #18734b !important; background: #18734b; color: #fff; }
+  .sri-revise { border-color: #b66024 !important; background: #fff; color: #9c4d17; }
+  @media (max-width: 640px) { .sri-card { padding: 16px; } }
+</style>
+<main class="sri-page dtoj-skin">
+  <a href="{{ queueUrl }}">← 返回待审核列表</a>
+  <header class="sri-head"><h1>审核 Scratch 作品</h1><p>{{ course.title }} · {{ lesson.title }} · {{ studentName }} · 第 {{ submission.version }} 版</p>
+    <p class="sri-state">{% if submission.status == 'submitted' %}等待教师审核{% elif submission.status == 'approved' %}教师已通过{% elif submission.status == 'revise' %}教师已要求修改{% elif submission.status == 'superseded' %}已有新版本提交，此版本已被替代{% else %}当前版本是草稿，尚未提交审核{% endif %}</p>
+  </header>
+  <section class="sri-card">
+    <h2>作品材料</h2>
+    <div class="sri-links"><a href="{{ submission.projectUrl }}">下载 .sb3 项目</a></div>
+    {% if submission.previewUrl %}<img src="{{ submission.previewUrl }}" alt="学生作品预览" style="margin-top:14px">{% endif %}
+  </section>
+  <section class="sri-card">
+    <h2>教师意见</h2>
+    {% if submission.reviewable %}<form class="sri-form" method="post" action="{{ reviewUrl }}">
+      <input type="hidden" name="operation" value="review">
+      <label for="feedback">批改意见（通过或要求修改时都会展示给学生）</label>
+      <textarea id="feedback" name="feedback" maxlength="12000" placeholder="指出作品中做得好的部分，以及下一步可以改进的地方。">{{ submission.feedback }}</textarea>
+      <div class="sri-buttons">
+        <button class="sri-approve" name="outcome" value="approved" type="submit">通过并完成课时</button>
+        <button class="sri-revise" name="outcome" value="revise" type="submit">需修改</button>
+      </div>
+    </form>{% elif submission.feedback %}<p class="sri-state">历史教师意见：{{ submission.feedback }}</p>{% endif %}
+  </section>
+</main>
+{% endblock %}

@@ -114,20 +114,24 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
 
   function setupTurtleProject() {
     const tags = (UiContext.pdoc?.tag || []) as string[];
-    if (!tags.includes('Turtle作品')) return;
+    const isTurtle = tags.includes('Turtle作品');
+    const isTeach = tags.includes('教学题');
+    if (!isTurtle && !isTeach) return;
 
-    document.body.classList.add('mode--turtle-project');
+    document.body.classList.add(isTurtle ? 'mode--turtle-project' : 'mode--teach-project');
     const root = document.querySelector<HTMLElement>('.problem-content .typo');
     if (!root) return;
 
     const codeBlocks = Array.from(root.querySelectorAll<HTMLElement>('pre > code'));
     if (!codeBlocks.length) return;
 
-    const intro = document.createElement('section');
-    intro.className = 'dtoj-turtle-workshop';
-    intro.innerHTML = '<div><strong>作品创作 · 分步绘制</strong>'
-      + '<p>点每段代码下方的“运行本步”，代码会自动载入 Python 编辑器，并在海龟画布中呈现累计效果。可以继续修改和创作，不需要提交评测。</p></div>';
-    root.insertBefore(intro, root.firstChild);
+    if (isTurtle) {
+      const intro = document.createElement('section');
+      intro.className = 'dtoj-turtle-workshop';
+      intro.innerHTML = '<div><strong>作品创作 · 分步绘制</strong>'
+        + '<p>点每段代码下方的“运行本步”，代码会自动载入 Python 编辑器，并在海龟画布中呈现累计效果。可以继续修改和创作，不需要提交评测。</p></div>';
+      root.insertBefore(intro, root.firstChild);
+    }
 
     const snippets: string[] = [];
     codeBlocks.forEach((code) => {
@@ -141,20 +145,21 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
       button.type = 'button';
       button.className = 'dtoj-turtle-run-step';
       button.textContent = `运行本步 · 第 ${step} 步`;
-      button.setAttribute('aria-label', `在海龟画布中运行第 ${step} 步`);
+      button.setAttribute('aria-label', `运行第 ${step} 步`);
       button.addEventListener('click', async () => {
         button.disabled = true;
-        button.textContent = '正在打开作品画布…';
+        button.textContent = isTurtle ? '正在打开作品画布…' : '正在打开编辑器…';
         try {
           await enterScratchpadMode();
           const store = (window as any).store;
-          if (!store) throw new Error('作品编辑器尚未准备好，请稍后重试。');
+          if (!store) throw new Error('编辑器尚未准备好，请稍后重试。');
           store.dispatch({ type: 'SCRATCHPAD_EDITOR_SET_LANG', payload: 'py.py3' });
           store.dispatch({
             type: 'SCRATCHPAD_EDITOR_UPDATE_CODE',
             payload: cumulativeCode,
           });
-          store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
+          if (isTurtle) store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
+          else store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
           button.disabled = false;
           button.textContent = `重新运行第 ${step} 步`;
         } catch (error) {

@@ -1,0 +1,1166 @@
+import { randomUUID } from 'node:crypto';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { DtojDataHandler, DtojPageHandler, queryString } from 'dtoj-ui';
+import {
+    AccessDeniedError, Context, db, DomainModel, ObjectId, param,
+    PERM, PRIV, StorageModel,
+    TrainingModel, Types, UserModel, ValidationError } from 'hydrooj';
+import {
+    canOpenScratchLesson, canReadScratchSubmission, canReviewScratchSubmission, scratchLessonCompletionState,
+} from './scratchAccess';
+import { scratchCourses, type ScratchCourseSeed, scratchLessonCount } from './scratchCatalog';
+import {
+    SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject,
+} from './scratchProject';
+
+const LESSON_COLL = 'dtoj_scratch_lesson';
+const COURSE_COLL = 'dtoj_scratch_course';
+const SUBMISSION_COLL = 'dtoj_scratch_submission';
+const PROGRESS_COLL = 'dtoj_scratch_progress';
+const MAX_FEEDBACK_LENGTH = 12000;
+const MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
+
+interface ScratchLessonDoc {
+    _id: ObjectId;
+    domainId: string;
+    tid: ObjectId;
+    courseKey: string;
+    stageIndex: number;
+    lessonIndex: number;
+    sourceLessonId: number;
+    title: string;
+    sourceUrl: string;
+    sourceStatus: 'verified' | 'partial' | 'pending';
+    pendingSections: string[];
+    sourceSummary: string;
+    task: string;
+    knowledge: string[];
+    outcomes?: string[];
+    steps?: string[];
+    tweak?: string;
+    drills?: string[];
+    extend?: string;
+    objectives: string[];
+    methods: string[];
+    values: string[];
+    keyPoints: string[];
+    difficulties: string[];
+    materials: { id?: ObjectId, label: string, url: string, storagePath?: string }[];
+    startingProjectPath?: string;
+    contentReady: boolean;
+    requiresReview: boolean;
+    updatedAt: Date;
+}
+
+type ScratchSubmissionStatus = 'draft' | 'submitted' | 'approved' | 'revise' | 'superseded';
+
+interface ScratchSubmissionDoc {
+    _id: ObjectId;
+    domainId: string;
+    tid: ObjectId;
+    lessonId: ObjectId;
+    uid: number;
+    version: number;
+    requestId: string;
+    projectPath: string;
+    previewPath?: string;
+    projectSize: number;
+    status: ScratchSubmissionStatus;
+    feedback: string;
+    reviewer?: number;
+    reviewedAt?: Date;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+interface ScratchProgressDoc {
+    _id: ObjectId;
+    domainId: string;
+    tid: ObjectId;
+    lessonId: ObjectId;
+    uid: number;
+    done: boolean;
+    completedAt?: Date;
+    updatedAt: Date;
+}
+
+interface ScratchCourseRegistryDoc {
+    _id: ObjectId;
+    domainId: string;
+    courseKey: string;
+    tid: ObjectId;
+}
+
+declare module 'hydrooj' {
+    interface Collections {
+        dtoj_scratch_course: ScratchCourseRegistryDoc;
+        dtoj_scratch_lesson: ScratchLessonDoc;
+        dtoj_scratch_submission: ScratchSubmissionDoc;
+        dtoj_scratch_progress: ScratchProgressDoc;
+    }
+}
+
+let indexPromise: Promise<void> | undefined;
+const seedByDomain = new Map<string, Promise<void>>();
+
+async function ensureIndexes() {
+    indexPromise ||= Promise.all([
+        db.collection(COURSE_COLL).createIndex({ domainId: 1, courseKey: 1 }, { unique: true }),
+        db.collection(COURSE_COLL).createIndex({ domainId: 1, tid: 1 }, { unique: true }),
+        db.collection(LESSON_COLL).createIndex(
+            { domainId: 1, courseKey: 1, sourceLessonId: 1 }, { unique: true },
+        ),
+        db.collection(LESSON_COLL).createIndex({ domainId: 1, tid: 1, stageIndex: 1, lessonIndex: 1 }),
+        db.collection(SUBMISSION_COLL).createIndex(
+            { domainId: 1, tid: 1, lessonId: 1, uid: 1, version: 1 }, { unique: true },
+        ),
+        db.collection(SUBMISSION_COLL).createIndex(
+            { domainId: 1, tid: 1, lessonId: 1, uid: 1, requestId: 1 }, { unique: true },
+        ),
+        db.collection(SUBMISSION_COLL).createIndex({ domainId: 1, tid: 1, status: 1, createdAt: 1 }),
+        db.collection(PROGRESS_COLL).createIndex(
+            { domainId: 1, tid: 1, lessonId: 1, uid: 1 }, { unique: true },
+        ),
+        db.collection(PROGRESS_COLL).createIndex({ domainId: 1, tid: 1, uid: 1, done: 1 }),
+    ]).then(() => undefined);
+    await indexPromise;
+}
+
+function sourceMaterials(lesson: any) {
+    const labels: Record<string, string> = {
+        demo: '作品演示', sourceProject: '源项目', create: '在线创作入口', slides: '课件', handout: '学生讲义',
+    };
+    return Object.entries(lesson.materials || {})
+        .filter(([, url]) => typeof url === 'string' && url)
+        .map(([key, url]) => ({ label: labels[key] || key, url: String(url) }));
+}
+
+function lessonDocument(
+    domainId: string, tid: ObjectId, course: ScratchCourseSeed,
+    stageIndex: number, lessonIndex: number, lesson: any,
+): Omit<ScratchLessonDoc, '_id'> {
+    return {
+        domainId,
+        tid,
+        courseKey: course.key,
+        stageIndex,
+        lessonIndex,
+        sourceLessonId: lesson.sourceLessonId,
+        title: lesson.title,
+        sourceUrl: lesson.sourceUrl || `https://s.5aqima.com/teach/course?id=${lesson.sourceLessonId}&pid=${course.packageId}`,
+        sourceStatus: lesson.steps?.length ? 'verified' : (lesson.objectives?.length ? 'partial' : 'pending'),
+        pendingSections: lesson.steps?.length ? [] : (lesson.pendingSections || (lesson.objectives?.length
+            ? ['逐步课堂活动流程', '课堂练习原文', '教案原件', '教学演示视频', '本地化课件副本']
+            : ['课程设计', '教学目标', '知识点', '重点与难点', '活动步骤', '练习', '可用教案与课件'])),
+        sourceSummary: lesson.sourceSummary || '',
+        task: lesson.task || '',
+        knowledge: lesson.knowledge || [],
+        outcomes: lesson.outcomes || [],
+        steps: lesson.steps || [],
+        tweak: lesson.tweak || '',
+        drills: lesson.drills || [],
+        extend: lesson.extend || '',
+        objectives: lesson.objectives || [],
+        methods: lesson.methods || [],
+        values: lesson.values || [],
+        keyPoints: lesson.keyPoints || [],
+        difficulties: lesson.difficulties || [],
+        materials: sourceMaterials(lesson),
+        contentReady: !!(lesson.steps && lesson.steps.length >= 3 && lesson.outcomes?.length && lesson.knowledge?.length && lesson.tweak),
+        requiresReview: !!(lesson.outcomes?.length || lesson.task),
+        updatedAt: new Date(),
+    };
+}
+
+// Seed courses and lessons in deterministic order so sequence numbers and cross-worker recovery stay stable.
+/* eslint-disable no-await-in-loop */
+async function seedScratchCoursesInternal(domainId: string) {
+    await ensureIndexes();
+    const domain = await DomainModel.get(domainId);
+    const owner = Number(domain?.owner) || 1;
+    for (const course of scratchCourses) {
+        // Keep these courses inside Hydro's training model so enrollment and course permission checks stay native.
+        let registry = await db.collection(COURSE_COLL).findOne({ domainId, courseKey: course.key }) as ScratchCourseRegistryDoc | null;
+        let tdoc = registry ? await TrainingModel.get(domainId, registry.tid).catch(() => null) as any : null;
+        tdoc ||= await TrainingModel.getMulti(domainId, { 'dtoj.scratch.courseKey': course.key }).limit(1).next() as any;
+        let createdTid: ObjectId | undefined;
+        if (!tdoc) {
+            const dag = course.stages.map((stage, index) => ({
+                _id: index + 1,
+                title: stage.title,
+                requireNids: [],
+                pids: [],
+            }));
+            const tid = await TrainingModel.add(
+                domainId,
+                course.title,
+                course.description,
+                owner,
+                dag as any,
+                course.description,
+                0,
+            );
+            createdTid = tid;
+            await TrainingModel.edit(domainId, tid, {
+                dtoj: {
+                    language: 'scratch',
+                    scratch: {
+                        courseKey: course.key,
+                        packageId: course.packageId,
+                        grade: course.grade,
+                        sourceUrl: course.sourceUrl,
+                        sourceNote: course.sourceNote || '',
+                        stageCount: course.stages.length,
+                        lessonCount: scratchLessonCount(course),
+                    },
+                },
+            } as any);
+            tdoc = await TrainingModel.get(domainId, tid);
+        }
+        if (registry) {
+            if (registry.tid.toHexString() !== tdoc.docId.toHexString()) {
+                await db.collection(COURSE_COLL).updateOne({ _id: registry._id }, { $set: { tid: tdoc.docId } });
+            }
+        } else {
+            try {
+                await db.collection(COURSE_COLL).insertOne({
+                    _id: new ObjectId(), domainId, courseKey: course.key, tid: tdoc.docId,
+                });
+            } catch (error: any) {
+                if (error?.code !== 11000) throw error;
+                if (createdTid) await TrainingModel.del(domainId, createdTid);
+                registry = await db.collection(COURSE_COLL).findOne({ domainId, courseKey: course.key }) as ScratchCourseRegistryDoc | null;
+                if (!registry) throw error;
+                tdoc = await TrainingModel.get(domainId, registry.tid);
+            }
+        }
+        for (let stageIndex = 0; stageIndex < course.stages.length; stageIndex++) {
+            const stage = course.stages[stageIndex];
+            for (let lessonIndex = 0; lessonIndex < stage.lessons.length; lessonIndex++) {
+                const lesson = stage.lessons[lessonIndex];
+                const row = lessonDocument(domainId, tdoc.docId, course, stageIndex + 1, lessonIndex + 1, lesson);
+                const lessonFilter = { domainId, courseKey: course.key, sourceLessonId: lesson.sourceLessonId };
+                await db.collection(LESSON_COLL).updateOne(
+                    lessonFilter,
+                    { $setOnInsert: { ...row, _id: new ObjectId() } },
+                    { upsert: true },
+                );
+                if (lesson.steps?.length) {
+                    const current = await db.collection(LESSON_COLL).findOne(lessonFilter) as ScratchLessonDoc | null;
+                    if (current && !current.steps?.length) {
+                        await db.collection(LESSON_COLL).updateOne(lessonFilter, {
+                            $set: {
+                                sourceSummary: row.sourceSummary,
+                                task: row.task,
+                                knowledge: row.knowledge,
+                                outcomes: row.outcomes,
+                                steps: row.steps,
+                                tweak: row.tweak,
+                                drills: row.drills,
+                                extend: row.extend,
+                                objectives: row.objectives,
+                                methods: row.methods,
+                                values: row.values,
+                                keyPoints: row.keyPoints,
+                                difficulties: row.difficulties,
+                                pendingSections: row.pendingSections,
+                                sourceStatus: row.sourceStatus,
+                                contentReady: row.contentReady,
+                                requiresReview: row.requiresReview,
+                                updatedAt: new Date(),
+                            },
+                        });
+                    }
+                }
+            }
+        }
+    }
+}
+/* eslint-enable no-await-in-loop */
+
+export async function ensureScratchCourses(domainId: string) {
+    const pending = seedByDomain.get(domainId);
+    if (pending) return await pending;
+    const next = seedScratchCoursesInternal(domainId).catch((error) => {
+        seedByDomain.delete(domainId);
+        throw error;
+    });
+    seedByDomain.set(domainId, next);
+    return await next;
+}
+
+function courseSeed(courseKey: string) {
+    const course = scratchCourses.find((item) => item.key === courseKey);
+    if (!course) throw new AccessDeniedError();
+    return course;
+}
+
+async function getScratchTraining(domainId: string, tid: ObjectId) {
+    await ensureScratchCourses(domainId);
+    const tdoc = await TrainingModel.get(domainId, tid) as any;
+    const courseKey = String(tdoc?.dtoj?.scratch?.courseKey || '');
+    const course = courseSeed(courseKey);
+    return { tdoc, course, courseKey };
+}
+
+async function validateUploadedProject(filepath: string, size: number) {
+    try {
+        return await validateScratchProject(filepath, size);
+    } catch (error) {
+        if (error instanceof ScratchProjectValidationError) {
+            throw new ValidationError('file', null, error.message);
+        }
+        throw error;
+    }
+}
+
+async function getLessons(domainId: string, tid: ObjectId) {
+    await ensureIndexes();
+    return await db.collection(LESSON_COLL).find({ domainId, tid })
+        .sort({ stageIndex: 1, lessonIndex: 1 }).toArray() as ScratchLessonDoc[];
+}
+
+async function enrolled(domainId: string, tid: ObjectId, uid: number) {
+    return !!(await TrainingModel.getStatus(domainId, tid, uid))?.enroll;
+}
+
+function presentLesson(lesson: ScratchLessonDoc) {
+    const outcomes = lesson.outcomes?.length
+        ? lesson.outcomes
+        : (lesson.task || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+    return {
+        ...lesson,
+        outcomes,
+        steps: lesson.steps || [],
+        drills: lesson.drills || [],
+        tweak: lesson.tweak || '',
+        extend: lesson.extend || '',
+        knowledge: lesson.knowledge || [],
+    };
+}
+
+function requireStudentOrTeacher(handler: DtojPageHandler, isEnrolled: boolean) {
+    if (!canOpenScratchLesson(isEnrolled, handler.user.hasPerm(PERM.PERM_EDIT_TRAINING))) throw new AccessDeniedError();
+}
+
+async function latestSubmission(domainId: string, tid: ObjectId, lessonId: ObjectId, uid: number) {
+    await ensureIndexes();
+    return await db.collection(SUBMISSION_COLL).findOne(
+        { domainId, tid, lessonId, uid }, { sort: { version: -1 } },
+    ) as ScratchSubmissionDoc | null;
+}
+
+async function supersedeOlderSubmissions(
+    domainId: string, tid: ObjectId, lessonId: ObjectId, uid: number, version: number,
+) {
+    await db.collection(SUBMISSION_COLL).updateMany({
+        domainId,
+        tid,
+        lessonId,
+        uid,
+        version: { $lt: version },
+        status: { $in: ['submitted', 'approved', 'revise'] },
+    }, {
+        $set: { status: 'superseded', updatedAt: new Date() },
+    });
+}
+
+async function progressMap(domainId: string, tid: ObjectId, uid: number) {
+    await ensureIndexes();
+    const rows = await db.collection(PROGRESS_COLL).find({ domainId, tid, uid }).toArray() as ScratchProgressDoc[];
+    return new Map<string, ScratchProgressDoc>(rows.map((row): [string, ScratchProgressDoc] => [
+        row.lessonId.toHexString(), row,
+    ]));
+}
+
+async function refreshTrainingProgress(domainId: string, tid: ObjectId, uid: number) {
+    const lessons = await getLessons(domainId, tid);
+    const doneRows = await db.collection(PROGRESS_COLL).find({ domainId, tid, uid, done: true }).toArray() as ScratchProgressDoc[];
+    const doneIds = new Set(doneRows.map((row) => row.lessonId.toHexString()));
+    const doneNids: number[] = [];
+    const stages = new Map<number, ScratchLessonDoc[]>();
+    for (const lesson of lessons) stages.set(lesson.stageIndex, [...(stages.get(lesson.stageIndex) || []), lesson]);
+    for (const [stageIndex, stageLessons] of stages) {
+        if (stageLessons.length && stageLessons.every((lesson) => doneIds.has(lesson._id.toHexString()))) doneNids.push(stageIndex);
+    }
+    await TrainingModel.setStatus(domainId, tid, uid, {
+        doneNids,
+        donePids: [],
+        done: lessons.length > 0 && doneIds.size >= lessons.length,
+    });
+}
+
+async function saveProgress(domainId: string, tid: ObjectId, lessonId: ObjectId, uid: number, done: boolean) {
+    await ensureIndexes();
+    const now = new Date();
+    await db.collection(PROGRESS_COLL).updateOne(
+        { domainId, tid, lessonId, uid },
+        {
+            $set: { done, updatedAt: now, ...(done ? { completedAt: now } : { completedAt: null }) },
+            $setOnInsert: { _id: new ObjectId() },
+        },
+        { upsert: true },
+    );
+    await refreshTrainingProgress(domainId, tid, uid);
+}
+
+function lessonHref(handler: DtojPageHandler, tid: ObjectId, lessonId: ObjectId) {
+    return handler.url('dtoj_scratch_lesson', { tid, lessonId });
+}
+
+const scratchLevels: Record<string, string> = {
+    'blue-planet-2': '启蒙',
+    'blue-planet': '入门',
+    'colorful-world-2': '基础',
+    'creative-park': '进阶',
+};
+
+class ScratchTrainingHandler extends DtojDataHandler {
+    @param('q', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    async get(domainId: string, q = '', direction = '', kind = '') {
+        await ensureScratchCourses(domainId);
+        const tdocs = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).toArray() as any[];
+        const trainingByKey = new Map<string, any>(tdocs.map((tdoc): [string, any] => [
+            String(tdoc.dtoj?.scratch?.courseKey || ''), tdoc,
+        ]));
+        const cards = (await Promise.all(scratchCourses.map(async (seed) => {
+            const tdoc = trainingByKey.get(seed.key);
+            if (!tdoc) return null;
+            const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
+            const rows = await getLessons(domainId, tdoc.docId);
+            const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+                ? await progressMap(domainId, tdoc.docId, this.user._id) : new Map();
+            const completed = rows.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
+            const enrolled = !!status?.enroll;
+            return {
+                id: tdoc.docId.toHexString(),
+                href: this.url('dtoj_scratch_course', { tid: tdoc.docId }),
+                title: seed.title,
+                language: 'scratch',
+                direction: seed.grade,
+                kind: scratchLevels[seed.key] || '图形化',
+                brief: seed.description,
+                chapters: seed.stages.length,
+                lessons: rows.length,
+                problems: 0,
+                learning: enrolled,
+                progress: rows.length ? Math.round(100 * completed / rows.length) : 0,
+                preview: seed.stages.slice(0, 2).map((stage, index) => ({
+                    n: String(index + 1).padStart(2, '0'),
+                    title: stage.title,
+                    label: stage.title,
+                })),
+            };
+        }))).filter((card) => card) as Array<{
+            title: string, brief: string, direction: string, kind: string, learning: boolean,
+        }>;
+        const directions = [...new Set(cards.map((card) => card.direction))];
+        const kinds = [...new Set(cards.map((card) => card.kind))];
+        const needle = q.trim().toLowerCase();
+        const shown = cards.filter((card) => (!direction || card.direction === direction)
+            && (!kind || card.kind === kind)
+            && (!needle || `${card.title} ${card.brief || ''}`.toLowerCase().includes(needle)));
+        const countOf = (list: string[], name: string) => list.filter((item) => item === name).length;
+        this.view('dtoj_training', {
+            pageName: 'dtoj_training_scratch',
+            language: 'scratch',
+            trainingTitle: 'Scratch训练',
+            trainingDescription: '从角色、事件和运动积木开始，一课做一个小作品。',
+            boardDescription: '按年级和课程层次筛选图形化课程。',
+            directionLabel: '年级',
+            kindLabel: '层次',
+            directionAllLabel: '全部年级',
+            kindAllLabel: '全部层次',
+            unclassifiedLabel: '',
+            trainingRoute: 'dtoj_scratch_training',
+            cppTrainingUrl: this.url('training_main'),
+            pythonTrainingUrl: this.url('dtoj_training_python'),
+            scratchTrainingUrl: this.url('dtoj_scratch_training'),
+            newTrainingUrl: this.url('training_main'),
+            directions,
+            kinds,
+            direction: directions.includes(direction) ? direction : '',
+            kind: kinds.includes(kind) ? kind : '',
+            q,
+            hot: [],
+            learning: cards.filter((card) => card.learning),
+            lastProblem: null,
+            courses: shown,
+            page: shown.length ? 1 : 0,
+            pages: shown.length ? 1 : 0,
+            qs: queryString({ q, direction, kind }),
+            counts: {
+                total: cards.length,
+                direction: Object.fromEntries(directions.map((name) => [name, countOf(cards.map((card) => card.direction), name)])),
+                kind: Object.fromEntries(kinds.map((name) => [name, countOf(cards.map((card) => card.kind), name)])),
+            },
+            shown: shown.length,
+            canCreate: false,
+            canSort: false,
+            canSeedCurriculum: false,
+            pythonCurriculumUrl: this.url('dtoj_training_python'),
+            curriculumNotice: '',
+        });
+    }
+}
+
+class ScratchCourseHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId) {
+        const { tdoc, course, courseKey } = await getScratchTraining(domainId, tid);
+        const lessons = await getLessons(domainId, tid);
+        const status = await TrainingModel.getStatus(domainId, tid, this.user._id);
+        const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+            ? await progressMap(domainId, tid, this.user._id) : new Map();
+        const latest = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+            ? await db.collection(SUBMISSION_COLL)
+                .find({ domainId, tid, uid: this.user._id })
+                .sort({ version: -1 }).toArray() as ScratchSubmissionDoc[]
+            : [];
+        const latestByLesson = new Map<string, ScratchSubmissionDoc>();
+        for (const row of latest) if (!latestByLesson.has(row.lessonId.toHexString())) latestByLesson.set(row.lessonId.toHexString(), row);
+        const stages = course.stages.map((stage, stageIndex) => ({
+            title: stage.title,
+            number: stageIndex + 1,
+            done: lessons.filter((lesson) => lesson.stageIndex === stageIndex + 1 && prog.get(lesson._id.toHexString())?.done).length,
+            lessons: lessons.filter((lesson) => lesson.stageIndex === stageIndex + 1).map((lesson) => {
+                const submission = latestByLesson.get(lesson._id.toHexString());
+                return {
+                    ...lesson,
+                    id: lesson._id.toHexString(),
+                    number: String(lesson.lessonIndex).padStart(2, '0'),
+                    done: !!prog.get(lesson._id.toHexString())?.done,
+                    submissionStatus: submission?.status || '',
+                    href: lessonHref(this, tid, lesson._id),
+                };
+            }),
+        }));
+        const count = lessons.length;
+        const completed = lessons.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
+        const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
+        this.view('dtoj_scratch_course', {
+            pageName: 'dtoj_training_scratch',
+            course: {
+                id: tdoc.docId.toHexString(),
+                key: courseKey,
+                title: course.title,
+                description: course.description,
+                grade: course.grade,
+                kind: scratchLevels[courseKey] || '图形化',
+                sourceUrl: course.sourceUrl,
+                sourceNote: course.sourceNote || '',
+                stages: course.stages.length,
+                lessons: count,
+            },
+            stages,
+            loggedIn,
+            enrolled: !!status?.enroll,
+            progress: count ? Math.round(100 * completed / count) : 0,
+            completed,
+            canEdit: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            canReview: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            reviewUrl: this.url('dtoj_scratch_review'),
+            trainingUrl: this.url('dtoj_scratch_training'),
+        });
+    }
+
+    @param('tid', Types.ObjectId)
+    async postEnroll(domainId: string, tid: ObjectId) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        await getScratchTraining(domainId, tid);
+        if (!(await enrolled(domainId, tid, this.user._id))) {
+            await TrainingModel.enroll(domainId, tid, this.user._id).catch((error: any) => {
+                const name = String(error?.name || error?.constructor?.name || '');
+                if (!name.includes('TrainingAlreadyEnroll')) throw error;
+            });
+        }
+        this.response.redirect = this.url('dtoj_scratch_course', { tid });
+    }
+}
+
+class ScratchLessonHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        const { course } = await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const stage = course.stages[lesson.stageIndex - 1];
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        const completed = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+            ? (await progressMap(domainId, tid, this.user._id)).get(lessonId.toHexString())?.done : false;
+        const submission = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+            ? await latestSubmission(domainId, tid, lessonId, this.user._id) : null;
+        this.view('dtoj_scratch_lesson', {
+            pageName: 'dtoj_training_scratch',
+            course: { id: tid.toHexString(), title: course.title, sourceUrl: course.sourceUrl },
+            lesson: {
+                ...presentLesson(lesson),
+                id: lessonId.toHexString(),
+                stageTitle: stage?.title || '',
+                stageNumber: lesson.stageIndex,
+                lessonNumber: lesson.lessonIndex,
+                materials: lesson.materials.map((item) => item.storagePath && item.id
+                    ? { ...item, url: this.url('dtoj_scratch_material_file', { tid, lessonId, materialId: item.id }) }
+                    : item),
+            },
+            completed: !!completed,
+            submission: submission ? {
+                id: submission._id.toHexString(), version: submission.version,
+                status: submission.status, feedback: submission.feedback,
+                previewUrl: submission.previewPath ? this.url('dtoj_scratch_file', {
+                    tid, lessonId, sid: submission._id, kind: 'preview',
+                }) : '',
+                updatedAt: submission.updatedAt,
+            } : null,
+            loggedIn: this.user.hasPriv(PRIV.PRIV_USER_PROFILE),
+            enrolled: isEnrolled,
+            canEdit: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            editorUrl: this.url('dtoj_scratch_editor', { tid, lessonId }),
+            editUrl: this.url('dtoj_scratch_lesson_edit', { tid, lessonId }),
+            courseUrl: this.url('dtoj_scratch_course', { tid }),
+        });
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async postComplete(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        await getScratchTraining(domainId, tid);
+        if (!(await enrolled(domainId, tid, this.user._id))) throw new AccessDeniedError();
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const completionState = scratchLessonCompletionState(lesson.requiresReview, lesson.contentReady);
+        if (completionState === 'review-required') {
+            throw new ValidationError('lesson', null, '这节课需要提交作品，并通过教师审核后才能完成。');
+        }
+        if (completionState === 'content-pending') {
+            throw new ValidationError('lesson', null, '教师尚未确认这节课的内容可以完成。');
+        }
+        await saveProgress(domainId, tid, lessonId, this.user._id, true);
+        this.response.redirect = this.url('dtoj_scratch_lesson', { tid, lessonId });
+    }
+}
+
+class ScratchLessonEditHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const { course } = await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        this.view('dtoj_scratch_lesson_edit', {
+            pageName: 'dtoj_training_scratch',
+            course: { id: tid.toHexString(), title: course.title },
+            lesson: { ...presentLesson(lesson), id: lessonId.toHexString() },
+            backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
+            materialUploadUrl: this.url('dtoj_scratch_material_upload', { tid, lessonId }),
+            startingProjectUploadUrl: this.url('dtoj_scratch_start_project', { tid, lessonId }),
+        });
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('title', Types.Title)
+    @param('sourceSummary', Types.Content, true)
+    @param('outcomes', Types.Content, true)
+    @param('knowledge', Types.Content, true)
+    @param('steps', Types.Content, true)
+    @param('tweak', Types.Content, true)
+    @param('drills', Types.Content, true)
+    @param('extend', Types.Content, true)
+    @param('objectives', Types.Content, true)
+    @param('methods', Types.Content, true)
+    @param('values', Types.Content, true)
+    @param('keyPoints', Types.Content, true)
+    @param('difficulties', Types.Content, true)
+    @param('pendingSections', Types.Content, true)
+    @param('contentReady', Types.String, true)
+    async post(
+        domainId: string, tid: ObjectId, lessonId: ObjectId, title: string, sourceSummary = '',
+        outcomes = '', knowledge = '', steps = '', tweak = '', drills = '', extend = '',
+        objectives = '', methods = '', values = '', keyPoints = '', difficulties = '',
+        pendingSections = '', contentReady = '',
+    ) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await getScratchTraining(domainId, tid);
+        const existing = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!existing) throw new AccessDeniedError();
+        const list = (value: string) => value.split(/\r?\n/).map((item) => item.trim()).filter(Boolean).slice(0, 80);
+        const outcomeList = list(outcomes);
+        const stepList = list(steps);
+        const pending = list(pendingSections);
+        const studentReady = !!(outcomeList.length && list(knowledge).length && stepList.length >= 3 && tweak.trim());
+        const hasVerifiedContent = !!(sourceSummary.trim() || outcomeList.length || knowledge.trim() || stepList.length
+            || tweak.trim() || drills.trim() || extend.trim() || objectives.trim()
+            || methods.trim() || values.trim() || keyPoints.trim() || difficulties.trim());
+        const outstanding = pending.length ? pending : hasVerifiedContent ? [] : ['课程内容待补充核验'];
+        if (contentReady === '1' && !studentReady) {
+            throw new ValidationError('contentReady', null, '先写好做完要看到、新积木、至少三步和改一个数，再开放这节课。');
+        }
+        await db.collection(LESSON_COLL).updateOne({ domainId, tid, _id: lessonId }, {
+            $set: {
+                title: title.trim(), sourceSummary, task: outcomeList.join('\n'),
+                knowledge: list(knowledge), outcomes: outcomeList, steps: stepList, tweak, drills: list(drills), extend,
+                objectives: list(objectives), methods: list(methods),
+                values: list(values), keyPoints: list(keyPoints), difficulties: list(difficulties), updatedAt: new Date(),
+                pendingSections: outstanding,
+                sourceStatus: hasVerifiedContent
+                    ? (outstanding.length ? 'partial' : 'verified')
+                    : 'pending',
+                contentReady: contentReady === '1',
+                requiresReview: outcomeList.length > 0,
+            },
+        });
+        this.response.redirect = this.url('dtoj_scratch_lesson', { tid, lessonId });
+    }
+}
+
+class ScratchEditorHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        const { course } = await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) throw new AccessDeniedError();
+        this.view('dtoj_scratch_editor', {
+            pageName: 'dtoj_training_scratch',
+            course: { id: tid.toHexString(), title: course.title },
+            lesson: { id: lessonId.toHexString(), title: lesson.title },
+            goal: presentLesson(lesson).outcomes.join('；'),
+            saveUrl: this.url('dtoj_scratch_save', { tid, lessonId }),
+            loadUrl: this.url('dtoj_scratch_project', { tid, lessonId }),
+            assetBaseUrl: this.url('dtoj_scratch_asset', { tid, lessonId, assetId: 'ASSET_ID', format: 'FORMAT' }),
+            backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
+        });
+    }
+}
+
+class ScratchProjectHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        await getScratchTraining(domainId, tid);
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const submission = await latestSubmission(domainId, tid, lessonId, this.user._id);
+        const projectPath = submission?.projectPath || lesson.startingProjectPath;
+        if (!projectPath) {
+            this.response.status = 204;
+            return;
+        }
+        this.response.type = 'application/octet-stream';
+        this.response.body = await StorageModel.get(projectPath);
+    }
+}
+
+class ScratchSaveHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('action', Types.Name)
+    @param('requestId', Types.String)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId, action: string, requestId: string) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        if (action !== 'draft' && action !== 'submit') throw new ValidationError('action');
+        if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new ValidationError('requestId');
+        await getScratchTraining(domainId, tid);
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        if (action === 'submit' && !lesson.requiresReview) throw new ValidationError('action', null, '这节课没有需要审核的作品任务。');
+        await ensureIndexes();
+        const priorRequest = await db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, uid: this.user._id, requestId });
+        if (priorRequest) {
+            if (priorRequest.status === 'submitted') {
+                await supersedeOlderSubmissions(domainId, tid, lessonId, this.user._id, priorRequest.version);
+                await saveProgress(domainId, tid, lessonId, this.user._id, false);
+            }
+            this.response.body = { ok: true, id: priorRequest._id.toHexString(), version: priorRequest.version, duplicate: true };
+            return;
+        }
+        const project = this.request.files?.file;
+        if (!project || !/\.sb3$/i.test(String(project.originalFilename || ''))) throw new ValidationError('file', null, '请选择有效的 .sb3 Scratch 项目。');
+        if (project.size > SCRATCH_PROJECT_MAX_BYTES) throw new ValidationError('file', null, 'Scratch 项目不能超过 20 MB。');
+        const info = await validateUploadedProject(project.filepath, project.size);
+        const preview = this.request.files?.preview;
+        if (action === 'submit' && !preview) throw new ValidationError('preview', null, '提交作品时请同时上传舞台预览图。');
+        if (preview && (preview.size > MAX_PREVIEW_BYTES || preview.size <= 0)) throw new ValidationError('preview', null, '预览图不能超过 5 MB。');
+        if (preview) {
+            const png = await fs.readFile(preview.filepath);
+            if (png.length < 8 || !png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+                throw new ValidationError('preview', null, '预览图必须是 PNG 文件。');
+            }
+        }
+        let submission: ScratchSubmissionDoc | undefined;
+        // Version numbers depend on each failed unique-index insert and must be retried sequentially.
+        /* eslint-disable no-await-in-loop */
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const last = await latestSubmission(domainId, tid, lessonId, this.user._id);
+            const version = (last?.version || 0) + 1;
+            // A request-specific storage path keeps concurrent version retries from overwriting each other.
+            const root = `scratch/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${this.user._id}/${randomUUID()}`;
+            const projectPath = `${root}/project.sb3`;
+            const previewPath = preview ? `${root}/preview.png` : undefined;
+            const now = new Date();
+            const candidate: ScratchSubmissionDoc = {
+                _id: new ObjectId(), domainId, tid, lessonId, uid: this.user._id,
+                version, requestId, projectPath, ...(previewPath ? { previewPath } : {}),
+                projectSize: project.size, status: action === 'submit' ? 'submitted' : 'draft',
+                feedback: '', createdAt: now, updatedAt: now,
+            };
+            try {
+                await StorageModel.put(projectPath, project.filepath, this.user._id);
+                if (preview && previewPath) await StorageModel.put(previewPath, preview.filepath, this.user._id);
+                await db.collection(SUBMISSION_COLL).insertOne(candidate);
+                submission = candidate;
+                break;
+            } catch (error: any) {
+                await StorageModel.del([projectPath, ...(previewPath ? [previewPath] : [])], this.user._id).catch(() => {});
+                if (error?.code === 11000) {
+                    const duplicate = await db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, uid: this.user._id, requestId });
+                    if (duplicate) {
+                        if (duplicate.status === 'submitted') {
+                            await supersedeOlderSubmissions(domainId, tid, lessonId, this.user._id, duplicate.version);
+                            await saveProgress(domainId, tid, lessonId, this.user._id, false);
+                        }
+                        this.response.body = { ok: true, id: duplicate._id.toHexString(), version: duplicate.version, duplicate: true };
+                        return;
+                    }
+                    continue;
+                }
+                throw error;
+            }
+        }
+        /* eslint-enable no-await-in-loop */
+        if (!submission) throw new ValidationError('file', null, '作品保存冲突过多，请重新提交。');
+        if (action === 'submit') {
+            await supersedeOlderSubmissions(domainId, tid, lessonId, this.user._id, submission.version);
+            await saveProgress(domainId, tid, lessonId, this.user._id, false);
+        }
+        this.response.body = {
+            ok: true, id: submission._id.toHexString(), version: submission.version,
+            status: submission.status, targets: info.targets,
+        };
+    }
+}
+
+class ScratchAssetHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('assetId', Types.String)
+    @param('format', Types.Name)
+    async prepare(domainId: string, tid: ObjectId, lessonId: ObjectId, assetId: string, format: string) {
+        await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        if (!/^[a-zA-Z0-9_-]{1,100}$/.test(assetId) || !/^(?:json|svg|png|wav|sb3)$/.test(format)) {
+            throw new ValidationError('assetId');
+        }
+        this.args.scratchAssetPath = [
+            'scratch', domainId, tid.toHexString(), lessonId.toHexString(),
+            String(this.user._id), 'assets', `${assetId}.${format}`,
+        ].join('/');
+        this.args.scratchAssetFormat = format;
+    }
+
+    async get() {
+        const pathValue = this.args.scratchAssetPath;
+        if (!await StorageModel.getMeta(pathValue)) {
+            this.response.status = 404;
+            return;
+        }
+        this.response.body = await StorageModel.get(pathValue);
+        const typeByFormat: Record<string, string> = {
+            json: 'application/json', svg: 'image/svg+xml', png: 'image/png', wav: 'audio/wav', sb3: 'application/octet-stream',
+        };
+        this.response.type = typeByFormat[this.args.scratchAssetFormat] || 'application/octet-stream';
+        this.response.addHeader('Cache-Control', 'private, no-store');
+    }
+
+    async post() {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const file = this.request.files?.file;
+        if (!file || file.size > 10 * 1024 * 1024 || file.size <= 0) throw new ValidationError('file');
+        const pathValue = this.args.scratchAssetPath;
+        await StorageModel.put(pathValue, file.filepath, this.user._id);
+        this.response.body = { status: 'ok' };
+    }
+}
+
+class ScratchMaterialUploadHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('label', Types.String, true)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId, label = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const file = this.request.files?.file;
+        const filename = path.basename(String(file?.originalFilename || ''));
+        const extension = path.extname(filename).toLowerCase();
+        const allowed = new Set(['.pdf', '.ppt', '.pptx', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.gif', '.mp4']);
+        if (!file || !allowed.has(extension) || file.size <= 0 || file.size > 50 * 1024 * 1024) {
+            throw new ValidationError('file', null, '请上传 PDF、Office 文档、图片或 MP4，且文件不超过 50 MB。');
+        }
+        const cleanLabel = label.trim().slice(0, 80) || filename;
+        const materialId = new ObjectId();
+        const storagePath = `scratch-materials/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${randomUUID()}${extension}`;
+        await StorageModel.put(storagePath, file.filepath, this.user._id);
+        await db.collection(LESSON_COLL).updateOne({ domainId, tid, _id: lessonId }, {
+            $push: { materials: { id: materialId, label: cleanLabel, url: '', storagePath } },
+            $set: { updatedAt: new Date() },
+        });
+        this.response.redirect = this.url('dtoj_scratch_lesson_edit', { tid, lessonId });
+    }
+}
+
+class ScratchStartProjectHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson) throw new AccessDeniedError();
+        const file = this.request.files?.file;
+        if (!file || !/\.sb3$/i.test(String(file.originalFilename || ''))) {
+            throw new ValidationError('file', null, '请选择有效的 .sb3 Scratch 起始项目。');
+        }
+        await validateUploadedProject(file.filepath, file.size);
+        const storagePath = `scratch-start/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${randomUUID()}.sb3`;
+        await StorageModel.put(storagePath, file.filepath, this.user._id);
+        await db.collection(LESSON_COLL).updateOne({ domainId, tid, _id: lessonId }, {
+            $set: { startingProjectPath: storagePath, updatedAt: new Date() },
+        });
+        if (lesson.startingProjectPath) await StorageModel.del([lesson.startingProjectPath], this.user._id);
+        this.response.redirect = this.url('dtoj_scratch_lesson_edit', { tid, lessonId });
+    }
+}
+
+class ScratchMaterialFileHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('materialId', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, materialId: ObjectId) {
+        await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        const material = lesson?.materials.find((item) => item.id?.equals(materialId) && item.storagePath);
+        if (!material?.storagePath) throw new AccessDeniedError();
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        const extension = path.extname(material.storagePath).toLowerCase();
+        const types: Record<string, string> = {
+            '.pdf': 'application/pdf', '.ppt': 'application/vnd.ms-powerpoint',
+            '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+            '.doc': 'application/msword', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.mp4': 'video/mp4',
+        };
+        this.response.type = types[extension] || 'application/octet-stream';
+        this.response.disposition = `attachment; filename="${encodeURIComponent(material.label)}"`;
+        this.response.body = await StorageModel.get(material.storagePath);
+    }
+}
+
+class ScratchFileHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    @param('kind', Types.Name)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, sid: ObjectId, kind: string) {
+        const { course } = await getScratchTraining(domainId, tid);
+        const submission = await db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, _id: sid }) as ScratchSubmissionDoc | null;
+        if (!submission) throw new AccessDeniedError();
+        if (!canReadScratchSubmission(
+            this.user._id, submission.uid, this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+        )) this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const filePath = kind === 'preview' ? submission.previewPath : kind === 'project' ? submission.projectPath : '';
+        if (!filePath) throw new AccessDeniedError();
+        this.response.type = kind === 'preview' ? 'image/png' : 'application/octet-stream';
+        this.response.disposition = kind === 'project' ? `attachment; filename="${course.title}-${submission.version}.sb3"` : 'inline';
+        this.response.body = await StorageModel.get(filePath);
+    }
+}
+
+class ScratchReviewHandler extends DtojDataHandler {
+    @param('q', Types.String, true)
+    async get(domainId: string, _q = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await ensureScratchCourses(domainId);
+        const rows = await db.collection(SUBMISSION_COLL).find({ domainId, status: 'submitted' })
+            .sort({ createdAt: 1 }).limit(200).toArray() as ScratchSubmissionDoc[];
+        const tids = Array.from(new Map(rows.map((row) => [row.tid.toHexString(), row.tid])).values());
+        const lessonsIds = rows.map((row) => row.lessonId);
+        const uids = Array.from(new Set(rows.map((row) => row.uid)));
+        const [tdocs, lessons, users] = await Promise.all([
+            tids.length ? TrainingModel.getMulti(domainId, { docId: { $in: tids } }).toArray() as any : [],
+            lessonsIds.length ? db.collection(LESSON_COLL).find({ domainId, _id: { $in: lessonsIds } }).toArray() as any : [],
+            uids.length ? UserModel.getListForRender(domainId, uids, this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO)) : {},
+        ]);
+        const titles = new Map<string, string>(tdocs.map((tdoc: any): [string, string] => [tdoc.docId.toHexString(), tdoc.title]));
+        const lessonTitles = new Map<string, string>(lessons.map((lesson: any): [string, string] => [lesson._id.toHexString(), lesson.title]));
+        this.view('dtoj_scratch_review', {
+            pageName: 'dtoj_training_scratch',
+            rows: rows.map((row) => ({
+                id: row._id.toHexString(),
+                tid: row.tid.toHexString(),
+                lessonId: row.lessonId.toHexString(),
+                courseTitle: titles.get(row.tid.toHexString()) || 'Scratch课程',
+                lessonTitle: lessonTitles.get(row.lessonId.toHexString()) || '课时',
+                student: (users as any)[row.uid]?.uname || `学生 ${row.uid}`,
+                uid: row.uid,
+                version: row.version,
+                createdAt: row.createdAt,
+                previewUrl: row.previewPath
+                    ? this.url('dtoj_scratch_file', {
+                        tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'preview',
+                    }) : '',
+                projectUrl: this.url('dtoj_scratch_file', {
+                    tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'project',
+                }),
+                reviewUrl: this.url('dtoj_scratch_review_item', { tid: row.tid, lessonId: row.lessonId, sid: row._id }),
+            })),
+            trainingUrl: this.url('dtoj_scratch_training'),
+        });
+    }
+}
+
+class ScratchReviewItemHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, sid: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const { course } = await getScratchTraining(domainId, tid);
+        const [lesson, submission] = await Promise.all([
+            db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as any,
+            db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, _id: sid }) as any,
+        ]);
+        if (!lesson || !submission) throw new AccessDeniedError();
+        const student = await UserModel.getListForRender(domainId, [submission.uid], this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO)) as any;
+        this.view('dtoj_scratch_review_item', {
+            pageName: 'dtoj_training_scratch',
+            course: { id: tid.toHexString(), title: course.title },
+            lesson: { id: lessonId.toHexString(), title: lesson.title },
+            submission: {
+                id: sid.toHexString(), uid: submission.uid, version: submission.version,
+                status: submission.status, feedback: submission.feedback,
+                reviewable: submission.status === 'submitted',
+                previewUrl: submission.previewPath ? this.url('dtoj_scratch_file', { tid, lessonId, sid, kind: 'preview' }) : '',
+                projectUrl: this.url('dtoj_scratch_file', { tid, lessonId, sid, kind: 'project' }),
+                updatedAt: submission.updatedAt,
+            },
+            studentName: student[submission.uid]?.uname || `学生 ${submission.uid}`,
+            reviewUrl: this.url('dtoj_scratch_review_item', { tid, lessonId, sid }),
+            queueUrl: this.url('dtoj_scratch_review'),
+        });
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    @param('outcome', Types.Name)
+    @param('feedback', Types.Content, true)
+    async postReview(domainId: string, tid: ObjectId, lessonId: ObjectId, sid: ObjectId, outcome: string, feedback = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        if (outcome !== 'approved' && outcome !== 'revise') throw new ValidationError('outcome');
+        if (feedback.length > MAX_FEEDBACK_LENGTH) throw new ValidationError('feedback');
+        await getScratchTraining(domainId, tid);
+        const submission = await db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, _id: sid }) as ScratchSubmissionDoc | null;
+        if (!submission) throw new AccessDeniedError();
+        if (!canReviewScratchSubmission(submission.status)) {
+            if (submission.status === 'approved' || submission.status === 'revise') {
+                await saveProgress(domainId, tid, lessonId, submission.uid, submission.status === 'approved');
+                this.response.redirect = this.url('dtoj_scratch_course', { tid });
+                return;
+            }
+            throw new AccessDeniedError();
+        }
+        const result = await db.collection(SUBMISSION_COLL).updateOne({
+            domainId, tid, lessonId, _id: sid, status: 'submitted',
+        }, {
+            $set: {
+                status: outcome,
+                feedback: feedback.trim(),
+                reviewer: this.user._id,
+                reviewedAt: new Date(),
+                updatedAt: new Date(),
+            },
+        });
+        if (result.modifiedCount) {
+            await saveProgress(domainId, tid, lessonId, submission.uid, outcome === 'approved');
+        } else {
+            const reviewed = await db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, _id: sid }) as ScratchSubmissionDoc | null;
+            if (!reviewed || (reviewed.status !== 'approved' && reviewed.status !== 'revise')) throw new AccessDeniedError();
+            await saveProgress(domainId, tid, lessonId, reviewed.uid, reviewed.status === 'approved');
+        }
+        this.response.redirect = this.url('dtoj_scratch_course', { tid });
+    }
+}
+
+export async function applyScratch(ctx: Context) {
+    ctx.Route('dtoj_scratch_training', '/training/scratch', ScratchTrainingHandler, PERM.PERM_VIEW_TRAINING);
+    ctx.Route('dtoj_scratch_review', '/training/scratch/review', ScratchReviewHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_course', '/training/scratch/:tid', ScratchCourseHandler, PERM.PERM_VIEW_TRAINING);
+    ctx.Route(
+        'dtoj_scratch_lesson_edit', '/training/scratch/:tid/lesson/:lessonId/edit',
+        ScratchLessonEditHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_lesson', '/training/scratch/:tid/lesson/:lessonId',
+        ScratchLessonHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_editor', '/training/scratch/:tid/lesson/:lessonId/editor',
+        ScratchEditorHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_project', '/training/scratch/:tid/lesson/:lessonId/project',
+        ScratchProjectHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_save', '/training/scratch/:tid/lesson/:lessonId/save',
+        ScratchSaveHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_material_upload', '/training/scratch/:tid/lesson/:lessonId/material',
+        ScratchMaterialUploadHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_start_project', '/training/scratch/:tid/lesson/:lessonId/start-project',
+        ScratchStartProjectHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_asset', '/training/scratch/:tid/lesson/:lessonId/asset/:assetId/:format',
+        ScratchAssetHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_material_file', '/training/scratch/:tid/lesson/:lessonId/material/:materialId',
+        ScratchMaterialFileHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_file', '/training/scratch/:tid/lesson/:lessonId/submission/:sid/:kind',
+        ScratchFileHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_review_item', '/training/scratch/review/:tid/:lessonId/:sid',
+        ScratchReviewItemHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_complete', '/training/scratch/:tid/lesson/:lessonId/complete',
+        ScratchLessonHandler, PERM.PERM_VIEW_TRAINING,
+    );
+}

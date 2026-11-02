@@ -1,0 +1,45 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .scratch-workspace {
+    position: fixed; inset: 0; z-index: 80; display: grid; grid-template-rows: 48px minmax(0, 1fr);
+    background: #e5f0ff; color: #1d2c3d;
+  }
+  .scratch-toolbar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; background: #4c97ff; color: #fff; }
+  .scratch-toolbar-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex: 1; }
+  .scratch-toolbar-title a { flex: none; color: #fff; font-size: 13px; font-weight: 750; text-decoration: none; }
+  .scratch-toolbar-title h1 { margin: 0; overflow: hidden; color: #fff; font-size: 15px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+  .scratch-toolbar button,.scratch-toolbar label { display: inline-flex; min-height: 32px; align-items: center; justify-content: center; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(255,255,255,.18); color: #fff; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
+  .scratch-toolbar button:hover,.scratch-toolbar label:hover { background: rgba(255,255,255,.28); }
+  .scratch-toolbar button.is-primary { background: #fff; color: #2d6fbf; }
+  .scratch-toolbar button.is-submit { background: #0f8a4b; color: #fff; }
+  .scratch-toolbar button:disabled { opacity: .58; cursor: wait; }
+  .scratch-toolbar input[type=file] { display: none; }
+  .scratch-status { display: none; }
+  #scratch-editor-root { min-width: 0; min-height: 0; overflow: hidden; background: #e5f0ff; }
+  #scratch-editor-root .gui { height: 100%; }
+  .scratch-license { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (max-width: 700px) {
+    .scratch-toolbar { gap: 6px; padding: 0 8px; }
+    .scratch-toolbar-title h1 { font-size: 13px; }
+    .scratch-toolbar button,.scratch-toolbar label { padding: 0 8px; }
+  }
+</style>
+<main id="scratch-workspace" class="scratch-workspace"
+  data-save-url="{{ saveUrl }}" data-load-url="{{ loadUrl }}" data-asset-base-url="{{ assetBaseUrl }}">
+  <header class="scratch-toolbar">
+    <div class="scratch-toolbar-title"><a href="{{ backUrl }}">返回课时</a><h1>{{ lesson.title }}</h1></div>
+    <label for="scratch-import">导入</label><input id="scratch-import" type="file" accept=".sb3,application/x.scratch.sb3,application/zip">
+    <button id="scratch-export" type="button">导出</button>
+    <button id="scratch-save" class="is-primary" type="button">保存</button>
+    <button id="scratch-submit" class="is-submit" type="button">提交</button>
+    <span id="scratch-status" class="scratch-status" role="status" aria-live="polite">正在载入 Scratch 编辑器…</span>
+  </header>
+  <div id="scratch-editor-root" aria-label="Scratch 图形化编程编辑器"></div>
+  <p class="scratch-license">编辑器使用 Scratch Foundation 发布的 Scratch GUI 15.3.0（AGPL-3.0-only）。作品保存在当前 MaHao 账号下。</p>
+</main>
+<script src="/static/scratch-editor/scratch-gui-standalone.js"></script>
+<script src="/static/scratch-editor/mahao-scratch-editor.js?v=4"></script>
+{% endblock %}

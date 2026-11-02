@@ -1,0 +1,75 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .sc-page { --brand: var(--accent); --brand-deep: var(--note-ink); display: grid; gap: 28px; color: var(--ink); }
+  .sc-head { display: flex; align-items: end; justify-content: space-between; gap: 20px; }
+  .sc-head h1 { margin: 0; font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: clamp(32px, 4vw, 48px); font-weight: 800; line-height: 1.12; letter-spacing: -.04em; }
+  .sc-head p { max-width: 46rem; margin: 10px 0 0; color: var(--muted); line-height: 1.75; }
+  .sc-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .sc-tabs a { display: inline-flex; align-items: center; min-height: 38px; padding: 0 16px; border: 1px solid var(--line); border-radius: 999px; color: var(--muted); font-size: 14px; font-weight: 750; text-decoration: none; }
+  .sc-tabs a:hover { border-color: var(--brand); color: var(--brand-deep); }
+  .sc-tabs a.is-on { border-color: var(--brand); background: var(--brand); color: #fff; }
+  .sc-head-tools { display: flex; flex-wrap: wrap; gap: 10px; }
+  .sc-button { display: inline-flex; align-items: center; justify-content: center; min-height: 42px; padding: 0 17px; border: 1px solid var(--line); border-radius: 12px; background: #fff; color: var(--ink); font-size: 14px; font-weight: 750; text-decoration: none; cursor: pointer; }
+  .sc-button:hover { border-color: var(--brand); color: var(--brand-deep); }
+  .sc-button.is-primary { border-color: var(--brand); background: var(--brand); color: #fff; }
+  .sc-course-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+  .sc-card { display: flex; min-height: 290px; flex-direction: column; overflow: hidden; border: 1px solid rgba(160, 177, 196, .4); border-radius: 24px; background: #fff; box-shadow: 0 14px 34px rgba(44, 64, 89, .07); color: inherit; text-decoration: none; transition: transform .18s ease, box-shadow .18s ease; }
+  .sc-card:hover { transform: translateY(-3px); box-shadow: 0 20px 42px rgba(44, 64, 89, .12); }
+  .sc-card-top { position: relative; min-height: 118px; padding: 24px 26px 18px; overflow: hidden; background: linear-gradient(135deg, #dcecf0, #e8eefa 72%, #f5edf1); }
+  .sc-card-top::after { position: absolute; right: -30px; bottom: -92px; width: 220px; height: 220px; border: 1px solid rgba(53, 108, 137, .16); border-radius: 50%; box-shadow: 0 0 0 18px rgba(255, 255, 255, .12), 0 0 0 42px rgba(255, 255, 255, .12); content: ""; }
+  .sc-card-top p { position: relative; z-index: 1; margin: 0 0 10px; color: #436476; font-size: 13px; font-weight: 750; }
+  .sc-card-top h2 { position: relative; z-index: 1; margin: 0; color: #17394c; font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: 26px; font-weight: 800; line-height: 1.2; letter-spacing: -.03em; }
+  .sc-card-body { display: flex; flex: 1; flex-direction: column; gap: 13px; padding: 19px 24px 21px; }
+  .sc-card-body > p { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+  .sc-card-meta { display: flex; flex-wrap: wrap; gap: 8px; }
+  .sc-card-meta span { padding: 6px 10px; border-radius: 999px; background: #f0f4f8; color: #526277; font-size: 12px; font-weight: 750; }
+  .sc-progress { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 700; }
+  .sc-progress b { height: 7px; flex: 1; overflow: hidden; border-radius: 999px; background: #e6ebf1; }
+  .sc-progress i { display: block; height: 100%; border-radius: inherit; background: #36a389; }
+  .sc-card-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: auto; padding-top: 3px; color: var(--muted); font-size: 13px; font-weight: 700; }
+  .sc-card-footer strong { color: var(--brand-deep); }
+  .sc-source-note { padding: 13px 16px; border: 1px solid #dce6ef; border-radius: 14px; background: #f5f8fb; color: #526277; font-size: 13px; line-height: 1.65; }
+  .sc-source-note a { color: var(--brand-deep); font-weight: 750; }
+  @media (max-width: 760px) {
+    .sc-head { align-items: flex-start; flex-direction: column; }
+    .sc-course-grid { grid-template-columns: 1fr; }
+    .sc-card { min-height: 0; }
+  }
+</style>
+<main class="sc-page dtoj-skin">
+  <header class="sc-head">
+    <div>
+      <h1>Scratch 训练</h1>
+      <p>从角色、事件和运动积木开始，逐步创作互动作品。每门课按源站目录保留阶段与课时顺序；缺少核验材料的课时会明确标出待补。</p>
+      <nav class="sc-tabs" aria-label="训练语言">
+        <a href="{{ cppTrainingUrl }}">C++训练</a>
+        <a href="{{ pythonTrainingUrl }}">Python训练</a>
+        <a class="is-on" href="{{ scratchTrainingUrl }}" aria-current="page">Scratch训练</a>
+      </nav>
+    </div>
+    <div class="sc-head-tools">
+      {% if canReview %}<a class="sc-button" href="{{ reviewUrl }}">待审核作品</a>{% endif %}
+    </div>
+  </header>
+  <section class="sc-course-grid" aria-label="Scratch课程列表">
+    {% for c in courses %}
+    <a class="sc-card" href="{{ url('dtoj_scratch_course', tid=c.id) }}">
+      <div class="sc-card-top">
+        <p>{{ c.grade }}</p>
+        <h2>{{ c.title }}</h2>
+      </div>
+      <div class="sc-card-body">
+        <p>{{ c.description }}</p>
+        <div class="sc-card-meta"><span>{{ c.stages }} 个阶段</span><span>{{ c.lessons }} 节课</span><span>{% if c.enrolled %}已报名{% else %}可报名{% endif %}</span></div>
+        {% if c.enrolled %}<div class="sc-progress"><b><i style="width: {{ c.progress }}%"></i></b><span>{{ c.completed }}/{{ c.lessons }} 已完成</span></div>{% endif %}
+        {% if c.sourceNote %}<p class="sc-source-note">目录核对：{{ c.sourceNote }}</p>{% endif %}
+        <footer class="sc-card-footer"><span>来源：<strong>5A启码</strong></span><strong>查看课程 →</strong></footer>
+      </div>
+    </a>
+    {% endfor %}
+  </section>
+</main>
+{% endblock %}

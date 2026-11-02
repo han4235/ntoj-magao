@@ -1,0 +1,330 @@
+{% set page_name = pageName %}
+{% set client_page_name = 'problem_detail' %}
+{% extends "layout/basic.html" %}
+{% block content %}
+<script>
+{{ set(UiContext, {
+  problemId: lesson.id,
+  problemNumId: lesson.id,
+  codeLang: 'py.py3',
+  codeTemplate: lesson.sampleCode or '',
+  pdoc: {
+    domainId: handler.args.domainId,
+    docId: lesson.id,
+    pid: lesson.id,
+    title: lesson.title,
+    tag: [],
+    config: { type: 'default' }
+  }
+}) }}
+{{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + (handler.user._id or 0) + "&pid=" + lesson.id + "&domainId=" + handler.args.domainId) }}
+{{ set(UiContext, 'postSubmitUrl', '') }}
+{{ set(UiContext, 'canViewRecord', false) }}
+</script>
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-problem { display: flex; flex-direction: column; gap: 12px; }
+  .dtoj-problem-back { margin: 0; }
+  .dtoj-problem-back a { color: var(--muted); font-weight: 700; text-decoration: none; }
+  .dtoj-problem-back a:hover { color: var(--brand-deep); }
+  .dtoj-problem-layout { display: grid; grid-template-columns: minmax(0, 1fr) 332px; gap: 22px; align-items: start; }
+  .dtoj-problem aside { position: static; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+  .dtoj-page .dtoj-problem .dtoj-panel { background: rgba(255, 255, 255, 0.92); }
+  .dtoj-problem-main { padding: 24px 24px 32px; }
+  .dtoj-problem-titleline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .dtoj-problem-modes { display: flex; align-items: center; gap: 8px; margin-left: auto; flex: none; }
+  .dtoj-problem-modes button {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 34px; padding: 0 14px;
+    border: 1px solid rgba(30, 41, 59, 0.1); border-radius: 999px; background: #f4f7fb; color: #243044;
+    font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+  .dtoj-problem-modes button.is-on { background: #172237; border-color: #172237; color: #f6f8fd; }
+  .dtoj-problem.is-focus aside { display: none; }
+  .dtoj-problem.is-focus .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
+  .dtoj-problem-main .section__title {
+    flex: 1; margin: 0; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 28px; font-weight: 760; letter-spacing: -0.03em; line-height: 1.3;
+  }
+  .dtoj-problem .problem-content { margin-top: 20px; }
+  .dtoj-problem .typo { color: var(--ink); font-size: 16px; line-height: 1.85; }
+  .dtoj-problem .typo h2, .dtoj-problem .typo h3 {
+    margin: 32px 0 8px; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 22px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.35;
+  }
+  .dtoj-problem .typo h3 { font-size: 18px; }
+  .dtoj-problem .typo > h2:first-child { margin-top: 20px; }
+  .dtoj-problem .typo p, .dtoj-problem .typo li { max-width: none; }
+  .dtoj-problem .typo .dtoj-meta { margin: 0 0 8px; }
+  .dtoj-problem .typo .dtoj-meta b { font-weight: 700; }
+  .dtoj-problem .typo pre {
+    max-width: none; margin: 8px 0 0; padding: 14px 16px; border-radius: 12px; background: #f4f7fb; overflow: auto;
+  }
+  .dtoj-problem .typo pre, .dtoj-problem .typo pre code {
+    color: var(--ink);
+    font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-size: 16px; font-weight: 400; line-height: 1.85; white-space: pre-wrap;
+  }
+  .dtoj-turtle-banner { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 18px; padding: 16px 18px; border-radius: 14px; background: #edf4ff; }
+  .dtoj-turtle-banner strong { color: #17468e; font-size: 18px; }
+  .dtoj-turtle-banner p { margin: 5px 0 0; color: #617187; line-height: 1.65; }
+  .dtoj-turtle-run-step { display: inline-flex; align-items: center; min-height: 36px; margin-top: 10px; padding: 0 14px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; font: inherit; font-size: 14px; font-weight: 800; cursor: pointer; }
+  .dtoj-turtle-run-step:hover { background: #1d4ed8; }
+  .dtoj-turtle-run-step:disabled { cursor: wait; opacity: 0.7; }
+  .dtoj-turtle-dialog[hidden] { display: none !important; }
+  .dtoj-turtle-dialog { position: fixed; z-index: 1500; inset: 0; display: grid; place-items: center; padding: 24px; background: rgba(23, 35, 52, .48); }
+  .dtoj-turtle-dialog-panel { display: grid; width: min(1120px, 100%); height: min(820px, 90vh); grid-template-rows: auto minmax(0, 1fr); overflow: hidden; border: 1px solid #d5dfe8; border-radius: 18px; background: #fff; box-shadow: 0 24px 80px rgba(12, 27, 44, .24); }
+  .dtoj-turtle-dialog-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 18px; border-bottom: 1px solid #e3e9ef; }
+  .dtoj-turtle-dialog-head h3 { margin: 0; color: var(--ink); font-size: 16px; }
+  .dtoj-turtle-dialog-close { width: 36px; height: 36px; border: 0; border-radius: 9px; background: #f2f5f8; color: #3f5367; font-size: 20px; cursor: pointer; }
+  .dtoj-turtle-dialog-body { display: grid; min-height: 0; grid-template-columns: minmax(280px, .8fr) minmax(320px, 1.2fr); }
+  .dtoj-turtle-editor { display: flex; min-height: 0; flex-direction: column; padding: 16px; border-right: 1px solid #e3e9ef; }
+  .dtoj-turtle-editor label { margin-bottom: 8px; color: #526577; font-size: 13px; font-weight: 700; }
+  .dtoj-turtle-editor textarea { flex: 1 1 auto; min-height: 160px; resize: vertical; padding: 12px; border: 1px solid #cbd6e0; border-radius: 10px; background: #fbfcfe; color: #1f2937; font: 13px/1.65 ui-monospace, monospace; }
+  .dtoj-turtle-dialog-preview { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+  .dtoj-side-related { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  .dtoj-side-related-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .dtoj-side-related-head h2 { margin: 0; font-size: 16px; font-weight: 800; }
+  .dtoj-side-related-head span { color: var(--muted); font-size: 13px; }
+  .dtoj-side-relgroup { display: flex; align-items: center; gap: 8px; margin: 14px 0 0; color: var(--muted); font-size: 13px; }
+  .dtoj-side-relgroup b { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 7px; background: #e8eef5; color: #526070; font-size: 12px; }
+  .dtoj-side-rel { display: flex; align-items: center; gap: 10px; min-height: 52px; margin-top: 8px; padding: 0 12px 0 8px; border-radius: 12px; color: var(--ink); text-decoration: none; }
+  .dtoj-side-rel:hover { background: #f4f7fb; }
+  .dtoj-side-rel span { flex: 1; min-width: 0; font-size: 14px; font-weight: 650; }
+  .dtoj-side-card { padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  .dtoj-side-card h2 { margin: 0; color: var(--ink); font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; font-size: 16px; font-weight: 800; line-height: 1.3; }
+  .dtoj-side-id { display: flex; justify-content: space-between; gap: 12px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-side-id b { color: var(--ink); font-weight: 800; }
+  .dtoj-side-stats { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 14px 0 0; }
+  .dtoj-side-stats div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .dtoj-side-stats span:first-child { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-side-stats span:last-child { color: var(--ink); font-size: 16px; font-weight: 800; }
+  .dtoj-side-line { display: flex; flex-wrap: wrap; gap: 8px 14px; margin-top: 14px; color: var(--muted); font-size: 13px; }
+  .dtoj-side-line b { color: var(--ink); font-weight: 800; }
+  .dtoj-side-tags { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .dtoj-side-tags b { color: var(--ink); }
+  .dtoj-side-taglist { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .dtoj-side-taglist span { display: inline-flex; align-items: center; min-height: 28px; padding: 0 10px; border-radius: 999px; background: #f4f7fb; color: var(--ink); font-size: 13px; font-weight: 700; }
+  .dtoj-side-submit-card { padding: 10px; border: 1px solid var(--line); border-radius: 16px; background: #fff; box-shadow: 0 12px 28px rgba(28, 39, 64, 0.06); }
+  .dtoj-side-submit { display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; border-radius: 10px; background: var(--brand); color: #fff; font-size: 16px; font-weight: 800; text-decoration: none; }
+  a.dtoj-side-submit, a.dtoj-side-submit:visited, a.dtoj-side-submit:hover, a.dtoj-side-submit:active { color: #fff; }
+  a.dtoj-side-submit:hover { background: var(--brand-deep); }
+  .dtoj-side-submit-hint { padding: 8px 6px 2px; color: var(--muted); font-size: 13px; line-height: 1.55; text-align: center; }
+  .dtoj-problem .section.side { background: #fff; }
+  .dtoj-problem .section--problem-sidebar { padding: 10px 8px; border: 1px solid var(--line); border-radius: 16px; }
+  .dtoj-problem .section--problem-sidebar ol.menu { margin: 0; padding: 0; list-style: none; }
+  .dtoj-problem .section--problem-sidebar .menu__link { display: flex; align-items: center; min-height: 44px; padding: 0 12px; border-radius: 10px; color: #3c4b5e; font-size: 16px; font-weight: 650; text-decoration: none; }
+  .dtoj-problem .section--problem-sidebar a.menu__link:hover { background: #f4f7fb; color: #243044; }
+  body.mode--scratchpad { --dtoj-nav-bottom: 0px; }
+  body.mode--scratchpad .scratchpad-container {
+    position: fixed !important; left: 0 !important; top: var(--dtoj-nav-bottom, 45px) !important;
+    width: 100% !important; height: calc(100% - var(--dtoj-nav-bottom, 45px)) !important;
+    z-index: 400; display: flex !important; flex-direction: column; background: #e8eef5;
+  }
+  body.mode--scratchpad #scratchpad { position: relative !important; flex: 1; min-height: 0; width: auto !important; opacity: 1; }
+  .dtoj-ide-bar, .dtoj-ide-foot { display: none; }
+  body.mode--scratchpad .dtoj-ide-bar, body.mode--scratchpad .dtoj-ide-foot { display: flex; }
+  .dtoj-ide-bar { align-items: center; gap: 12px; height: 56px; padding: 0 16px; background: #fff; border-bottom: 1px solid rgba(30, 41, 59, 0.09); flex: none; }
+  .dtoj-ide-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #111827; font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: 22px; font-weight: 760; }
+  .dtoj-ide-pages { display: flex; gap: 8px; }
+  .dtoj-ide-pages button, .dtoj-ide-back { min-height: 36px; padding: 0 14px; border: 1px solid rgba(30, 41, 59, 0.12); border-radius: 11px; background: #fff; color: #243044; font-weight: 700; cursor: pointer; }
+  .dtoj-ide-pages button.is-on { background: #e7eefc; color: #2563eb; border-color: transparent; }
+  .dtoj-ide-back { margin-left: auto; }
+  .dtoj-ide-foot { align-items: center; gap: 16px; height: 32px; padding: 0 16px; background: #fff; border-top: 1px solid rgba(30, 41, 59, 0.09); color: #5f6b7a; font-size: 12px; font-weight: 700; }
+  @media (max-width: 980px) {
+    .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-problem-main { padding: 16px; }
+    .dtoj-turtle-workshop { align-items: flex-start; flex-direction: column; }
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-problem is-wide"{% if course.pythonTask == 'program' %} data-program-page{% endif %}>
+      <p class="dtoj-problem-back"><a href="{{ courseUrl }}">返回训练</a></p>
+      <div class="dtoj-problem-layout">
+        <div>
+          <div class="section dtoj-panel dtoj-problem-main">
+            <div class="section__header">
+              <div class="dtoj-problem-titleline">
+                <h1 class="section__title">{{ lesson.title }}</h1>
+                {% if course.pythonTask == 'program' %}
+                <div class="dtoj-problem-modes">
+                  <button type="button" data-problem-focus>纯享模式</button>
+                  <button type="button" data-problem-wide>展开题目</button>
+                </div>
+                {% endif %}
+              </div>
+            </div>
+            <div class="problem-content-container"><div class="problem-content">
+              <div class="typo">
+                {% if course.pythonTask == 'program' %}
+                <h2>题目描述</h2>
+                {% if lesson.summary %}<p>{{ lesson.summary }}</p>{% endif %}
+                {% if lesson.exercise %}<p>{{ lesson.exercise }}</p>{% endif %}
+                {% if lesson.activity %}
+                <h2>提示</h2>
+                <p>{{ lesson.activity }}</p>
+                {% endif %}
+                {% if lesson.workedExample %}
+                <h2>样例说明</h2>
+                <p>{{ lesson.workedExample }}</p>
+                {% endif %}
+                {% if lesson.sampleCode %}<pre hidden><code data-turtle-code>{{ lesson.sampleCode }}</code></pre>{% endif %}
+                {% else %}
+                <p class="dtoj-meta">课程：<b>{{ course.title }}</b>　章节：<b>{{ chapterTitle }}</b></p>
+                {% if lesson.summary %}<p>{{ lesson.summary }}</p>{% endif %}
+                {% if lesson.objectives and lesson.objectives.length %}
+                <h2>学习目标</h2>
+                <ul>{% for item in lesson.objectives %}<li>{{ item }}</li>{% endfor %}</ul>
+                {% endif %}
+                {% if lesson.activity %}
+                <h2>课堂讲解</h2>
+                <p>{{ lesson.activity }}</p>
+                {% endif %}
+                {% if lesson.workedExample %}
+                <h2>分步示例</h2>
+                <p>{{ lesson.workedExample }}</p>
+                {% endif %}
+                {% if lesson.sampleCode %}
+                <h2>示例代码</h2>
+                <pre><code data-turtle-code>{{ lesson.sampleCode }}</code></pre>
+                {% endif %}
+                {% if lesson.exercise %}
+                <h2>课后练习</h2>
+                <p>{{ lesson.exercise }}</p>
+                {% endif %}
+                {% endif %}
+              </div>
+            </div></div>
+          </div>
+        </div>
+        <aside>
+          <section class="section side dtoj-side-card">
+            <h2>题目信息</h2>
+            {% if course.pythonTask == 'program' %}
+            <div class="dtoj-side-id">
+              <span>ID <b>{{ lesson.index }}</b></span>
+              <span>类型 <b>传统题</b></span>
+            </div>
+            <div class="dtoj-side-stats">
+              <div><span>提交</span><span>0</span></div>
+              <div><span>通过</span><span>0</span></div>
+              <div><span>时间限制</span><span>1000ms</span></div>
+              <div><span>内存限制</span><span>256MiB</span></div>
+            </div>
+            <div class="dtoj-side-line">
+              <span>难度 <b>暂无</b></span>
+              <span>通过率 <b>—</b></span>
+              <span>历史记录 <b>暂无</b></span>
+            </div>
+            {% else %}
+            <div class="dtoj-side-id">
+              <span>课次 <b>{{ lesson.index }}</b></span>
+              <span>类型 <b>{{ course.pythonTaskLabel or 'Python' }}</b></span>
+            </div>
+            <div class="dtoj-side-stats">
+              <div><span>阶段</span><span>{{ course.direction or '未分类' }}</span></div>
+              <div><span>主题</span><span>{{ course.kind or '未分类' }}</span></div>
+              <div><span>课时</span><span>{{ lesson.periods or 1 }}</span></div>
+              <div><span>进度</span><span>{% if lesson.completed %}已完成{% else %}未完成{% endif %}</span></div>
+            </div>
+            <div class="dtoj-side-line"><span>课程 <b>{{ course.title }}</b></span></div>
+            {% endif %}
+            {% if lesson.concepts and lesson.concepts.length %}
+            <div class="dtoj-side-tags"><span>标签 <b>{{ lesson.concepts.length }}</b></span></div>
+            <div class="dtoj-side-taglist">{% for tag in lesson.concepts %}<span>{{ tag }}</span>{% endfor %}</div>
+            {% endif %}
+          </section>
+          {% if lesson.sampleCode %}
+          <div class="dtoj-side-submit-card">
+            <a class="dtoj-side-submit" href="javascript:;" name="problem-sidebar__open-scratchpad">
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg>
+              {% if course.pythonTask == 'program' %}递交{% else %}进入编辑器保存作品{% endif %}
+            </a>
+            {% if course.pythonTask != 'program' %}
+            <div class="dtoj-side-submit-hint">打开和普通题目一样的在线编程界面，示例代码会带进去。</div>
+            {% endif %}
+          </div>
+          {% endif %}
+          <div class="section side section--problem-sidebar">
+            <ol class="menu">
+              {% if lesson.sampleCode %}
+              <li class="menu__item"><a class="menu__link" href="javascript:;" name="problem-sidebar__open-scratchpad">{% if course.pythonTask == 'program' %}进入在线编程模式 (Alt+E){% else %}进入在线编程模式{% endif %}</a></li>
+              {% endif %}
+              <li class="menu__item"><a class="menu__link" href="{{ courseUrl }}">返回课程</a></li>
+            </ol>
+          </div>
+          <section class="section side dtoj-side-related">
+            <div class="dtoj-side-related-head"><h2>相关</h2><span>1 项</span></div>
+            <p class="dtoj-side-relgroup">训练 <b>1</b></p>
+            <a class="dtoj-side-rel" href="{{ courseUrl }}#chapter-{{ chapterIndex }}">
+              <span>{{ course.title }} · 第 {{ chapterIndex }} 章 {{ chapterTitle }}</span>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.8" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+            </a>
+          </section>
+        </aside>
+      </div>
+    </div>
+  </div>
+</div>
+<div style="display:none" class="outer-loader-container"><div class="loader"></div></div>
+<div class="scratchpad-container" style="display:none">
+  <div style="display:none" class="loader-container"><div class="loader"></div></div>
+  <header class="dtoj-ide-bar">
+    <strong class="dtoj-ide-title">{{ lesson.title }}</strong>
+    <div class="dtoj-ide-pages">
+      <button type="button" data-ide-page="problem" class="is-on">题目</button>
+    </div>
+    <button type="button" class="dtoj-ide-back" name="problem-sidebar__quit-scratchpad">返回题目</button>
+  </header>
+  <div id="scratchpad" style="opacity:0"></div>
+  <footer class="dtoj-ide-foot">
+    <span>F9 自测</span>
+    {% if course.pythonTask == 'program' %}<span>F10 递交</span>{% endif %}
+    <span>Alt+Q 返回</span>
+  </footer>
+</div>
+<script>
+(function () {
+  function fillCode() {
+    if (!window.store) return false;
+    var code = document.querySelector('[data-turtle-code]');
+    window.store.dispatch({ type: 'SCRATCHPAD_EDITOR_SET_LANG', payload: 'py.py3' });
+    window.store.dispatch({ type: 'SCRATCHPAD_EDITOR_UPDATE_CODE', payload: code ? (code.textContent || '') : '' });
+    return true;
+  }
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('[name="problem-sidebar__open-scratchpad"]');
+    if (!button) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      if (fillCode() || ++tries > 40) clearInterval(timer);
+    }, 200);
+  });
+  function hideTurtleButton() {
+    document.querySelectorAll('button').forEach(function (button) {
+      if ((button.textContent || '').indexOf('海龟绘图') >= 0) button.style.display = 'none';
+    });
+  }
+  new MutationObserver(hideTurtleButton).observe(document.body, { childList: true, subtree: true });
+  document.addEventListener('DOMContentLoaded', function () {
+    var root = document.querySelector('.dtoj-problem');
+    var focusBtn = document.querySelector('[data-problem-focus]');
+    var wideBtn = document.querySelector('[data-problem-wide]');
+    if (root && focusBtn && wideBtn) {
+      function paint() {
+        var focus = root.classList.contains('is-focus');
+        focusBtn.classList.toggle('is-on', focus);
+        focusBtn.textContent = focus ? '退出纯享' : '纯享模式';
+        wideBtn.hidden = focus;
+        wideBtn.textContent = root.classList.contains('is-wide') ? '收起题目' : '展开题目';
+      }
+      focusBtn.addEventListener('click', function () { root.classList.toggle('is-focus'); paint(); });
+      wideBtn.addEventListener('click', function () { root.classList.toggle('is-wide'); paint(); });
+      paint();
+    }
+  });
+})();
+</script>
+{% endblock %}

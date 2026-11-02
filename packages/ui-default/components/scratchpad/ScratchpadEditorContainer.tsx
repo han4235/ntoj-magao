@@ -48,7 +48,7 @@ export default connect((state: any) => ({
       const config: monaco.editor.IStandaloneEditorConstructionOptions = {
         theme: 'vs-light',
         fontFamily: UserContext.codeFontFamily,
-        fontSize: 20,
+        fontSize: 16,
         tabSize: 4,
         wordWrap: 'on',
         minimap: { enabled: false },

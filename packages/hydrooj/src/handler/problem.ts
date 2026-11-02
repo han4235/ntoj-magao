@@ -783,6 +783,20 @@ export class ProblemManageHandler extends ProblemDetailHandler {
     }
 }
 
+const PROBLEM_KIND_TAGS = ['C++', 'Python', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', '编程题', '教学题'];
+
+function applyProblemKind(tag: string[] = [], lang = 'cpp', pythonKind = '') {
+    const next = tag.filter((item) => !PROBLEM_KIND_TAGS.includes(item));
+    if (lang === 'scratch') next.push('Scratch');
+    else if (lang === 'python') {
+        next.push('Python');
+        if (pythonKind === 'turtle') next.push('Turtle', '海龟绘图', 'Turtle作品');
+        else if (pythonKind === 'teach') next.push('教学题');
+        else next.push('编程题');
+    } else next.push('C++');
+    return next;
+}
+
 export class ProblemEditHandler extends ProblemManageHandler {
     async get() {
         this.response.body.additional_file = sortFiles(this.pdoc.additional_file || []);
@@ -828,6 +842,8 @@ export class ProblemEditHandler extends ProblemManageHandler {
     @post('hidden', Types.Boolean)
     @post('tag', Types.Content, true, null, parseCategory)
     @post('difficulty', Types.PositiveInt, (i) => +i <= 10, true)
+    @post('problemLang', Types.String, true)
+    @post('pythonKind', Types.String, true)
     @post('guidedSourceSolution', Types.String, true)
     @post('guidedAnalysisSections', Types.String, true)
     @post('guidedStageTitle', Types.ArrayOf(Types.String), true)
@@ -836,6 +852,7 @@ export class ProblemEditHandler extends ProblemManageHandler {
     async post(
         domainId: string, pid: string | number, title: string, content: string,
         newPid: string | number = '', hidden = false, tag: string[] = [], difficulty = 0,
+        problemLang = '', pythonKind = '',
         guidedSourceSolution = '', guidedAnalysisSections = '[]', guidedStageTitle: string[] = [],
         guidedStageScore: string[] = [], guidedStageSections: string[] = [],
     ) {
@@ -899,8 +916,12 @@ export class ProblemEditHandler extends ProblemManageHandler {
             this.response.body.guidedSolutionError = error instanceof Error ? error.message : String(error);
             return;
         }
+        if (problemLang === 'python' && !['turtle', 'program', 'teach'].includes(pythonKind)) {
+            throw new ValidationError('pythonKind', null, '请选择 Python 题目类型。');
+        }
+        const nextTag = problemLang ? applyProblemKind(tag ?? [], problemLang, pythonKind) : (tag ?? []);
         const $update: Partial<ProblemDoc> = {
-            title, content, pid: newPid, hidden, tag: tag ?? [], difficulty, html: false, guidedSolution,
+            title, content, pid: newPid, hidden, tag: nextTag, difficulty, html: false, guidedSolution,
         };
         const pdoc = await problem.edit(domainId, this.pdoc.docId, $update);
         this.response.redirect = this.url('problem_detail', { pid: newPid || pdoc.docId });
@@ -1342,13 +1363,30 @@ export class ProblemCreateHandler extends Handler {
     @post('hidden', Types.Boolean)
     @post('difficulty', Types.PositiveInt, (i) => +i <= 10, true)
     @post('tag', Types.Content, true, null, parseCategory)
+    @post('problemLang', Types.String, true)
+    @post('pythonKind', Types.String, true)
+    @post('guidedSourceSolution', Types.String, true)
+    @post('guidedAnalysisSections', Types.String, true)
+    @post('guidedStageTitle', Types.ArrayOf(Types.String), true)
+    @post('guidedStageScore', Types.ArrayOf(Types.String), true)
+    @post('guidedStageSections', Types.ArrayOf(Types.String), true)
     async post(
         domainId: string, title: string, content: string, pid: string | number = '',
-        hidden = false, difficulty = 0, tag: string[] = [],
+        hidden = false, difficulty = 0, tag: string[] = [], problemLang = '', pythonKind = '',
+        guidedSourceSolution = '', guidedAnalysisSections = '[]', guidedStageTitle: string[] = [],
+        guidedStageScore: string[] = [], guidedStageSections: string[] = [],
     ) {
         if (typeof pid !== 'string') pid = `P${pid}`;
         if (pid && await problem.get(domainId, pid)) throw new ProblemAlreadyExistError(pid);
-        const docId = await problem.add(domainId, pid, title, content, this.user._id, tag ?? [], { hidden, difficulty });
+        if (problemLang === 'python' && !['turtle', 'program', 'teach'].includes(pythonKind)) {
+            throw new ValidationError('pythonKind', null, '请选择 Python 题目类型。');
+        }
+        const nextTag = problemLang ? applyProblemKind(tag ?? [], problemLang, pythonKind) : (tag ?? []);
+        const guidedSolution = problemLang === 'cpp'
+            ? parseGuidedSolutionForm(guidedSourceSolution, guidedAnalysisSections, guidedStageTitle, guidedStageScore, guidedStageSections)
+            : null;
+        const docId = await problem.add(domainId, pid, title, content, this.user._id, nextTag, { hidden, difficulty });
+        if (guidedSolution) await problem.edit(domainId, docId, { guidedSolution });
         const files = new Set(Array.from(content.matchAll(/file:\/\/([\w-]+\.[a-zA-Z0-9]+)/g)).map((i) => i[1]));
         const tasks = [];
         for (const file of files) {

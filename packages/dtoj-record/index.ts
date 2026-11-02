@@ -15,7 +15,7 @@ import {
     canViewRecordSourceCode,
 } from './recordAccess';
 import {
-    DtojDataHandler, dropEarlierRoutes, getTurtleArtwork, listTurtleArtworksForProblem,
+    DtojDataHandler, dropEarlierRoutes, getTurtleArtwork, isPythonArtworkProblem, listTurtleArtworksForProblem,
     listTurtleArtworksForRecordList, queryString, studentNotesForUsers,
 } from 'dtoj-ui';
 import {
@@ -70,10 +70,38 @@ function turtleArtworkOutcomeLabel(outcome: string) {
 
 function turtleArtworkRunLabel(status: string) {
     if (status === 'not_run') return '尚未运行';
+    if (status === 'accepted') return '通过';
     if (status === 'completed') return '绘图完成';
     if (status === 'timeout') return '运行超时';
     if (status === 'stopped') return '已停止';
     return '运行失败';
+}
+
+function isTeachArtworkProblem(pdoc: { tag?: string[] } | null | undefined) {
+    const tags = pdoc?.tag || [];
+    return tags.includes('教学题') && !tags.includes('Turtle作品');
+}
+
+async function teachPretestStatus(domainId: string, rows: { _id: any, uid: number, pid: number, code?: string }[]) {
+    const map = new Map<string, number>();
+    if (!rows.length) return map;
+    const records = await RecordModel.getMulti(domainId, {
+        pid: { $in: [...new Set(rows.map((row) => row.pid))] },
+        uid: { $in: [...new Set(rows.map((row) => row.uid))] },
+        contest: RecordModel.RECORD_PRETEST,
+    }).sort({ _id: -1 }).limit(4000).project({ pid: 1, uid: 1, code: 1, status: 1 }).toArray();
+    for (const row of rows) {
+        const code = String(row.code || '').replace(/\r\n/g, '\n').trim();
+        const hit = records.find((record) => record.pid === row.pid && record.uid === row.uid
+            && String(record.code || '').replace(/\r\n/g, '\n').trim() === code);
+        if (hit && typeof hit.status === 'number') map.set(String(row._id), hit.status);
+    }
+    return map;
+}
+
+function teachRunLabel(status: number) {
+    if (status === STATUS.STATUS_ACCEPTED) return '通过';
+    return STATUS_TEXTS[status] || '未通过';
 }
 
 class DtojRecordHandler extends DtojDataHandler {
@@ -153,9 +181,14 @@ class DtojRecordHandler extends DtojDataHandler {
         if (src === 'practice') q.contest = null;
         else if (src === 'contest') q.contest = { $ne: null };
         const canFilterSource = canViewAllRecords || !problemRecordList;
+        const artworkIds = (await ProblemModel.getMulti(domainId, {
+            tag: { $in: ['教学题', 'Turtle作品'] },
+        }).project({ docId: 1 }).toArray()).map((doc) => doc.docId);
+        const artworkOnly = typeof q.pid === 'number' && artworkIds.includes(q.pid);
+        if (!artworkOnly && artworkIds.length && q.pid == null) q.pid = { $nin: artworkIds };
         const projection: Record<string, 1> = {};
         for (const key of RecordModel.PROJECTION_LIST) projection[key] = 1;
-        const [rdocs, rpcount] = invalid
+        const [rdocs, rpcount] = invalid || artworkOnly
             ? [[], 0]
             : await this.paginate(
                 RecordModel.getMulti(domainId, q).sort('_id', -1).project(projection),
@@ -192,7 +225,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 submittedAt: rdoc._id,
             };
         });
-        const isTurtleProblem = !!(pdocForView?.tag || []).includes('Turtle作品');
+        const isTurtleProblem = isPythonArtworkProblem(pdocForView);
         const canViewAllArtworkCodes = isTurtleProblem
             && (canManageArtworkContext || canReadTurtleArtworkCodes(this.user, pdocForView));
         const artworkUids = canViewAllArtworkCodes
@@ -210,12 +243,16 @@ class DtojRecordHandler extends DtojDataHandler {
             const artworkUsers = await UserModel.getList(domainId, submissions.map((row) => row.uid));
             artworkTotal = submissions.length;
             showTurtleArtworkList = true;
+            const teachRows = isTeachArtworkProblem(pdocForView) ? submissions : [];
+            const pretestStatus = await teachPretestStatus(domainId, teachRows);
             artworkRows = submissions.map((row) => ({
                 id: row._id,
                 uid: row.uid,
                 user: artworkUsers[row.uid]?.uname || '—',
                 outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
-                runStatus: turtleArtworkRunLabel(row.runStatus),
+                runStatus: pretestStatus.has(String(row._id))
+                    ? teachRunLabel(pretestStatus.get(String(row._id)))
+                    : turtleArtworkRunLabel(row.runStatus),
                 version: row.version,
                 submittedAt: row.createdAt || row._id,
                 problem: pdocForView.title,
@@ -265,6 +302,12 @@ class DtojRecordHandler extends DtojDataHandler {
                     ]);
                     const homeworkById = new Map(homeworks.map((doc: any) => [doc.docId.toHexString(), doc]));
                     const trainingById = new Map(trainings.map((doc: any) => [doc.docId.toHexString(), doc]));
+                    const teachPids = new Set(Object.values(artworkProblems)
+                        .filter((pdoc: any) => isTeachArtworkProblem(pdoc))
+                        .map((pdoc: any) => pdoc.docId));
+                    const pretestStatus = await teachPretestStatus(
+                        domainId, submissions.filter((row) => teachPids.has(row.pid)),
+                    );
                     artworkRows = submissions.map((row) => {
                         const pdoc = artworkProblems[row.pid];
                         const contextType = row.contextType || (row.tid ? 'homework' : 'problem');
@@ -290,7 +333,9 @@ class DtojRecordHandler extends DtojDataHandler {
                             uid: row.uid,
                             user: artworkUsers[row.uid]?.uname || '—',
                             outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
-                            runStatus: turtleArtworkRunLabel(row.runStatus),
+                            runStatus: pretestStatus.has(String(row._id))
+                                ? teachRunLabel(pretestStatus.get(String(row._id)))
+                                : turtleArtworkRunLabel(row.runStatus),
                             version: row.version,
                             submittedAt: row.createdAt || row._id,
                             problem: visible ? pdoc.title : '不可见题目',
@@ -371,7 +416,7 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             getTurtleArtwork(domainId, sid),
         ]);
         if (!pdoc || !submission || submission.pid !== pdoc.docId
-            || !(pdoc.tag || []).includes('Turtle作品')) throw new NotFoundError('Turtle artwork');
+            || !isPythonArtworkProblem(pdoc)) throw new NotFoundError('Turtle artwork');
 
         const isOwn = submission.uid === this.user._id;
         const contextType = submission.contextType || (submission.tid ? 'homework' : 'problem');
@@ -401,6 +446,14 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
         }
         const udoc = await UserModel.getById(domainId, submission.uid);
+        let runStatus = submission.runStatus;
+        if (isTeachArtworkProblem(pdoc)) {
+            const pretestStatus = await teachPretestStatus(domainId, [submission]);
+            const pretest = pretestStatus.get(String(submission._id));
+            if (pretest != null) {
+                runStatus = pretest === STATUS.STATUS_ACCEPTED ? 'accepted' : 'failed';
+            }
+        }
         let previewUrl = '';
         if (submission.previewPath && await StorageModel.getMeta(submission.previewPath)) {
             previewUrl = await StorageModel.signDownloadLink(
@@ -410,7 +463,7 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
         const contextId = submission.contextId || submission.tid;
         this.view('dtoj_turtle_artwork_record', {
             pdoc,
-            submission,
+            submission: { ...submission, runStatus },
             udoc,
             previewUrl,
             contextType,

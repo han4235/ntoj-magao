@@ -2,7 +2,7 @@
 {% extends "layout/basic.html" %}
 {% import "components/paginator.html" as paginator with context %}
 {% macro course_card(c) %}
-<a class="dtoj-course" draggable="false" data-id="{{ c.id }}" href="{{ url('dtoj_training_detail', tid=c.id) }}?part=练习">
+<a class="dtoj-course" draggable="false" data-id="{{ c.id }}" href="{% if c.href %}{{ c.href }}{% else %}{{ url('dtoj_training_detail', tid=c.id) }}?part={{ '讲义' if c.lessons else '练习' }}{% endif %}">
   <div class="dtoj-course-hero">
     <svg class="dtoj-course-lines" viewBox="0 0 320 180" aria-hidden="true">
       <path d="M-10 40c70 36 120 8 190-28s90-20 150 8"/>
@@ -11,7 +11,7 @@
       <path d="M250 50c36 48 28 90 8 140"/>
     </svg>
     <div class="dtoj-course-hero-top">
-      <p>{% if c.language == 'python' %}阶段：{{ c.direction or '未分类' }}{% if c.kind %} · 主题：{{ c.kind }}{% endif %}{% else %}{{ c.direction or '其他' }}{% if c.kind %} · {{ c.kind }}{% endif %}{% endif %}</p>
+      <p>{% if c.language == 'python' %}阶段：{{ c.direction or '未分类' }}{% if c.kind %} · 主题：{{ c.kind }}{% endif %}{% elif c.language == 'scratch' %}{{ c.direction or '图形化' }}{% if c.kind %} · {{ c.kind }}{% endif %}{% else %}{{ c.direction or '其他' }}{% if c.kind %} · {{ c.kind }}{% endif %}{% endif %}</p>
       <span class="dtoj-course-mark" aria-hidden="true">
         <svg viewBox="0 0 16 16"><path d="M6.4 2.8c-1.7.8-2 2-2 3 0 1.1.5 1.6 1.4 2-0.9.4-1.4.9-1.4 2 0 1 .3 2.2 2 3M9.6 2.8c1.7.8 2 2 2 3 0 1.1-.5 1.6-1.4 2 .9.4 1.4.9 1.4 2 0 1-.3 2.2-2 3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
       </span>
@@ -39,7 +39,7 @@
     <p class="dtoj-learn-meter"><b><i style="width: {{ c.progress }}%"></i></b><span>已完成 {{ c.progress }}%</span></p>
     {% endif %}
     <p class="dtoj-course-stat">
-      <span><strong>{{ c.chapters }}</strong> 小节 · <strong>{{ c.problems }}</strong> 道题</span>
+      <span><strong>{{ c.chapters }}</strong> 小节 · {% if c.lessons %}<strong>{{ c.lessons }}</strong> 节课{% else %}<strong>{{ c.problems }}</strong> 道题{% endif %}</span>
     </p>
     <footer>
       <span>{% if c.learning %}正在学习{% else %}讲义与练习{% endif %}</span>
@@ -107,6 +107,24 @@
     font-weight: 700;
     text-decoration: none;
   }
+  .dtoj-train-head-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
+  .dtoj-train-head-actions form { margin: 0; }
+  .dtoj-train-head-actions button.dtoj-train-new {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 16px;
+    border: 1px solid #cbd8eb;
+    border-radius: 11px;
+    background: #fff;
+    color: #1e3a8a;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .dtoj-train-head-actions button.dtoj-train-new:hover { border-color: #2563eb; background: #f4f7ff; color: #173b96; }
+  .dtoj-train-head-actions button.dtoj-train-new:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   .dtoj-train-head .dtoj-train-new:focus-visible,
   .dtoj-course:focus-visible,
   .dtoj-facet a:focus-visible,
@@ -395,8 +413,8 @@
     padding: 1px 8px;
     border-radius: 999px;
     background: #f1f5f9;
-    color: #64748b;
-    font-size: 11px;
+    color: #475569;
+    font-size: 12px;
     font-weight: 600;
   }
   .dtoj-course-outline { margin: 0; }
@@ -662,10 +680,15 @@
           <nav class="dtoj-training-languages" aria-label="训练语言">
             <a href="{{ cppTrainingUrl }}"{% if language == 'cpp' %} class="is-on" aria-current="page"{% endif %}>C++训练</a>
             <a href="{{ pythonTrainingUrl }}"{% if language == 'python' %} class="is-on" aria-current="page"{% endif %}>Python训练</a>
+            <a href="{{ scratchTrainingUrl }}"{% if language == 'scratch' %} class="is-on" aria-current="page"{% endif %}>Scratch训练</a>
           </nav>
         </div>
-        {% if canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建训练</a>{% endif %}
+        {% if canCreate or canSeedCurriculum %}<div class="dtoj-train-head-actions">
+          {% if canSeedCurriculum %}<form method="post" action="{{ pythonTrainingUrl }}" onsubmit="return confirm('将只补充当前域里缺失的 4 门 Python 课程，不覆盖已有课程和学习进度。继续吗？')"><button class="dtoj-train-new dtoj-train-seed" type="submit" name="operation" value="createCurriculum">添加 Python 课程计划</button></form>{% endif %}
+          {% if canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建训练</a>{% endif %}
+        </div>{% endif %}
       </header>
+      {% if curriculumNotice %}<p class="dtoj-train-empty-note" role="status">{{ curriculumNotice }}</p>{% endif %}
       {% if lastProblem %}
       <a class="dtoj-train-resume" href="{{ url('problem_detail', pid=lastProblem.pid) }}">
         <span class="dtoj-train-resume-tag">继续上次</span>
@@ -682,7 +705,7 @@
         <h2>继续学习</h2>
         <p>接着上次的进度完成练习。</p>
         <div class="dtoj-learn{% if learning.length > 3 %} is-scroll{% endif %}">
-          {% for c in learning %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">{% if language == 'python' %}暂无正在学习的 Python 课程。加入课程并开始练习后，进度会显示在这里。{% else %}暂无正在学习的 C++ 课程。加入课程并开始练习后，进度会显示在这里。{% endif %}</p>{% endfor %}
+          {% for c in learning %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">{% if language == 'python' %}暂无正在学习的 Python 课程。加入课程并开始练习后，进度会显示在这里。{% elif language == 'scratch' %}暂无正在学习的 Scratch 课程。报名一门课后，进度会显示在这里。{% else %}暂无正在学习的 C++ 课程。加入课程并开始练习后，进度会显示在这里。{% endif %}</p>{% endfor %}
         </div>
       </section>
       <section class="dtoj-train-block">
@@ -735,8 +758,8 @@
           {{ course_card(c) }}
           {% else %}
           <div class="dtoj-train-empty">
-            <h3>{% if language == 'python' %}还没有 Python 训练课程{% else %}没有找到 C++ 训练课程{% endif %}</h3>
-            <p>{% if q or direction or kind %}试试调整搜索词或筛选条件。{% elif language == 'python' %}课程发布后会显示在这里，讲义、练习和学习进度都在 Python 训练中独立记录。{% else %}课程发布后会显示在这里，讲义、练习和学习进度都在 C++ 训练中记录。{% endif %}</p>
+            <h3>{% if language == 'python' %}还没有 Python 训练课程{% elif language == 'scratch' %}没有找到 Scratch 训练课程{% else %}没有找到 C++ 训练课程{% endif %}</h3>
+            <p>{% if q or direction or kind %}试试调整搜索词或筛选条件。{% elif language == 'python' %}课程发布后会显示在这里，讲义、练习和学习进度都在 Python 训练中独立记录。{% elif language == 'scratch' %}课程发布后会显示在这里，每门课按阶段和课时学习。{% else %}课程发布后会显示在这里，讲义、练习和学习进度都在 C++ 训练中记录。{% endif %}</p>
             {% if canCreate and not q and not direction and not kind %}<a href="{{ newTrainingUrl }}">创建第一门{{ 'Python' if language == 'python' else 'C++' }}训练</a>{% endif %}
           </div>
           {% endfor %}

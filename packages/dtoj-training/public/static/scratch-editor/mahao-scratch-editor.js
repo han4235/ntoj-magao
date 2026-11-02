@@ -1,0 +1,234 @@
+(function () {
+    'use strict';
+
+    const workspace = document.getElementById('scratch-workspace');
+    if (!workspace) return;
+    const status = document.getElementById('scratch-status');
+    const saveUrl = workspace.dataset.saveUrl;
+    const loadUrl = workspace.dataset.loadUrl;
+    const assetPattern = workspace.dataset.assetBaseUrl;
+    const editorNode = document.getElementById('scratch-editor-root');
+    const saveButton = document.getElementById('scratch-save');
+    const submitButton = document.getElementById('scratch-submit');
+    const importInput = document.getElementById('scratch-import');
+    const exportButton = document.getElementById('scratch-export');
+    let editorState;
+    let vm;
+
+    function setStatus(message, state) {
+        status.textContent = message;
+        status.dataset.state = state || '';
+    }
+
+    function assetUrl(assetId, format) {
+        return assetPattern
+            .replace('ASSET_ID', encodeURIComponent(assetId))
+            .replace('FORMAT', encodeURIComponent(String(format).toLowerCase()));
+    }
+
+    function assetCdnUrl(asset) {
+        return `https://assets.scratch.mit.edu/internalapi/asset/${asset.assetId}.${asset.dataFormat}/get/`;
+    }
+
+    function addDefaultAssets(storage, gui) {
+        const defaults = gui.buildDefaultProject();
+        for (const item of defaults) {
+            storage.builtinHelper._store(
+                storage.AssetType[item.assetType],
+                storage.DataFormat[item.dataFormat],
+                item.data,
+                item.id,
+            );
+        }
+    }
+
+    function installMaHaoStorage(storage) {
+        const imageAndSound = [storage.AssetType.ImageBitmap, storage.AssetType.ImageVector, storage.AssetType.Sound];
+        storage.addWebStore(imageAndSound, asset => assetUrl(asset.assetId, asset.dataFormat));
+        storage.addWebStore(imageAndSound, assetCdnUrl);
+        const originalStore = storage.store.bind(storage);
+        storage.store = async function (assetType, dataFormat, data, assetId) {
+            if (!assetId) return await originalStore(assetType, dataFormat, data, assetId);
+            const format = String(dataFormat || assetType.runtimeFormat).toLowerCase();
+            const form = new FormData();
+            form.set('file', new File([data], `${assetId}.${format}`, { type: assetType.contentType || 'application/octet-stream' }));
+            const response = await fetch(assetUrl(assetId, format), { method: 'POST', body: form, credentials: 'same-origin' });
+            if (!response.ok) throw new Error(`素材保存失败（HTTP ${response.status}）`);
+            return await response.json();
+        };
+        return {
+            scratchStorage: storage,
+            getLibraryAssetUrl: (assetId, dataFormat) => `https://assets.scratch.mit.edu/internalapi/asset/${assetId}.${dataFormat}/get/`,
+            saveProject: async (projectId, vmState) => {
+                const saved = await saveWork('draft', false);
+                return { id: saved.id || String(projectId || 'mahao-scratch-project') };
+            },
+        };
+    }
+
+    function previewBlob() {
+        const canvas = editorNode.querySelector('.stage-wrapper canvas, canvas');
+        if (!canvas) return Promise.resolve(null);
+        return new Promise((resolve) => {
+            try {
+                canvas.toBlob(resolve, 'image/png');
+            } catch {
+                resolve(null);
+            }
+        });
+    }
+
+    function newRequestId() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+        return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+    }
+
+    async function saveWork(action, fromGui) {
+        if (!vm) throw new Error('Scratch 编辑器还没有准备好。');
+        const projectBlob = await vm.saveProjectSb3();
+        if (projectBlob.size > 20 * 1024 * 1024) throw new Error('项目文件超过 20 MB，请压缩素材后再保存。');
+        const preview = await previewBlob();
+        if (action === 'submit' && !preview) throw new Error('没有捕获到舞台预览图，请稍后重试。');
+        const form = new FormData();
+        form.set('action', action);
+        form.set('requestId', newRequestId());
+        form.set('file', new File([projectBlob], 'scratch-project.sb3', { type: 'application/x.scratch.sb3' }));
+        if (preview) form.set('preview', new File([preview], 'preview.png', { type: 'image/png' }));
+        let response;
+        for (let attempt = 0; attempt < 3; attempt++) {
+            try {
+                response = await fetch(saveUrl, { method: 'POST', body: form, credentials: 'same-origin' });
+                if (response.status < 500 || attempt === 2) break;
+            } catch (error) {
+                if (attempt === 2) throw error;
+            }
+            await new Promise(resolve => window.setTimeout(resolve, 500 * (attempt + 1)));
+        }
+        let payload = {};
+        try { payload = await response.json(); } catch { /* keep the HTTP error below */ }
+        if (!response.ok || !payload.ok) throw new Error(payload.message || `保存失败（HTTP ${response.status}）`);
+        if (!fromGui) {
+            setStatus(action === 'submit' ? `第 ${payload.version} 版已提交，等待教师审核。` : `草稿已保存（第 ${payload.version} 版）。`, 'success');
+        }
+        return payload;
+    }
+
+    async function withButton(button, label, task) {
+        const originalLabel = button.textContent;
+        saveButton.disabled = true;
+        submitButton.disabled = true;
+        button.textContent = label;
+        setStatus(label.replace('…', '，请稍候'), '');
+        try {
+            await task();
+        } catch (error) {
+            setStatus(error.message || '操作失败，请重试。', 'error');
+        } finally {
+            saveButton.disabled = false;
+            submitButton.disabled = false;
+            button.textContent = originalLabel;
+        }
+    }
+
+    function waitForVm() {
+        return new Promise((resolve, reject) => {
+            const startedAt = Date.now();
+            const inspect = () => {
+                vm = editorState.store.getState()?.scratchGui?.vm;
+                if (vm) return resolve(vm);
+                if (Date.now() - startedAt > 30000) return reject(new Error('Scratch 编辑器启动超时。'));
+                window.setTimeout(inspect, 120);
+            };
+            inspect();
+        });
+    }
+
+    async function loadLatestProject() {
+        const response = await fetch(loadUrl, { credentials: 'same-origin' });
+        if (response.status === 204 || response.status === 404) {
+            setStatus('编辑器已就绪。可以从空白作品开始，或导入 .sb3 文件。');
+            return;
+        }
+        if (!response.ok) throw new Error(`载入草稿失败（HTTP ${response.status}）`);
+        const bytes = new Uint8Array(await response.arrayBuffer());
+        await vm.loadProject(bytes);
+        setStatus('已恢复最近保存的作品。');
+    }
+
+    const categoryNames = new Map([
+        ['Motion', '运动'], ['Looks', '外观'], ['Sound', '声音'], ['Events', '事件'],
+        ['Control', '控制'], ['Sensing', '侦测'], ['Operators', '运算'],
+        ['Variables', '变量'], ['My Blocks', '自制积木'],
+    ]);
+
+    function translateCategories() {
+        const walker = document.createTreeWalker(editorNode, NodeFilter.SHOW_TEXT);
+        const hits = [];
+        while (walker.nextNode()) {
+            const value = walker.currentNode.nodeValue;
+            const name = categoryNames.get(value.trim());
+            if (name) hits.push([walker.currentNode, name]);
+        }
+        for (const [node, name] of hits) node.nodeValue = name;
+    }
+
+    async function start() {
+        if (!window.GUI) throw new Error('Scratch 编辑器资源没有加载，请刷新页面重试。');
+        const gui = window.GUI;
+        const scratchStorage = new gui.ScratchStorage();
+        addDefaultAssets(scratchStorage, gui);
+        const storageConfig = installMaHaoStorage(scratchStorage);
+        // isEmbedded 会把界面锁成全屏播放，积木区不会出现。
+        editorState = new gui.EditorState({ locale: 'zh-cn' }, () => ({ storage: storageConfig }));
+        gui.setAppElement(editorNode);
+        const root = gui.createStandaloneRoot(editorState, editorNode);
+        root.render({
+            isEmbedded: false,
+            isPlayerOnly: false,
+            isFullScreen: false,
+            canSave: true,
+            canCreateNew: false,
+            canCreateCopy: false,
+            canRemix: false,
+        });
+        await waitForVm();
+        translateCategories();
+        new MutationObserver(translateCategories).observe(editorNode, { subtree: true, childList: true, characterData: true });
+        await loadLatestProject();
+    }
+
+    saveButton.addEventListener('click', () => withButton(saveButton, '保存中…', () => saveWork('draft', false)));
+    submitButton.addEventListener('click', () => withButton(submitButton, '提交中…', () => saveWork('submit', false)));
+    importInput.addEventListener('change', async () => {
+        const file = importInput.files && importInput.files[0];
+        if (!file) return;
+        if (!file.name.toLowerCase().endsWith('.sb3')) {
+            setStatus('请选择 .sb3 格式的 Scratch 项目。', 'error');
+            importInput.value = '';
+            return;
+        }
+        try {
+            await vm.loadProject(new Uint8Array(await file.arrayBuffer()));
+            setStatus(`已导入 ${file.name}，请保存草稿或提交作品。`, 'success');
+        } catch (error) {
+            setStatus(error.message || '无法打开这个 Scratch 项目。', 'error');
+        }
+        importInput.value = '';
+    });
+    exportButton.addEventListener('click', async () => {
+        try {
+            const blob = await vm.saveProjectSb3();
+            const url = URL.createObjectURL(blob);
+            const anchor = document.createElement('a');
+            anchor.href = url;
+            anchor.download = 'scratch-project.sb3';
+            anchor.click();
+            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+            setStatus('已导出 .sb3 文件。', 'success');
+        } catch (error) {
+            setStatus(error.message || '导出失败，请重试。', 'error');
+        }
+    });
+
+    start().catch((error) => setStatus(error.message || 'Scratch 编辑器启动失败。', 'error'));
+}());

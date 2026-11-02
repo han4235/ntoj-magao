@@ -7,7 +7,7 @@
     <div class="dtoj-shell">
       <header class="dtoj-page-head">
         <a class="dtoj-record-back" href="{{ returnUrl }}">← 返回评测记录</a>
-        <h1>海龟作品记录</h1>
+        <h1>Python作品记录</h1>
         <div class="dtoj-rule" aria-hidden="true"></div>
         <p><a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a></p>
       </header>
@@ -18,7 +18,7 @@
         <div><span>作品版本</span><strong>第 {{ submission.version }} 版</strong></div>
         <div><span>保存时间</span><strong>{{ datetimeSpan(submission.createdAt, false)|safe }}</strong></div>
         <div><span>作品状态</span><strong>{% if submission.outcome == 'accepted' %}老师已确认{% elif submission.outcome == 'revise' %}需要修改{% elif submission.outcome == 'pending' %}等待老师确认{% else %}已保存{% endif %}</strong></div>
-        <div><span>运行状态</span><strong>{% if submission.runStatus == 'not_run' %}尚未运行{% elif submission.runStatus == 'completed' %}绘图完成{% elif submission.runStatus == 'timeout' %}运行超时{% elif submission.runStatus == 'stopped' %}已停止{% else %}运行失败{% endif %}</strong></div>
+        <div><span>运行状态</span><strong>{% if submission.runStatus == 'not_run' %}尚未运行{% elif submission.runStatus == 'accepted' %}通过{% elif submission.runStatus == 'completed' %}绘图完成{% elif submission.runStatus == 'timeout' %}运行超时{% elif submission.runStatus == 'stopped' %}已停止{% else %}运行失败{% endif %}</strong></div>
       </section>
       {% if submission.feedback %}
       <section class="dtoj-sheet dtoj-turtle-artwork-feedback">

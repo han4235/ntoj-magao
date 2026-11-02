@@ -1,0 +1,37 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .sr-page { --brand: var(--accent); --brand-deep: var(--note-ink); display: grid; gap: 20px; color: var(--ink); }
+  .sr-head { display: flex; align-items: end; justify-content: space-between; gap: 16px; }
+  .sr-head h1 { margin: 0; font-size: clamp(28px, 4vw, 40px); font-weight: 800; letter-spacing: -.04em; }
+  .sr-head p { margin: 8px 0 0; color: var(--muted); line-height: 1.65; }
+  .sr-button { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; padding: 0 14px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #26394d; font-size: 13px; font-weight: 750; text-decoration: none; }
+  .sr-button:hover { border-color: var(--brand); color: var(--brand-deep); }
+  .sr-list { display: grid; gap: 12px; }
+  .sr-row { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 18px; align-items: center; padding: 17px 19px; border: 1px solid #e1e8ef; border-radius: 16px; background: #fff; box-shadow: 0 7px 18px rgba(44,64,89,.04); }
+  .sr-row h2 { margin: 0; color: #26394d; font-size: 17px; font-weight: 800; }
+  .sr-row p { margin: 5px 0 0; color: #53657a; font-size: 13px; line-height: 1.6; }
+  .sr-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+  .sr-empty { padding: 28px; border: 1px dashed #bac9d7; border-radius: 18px; background: #f7f9fb; color: #53657a; text-align: center; }
+  @media (max-width: 680px) { .sr-head,.sr-row { align-items: flex-start; grid-template-columns: 1fr; } .sr-actions { justify-content: flex-start; } }
+</style>
+<main class="sr-page dtoj-skin">
+  <header class="sr-head"><div><h1>Scratch 作品审核</h1><p>待审核作品：{{ rows.length }} 项。审核记录与 OJ 题目评测记录分开保存。</p></div><a class="sr-button" href="{{ trainingUrl }}">返回 Scratch 课程</a></header>
+  {% if rows.length %}
+  <section class="sr-list" aria-label="待审核作品">
+    {% for row in rows %}
+    <article class="sr-row">
+      <div><h2>{{ row.courseTitle }} · {{ row.lessonTitle }}</h2><p>{{ row.student }} · 第 {{ row.version }} 版 · {{ datetimeSpan(row.createdAt) }}</p></div>
+      <div class="sr-actions">
+        {% if row.previewUrl %}<a class="sr-button" href="{{ row.previewUrl }}" target="_blank" rel="noopener">查看预览</a>{% endif %}
+        <a class="sr-button" href="{{ row.projectUrl }}">下载 .sb3</a>
+        <a class="sr-button" href="{{ row.reviewUrl }}">批改作品</a>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% else %}<div class="sr-empty">当前没有等待审核的作品。</div>{% endif %}
+</main>
+{% endblock %}

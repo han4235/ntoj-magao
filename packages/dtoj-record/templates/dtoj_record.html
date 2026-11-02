@@ -162,10 +162,10 @@
         </div>
       </form>
       {% if showTurtleArtworkList %}
-      <section class="dtoj-sheet dtoj-record-list-table dtoj-turtle-record-list{% if not problemRecordList %} dtoj-turtle-record-list--all{% endif %}" aria-label="海龟作品记录">
+      <section class="dtoj-sheet dtoj-record-list-table dtoj-turtle-record-list{% if not problemRecordList %} dtoj-turtle-record-list--all{% endif %}" aria-label="Python作品记录">
         <div class="dtoj-turtle-record-head">
           <div class="dtoj-turtle-record-heading">
-            <h2>海龟作品记录</h2>
+            <h2>Python作品记录</h2>
             <p>{% if problemRecordList %}独立保存作品代码与运行信息，不参与自动评测{% else %}作品保存记录独立于自动评测；语言和评测状态筛选不适用于此列表{% endif %}</p>
           </div>
           <span class="dtoj-turtle-record-count">共 <strong>{{ artworkTotal }}</strong> 条{% if artworkRowsTruncated %}，显示最近 {{ artworkRows.length }} 条{% endif %}</span>
@@ -179,7 +179,7 @@
                 <td>{{ row.user }}</td>
                 {% if not problemRecordList %}<td>{% if row.problemLink %}<a href="{{ url('problem_detail', pid=row.problemLink) }}">{{ row.problem }}</a>{% else %}{{ row.problem }}{% endif %}</td>{% endif %}
                 <td><span class="dtoj-turtle-state{% if row.outcome == '等待老师确认' %} is-waiting{% elif row.outcome == '老师已确认' %} is-accepted{% elif row.outcome == '需要修改' %} is-revise{% endif %}">{{ row.outcome }}</span></td>
-                <td><span class="dtoj-turtle-state{% if row.runStatus == '尚未运行' %} is-idle{% elif row.runStatus == '绘图完成' %} is-complete{% elif row.runStatus == '运行失败' or row.runStatus == '运行超时' %} is-error{% endif %}">{{ row.runStatus }}</span></td>
+                <td><span class="dtoj-turtle-state{% if row.runStatus == '尚未运行' %} is-idle{% elif row.runStatus == '绘图完成' or row.runStatus == '通过' %} is-complete{% elif row.runStatus == '运行失败' or row.runStatus == '运行超时' or row.runStatus == '未通过' %} is-error{% endif %}">{{ row.runStatus }}</span></td>
                 {% if not problemRecordList %}<td>{{ row.source }}</td>{% endif %}
                 <td>第 {{ row.version }} 版</td>
                 <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>

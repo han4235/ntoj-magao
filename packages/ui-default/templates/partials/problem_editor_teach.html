@@ -1,0 +1,33 @@
+<div class="scratchpad-container" data-editor="teach" style="display:none">
+  <div style="display:none" class="loader-container"><div class="loader"></div></div>
+  <header class="dtoj-ide-bar">
+    <strong class="dtoj-ide-title">{{ pdoc.title }}</strong>
+    <div class="dtoj-ide-pages">
+      <button type="button" data-ide-page="problem" class="is-on">题目</button>
+    </div>
+    <button type="button" class="dtoj-ide-back" name="problem-sidebar__quit-scratchpad">返回题目</button>
+  </header>
+  <div id="scratchpad" style="opacity:0"></div>
+  <footer class="dtoj-ide-foot">
+    <span>F9 自测</span>
+    <span>Alt+Q 返回</span>
+  </footer>
+</div>
+<script>
+(function () {
+  var root = document.querySelector('[data-editor="teach"]');
+  if (!root) return;
+  function closeCanvas() {
+    if (!window.store) return;
+    window.store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });
+  }
+  document.addEventListener('click', function (ev) {
+    if (!ev.target.closest('[name="problem-sidebar__open-scratchpad"]') && !ev.target.closest('.dtoj-turtle-run-step')) return;
+    var tries = 0;
+    var timer = setInterval(function () {
+      closeCanvas();
+      if (++tries > 25) clearInterval(timer);
+    }, 120);
+  });
+})();
+</script>

@@ -1,0 +1,74 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .se-page { --brand: var(--accent); --brand-deep: var(--note-ink); max-width: 900px; margin: 0 auto; color: var(--ink); }
+  .se-back { color: var(--brand-deep); font-size: 13px; font-weight: 750; text-decoration: none; }
+  .se-page h1 { margin: 13px 0 6px; font-size: clamp(28px, 4vw, 38px); font-weight: 800; letter-spacing: -.04em; }
+  .se-page > p { margin: 0 0 22px; color: var(--muted); line-height: 1.7; }
+  .se-form { display: grid; gap: 16px; padding: clamp(18px, 3vw, 28px); border: 1px solid #e1e8ef; border-radius: 20px; background: #fff; box-shadow: 0 10px 28px rgba(44,64,89,.06); }
+  .se-form h2 { margin: 8px 0 0; color: #24384c; font-size: 18px; }
+  .se-field { display: grid; gap: 7px; }
+  .se-field label { color: #354b61; font-size: 13px; font-weight: 800; }
+  .se-field label.se-check { display: flex; align-items: center; gap: 9px; }
+  .se-field label.se-check input { width: 18px; min-height: 18px; margin: 0; padding: 0; accent-color: var(--brand); }
+  .se-field small { color: #596b7e; font-size: 12px; line-height: 1.6; }
+  .se-field input,.se-field textarea { width: 100%; padding: 11px 13px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #1d2c3d; font: inherit; line-height: 1.55; }
+  .se-field textarea { min-height: 104px; resize: vertical; }
+  .se-field input:focus,.se-field textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
+  .se-submit { min-height: 44px; padding: 0 18px; border: 1px solid var(--brand); border-radius: 12px; background: var(--brand); color: #fff; font-size: 14px; font-weight: 800; cursor: pointer; }
+  .se-submit:hover { filter: brightness(.96); }
+  .se-upload { display: grid; gap: 10px; padding: 17px; border: 1px solid #dce5ed; border-radius: 14px; background: #f8fafc; }
+  .se-upload h2 { margin: 0; color: #30475d; font-size: 16px; }
+  .se-upload p { margin: 0; color: #526579; font-size: 13px; line-height: 1.6; }
+  .se-upload label { color: #354b61; font-size: 13px; font-weight: 750; }
+  .se-upload input[type="text"],.se-upload input[type="file"] { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cbd7e2; border-radius: 9px; background: #fff; color: #24364a; }
+</style>
+<main class="se-page dtoj-skin">
+  <a class="se-back" href="{{ backUrl }}">← 返回课时</a>
+  <h1>编辑课时内容</h1>
+  <p>{{ course.title }} · {{ lesson.title }}。上面六块学生看得到。下面的目标、重点和难点只留给备课。</p>
+  <form class="se-form" method="post" action="{{ url('dtoj_scratch_lesson_edit', tid=course.id, lessonId=lesson.id) }}">
+    <h2>学生看到的</h2>
+    <div class="se-field"><label for="title">课时标题</label><input id="title" name="title" maxlength="120" value="{{ lesson.title }}" required></div>
+    <div class="se-field"><label for="sourceSummary">一句故事</label><textarea id="sourceSummary" name="sourceSummary">{{ lesson.sourceSummary }}</textarea></div>
+    <div class="se-field"><label for="outcomes">做完要看到（每行一句）</label><textarea id="outcomes" name="outcomes">{{ lesson.outcomes | join('\n') }}</textarea><small>有这两句，学生就要提交作品，教师按这两句审核。</small></div>
+    <div class="se-field"><label for="knowledge">今天新用的积木（每行一块）</label><textarea id="knowledge" name="knowledge">{{ lesson.knowledge | join('\n') }}</textarea></div>
+    <div class="se-field"><label for="steps">分步做（每行一步）</label><textarea id="steps" name="steps">{{ lesson.steps | join('\n') }}</textarea></div>
+    <div class="se-field"><label for="tweak">改一个数</label><textarea id="tweak" name="tweak">{{ lesson.tweak }}</textarea></div>
+    <div class="se-field"><label for="drills">练一练（每行一道）</label><textarea id="drills" name="drills">{{ lesson.drills | join('\n') }}</textarea></div>
+    <div class="se-field"><label for="extend">学以致用</label><textarea id="extend" name="extend">{{ lesson.extend }}</textarea></div>
+    <div class="se-field"><label class="se-check"><input type="checkbox" name="contentReady" value="1"{% if lesson.contentReady %} checked{% endif %}>这节课可以学习</label><small>做完要看到、新积木、至少三步、改一个数都写好之后才能勾选。</small></div>
+    <h2>备课，学生看不到</h2>
+    <div class="se-field"><label for="pendingSections">待补充（每行一项）</label><textarea id="pendingSections" name="pendingSections">{{ lesson.pendingSections | join('\n') }}</textarea></div>
+    {% for field in [
+      {key: 'objectives', title: '知识与技能'},
+      {key: 'methods', title: '怎么教'},
+      {key: 'values', title: '情感'},
+      {key: 'keyPoints', title: '重点'},
+      {key: 'difficulties', title: '难点'}
+    ] %}
+    <div class="se-field"><label for="{{ field.key }}">{{ field.title }}（每行一条）</label><textarea id="{{ field.key }}" name="{{ field.key }}">{{ lesson[field.key] | join('\n') }}</textarea></div>
+    {% endfor %}
+    <div><button class="se-submit" type="submit">保存课时</button></div>
+  </form>
+  <section class="se-upload">
+    <h2>上传本地课件或演示材料</h2>
+    <p>文件写入 MaHao 文件存储，学生报名后可在课时页查看。支持 PDF、Office 文档、图片和 MP4，单个文件不超过 50 MB。</p>
+    <form method="post" enctype="multipart/form-data" action="{{ materialUploadUrl }}">
+      <label for="material-label">材料名称</label><input id="material-label" type="text" name="label" maxlength="80" placeholder="例如：第 1 课学生讲义">
+      <label for="material-file">选择文件</label><input id="material-file" type="file" name="file" accept=".pdf,.ppt,.pptx,.doc,.docx,.png,.jpg,.jpeg,.gif,.mp4" required>
+      <button class="se-submit" type="submit">上传课件</button>
+    </form>
+  </section>
+  <section class="se-upload">
+    <h2>起始 Scratch 项目</h2>
+    {% if lesson.startingProjectPath %}<p>已配置起始项目。再次上传将替换该项目。</p>{% else %}<p>可选。学生打开编辑器时会载入这个 .sb3 项目。</p>{% endif %}
+    <form method="post" enctype="multipart/form-data" action="{{ startingProjectUploadUrl }}">
+      <label for="start-project-file">选择 .sb3 文件</label><input id="start-project-file" type="file" name="file" accept=".sb3,application/x.scratch.sb3,application/zip" required>
+      <button class="se-submit" type="submit">保存起始项目</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

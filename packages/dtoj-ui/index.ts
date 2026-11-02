@@ -39,8 +39,9 @@ import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObj
 import {
     createTurtleArtwork, getTurtleArtwork, listLatestTurtleArtworks,
     listTurtleArtworksForProblem, listTurtleArtworksForRecordList, reviewTurtleArtwork,
+    isPythonArtworkProblem,
 } from './turtleArtwork';
-export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList };
+export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
@@ -1238,12 +1239,12 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
     ) {
         this.response.type = 'application/json';
         const pdoc = await ProblemModel.get(domainId, pid);
-        if (!pdoc || !(pdoc.tag || []).includes('Turtle作品')) throw new ProblemNotFoundError(domainId, pid);
+        if (!pdoc || !isPythonArtworkProblem(pdoc)) throw new ProblemNotFoundError(domainId, pid);
         if (pdoc.hidden && !this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
             throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
         }
         if (!code.trim() || code.length > 100_000) throw new ValidationError('code', null, '作品代码不能为空，且不能超过 100,000 个字符。');
-        if (!['not_run', 'completed', 'failed', 'timeout', 'stopped'].includes(runStatus)) {
+        if (!['not_run', 'completed', 'failed', 'timeout', 'stopped', 'accepted'].includes(runStatus)) {
             throw new ValidationError('runStatus', null, '作品运行状态无效。');
         }
         if (runOutput.length > 50_000 || runError.length > 20_000) {

@@ -1,24 +1,47 @@
+import { dropEarlierRoutes, DtojDataHandler, pick, queryOf, queryString } from 'dtoj-ui';
 import { escapeRegExp } from 'lodash';
 import {
-    Context, DomainModel, ObjectId, OplogModel, PERM, PRIV, ProblemModel, ProblemNotFoundError, STATUS, StorageModel, TrainingModel,
-    Types, UserModel, ValidationError, param,
-} from 'hydrooj';
-import { DtojDataHandler, dropEarlierRoutes, pick, queryOf, queryString } from 'dtoj-ui';
+    AccessDeniedError, Context, DomainModel, ObjectId, OplogModel, param,
+    PERM, PRIV, ProblemModel, ProblemNotFoundError, STATUS, StorageModel, TrainingModel,
+    Types, UserModel, ValidationError } from 'hydrooj';
 import {
     courseKinds, directionBucket, directions, listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
 } from './data';
+import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
+import { applyScratch } from './scratchTraining';
 
 const blankChapter = { title: '', note: '', pids: '' };
-type TrainingLanguage = 'cpp' | 'python';
+type TrainingLanguage = 'cpp' | 'python' | 'scratch';
 const luoguLevels = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
 
+const pythonTasks = ['turtle', 'program', 'teach'] as const;
+type PythonTask = typeof pythonTasks[number];
+
+function normalizePythonTask(raw: unknown, tdoc?: any): PythonTask | '' {
+    const value = String(raw || '').trim();
+    if ((pythonTasks as readonly string[]).includes(value)) return value as PythonTask;
+    if (Array.isArray(tdoc?.dtoj?.lessons) && tdoc.dtoj.lessons.length) return 'teach';
+    return '';
+}
+
+function pythonTaskLabel(task: string) {
+    if (task === 'turtle') return 'Python海龟画图题';
+    if (task === 'program') return 'Python编程题';
+    if (task === 'teach') return 'Python教学题';
+    return '';
+}
+
 function normalizeTrainingLanguage(raw: unknown): TrainingLanguage {
-    return String(raw || '').trim().toLowerCase() === 'python' ? 'python' : 'cpp';
+    const language = String(raw || '').trim().toLowerCase();
+    if (language === 'python') return 'python';
+    return 'cpp';
 }
 
 function languageOf(tdoc: any): TrainingLanguage {
-    return normalizeTrainingLanguage(tdoc?.dtoj?.language);
+    return String(tdoc?.dtoj?.language || '').trim().toLowerCase() === 'scratch'
+        ? 'scratch'
+        : normalizeTrainingLanguage(tdoc?.dtoj?.language);
 }
 
 function luoguLevel(difficulty: unknown) {
@@ -47,6 +70,56 @@ function chaptersOf(raw: any) {
         });
     }
     return rows.length ? rows : [{ ...blankChapter }];
+}
+
+function lessonsJsonOf(raw: unknown, fallback: any[] = []) {
+    if (typeof raw === 'string' && raw.trim()) return raw;
+    return JSON.stringify(fallback, null, 2);
+}
+
+function parseLessons(raw: string, dag: any[]) {
+    let parsed: any;
+    try {
+        parsed = raw.trim() ? JSON.parse(raw) : [];
+    } catch {
+        return { error: '课时内容不是有效 JSON，请检查格式。' };
+    }
+    if (!Array.isArray(parsed) || parsed.length > 240) return { error: '课时内容必须是数组，最多 240 课时。' };
+    const nodeIds = new Set(dag.map((node) => +node._id));
+    const ids = new Set<string>();
+    const lessons = [];
+    const cleanText = (value: unknown, limit: number) => String(value || '').trim().slice(0, limit);
+    for (let i = 0; i < parsed.length; i++) {
+        const row = parsed[i];
+        if (!row || typeof row !== 'object' || Array.isArray(row)) {
+            return { error: `第 ${i + 1} 课的内容必须是一个 JSON 对象。` };
+        }
+        const id = cleanText(row?.id, 80);
+        const nodeId = Number(row?.nodeId);
+        const title = cleanText(row?.title, 120);
+        if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id) || ids.has(id)) return { error: `第 ${i + 1} 课的 ID 无效或重复。` };
+        if (!nodeIds.has(nodeId)) return { error: `第 ${i + 1} 课没有对应到现有章节。` };
+        if (!title) return { error: `第 ${i + 1} 课还没有标题。` };
+        ids.add(id);
+        const list = (value: unknown) => (Array.isArray(value) ? value : [])
+            .slice(0, 12).map((item) => cleanText(item, 500)).filter(Boolean);
+        const resources = (Array.isArray(row.resources) ? row.resources : []).slice(0, 10)
+            .map((resource: any) => ({ label: cleanText(resource?.label, 80), href: cleanText(resource?.href, 500) }))
+            .filter((resource: any) => resource.label && (/^https:\/\//i.test(resource.href) || /^\/training\//.test(resource.href)));
+        lessons.push({
+            id, nodeId, title,
+            periods: Math.max(1, Math.min(8, Number.isInteger(+row.periods) ? +row.periods : 2)),
+            summary: cleanText(row.summary, 2000),
+            objectives: list(row.objectives),
+            concepts: list(row.concepts),
+            activity: cleanText(row.activity, 10000),
+            workedExample: cleanText(row.workedExample, 5000),
+            exercise: cleanText(row.exercise, 5000),
+            sampleCode: cleanText(row.sampleCode, 10000),
+            resources,
+        });
+    }
+    return { lessons };
 }
 
 async function chaptersFromDoc(tdoc: any) {
@@ -83,8 +156,9 @@ function cloneDag(dag: any[] = []) {
 
 function shortChapterTitle(title: string) {
     const t = String(title || '').trim();
-    const m = t.match(/第[^章]*章\s*(.+)$/);
-    if (m) return m[1].trim();
+    const chapterStart = t.indexOf('第');
+    const chapterEnd = chapterStart >= 0 ? t.indexOf('章', chapterStart + 1) : -1;
+    if (chapterEnd >= 0) return t.slice(chapterEnd + 1).trim();
     if (t.length > 28) return `${t.slice(0, 28)}…`;
     return t;
 }
@@ -102,18 +176,25 @@ function courseIntro(title: string, tdoc: any) {
 
 function courseOf(tdoc: any) {
     const dag = tdoc.dag || [];
+    const lessons = tdoc.dtoj?.lessons || [];
     const mark = markOf(tdoc);
     const language = languageOf(tdoc);
     const intro = courseIntro(tdoc.title, tdoc);
+    const pythonTask = language === 'python' ? normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc) : '';
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
         language,
+        pythonTask,
+        pythonTaskLabel: pythonTaskLabel(pythonTask),
         directionLabel: language === 'python' ? '学习阶段' : '学习方向',
         kindLabel: language === 'python' ? '课程主题' : '课程类型',
-        brief: intro,
+        brief: language === 'python' && lessons.length && pythonTask !== 'program'
+            ? `${intro ? `${intro} ` : ''}每课按“情境故事—老师示范—可视化实验—自己挑战”来学。`
+            : intro,
         chapters: dag.length,
         problems: TrainingModel.getPids(dag).length,
+        lessons: lessons.length,
         direction: mark.direction,
         kind: mark.kind,
         preview: dag.slice(0, 2).map((node, index) => ({
@@ -239,9 +320,11 @@ function tally(docs: any[], dirs: string[], kinds: string[], fallback = '其他'
     return { total: docs.length, direction, kind };
 }
 
-async function buildPlan(domainId: string, rows: { title: string, note: string, pids: string }[]) {
+async function buildPlan(
+    domainId: string, rows: { title: string, note: string, pids: string }[], allowEmptyPids = false,
+) {
     const filled = rows.filter((row) => row.title.trim() || row.note.trim() || row.pids.trim());
-    if (!filled.length) return { error: '至少写一章，并填上题号。' };
+    if (!filled.length) return { error: allowEmptyPids ? '至少写一章。' : '至少写一章，并填上题号。' };
     const dag = [];
     const notes: Record<string, string> = {};
     const missing = [];
@@ -249,7 +332,7 @@ async function buildPlan(domainId: string, rows: { title: string, note: string, 
         const title = filled[i].title.trim();
         const tokens = filled[i].pids.split(/[\s,，]+/).filter(Boolean);
         if (!title) return { error: `第 ${i + 1} 章还没有标题。` };
-        if (!tokens.length) return { error: `第 ${i + 1} 章还没有题号。` };
+        if (!tokens.length && !allowEmptyPids) return { error: `第 ${i + 1} 章还没有题号。` };
         const pids = [];
         for (const token of tokens) {
             // eslint-disable-next-line no-await-in-loop
@@ -278,11 +361,16 @@ async function learningOf(domainId: string, user: any, language: TrainingLanguag
         const tdoc = byId.get(status.docId.toHexString());
         if (!tdoc) continue;
         if (languageOf(tdoc) !== language) continue;
+        const lessons = tdoc.dtoj?.lessons || [];
+        const lessonDoneSet = new Set(status.doneLessonIds || []);
         const pids = TrainingModel.getPids(tdoc.dag || []);
         const doneSet = new Set((status.donePids || []).map((pid: number) => +pid));
         const done = pids.filter((pid) => doneSet.has(+pid)).length;
-        if (pids.length && done >= pids.length) continue;
-        const progress = pids.length ? Math.round((100 * done) / pids.length) : 0;
+        const progress = lessons.length
+            ? Math.round((100 * lessons.filter((lesson: any) => lessonDoneSet.has(lesson.id)).length) / lessons.length)
+            : (pids.length ? Math.round((100 * done) / pids.length) : 0);
+        if (lessons.length && progress >= 100) continue;
+        if (!lessons.length && pids.length && done >= pids.length) continue;
         rows.push({ ...courseOf(tdoc), learning: true, progress });
     }
     return rows;
@@ -295,7 +383,9 @@ class DtojTrainingHandler extends DtojDataHandler {
         await this.renderLanguage(domainId, page, q, 'cpp');
     }
 
-    protected async renderLanguage(domainId: string, page: number, q: string, language: TrainingLanguage) {
+    protected async renderLanguage(
+        domainId: string, page: number, q: string, language: TrainingLanguage, curriculumNotice = '',
+    ) {
         const vocab = await loadVocab(domainId, language);
         const unclassifiedLabel = language === 'python' ? '未分类' : '其他';
         const unclassifiedKindLabel = language === 'python' ? '未分类' : '';
@@ -331,7 +421,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             language,
             trainingTitle: language === 'python' ? 'Python训练' : 'C++训练',
             trainingDescription: language === 'python'
-                ? '选择一门 Python 课程，阅读讲义并完成对应练习。'
+                ? '像上课一样边学边练：先从生活情境认识知识，再看老师示范、操作可视化实验，最后完成自己的挑战。'
                 : '选择一门 C++ 课程，阅读讲义并完成对应练习。',
             boardDescription: language === 'python'
                 ? '按学习阶段和课程主题筛选，找到适合自己的 Python 课程。'
@@ -344,6 +434,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             trainingRoute: language === 'python' ? 'dtoj_training_python' : 'training_main',
             cppTrainingUrl: this.url('training_main'),
             pythonTrainingUrl: this.url('dtoj_training_python'),
+            scratchTrainingUrl: this.url('dtoj_scratch_training'),
             newTrainingUrl: this.url('dtoj_training_create', { query: { language } }),
             directions: vocab.directions,
             kinds: vocab.kinds,
@@ -361,6 +452,11 @@ class DtojTrainingHandler extends DtojDataHandler {
             shown: matched.length,
             canCreate: this.user.hasPerm(PERM.PERM_CREATE_TRAINING),
             canSort: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            canSeedCurriculum: language === 'python' && this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            pythonCurriculumUrl: this.url('dtoj_training_python'),
+            curriculumNotice: language === 'python'
+                ? (curriculumNotice === 'created' ? 'Python 课程计划已补齐。' : (curriculumNotice === 'exists' ? '4 门课程计划已存在，没有重复创建。' : ''))
+                : '',
         });
     }
 
@@ -465,8 +561,9 @@ class DtojTrainingHandler extends DtojDataHandler {
 class DtojPythonTrainingHandler extends DtojTrainingHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
-    async get(domainId: string, page = 1, q = '') {
-        await this.renderLanguage(domainId, page, q, 'python');
+    @param('curriculum', Types.String, true)
+    async get(domainId: string, page = 1, q = '', curriculum = '') {
+        await this.renderLanguage(domainId, page, q, 'python', curriculum);
     }
 
     @param('ids', Types.ArrayOf(Types.String))
@@ -482,6 +579,47 @@ class DtojPythonTrainingHandler extends DtojTrainingHandler {
     @param('field', Types.String)
     async postReorderTags(domainId: string, names: string[] = [], field = '') {
         await this.reorderTags(domainId, names, field, 'python');
+    }
+
+    async postCreateCurriculum() {
+        const domainId = this.domain._id;
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const definitions = buildPythonCurriculum();
+        const existing = await TrainingModel.getMulti(domainId, {
+            'dtoj.curriculumKey': { $in: definitions.map((item) => item.key) },
+        } as any).toArray();
+        const existingKeys = new Set(existing.map((tdoc: any) => tdoc.dtoj?.curriculumKey));
+        const created: string[] = [];
+        for (const definition of definitions) {
+            if (existingKeys.has(definition.key)) continue;
+            // 只新增缺失课程；不覆盖教师已有的课程、题目或学员进度。
+            // eslint-disable-next-line no-await-in-loop
+            const tid = await TrainingModel.add(
+                domainId,
+                definition.title,
+                definition.summary,
+                this.user._id,
+                definition.dag,
+                definition.summary,
+                0,
+            );
+            // eslint-disable-next-line no-await-in-loop
+            await TrainingModel.edit(domainId, tid, {
+                dtoj: {
+                    language: 'python',
+                    direction: definition.direction,
+                    kind: definition.kind,
+                    pythonTask: definition.pythonTask || (definition.lessons.length ? 'teach' : ''),
+                    curriculumKey: definition.key,
+                    lessons: definition.lessons,
+                    notes: definition.notes,
+                },
+            } as any);
+            created.push(tid.toHexString());
+        }
+        this.response.redirect = this.url('dtoj_training_python', {
+            query: { curriculum: created.length ? 'created' : 'exists' },
+        });
     }
 }
 
@@ -505,6 +643,48 @@ function oneDecimal(n: number) {
     return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1);
 }
 
+class DtojPythonLessonHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.String)
+    async get(domainId: string, tid: ObjectId, lessonId: string) {
+        const tdoc = await TrainingModel.get(domainId, tid);
+        if (languageOf(tdoc) !== 'python') throw new AccessDeniedError();
+        const lessons = Array.isArray(tdoc.dtoj?.lessons) ? tdoc.dtoj.lessons : [];
+        const lesson = lessons.find((item) => item.id === lessonId);
+        if (!lesson) throw new AccessDeniedError();
+        const chapter = (tdoc.dag || []).find((node) => +node._id === +lesson.nodeId);
+        const courseInfo = courseOf(tdoc);
+        const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
+        const status = loggedIn ? await TrainingModel.getStatus(domainId, tid, this.user._id) : null;
+        const index = lessons.filter((item) => +item.nodeId === +lesson.nodeId).findIndex((item) => item.id === lesson.id) + 1;
+        if ((courseInfo.pythonTask === 'program' || courseInfo.pythonTask === 'teach') && lesson.problemDocId) {
+            this.response.redirect = this.url('problem_detail', { pid: lesson.problemDocId, query: { trid: tid.toHexString() } });
+            return;
+        }
+        this.view('dtoj_python_lesson', {
+            pageName: 'dtoj_python_lesson',
+            course: {
+                id: tid.toHexString(),
+                title: tdoc.title,
+                direction: courseInfo.direction,
+                kind: courseInfo.kind,
+                pythonTask: courseInfo.pythonTask,
+                pythonTaskLabel: courseInfo.pythonTaskLabel,
+            },
+            chapterTitle: chapter?.title || '',
+            chapterIndex: chapter?._id || lesson.nodeId,
+            lesson: {
+                ...lesson,
+                index,
+                completed: new Set(status?.doneLessonIds || []).has(lesson.id),
+            },
+            courseUrl: this.url('dtoj_training_detail', { tid, query: { part: '讲义' } }),
+            loggedIn,
+            enrolled: !!status?.enroll,
+        });
+    }
+}
+
 class DtojTrainingDetailHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('part', Types.String, true)
@@ -512,17 +692,43 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     @param('stage', Types.String, true)
     async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '') {
         const tdoc = await TrainingModel.get(domainId, tid);
-        const chosen = pick(part, courseParts, '练习');
+        if (languageOf(tdoc) === 'scratch') {
+            this.response.redirect = this.url('dtoj_scratch_course', { tid });
+            return;
+        }
         const dag = tdoc.dag || [];
         const pids = TrainingModel.getPids(dag);
+        const lessons = Array.isArray(tdoc.dtoj?.lessons) ? tdoc.dtoj.lessons : [];
+        const visibleParts = lessons.length && !pids.length
+            ? courseParts.filter((name) => name !== '练习' && name !== '排行')
+            : courseParts;
+        const chosen = pick(part, visibleParts, lessons.length ? '讲义' : '练习');
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
         const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id;
-        const [pdict, psdict, enrolledDocs, owner] = await Promise.all([
+        const [pdict, psdict, enrolledDocs, owner, userStatus] = await Promise.all([
             ProblemModel.getList(domainId, pids, canViewHidden, false),
             loggedIn ? ProblemModel.getListStatus(domainId, this.user._id, pids) : {},
             TrainingModel.getMultiStatus(domainId, { docId: tid, uid: { $gt: 1 }, enroll: 1 }).project({ uid: 1 }).limit(500).toArray(),
             UserModel.getById(domainId, tdoc.owner),
+            loggedIn ? TrainingModel.getStatus(domainId, tid, this.user._id) : null,
         ]);
+        const doneLessonIds = new Set<string>(userStatus?.doneLessonIds || []);
+        const lessonsByNode = new Map<number, any[]>();
+        for (const lesson of lessons) {
+            const nodeId = +lesson.nodeId;
+            if (!lessonsByNode.has(nodeId)) lessonsByNode.set(nodeId, []);
+            const classroom = languageOf(tdoc) === 'python' && normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc) === 'turtle'
+                ? pythonClassroomFor(lesson.title)
+                : null;
+            const workshop = classroom ? pythonTurtleWorkshopFor(lesson.title, classroom.kind) : null;
+            lessonsByNode.get(nodeId).push({
+                ...lesson,
+                ...(classroom && workshop ? pythonLessonPresentationFor(lesson.title, classroom, workshop) : {}),
+                classroom,
+                workshop,
+                completed: doneLessonIds.has(lesson.id),
+            });
+        }
         const donePids = new Set<number>();
         const progPids = new Set<number>();
         for (const pid of pids) {
@@ -533,7 +739,14 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
         const doneNids = new Set<number>();
         const chapters = dag.map((node, index) => {
             const total = (node.pids || []).length;
-            const nsdoc = {
+            const nodeLessons = lessonsByNode.get(+node._id) || [];
+            const nodeLessonsDone = nodeLessons.filter((lesson) => lesson.completed).length;
+            const isLessonCourse = lessons.length > 0;
+            const nsdoc = isLessonCourse ? {
+                isDone: nodeLessons.length > 0 && nodeLessonsDone === nodeLessons.length,
+                isProgress: nodeLessonsDone > 0 && nodeLessonsDone < nodeLessons.length,
+                isOpen: nodeLessonsDone === 0,
+            } : {
                 isDone: TrainingModel.isDone(node, doneNids, donePids),
                 isProgress: TrainingModel.isProgress(node, doneNids, donePids, progPids),
                 isOpen: TrainingModel.isOpen(node, doneNids, donePids, progPids),
@@ -557,7 +770,10 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 index: index + 1,
                 id: node._id,
                 title: node.title || '',
-                note: noteOf(tdoc, node._id, index + 1),
+                note: languageOf(tdoc) === 'python'
+                    ? pythonChapterFocusFor(String(tdoc.dtoj?.curriculumKey || ''), index + 1, noteOf(tdoc, node._id, index + 1))
+                    : noteOf(tdoc, node._id, index + 1),
+                lessons: nodeLessons,
                 state,
                 stateKey,
                 pids: node.pids || [],
@@ -582,8 +798,8 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 }),
             };
         });
-        const enrolledSelf = loggedIn && !!(await TrainingModel.getStatus(domainId, tid, this.user._id))?.enroll;
-        if (enrolledSelf) {
+        const enrolledSelf = loggedIn && !!userStatus?.enroll;
+        if (enrolledSelf && !lessons.length) {
             await TrainingModel.setStatus(domainId, tid, this.user._id, {
                 doneNids: Array.from(doneNids),
                 donePids: Array.from(donePids),
@@ -612,7 +828,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 ? await UserModel.getListForRender(domainId, uids, this.user.hasPerm(PERM.PERM_VIEW_USER_PRIVATE_INFO))
                 : {};
             members = uids.map((uid) => {
-                const udoc = (udict[uid] || {}) as { uname?: string; avatar?: string };
+                const udoc = (udict[uid] || {}) as { uname?: string, avatar?: string };
                 return {
                     uid,
                     name: personName(udoc, uid),
@@ -677,23 +893,40 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 };
             }
         }
-        const progress = enrolledSelf && pids.length ? Math.round((100 * donePids.size) / pids.length) : null;
+        const lessonDoneCount = lessons.filter((lesson: any) => doneLessonIds.has(lesson.id)).length;
+        const lessonProgress = lessons.length ? Math.round((100 * lessonDoneCount) / lessons.length) : null;
+        const progress = enrolledSelf
+            ? (lessons.length ? lessonProgress : (pids.length ? Math.round((100 * donePids.size) / pids.length) : 0))
+            : null;
         let joined = '未登录';
-        if (loggedIn) joined = enrolledSelf ? (doneNids.size === dag.length && dag.length ? '已完成' : '进行中') : '未参加';
+        if (loggedIn) joined = enrolledSelf
+            ? (lessons.length ? (lessonDoneCount === lessons.length ? '已完成' : '进行中') : (doneNids.size === dag.length && dag.length ? '已完成' : '进行中'))
+            : '未参加';
         const about = String(tdoc.description || '').trim();
         const brief = String(tdoc.content || '').trim();
         const courseInfo = courseOf(tdoc);
         this.view('dtoj_training_detail', {
-            course: courseInfo,
+            course: {
+                ...courseInfo,
+                files: (tdoc.files || []).map((file: any) => ({
+                    name: file.name,
+                    url: this.url('training_file_download', { tid, filename: file.name, noDisposition: true }),
+                })),
+            },
             language: courseInfo.language,
             trainingHomeUrl: this.url(courseInfo.language === 'python' ? 'dtoj_training_python' : 'training_main'),
             trainingHomePath: courseInfo.language === 'python' ? '/training/python/' : '/training/',
             canEdit,
+            trainingFilesUrl: this.url('training_files', { tid }),
             canManageProblems,
             part: chosen,
-            parts: courseParts,
+            parts: visibleParts,
             loggedIn,
             enrolled: enrolledSelf,
+            lessonCount: lessons.length,
+            lessonDoneCount,
+            lessonProgress,
+            lessonProgressUrl: this.url('dtoj_training_lesson_progress', { tid }),
             chapters,
             q,
             stage: stagePick,
@@ -780,6 +1013,36 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
         node.pids = pids.map((pid) => +pid);
         await TrainingModel.edit(domainId, tid, { dag } as any);
         this.response.body = { ok: true };
+        this.response.template = '';
+    }
+}
+
+class DtojTrainingLessonProgressHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.String)
+    @param('done', Types.Boolean)
+    async post(domainId: string, tid: ObjectId, lessonId: string, done: boolean) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const tdoc = await TrainingModel.get(domainId, tid);
+        if (!(tdoc.dtoj?.lessons || []).some((lesson: any) => lesson.id === lessonId)) {
+            this.response.status = 404;
+            this.response.body = { error: '找不到这节课，请刷新后重试。' };
+            this.response.template = '';
+            return;
+        }
+        const status = await TrainingModel.getStatus(domainId, tid, this.user._id);
+        if (!status?.enroll) {
+            this.response.status = 403;
+            this.response.body = { error: '先加入课程，再记录课时进度。' };
+            this.response.template = '';
+            return;
+        }
+        const completed = new Set<string>(status.doneLessonIds || []);
+        if (done) completed.add(lessonId);
+        else completed.delete(lessonId);
+        const doneLessonIds = Array.from(completed);
+        await TrainingModel.setStatus(domainId, tid, this.user._id, { doneLessonIds });
+        this.response.body = { ok: true, done, doneLessonIds };
         this.response.template = '';
     }
 }
@@ -935,7 +1198,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             directionLabel: language === 'python' ? '学习阶段' : '学习方向',
             kindLabel: language === 'python' ? '课程主题' : '课程类型',
             pin: body.pin ?? tdoc?.pin ?? 0,
+            pythonTask: body.pythonTask ?? normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc),
             chapters: body.chapters,
+            lessonJson: lessonsJsonOf(body.lessonJson, tdoc?.dtoj?.lessons || []),
             error: body.error || '',
             canDelete: !!tdoc,
             backUrl: tdoc
@@ -957,6 +1222,8 @@ class DtojTrainingEditHandler extends DtojDataHandler {
         const chapters = chaptersOf(this.args);
         return {
             domainId, title, content, direction, kind, pin, language: normalizeTrainingLanguage(language), chapters,
+            lessonJson: lessonsJsonOf(this.args.lessonJson, this.tdoc?.dtoj?.lessons || []),
+            pythonTask: normalizePythonTask(this.args.pythonTask, this.tdoc),
         };
     }
 
@@ -966,6 +1233,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postAdd(domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '') {
         const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         await this.form({
@@ -981,6 +1249,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
     @param('chapterIndex', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postDropChapter(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', chapterIndex = '',
     ) {
@@ -1061,6 +1330,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
     @param('newDirection', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postAddDirection(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', newDirection = '',
     ) {
@@ -1075,6 +1345,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
     @param('tagName', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postDropDirection(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '',
     ) {
@@ -1089,6 +1360,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
     @param('newKind', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postAddKind(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', newKind = '',
     ) {
@@ -1103,6 +1375,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
     @param('tagName', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postDropKind(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '',
     ) {
@@ -1118,6 +1391,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('language', Types.String, true)
     @param('tagName', Types.String, true)
     @param('tagNext', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postRenameDirection(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '', tagNext = '',
     ) {
@@ -1133,6 +1407,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('language', Types.String, true)
     @param('tagName', Types.String, true)
     @param('tagNext', Types.String, true)
+    @param('lessonJson', Types.String, true)
     async postRenameKind(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', tagName = '', tagNext = '',
     ) {
@@ -1161,8 +1436,10 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     @param('kind', Types.String, true)
     @param('pin', Types.String, true)
     @param('language', Types.String, true)
+    @param('lessonJson', Types.String, true)
+    @param('pythonTask', Types.String, true)
     async postSave(
-        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '',
+        domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', lessonJson = '', pythonTask = '',
     ) {
         const draft = this.draft(domainId, title, content, direction, kind, pin, language);
         const nextTitle = title.trim();
@@ -1189,13 +1466,32 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             return;
         }
         if ((!!this.tdoc?.pin) !== (!!nextPin)) this.checkPerm(PERM.PERM_PIN_TRAINING);
-        const plan = await buildPlan(domainId, chapters);
+        const nextTask = normalizePythonTask(pythonTask, this.tdoc);
+        if (draft.language === 'python' && !nextTask) {
+            await this.form({ ...draft, vocab, pythonTask: '', error: '先选择 Python 题目类型。' });
+            return;
+        }
+        const plan = await buildPlan(domainId, chapters, draft.language === 'python');
         if ('error' in plan && plan.error) {
             await this.form({ ...draft, vocab, error: plan.error });
             return;
         }
+        const parsedLessons = parseLessons(lessonJson, plan.dag);
+        if ('error' in parsedLessons && parsedLessons.error) {
+            await this.form({ ...draft, vocab, error: parsedLessons.error });
+            return;
+        }
+        if (!plan.dag.some((node) => node.pids.length) && !parsedLessons.lessons?.length) {
+            await this.form({ ...draft, vocab, error: '课程至少要有一道练习题或一节讲义课时。' });
+            return;
+        }
         const dtoj = {
-            ...(this.tdoc?.dtoj || {}), direction: nextDirection, kind: nextKind, language: draft.language, notes: plan.notes,
+            ...(this.tdoc?.dtoj || {}), direction: nextDirection, kind: nextKind, language: draft.language,
+            pythonTask: draft.language === 'python' ? nextTask : '',
+            notes: plan.notes,
+            lessons: draft.language === 'python' && nextTask === 'teach'
+                ? (parsedLessons.lessons || [])
+                : (this.tdoc?.dtoj?.lessons || []),
         };
         let tid = this.tdoc?.docId as ObjectId | undefined;
         if (!tid) {
@@ -1218,15 +1514,20 @@ class DtojTrainingEditHandler extends DtojDataHandler {
 const titles = {
     dtoj_training: '训练',
     dtoj_training_python: 'Python训练',
+    dtoj_training_scratch: 'Scratch训练',
     dtoj_training_detail: '课程',
+    dtoj_python_lesson: '题目详情',
     dtoj_training_create: '新建训练',
     dtoj_training_edit: '编辑训练',
 };
 
 export async function apply(ctx: Context) {
+    await applyScratch(ctx);
     ctx.Route('training_main', '/training', DtojTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_python', '/training/python', DtojPythonTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_create', '/training/create', DtojTrainingEditHandler);
+    ctx.Route('dtoj_training_lesson_progress', '/training/:tid/lesson-progress', DtojTrainingLessonProgressHandler, PERM.PERM_VIEW_TRAINING);
+    ctx.Route('dtoj_python_lesson', '/training/:tid/lesson/:lessonId', DtojPythonLessonHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_detail', '/training/:tid', DtojTrainingDetailHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_edit', '/training/:tid/edit', DtojTrainingEditHandler);
     // 题目页侧栏的「添加至课程」，见 DtojProblemAddCourseHandler

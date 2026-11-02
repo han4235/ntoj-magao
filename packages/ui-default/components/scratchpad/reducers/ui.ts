@@ -1,13 +1,32 @@
 import Notification from 'vj/components/notification';
 import { i18n } from 'vj/utils';
 
+const editorTags = UiContext.pdoc?.tag || [];
+const teachEditor = editorTags.includes('教学题') && !editorTags.includes('Turtle作品');
+const editorConfigKey = teachEditor ? 'editor.config.teach' : 'editor.config';
+const editorDefaults = {
+  fontSize: 16,
+  tabSize: 4,
+  wordWrap: 'on',
+  minimap: { enabled: false },
+};
+
+function readEditorConfig() {
+  try {
+    return { ...editorDefaults, ...JSON.parse(localStorage.getItem(editorConfigKey) || '{}') };
+  } catch (e) {
+    return { ...editorDefaults };
+  }
+}
+
 export default function reducer(state = {
   pretest: {
     // Start each default editor session with the self-test panel expanded.
     visible: UiContext.pdoc.config?.type === 'default',
   },
   records: {
-    visible: UiContext.canViewRecord && localStorage.getItem('scratchpad/records') === 'true',
+    visible: !(UiContext.pdoc?.tag || []).includes('教学题')
+      && UiContext.canViewRecord && localStorage.getItem('scratchpad/records') === 'true',
     isLoading: false,
   },
   turtlePreview: {
@@ -19,13 +38,7 @@ export default function reducer(state = {
   },
   settings: {
     visible: false,
-    config: {
-      fontSize: 20,
-      tabSize: 4,
-      wordWrap: 'on',
-      minimap: { enabled: false },
-      ...JSON.parse(localStorage.getItem('editor.config') || '{}'),
-    },
+    config: readEditorConfig(),
   },
   isPosting: false,
   pretestWaitSec: 0,
@@ -63,7 +76,7 @@ export default function reducer(state = {
         ...state.settings.config,
         [setting]: value,
       };
-      localStorage.setItem('editor.config', JSON.stringify(config));
+      localStorage.setItem(editorConfigKey, JSON.stringify(config));
       return {
         ...state,
         settings: {

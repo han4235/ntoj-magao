@@ -4,8 +4,8 @@
 {{ set(UiContext, {
   problemId: pdoc.pid|default(pdoc.docId),
   problemNumId: pdoc.docId,
-  codeLang: handler.user.codeLang,
-  codeTemplate: handler.user.codeTemplate,
+  codeLang: 'py.py3' if '教学题' in (pdoc.tag|default([])) else handler.user.codeLang,
+  codeTemplate: '' if '教学题' in (pdoc.tag|default([])) else handler.user.codeTemplate,
   pdoc: pdoc
 }) }}
 {% if tdoc %}
@@ -31,7 +31,7 @@
   {{ set(UiContext, 'getRecordDetailUrl', url('record_detail', rid='{rid}')) }}
   {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId) }}
 {% endif %}
-{% if 'Turtle作品' in (pdoc.tag|default([])) and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
+{% if ('Turtle作品' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
   and (not tdoc or tdoc.rule == 'homework') %}
   {% if tdoc and tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK) %}
     {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={tid:tdoc.docId})) }}
@@ -78,7 +78,8 @@
   }
   body.mode--turtle-project .dtoj-turtle-workshop strong { color: #17468e; font-size: 18px; }
   body.mode--turtle-project .dtoj-turtle-workshop p { margin: 5px 0 0; color: #617187; line-height: 1.65; }
-  body.mode--turtle-project .dtoj-turtle-run-step {
+  body.mode--turtle-project .dtoj-turtle-run-step,
+  body.mode--teach-project .dtoj-turtle-run-step {
     display: inline-flex;
     align-items: center;
     margin: 8px 0 18px;
@@ -90,8 +91,10 @@
     font-weight: 700;
     cursor: pointer;
   }
-  body.mode--turtle-project .dtoj-turtle-run-step:hover { background: #1d4ed8; }
-  body.mode--turtle-project .dtoj-turtle-run-step:disabled { cursor: wait; opacity: 0.7; }
+  body.mode--turtle-project .dtoj-turtle-run-step:hover,
+  body.mode--teach-project .dtoj-turtle-run-step:hover { background: #1d4ed8; }
+  body.mode--turtle-project .dtoj-turtle-run-step:disabled,
+  body.mode--teach-project .dtoj-turtle-run-step:disabled { cursor: wait; opacity: 0.7; }
   body.mode--scratchpad.mode--turtle-project .dtoj-ide-foot { display: none; }
   @media (max-width: 700px) {
     body.mode--turtle-project .dtoj-turtle-workshop { align-items: flex-start; flex-direction: column; }
@@ -1050,15 +1053,28 @@
     color: #243044;
   }
   body.mode--scratchpad button.scratchpad__toolbar__submit,
-  body.mode--scratchpad button.scratchpad__toolbar__submit div {
+  body.mode--scratchpad button.scratchpad__toolbar__submit > div {
     order: 11;
     background: #2563eb;
     color: #fff;
   }
-  body.mode--scratchpad button.scratchpad__toolbar__submit { border-radius: 11px; padding: 0 10px; }
+  body.mode--scratchpad button.scratchpad__toolbar__submit {
+    border-radius: 11px;
+    padding: 0 10px;
+    white-space: nowrap;
+    flex: none;
+  }
+  body.mode--scratchpad button.scratchpad__toolbar__submit > div { border-radius: inherit; }
   body.mode--scratchpad button.scratchpad__toolbar__pretest:hover { background: #f4f7fb; }
-  body.mode--scratchpad button.scratchpad__toolbar__submit:hover,
-  body.mode--scratchpad button.scratchpad__toolbar__submit:hover div { background: #1e40af; color: #fff; }
+  body.mode--scratchpad button.scratchpad__toolbar__submit.enabled:hover,
+  body.mode--scratchpad button.scratchpad__toolbar__submit.enabled:hover > div {
+    background: #1e40af;
+    color: #fff;
+  }
+  body.mode--scratchpad .tooltip .drop-content {
+    line-height: 1.45;
+    max-width: 220px;
+  }
   body.mode--scratchpad .scratchpad__toolbar [name="problem-sidebar__quit-scratchpad"] {
     position: absolute;
     width: 1px;
@@ -1409,22 +1425,13 @@
 })();
 </script>
 <div style="display:none" class="outer-loader-container"><div class="loader"></div></div>
-<div class="scratchpad-container" style="display:none">
-  <div style="display:none" class="loader-container"><div class="loader"></div></div>
-  <header class="dtoj-ide-bar">
-    <strong class="dtoj-ide-title">{{ pdoc.title }}</strong>
-    <div class="dtoj-ide-pages">
-      <button type="button" data-ide-page="problem" class="is-on">题目</button>
-    </div>
-    <button type="button" class="dtoj-ide-back" name="problem-sidebar__quit-scratchpad">返回题目</button>
-  </header>
-  <div id="scratchpad" style="opacity:0"></div>
-  <footer class="dtoj-ide-foot">
-    <span>F9 自测</span>
-    <span>F10 递交</span>
-    <span>Alt+Q 返回</span>
-  </footer>
-</div>
+{% if '教学题' in (pdoc.tag|default([])) and 'Turtle作品' not in (pdoc.tag|default([])) %}
+{% include "partials/problem_editor_teach.html" %}
+{% elif 'Turtle作品' in (pdoc.tag|default([])) %}
+{% include "partials/problem_editor_turtle.html" %}
+{% else %}
+{% include "partials/problem_editor.html" %}
+{% endif %}
 <script>
 (function () {
   document.addEventListener('click', function (ev) {
@@ -1528,7 +1535,7 @@
       var current = cfg();
       var ed = editor();
       var raw = ed && ed.getRawOptions ? ed.getRawOptions() : {};
-      panel.querySelector('[data-font]').value = String(current.fontSize || raw.fontSize || 20);
+      panel.querySelector('[data-font]').value = String(current.fontSize || raw.fontSize || 16);
       panel.querySelector('[data-tab]').value = String(current.tabSize || raw.tabSize || 4);
       panel.querySelector('[data-wrap]').checked = (current.wordWrap || raw.wordWrap || 'on') === 'on';
       var mini = current.minimap ? current.minimap.enabled : (raw.minimap ? raw.minimap.enabled : false);

@@ -1,21 +1,22 @@
 {% if page_name == 'problem_detail' or page_name == 'problem_submit' %}
 {% include "partials/problem_sidebar_information_card.html" %}
 {% endif %}
-{% set _isPythonProblem = 'Python' in (pdoc.tag|default([])) or 'Turtle作品' in (pdoc.tag|default([])) %}
+{% set _isTeachProject = '教学题' in (pdoc.tag|default([])) %}
 {% set _isTurtleProject = 'Turtle作品' in (pdoc.tag|default([])) %}
-{% if page_name == 'problem_detail' and _isTurtleProject
+{% set _isPythonProblem = _isTurtleProject or _isTeachProject %}
+{% if page_name == 'problem_detail' and (_isTurtleProject or _isTeachProject)
   and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
   and (not tdoc or (tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK))) %}
 <div class="dtoj-side-submit-card scratchpad--hide">
   <a class="dtoj-side-submit" href="javascript:;" name="problem-sidebar__open-scratchpad" data-global-hotkey="alt+e">
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg>
-    {% if tdoc and tdoc.rule == 'homework' %}进入编辑器提交作品{% else %}进入编辑器保存作品{% endif %}
+    {% if _isTeachProject %}进入编辑器{% elif tdoc and tdoc.rule == 'homework' %}进入编辑器提交作品{% else %}进入编辑器保存作品{% endif %}
   </a>
   <div class="dtoj-side-submit-hint">
-    {% if tdoc and tdoc.rule == 'homework' %}运行绘图后提交，等待老师点评确认。{% else %}运行绘图后保存到评测记录，老师和你都能查看代码。{% endif %}
+    {% if _isTeachProject %}先写 Python 程序。需要看图时，再在编辑器里打开画布。{% elif tdoc and tdoc.rule == 'homework' %}运行绘图后提交，等待老师点评确认。{% else %}运行绘图后保存到评测记录，老师和你都能查看代码。{% endif %}
   </div>
 </div>
-{% elif page_name == 'problem_detail' and not _isTurtleProject %}
+{% elif page_name == 'problem_detail' and not _isTurtleProject and not _isTeachProject %}
 <div class="dtoj-side-submit-card scratchpad--hide">
 {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
   <a class="dtoj-side-submit" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}"><svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg> {{ _('Submit') }}</a>
@@ -69,7 +70,7 @@
         <span class="icon icon-flag"></span> {{ _('View Problem') }}
       </a></li>
     {% endif %}
-    {% if page_name != 'problem_detail' and not _isTurtleProject %}
+    {% if page_name != 'problem_detail' and not _isTurtleProject and not _isTeachProject %}
     {% if handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
       <li class="menu__item scratchpad--hide"><a class="menu__link{% if page_name == 'problem_submit' %} active{% endif %}" href="{{ url('problem_submit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-send"></span> {{ _('Submit') }}

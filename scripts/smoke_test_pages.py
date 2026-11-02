@@ -7,16 +7,20 @@ import os
 import sys
 from urllib.error import HTTPError, URLError
 from urllib.parse import urljoin, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
-DEFAULT_PATHS = ["/", "/user/3", "/record", "/contest", "/training", "/p/P1043"]
+DEFAULT_PATHS = [
+    "/", "/user/3", "/record", "/contest", "/training", "/training/python", "/p/P1043",
+]
+DEFAULT_AUTH_PATHS = ["/homework", "/home/messages"]
 PAGE_MARKERS = {
     "/": 'data-page="dtoj_home"',
     "/user/3": 'data-page="user_detail"',
     "/record": 'data-page="dtoj_record"',
     "/contest": 'data-page="dtoj_contest"',
     "/training": 'data-page="dtoj_training"',
+    "/training/python": 'data-page="dtoj_training_python"',
     "/p/P1043": 'data-page="problem_detail"',
 }
 ERROR_MARKERS = (
@@ -33,23 +37,36 @@ def normalize_path(path: str) -> str:
     return path if path.startswith("/") else f"/{path}"
 
 
-def read_page(url: str, timeout: float) -> tuple[int, str, str]:
-    request = Request(url, headers={"User-Agent": "Hydro-release-smoke-check/1.0"})
+class NoRedirectHandler(HTTPRedirectHandler):
+    """Keep redirects visible to the check and prevent forwarding auth headers."""
+
+    def redirect_request(self, request, response, code, message, headers, new_url):
+        return None
+
+
+def read_page(url: str, timeout: float, cookie: str | None = None) -> tuple[int, str, str]:
+    headers = {"User-Agent": "Hydro-release-smoke-check/1.0"}
+    if cookie:
+        headers["Cookie"] = cookie
+    request = Request(url, headers=headers)
+    opener = build_opener(NoRedirectHandler())
     try:
-        with urlopen(request, timeout=timeout) as response:
+        with opener.open(request, timeout=timeout) as response:
             body = response.read().decode("utf-8", errors="replace")
             return response.status, response.geturl(), body
     except HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
-        return error.code, error.geturl(), body
+        redirect = error.headers.get("Location") if 300 <= error.code < 400 else None
+        final_url = urljoin(url, redirect) if redirect else error.geturl()
+        return error.code, final_url, body
     except URLError as error:
         raise RuntimeError(str(error.reason)) from error
 
 
-def check_page(base_url: str, path: str, timeout: float) -> list[str]:
+def check_page(base_url: str, path: str, timeout: float, cookie: str | None = None) -> list[str]:
     target = urljoin(f"{base_url.rstrip('/')}/", path.lstrip("/"))
     try:
-        status, final_url, body = read_page(target, timeout)
+        status, final_url, body = read_page(target, timeout, cookie)
     except (RuntimeError, TimeoutError, OSError) as error:
         return [f"{path}: 请求失败：{error}"]
 
@@ -87,13 +104,24 @@ def main() -> int:
     parser.add_argument(
         "--path",
         action="append",
-        help="页面路径；可重复指定。默认检查首页、用户主页、评测记录、比赛、训练和示例题",
+        help="公开页面路径；可重复指定。默认还会检查 Python 训练页",
+    )
+    parser.add_argument(
+        "--auth-path",
+        action="append",
+        help="登录态页面路径；可重复指定。仅在设置 HYDRO_SMOKE_COOKIE 时运行",
     )
     parser.add_argument("--timeout", type=float, default=15, help="每个页面的请求超时秒数")
     args = parser.parse_args()
 
     env_paths = [item for item in os.getenv("HYDRO_SMOKE_PATHS", "").split(",") if item.strip()]
     paths = args.path or env_paths or DEFAULT_PATHS
+    env_auth_paths = [item for item in os.getenv("HYDRO_SMOKE_AUTH_PATHS", "").split(",") if item.strip()]
+    auth_paths = args.auth_path or env_auth_paths or DEFAULT_AUTH_PATHS
+    cookie = os.getenv("HYDRO_SMOKE_COOKIE", "").strip() or None
+    if cookie and ("\r" in cookie or "\n" in cookie):
+        parser.error("HYDRO_SMOKE_COOKIE 不能包含换行符")
+
     failures = []
     print(f"Hydro 页面冒烟检查：{args.base_url}")
     for raw_path in paths:
@@ -105,12 +133,29 @@ def main() -> int:
         else:
             print(f"PASS {path}")
 
+    if cookie:
+        print("登录态页面冒烟检查：Cookie 已配置（值已隐藏）")
+        for raw_path in auth_paths:
+            path = normalize_path(raw_path)
+            page_failures = check_page(args.base_url, path, args.timeout, cookie)
+            if page_failures:
+                failures.extend(page_failures)
+                print(f"FAIL {path}")
+            else:
+                print(f"PASS {path}")
+    else:
+        print(
+            "SKIP 登录态页面：设置 HYDRO_SMOKE_COOKIE 后检查 "
+            + ", ".join(normalize_path(path) for path in auth_paths)
+        )
+
     if failures:
         print("\n冒烟检查失败：", file=sys.stderr)
         for failure in failures:
             print(f"- {failure}", file=sys.stderr)
         return 1
-    print(f"全部 {len(paths)} 个页面通过。")
+    checked = len(paths) + (len(auth_paths) if cookie else 0)
+    print(f"全部 {checked} 个页面通过。")
     return 0
 
 

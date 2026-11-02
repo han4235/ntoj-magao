@@ -44,13 +44,31 @@ PATH=/usr/bin:$PATH gh pr list    # 或 export PATH=/usr/bin:$PATH
 
 用本地页面把这次改动点一遍。页面不对就停，不要提交。
 
-本地服务重启后，运行关键页面冒烟检查；默认覆盖首页、公开用户主页 `/user/3`、评测记录、比赛、训练和示例题：
+本地服务重启后，运行关键页面冒烟检查；默认覆盖首页、公开用户主页 `/user/3`、评测记录、比赛、C++ 与 Python 训练页和示例题：
 
 ```bash
 python3 scripts/smoke_test_pages.py --base-url http://127.0.0.1:8888
 ```
 
-按环境覆盖页面列表时，用 `HYDRO_SMOKE_PATHS=/path1,/path2`。任何 5xx、模板错误、意外重定向或页面标记不匹配都必须先修复，不要提交。
+按环境覆盖公开页面列表时，用 `HYDRO_SMOKE_PATHS=/path1,/path2`。任何 5xx、模板错误、意外重定向或页面标记不匹配都必须先修复，不要提交。
+
+涉及教师工作流时，用专用测试账号的登录 Cookie 增加登录态页面检查，默认检查 `/homework` 和 `/home/messages`：
+
+```bash
+python3 scripts/smoke_test_pages.py --base-url http://127.0.0.1:8888
+```
+
+运行前在当前进程环境中安全设置 `HYDRO_SMOKE_COOKIE`（Cookie header，例如 `sid=...`），脚本不会打印其值；自定义路径可用 `HYDRO_SMOKE_AUTH_PATHS=/homework,/home/messages`。不要把 Cookie 写入命令记录、仓库或发布日志。未配置 Cookie 时，这组检查会明确标记为 `SKIP`。
+
+涉及在线编辑器、Turtle 作品或画布运行时，除 HTTP 页面检查外，还要在有 Playwright Chromium 的环境执行浏览器交互检查。将 `HYDRO_SMOKE_TURTLE_PATH` 设为当前环境中稳定存在的 Turtle 作品题路径；若页面要求登录，同时设置上述测试账号 Cookie：
+
+```bash
+python3 scripts/smoke_test_browser.py --base-url http://127.0.0.1:8888
+```
+
+浏览器检查会点击“运行本步”，确认进入编辑器、切换到 Python 3，并等待作品运行完成；未设置题目路径时脚本会报配置错误，不会把检查误报为通过。
+
+每次发布都运行共享公开页面基线；再按本次改动补跑受影响路由。教师页面改动要跑登录态检查，编辑器或 Turtle 改动要跑浏览器交互检查。发布后的线上验收也按相同范围复跑；相关检查失败或跳过时，不得把对应发布验收记为通过。
 
 ## 提交并开 PR
 
@@ -156,7 +174,7 @@ docker run -d --name oj-judge --restart always --privileged --network host \
 ## 验收
 
 - 云主机：`https://mahao.anosm.com/status` 返回 200，`http://mahao.anosm.com/status` 仍返回 200
-- 从发布工作区执行关键页面冒烟检查：`python3 scripts/smoke_test_pages.py --base-url https://mahao.anosm.com`。失败时不要更新部署标记；先回滚或修复，再重跑全部检查。
+- 从发布工作区执行关键页面冒烟检查：`python3 scripts/smoke_test_pages.py --base-url https://mahao.anosm.com`。教师页面或交互功能变更时，按本地验收部分设置测试 Cookie / Turtle 路径，并运行相应检查。失败时不要更新部署标记；先回滚或修复，再重跑全部检查。
 - 后端容器 `oj-backend` 在运行
 - 若动过评测机：`oj-judge` 和 `oj-mongo` 在评测机那套 Docker 里运行；默认 Docker 里 `pedantic_cerf`、`ppt-system` 仍是原来的运行时间
 - 回复里写清发布的 commit、动了哪台机器、增量还是整镜像重建

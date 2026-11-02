@@ -44,6 +44,14 @@ PATH=/usr/bin:$PATH gh pr list    # 或 export PATH=/usr/bin:$PATH
 
 用本地页面把这次改动点一遍。页面不对就停，不要提交。
 
+本地服务重启后，运行关键页面冒烟检查；默认覆盖首页、公开用户主页 `/user/3`、评测记录、比赛、训练和示例题：
+
+```bash
+python3 scripts/smoke_test_pages.py --base-url http://127.0.0.1:8888
+```
+
+按环境覆盖页面列表时，用 `HYDRO_SMOKE_PATHS=/path1,/path2`。任何 5xx、模板错误、意外重定向或页面标记不匹配都必须先修复，不要提交。
+
 ## 提交并开 PR
 
 开 PR 前先检查主干有没有其他成员新合入的提交，并让功能分支基于最新主干：
@@ -148,6 +156,7 @@ docker run -d --name oj-judge --restart always --privileged --network host \
 ## 验收
 
 - 云主机：`https://mahao.anosm.com/status` 返回 200，`http://mahao.anosm.com/status` 仍返回 200
+- 从发布工作区执行关键页面冒烟检查：`python3 scripts/smoke_test_pages.py --base-url https://mahao.anosm.com`。失败时不要更新部署标记；先回滚或修复，再重跑全部检查。
 - 后端容器 `oj-backend` 在运行
 - 若动过评测机：`oj-judge` 和 `oj-mongo` 在评测机那套 Docker 里运行；默认 Docker 里 `pedantic_cerf`、`ppt-system` 仍是原来的运行时间
 - 回复里写清发布的 commit、动了哪台机器、增量还是整镜像重建

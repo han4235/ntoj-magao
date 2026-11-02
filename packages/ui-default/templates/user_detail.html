@@ -131,7 +131,10 @@
                     <div class="section__body dtoj-user-ac dtoj-user-ac--ids">
                       {% for pdoc in pdocs %}
                       {% set _pid = pdoc.pid|default(pdoc.docId) %}
+                      {% if _pid %}
+                      {% set _pid = _pid|string %}
                       <a class="dtoj-user-ac__pid" href="{{ url('problem_detail', { pid: _pid }) }}" title="{{ pdoc.title }}">{% if _pid.includes('-') %}{{ _pid.split('-').join('#') }}{% else %}{{ _pid }}{% endif %}</a>
+                      {% endif %}
                       {% endfor %}
                     </div>
                     {% endif %}

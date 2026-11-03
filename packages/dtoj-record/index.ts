@@ -300,16 +300,16 @@ class DtojRecordHandler extends DtojDataHandler {
                             ? TrainingModel.getMulti(domainId, { docId: { $in: trainingIds } }).toArray()
                             : [],
                     ]);
-                    const homeworkById = new Map(homeworks.map((doc: any) => [doc.docId.toHexString(), doc]));
-                    const trainingById = new Map(trainings.map((doc: any) => [doc.docId.toHexString(), doc]));
-                    const teachPids = new Set(Object.values(artworkProblems)
+                    const homeworkById = new Map<string, any>(homeworks.map((doc: any) => [doc.docId.toHexString(), doc] as const));
+                    const trainingById = new Map<string, any>(trainings.map((doc: any) => [doc.docId.toHexString(), doc] as const));
+                    const teachPids = new Set(Object.values(artworkProblems as Record<number, any>)
                         .filter((pdoc: any) => isTeachArtworkProblem(pdoc))
                         .map((pdoc: any) => pdoc.docId));
                     const pretestStatus = await teachPretestStatus(
                         domainId, submissions.filter((row) => teachPids.has(row.pid)),
                     );
                     artworkRows = submissions.map((row) => {
-                        const pdoc = artworkProblems[row.pid];
+                        const pdoc = (artworkProblems as Record<number, any>)[row.pid];
                         const contextType = row.contextType || (row.tid ? 'homework' : 'problem');
                         const contextId = row.contextId || row.tid;
                         const context = contextId
@@ -446,7 +446,7 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
         }
         const udoc = await UserModel.getById(domainId, submission.uid);
-        let runStatus = submission.runStatus;
+        let runStatus: typeof submission.runStatus | 'accepted' = submission.runStatus;
         if (isTeachArtworkProblem(pdoc)) {
             const pretestStatus = await teachPretestStatus(domainId, [submission]);
             const pretest = pretestStatus.get(String(submission._id));

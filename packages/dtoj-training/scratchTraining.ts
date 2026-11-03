@@ -477,7 +477,7 @@ async function completeScratchAsset(
     lessonId: ObjectId,
     field: string,
     label: string,
-    uid: ObjectId,
+    uid: number,
     uploaded?: Buffer,
 ) {
     const lessonKey = `${domainId}:${tid.toHexString()}:${lessonId.toHexString()}`;
@@ -1608,7 +1608,7 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
                     return null;
                 }
             }));
-            const image = images.find((value): value is Buffer => value !== null);
+            const image = images.find((value) => value !== null);
             if (!image) throw new Error('图片不存在。');
             this.response.body = image;
             this.response.type = 'image/png';

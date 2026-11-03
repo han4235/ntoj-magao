@@ -93,6 +93,7 @@
         const form = new FormData();
         form.set('action', action);
         form.set('requestId', newRequestId());
+        form.set('startingProjectVersion', workspace.dataset.startProjectVersion || '0');
         form.set('file', new File([projectBlob], 'scratch-project.sb3', { type: 'application/x.scratch.sb3' }));
         if (preview) form.set('preview', new File([preview], 'preview.png', { type: 'image/png' }));
         let response;
@@ -158,6 +159,9 @@
 
     async function loadLatestProject() {
         const response = await fetch(loadUrl, { credentials: 'same-origin' });
+        const startingProjectVersion = response.headers.get('X-Scratch-Starting-Project-Version');
+        if (/^\d+$/.test(startingProjectVersion || '')) workspace.dataset.startProjectVersion = startingProjectVersion;
+        const mergedStartingProject = response.headers.get('X-Scratch-Starting-Project-Merged') === '1';
         if (response.status === 204 || response.status === 404) {
             await loadDefaultProject();
             setStatus('编辑器已就绪。可以从空白作品开始，或导入 .sb3 文件。');
@@ -166,7 +170,9 @@
         if (!response.ok) throw new Error(`载入草稿失败（HTTP ${response.status}）`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         await vm.loadProject(bytes);
-        setStatus('已恢复最近保存的作品。');
+        setStatus(mergedStartingProject
+            ? '已恢复最近保存的作品，并加入本课时新增的起始项目素材。'
+            : '已恢复最近保存的作品。');
     }
 
     const categoryNames = new Map([
@@ -244,5 +250,8 @@
         }
     });
 
-    start().catch((error) => setStatus(error.message || 'Scratch 编辑器启动失败。', 'error'));
+    start().catch((error) => {
+        console.error('Scratch 编辑器启动失败', error);
+        setStatus(error && error.message ? error.message : String(error || 'Scratch 编辑器启动失败。'), 'error');
+    });
 }());

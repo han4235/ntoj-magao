@@ -23,6 +23,17 @@
   .se-field small { color: #596b7e; font-size: 12px; line-height: 1.6; }
   .se-field input,.se-field textarea { width: 100%; padding: 11px 13px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #1d2c3d; font: inherit; line-height: 1.55; }
   .se-field textarea { min-height: 104px; resize: vertical; }
+  .se-block-list { display: grid; gap: 14px; }
+  .se-block { display: grid; gap: 10px; padding: 16px; border: 1px solid #dce5ed; border-radius: 14px; background: #fbfdff; }
+  .se-block-title label,.se-block-copy label { display: grid; gap: 7px; color: #354b61; font-size: 13px; font-weight: 800; }
+  .se-block-title { display: flex; align-items: end; gap: 10px; }
+  .se-block-title label { flex: 1; }
+  .se-block input[type="text"],.se-block textarea { width: 100%; padding: 11px 13px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #1d2c3d; font: inherit; line-height: 1.55; }
+  .se-block textarea { min-height: 104px; resize: vertical; }
+  .se-block input:focus,.se-block textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
+  .se-block .md-editor.textbox { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 11px; background: #fff; box-shadow: none; }
+  .se-block-remove { min-height: 38px; padding: 0 12px; border: 1px solid #fecaca; border-radius: 9px; background: #fff7f7; color: #b42318; font-weight: 700; cursor: pointer; }
+  .se-block-add { justify-self: start; min-height: 40px; padding: 0 14px; border: 1px solid #b9cce0; border-radius: 10px; background: #f8fafc; color: #1d4f91; font-weight: 750; cursor: pointer; }
   .se-field input:focus,.se-field textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
   .se-field .md-editor.textbox { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 11px; background: #fff; box-shadow: none; }
   .se-submit { min-height: 44px; padding: 0 18px; border: 1px solid #2563eb; border-radius: 11px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
@@ -35,31 +46,118 @@
   .se-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .se-ai label { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; color: #526579; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .se-ai select { width: 168px; min-height: 34px; padding: 4px 8px; border: 1px solid #cbd7e2; border-radius: 8px; background: #fff; color: #1d2c3d; }
+  .se-ai-settings { flex: 1 1 100%; color: #354b61; }
+  .se-ai-settings summary { display: inline-flex; align-items: center; min-height: 30px; color: #1d4f91; font-size: 12px; font-weight: 750; cursor: pointer; }
+  .se-ai-settings summary:hover { color: #163d73; }
+  .se-ai-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(210px, 100%), 1fr)); gap: 12px 16px; max-width: 820px; margin-top: 7px; padding: 12px; border: 1px solid #dce5ed; border-radius: 10px; background: #f8fafc; box-sizing: border-box; }
+  .se-ai-options label { display: grid; min-width: 0; gap: 7px; color: #354b61; font-size: 12px; font-weight: 700; white-space: normal; }
+  .se-ai-options select,.se-ai-options input[type="number"] { box-sizing: border-box; width: 100%; min-width: 0; min-height: 36px; }
+  .se-ai-options input[type="number"] { padding: 4px 8px; border: 1px solid #cbd7e2; border-radius: 8px; background: #fff; color: #1d2c3d; }
+  .se-ai-options [hidden] { display: none; }
+  .se-ai-options small { grid-column: 1 / -1; color: #596b7e; font-size: 11px; line-height: 1.5; }
   .se-ai button { min-height: 34px; padding: 0 10px; border: 1px solid #cbd7e2; border-radius: 8px; background: #f8fafc; color: #1d4f91; font-size: 13px; font-weight: 700; cursor: pointer; }
   .se-ai button.is-wait { border-color: #d97706; background: #fff7ed; color: #9a3412; }
+  .se-ai button.is-done { border-color: #86efac; background: #f0fdf4; color: #166534; }
+  .se-ai button.se-ai-delete { border-color: #fecaca; background: #fff7f7; color: #b42318; }
   .se-ai-upload { display: flex; align-items: center; gap: 6px; color: #526579; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .se-ai-upload input { max-width: 180px; font-weight: 500; }
   .se-ai button:disabled { opacity: .6; cursor: wait; }
-  .se-ai-note { flex-basis: 100%; margin: 0; color: #526579; font-size: 12px; line-height: 1.5; }
+  .se-ai-note { flex-basis: 100%; margin: 0; color: #526579; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
   .se-ai-note:empty { display: none; }
-  .se-ai-preview { flex-basis: 100%; width: min(280px, 100%); height: auto; border: 1px solid #e1e8ef; border-radius: 10px; background: #f8fafc; }
+  .se-ai-preview-row { display: flex; flex: 0 0 100%; min-width: 0; }
+  .se-ai-preview-row[hidden] { display: none; }
+  .se-ai-preview-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 360px)); align-items: start; gap: 16px; width: 100%; }
+  .se-ai-preview-item { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 8px; margin: 0; }
+  .se-ai-preview { display: block; width: auto; height: auto; max-width: min(100%, 360px); max-height: 240px; border: 0; border-radius: 0; background: transparent; object-fit: contain; cursor: zoom-in; }
+  .se-ai-preview:hover { filter: brightness(.98); }
+  .se-ai-preview:focus-visible { outline: 3px solid rgba(37,99,235,.32); outline-offset: 2px; }
+  @media (max-width: 640px) {
+    .se-ai-preview-gallery { grid-template-columns: minmax(0, 1fr); }
+  }
+  .se-image-dialog { max-width: calc(100vw - 32px); max-height: calc(100vh - 32px); padding: 46px 14px 12px; border: 1px solid #cbd7e2; border-radius: 14px; background: #fff; color: #1d2c3d; box-shadow: 0 18px 50px rgba(17,24,39,.24); }
+  .se-image-dialog::backdrop { background: rgba(17,24,39,.72); }
+  .se-image-dialog-image { max-width: min(92vw, 1400px); }
+  .se-image-dialog-image img { display: block; width: auto; height: auto; max-width: min(92vw, 1400px); max-height: 78vh; object-fit: contain; border-radius: 10px; }
+  .se-image-dialog-close { position: absolute; top: 10px; right: 12px; min-height: 30px; padding: 0 10px; border: 1px solid #cbd7e2; border-radius: 8px; background: #f8fafc; color: #1d4f91; font-weight: 700; cursor: pointer; }
+  .se-image-dialog-close:focus-visible { outline: 3px solid rgba(37,99,235,.32); outline-offset: 2px; }
+  .se-image-dialog p { margin: 8px 0 0; color: #596b7e; font-size: 12px; text-align: center; }
+  .se-start-sprite-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px; margin: 14px 0 18px; }
+  .se-start-sprite { min-width: 0; margin: 0; padding: 8px; border: 1px solid #dce5ed; border-radius: 12px; background: #fff; }
+  .se-start-sprite img { display: block; width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 8px; background: #f8fafc; }
+  .se-start-sprite figcaption { padding: 7px 2px 0; color: #354b61; font-size: 12px; font-weight: 700; line-height: 1.4; text-align: center; overflow-wrap: anywhere; }
+  .se-start-sprite-empty { margin: 12px 0; color: #596b7e; font-size: 13px; }
 </style>
 {% macro ai_bar(field_id, field_label) %}
 {% set mark = (aiMarks or {})[field_id] %}
-<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}">
+{% set imageIndexes = (mark and mark.imageIndexes) or [] %}
+<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}" data-image-folder="{% if mark and mark.imageLegacy %}{{ aiInboxPath }}{% else %}{{ aiImageInboxPath }}{% endif %}" data-asset-folder="{% if mark and mark.assetLegacy %}{{ aiInboxPath }}{% else %}{{ aiAssetInboxPath }}{% endif %}">
   <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
+  <details class="se-ai-settings">
+    <summary>润色设置</summary>
+    <div class="se-ai-options">
+      <label>说话口吻<select class="se-ai-tone">
+        <option value="teacher">亲切耐心的老师</option>
+        <option value="peer">活泼的小伙伴</option>
+        <option value="story">故事旁白</option>
+        <option value="instruction">简洁任务说明</option>
+        <option value="teacher_prep">教师备课</option>
+      </select></label>
+      <label>篇幅<select class="se-ai-length">
+        <option value="keep">保持原长度</option>
+        <option value="concise">更简洁</option>
+        <option value="custom">指定字数上限</option>
+      </select></label>
+      <label class="se-ai-custom-limit" hidden>字数上限（汉字和标点）
+        <input class="se-ai-max-chars" type="number" min="1" max="1000" step="1" value="100">
+      </label>
+      <small>润色会保留知识点、积木名称、数字和操作步骤，只调整表达。</small>
+    </div>
+  </details>
+  <details class="se-ai-settings">
+    <summary>配图设置</summary>
+    <div class="se-ai-options">
+      <label>生成数量<select class="se-ai-image-count">
+        <option value="1">1 张</option>
+        <option value="2">2 张</option>
+        <option value="3">3 张</option>
+      </select></label>
+      <label>配图类型<select class="se-ai-image-mode">
+        <option value="illustration">普通配图</option>
+        <option value="steps_grid">步骤方格图</option>
+      </select></label>
+      <label>配图比例<select class="se-ai-aspect">
+        <option value="16:9">16:9 横向</option>
+        <option value="4:3">4:3 横向</option>
+        <option value="1:1">1:1 方形</option>
+        <option value="3:4">3:4 竖向</option>
+      </select></label>
+      <label>画面风格<select class="se-ai-style">
+        <option value="storybook_watercolor">儿童绘本水彩</option>
+        <option value="flat_vector">扁平卡通矢量</option>
+        <option value="crayon">蜡笔彩铅</option>
+        <option value="comic">漫画分镜</option>
+        <option value="3d_cartoon">明亮 3D 卡通</option>
+      </select></label>
+      <small>步骤方格图会把正文整理成连续的编号格子；每张 PNG 单独上传，最多 3 张。素材仍按透明背景角色或道具生成。</small>
+    </div>
+  </details>
   <button type="button" data-ai="polish">AI文本润色</button>
-  <button type="button" data-ai="image"{% if mark and mark.image %} class="is-wait"{% endif %}>AI配图{% if mark and mark.image %} · 待处理{% endif %}</button>
-  <button type="button" data-ai="asset"{% if mark and mark.asset %} class="is-wait"{% endif %}>AI生成素材{% if mark and mark.asset %} · 待处理{% endif %}</button>
-  <label class="se-ai-upload">上传结果
-    <select class="se-ai-kind">
-      <option value="image">配图</option>
-      <option value="asset"{% if mark and mark.asset and not mark.image %} selected{% endif %}>素材</option>
-    </select>
-    <input type="file" accept="image/png,.png" data-ai-upload>
+  <button type="button" data-ai="image"{% if mark and mark.image %} class="is-wait" title="再次点击取消任务"{% elif mark and mark.imageReady %} class="is-done"{% endif %}>AI配图{% if mark and mark.image %} · 待处理（再点取消）{% elif mark and mark.imageReady %} · 已完成{% endif %}</button>
+  <button type="button" data-ai="asset"{% if mark and mark.asset %} class="is-wait" title="再次点击取消任务"{% elif mark and mark.assetReady %} class="is-done"{% endif %}>AI生成素材{% if mark and mark.asset %} · 待处理（再点取消）{% elif mark and mark.assetReady %} · 已完成{% endif %}</button>
+  <label class="se-ai-upload">上传配图
+    <input type="file" accept="image/png,.png" multiple data-ai-upload>
   </label>
-  <p class="se-ai-note">{% if mark and mark.image %}待配图。{% endif %}{% if mark and mark.asset %}待生成素材。{% endif %}{% if mark and (mark.image or mark.asset) %}用 Codex 打开本地任务文件夹，生成 PNG 后在这里上传。{% endif %}</p>
-  <img class="se-ai-preview" alt="" {% if mark and mark.imageReady %}src="{{ url('dtoj_scratch_lesson_ai_file', tid=course.id, lessonId=lesson.id, field=field_id, kind='image') }}"{% elif mark and mark.assetReady %}src="{{ url('dtoj_scratch_lesson_ai_file', tid=course.id, lessonId=lesson.id, field=field_id, kind='asset') }}"{% else %}hidden{% endif %}>
+  <p class="se-ai-note">{% if mark and mark.image %}待配图。任务文件：{% if mark.imageLegacy %}{{ aiInboxPath }}{% else %}{{ aiImageInboxPath }}{% endif %}/{{ field_id }}.image.md；结果文件名以任务文件中的“结果文件名”为准。用 Codex 打开任务文件按说明生图，再选择所有 PNG 一次上传。{% endif %}{% if mark and mark.asset %}等待素材生成。任务文件：{% if mark.assetLegacy %}{{ aiInboxPath }}{% else %}{{ aiAssetInboxPath }}{% endif %}/{{ field_id }}.asset.md；PNG 文件：{% if mark.assetLegacy %}{{ aiInboxPath }}{% else %}{{ aiAssetInboxPath }}{% endif %}/{{ field_id }}.asset.png。PNG 出现后会自动回传，并加入本课时起始项目。{% endif %}</p>
+  <div class="se-ai-preview-row"{% if not (mark and mark.imageReady) %} hidden{% endif %}>
+    <div class="se-ai-preview-gallery" data-ai-preview-list>
+      {% for imageIndex in imageIndexes %}
+      <figure class="se-ai-preview-item" data-ai-image-item data-image-index="{{ imageIndex }}">
+        <img class="se-ai-preview" alt="{{ field_label }}配图 {{ loop.index }}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="点击放大查看配图 {{ loop.index }}" title="点击放大查看配图" data-preview-kind="image" src="{{ url('dtoj_scratch_lesson_ai_file', tid=course.id, lessonId=lesson.id, field=field_id, kind='image', imageIndex=imageIndex) }}">
+        <button type="button" class="se-ai-delete" data-ai-delete-image="{{ imageIndex }}">删除配图</button>
+      </figure>
+      {% endfor %}
+    </div>
+  </div>
 </div>
 {% endmacro %}
 <div class="row">
@@ -70,33 +168,116 @@
   <header class="dtoj-course-title">
     <div>
       <h1>编辑课时内容</h1>
-      <p>{{ course.title }} · {{ lesson.title }}。上面六块学生看得到。下面的目标、重点和难点只留给备课。</p>
+      <p>{{ course.title }} · {{ lesson.title }}。每块包含标题、配文和配图；学生内容会显示给学生，备课内容仅教师可见。</p>
     </div>
   </header>
   <form class="se-form" method="post" action="{{ url('dtoj_scratch_lesson_edit', tid=course.id, lessonId=lesson.id) }}" data-ai-url="{{ aiUrl }}">
     <h2>学生看到的</h2>
     <div class="se-field"><label for="title">课时标题</label><input id="title" name="title" maxlength="120" value="{{ lesson.title }}" required></div>
-    <div class="se-field"><label for="sourceSummary">一句故事</label><textarea id="sourceSummary" name="sourceSummary" data-markdown>{{ lesson.sourceSummary }}</textarea>{{ ai_bar('sourceSummary', '一句故事') }}</div>
-    <div class="se-field"><label for="outcomes">做完要看到（每行一句）</label><textarea id="outcomes" name="outcomes" data-markdown>{{ lesson.outcomes | join('\n') }}</textarea>{{ ai_bar('outcomes', '做完要看到') }}<small>有这两句，学生就要提交作品，教师按这两句审核。</small></div>
-    <div class="se-field"><label for="knowledge">今天新用的积木（每行一块）</label><textarea id="knowledge" name="knowledge" data-markdown>{{ lesson.knowledge | join('\n') }}</textarea>{{ ai_bar('knowledge', '今天新用的积木') }}</div>
-    <div class="se-field"><label for="steps">分步做（每行一步）</label><textarea id="steps" name="steps" data-markdown>{{ lesson.steps | join('\n') }}</textarea>{{ ai_bar('steps', '分步做') }}</div>
-    <div class="se-field"><label for="tweak">改一个数</label><textarea id="tweak" name="tweak" data-markdown>{{ lesson.tweak }}</textarea>{{ ai_bar('tweak', '改一个数') }}</div>
-    <div class="se-field"><label for="drills">练一练（每行一道）</label><textarea id="drills" name="drills" data-markdown>{{ lesson.drills | join('\n') }}</textarea>{{ ai_bar('drills', '练一练') }}</div>
-    <div class="se-field"><label for="extend">学以致用</label><textarea id="extend" name="extend" data-markdown>{{ lesson.extend }}</textarea>{{ ai_bar('extend', '学以致用') }}</div>
+    <div class="se-block-list" data-block-container="student">
+      {% for block in studentContentBlocks %}
+      <section class="se-block" data-content-block data-block-id="{{ block.id }}" data-audience="student" data-format="{{ block.format }}">
+        <div class="se-block-title">
+          <label>标题<input type="text" maxlength="120" value="{{ block.title }}" data-block-title required></label>
+          <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+        </div>
+        <div class="se-block-copy"><label>配文<textarea id="content-{{ block.id }}" data-block-text data-markdown>{{ block.text }}</textarea></label></div>
+        {{ ai_bar(block.id, block.title) }}
+        {% if block.id == 'outcomes' %}<small>有这两句，学生就要提交作品，教师按这两句审核。</small>{% endif %}
+      </section>
+      {% endfor %}
+    </div>
+    <button class="se-block-add" type="button" data-add-block="student">＋ 添加学生内容块</button>
     <div class="se-field"><label class="se-check"><input type="checkbox" name="contentReady" value="1"{% if lesson.contentReady %} checked{% endif %}>这节课可以学习</label><small>做完要看到、新积木、至少三步、改一个数都写好之后才能勾选。</small></div>
     <h2>备课，学生看不到</h2>
-    <div class="se-field"><label for="pendingSections">待补充（每行一项）</label><textarea id="pendingSections" name="pendingSections" data-markdown>{{ lesson.pendingSections | join('\n') }}</textarea>{{ ai_bar('pendingSections', '待补充') }}</div>
-    {% for field in [
-      {key: 'objectives', title: '知识与技能'},
-      {key: 'methods', title: '怎么教'},
-      {key: 'values', title: '情感'},
-      {key: 'keyPoints', title: '重点'},
-      {key: 'difficulties', title: '难点'}
-    ] %}
-    <div class="se-field"><label for="{{ field.key }}">{{ field.title }}（每行一条）</label><textarea id="{{ field.key }}" name="{{ field.key }}" data-markdown>{{ lesson[field.key] | join('\n') }}</textarea>{{ ai_bar(field.key, field.title) }}</div>
-    {% endfor %}
+    <div class="se-block-list" data-block-container="teacher">
+      {% for block in teacherContentBlocks %}
+      <section class="se-block" data-content-block data-block-id="{{ block.id }}" data-audience="teacher" data-format="{{ block.format }}">
+        <div class="se-block-title">
+          <label>标题<input type="text" maxlength="120" value="{{ block.title }}" data-block-title required></label>
+          <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+        </div>
+        <div class="se-block-copy"><label>配文<textarea id="content-{{ block.id }}" data-block-text data-markdown>{{ block.text }}</textarea></label></div>
+        {{ ai_bar(block.id, block.title) }}
+      </section>
+      {% endfor %}
+    </div>
+    <button class="se-block-add" type="button" data-add-block="teacher">＋ 添加备课内容块</button>
+    <input type="hidden" name="contentBlocksJson" value="{{ lesson.contentBlocks|json }}">
+    <input type="hidden" name="deletedBlockIdsJson" value="[]">
     <div><button class="se-submit" type="submit">保存课时</button></div>
   </form>
+  <template id="se-content-block-template">
+    <section class="se-block" data-content-block data-block-id="" data-audience="" data-format="markdown">
+      <div class="se-block-title">
+        <label>标题<input type="text" maxlength="120" value="新内容" data-block-title required></label>
+        <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+      </div>
+      <div class="se-block-copy"><label>配文<textarea data-block-text data-markdown></textarea></label></div>
+      <div class="se-ai" data-field="" data-label="" data-image-folder="{{ aiImageInboxPath }}" data-asset-folder="{{ aiAssetInboxPath }}">
+        <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
+  <details class="se-ai-settings">
+    <summary>润色设置</summary>
+    <div class="se-ai-options">
+      <label>说话口吻<select class="se-ai-tone">
+        <option value="teacher">亲切耐心的老师</option>
+        <option value="peer">活泼的小伙伴</option>
+        <option value="story">故事旁白</option>
+        <option value="instruction">简洁任务说明</option>
+        <option value="teacher_prep">教师备课</option>
+      </select></label>
+      <label>篇幅<select class="se-ai-length">
+        <option value="keep">保持原长度</option>
+        <option value="concise">更简洁</option>
+        <option value="custom">指定字数上限</option>
+      </select></label>
+      <label class="se-ai-custom-limit" hidden>字数上限（汉字和标点）
+        <input class="se-ai-max-chars" type="number" min="1" max="1000" step="1" value="100">
+      </label>
+      <small>润色会保留知识点、积木名称、数字和操作步骤，只调整表达。</small>
+    </div>
+  </details>
+  <details class="se-ai-settings">
+    <summary>配图设置</summary>
+    <div class="se-ai-options">
+      <label>生成数量<select class="se-ai-image-count">
+        <option value="1">1 张</option>
+        <option value="2">2 张</option>
+        <option value="3">3 张</option>
+      </select></label>
+      <label>配图类型<select class="se-ai-image-mode">
+        <option value="illustration">普通配图</option>
+        <option value="steps_grid">步骤方格图</option>
+      </select></label>
+      <label>配图比例<select class="se-ai-aspect">
+        <option value="16:9">16:9 横向</option>
+        <option value="4:3">4:3 横向</option>
+        <option value="1:1">1:1 方形</option>
+        <option value="3:4">3:4 竖向</option>
+      </select></label>
+      <label>画面风格<select class="se-ai-style">
+        <option value="storybook_watercolor">儿童绘本水彩</option>
+        <option value="flat_vector">扁平卡通矢量</option>
+        <option value="crayon">蜡笔彩铅</option>
+        <option value="comic">漫画分镜</option>
+        <option value="3d_cartoon">明亮 3D 卡通</option>
+      </select></label>
+      <small>步骤方格图会把正文整理成连续的编号格子；每张 PNG 单独上传，最多 3 张。素材仍按透明背景角色或道具生成。</small>
+    </div>
+  </details>
+        <button type="button" data-ai="polish">AI文本润色</button>
+        <button type="button" data-ai="image">AI配图</button>
+        <button type="button" data-ai="asset">AI生成素材</button>
+        <label class="se-ai-upload">上传配图
+          <input type="file" accept="image/png,.png" multiple data-ai-upload>
+        </label>
+        <p class="se-ai-note"></p>
+        <div class="se-ai-preview-row" hidden>
+          <div class="se-ai-preview-gallery" data-ai-preview-list></div>
+        </div>
+      </div>
+    </section>
+  </template>
   <section class="se-upload">
     <h2>上传本地课件或演示材料</h2>
     <p>文件写入 MaHao 文件存储，学生报名后可在课时页查看。支持 PDF、Office 文档、图片和 MP4，单个文件不超过 50 MB。</p>
@@ -109,6 +290,24 @@
   <section class="se-upload">
     <h2>起始 Scratch 项目</h2>
     {% if lesson.startingProjectPath %}<p>已配置起始项目。再次上传将替换该项目。</p>{% else %}<p>可选。学生打开编辑器时会载入这个 .sb3 项目。</p>{% endif %}
+    <h3>项目中的角色素材</h3>
+    <p>显示项目里每个角色的当前造型；AI生成素材会自动追加到这里。</p>
+    <div data-start-project-sprites>
+      {% if startingProjectSprites and startingProjectSprites.length %}
+      <div class="se-start-sprite-gallery" data-start-sprite-list>
+        {% for sprite in startingProjectSprites %}
+        <figure class="se-start-sprite" data-sprite-name="{{ sprite.name }}">
+          <img src="{{ sprite.url }}" alt="{{ sprite.name }}" loading="lazy">
+          <figcaption>{{ sprite.name }}</figcaption>
+        </figure>
+        {% endfor %}
+      </div>
+      <p class="se-start-sprite-empty" data-start-sprite-empty hidden>项目中暂无角色素材。</p>
+      {% else %}
+      <div class="se-start-sprite-gallery" data-start-sprite-list></div>
+      <p class="se-start-sprite-empty" data-start-sprite-empty>项目中暂无角色素材。</p>
+      {% endif %}
+    </div>
     <form method="post" enctype="multipart/form-data" action="{{ startingProjectUploadUrl }}">
       <label for="start-project-file">选择 .sb3 文件</label><input id="start-project-file" type="file" name="file" accept=".sb3,application/x.scratch.sb3,application/zip" required>
       <button class="se-submit" type="submit">保存起始项目</button>
@@ -118,12 +317,82 @@
     </div>
   </div>
 </div>
+<dialog class="se-image-dialog" id="se-image-dialog" aria-label="配图预览">
+  <button class="se-image-dialog-close" type="button" data-close-image-dialog>关闭</button>
+  <div class="se-image-dialog-image" data-image-dialog-image></div>
+  <p>点击“关闭”或按 Esc 返回编辑页</p>
+</dialog>
 <script>
 (function () {
   var form = document.querySelector('.se-form');
   if (!form) return;
-  function textOf(id) {
-    var el = document.getElementById(id);
+  var deletedBlockIds = new Set();
+  var imageDialog = document.getElementById('se-image-dialog');
+  var imageDialogContent = imageDialog && imageDialog.querySelector('[data-image-dialog-image]');
+  var imageDialogImage = imageDialogContent && document.createElement('img');
+  if (imageDialogImage) imageDialogContent.appendChild(imageDialogImage);
+  function openImagePreview(preview) {
+    if (!imageDialog || !imageDialogImage || !preview || preview.hidden || !preview.src) return;
+    imageDialogImage.src = preview.currentSrc || preview.src;
+    var bar = preview.closest('.se-ai');
+    imageDialogImage.alt = (bar && bar.getAttribute('data-label')) || '配图';
+    if (!imageDialog.open) imageDialog.showModal();
+  }
+  function renderImagePreviews(bar, sources) {
+    var gallery = bar.querySelector('[data-ai-preview-list]');
+    var row = bar.querySelector('.se-ai-preview-row');
+    if (!gallery || !row) return;
+    (sources || []).forEach(function (source, index) {
+      var item = typeof source === 'string' ? { imageIndex: index + 1, src: source } : source;
+      var imageIndex = Number(item && item.imageIndex);
+      if (!Number.isInteger(imageIndex) || imageIndex < 1) return;
+      var figure = gallery.querySelector('[data-ai-image-item][data-image-index="' + imageIndex + '"]');
+      if (!figure) {
+        figure = document.createElement('figure');
+        figure.className = 'se-ai-preview-item';
+        figure.setAttribute('data-ai-image-item', '');
+        figure.setAttribute('data-image-index', String(imageIndex));
+        var image = document.createElement('img');
+        image.className = 'se-ai-preview';
+        image.setAttribute('role', 'button');
+        image.setAttribute('tabindex', '0');
+        image.setAttribute('aria-haspopup', 'dialog');
+        image.dataset.previewKind = 'image';
+        var deleteButton = document.createElement('button');
+        deleteButton.type = 'button';
+        deleteButton.className = 'se-ai-delete';
+        deleteButton.setAttribute('data-ai-delete-image', String(imageIndex));
+        deleteButton.textContent = '删除配图';
+        figure.appendChild(image);
+        figure.appendChild(deleteButton);
+        gallery.appendChild(figure);
+      }
+      var preview = figure.querySelector('.se-ai-preview');
+      preview.src = item.src;
+      preview.alt = (bar.getAttribute('data-label') || '课时内容') + '配图 ' + (index + 1);
+      preview.setAttribute('aria-label', '点击放大查看配图 ' + (index + 1));
+      preview.title = '点击放大查看配图';
+    });
+    row.hidden = !gallery.querySelector('[data-ai-image-item]');
+  }
+  if (imageDialog && imageDialogImage) {
+    imageDialog.addEventListener('click', function (event) {
+      if (event.target.closest && event.target.closest('[data-close-image-dialog]')) {
+        imageDialog.close();
+        return;
+      }
+      var bounds = imageDialog.getBoundingClientRect();
+      if (event.target === imageDialog && (
+        event.clientX < bounds.left || event.clientX > bounds.right ||
+        event.clientY < bounds.top || event.clientY > bounds.bottom
+      )) imageDialog.close();
+    });
+    imageDialog.addEventListener('close', function () {
+      imageDialogImage.removeAttribute('src');
+    });
+  }
+  function textOf(target) {
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
     var editor = window.jQuery && jQuery(el).data('vjEditorInstance');
     if (editor && typeof editor.value === 'function') {
       var current = editor.value();
@@ -131,27 +400,182 @@
     }
     return el ? el.value : '';
   }
-  function writeText(id, value) {
-    var el = document.getElementById(id);
+  function writeText(target, value) {
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
     if (!el) return;
     var editor = window.jQuery && jQuery(el).data('vjEditorInstance');
     if (editor && typeof editor.value === 'function') editor.value(value);
     el.value = value;
   }
+  function addStartProjectSprite(data) {
+    if (!data || !data.spriteUrl || !data.spriteName) return;
+    var gallery = document.querySelector('[data-start-project-sprites]');
+    if (!gallery) return;
+    var list = gallery.querySelector('[data-start-sprite-list]');
+    var empty = gallery.querySelector('[data-start-sprite-empty]');
+    if (!list) return;
+    var existing = list.querySelectorAll('[data-sprite-name]');
+    for (var i = 0; i < existing.length; i += 1) {
+      if (existing[i].getAttribute('data-sprite-name') === data.spriteName) return;
+    }
+    var figure = document.createElement('figure');
+    figure.className = 'se-start-sprite';
+    figure.setAttribute('data-sprite-name', data.spriteName);
+    var image = document.createElement('img');
+    image.src = data.spriteUrl;
+    image.alt = data.spriteName;
+    image.loading = 'lazy';
+    var caption = document.createElement('figcaption');
+    caption.textContent = data.spriteName;
+    figure.appendChild(image);
+    figure.appendChild(caption);
+    list.appendChild(figure);
+    if (empty) empty.hidden = true;
+  }
+  function cancelAiTask(bar, button, kind) {
+    var note = bar.querySelector('.se-ai-note');
+    var title = kind === 'asset' ? 'AI生成素材' : 'AI配图';
+    if (kind === 'asset') delete bar.dataset.assetWatching;
+    button.disabled = true;
+    button.textContent = title + ' · 正在取消…';
+    note.textContent = '正在取消本地待处理任务…';
+    var body = new URLSearchParams();
+    body.set('action', 'cancelTask');
+    body.set('field', bar.getAttribute('data-field'));
+    body.set('kind', kind);
+    fetch(form.getAttribute('data-ai-url'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      body: body,
+    }).then(function (res) {
+      return res.text().then(function (raw) {
+        var data = {};
+        try { data = JSON.parse(raw); } catch (e) { data = { error: '取消失败。' }; }
+        if (!res.ok || data.error) throw new Error(data.error || '取消失败。');
+        return data;
+      });
+    }).then(function (data) {
+      button.disabled = false;
+      button.classList.remove('is-wait', 'is-done');
+      button.removeAttribute('title');
+      if (data.ready) {
+        button.classList.add('is-done');
+        button.textContent = title + ' · 已完成';
+        note.textContent = '任务已完成，保留现有结果。';
+      } else {
+        button.textContent = title;
+        note.textContent = data.cancelled
+          ? (kind === 'asset'
+            ? '素材任务已取消；即使 Codex 随后写入 PNG，也不会自动加入起始项目。'
+            : '配图任务已取消；Codex 已开始的生成可能仍会完成，但结果不会继续显示为待处理。')
+          : '这个任务已不在待处理中。';
+      }
+    }).catch(function (error) {
+      button.disabled = false;
+      button.classList.add('is-wait');
+      button.textContent = title + ' · 待处理（再点取消）';
+      button.title = '再次点击取消任务';
+      note.textContent = error.message || '取消失败。';
+      if (kind === 'asset') startAssetWatcher(bar);
+    });
+  }
+  function startAssetWatcher(bar) {
+    if (bar.dataset.assetWatching === '1') return;
+    bar.dataset.assetWatching = '1';
+    var attempts = 0;
+    var maxAttempts = 720;
+    var field = bar.getAttribute('data-field');
+    var folder = bar.getAttribute('data-asset-folder') || '';
+    var note = bar.querySelector('.se-ai-note');
+    var button = bar.querySelector('[data-ai="asset"]');
+    function stop() { delete bar.dataset.assetWatching; }
+    function poll() {
+      if (bar.dataset.assetWatching !== '1' || !document.body.contains(bar)) { stop(); return; }
+      attempts += 1;
+      var body = new URLSearchParams();
+      body.set('action', 'completeAsset');
+      body.set('field', field);
+      body.set('label', bar.getAttribute('data-label') || '课时素材');
+      fetch(form.getAttribute('data-ai-url'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        body: body,
+      }).then(function (res) {
+        return res.text().then(function (raw) {
+          var data = {};
+          try { data = JSON.parse(raw); } catch (e) { data = { error: '自动回传失败。' }; }
+          if (!res.ok || data.error) {
+            var error = new Error(data.error || '自动回传失败。');
+            error.permanent = true;
+            throw error;
+          }
+          return data;
+        });
+      }).then(function (data) {
+        if (bar.dataset.assetWatching !== '1') return;
+        if (data.pending) {
+          if (attempts >= maxAttempts) {
+            stop();
+            note.textContent = '暂时还没找到 ' + folder + '/' + field + '.asset.png。任务仍保留待处理状态；刷新页面后会继续检查。';
+            return;
+          }
+          note.textContent = '等待 Codex 写入素材。任务文件：' + folder + '/' + field + '.asset.md；PNG 文件：' + folder + '/' + field + '.asset.png。文件出现后会自动回传并加入本课时起始项目。';
+          window.setTimeout(poll, 5000);
+          return;
+        }
+        if (!data.uploaded) throw new Error('自动回传没有完成。');
+        addStartProjectSprite(data);
+        if (button) {
+          button.classList.remove('is-wait');
+          button.classList.add('is-done');
+          button.removeAttribute('title');
+          button.textContent = 'AI生成素材 · 已完成';
+        }
+        note.textContent = data.spriteUrl
+          ? (data.alreadyCompleted
+            ? '这个素材已加入本课时的 Scratch 起始项目。'
+            : '素材已自动回传，并加入本课时的 Scratch 起始项目。')
+          : '素材任务已处理，但当前起始项目中没有找到对应角色缩略图；请刷新页面检查项目。';
+        stop();
+      }).catch(function (error) {
+        if (bar.dataset.assetWatching !== '1') return;
+        if (!error.permanent && attempts < maxAttempts) {
+          note.textContent = '正在等待本机连接恢复，素材会继续自动回传…';
+          window.setTimeout(poll, 5000);
+          return;
+        }
+        stop();
+        note.textContent = '自动回传失败：' + (error.message || '请检查任务目录里的 PNG。') + '。修正文件后刷新页面重试。';
+      });
+    }
+    poll();
+  }
   form.addEventListener('change', function (event) {
     var input = event.target;
+    if (input && input.matches && input.matches('.se-ai-length')) {
+      var limit = input.closest('.se-ai').querySelector('.se-ai-custom-limit');
+      limit.hidden = input.value !== 'custom';
+      return;
+    }
     if (!input || !input.hasAttribute || !input.hasAttribute('data-ai-upload')) return;
-    var file = input.files && input.files[0];
+    var files = Array.prototype.slice.call(input.files || []);
     var bar = input.closest('.se-ai');
     var note = bar.querySelector('.se-ai-note');
-    var preview = bar.querySelector('.se-ai-preview');
-    if (!file) return;
+    if (!files.length) return;
+    if (files.length > 3) {
+      note.textContent = '一次最多上传 3 张配图。';
+      input.value = '';
+      return;
+    }
     var body = new FormData();
     body.set('action', 'upload');
     body.set('field', bar.getAttribute('data-field'));
     body.set('label', bar.getAttribute('data-label') || '');
-    body.set('kind', bar.querySelector('.se-ai-kind').value);
-    body.set('file', file);
+    var kind = 'image';
+    body.set('kind', kind);
+    files.forEach(function (file) { body.append('file', file); });
     note.textContent = '正在上传…';
     fetch(form.getAttribute('data-ai-url'), {
       method: 'POST',
@@ -166,14 +590,137 @@
         return data;
       });
     }).then(function (data) {
-      preview.hidden = false;
-      preview.src = data.image;
-      note.textContent = data.saved
-        ? '素材已放进这节课的 Scratch 起始项目。没有保存过草稿的人打开编辑器就能看到。'
-        : '配图已上传，显示在这一栏下面。';
+      renderImagePreviews(bar, data.images || (data.image ? [data.image] : []));
+      var completedButton = bar.querySelector('[data-ai="image"]');
+      if (completedButton) {
+        completedButton.classList.remove('is-wait');
+        completedButton.classList.add('is-done');
+        completedButton.removeAttribute('title');
+        completedButton.textContent = 'AI配图 · 已完成';
+      }
+      note.textContent = '已添加 ' + (data.images ? data.images.length : 1) + ' 张配图；当前共 ' + (data.totalCount || 0) + ' 张。保存课时后会显示在配文后。';
     }).catch(function (error) {
       note.textContent = error.message || '上传失败。';
     }).then(function () { input.value = ''; });
+  });
+  form.addEventListener('input', function (event) {
+    var title = event.target.closest ? event.target.closest('[data-block-title]') : null;
+    if (!title) return;
+    var bar = title.closest('[data-content-block]').querySelector('.se-ai');
+    bar.setAttribute('data-label', title.value.trim() || '课时内容');
+  });
+  form.addEventListener('click', function (event) {
+    var preview = event.target.closest ? event.target.closest('.se-ai-preview') : null;
+    if (preview) openImagePreview(preview);
+  });
+  form.addEventListener('keydown', function (event) {
+    var preview = event.target.closest ? event.target.closest('.se-ai-preview') : null;
+    if (!preview || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    openImagePreview(preview);
+  });
+  form.addEventListener('click', function (event) {
+    var addButton = event.target.closest ? event.target.closest('[data-add-block]') : null;
+    if (addButton) {
+      var template = document.getElementById('se-content-block-template');
+      var container = form.querySelector('[data-block-container="' + addButton.getAttribute('data-add-block') + '"]');
+      if (!template || !container || form.querySelectorAll('[data-content-block]').length >= 80) return;
+      var block = template.content.firstElementChild.cloneNode(true);
+      var bytes = new Uint8Array(6);
+      window.crypto.getRandomValues(bytes);
+      var id = 'block' + Array.prototype.map.call(bytes, function (value) { return value.toString(16).padStart(2, '0'); }).join('');
+      block.dataset.blockId = id;
+      block.dataset.audience = addButton.getAttribute('data-add-block');
+      var title = block.querySelector('[data-block-title]');
+      var textarea = block.querySelector('[data-block-text]');
+      var bar = block.querySelector('.se-ai');
+      title.value = block.dataset.audience === 'student' ? '新内容' : '备课内容';
+      textarea.id = 'content-' + id;
+      bar.dataset.field = id;
+      bar.dataset.label = title.value;
+      container.appendChild(block);
+      if (window.jQuery) jQuery(block).trigger('vjContentNew');
+      title.focus();
+      return;
+    }
+    var removeButton = event.target.closest ? event.target.closest('[data-remove-block]') : null;
+    if (removeButton && form.contains(removeButton)) {
+      var block = removeButton.closest('[data-content-block]');
+      var title = block.querySelector('[data-block-title]').value.trim() || '未命名内容';
+      if (!window.confirm('确定删除“' + title + '”这个内容块吗？保存后会一起删除正文、配图、素材和待处理任务。')) return;
+      deletedBlockIds.add(block.dataset.blockId);
+      if (['outcomes', 'knowledge', 'steps', 'tweak'].indexOf(block.dataset.blockId) >= 0) {
+        var ready = form.querySelector('[name="contentReady"]');
+        if (ready) ready.checked = false;
+      }
+      if (window.jQuery) jQuery(block).trigger('vjContentRemove');
+      block.remove();
+      return;
+    }
+  });
+  form.addEventListener('submit', function () {
+    var blocks = Array.prototype.map.call(form.querySelectorAll('[data-content-block]'), function (block) {
+      var textarea = block.querySelector('[data-block-text]');
+      var title = block.querySelector('[data-block-title]');
+      return {
+        id: block.dataset.blockId,
+        title: title.value.trim(),
+        text: textOf(textarea.id),
+        audience: block.dataset.audience,
+        format: block.dataset.format,
+      };
+    });
+    form.querySelector('[name="contentBlocksJson"]').value = JSON.stringify(blocks);
+    form.querySelector('[name="deletedBlockIdsJson"]').value = JSON.stringify(Array.from(deletedBlockIds));
+  });
+  form.addEventListener('click', function (event) {
+    var deleteButton = event.target.closest ? event.target.closest('[data-ai-delete-image]') : null;
+    if (!deleteButton || !form.contains(deleteButton)) return;
+    var bar = deleteButton.closest('.se-ai');
+    var note = bar.querySelector('.se-ai-note');
+    var imageIndex = Number(deleteButton.getAttribute('data-ai-delete-image'));
+    var imageItem = deleteButton.closest('[data-ai-image-item]');
+    var gallery = bar.querySelector('[data-ai-preview-list]');
+    var previewRow = bar.querySelector('.se-ai-preview-row');
+    var field = bar.getAttribute('data-field');
+    if (!Number.isInteger(imageIndex) || !window.confirm('确定删除这张配图吗？删除后课时中的这张图也会消失。')) return;
+    deleteButton.disabled = true;
+    deleteButton.textContent = '正在删除…';
+    note.textContent = '正在删除配图…';
+    var body = new URLSearchParams();
+    body.set('action', 'deleteImage');
+    body.set('field', field);
+    body.set('imageIndex', String(imageIndex));
+    fetch(form.getAttribute('data-ai-url'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      body: body,
+    }).then(function (res) {
+      return res.text().then(function (raw) {
+        var data = {};
+        try { data = JSON.parse(raw); } catch (e) { data = { error: '删除失败。' }; }
+        if (!res.ok || data.error) throw new Error(data.error || '删除失败。');
+        return data;
+      });
+    }).then(function (data) {
+      if (!data.deleted) throw new Error('删除失败。');
+      if (imageItem) imageItem.remove();
+      var remaining = gallery ? gallery.querySelectorAll('[data-ai-image-item]').length : 0;
+      if (previewRow) previewRow.hidden = remaining === 0;
+      var imageButton = bar.querySelector('[data-ai="image"]');
+      if (!remaining && !data.pending && imageButton) {
+        imageButton.classList.remove('is-done');
+        imageButton.textContent = 'AI配图';
+      }
+      note.textContent = data.pending && !remaining
+        ? '这张配图已删除；配图任务仍在等待处理。'
+        : '这张配图已删除；当前还保留 ' + remaining + ' 张。';
+    }).catch(function (error) {
+      deleteButton.disabled = false;
+      deleteButton.textContent = '删除配图';
+      note.textContent = error.message || '删除失败。';
+    });
   });
   form.addEventListener('click', function (event) {
     var button = event.target.closest ? event.target.closest('[data-ai]') : null;
@@ -183,7 +730,13 @@
     var preview = bar.querySelector('.se-ai-preview');
     var field = bar.getAttribute('data-field');
     var action = button.getAttribute('data-ai');
-    var source = textOf(field).trim();
+    if ((action === 'image' || action === 'asset') && button.classList.contains('is-wait')) {
+      cancelAiTask(bar, button, action);
+      return;
+    }
+    var block = bar.closest('[data-content-block]');
+    var textInput = block ? block.querySelector('[data-block-text]') : field;
+    var source = textOf(textInput).trim();
     if (!source) {
       note.textContent = '先写一点内容。';
       return;
@@ -196,7 +749,17 @@
     body.set('field', field);
     body.set('label', bar.getAttribute('data-label') || '');
     body.set('text', source);
-    if (action === 'polish') body.set('model', bar.querySelector('.se-ai-text').value);
+    if (action === 'polish') {
+      body.set('model', bar.querySelector('.se-ai-text').value);
+      body.set('polishTone', bar.querySelector('.se-ai-tone').value);
+      body.set('lengthMode', bar.querySelector('.se-ai-length').value);
+      body.set('maxChars', bar.querySelector('.se-ai-max-chars').value);
+    } else if (action === 'image') {
+      body.set('aspectRatio', bar.querySelector('.se-ai-aspect').value);
+      body.set('imageStyle', bar.querySelector('.se-ai-style').value);
+      body.set('imageCount', bar.querySelector('.se-ai-image-count').value);
+      body.set('imageMode', bar.querySelector('.se-ai-image-mode').value);
+    }
     fetch(form.getAttribute('data-ai-url'), {
       method: 'POST',
       credentials: 'same-origin',
@@ -211,18 +774,31 @@
       });
     }).then(function (data) {
       if (action === 'polish') {
-        writeText(field, data.text || '');
+        writeText(textInput, data.text || '');
         note.textContent = '已写回这一栏，记得点保存课时。';
         return;
       }
+      button.classList.remove('is-done');
       button.classList.add('is-wait');
-      if (button.textContent.indexOf('待处理') < 0) button.textContent += ' · 待处理';
-      note.textContent = '已写到本地：' + data.folder + '。用 Codex 打开这个文件夹，按任务说明生图，再在这里上传 PNG。';
+      button.title = '再次点击取消任务';
+      if (action === 'asset') {
+        bar.setAttribute('data-asset-folder', data.folder);
+        button.textContent = 'AI生成素材 · 待处理（再点取消）';
+        note.textContent = '任务文件：' + data.folder + '/' + data.file + '；PNG 文件：' + data.folder + '/' + data.resultFile + '。Codex 生成 PNG 后会自动回传，并加入本课时起始项目。';
+        startAssetWatcher(bar);
+      } else {
+        bar.setAttribute('data-image-folder', data.folder);
+        button.textContent = 'AI配图 · 待处理（再点取消）';
+        note.textContent = '任务文件：' + data.folder + '/' + data.file + '；请生成并一次选择上传：' + (data.resultFiles || [data.resultFile]).map(function (file) { return data.folder + '/' + file; }).join('、') + '。';
+      }
     }).catch(function (error) {
       note.textContent = error.message || 'AI 请求失败。';
     }).then(function () {
       Array.prototype.forEach.call(buttons, function (item) { item.disabled = false; });
     });
+  });
+  Array.prototype.forEach.call(form.querySelectorAll('.se-ai button[data-ai="asset"].is-wait'), function (button) {
+    startAssetWatcher(button.closest('.se-ai'));
   });
 })();
 </script>

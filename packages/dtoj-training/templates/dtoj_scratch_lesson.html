@@ -13,6 +13,14 @@
   .dtoj-problem-main { padding: 24px 24px 32px; }
   .dtoj-problem-head { display: flex; flex-direction: column; align-items: stretch; gap: 12px; }
   .dtoj-problem-titleline { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .dtoj-problem.is-focus aside { display: none; }
+  .dtoj-problem.is-focus .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
+  .row:has(.dtoj-problem.is-wide) { max-width: 1440px; }
+  .dtoj-problem.is-wide { max-width: 1400px; }
+  .dtoj-problem.is-focus .typo p,
+  .dtoj-problem.is-focus .typo li,
+  .dtoj-problem.is-wide .typo p,
+  .dtoj-problem.is-wide .typo li { max-width: none; }
   .dtoj-problem-main .section__title {
     flex: 1; margin: 0; color: var(--ink);
     font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
@@ -59,6 +67,9 @@
   }
   .dtoj-problem .section--problem-sidebar a.menu__link:hover { background: #f4f7fb; color: #243044; }
   .sl-preview { display: block; width: 100%; height: auto; margin-top: 10px; border: 1px solid #dce4eb; border-radius: 12px; }
+  .sl-story-gallery { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 14px 0 20px; }
+  .sl-story-figure { flex: 1 1 480px; min-width: min(220px, 100%); max-width: 720px; margin: 0; }
+  .sl-story-image { display: block; width: 100%; height: auto; border: 1px solid #dce4eb; border-radius: 12px; }
   @media (max-width: 980px) {
     .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
     .dtoj-problem-main { padding: 16px; }
@@ -74,49 +85,43 @@
             <div class="section__header dtoj-problem-head">
               <div class="dtoj-problem-titleline">
                 <h1 class="section__title">{{ lesson.title }}</h1>
+                <div class="dtoj-problem-modes">
+                  <button type="button" data-problem-focus>纯享模式</button>
+                  <button type="button" data-problem-wide>收起题目</button>
+                </div>
               </div>
             </div>
             <div class="problem-content">
               <div class="typo">
                 <p class="dtoj-meta">课程：<b>{{ course.title }}</b>　章节：<b>{{ lesson.stageTitle }}</b></p>
-                {% if lesson.objectives and lesson.objectives.length %}
-                {% if lesson.sourceSummary %}
-                <h2>1.概要</h2>
-                <ul>{% for line in lesson.sourceSummary.split('\n') %}{% if line.trim() %}<li>{{ line }}</li>{% endif %}{% endfor %}</ul>
-                {% endif %}
-                <h2>2.教学目标</h2>
-                <ul>
-                  <li>知识与技能<ul>{% for item in lesson.objectives %}<li>{{ item }}</li>{% endfor %}</ul></li>
-                  {% if lesson.methods and lesson.methods.length %}<li>过程与方法<ul>{% for item in lesson.methods %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
-                  {% if lesson.values and lesson.values.length %}<li>情感态度价值观<ul>{% for item in lesson.values %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
-                </ul>
-                {% if (lesson.keyPoints and lesson.keyPoints.length) or (lesson.difficulties and lesson.difficulties.length) %}
-                <h2>3.重点和难点</h2>
-                <ul>
-                  {% if lesson.keyPoints and lesson.keyPoints.length %}<li>重点<ul>{% for item in lesson.keyPoints %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
-                  {% if lesson.difficulties and lesson.difficulties.length %}<li>难点<ul>{% for item in lesson.difficulties %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
-                </ul>
-                {% endif %}
-                {% if lesson.extend %}<h2>剧本</h2><p>{{ lesson.extend }}</p>{% endif %}
-                {% elif lesson.sourceSummary %}<p>{{ lesson.sourceSummary }}</p>{% endif %}
-                {% if lesson.outcomes and lesson.outcomes.length %}
-                <h2>作品目标</h2>
-                <ul>{% for item in lesson.outcomes %}<li>{{ item }}</li>{% endfor %}</ul>
-                {% endif %}
-                {% if lesson.steps and lesson.steps.length %}
-                <h2>分步绘制</h2>
-                {% for item in lesson.steps %}
-                <h3>第 {{ loop.index }} 步</h3>
-                <p>{{ item }}</p>
+                {% for block in lesson.studentContentBlocks %}
+                <section class="sl-story-block">
+                  {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
+                  {% if block.format == 'list' and block.lines.length %}
+                  <ul>{% for item in block.lines %}<li>{{ item }}</li>{% endfor %}</ul>
+                  {% elif block.format == 'steps' and block.lines.length %}
+                  {% for item in block.lines %}<h3>第 {{ loop.index }} 步</h3><p>{{ item }}</p>{% endfor %}
+                  {% elif block.text %}
+                  <div class="typo richmedia">{{ block.text|markdown|safe }}</div>
+                  {% endif %}
+                  {% if block.imageUrls.length %}<div class="sl-story-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
+                </section>
                 {% endfor %}
-                {% endif %}
-                {% if lesson.tweak or (lesson.drills and lesson.drills.length) or lesson.extend %}
-                <h2>练习建议</h2>
-                {% if lesson.tweak %}<p>先运行并观察，再只改一个参数：{{ lesson.tweak }}</p>{% endif %}
-                {% if lesson.drills and lesson.drills.length %}
-                <ul>{% for item in lesson.drills %}<li>{{ item }}</li>{% endfor %}</ul>
-                {% endif %}
-                {% if lesson.extend and not (lesson.objectives and lesson.objectives.length) %}<p>{{ lesson.extend }}</p>{% endif %}
+                {% if canEdit and lesson.teacherContentBlocks.length %}
+                <h2>备课（教师可见）</h2>
+                {% for block in lesson.teacherContentBlocks %}
+                <section class="sl-story-block">
+                  {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
+                  {% if block.format == 'list' and block.lines.length %}
+                  <ul>{% for item in block.lines %}<li>{{ item }}</li>{% endfor %}</ul>
+                  {% elif block.format == 'steps' and block.lines.length %}
+                  {% for item in block.lines %}<h3>第 {{ loop.index }} 步</h3><p>{{ item }}</p>{% endfor %}
+                  {% elif block.text %}
+                  <div class="typo richmedia">{{ block.text|markdown|safe }}</div>
+                  {% endif %}
+                  {% if block.imageUrls.length %}<div class="sl-story-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
+                </section>
+                {% endfor %}
                 {% endif %}
                 {% if not lesson.contentReady %}
                 <p>这节课的讲义还没写完。{% if canEdit %}<a href="{{ editUrl }}">去编辑课时</a>{% endif %}</p>
@@ -171,4 +176,38 @@
     </div>
   </div>
 </div>
+<script>
+(function () {
+  var root = document.querySelector('.dtoj-problem');
+  var focusBtn = document.querySelector('[data-problem-focus]');
+  var wideBtn = document.querySelector('[data-problem-wide]');
+  if (!root || !focusBtn || !wideBtn) return;
+
+  if (localStorage.getItem('dtoj-problem-focus') === '1') root.classList.add('is-focus');
+  var widePref = localStorage.getItem('dtoj-problem-wide');
+  if (widePref === '0') root.classList.remove('is-wide');
+  else root.classList.add('is-wide');
+
+  function paint() {
+    var focus = root.classList.contains('is-focus');
+    var wide = root.classList.contains('is-wide');
+    focusBtn.classList.toggle('is-on', focus);
+    focusBtn.textContent = focus ? '退出纯享' : '纯享模式';
+    wideBtn.hidden = focus;
+    wideBtn.textContent = wide ? '收起题目' : '展开题目';
+  }
+
+  focusBtn.addEventListener('click', function () {
+    root.classList.toggle('is-focus');
+    localStorage.setItem('dtoj-problem-focus', root.classList.contains('is-focus') ? '1' : '0');
+    paint();
+  });
+  wideBtn.addEventListener('click', function () {
+    root.classList.toggle('is-wide');
+    localStorage.setItem('dtoj-problem-wide', root.classList.contains('is-wide') ? '1' : '0');
+    paint();
+  });
+  paint();
+})();
+</script>
 {% endblock %}

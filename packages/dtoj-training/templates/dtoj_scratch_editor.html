@@ -22,7 +22,8 @@
   .scratch-toolbar button.is-submit { background: #0f8a4b; color: #fff; }
   .scratch-toolbar button:disabled { opacity: .58; cursor: wait; }
   .scratch-toolbar input[type=file] { display: none; }
-  .scratch-status { display: none; }
+  .scratch-status { display: block; flex: 0 1 320px; min-width: 0; overflow: hidden; color: #fff; font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .scratch-status[data-state="error"] { color: #fee2e2; }
   #scratch-editor-root { min-width: 0; min-height: 0; overflow: hidden; background: #e5f0ff; }
   #scratch-editor-root .gui { height: 100%; }
   #scratch-editor-root [class*="menu-bar_menu-bar_"] { display: none !important; }
@@ -31,10 +32,12 @@
     .scratch-toolbar { gap: 6px; padding: 0 8px; }
     .scratch-toolbar-title h1 { font-size: 13px; }
     .scratch-toolbar button,.scratch-toolbar label { padding: 0 8px; }
+    .scratch-status { display: none; }
   }
 </style>
 <main id="scratch-workspace" class="scratch-workspace"
-  data-save-url="{{ saveUrl }}" data-load-url="{{ loadUrl }}" data-asset-base-url="{{ assetBaseUrl }}">
+  data-save-url="{{ saveUrl }}" data-load-url="{{ loadUrl }}" data-asset-base-url="{{ assetBaseUrl }}"
+  data-start-project-version="{{ startingProjectVersion }}">
   <header class="scratch-toolbar">
     <div class="scratch-toolbar-title"><a href="{{ backUrl }}">返回课时</a><h1>{{ lesson.title }}</h1></div>
     <label for="scratch-import">导入</label><input id="scratch-import" type="file" accept=".sb3,application/x.scratch.sb3,application/zip">
@@ -47,5 +50,5 @@
   <p class="scratch-license">编辑器使用 Scratch Foundation 发布的 Scratch GUI 15.3.0（AGPL-3.0-only）。作品保存在当前 MaHao 账号下。</p>
 </main>
 <script src="/static/scratch-editor/scratch-gui-standalone.js?v=6"></script>
-<script src="/static/scratch-editor/mahao-scratch-editor.js?v=5"></script>
+<script src="/static/scratch-editor/mahao-scratch-editor.js?v=7"></script>
 {% endblock %}

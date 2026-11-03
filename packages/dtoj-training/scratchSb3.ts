@@ -5,6 +5,7 @@ import { ScratchProjectValidationError } from './scratchProject';
 const BACKDROP = Buffer.from(
     '<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360"><rect width="480" height="360" fill="#ffffff"/></svg>',
 );
+const SCRATCH_ROTATION_STYLES = new Set(['all around', "don't rotate", 'left-right']);
 
 const CRC_TABLE = (() => {
     const table = new Uint32Array(256);
@@ -165,6 +166,140 @@ function projectBuffer(files: Map<string, Buffer>) {
     return zipStore(list);
 }
 
+export interface ScratchProjectSpriteImage {
+    index: number;
+    name: string;
+    format: string;
+    data: Buffer;
+}
+
+/** 从 SB3 中读取每个角色当前造型，供课时编辑页显示素材缩略图。 */
+export function scratchProjectSpriteImages(data: Buffer): ScratchProjectSpriteImage[] {
+    const files = unzip(data);
+    const raw = files.get('project.json');
+    if (!raw) throw new ScratchProjectValidationError('起始项目缺少 project.json。');
+    let project: any;
+    try {
+        project = JSON.parse(raw.toString('utf8'));
+    } catch {
+        throw new ScratchProjectValidationError('起始项目的 project.json 不是有效 JSON。');
+    }
+    if (!Array.isArray(project?.targets)) throw new ScratchProjectValidationError('起始项目的角色数据无法读取。');
+
+    const sprites: ScratchProjectSpriteImage[] = [];
+    for (const target of project.targets) {
+        if (target?.isStage) continue;
+        const costumes = Array.isArray(target?.costumes) ? target.costumes : [];
+        if (!costumes.length) continue;
+        const currentIndex = Number.isInteger(target.currentCostume) ? target.currentCostume : 0;
+        const selectedIndex = currentIndex >= 0 && currentIndex < costumes.length ? currentIndex : 0;
+        const selected = costumes[selectedIndex];
+        const format = String(selected?.dataFormat || '');
+        if (!format) continue;
+        const fileName = String(selected.md5ext || (selected.assetId ? `${selected.assetId}.${format}` : ''));
+        const image = files.get(fileName);
+        if (!image) continue;
+        sprites.push({
+            index: sprites.length,
+            name: String(target.name || `角色${sprites.length + 1}`),
+            format,
+            data: image,
+        });
+    }
+    return sprites;
+}
+
+/** 修正旧生成项目中 Scratch VM 无法识别的角色旋转方式。 */
+export function normalizeScratchProject(data: Buffer) {
+    const files = unzip(data);
+    const raw = files.get('project.json');
+    if (!raw) throw new ScratchProjectValidationError('Scratch 项目缺少 project.json。');
+    let project: any;
+    try {
+        project = JSON.parse(raw.toString('utf8'));
+    } catch {
+        throw new ScratchProjectValidationError('Scratch 项目的 project.json 不是有效 JSON。');
+    }
+    if (!Array.isArray(project?.targets)) throw new ScratchProjectValidationError('Scratch 项目的角色数据无法读取。');
+    let changed = false;
+    for (const target of project.targets) {
+        if (target?.isStage || SCRATCH_ROTATION_STYLES.has(String(target?.rotationStyle || ''))) continue;
+        target.rotationStyle = 'all around';
+        changed = true;
+    }
+    if (!changed) return data;
+    files.set('project.json', Buffer.from(JSON.stringify(project)));
+    return projectBuffer(files);
+}
+
+/** 把教师更新的起始项目中新加角色并入学生旧作品，保留学生的脚本和其他项目状态。 */
+export function mergeScratchProjectSprites(existing: Buffer, startingProject: Buffer) {
+    const normalizedExisting = normalizeScratchProject(existing);
+    const files = unzip(normalizedExisting);
+    const startingFiles = unzip(startingProject);
+    const raw = files.get('project.json');
+    const startingRaw = startingFiles.get('project.json');
+    if (!raw || !startingRaw) throw new ScratchProjectValidationError('Scratch 项目缺少 project.json。');
+
+    let project: any;
+    let starting: any;
+    try {
+        project = JSON.parse(raw.toString('utf8'));
+        starting = JSON.parse(startingRaw.toString('utf8'));
+    } catch {
+        throw new ScratchProjectValidationError('Scratch 项目的 project.json 不是有效 JSON。');
+    }
+    if (!Array.isArray(project?.targets) || !Array.isArray(starting?.targets)) {
+        throw new ScratchProjectValidationError('Scratch 项目的角色数据无法读取。');
+    }
+
+    const usedNames = new Set<string>(project.targets.map((target: any) => String(target?.name || '')));
+    const existingAssetIds = new Set<string>();
+    const addAssetIds = (target: any, into: Set<string>) => {
+        for (const item of Array.isArray(target?.costumes) ? target.costumes : []) {
+            const assetId = String(item?.assetId || String(item?.md5ext || '').split('.')[0] || '');
+            if (assetId) into.add(assetId);
+        }
+    };
+    for (const target of project.targets) addAssetIds(target, existingAssetIds);
+
+    let layerOrder = project.targets.reduce((max: number, target: any) => {
+        const value = Number(target?.layerOrder);
+        return Number.isFinite(value) ? Math.max(max, value) : max;
+    }, project.targets.length - 1) + 1;
+    let changed = !normalizedExisting.equals(existing);
+    for (const target of starting.targets) {
+        if (target?.isStage || !Array.isArray(target?.costumes) || !target.costumes.length) continue;
+        const assetIds = new Set<string>();
+        addAssetIds(target, assetIds);
+        if (!assetIds.size || [...assetIds].every((assetId) => existingAssetIds.has(assetId))) continue;
+
+        const copy = JSON.parse(JSON.stringify(target));
+        const originalName = String(target.name || '素材');
+        copy.name = usedNames.has(originalName) ? uniqueName(originalName, usedNames) : originalName;
+        if (!SCRATCH_ROTATION_STYLES.has(String(copy.rotationStyle || ''))) copy.rotationStyle = 'all around';
+        usedNames.add(copy.name);
+        copy.layerOrder = layerOrder;
+        layerOrder += 1;
+
+        for (const item of [
+            ...(Array.isArray(target.costumes) ? target.costumes : []),
+            ...(Array.isArray(target.sounds) ? target.sounds : []),
+        ]) {
+            const format = String(item?.dataFormat || '');
+            const fileName = String(item?.md5ext || (item?.assetId && format ? `${item.assetId}.${format}` : ''));
+            const asset = startingFiles.get(fileName);
+            if (asset) files.set(fileName, asset);
+        }
+        project.targets.push(copy);
+        for (const assetId of assetIds) existingAssetIds.add(assetId);
+        changed = true;
+    }
+    if (!changed) return existing;
+    files.set('project.json', Buffer.from(JSON.stringify(project)));
+    return projectBuffer(files);
+}
+
 /** 把生成的 PNG 做成角色，放进新的或已有的 Scratch 项目。 */
 export function addSpriteProject(existing: Buffer | null, png: Buffer, spriteLabel: string) {
     const { width, height } = pngSize(png);
@@ -218,7 +353,7 @@ export function addSpriteProject(existing: Buffer | null, png: Buffer, spriteLab
         size: fit,
         direction: 90,
         draggable: false,
-        rotationStyle: 'all',
+        rotationStyle: 'all around',
     }));
     files.set('project.json', Buffer.from(JSON.stringify(project)));
     files.set(picture.file.name, picture.file.data);

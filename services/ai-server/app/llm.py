@@ -57,7 +57,7 @@ class LlmClient:
         except Exception:
             return False
 
-    def chat(self, messages: list[dict], model: str | None = None) -> str:
+    def chat(self, messages: list[dict], model: str | None = None, timeout: int | None = None) -> str:
         use = model or self.model
         if is_chatgpt_model(use):
             client = self.chatgpt
@@ -70,7 +70,7 @@ class LlmClient:
             client = self.gemini
             if client is None or client.model != use:
                 client = GeminiClient(use)
-            return client.chat(messages, model=use)
+            return client.chat(messages, model=use, timeout=timeout)
         if not self.key:
             raise RuntimeError('未配置 LLM_API_KEY')
         if not use:
@@ -90,7 +90,7 @@ class LlmClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
+            with urllib.request.urlopen(req, timeout=timeout or 120) as resp:
                 payload = json.loads(resp.read().decode())
         except urllib.error.HTTPError as e:
             detail = e.read().decode('utf-8', 'replace')[:300]
@@ -101,3 +101,12 @@ class LlmClient:
             return payload['choices'][0]['message']['content']
         except (KeyError, IndexError, TypeError) as e:
             raise RuntimeError('one-api 返回里没有文本') from e
+
+    def image(self, prompt: str, model: str | None = None, image_model: str = '', background: str = 'auto') -> bytes:
+        use = model or self.model
+        if not is_gemini_model(use):
+            raise RuntimeError('配图使用 Gemini')
+        client = self.gemini
+        if client is None or client.model != use:
+            client = GeminiClient(use)
+        return client.generate_image(prompt, background=background)

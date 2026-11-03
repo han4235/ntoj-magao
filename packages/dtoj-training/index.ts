@@ -35,6 +35,7 @@ function pythonTaskLabel(task: string) {
 function normalizeTrainingLanguage(raw: unknown): TrainingLanguage {
     const language = String(raw || '').trim().toLowerCase();
     if (language === 'python') return 'python';
+    if (language === 'scratch') return 'scratch';
     return 'cpp';
 }
 
@@ -1205,7 +1206,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             canDelete: !!tdoc,
             backUrl: tdoc
                 ? this.url('dtoj_training_detail', { tid: tdoc.docId })
-                : this.url(language === 'python' ? 'dtoj_training_python' : 'training_main'),
+                : this.url(language === 'python' ? 'dtoj_training_python' : language === 'scratch' ? 'dtoj_scratch_training' : 'training_main'),
         });
     }
 
@@ -1427,7 +1428,7 @@ class DtojTrainingEditHandler extends DtojDataHandler {
                 this.user._id,
             );
         }
-        this.response.redirect = this.url(language === 'python' ? 'dtoj_training_python' : 'training_main');
+        this.response.redirect = this.url(language === 'python' ? 'dtoj_training_python' : language === 'scratch' ? 'dtoj_scratch_training' : 'training_main');
     }
 
     @param('title', Types.String, true)

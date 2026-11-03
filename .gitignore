@@ -66,6 +66,7 @@ __*
 .monokle
 
 packages/*/public/assets
+packages/dtoj-training/scratch-ai-inbox/
 packages/dtoj-training/public/static/scratch-editor/*
 !packages/dtoj-training/public/static/scratch-editor/mahao-scratch-editor.js
 node_modules.*

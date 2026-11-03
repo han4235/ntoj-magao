@@ -3,10 +3,17 @@
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
-  .se-page { --brand: var(--accent); --brand-deep: var(--note-ink); max-width: 900px; margin: 0 auto; color: var(--ink); }
-  .se-back { color: var(--brand-deep); font-size: 13px; font-weight: 750; text-decoration: none; }
-  .se-page h1 { margin: 13px 0 6px; font-size: clamp(28px, 4vw, 38px); font-weight: 800; letter-spacing: -.04em; }
-  .se-page > p { margin: 0 0 22px; color: var(--muted); line-height: 1.7; }
+  .dtoj-course-view { display: flex; flex-direction: column; gap: 16px; }
+  .dtoj-course-back { margin: 0; }
+  .dtoj-course-back a { color: var(--muted); font-weight: 700; text-decoration: none; }
+  .dtoj-course-back a:hover { color: var(--brand-deep); }
+  .dtoj-course-title h1 {
+    margin: 0; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(32px, 4vw, 48px); font-weight: 760; letter-spacing: -0.04em; line-height: 1.16;
+  }
+  .dtoj-course-title p { margin: 8px 0 0; max-width: 42rem; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .se-page { color: var(--ink); }
   .se-form { display: grid; gap: 16px; padding: clamp(18px, 3vw, 28px); border: 1px solid #e1e8ef; border-radius: 20px; background: #fff; box-shadow: 0 10px 28px rgba(44,64,89,.06); }
   .se-form h2 { margin: 8px 0 0; color: #24384c; font-size: 18px; }
   .se-field { display: grid; gap: 7px; }
@@ -17,31 +24,68 @@
   .se-field input,.se-field textarea { width: 100%; padding: 11px 13px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #1d2c3d; font: inherit; line-height: 1.55; }
   .se-field textarea { min-height: 104px; resize: vertical; }
   .se-field input:focus,.se-field textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
-  .se-submit { min-height: 44px; padding: 0 18px; border: 1px solid var(--brand); border-radius: 12px; background: var(--brand); color: #fff; font-size: 14px; font-weight: 800; cursor: pointer; }
+  .se-field .md-editor.textbox { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 11px; background: #fff; box-shadow: none; }
+  .se-submit { min-height: 44px; padding: 0 18px; border: 1px solid #2563eb; border-radius: 11px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 700; cursor: pointer; }
   .se-submit:hover { filter: brightness(.96); }
   .se-upload { display: grid; gap: 10px; padding: 17px; border: 1px solid #dce5ed; border-radius: 14px; background: #f8fafc; }
   .se-upload h2 { margin: 0; color: #30475d; font-size: 16px; }
   .se-upload p { margin: 0; color: #526579; font-size: 13px; line-height: 1.6; }
   .se-upload label { color: #354b61; font-size: 13px; font-weight: 750; }
   .se-upload input[type="text"],.se-upload input[type="file"] { width: 100%; min-height: 40px; padding: 8px 10px; border: 1px solid #cbd7e2; border-radius: 9px; background: #fff; color: #24364a; }
+  .se-ai { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .se-ai label { display: flex; flex: 0 0 auto; align-items: center; gap: 6px; color: #526579; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .se-ai select { width: 168px; min-height: 34px; padding: 4px 8px; border: 1px solid #cbd7e2; border-radius: 8px; background: #fff; color: #1d2c3d; }
+  .se-ai button { min-height: 34px; padding: 0 10px; border: 1px solid #cbd7e2; border-radius: 8px; background: #f8fafc; color: #1d4f91; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .se-ai button.is-wait { border-color: #d97706; background: #fff7ed; color: #9a3412; }
+  .se-ai-upload { display: flex; align-items: center; gap: 6px; color: #526579; font-size: 12px; font-weight: 700; white-space: nowrap; }
+  .se-ai-upload input { max-width: 180px; font-weight: 500; }
+  .se-ai button:disabled { opacity: .6; cursor: wait; }
+  .se-ai-note { flex-basis: 100%; margin: 0; color: #526579; font-size: 12px; line-height: 1.5; }
+  .se-ai-note:empty { display: none; }
+  .se-ai-preview { flex-basis: 100%; width: min(280px, 100%); height: auto; border: 1px solid #e1e8ef; border-radius: 10px; background: #f8fafc; }
 </style>
-<main class="se-page dtoj-skin">
-  <a class="se-back" href="{{ backUrl }}">← 返回课时</a>
-  <h1>编辑课时内容</h1>
-  <p>{{ course.title }} · {{ lesson.title }}。上面六块学生看得到。下面的目标、重点和难点只留给备课。</p>
-  <form class="se-form" method="post" action="{{ url('dtoj_scratch_lesson_edit', tid=course.id, lessonId=lesson.id) }}">
+{% macro ai_bar(field_id, field_label) %}
+{% set mark = (aiMarks or {})[field_id] %}
+<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}">
+  <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
+  <button type="button" data-ai="polish">AI文本润色</button>
+  <button type="button" data-ai="image"{% if mark and mark.image %} class="is-wait"{% endif %}>AI配图{% if mark and mark.image %} · 待处理{% endif %}</button>
+  <button type="button" data-ai="asset"{% if mark and mark.asset %} class="is-wait"{% endif %}>AI生成素材{% if mark and mark.asset %} · 待处理{% endif %}</button>
+  <label class="se-ai-upload">上传结果
+    <select class="se-ai-kind">
+      <option value="image">配图</option>
+      <option value="asset"{% if mark and mark.asset and not mark.image %} selected{% endif %}>素材</option>
+    </select>
+    <input type="file" accept="image/png,.png" data-ai-upload>
+  </label>
+  <p class="se-ai-note">{% if mark and mark.image %}待配图。{% endif %}{% if mark and mark.asset %}待生成素材。{% endif %}{% if mark and (mark.image or mark.asset) %}用 Codex 打开本地任务文件夹，生成 PNG 后在这里上传。{% endif %}</p>
+  <img class="se-ai-preview" alt="" {% if mark and mark.imageReady %}src="{{ url('dtoj_scratch_lesson_ai_file', tid=course.id, lessonId=lesson.id, field=field_id, kind='image') }}"{% elif mark and mark.assetReady %}src="{{ url('dtoj_scratch_lesson_ai_file', tid=course.id, lessonId=lesson.id, field=field_id, kind='asset') }}"{% else %}hidden{% endif %}>
+</div>
+{% endmacro %}
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <div class="dtoj-course-view se-page">
+  <p class="dtoj-course-back"><a href="{{ backUrl }}">返回课时</a></p>
+  <header class="dtoj-course-title">
+    <div>
+      <h1>编辑课时内容</h1>
+      <p>{{ course.title }} · {{ lesson.title }}。上面六块学生看得到。下面的目标、重点和难点只留给备课。</p>
+    </div>
+  </header>
+  <form class="se-form" method="post" action="{{ url('dtoj_scratch_lesson_edit', tid=course.id, lessonId=lesson.id) }}" data-ai-url="{{ aiUrl }}">
     <h2>学生看到的</h2>
     <div class="se-field"><label for="title">课时标题</label><input id="title" name="title" maxlength="120" value="{{ lesson.title }}" required></div>
-    <div class="se-field"><label for="sourceSummary">一句故事</label><textarea id="sourceSummary" name="sourceSummary">{{ lesson.sourceSummary }}</textarea></div>
-    <div class="se-field"><label for="outcomes">做完要看到（每行一句）</label><textarea id="outcomes" name="outcomes">{{ lesson.outcomes | join('\n') }}</textarea><small>有这两句，学生就要提交作品，教师按这两句审核。</small></div>
-    <div class="se-field"><label for="knowledge">今天新用的积木（每行一块）</label><textarea id="knowledge" name="knowledge">{{ lesson.knowledge | join('\n') }}</textarea></div>
-    <div class="se-field"><label for="steps">分步做（每行一步）</label><textarea id="steps" name="steps">{{ lesson.steps | join('\n') }}</textarea></div>
-    <div class="se-field"><label for="tweak">改一个数</label><textarea id="tweak" name="tweak">{{ lesson.tweak }}</textarea></div>
-    <div class="se-field"><label for="drills">练一练（每行一道）</label><textarea id="drills" name="drills">{{ lesson.drills | join('\n') }}</textarea></div>
-    <div class="se-field"><label for="extend">学以致用</label><textarea id="extend" name="extend">{{ lesson.extend }}</textarea></div>
+    <div class="se-field"><label for="sourceSummary">一句故事</label><textarea id="sourceSummary" name="sourceSummary" data-markdown>{{ lesson.sourceSummary }}</textarea>{{ ai_bar('sourceSummary', '一句故事') }}</div>
+    <div class="se-field"><label for="outcomes">做完要看到（每行一句）</label><textarea id="outcomes" name="outcomes" data-markdown>{{ lesson.outcomes | join('\n') }}</textarea>{{ ai_bar('outcomes', '做完要看到') }}<small>有这两句，学生就要提交作品，教师按这两句审核。</small></div>
+    <div class="se-field"><label for="knowledge">今天新用的积木（每行一块）</label><textarea id="knowledge" name="knowledge" data-markdown>{{ lesson.knowledge | join('\n') }}</textarea>{{ ai_bar('knowledge', '今天新用的积木') }}</div>
+    <div class="se-field"><label for="steps">分步做（每行一步）</label><textarea id="steps" name="steps" data-markdown>{{ lesson.steps | join('\n') }}</textarea>{{ ai_bar('steps', '分步做') }}</div>
+    <div class="se-field"><label for="tweak">改一个数</label><textarea id="tweak" name="tweak" data-markdown>{{ lesson.tweak }}</textarea>{{ ai_bar('tweak', '改一个数') }}</div>
+    <div class="se-field"><label for="drills">练一练（每行一道）</label><textarea id="drills" name="drills" data-markdown>{{ lesson.drills | join('\n') }}</textarea>{{ ai_bar('drills', '练一练') }}</div>
+    <div class="se-field"><label for="extend">学以致用</label><textarea id="extend" name="extend" data-markdown>{{ lesson.extend }}</textarea>{{ ai_bar('extend', '学以致用') }}</div>
     <div class="se-field"><label class="se-check"><input type="checkbox" name="contentReady" value="1"{% if lesson.contentReady %} checked{% endif %}>这节课可以学习</label><small>做完要看到、新积木、至少三步、改一个数都写好之后才能勾选。</small></div>
     <h2>备课，学生看不到</h2>
-    <div class="se-field"><label for="pendingSections">待补充（每行一项）</label><textarea id="pendingSections" name="pendingSections">{{ lesson.pendingSections | join('\n') }}</textarea></div>
+    <div class="se-field"><label for="pendingSections">待补充（每行一项）</label><textarea id="pendingSections" name="pendingSections" data-markdown>{{ lesson.pendingSections | join('\n') }}</textarea>{{ ai_bar('pendingSections', '待补充') }}</div>
     {% for field in [
       {key: 'objectives', title: '知识与技能'},
       {key: 'methods', title: '怎么教'},
@@ -49,7 +93,7 @@
       {key: 'keyPoints', title: '重点'},
       {key: 'difficulties', title: '难点'}
     ] %}
-    <div class="se-field"><label for="{{ field.key }}">{{ field.title }}（每行一条）</label><textarea id="{{ field.key }}" name="{{ field.key }}">{{ lesson[field.key] | join('\n') }}</textarea></div>
+    <div class="se-field"><label for="{{ field.key }}">{{ field.title }}（每行一条）</label><textarea id="{{ field.key }}" name="{{ field.key }}" data-markdown>{{ lesson[field.key] | join('\n') }}</textarea>{{ ai_bar(field.key, field.title) }}</div>
     {% endfor %}
     <div><button class="se-submit" type="submit">保存课时</button></div>
   </form>
@@ -70,5 +114,116 @@
       <button class="se-submit" type="submit">保存起始项目</button>
     </form>
   </section>
-</main>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var form = document.querySelector('.se-form');
+  if (!form) return;
+  function textOf(id) {
+    var el = document.getElementById(id);
+    var editor = window.jQuery && jQuery(el).data('vjEditorInstance');
+    if (editor && typeof editor.value === 'function') {
+      var current = editor.value();
+      if (typeof current === 'string') return current;
+    }
+    return el ? el.value : '';
+  }
+  function writeText(id, value) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    var editor = window.jQuery && jQuery(el).data('vjEditorInstance');
+    if (editor && typeof editor.value === 'function') editor.value(value);
+    el.value = value;
+  }
+  form.addEventListener('change', function (event) {
+    var input = event.target;
+    if (!input || !input.hasAttribute || !input.hasAttribute('data-ai-upload')) return;
+    var file = input.files && input.files[0];
+    var bar = input.closest('.se-ai');
+    var note = bar.querySelector('.se-ai-note');
+    var preview = bar.querySelector('.se-ai-preview');
+    if (!file) return;
+    var body = new FormData();
+    body.set('action', 'upload');
+    body.set('field', bar.getAttribute('data-field'));
+    body.set('label', bar.getAttribute('data-label') || '');
+    body.set('kind', bar.querySelector('.se-ai-kind').value);
+    body.set('file', file);
+    note.textContent = '正在上传…';
+    fetch(form.getAttribute('data-ai-url'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      body: body,
+    }).then(function (res) {
+      return res.text().then(function (raw) {
+        var data = {};
+        try { data = JSON.parse(raw); } catch (e) { data = { error: '上传失败。' }; }
+        if (!res.ok || data.error) throw new Error(data.error || '上传失败。');
+        return data;
+      });
+    }).then(function (data) {
+      preview.hidden = false;
+      preview.src = data.image;
+      note.textContent = data.saved
+        ? '素材已放进这节课的 Scratch 起始项目。没有保存过草稿的人打开编辑器就能看到。'
+        : '配图已上传，显示在这一栏下面。';
+    }).catch(function (error) {
+      note.textContent = error.message || '上传失败。';
+    }).then(function () { input.value = ''; });
+  });
+  form.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-ai]') : null;
+    if (!button || !form.contains(button)) return;
+    var bar = button.closest('.se-ai');
+    var note = bar.querySelector('.se-ai-note');
+    var preview = bar.querySelector('.se-ai-preview');
+    var field = bar.getAttribute('data-field');
+    var action = button.getAttribute('data-ai');
+    var source = textOf(field).trim();
+    if (!source) {
+      note.textContent = '先写一点内容。';
+      return;
+    }
+    var buttons = bar.querySelectorAll('button');
+    Array.prototype.forEach.call(buttons, function (item) { item.disabled = true; });
+    note.textContent = action === 'polish' ? '正在润色…' : '正在把任务写到本地…';
+    var body = new URLSearchParams();
+    body.set('action', action);
+    body.set('field', field);
+    body.set('label', bar.getAttribute('data-label') || '');
+    body.set('text', source);
+    if (action === 'polish') body.set('model', bar.querySelector('.se-ai-text').value);
+    fetch(form.getAttribute('data-ai-url'), {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' },
+      body: body,
+    }).then(function (res) {
+      return res.text().then(function (raw) {
+        var data = {};
+        try { data = JSON.parse(raw); } catch (e) { data = { error: 'AI 请求失败。' }; }
+        if (!res.ok || data.error) throw new Error(data.error || data.detail || 'AI 请求失败。');
+        return data;
+      });
+    }).then(function (data) {
+      if (action === 'polish') {
+        writeText(field, data.text || '');
+        note.textContent = '已写回这一栏，记得点保存课时。';
+        return;
+      }
+      button.classList.add('is-wait');
+      if (button.textContent.indexOf('待处理') < 0) button.textContent += ' · 待处理';
+      note.textContent = '已写到本地：' + data.folder + '。用 Codex 打开这个文件夹，按任务说明生图，再在这里上传 PNG。';
+    }).catch(function (error) {
+      note.textContent = error.message || 'AI 请求失败。';
+    }).then(function () {
+      Array.prototype.forEach.call(buttons, function (item) { item.disabled = false; });
+    });
+  });
+})();
+</script>
 {% endblock %}

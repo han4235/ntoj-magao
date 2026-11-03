@@ -1,3 +1,4 @@
+import base64
 import json
 import os
 import tempfile
@@ -118,6 +119,97 @@ class SIWCResponsesTests(unittest.TestCase):
         self.assertTrue(body['stream'])
         self.assertEqual(body['reasoning'], {'effort': 'high'})
         self.assertEqual(body['instructions'], 'Be concise')
+        self.assertNotIn('tools', body)
+
+    def test_generate_image_drafts_then_refines_with_sunburst(self):
+        draft = b'\x89PNG\r\n\x1a\ndraft'
+        refined = b'\x89PNG\r\n\x1a\nrefined'
+
+        def stream_of(png: bytes) -> bytes:
+            event = {
+                'type': 'response.completed',
+                'response': {'output': [{
+                    'type': 'image_generation_call',
+                    'result': base64.b64encode(png).decode(),
+                }]},
+            }
+            return f'data: {json.dumps(event)}\n\n'.encode()
+
+        class Store:
+            def access_token(self, force_refresh=False):
+                return 'access-token'
+
+        with patch.dict(os.environ, {'CHATGPT_PLAN_MODEL': 'gpt-6-luna'}), patch.object(
+            siwc.urllib.request, 'urlopen',
+            side_effect=[FakeResponse(stream_of(draft)), FakeResponse(stream_of(refined))],
+        ) as urlopen:
+            result = siwc.ChatGPTPlanClient(Store()).generate_image('一只小猫站在雪地里')
+
+        bodies = [json.loads(call.args[0].data) for call in urlopen.call_args_list]
+        self.assertEqual(result, refined)
+        self.assertEqual(bodies[0]['model'], 'gpt-6-luna')
+        self.assertEqual(bodies[0]['input'], [{
+            'role': 'user',
+            'content': [{'type': 'input_text', 'text': '一只小猫站在雪地里'}],
+        }])
+        self.assertEqual(bodies[0]['tools'], [{
+            'type': 'image_generation',
+            'action': 'generate',
+            'model': 'gpt-image-2.5-flare',
+            'quality': 'auto',
+            'background': 'auto',
+            'partial_images': 0,
+            'output_format': 'png',
+        }])
+        self.assertEqual(bodies[1]['tools'][0]['action'], 'edit')
+        self.assertEqual(bodies[1]['tools'][0]['model'], 'gpt-image-2.5-sunburst')
+        self.assertEqual(bodies[1]['tools'][0]['quality'], 'high')
+        self.assertEqual(bodies[1]['tools'][0]['background'], 'auto')
+        sent = bodies[1]['input'][0]['content'][1]['image_url']
+        self.assertEqual(sent, 'data:image/png;base64,' + base64.b64encode(draft).decode())
+        self.assertNotIn('reasoning', bodies[0])
+
+    def test_sunburst_generates_once_without_a_second_refine(self):
+        png = b'\x89PNG\r\n\x1a\nonce'
+        event = {
+            'type': 'response.completed',
+            'response': {'output': [{
+                'type': 'image_generation_call',
+                'result': base64.b64encode(png).decode(),
+            }]},
+        }
+        stream = f'data: {json.dumps(event)}\n\n'.encode()
+
+        class Store:
+            def access_token(self, force_refresh=False):
+                return 'access-token'
+
+        with patch.dict(os.environ, {'CHATGPT_PLAN_MODEL': 'gpt-6-luna'}), patch.object(
+            siwc.urllib.request, 'urlopen', return_value=FakeResponse(stream),
+        ) as urlopen:
+            result = siwc.ChatGPTPlanClient(Store()).generate_image(
+                '一只小猫', 'gpt-image-2.5-sunburst', 'transparent',
+            )
+
+        body = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(result, png)
+        self.assertEqual(urlopen.call_count, 1)
+        self.assertEqual(body['tools'][0]['model'], 'gpt-image-2.5-sunburst')
+        self.assertEqual(body['tools'][0]['background'], 'transparent')
+
+    def test_generate_image_rejects_empty_prompt_and_missing_picture(self):
+        class Store:
+            def access_token(self, force_refresh=False):
+                return 'access-token'
+
+        client = siwc.ChatGPTPlanClient(Store())
+        with patch.dict(os.environ, {'CHATGPT_PLAN_MODEL': 'gpt-6-luna'}):
+            with self.assertRaisesRegex(siwc.SIWCError, '配图提示不能为空'):
+                client.generate_image('  ')
+            stream = b'data: {"type":"response.completed","response":{"output":[]}}\n\n'
+            with patch.object(siwc.urllib.request, 'urlopen', return_value=FakeResponse(stream)):
+                with self.assertRaisesRegex(siwc.SIWCError, '没有图片'):
+                    client.generate_image('一只小猫')
 
     def test_incomplete_or_truncated_stream_is_rejected(self):
         incomplete = b'data: {"type":"response.incomplete","response":{"status":"incomplete"}}\n\n'

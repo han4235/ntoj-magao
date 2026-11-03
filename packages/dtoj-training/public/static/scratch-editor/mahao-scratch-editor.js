@@ -48,13 +48,14 @@
         storage.addWebStore(imageAndSound, assetCdnUrl);
         const originalStore = storage.store.bind(storage);
         storage.store = async function (assetType, dataFormat, data, assetId) {
-            if (!assetId) return await originalStore(assetType, dataFormat, data, assetId);
-            const format = String(dataFormat || assetType.runtimeFormat).toLowerCase();
-            const form = new FormData();
-            form.set('file', new File([data], `${assetId}.${format}`, { type: assetType.contentType || 'application/octet-stream' }));
-            const response = await fetch(assetUrl(assetId, format), { method: 'POST', body: form, credentials: 'same-origin' });
-            if (!response.ok) throw new Error(`素材保存失败（HTTP ${response.status}）`);
-            return await response.json();
+            const asset = await originalStore(assetType, dataFormat, data, assetId);
+            if (assetId && data) {
+                const format = String(dataFormat || assetType.runtimeFormat || '').toLowerCase();
+                const form = new FormData();
+                form.set('file', new File([data], `${assetId}.${format}`, { type: assetType.contentType || 'application/octet-stream' }));
+                fetch(assetUrl(assetId, format), { method: 'POST', body: form, credentials: 'same-origin' }).catch(() => {});
+            }
+            return asset;
         };
         return {
             scratchStorage: storage,
@@ -143,9 +144,22 @@
         });
     }
 
+    async function loadDefaultProject() {
+        const storage = vm.runtime.storage;
+        const asset = await storage.load(storage.AssetType.Project, 0);
+        if (!asset || !asset.data) throw new Error('没有载入默认作品。');
+        await vm.loadProject(asset.data);
+        const sprite = vm.runtime.targets.find((target) => !target.isStage);
+        if (sprite && String(sprite.getName()).includes('{index}')) {
+            if (typeof vm.renameSprite === 'function') vm.renameSprite(sprite.id, '角色1');
+            else sprite.sprite.name = '角色1';
+        }
+    }
+
     async function loadLatestProject() {
         const response = await fetch(loadUrl, { credentials: 'same-origin' });
         if (response.status === 204 || response.status === 404) {
+            await loadDefaultProject();
             setStatus('编辑器已就绪。可以从空白作品开始，或导入 .sb3 文件。');
             return;
         }

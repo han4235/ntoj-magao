@@ -79,7 +79,26 @@
             <div class="problem-content">
               <div class="typo">
                 <p class="dtoj-meta">课程：<b>{{ course.title }}</b>　章节：<b>{{ lesson.stageTitle }}</b></p>
-                {% if lesson.sourceSummary %}<p>{{ lesson.sourceSummary }}</p>{% endif %}
+                {% if lesson.objectives and lesson.objectives.length %}
+                {% if lesson.sourceSummary %}
+                <h2>1.概要</h2>
+                <ul>{% for line in lesson.sourceSummary.split('\n') %}{% if line.trim() %}<li>{{ line }}</li>{% endif %}{% endfor %}</ul>
+                {% endif %}
+                <h2>2.教学目标</h2>
+                <ul>
+                  <li>知识与技能<ul>{% for item in lesson.objectives %}<li>{{ item }}</li>{% endfor %}</ul></li>
+                  {% if lesson.methods and lesson.methods.length %}<li>过程与方法<ul>{% for item in lesson.methods %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
+                  {% if lesson.values and lesson.values.length %}<li>情感态度价值观<ul>{% for item in lesson.values %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
+                </ul>
+                {% if (lesson.keyPoints and lesson.keyPoints.length) or (lesson.difficulties and lesson.difficulties.length) %}
+                <h2>3.重点和难点</h2>
+                <ul>
+                  {% if lesson.keyPoints and lesson.keyPoints.length %}<li>重点<ul>{% for item in lesson.keyPoints %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
+                  {% if lesson.difficulties and lesson.difficulties.length %}<li>难点<ul>{% for item in lesson.difficulties %}<li>{{ item }}</li>{% endfor %}</ul></li>{% endif %}
+                </ul>
+                {% endif %}
+                {% if lesson.extend %}<h2>剧本</h2><p>{{ lesson.extend }}</p>{% endif %}
+                {% elif lesson.sourceSummary %}<p>{{ lesson.sourceSummary }}</p>{% endif %}
                 {% if lesson.outcomes and lesson.outcomes.length %}
                 <h2>作品目标</h2>
                 <ul>{% for item in lesson.outcomes %}<li>{{ item }}</li>{% endfor %}</ul>
@@ -97,7 +116,7 @@
                 {% if lesson.drills and lesson.drills.length %}
                 <ul>{% for item in lesson.drills %}<li>{{ item }}</li>{% endfor %}</ul>
                 {% endif %}
-                {% if lesson.extend %}<p>{{ lesson.extend }}</p>{% endif %}
+                {% if lesson.extend and not (lesson.objectives and lesson.objectives.length) %}<p>{{ lesson.extend }}</p>{% endif %}
                 {% endif %}
                 {% if not lesson.contentReady %}
                 <p>这节课的讲义还没写完。{% if canEdit %}<a href="{{ editUrl }}">去编辑课时</a>{% endif %}</p>
@@ -133,7 +152,7 @@
           </section>
           {% if canEdit or (loggedIn and enrolled) %}
           <div class="dtoj-side-submit-card">
-            <a class="dtoj-side-submit" href="{{ editorUrl }}">进入编辑器保存作品</a>
+            <a class="dtoj-side-submit" href="{{ editorUrl }}" target="_blank" rel="noopener">进入编辑器保存作品</a>
             <div class="dtoj-side-submit-hint">搭完积木后保存草稿或提交。老师对照作品目标审核。</div>
           </div>
           {% else %}

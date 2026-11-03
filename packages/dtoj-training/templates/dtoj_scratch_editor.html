@@ -3,6 +3,11 @@
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
+  body:has(#scratch-workspace) .nav,
+  body:has(#scratch-workspace) .nav--shadow,
+  body:has(#scratch-workspace) .nav--placeholder,
+  body:has(#scratch-workspace) .header--mobile { display: none !important; }
+  /* 角色库弹层是 510。工作区不能盖过它，否则选角色像没点上。 */
   .scratch-workspace {
     position: fixed; inset: 0; z-index: 80; display: grid; grid-template-rows: 48px minmax(0, 1fr);
     background: #e5f0ff; color: #1d2c3d;
@@ -20,6 +25,7 @@
   .scratch-status { display: none; }
   #scratch-editor-root { min-width: 0; min-height: 0; overflow: hidden; background: #e5f0ff; }
   #scratch-editor-root .gui { height: 100%; }
+  #scratch-editor-root [class*="menu-bar_menu-bar_"] { display: none !important; }
   .scratch-license { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
   @media (max-width: 700px) {
     .scratch-toolbar { gap: 6px; padding: 0 8px; }
@@ -40,6 +46,6 @@
   <div id="scratch-editor-root" aria-label="Scratch 图形化编程编辑器"></div>
   <p class="scratch-license">编辑器使用 Scratch Foundation 发布的 Scratch GUI 15.3.0（AGPL-3.0-only）。作品保存在当前 MaHao 账号下。</p>
 </main>
-<script src="/static/scratch-editor/scratch-gui-standalone.js"></script>
-<script src="/static/scratch-editor/mahao-scratch-editor.js?v=4"></script>
+<script src="/static/scratch-editor/scratch-gui-standalone.js?v=6"></script>
+<script src="/static/scratch-editor/mahao-scratch-editor.js?v=5"></script>
 {% endblock %}

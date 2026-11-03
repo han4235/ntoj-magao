@@ -1,3 +1,4 @@
+import base64
 import io
 import json
 import os
@@ -9,6 +10,7 @@ from app.gemini import (
     DEFAULT_FLASH_LITE_MODEL,
     DEFAULT_FLASH_MODEL,
     GeminiClient,
+    image_bytes_from_payload,
     resolve_gemini_api_model,
     resolve_gemini_candidate_chain,
 )
@@ -92,6 +94,16 @@ class GeminiTests(unittest.TestCase):
                 called_models,
                 ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'],
             )
+
+    def test_image_payload_reads_png(self):
+        png = b'\x89PNG\r\n\x1a\nrest'
+        payload = {'candidates': [{'content': {'parts': [
+            {'text': 'ok'},
+            {'inlineData': {'mimeType': 'image/png', 'data': base64.b64encode(png).decode()}},
+        ]}}]}
+        self.assertEqual(image_bytes_from_payload(payload), png)
+        with self.assertRaisesRegex(RuntimeError, '没有返回 PNG'):
+            image_bytes_from_payload({'candidates': []})
 
     def test_configured_requires_key(self):
         with patch.dict(os.environ, {}, clear=True):

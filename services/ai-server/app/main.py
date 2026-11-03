@@ -1,3 +1,5 @@
+import base64
+
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
 from app.auth import check
@@ -12,7 +14,7 @@ from app.jobs import digest_of, enqueue, get_job, list_jobs
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.gemini import GEMINI_MODELS, is_gemini_model
-from app.siwc import CHATGPT_PLAN_MODELS, MODEL_ALIAS, is_chatgpt_model
+from app.siwc import CHATGPT_PLAN_MODELS, MODEL_ALIAS, SIWCError, is_chatgpt_model
 from app.ojimport_spec import bundle_missing, spec_version
 from app.skills.registry import SKILLS
 from app.solution_spec import bundle_missing as solution_bundle_missing
@@ -21,6 +23,7 @@ from app.solution_spec import spec_version as solution_spec_version
 app = FastAPI(title='ai-server')
 MAX_CURSOR_PROMPT_BYTES = 64 * 1024
 MAX_HOMEWORK_REVIEW_BYTES = 60 * 1024
+MAX_IMAGE_PROMPT_BYTES = 8 * 1024
 MAX_HOMEWORK_REVIEW_FEEDBACK_CHARS = 20_000
 ALLOWED_MODELS = (
     frozenset({'deepseek-flash', 'deepseek-v4-pro', MODEL_ALIAS})
@@ -109,6 +112,74 @@ def homework_review(
         marker = '\n\n【分析内容过长，后续部分未显示；请分批分析剩余错题。】'
         text = text[:MAX_HOMEWORK_REVIEW_FEEDBACK_CHARS - len(marker)].rstrip() + marker
     return {'text': text}
+
+
+@app.post('/internal/polish')
+def polish(
+    prompt: str = Form(...),
+    model: str = Form(''),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    prompt_bytes = prompt.encode('utf-8')
+    if not prompt.strip():
+        raise HTTPException(400, '润色内容不能为空')
+    if len(prompt_bytes) > 20 * 1024:
+        raise HTTPException(413, '润色内容超过 20KB')
+    model = (model or 'gemini-flash-lite').strip()
+    if model not in ALLOWED_MODELS:
+        raise HTTPException(400, '不支持的 AI 模型')
+    try:
+        check(x_ai_timestamp, 'polish', digest_of(prompt_bytes), x_ai_signature, model=model)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    client = LlmClient(model)
+    if not client.configured():
+        raise HTTPException(503, '所选模型尚未配置')
+    try:
+        text = client.chat([
+            {'role': 'system', 'content': '你是少儿编程课的编辑。润色用户给出的课时文字，保留原意、人称和条目换行，不添加标题、解释或引号。只返回润色后的正文。'},
+            {'role': 'user', 'content': prompt},
+        ], model=model).strip()
+    except Exception as e:
+        raise HTTPException(502, '润色请求失败，请稍后重试') from e
+    if not text:
+        raise HTTPException(502, '模型没有返回润色结果')
+    return {'text': text}
+
+
+@app.post('/internal/images')
+def images(
+    prompt: str = Form(...),
+    model: str = Form(''),
+    image_model: str = Form(''),
+    background: str = Form('auto'),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    prompt_bytes = prompt.encode('utf-8')
+    if not prompt.strip():
+        raise HTTPException(400, '配图提示不能为空')
+    if len(prompt_bytes) > MAX_IMAGE_PROMPT_BYTES:
+        raise HTTPException(413, '配图提示超过 8KB')
+    model = (model or 'gemini-flash').strip()
+    background = (background or 'auto').strip()
+    if not is_gemini_model(model):
+        raise HTTPException(400, '配图使用 Gemini')
+    if background not in ('auto', 'transparent', 'opaque'):
+        raise HTTPException(400, '不支持的图片背景')
+    try:
+        check(x_ai_timestamp, 'image', digest_of(prompt_bytes), x_ai_signature, model=model)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    client = LlmClient(model)
+    if not client.configured():
+        raise HTTPException(503, 'Gemini 尚未配置 GEMINI_API_KEY')
+    try:
+        raw = client.image(prompt, model, background=background)
+    except RuntimeError as e:
+        raise HTTPException(502, str(e)[:300]) from e
+    return {'mime': 'image/png', 'image_base64': base64.b64encode(raw).decode('ascii')}
 
 
 @app.post('/internal/cursor/agent')

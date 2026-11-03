@@ -2,10 +2,11 @@ from app.skills.mock_pack import MockPackSkill
 from app.skills.pdf_to_packs import PdfToPacks
 from app.skills.problem_sample_regen import ProblemSampleRegenSkill
 from app.skills.problem_solution import ProblemSolutionSkill
+from app.skills.scratch_course_script import ScratchCourseScriptSkill
 
 SKILLS = {
     s.name: s()
-    for s in (MockPackSkill, PdfToPacks, ProblemSampleRegenSkill, ProblemSolutionSkill)
+    for s in (MockPackSkill, PdfToPacks, ProblemSampleRegenSkill, ProblemSolutionSkill, ScratchCourseScriptSkill)
 }
 
 

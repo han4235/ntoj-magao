@@ -188,7 +188,19 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
     };
 }
 
-export async function scratchAiMarks(lessonId: string) {
+export interface ScratchAiMark {
+    image?: boolean;
+    asset?: boolean;
+    imageReady?: boolean;
+    assetReady?: boolean;
+    imageCancelled?: boolean;
+    assetCancelled?: boolean;
+    imageLegacy?: boolean;
+    assetLegacy?: boolean;
+    imageIndexes?: number[];
+}
+
+export async function scratchAiMarks(lessonId: string): Promise<Record<string, ScratchAiMark>> {
     interface KindState {
         pending: boolean;
         ready: boolean;
@@ -198,17 +210,6 @@ export async function scratchAiMarks(lessonId: string) {
     interface SourceState {
         image: KindState;
         asset: KindState;
-    }
-    interface ScratchAiMark {
-        image?: boolean;
-        asset?: boolean;
-        imageReady?: boolean;
-        assetReady?: boolean;
-        imageCancelled?: boolean;
-        assetCancelled?: boolean;
-        imageLegacy?: boolean;
-        assetLegacy?: boolean;
-        imageIndexes?: number[];
     }
     const emptyState = (): SourceState => ({
         image: { pending: false, ready: false, cancelled: false, readyIndexes: [] },

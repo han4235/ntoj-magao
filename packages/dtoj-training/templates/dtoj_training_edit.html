@@ -291,6 +291,7 @@
               <select name="language">
                 <option value="cpp"{% if language == 'cpp' %} selected{% endif %}>C++</option>
                 <option value="python"{% if language == 'python' %} selected{% endif %}>Python</option>
+                <option value="scratch"{% if language == 'scratch' %} selected{% endif %}>Scratch</option>
               </select>
             </label>
             <label data-python-task{% if language != 'python' %} hidden{% endif %}>题目类型
@@ -398,7 +399,7 @@
         {% else %}<input type="hidden" name="lessonJson" value="{{ lessonJson }}">{% endif %}
         <div class="dtoj-plan-actions">
           <button class="dtoj-plan-save" type="submit" name="operation" value="save">保存</button>
-          <button class="dtoj-plan-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}" data-dtoj-back-escape="{% if language == 'python' %}/training/python/{% else %}/training/{% endif %}">返回训练</button>
+          <button class="dtoj-plan-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}" data-dtoj-back-escape="{% if language == 'python' %}/training/python/{% elif language == 'scratch' %}/training/scratch{% else %}/training/{% endif %}">返回训练</button>
           {% if canDelete %}<button class="dtoj-plan-save" type="button" id="dtoj-plan-ask-delete">删除本训练</button>{% endif %}
         </div>
         {% if canDelete %}

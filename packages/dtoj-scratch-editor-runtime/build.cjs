@@ -29,8 +29,14 @@ async function main() {
     if (packageInfo.version !== '15.3.0') throw new Error(`Expected Scratch GUI 15.3.0, found ${packageInfo.version}`);
     await fs.mkdir(output, { recursive: true });
     let bundle = await fs.readFile(path.join(dist, standaloneName), 'utf8');
-    bundle = bundle.replace('__webpack_require__.p="/"', '__webpack_require__.p="/static/scratch-editor/"');
+    bundle = bundle.replaceAll('.p="/"', '.p="/static/scratch-editor/"');
     bundle = bundle.replaceAll('./static/blocks-media/', '/static/scratch-editor/static/blocks-media/');
+    const mediaPath = bundle.replace(
+        /options:\{media:`\$\{[^}]+\}static\/\$\{([^}]+)\.blocksMediaFolder\}\/`\}/,
+        'options:{media:`/static/scratch-editor/static/${$1.blocksMediaFolder}/`}',
+    );
+    if (mediaPath === bundle) throw new Error('Scratch GUI media path pattern was not found');
+    bundle = mediaPath;
     await fs.writeFile(path.join(output, standaloneName), bundle);
     await copyTreeWithoutMaps(path.join(dist, 'chunks'), path.join(output, 'chunks'));
     await copyTreeWithoutMaps(path.join(dist, 'static'), path.join(output, 'static'), (filename) => {

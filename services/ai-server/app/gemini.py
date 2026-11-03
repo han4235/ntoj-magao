@@ -1,6 +1,7 @@
 """Google Gemini via the OpenAI-compatible endpoint (AI Studio free tier)."""
 from __future__ import annotations
 
+import base64
 import json
 import os
 import urllib.error
@@ -21,6 +22,10 @@ FALLBACK_FLASH_LITE_MODELS = ('gemini-3.1-flash-lite',)
 
 REQUEST_TIMEOUT_SECONDS = 180
 RETRYABLE_HTTP_CODES = (404, 429, 500, 502, 503, 504)
+IMAGE_MODEL = 'gemini-nano-banana-2.1'
+IMAGE_FALLBACKS = ('gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image')
+REFINE_IMAGE_MODEL = 'gemini-3-pro-image'
+NATIVE_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 
 
 def is_gemini_model(model: str) -> bool:
@@ -97,7 +102,7 @@ class GeminiClient:
     def configured(self) -> bool:
         return gemini_configured()
 
-    def chat(self, messages: list[dict], model: str | None = None) -> str:
+    def chat(self, messages: list[dict], model: str | None = None, timeout: int | None = None) -> str:
         key = gemini_api_key()
         if not key:
             raise RuntimeError('未配置 GEMINI_API_KEY')
@@ -109,7 +114,7 @@ class GeminiClient:
         for idx, api_model in enumerate(candidates):
             has_next = idx + 1 < len(candidates)
             try:
-                payload = _post_chat(base, key, api_model, messages)
+                payload = _post_chat(base, key, api_model, messages, timeout or REQUEST_TIMEOUT_SECONDS)
                 break
             except urllib.error.HTTPError as e:
                 detail = e.read().decode('utf-8', 'replace')[:300]
@@ -130,3 +135,119 @@ class GeminiClient:
             return payload['choices'][0]['message']['content']
         except (KeyError, IndexError, TypeError) as e:
             raise RuntimeError('Gemini 返回里没有文本') from e
+
+    def generate_image(self, prompt: str, background: str = 'auto', timeout: int | None = None) -> bytes:
+        prompt = (prompt or '').strip()
+        if not prompt:
+            raise RuntimeError('配图提示不能为空')
+        if not gemini_api_key():
+            raise RuntimeError('未配置 GEMINI_API_KEY')
+        if background == 'transparent':
+            prompt += '\n透明背景，不要白底、方框或阴影。'
+        limit = timeout or REQUEST_TIMEOUT_SECONDS
+        draft, used = _generate_with_fallback([{'text': prompt}], limit)
+        refine = '在这张图上精修：保持主体和构图，提高清晰度、边缘和细节。'
+        if background == 'transparent':
+            refine += '保持透明背景。'
+        refine += f'原要求：{prompt}'
+        encoded = base64.b64encode(draft).decode('ascii')
+        parts = [
+            {'text': refine},
+            {'inline_data': {'mime_type': 'image/png', 'data': encoded}},
+        ]
+        refine_model = os.environ.get('GEMINI_IMAGE_REFINE_MODEL', REFINE_IMAGE_MODEL).strip() or REFINE_IMAGE_MODEL
+        try:
+            return _post_image(refine_model, parts, limit)
+        except RuntimeError:
+            if refine_model == used:
+                raise
+            return _post_image(used, parts, limit)
+
+
+def gemini_native_base() -> str:
+    base = gemini_base_url().rstrip('/')
+    if base.endswith('/openai'):
+        return base[:-len('/openai')]
+    return NATIVE_BASE
+
+
+def image_bytes_from_payload(payload: dict) -> bytes:
+    for candidate in payload.get('candidates') or []:
+        content = candidate.get('content') if isinstance(candidate, dict) else None
+        for part in (content or {}).get('parts') or []:
+            if not isinstance(part, dict):
+                continue
+            inline = part.get('inlineData') or part.get('inline_data') or {}
+            data = inline.get('data') if isinstance(inline, dict) else None
+            if not isinstance(data, str) or not data:
+                continue
+            try:
+                raw = base64.b64decode(data)
+            except (ValueError, TypeError):
+                continue
+            if raw.startswith(b'\x89PNG\r\n\x1a\n'):
+                return raw
+    raise RuntimeError('Gemini 没有返回 PNG')
+
+
+def _image_models() -> list[str]:
+    primary = os.environ.get('GEMINI_IMAGE_MODEL', IMAGE_MODEL).strip() or IMAGE_MODEL
+    models = [primary]
+    for model in IMAGE_FALLBACKS:
+        if model not in models:
+            models.append(model)
+    return models
+
+
+def _generate_with_fallback(parts: list[dict], timeout: int) -> tuple[bytes, str]:
+    last: Exception | None = None
+    models = _image_models()
+    for idx, model in enumerate(models):
+        try:
+            return _post_image(model, parts, timeout), model
+        except RuntimeError as exc:
+            last = exc
+            code = getattr(exc, 'code', None)
+            if code == 429:
+                raise
+            retry = idx + 1 < len(models) and (
+                idx == 0 or code in RETRYABLE_HTTP_CODES or '没有返回 PNG' in str(exc)
+            )
+            if retry:
+                continue
+            raise
+    raise last or RuntimeError('Gemini 出图失败')
+
+
+def _post_image(model: str, parts: list[dict], timeout: int) -> bytes:
+    key = gemini_api_key()
+    if not key:
+        raise RuntimeError('未配置 GEMINI_API_KEY')
+    body = json.dumps({
+        'contents': [{'role': 'user', 'parts': parts}],
+        'generationConfig': {'responseModalities': ['IMAGE']},
+    }).encode()
+    request = urllib.request.Request(
+        gemini_native_base().rstrip('/') + f'/models/{model}:generateContent',
+        data=body,
+        method='POST',
+        headers={
+            'x-goog-api-key': key,
+            'Content-Type': 'application/json',
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            payload = json.loads(response.read().decode())
+    except urllib.error.HTTPError as exc:
+        detail = exc.read().decode('utf-8', 'replace')[:200]
+        if exc.code == 429:
+            error = RuntimeError('Gemini 出图额度用完了，请等额度恢复或在 Google AI Studio 开通计费。')
+        else:
+            error = RuntimeError(f'Gemini ({model}) HTTP {exc.code}: {detail}')
+        error.code = exc.code
+        raise error from exc
+    except (urllib.error.URLError, TimeoutError) as exc:
+        reason = getattr(exc, 'reason', exc)
+        raise RuntimeError(f'连不上 Gemini API ({model}): {reason}') from exc
+    return image_bytes_from_payload(payload)

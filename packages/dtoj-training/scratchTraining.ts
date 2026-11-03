@@ -1,4 +1,5 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { DtojDataHandler, DtojPageHandler, queryString } from 'dtoj-ui';
@@ -10,8 +11,13 @@ import {
     canOpenScratchLesson, canReadScratchSubmission, canReviewScratchSubmission, scratchLessonCompletionState,
 } from './scratchAccess';
 import { scratchCourses, type ScratchCourseSeed, scratchLessonCount } from './scratchCatalog';
+import { registerScratchPlan } from './scratchPlan';
 import {
-    SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject,
+    saveScratchAiPng, scratchAiMarks, scratchAiResultPath, writeScratchAiTask,
+} from './scratchAiLocal';
+import { addSpriteProject } from './scratchSb3';
+import {
+    SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
 
 const LESSON_COLL = 'dtoj_scratch_lesson';
@@ -20,6 +26,49 @@ const SUBMISSION_COLL = 'dtoj_scratch_submission';
 const PROGRESS_COLL = 'dtoj_scratch_progress';
 const MAX_FEEDBACK_LENGTH = 12000;
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
+const AI_TEXT_MODELS = [
+    { id: 'gemini-flash-lite', name: '去AI味（默认）' },
+    { id: 'deepseek-flash', name: 'DeepSeek Flash' },
+    { id: 'deepseek-v4-pro', name: 'DeepSeek V4 Pro' },
+    { id: 'chatgpt-plan', name: 'ChatGPT' },
+];
+const AI_FIELDS = new Set([
+    'sourceSummary', 'outcomes', 'knowledge', 'steps', 'tweak', 'drills', 'extend',
+    'pendingSections', 'objectives', 'methods', 'values', 'keyPoints', 'difficulties',
+]);
+
+function aiServer() {
+    let file: { url?: string, secret?: string } = {};
+    try {
+        file = JSON.parse(readFileSync('/root/.hydro/ai-server.json', 'utf8'));
+    } catch { /* 没有本地配置时用环境变量 */ }
+    return {
+        url: (process.env.AI_SERVER_URL || file.url || 'http://host.docker.internal:8090').replace(/\/$/, ''),
+        secret: process.env.AI_SERVER_HMAC_SECRET || file.secret || 'dev-ai-secret',
+    };
+}
+
+async function aiPost(pathName: string, skill: string, model: string, fields: Record<string, string>) {
+    const prompt = Buffer.from(fields.prompt || '');
+    const digest = createHash('sha256').update(prompt).digest('hex');
+    const ts = String(Math.floor(Date.now() / 1000));
+    const payload = [ts, skill, digest, model].join('\n');
+    const signature = createHmac('sha256', aiServer().secret).update(payload).digest('hex');
+    const body = new URLSearchParams(fields);
+    const res = await fetch(`${aiServer().url}${pathName}`, {
+        method: 'POST',
+        headers: {
+            'x-ai-timestamp': ts,
+            'x-ai-signature': signature,
+        },
+        body,
+    });
+    const text = await res.text();
+    let data: any = {};
+    try { data = text ? JSON.parse(text) : {}; } catch { data = { detail: text }; }
+    if (!res.ok) throw new Error(data.detail || text || `AI 服务返回 ${res.status}`);
+    return data;
+}
 
 interface ScratchLessonDoc {
     _id: ObjectId;
@@ -290,18 +339,39 @@ export async function ensureScratchCourses(domainId: string) {
     return await next;
 }
 
-function courseSeed(courseKey: string) {
-    const course = scratchCourses.find((item) => item.key === courseKey);
-    if (!course) throw new AccessDeniedError();
-    return course;
+function scriptedCourse(tdoc: any, courseKey: string) {
+    return {
+        key: courseKey,
+        title: String(tdoc.title || ''),
+        packageId: 0,
+        grade: String(tdoc.dtoj?.scratch?.grade || ''),
+        description: String(tdoc.content || tdoc.description || ''),
+        sourceUrl: '',
+        sourceNote: String(tdoc.dtoj?.scratch?.sourceNote || ''),
+        stages: (tdoc.dag || []).map((node) => ({ title: String(node.title || '章节'), lessons: [] })),
+    };
 }
 
 async function getScratchTraining(domainId: string, tid: ObjectId) {
     await ensureScratchCourses(domainId);
     const tdoc = await TrainingModel.get(domainId, tid) as any;
     const courseKey = String(tdoc?.dtoj?.scratch?.courseKey || '');
-    const course = courseSeed(courseKey);
-    return { tdoc, course, courseKey };
+    const seeded = scratchCourses.find((item) => item.key === courseKey);
+    if (seeded) return { tdoc, course: seeded, courseKey };
+    if (tdoc?.dtoj?.language === 'scratch' && courseKey.startsWith('ai-')) {
+        return { tdoc, course: scriptedCourse(tdoc, courseKey), courseKey };
+    }
+    throw new AccessDeniedError();
+}
+
+async function readStorage(storagePath: string) {
+    const data = await StorageModel.get(storagePath);
+    if (Buffer.isBuffer(data)) return data;
+    const chunks: Buffer[] = [];
+    for await (const chunk of data as AsyncIterable<Buffer | Uint8Array>) {
+        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    }
+    return Buffer.concat(chunks);
 }
 
 async function validateUploadedProject(filepath: string, size: number) {
@@ -420,12 +490,40 @@ class ScratchTrainingHandler extends DtojDataHandler {
     @param('q', Types.String, true)
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
-    async get(domainId: string, q = '', direction = '', kind = '') {
+    @param('curriculum', Types.String, true)
+    async get(domainId: string, q = '', direction = '', kind = '', curriculum = '') {
         await ensureScratchCourses(domainId);
         const tdocs = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).toArray() as any[];
         const trainingByKey = new Map<string, any>(tdocs.map((tdoc): [string, any] => [
             String(tdoc.dtoj?.scratch?.courseKey || ''), tdoc,
         ]));
+        const aiCards = await Promise.all(tdocs.filter((tdoc) => String(tdoc.dtoj?.scratch?.courseKey || '').startsWith('ai-')).map(async (tdoc) => {
+            const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
+            const rows = await getLessons(domainId, tdoc.docId);
+            const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+                ? await progressMap(domainId, tdoc.docId, this.user._id) : new Map();
+            const completed = rows.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
+            const enrolled = !!status?.enroll;
+            return {
+                id: tdoc.docId.toHexString(),
+                href: this.url('dtoj_scratch_course', { tid: tdoc.docId }),
+                title: tdoc.title,
+                language: 'scratch',
+                direction: String(tdoc.dtoj?.scratch?.grade || '剧本课'),
+                kind: '剧本课',
+                brief: String(tdoc.content || ''),
+                chapters: (tdoc.dag || []).length,
+                lessons: rows.length,
+                problems: 0,
+                learning: enrolled,
+                progress: rows.length ? Math.round(100 * completed / rows.length) : 0,
+                preview: (tdoc.dag || []).slice(0, 2).map((node, index) => ({
+                    n: String(index + 1).padStart(2, '0'),
+                    title: node.title,
+                    label: node.title,
+                })),
+            };
+        }));
         const cards = (await Promise.all(scratchCourses.map(async (seed) => {
             const tdoc = trainingByKey.get(seed.key);
             if (!tdoc) return null;
@@ -454,7 +552,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
                     label: stage.title,
                 })),
             };
-        }))).filter((card) => card) as Array<{
+        }))).filter((card) => card).concat(aiCards) as Array<{
             title: string, brief: string, direction: string, kind: string, learning: boolean,
         }>;
         const directions = [...new Set(cards.map((card) => card.direction))];
@@ -479,7 +577,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
             cppTrainingUrl: this.url('training_main'),
             pythonTrainingUrl: this.url('dtoj_training_python'),
             scratchTrainingUrl: this.url('dtoj_scratch_training'),
-            newTrainingUrl: this.url('training_main'),
+            newTrainingUrl: this.url('dtoj_training_create', { query: { language: 'scratch' } }),
             directions,
             kinds,
             direction: directions.includes(direction) ? direction : '',
@@ -498,11 +596,24 @@ class ScratchTrainingHandler extends DtojDataHandler {
                 kind: Object.fromEntries(kinds.map((name) => [name, countOf(cards.map((card) => card.kind), name)])),
             },
             shown: shown.length,
-            canCreate: false,
+            canCreate: this.user.hasPerm(PERM.PERM_CREATE_TRAINING),
             canSort: false,
-            canSeedCurriculum: false,
+            canSeedCurriculum: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
             pythonCurriculumUrl: this.url('dtoj_training_python'),
-            curriculumNotice: '',
+            curriculumNotice: curriculum === 'created'
+                ? 'Scratch 课程计划已补齐。'
+                : (curriculum === 'exists' ? 'Scratch 课程计划已存在，没有重复创建。' : ''),
+        });
+    }
+
+    async postCreateCurriculum() {
+        const domainId = this.domain._id;
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const before = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
+        await ensureScratchCourses(domainId);
+        const after = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
+        this.response.redirect = this.url('dtoj_scratch_training', {
+            query: { curriculum: after > before ? 'created' : 'exists' },
         });
     }
 }
@@ -661,6 +772,9 @@ class ScratchLessonEditHandler extends DtojDataHandler {
             backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
             materialUploadUrl: this.url('dtoj_scratch_material_upload', { tid, lessonId }),
             startingProjectUploadUrl: this.url('dtoj_scratch_start_project', { tid, lessonId }),
+            aiUrl: this.url('dtoj_scratch_lesson_ai', { tid, lessonId }),
+            aiTextModels: AI_TEXT_MODELS,
+            aiMarks: await scratchAiMarks(lessonId.toHexString()),
         });
     }
 
@@ -852,6 +966,111 @@ class ScratchSaveHandler extends DtojPageHandler {
             ok: true, id: submission._id.toHexString(), version: submission.version,
             status: submission.status, targets: info.targets,
         };
+    }
+}
+
+class ScratchLessonAiHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('action', Types.Name)
+    @param('field', Types.Name)
+    @param('label', Types.String, true)
+    @param('model', Types.String, true)
+    @param('text', Types.String, true)
+    @param('kind', Types.Name, true)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId, action: string, field: string, label = '', model = '', text = '', kind = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.template = null;
+        const fail = (message: string) => {
+            this.response.status = 400;
+            this.response.body = { error: message };
+        };
+        if (!AI_FIELDS.has(field)) return fail('这个栏位不能调用 AI。');
+        const name = label.trim().slice(0, 40) || '课时内容';
+        try {
+            if (action === 'polish') {
+                const source = text.trim();
+                if (!source) return fail('先写一点内容。');
+                if (!AI_TEXT_MODELS.some((item) => item.id === model)) return fail('请选择文字模型。');
+                const prompt = `这是课时栏「${name}」的原文：\n${source}`;
+                const data = await aiPost('/internal/polish', 'polish', model, { prompt, model });
+                this.response.body = { text: String(data.text || '') };
+                return;
+            }
+            if (action === 'image' || action === 'asset') {
+                const source = text.trim();
+                if (!source) return fail('先写一点内容。');
+                const { course } = await getScratchTraining(domainId, tid);
+                const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+                if (!lesson) return fail('课时不存在。');
+                const task = await writeScratchAiTask({
+                    lessonId: lessonId.toHexString(),
+                    field,
+                    kind: action,
+                    label: name,
+                    course: course.title,
+                    lesson: lesson.title,
+                    source,
+                });
+                this.response.body = {
+                    queued: true,
+                    kind: action,
+                    folder: task.folder,
+                    file: task.file,
+                };
+                return;
+            }
+            if (action !== 'upload') return fail('不支持的操作。');
+            if (kind !== 'image' && kind !== 'asset') return fail('请选择配图或素材。');
+            const file = this.request.files?.file;
+            if (!file || file.size <= 0 || file.size > 8 * 1024 * 1024) return fail('请上传 8MB 以内的 PNG。');
+            const raw = await fs.readFile(file.filepath);
+            if (!raw.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) return fail('请上传 PNG。');
+            await saveScratchAiPng(lessonId.toHexString(), field, kind, raw);
+            if (kind === 'asset') {
+                const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+                if (!lesson) return fail('课时不存在。');
+                const existing = lesson.startingProjectPath ? await readStorage(lesson.startingProjectPath) : null;
+                const sb3 = addSpriteProject(existing, raw, name);
+                validateScratchProjectBuffer(sb3);
+                const storagePath = `scratch-start/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${randomUUID()}.sb3`;
+                await StorageModel.put(storagePath, sb3, this.user._id);
+                await db.collection(LESSON_COLL).updateOne({ domainId, tid, _id: lessonId }, {
+                    $set: { startingProjectPath: storagePath, updatedAt: new Date() },
+                });
+                if (lesson.startingProjectPath) await StorageModel.del([lesson.startingProjectPath], this.user._id);
+            }
+            this.response.body = {
+                uploaded: true,
+                kind,
+                image: `data:image/png;base64,${raw.toString('base64')}`,
+                saved: kind === 'asset',
+            };
+        } catch (error: any) {
+            fail(error?.message || 'AI 请求失败。');
+        }
+    }
+}
+
+class ScratchLessonAiFileHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('field', Types.Name)
+    @param('kind', Types.Name)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, field: string, kind: string) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.template = null;
+        if (!AI_FIELDS.has(field) || (kind !== 'image' && kind !== 'asset')) {
+            this.response.status = 404;
+            return;
+        }
+        const file = scratchAiResultPath(lessonId.toHexString(), field, kind);
+        try {
+            this.response.body = await fs.readFile(file);
+            this.response.type = 'image/png';
+        } catch {
+            this.response.status = 404;
+        }
     }
 }
 
@@ -1112,12 +1331,21 @@ class ScratchReviewItemHandler extends DtojPageHandler {
 }
 
 export async function applyScratch(ctx: Context) {
+    registerScratchPlan(ctx);
     ctx.Route('dtoj_scratch_training', '/training/scratch', ScratchTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_scratch_review', '/training/scratch/review', ScratchReviewHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_course', '/training/scratch/:tid', ScratchCourseHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route(
         'dtoj_scratch_lesson_edit', '/training/scratch/:tid/lesson/:lessonId/edit',
         ScratchLessonEditHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_lesson_ai', '/training/scratch/:tid/lesson/:lessonId/ai',
+        ScratchLessonAiHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_lesson_ai_file', '/training/scratch/:tid/lesson/:lessonId/ai-file/:field/:kind',
+        ScratchLessonAiFileHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
         'dtoj_scratch_lesson', '/training/scratch/:tid/lesson/:lessonId',

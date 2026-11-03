@@ -86,6 +86,20 @@ async def _worker():
             continue
         job['status'] = 'running'
         try:
+            if job['skill'] == 'scratch_course_script':
+                skill = get_skill(job['skill'])
+                src = ROOT / job_id / job['filename']
+                ctx = SkillContext(job_id, ROOT / job_id, {'kind': job['kind']}, LlmClient(job.get('model', '')))
+                result = await skill.run(ctx, src)
+                job['logs'].extend(result.logs)
+                job['warnings'].extend(result.warnings)
+                if result.errors or not result.payload:
+                    job['status'] = 'failed'
+                    job['errors'].extend(result.errors or ['没有生成剧本'])
+                    continue
+                job['payload'] = result.payload
+                job['status'] = 'done'
+                continue
             if job['skill'] == 'problem_sample_regen':
                 miss = bundle_missing()
                 if miss:

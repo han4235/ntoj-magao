@@ -23,6 +23,18 @@ MODELS_URL = RESOURCE + '/models'
 PLAN_SCOPE = 'chatgpt.tokens.use.direct'
 MODEL_ALIAS = 'chatgpt-plan'
 CHATGPT_PLAN_MODELS = frozenset({'gpt-6-luna'})
+IMAGE_MODELS = frozenset({
+    'gpt-image-2.5-flare',
+    'gpt-image-2.5-flare-2026-09-08',
+    'gpt-image-2.5-sunburst',
+    'gpt-image-2.5-sunburst-2026-09-08',
+    'gpt-image-2',
+    'gpt-image-2-2026-04-21',
+    'gpt-image-1.5',
+    'gpt-image-1-mini',
+    'chatgpt-image-latest',
+})
+REFINE_IMAGE_MODEL = 'gpt-image-2.5-sunburst'
 REFRESH_MARGIN_SECONDS = 90
 REQUEST_TIMEOUT_SECONDS = 180
 
@@ -247,6 +259,23 @@ class ChatGPTPlanClient:
             token = self.store.access_token(force_refresh=True)
             return self._responses(messages, token)
 
+    def generate_image(self, prompt: str, image_model: str = '', background: str = 'auto') -> bytes:
+        prompt = (prompt or '').strip()
+        if not prompt:
+            raise SIWCError('配图提示不能为空')
+        if image_model and image_model not in IMAGE_MODELS:
+            raise SIWCError('不支持的出图模型')
+        if background not in ('auto', 'transparent', 'opaque'):
+            raise SIWCError('不支持的图片背景')
+        if not self.model:
+            raise SIWCError('未配置 CHATGPT_PLAN_MODEL，请先查看账户可用模型并设置')
+        token = self.store.access_token()
+        try:
+            return self._image(prompt, token, image_model, background)
+        except SIWCUnauthorized:
+            token = self.store.access_token(force_refresh=True)
+            return self._image(prompt, token, image_model, background)
+
     def _responses(self, messages: list[dict], token: str) -> str:
         instructions, input_items = _to_responses_input(messages)
         body = {
@@ -258,6 +287,38 @@ class ChatGPTPlanClient:
         }
         if instructions:
             body['instructions'] = instructions
+        return _read_response_stream(self._open(body, token))
+
+    def _image(self, prompt: str, token: str, image_model: str, background: str) -> bytes:
+        draft_model = image_model or os.environ.get('CHATGPT_IMAGE_MODEL', 'gpt-image-2.5-flare').strip() or 'gpt-image-2.5-flare'
+        if draft_model not in IMAGE_MODELS:
+            raise SIWCError('不支持的出图模型')
+        draft = _read_image_stream(self._open(
+            _image_body(self.model, [{
+                'role': 'user',
+                'content': [{'type': 'input_text', 'text': prompt}],
+            }], draft_model, 'generate', background=background),
+            token,
+        ))
+        if draft_model == REFINE_IMAGE_MODEL or draft_model.startswith(REFINE_IMAGE_MODEL + '-'):
+            return draft
+        encoded = base64.b64encode(draft).decode('ascii')
+        refine = 'Edit this image：保持主体、构图和已有文字不变，只提高清晰度、边缘和细节。'
+        if background == 'transparent':
+            refine += '保持透明背景。'
+        refine += f'原要求：{prompt}'
+        return _read_image_stream(self._open(
+            _image_body(self.model, [{
+                'role': 'user',
+                'content': [
+                    {'type': 'input_text', 'text': refine},
+                    {'type': 'input_image', 'image_url': f'data:image/png;base64,{encoded}'},
+                ],
+            }], REFINE_IMAGE_MODEL, 'edit', quality='high', background=background),
+            token,
+        ))
+
+    def _open(self, body: dict, token: str):
         request = urllib.request.Request(
             RESPONSES_URL,
             data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
@@ -269,12 +330,13 @@ class ChatGPTPlanClient:
             method='POST',
         )
         try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                return _read_response_stream(response)
+            return urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 raise SIWCUnauthorized('ChatGPT access token 被拒绝') from exc
             code = _http_error_code(exc)
+            if 'image_generation' in code and 'not supported' in code:
+                raise SIWCError('当前 ChatGPT 订阅不能出图，只支持文字。配图需要单独的 OpenAI API Key。') from exc
             if code:
                 raise SIWCError(f'ChatGPT Responses API 请求失败（{code}）') from exc
             raise SIWCError(f'ChatGPT Responses API 请求失败（HTTP {exc.code}）') from exc
@@ -282,6 +344,27 @@ class ChatGPTPlanClient:
             raise
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise SIWCError(f'ChatGPT Responses API 网络失败（{type(exc).__name__}）') from exc
+
+
+def _image_body(
+    model: str, input_value, image_model: str, action: str,
+    quality: str = 'auto', background: str = 'auto',
+) -> dict:
+    return {
+        'model': model,
+        'input': input_value,
+        'store': False,
+        'stream': True,
+        'tools': [{
+            'type': 'image_generation',
+            'action': action,
+            'model': image_model,
+            'quality': quality,
+            'background': background,
+            'partial_images': 0,
+            'output_format': 'png',
+        }],
+    }
 
 
 def _to_responses_input(messages: list[dict]) -> tuple[str, list[dict]]:
@@ -349,15 +432,24 @@ def _message_text(content) -> str:
 def _http_error_code(exc: urllib.error.HTTPError) -> str:
     try:
         payload = json.loads(exc.read().decode('utf-8', 'replace'))
-        error = payload.get('error', {}) if isinstance(payload, dict) else {}
-        return str(error.get('code') or error.get('type') or '')
     except (ValueError, AttributeError):
         return ''
+    if not isinstance(payload, dict):
+        return ''
+    detail = payload.get('detail')
+    if isinstance(detail, str) and detail:
+        return detail[:200]
+    error = payload.get('error') if isinstance(payload.get('error'), dict) else {}
+    return str(error.get('message') or error.get('code') or error.get('type') or '')[:200]
 
 
-def _read_response_stream(response) -> str:
-    parts: list[str] = []
-    completed = False
+def _close_response(response) -> None:
+    close = getattr(response, 'close', None)
+    if close:
+        close()
+
+
+def _iter_events(response):
     for raw_line in response:
         line = raw_line.decode('utf-8', 'replace').strip()
         if not line.startswith('data:'):
@@ -369,21 +461,69 @@ def _read_response_stream(response) -> str:
             event = json.loads(data)
         except json.JSONDecodeError as exc:
             raise SIWCError('ChatGPT Responses API 返回无效 SSE 数据') from exc
-        if not isinstance(event, dict):
-            continue
-        kind = event.get('type')
-        if kind == 'response.output_text.delta':
-            parts.append(str(event.get('delta') or ''))
-        elif kind in ('response.failed', 'response.incomplete', 'error'):
-            response_data = event.get('response') or {}
-            error = response_data.get('error') or event.get('error') or {}
-            code = error.get('code') or error.get('type') or kind
-            raise SIWCError(f'ChatGPT Responses API 未完成（{code}）')
-        elif kind == 'response.completed':
-            completed = True
+        if isinstance(event, dict):
+            yield event
+
+
+def _fail_if_unfinished(event: dict) -> None:
+    kind = event.get('type')
+    if kind not in ('response.failed', 'response.incomplete', 'error'):
+        return
+    response_data = event.get('response') or {}
+    error = response_data.get('error') or event.get('error') or {}
+    code = error.get('code') or error.get('type') or kind
+    raise SIWCError(f'ChatGPT Responses API 未完成（{code}）')
+
+
+def _read_response_stream(response) -> str:
+    parts: list[str] = []
+    completed = False
+    try:
+        for event in _iter_events(response):
+            _fail_if_unfinished(event)
+            kind = event.get('type')
+            if kind == 'response.output_text.delta':
+                parts.append(str(event.get('delta') or ''))
+            elif kind == 'response.completed':
+                completed = True
+    finally:
+        _close_response(response)
     if not completed:
         raise SIWCError('ChatGPT Responses API 流中断，未收到 response.completed')
     text = ''.join(parts)
     if not text:
         raise SIWCError('ChatGPT Responses API 完成但没有文本输出')
     return text
+
+
+def _read_image_stream(response) -> bytes:
+    image_b64 = ''
+    completed = False
+    try:
+        for event in _iter_events(response):
+            _fail_if_unfinished(event)
+            if event.get('type') != 'response.completed':
+                continue
+            completed = True
+            output = (event.get('response') or {}).get('output') or []
+            if not isinstance(output, list):
+                continue
+            for item in output:
+                if not isinstance(item, dict) or item.get('type') != 'image_generation_call':
+                    continue
+                result = item.get('result')
+                if isinstance(result, str) and result:
+                    image_b64 = result
+    finally:
+        _close_response(response)
+    if not completed:
+        raise SIWCError('ChatGPT Responses API 流中断，未收到 response.completed')
+    if not image_b64:
+        raise SIWCError('ChatGPT 完成但没有图片')
+    try:
+        raw = base64.b64decode(image_b64, validate=True)
+    except (ValueError, TypeError) as exc:
+        raise SIWCError('ChatGPT 返回的图片数据无效') from exc
+    if not raw.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise SIWCError('ChatGPT 返回的不是 PNG 图片')
+    return raw

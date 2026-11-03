@@ -1,0 +1,287 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-train { display: flex; flex-direction: column; gap: 28px; }
+  .dtoj-train-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .dtoj-train-head h1 {
+    margin: 0; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(32px, 4vw, 48px); font-weight: 760; letter-spacing: -0.04em; line-height: 1.16;
+  }
+  .dtoj-train-head p { margin: 8px 0 0; max-width: 42rem; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .sp form, .sp-card { display: grid; gap: 14px; padding: 20px; border: 1px solid rgba(30, 41, 59, 0.09); border-radius: 16px; background: #fff; }
+  .sp label { display: grid; gap: 6px; color: #111827; font-size: 14px; font-weight: 750; }
+  .sp input, .sp textarea, .sp select { width: 100%; padding: 8px 10px; border: 1px solid rgba(30, 41, 59, 0.14); border-radius: 10px; background: #fff; color: #111827; font: inherit; font-weight: 500; }
+  .sp input::placeholder, .sp textarea::placeholder { color: #8b95a3; }
+  .sp input.is-missing, .sp textarea.is-missing { border-color: #8a1f1f; background: #fff6f6; }
+  .sp textarea { min-height: 88px; resize: vertical; }
+  .sp-row { display: grid; grid-template-columns: 1fr 220px; gap: 12px; }
+  .sp-error { margin: 0; color: #8a1f1f; font-weight: 700; }
+  .sp button, .sp-back {
+    display: inline-flex; align-items: center; justify-content: center; width: fit-content; min-height: 44px; padding: 0 16px;
+    border: 1px solid #2563eb; border-radius: 11px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer;
+  }
+  .sp button:hover, .sp-back:hover { background: #1d4ed8; color: #fff; }
+  .sp button:disabled { background: #d5dde8; border-color: #d5dde8; color: #6b7280; cursor: not-allowed; }
+  .sp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  .sp-actions button.is-quiet { background: #fff; color: #1e3a8a; }
+  .sp-chapter { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid rgba(30, 41, 59, 0.09); }
+  .sp-chapter h2 { margin: 0; font-size: 18px; }
+  @media (max-width: 800px) {
+    .dtoj-train-head { align-items: flex-start; flex-direction: column; }
+    .sp-row { grid-template-columns: 1fr; }
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-train">
+      <header class="dtoj-train-head">
+        <div>
+          <h1>添加 Scratch 课程计划</h1>
+          <p>课程标题、最佳人群、课程时长和章节数要填写。其余可以手写，也可以点补充课程计划让模型补上。全部填完后才能生成课程计划。</p>
+        </div>
+      </header>
+      <div class="sp">
+      {% if not job %}
+      <form id="sp-plan" method="post" action="{{ url('dtoj_scratch_plan') }}">
+        <input type="hidden" name="operation" value="generate">
+        <label>课程标题<input name="title" value="{{ plan.title }}" placeholder="必填" required></label>
+        <div class="sp-row">
+          <label>最佳人群<input name="audience" value="{{ plan.audience }}" placeholder="必填，如小学一年级学员" required></label>
+          <label>课程时长（分钟）<input name="duration" type="number" min="1" max="300" value="{{ plan.duration }}" placeholder="必填，只填数字，如 90" required></label>
+        </div>
+        <label>概要<textarea name="summary" placeholder="不填则由 AI 生成">{{ plan.summary }}</textarea></label>
+        <label>教学目标 · 知识与技能<textarea name="knowledge" placeholder="不填则由 AI 生成，一行一条">{{ plan.knowledge }}</textarea></label>
+        <label>教学目标 · 过程与方法<textarea name="methods" placeholder="不填则由 AI 生成，一行一条">{{ plan.methods }}</textarea></label>
+        <label>教学目标 · 情感态度价值观<textarea name="values" placeholder="不填则由 AI 生成，一行一条">{{ plan.values }}</textarea></label>
+        <label>重点<textarea name="keyPoints" placeholder="不填则由 AI 生成，一行一条">{{ plan.keyPoints }}</textarea></label>
+        <label>难点<textarea name="difficulties" placeholder="不填则由 AI 生成，一行一条">{{ plan.difficulties }}</textarea></label>
+        <label>一段故事<textarea name="story" placeholder="不填则由 AI 生成">{{ plan.story }}</textarea></label>
+        <div class="sp-row">
+          <label>章节数<input name="chapterCount" type="number" min="1" max="12" value="{{ plan.chapterCount }}" placeholder="必填，1 到 12" required></label>
+          <label>AI 模型
+            <select name="model" required>
+              {% for name in models %}<option value="{{ name }}"{% if plan.model == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+            </select>
+          </label>
+        </div>
+        <p id="sp-hint" class="sp-error"></p>
+        <div class="sp-actions">
+          <button type="button" class="is-quiet" id="sp-fill">补充课程计划</button>
+          <button type="submit" id="sp-generate" disabled>生成课程计划</button>
+        </div>
+      </form>
+      <script>
+        (function () {
+          var form = document.getElementById('sp-plan');
+          var op = form.querySelector('[name=operation]');
+          var generate = document.getElementById('sp-generate');
+          var names = ['title', 'audience', 'duration', 'summary', 'knowledge', 'methods', 'values', 'keyPoints', 'difficulties', 'story', 'chapterCount', 'model'];
+          function filled() {
+            return names.every(function (name) {
+              var field = form.querySelector('[name="' + name + '"]');
+              return field && field.value.trim();
+            });
+          }
+          function refresh() { generate.disabled = !filled(); }
+          form.addEventListener('input', refresh);
+          form.addEventListener('change', refresh);
+            var required = ['title', 'audience', 'duration', 'chapterCount', 'model'];
+          function markRequired() {
+            var missing = false;
+            required.forEach(function (name) {
+              var field = form.querySelector('[name="' + name + '"]');
+              var empty = !field.value.trim();
+              field.classList.toggle('is-missing', empty);
+              if (empty) missing = true;
+            });
+            return missing;
+          }
+          required.forEach(function (name) {
+            form.querySelector('[name="' + name + '"]').addEventListener('input', function () {
+              this.classList.toggle('is-missing', !this.value.trim());
+            });
+          });
+          document.getElementById('sp-fill').addEventListener('click', function () {
+            if (markRequired()) return;
+            op.value = 'outline';
+            form.submit();
+          });
+          refresh();
+        })();
+      </script>
+      {% elif job.status != 'done' %}
+      <section class="ai-job-sheet" id="sp-job" data-poll="{{ url('dtoj_scratch_plan_poll', jobId=job.id) }}" data-back="{{ url('dtoj_scratch_plan') }}">
+        <div class="ai-job-head">
+          <div>
+            <h2>{% if brief and brief.mode == 'outline' %}生成课程说明{% else %}生成课程内容{% endif %}</h2>
+            <div class="ai-job-rule" aria-hidden="true"></div>
+          </div>
+          <p class="ai-job-id">{{ job.id }}</p>
+        </div>
+        <a class="ai-job-back" href="{{ url('dtoj_scratch_plan') }}">返回修改</a>
+        <dl class="ai-job-meta">
+          <div class="ai-job-meta-item"><dt>课程</dt><dd>{{ brief.title if brief else '—' }}</dd></div>
+          <div class="ai-job-meta-item"><dt>模型</dt><dd>{{ brief.model if brief else '—' }}</dd></div>
+          <div class="ai-job-meta-item"><dt>任务</dt><dd>{% if brief and brief.mode == 'outline' %}概要和故事{% else %}{{ brief.chapterCount }} 章剧本{% endif %}</dd></div>
+        </dl>
+        <div class="ai-job-stage" id="sp-stage" aria-hidden="true">
+          <span data-step="queued"><span class="ai-stage-dot"></span>排队</span>
+          <span class="ai-stage-sep"></span>
+          <span data-step="running"><span class="ai-stage-dot"></span>模型生成</span>
+          <span class="ai-stage-sep"></span>
+          <span data-step="done"><span class="ai-stage-dot"></span>填回页面</span>
+        </div>
+        <div class="ai-job-status-wrap is-wait" id="sp-status">
+          <div class="ai-job-status-top">
+            <span class="ai-pill ai-pill-wait" id="sp-pill">排队</span>
+            <span class="ai-job-pulse" aria-hidden="true"></span>
+          </div>
+          <div class="ai-jump" id="sp-jump" aria-live="polite" role="status"></div>
+          <p class="ai-job-hint" id="sp-job-hint">页面会自动刷新进度，请勿关闭本页</p>
+          <div class="ai-job-bar" aria-hidden="true"><span></span></div>
+        </div>
+        <div class="ai-job-errors" id="sp-errors" hidden>
+          <p class="ai-job-errors-title">任务失败</p>
+          <p class="ai-job-errors-body" id="sp-errors-body"></p>
+        </div>
+      </section>
+      <style>
+        .ai-job-sheet { background:#fff; border:1px solid rgba(30,41,59,.09); border-radius:24px; box-shadow:0 16px 40px rgba(28,39,64,.07); padding:28px; }
+        .ai-job-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
+        .ai-job-head h2 { margin:0; color:#1e40af; font-family:"Source Han Serif SC","Noto Serif SC","Songti SC",serif; font-size:32px; font-weight:760; letter-spacing:-.04em; }
+        .ai-job-rule { width:72px; height:4px; margin:12px 0 0; border-radius:999px; background:linear-gradient(90deg,#2563eb,#6fa7b3); }
+        .ai-job-id { margin:0; padding:6px 10px; border-radius:11px; background:#f4f7fb; border:1px solid rgba(30,41,59,.09); font-family:ui-monospace,monospace; font-size:11px; color:#5f6b7a; }
+        .ai-job-back { display:inline-flex; margin:16px 0 22px; color:#1e40af; font-weight:700; text-decoration:none; }
+        .ai-job-meta { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:0 0 24px; }
+        .ai-job-meta-item { padding:14px 16px; border-radius:16px; background:#f4f7fb; }
+        .ai-job-meta-item dt { margin:0 0 6px; font-size:12px; font-weight:700; color:#5f6b7a; }
+        .ai-job-meta-item dd { margin:0; font-size:15px; font-weight:700; }
+        .ai-job-stage { display:flex; align-items:center; justify-content:center; gap:8px; margin:0 0 20px; font-size:12px; font-weight:700; color:#5f6b7a; }
+        .ai-job-stage span[data-step] { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; }
+        .ai-job-stage span.is-active { color:#1e40af; background:#e8eef5; }
+        .ai-job-stage span.is-done { color:#145c32; }
+        .ai-stage-dot { width:7px; height:7px; border-radius:50%; background:rgba(30,41,59,.2); }
+        .ai-job-stage span.is-active .ai-stage-dot { background:#2563eb; box-shadow:0 0 0 3px rgba(37,99,235,.25); }
+        .ai-job-stage span.is-done .ai-stage-dot { background:#145c32; }
+        .ai-stage-sep { width:20px; height:1px; background:rgba(30,41,59,.12); }
+        .ai-job-status-wrap { position:relative; text-align:center; padding:32px 20px 28px; border-radius:20px; overflow:hidden; }
+        .ai-job-status-wrap.is-wait { background:#f4f7fb; }
+        .ai-job-status-wrap.is-run { background:#f8f1dc; }
+        .ai-job-status-wrap.is-fail { background:#f8e6e6; }
+        .ai-job-status-top { display:flex; align-items:center; justify-content:center; gap:10px; margin-bottom:16px; }
+        .ai-pill { display:inline-block; padding:4px 12px; border-radius:999px; font-size:12px; font-weight:700; }
+        .ai-pill-wait { color:#6a4b00; background:rgba(255,255,255,.55); }
+        .ai-pill-run { color:#1e40af; background:rgba(255,255,255,.6); }
+        .ai-pill-fail { color:#8a1f1f; background:rgba(255,255,255,.65); }
+        .ai-job-pulse { width:8px; height:8px; border-radius:50%; background:#2563eb; animation:ai-pulse 1.4s ease-out infinite; }
+        .ai-job-status-wrap.is-fail .ai-job-pulse { display:none; }
+        @keyframes ai-pulse { 0%,100%{transform:scale(1);opacity:.45} 50%{transform:scale(1.35);opacity:1} }
+        .ai-job-bar { position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(30,41,59,.06); overflow:hidden; }
+        .ai-job-bar span { display:block; height:100%; width:38%; background:linear-gradient(90deg,#2563eb,#6fa7b3); animation:ai-bar 2.2s ease-in-out infinite; }
+        .ai-job-status-wrap.is-fail .ai-job-bar { display:none; }
+        @keyframes ai-bar { 0%{transform:translateX(-100%)} 100%{transform:translateX(280%)} }
+        .ai-jump { display:inline-flex; min-height:52px; font-family:"Source Han Serif SC","Noto Serif SC","Songti SC",serif; font-size:32px; font-weight:800; color:#1e40af; }
+        .ai-jump.is-fail { color:#8a1f1f; }
+        .ai-jump span { display:inline-block; animation:ai-bounce .9s ease-in-out infinite; }
+        .ai-jump span:nth-child(2){animation-delay:.08s} .ai-jump span:nth-child(3){animation-delay:.16s} .ai-jump span:nth-child(4){animation-delay:.24s}
+        .ai-jump.paused span { animation:none; }
+        @keyframes ai-bounce { 0%,100%{transform:translateY(0)} 35%{transform:translateY(-10px)} }
+        .ai-job-hint { margin:14px auto 0; max-width:42ch; color:#5f6b7a; line-height:1.7; }
+        .ai-job-errors { margin-top:16px; padding:14px 16px; border-radius:12px; background:#f8e6e6; color:#8a1f1f; }
+        .ai-job-errors[hidden] { display:none; }
+        @media (max-width:700px){ .ai-job-meta{grid-template-columns:1fr} }
+      </style>
+      <script>
+        (function () {
+          var root = document.getElementById('sp-job');
+          var wrap = document.getElementById('sp-status');
+          var pill = document.getElementById('sp-pill');
+          var jump = document.getElementById('sp-jump');
+          var hint = document.getElementById('sp-job-hint');
+          var errBox = document.getElementById('sp-errors');
+          var errBody = document.getElementById('sp-errors-body');
+          var labels = { queued: '排队中', running: '处理中', done: '已完成', failed: '失败' };
+          function paint(text, failed) {
+            jump.className = 'ai-jump' + (failed ? ' is-fail paused' : '');
+            jump.innerHTML = '';
+            for (var i = 0; i < text.length; i++) {
+              var s = document.createElement('span');
+              s.textContent = text.charAt(i);
+              jump.appendChild(s);
+            }
+          }
+          function stage(st) {
+            var order = ['queued', 'running', 'done'];
+            var idx = order.indexOf(st);
+            document.querySelectorAll('#sp-stage [data-step]').forEach(function (el) {
+              var si = order.indexOf(el.getAttribute('data-step'));
+              el.classList.remove('is-active', 'is-done');
+              if (si < idx) el.classList.add('is-done');
+              else if (si === idx) el.classList.add('is-active');
+            });
+          }
+          function show(job) {
+            var st = job.status || 'queued';
+            var failed = st === 'failed' || (job.errors && job.errors.length) || (job.createdAt && (Date.now() / 1000 - job.createdAt) > 200 && st !== 'done');
+            wrap.className = 'ai-job-status-wrap ' + (failed ? 'is-fail' : st === 'running' ? 'is-run' : 'is-wait');
+            pill.textContent = failed ? '失败' : (st === 'running' ? '处理中' : '排队');
+            pill.className = 'ai-pill ' + (failed ? 'ai-pill-fail' : st === 'running' ? 'ai-pill-run' : 'ai-pill-wait');
+            paint(failed ? '失败' : (labels[st] || '处理中'), failed);
+            stage(failed ? 'running' : st);
+            hint.textContent = failed
+              ? '请返回修改后重新生成。模型超过 3 分钟没有返回时，换一个模型再试。'
+              : (st === 'queued' ? '等待 ai-server 接单…' : '正在调用模型，请勿关闭本页');
+            if (failed) {
+              errBox.hidden = false;
+              errBody.textContent = (job.errors && job.errors.length) ? job.errors.join('\n') : '这个模型超过 3 分钟还没有返回。';
+              return;
+            }
+            if (st === 'done') location.reload();
+          }
+          function poll() {
+            fetch(root.dataset.poll, { credentials: 'same-origin' }).then(function (res) { return res.json(); }).then(function (job) {
+              if (job.error) {
+                errBox.hidden = false;
+                errBody.textContent = job.error;
+                wrap.className = 'ai-job-status-wrap is-fail';
+                paint('失败', true);
+                return;
+              }
+              show(job);
+              if (job.status !== 'done' && job.status !== 'failed' && !(job.createdAt && (Date.now() / 1000 - job.createdAt) > 200)) setTimeout(poll, 2500);
+            }).catch(function () { setTimeout(poll, 5000); });
+          }
+          show({ status: '{{ job.status }}', errors: {{ job.errors|json|safe }}, createdAt: {{ job.createdAt or 0 }} });
+          if ('{{ job.status }}' !== 'failed') poll();
+        })();
+      </script>
+      {% else %}
+      <form method="post" action="{{ saveUrl }}">
+        <section class="sp-card">
+          <h2 style="margin:0">{{ brief.title }}</h2>
+          <p>最佳人群：{{ brief.audience }}。课程时长：{{ brief.duration }}。{{ brief.summary }}</p>
+          <p>这些内容会原样写进每一节课，生成结果不会覆盖它们。</p>
+        </section>
+        {% for chapter in chapters %}
+        <section class="sp-chapter">
+          <h2>第 {{ loop.index }} 章</h2>
+          <label>章节名<input name="chapterTitle" value="{{ chapter.title }}"></label>
+          <label>课时标题<input name="lessonTitle" value="{{ chapter.lessonTitle }}"></label>
+          <label>这一章的故事<textarea name="story">{{ chapter.story }}</textarea></label>
+          <label>作品任务<textarea name="task">{{ chapter.task }}</textarea></label>
+          <label>积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
+          <label>课堂步骤<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>
+          <label>改一改<textarea name="tweak">{{ chapter.tweak }}</textarea></label>
+        </section>
+        {% endfor %}
+        <button type="submit" name="operation" value="save">确认加入课程</button>
+      </form>
+      {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

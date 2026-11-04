@@ -12,8 +12,9 @@ import {
 } from './scratchAccess';
 import {
     cancelScratchAiTask, completeScratchAiTask, nextScratchAiImageIndex, promoteLegacyScratchAiResult,
-    removeScratchAiImage, removeScratchAiImageResult, saveScratchAiPng, scratchAiHostHint,
-    scratchAiImageResultPath, scratchAiImageTaskIndexes, scratchAiMarks, scratchAiResultPath, writeScratchAiTask,
+    removeScratchAiAssetOutput, removeScratchAiImage, removeScratchAiImageResult, saveScratchAiPng, scratchAiHostHint,
+    scratchAiAssetResultPath, scratchAiImageResultPath, scratchAiImageTaskIndexes, scratchAiMarks, scratchAiResultPath, writeScratchAiTask,
+    type ScratchAiAssetItem,
 } from './scratchAiLocal';
 import { scratchCourses, type ScratchCourseSeed, scratchLessonCount } from './scratchCatalog';
 import { registerScratchPlan } from './scratchPlan';
@@ -21,7 +22,9 @@ import {
     SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
 import {
-    addSpriteProject, mergeScratchProjectSprites, normalizeScratchProject, scratchProjectSpriteImages,
+    addBackdropProject, addSpriteProject, mergeScratchProjectSprites, normalizeScratchProject,
+    cleanUnreferencedScratchProjectFiles, removeScratchProjectBackdrop, removeScratchProjectSprite,
+    scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
 
 const LESSON_COLL = 'dtoj_scratch_lesson';
@@ -60,15 +63,26 @@ const AI_FIELDS = new Set([
 type ScratchContentAudience = 'student' | 'teacher';
 type ScratchContentFormat = 'markdown' | 'list' | 'steps';
 
+interface ScratchAssetTaskConfig {
+    id: string;
+    promptMode: 'context' | 'custom';
+    prompt: string;
+    spriteStyle: string;
+    name: string;
+    type: 'backdrop' | 'character' | 'prop';
+    status: 'draft' | 'pending';
+}
+
 interface ScratchContentBlock {
     id: string;
     title: string;
     text: string;
     audience: ScratchContentAudience;
     format: ScratchContentFormat;
+    assetTasks: ScratchAssetTaskConfig[];
 }
 
-const LEGACY_CONTENT_BLOCKS: Omit<ScratchContentBlock, 'text'>[] = [
+const LEGACY_CONTENT_BLOCKS: Omit<ScratchContentBlock, 'text' | 'assetTasks'>[] = [
     { id: 'sourceSummary', title: '一句故事', audience: 'student', format: 'markdown' },
     { id: 'outcomes', title: '做完要看到', audience: 'student', format: 'list' },
     { id: 'knowledge', title: '今天新用的积木', audience: 'student', format: 'list' },
@@ -90,6 +104,10 @@ function aiBlockId(value: string) {
 
 function newAiBlockId(value: string) {
     return /^block[a-f0-9]{12}$/i.test(value);
+}
+
+function newAiAssetTaskId(value: string) {
+    return /^asset[a-f0-9]{12}$/i.test(value);
 }
 
 function aiServer() {
@@ -154,9 +172,17 @@ interface ScratchLessonDoc {
     materials: { id?: ObjectId, label: string, url: string, storagePath?: string }[];
     startingProjectPath?: string;
     startingProjectUpdatedAt?: Date;
+    startingProjectAssetSources?: ScratchStartAiAssetSource[];
     contentReady: boolean;
     requiresReview: boolean;
     updatedAt: Date;
+}
+
+interface ScratchStartAiAssetSource {
+    kind: 'sprite' | 'backdrop';
+    id: string;
+    taskId: string;
+    resultIndex: number;
 }
 
 type ScratchSubmissionStatus = 'draft' | 'submitted' | 'approved' | 'revise' | 'superseded';
@@ -454,6 +480,7 @@ function legacyContentBlocks(lesson: any): ScratchContentBlock[] {
         return {
             ...block,
             text: Array.isArray(value) ? value.join('\n') : String(value || ''),
+            assetTasks: [],
         };
     });
 }
@@ -468,7 +495,17 @@ function lessonContentBlocks(lesson: any): ScratchContentBlock[] {
             text: String(block.text || ''),
             audience: block.audience === 'teacher' ? 'teacher' : 'student',
             format: block.format === 'list' || block.format === 'steps' ? block.format : 'markdown',
+            assetTasks: Array.isArray(block.assetTasks) ? block.assetTasks : [],
         }));
+}
+
+function mergeScratchStartAiAssetSources(
+    existing: ScratchStartAiAssetSource[] = [],
+    additions: ScratchStartAiAssetSource[] = [],
+) {
+    const sources = new Map(existing.map((source) => [`${source.kind}:${source.id}`, source]));
+    for (const source of additions) sources.set(`${source.kind}:${source.id}`, source);
+    return Array.from(sources.values());
 }
 
 async function completeScratchAsset(
@@ -484,58 +521,152 @@ async function completeScratchAsset(
     return withScratchAiQueue(lessonKey, async () => {
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         if (!lesson) throw new Error('课时不存在。');
-        const knownBlock = lessonContentBlocks(lesson).some((block) => block.id === field);
-        if (!knownBlock) {
-            if (newAiBlockId(field)) return { pending: true as const };
-            throw new Error('这个栏位不能添加素材。');
-        }
-
         const lessonHex = lessonId.toHexString();
         const marks = await scratchAiMarks(lessonHex);
         const mark = marks[field] || {};
-        let resultPath = scratchAiResultPath(lessonHex, field, 'asset', !!mark.assetLegacy);
+        const ownerField = mark.assetOwnerField || field;
+        const knownBlock = lessonContentBlocks(lesson).some((block) => block.id === ownerField);
+        if (!knownBlock && !newAiBlockId(ownerField)) {
+            throw new Error('这个素材任务对应的内容块已不存在。');
+        }
+        const legacy = !!mark.assetLegacy;
+        const items = mark.assetTaskItems?.length
+            ? mark.assetTaskItems
+            : mark.assetSettings?.items?.length ? mark.assetSettings.items : [{ name: label, type: 'character' as const }];
+        const outputIndexes = mark.asset
+            ? Array.from({ length: Math.max(1, items.length) }, (_, index) => index + 1)
+            : (mark.assetIndexes?.length ? mark.assetIndexes : [1]);
+        const readResults = async (indexes: number[]) => {
+            const results: Buffer[] = [];
+            for (const index of indexes) {
+                const indexedPath = scratchAiAssetResultPath(lessonHex, field, index, legacy);
+                const candidates = [indexedPath, ...(index === 1 ? [scratchAiResultPath(lessonHex, field, 'asset', legacy)] : [])].filter(Boolean);
+                let raw: Buffer | null = null;
+                for (const file of candidates) {
+                    try {
+                        raw = await fs.readFile(file);
+                        break;
+                    } catch (error: any) {
+                        if (error?.code !== 'ENOENT') throw error;
+                    }
+                }
+                if (!raw || raw.length < 24) return null;
+                if (raw.length > MAX_AI_PNG_BYTES) throw new Error('生成的素材不能超过 8MB。');
+                if (!raw.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+                    throw new Error('生成结果不是 PNG，请检查任务目录中的文件。');
+                }
+                results.push(raw);
+            }
+            return results;
+        };
         if (!mark.asset && mark.assetReady) {
-            const existing = await fs.readFile(resultPath);
+            const existingAssets = await readResults(outputIndexes);
             const project = lesson.startingProjectPath ? await readStorage(lesson.startingProjectPath) : null;
-            const sprites = project ? scratchProjectSpriteImages(project) : [];
-            const sprite = sprites.slice().reverse().find((item) => item.data.equals(existing));
+            const availableSprites = project ? scratchProjectSpriteImages(project) : [];
+            const availableBackdrops = project ? scratchProjectBackdropImages(project) : [];
+            const sprites: { spriteIndex?: number; spriteId?: string; spriteName: string }[] = [];
+            const backdrops: { backdropIndex?: number; backdropId?: string; backdropName: string }[] = [];
+            const assetSources: ScratchStartAiAssetSource[] = [];
+            (existingAssets || []).forEach((raw, index) => {
+                const item = items[index] || { name: label, type: 'character' as const };
+                if (item.type === 'backdrop') {
+                    const embeddedPng = Buffer.from(`data:image/png;base64,${raw.toString('base64')}`);
+                    const backdropIndex = availableBackdrops.findIndex((backdrop) => (
+                        backdrop.data.equals(raw) || (backdrop.format === 'svg' && backdrop.data.includes(embeddedPng))
+                    ));
+                    const backdrop = backdropIndex >= 0 ? availableBackdrops.splice(backdropIndex, 1)[0] : undefined;
+                    backdrops.push({
+                        backdropIndex: backdrop?.index, backdropId: backdrop?.backdropId,
+                        backdropName: backdrop?.name || item.name || label,
+                    });
+                    if (backdrop?.backdropId) assetSources.push({
+                        kind: 'backdrop', id: backdrop.backdropId, taskId: field,
+                        resultIndex: outputIndexes[index] || index + 1,
+                    });
+                } else {
+                    const spriteIndex = availableSprites.findIndex((sprite) => sprite.data.equals(raw));
+                    const sprite = spriteIndex >= 0 ? availableSprites.splice(spriteIndex, 1)[0] : undefined;
+                    sprites.push({ spriteIndex: sprite?.index, spriteId: sprite?.targetId, spriteName: sprite?.name || item.name || label });
+                    if (sprite?.targetId) assetSources.push({
+                        kind: 'sprite', id: sprite.targetId, taskId: field,
+                        resultIndex: outputIndexes[index] || index + 1,
+                    });
+                }
+            });
+            if (assetSources.length && lesson.startingProjectPath) {
+                await db.collection(LESSON_COLL).updateOne({
+                    domainId, tid, _id: lessonId, startingProjectPath: lesson.startingProjectPath,
+                }, {
+                    $set: {
+                        startingProjectAssetSources: mergeScratchStartAiAssetSources(
+                            lesson.startingProjectAssetSources, assetSources,
+                        ),
+                    },
+                });
+            }
             return {
-                raw: existing,
                 saved: true,
                 alreadyCompleted: true,
-                spriteIndex: sprite?.index,
-                spriteName: sprite?.name || label,
+                sprites,
+                backdrops,
             };
         }
+        let assets: Buffer[] | null;
         if (uploaded) {
             if (uploaded.length <= 0 || uploaded.length > MAX_AI_PNG_BYTES) throw new Error('请上传 8MB 以内的 PNG。');
             if (!uploaded.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new Error('请上传 PNG。');
             await saveScratchAiPng(lessonHex, field, 'asset', uploaded);
-            resultPath = scratchAiResultPath(lessonHex, field, 'asset');
+            assets = [uploaded];
         } else if (!mark.asset) return { pending: true as const };
-
-        let raw: Buffer;
-        try {
-            raw = await fs.readFile(resultPath);
-        } catch (error: any) {
-            if (error?.code === 'ENOENT') return { pending: true as const };
-            throw error;
-        }
-        if (raw.length < 24) return { pending: true as const };
-        if (raw.length > MAX_AI_PNG_BYTES) throw new Error('生成的素材不能超过 8MB。');
-        if (!raw.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) throw new Error('生成结果不是 PNG，请检查任务目录中的文件。');
+        else assets = await readResults(outputIndexes);
+        if (!assets) return { pending: true as const };
 
         const existing = lesson.startingProjectPath ? await readStorage(lesson.startingProjectPath) : null;
-        const sb3 = addSpriteProject(existing, raw, label);
+        let sb3 = existing;
+        const addedSprites: { spriteIndex?: number; spriteId?: string; spriteName: string }[] = [];
+        const addedBackdrops: { backdropIndex?: number; backdropId?: string; backdropName: string }[] = [];
+        const assetSources: ScratchStartAiAssetSource[] = [];
+        for (let index = 0; index < assets.length; index += 1) {
+            const item = items[index] || { name: label, type: 'character' as const };
+            const itemName = item.name.trim().slice(0, 80) || label;
+            if (item.type === 'backdrop') {
+                sb3 = addBackdropProject(sb3, assets[index], itemName);
+                const projectBackdrops = scratchProjectBackdropImages(sb3);
+                const backdrop = projectBackdrops[projectBackdrops.length - 1];
+                addedBackdrops.push({
+                    backdropIndex: backdrop?.index, backdropId: backdrop?.backdropId,
+                    backdropName: backdrop?.name || itemName,
+                });
+                if (backdrop?.backdropId) assetSources.push({
+                    kind: 'backdrop', id: backdrop.backdropId, taskId: field,
+                    resultIndex: outputIndexes[index] || index + 1,
+                });
+            } else {
+                sb3 = addSpriteProject(sb3, assets[index], itemName, item.type === 'prop' ? 'prop' : 'character');
+                const projectSprites = scratchProjectSpriteImages(sb3);
+                const sprite = projectSprites[projectSprites.length - 1];
+                addedSprites.push({ spriteIndex: sprite?.index, spriteId: sprite?.targetId, spriteName: sprite?.name || itemName });
+                if (sprite?.targetId) assetSources.push({
+                    kind: 'sprite', id: sprite.targetId, taskId: field,
+                    resultIndex: outputIndexes[index] || index + 1,
+                });
+            }
+        }
+        if (!sb3) throw new Error('无法创建 Scratch 起始项目。');
         validateScratchProjectBuffer(sb3);
-        const sprites = scratchProjectSpriteImages(sb3);
-        const sprite = sprites[sprites.length - 1];
         const storagePath = `scratch-start/${domainId}/${tid.toHexString()}/${lessonHex}/${randomUUID()}.sb3`;
         const now = new Date();
         await StorageModel.put(storagePath, sb3, uid);
         try {
             await db.collection(LESSON_COLL).updateOne({ domainId, tid, _id: lessonId }, {
-                $set: { startingProjectPath: storagePath, startingProjectUpdatedAt: now, updatedAt: now },
+                $set: {
+                    startingProjectPath: storagePath,
+                    startingProjectUpdatedAt: now,
+                    startingProjectAssetSources: mergeScratchStartAiAssetSources(
+                        lesson.startingProjectAssetSources, assetSources,
+                    ),
+                    updatedAt: now,
+                },
             });
         } catch (error) {
             await StorageModel.del([storagePath], uid).catch(() => {});
@@ -545,13 +676,198 @@ async function completeScratchAsset(
         if (!uploaded && mark.assetLegacy) await promoteLegacyScratchAiResult(lessonHex, field, 'asset');
         await completeScratchAiTask(lessonHex, field, 'asset');
         return {
-            raw,
             saved: true,
             alreadyCompleted: false,
-            spriteIndex: sprite?.index,
-            spriteName: sprite?.name || label,
+            sprites: addedSprites,
+            backdrops: addedBackdrops,
         };
     });
+}
+
+async function completeScratchImage(lessonId: ObjectId, field: string) {
+    const lessonHex = lessonId.toHexString();
+    const marks = await scratchAiMarks(lessonHex);
+    const mark = marks[field] || {};
+    if (mark.imageCancelled && !mark.image) return { cancelled: true as const };
+    const pending = !!mark.image;
+    if (!pending && !mark.imageReady) return { notStarted: true as const };
+    const indexes = pending
+        ? await scratchAiImageTaskIndexes(lessonHex, field)
+        : (mark.imageIndexes || []);
+    if (!indexes.length) {
+        if (pending) throw new Error('配图任务文件中没有结果文件名，请检查任务文件后重试。');
+        return { notStarted: true as const };
+    }
+
+    const images: { imageIndex: number; raw: Buffer }[] = [];
+    for (const imageIndex of indexes) {
+        const preferLegacy = !!mark.imageLegacy;
+        const candidates = [
+            scratchAiImageResultPath(lessonHex, field, imageIndex, preferLegacy),
+            scratchAiImageResultPath(lessonHex, field, imageIndex, !preferLegacy),
+            ...(imageIndex === 1 ? [
+                scratchAiResultPath(lessonHex, field, 'image', preferLegacy),
+                scratchAiResultPath(lessonHex, field, 'image', !preferLegacy),
+            ] : []),
+        ].filter(Boolean);
+        let raw: Buffer | null = null;
+        for (const file of candidates) {
+            try {
+                raw = await fs.readFile(file);
+                break;
+            } catch (error: any) {
+                if (error?.code !== 'ENOENT') throw error;
+            }
+        }
+        if (!raw) {
+            if (pending) return { pending: true as const };
+            continue;
+        }
+        if (raw.length > MAX_AI_PNG_BYTES) throw new Error('每张配图需在 8MB 以内。');
+        if (raw.length < 24 || !raw.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))) {
+            if (pending) return { pending: true as const };
+            throw new Error('配图结果不是完整 PNG，请检查任务目录中的文件。');
+        }
+        images.push({ imageIndex, raw });
+    }
+    if (pending && images.length !== indexes.length) return { pending: true as const };
+    if (!images.length) return { notStarted: true as const };
+
+    if (pending) await completeScratchAiTask(lessonHex, field, 'image');
+    const completedMark = (await scratchAiMarks(lessonHex))[field] || {};
+    return {
+        uploaded: true as const,
+        images,
+        totalCount: (completedMark.imageIndexes || []).length,
+        alreadyCompleted: !pending,
+    };
+}
+
+async function deleteScratchStartSprite(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string, uid: number) {
+    const lessonKey = `${domainId}:${tid.toHexString()}:${lessonId.toHexString()}`;
+    return withScratchAiQueue(lessonKey, async () => {
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson?.startingProjectPath) throw new ValidationError('spriteId', null, '起始项目中没有这个角色素材。');
+        const source = lesson.startingProjectAssetSources?.find((item) => item.kind === 'sprite' && item.id === spriteId);
+        const remainingSources = (lesson.startingProjectAssetSources || [])
+            .filter((item) => item.kind !== 'sprite' || item.id !== spriteId);
+        const existing = await readStorage(lesson.startingProjectPath);
+        const updated = removeScratchProjectSprite(existing, spriteId);
+        validateScratchProjectBuffer(updated);
+        const storagePath = `scratch-start/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${randomUUID()}.sb3`;
+        const now = new Date();
+        await StorageModel.put(storagePath, updated, uid);
+        try {
+            const result = await db.collection(LESSON_COLL).updateOne({
+                domainId, tid, _id: lessonId, startingProjectPath: lesson.startingProjectPath,
+            }, {
+                $set: {
+                    startingProjectPath: storagePath,
+                    startingProjectUpdatedAt: now,
+                    startingProjectAssetSources: remainingSources,
+                    updatedAt: now,
+                },
+            });
+            if (!result.matchedCount) throw new Error('起始项目已更新，请刷新页面后重试。');
+        } catch (error) {
+            await StorageModel.del([storagePath], uid).catch(() => {});
+            throw error;
+        }
+        await StorageModel.del([lesson.startingProjectPath], uid).catch(() => {});
+        if (source) await removeScratchAiAssetOutput(lessonId.toHexString(), source.taskId, source.resultIndex);
+        return scratchProjectSpriteImages(updated);
+    });
+}
+
+async function deleteScratchStartBackdrop(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropId: string, uid: number) {
+    const lessonKey = `${domainId}:${tid.toHexString()}:${lessonId.toHexString()}`;
+    return withScratchAiQueue(lessonKey, async () => {
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson?.startingProjectPath) throw new ValidationError('backdropId', null, '起始项目中没有这个舞台背景。');
+        const source = lesson.startingProjectAssetSources?.find((item) => item.kind === 'backdrop' && item.id === backdropId);
+        const remainingSources = (lesson.startingProjectAssetSources || [])
+            .filter((item) => item.kind !== 'backdrop' || item.id !== backdropId);
+        const existing = await readStorage(lesson.startingProjectPath);
+        const updated = removeScratchProjectBackdrop(existing, backdropId);
+        validateScratchProjectBuffer(updated);
+        const storagePath = `scratch-start/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${randomUUID()}.sb3`;
+        const now = new Date();
+        await StorageModel.put(storagePath, updated, uid);
+        try {
+            const result = await db.collection(LESSON_COLL).updateOne({
+                domainId, tid, _id: lessonId, startingProjectPath: lesson.startingProjectPath,
+            }, {
+                $set: {
+                    startingProjectPath: storagePath,
+                    startingProjectUpdatedAt: now,
+                    startingProjectAssetSources: remainingSources,
+                    updatedAt: now,
+                },
+            });
+            if (!result.matchedCount) throw new Error('起始项目已更新，请刷新页面后重试。');
+        } catch (error) {
+            await StorageModel.del([storagePath], uid).catch(() => {});
+            throw error;
+        }
+        await StorageModel.del([lesson.startingProjectPath], uid).catch(() => {});
+        if (source) await removeScratchAiAssetOutput(lessonId.toHexString(), source.taskId, source.resultIndex);
+        return scratchProjectBackdropImages(updated);
+    });
+}
+
+async function cleanScratchStartingProject(domainId: string, tid: ObjectId, lessonId: ObjectId, uid: number) {
+    const lessonKey = `${domainId}:${tid.toHexString()}:${lessonId.toHexString()}`;
+    return withScratchAiQueue(lessonKey, async () => {
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson?.startingProjectPath) throw new ValidationError('startingProjectPath', null, '请先配置 Scratch 起始项目。');
+        const existing = await readStorage(lesson.startingProjectPath);
+        const cleaned = cleanUnreferencedScratchProjectFiles(existing);
+        if (!cleaned.removedFiles.length) {
+            return {
+                cleaned: false,
+                removedCount: 0,
+                projectSizeBytes: existing.length,
+                reclaimedBytes: 0,
+            };
+        }
+        validateScratchProjectBuffer(cleaned.data);
+        const storagePath = `scratch-start/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${randomUUID()}.sb3`;
+        const now = new Date();
+        await StorageModel.put(storagePath, cleaned.data, uid);
+        try {
+            const result = await db.collection(LESSON_COLL).updateOne({
+                domainId, tid, _id: lessonId, startingProjectPath: lesson.startingProjectPath,
+            }, {
+                $set: {
+                    startingProjectPath: storagePath,
+                    startingProjectUpdatedAt: now,
+                    updatedAt: now,
+                },
+            });
+            if (!result.matchedCount) throw new Error('起始项目已更新，请刷新页面后重试。');
+        } catch (error) {
+            await StorageModel.del([storagePath], uid).catch(() => {});
+            throw error;
+        }
+        await StorageModel.del([lesson.startingProjectPath], uid).catch(() => {});
+        return {
+            cleaned: true,
+            removedCount: cleaned.removedFiles.length,
+            projectSizeBytes: cleaned.cleanedBytes,
+            reclaimedBytes: cleaned.reclaimedBytes,
+        };
+    });
+}
+
+async function scratchStartingProjectUsage(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+    const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+    if (!lesson?.startingProjectPath) return { projectSizeBytes: 0, reclaimableBytes: 0 };
+    const project = await readStorage(lesson.startingProjectPath);
+    const cleanupPreview = cleanUnreferencedScratchProjectFiles(project);
+    return {
+        projectSizeBytes: project.length,
+        reclaimableBytes: cleanupPreview.reclaimedBytes,
+    };
 }
 
 async function validateUploadedProject(filepath: string, size: number) {
@@ -586,19 +902,44 @@ function parseScratchContentBlocks(raw: string): ScratchContentBlock[] {
         throw new ValidationError('contentBlocksJson', null, '内容块数量无效。');
     }
     const seen = new Set<string>();
+    const seenAssetTaskIds = new Set<string>();
     return parsed.map((block: any) => {
         const id = String(block?.id || '');
         const title = String(block?.title || '').trim();
         const text = String(block?.text || '');
         const audience = block?.audience;
         const format = block?.format;
+        const assetTasks = Array.isArray(block?.assetTasks) ? block.assetTasks : [];
         if (!aiBlockId(id) || seen.has(id) || !title || title.length > 120 || text.length > 20000
             || (audience !== 'student' && audience !== 'teacher')
-            || !['markdown', 'list', 'steps'].includes(format)) {
-            throw new ValidationError('contentBlocksJson', null, '请检查每个内容块的标题、正文和可见范围。');
+            || !['markdown', 'list', 'steps'].includes(format)
+            || assetTasks.length > 30) {
+            throw new ValidationError('contentBlocksJson', null, '请检查每个内容块的标题、正文、可见范围和素材任务。');
         }
         seen.add(id);
-        return { id, title, text, audience, format };
+        const normalizedAssetTasks = assetTasks.map((task: any) => {
+            const taskId = String(task?.id || '');
+            const promptMode = task?.promptMode;
+            const prompt = String(task?.prompt || '');
+            const spriteStyle = String(task?.spriteStyle || '');
+            const name = String(task?.name || '').trim();
+            const type = task?.type;
+            const status = task?.status;
+            if (!newAiAssetTaskId(taskId) || seenAssetTaskIds.has(taskId)
+                || (promptMode !== 'context' && promptMode !== 'custom')
+                || prompt.length > 4000
+                || !Object.prototype.hasOwnProperty.call(AI_IMAGE_STYLES, spriteStyle)
+                || !['backdrop', 'character', 'prop'].includes(type)
+                || !['draft', 'pending'].includes(status)
+                || name.length > 200
+                || (status === 'pending' && !name)
+                || (promptMode === 'custom' && !prompt)) {
+                throw new ValidationError('contentBlocksJson', null, '请检查每张素材任务的提示词、类型和状态。');
+            }
+            seenAssetTaskIds.add(taskId);
+            return { id: taskId, promptMode, prompt, spriteStyle, name, type, status };
+        });
+        return { id, title, text, audience, format, assetTasks: normalizedAssetTasks };
     });
 }
 
@@ -953,15 +1294,19 @@ class ScratchLessonHandler extends DtojDataHandler {
         const canEdit = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
         const lessonView = presentLesson(lesson);
         const aiMarks = await scratchAiMarks(lessonId.toHexString());
+        const imageCacheVersion = Date.now().toString(36);
         const contentBlocks = lessonView.contentBlocks
             .filter((block) => block.audience === 'student' || canEdit)
             .map((block) => ({
                 ...block,
                 lines: block.text.split(/\r?\n/).map((item) => item.replace(/^第\s*\d+\s*步\s*[：:、]?\s*/, '').trim()).filter(Boolean),
                 imageUrls: (aiMarks[block.id]?.imageIndexes || (aiMarks[block.id]?.imageReady ? [1] : []))
-                    .map((imageIndex) => this.url('dtoj_scratch_lesson_ai_file', {
-                        tid, lessonId, field: block.id, kind: 'image', imageIndex: String(imageIndex),
-                    })),
+                    .map((imageIndex) => {
+                        const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
+                            tid, lessonId, field: block.id, kind: 'image',
+                        });
+                        return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
+                    }),
             }))
             .filter((block) => block.text.trim() || block.imageUrls.length);
         const studentContentBlocks = contentBlocks.filter((block) => block.audience === 'student');
@@ -1030,37 +1375,97 @@ class ScratchLessonEditHandler extends DtojDataHandler {
         if (!lesson) throw new AccessDeniedError();
         const lessonView = presentLesson(lesson);
         const lessonHex = lessonId.toHexString();
-        let startingProjectSprites: { name: string, url: string }[] = [];
+        let startingProjectSprites: { index: number, targetId: string, name: string, url: string }[] = [];
+        let startingProjectBackdrops: { index: number, backdropId: string, name: string, url: string, onlyOne: boolean }[] = [];
+        let startingProjectSizeBytes = 0;
+        let startingProjectReclaimableBytes = 0;
         if (lesson.startingProjectPath) {
             try {
                 const project = await readStorage(lesson.startingProjectPath);
+                startingProjectSizeBytes = project.length;
+                const cleanupPreview = cleanUnreferencedScratchProjectFiles(project);
+                startingProjectReclaimableBytes = cleanupPreview.reclaimedBytes;
                 startingProjectSprites = scratchProjectSpriteImages(project).map((sprite) => ({
+                    index: sprite.index,
+                    targetId: sprite.targetId,
                     name: sprite.name,
                     url: this.url('dtoj_scratch_start_sprite', {
-                        tid, lessonId, spriteIndex: String(sprite.index),
+                        tid, lessonId, spriteId: sprite.targetId,
                     }),
+                }));
+                const backdrops = scratchProjectBackdropImages(project);
+                startingProjectBackdrops = backdrops.map((backdrop) => ({
+                    index: backdrop.index,
+                    backdropId: backdrop.backdropId,
+                    name: backdrop.name,
+                    url: this.url('dtoj_scratch_start_backdrop', {
+                        tid, lessonId, backdropIndex: String(backdrop.index),
+                    }),
+                    onlyOne: backdrops.length <= 1,
                 }));
             } catch {
                 // Keep the lesson editor usable if an older uploaded project has unreadable thumbnails.
                 startingProjectSprites = [];
+                startingProjectBackdrops = [];
             }
         }
+        const aiMarks = await scratchAiMarks(lessonHex);
+        const recordedAssetTasks = new Set((lesson.startingProjectAssetSources || []).map((source) => source.taskId));
+        for (const [taskId, mark] of Object.entries(aiMarks)) {
+            if (!mark.assetReady || mark.asset || recordedAssetTasks.has(taskId)) continue;
+            try {
+                await completeScratchAsset(
+                    domainId, tid, lessonId, taskId,
+                    mark.assetTaskItems?.[0]?.name || mark.assetSettings?.items?.[0]?.name || '课时素材',
+                    this.user._id,
+                );
+            } catch {
+                // Keep editing usable when an older task no longer maps to a valid block or project asset.
+            }
+        }
+        const contentBlocks = lessonView.contentBlocks.map((block) => {
+            const assetTasks = block.assetTasks.filter((task) => task.status === 'draft' || !!aiMarks[task.id]?.asset);
+            const taskIds = new Set(assetTasks.map((task) => task.id));
+            for (const [taskId, mark] of Object.entries(aiMarks)) {
+                if (!mark.asset || mark.assetOwnerField !== block.id || taskIds.has(taskId)) continue;
+                const item = mark.assetTaskItems?.[0] || mark.assetSettings?.items?.[0];
+                if (!item) continue;
+                assetTasks.push({
+                    id: taskId,
+                    promptMode: mark.assetSettings?.promptMode || 'context',
+                    prompt: mark.assetSettings?.prompt || '',
+                    spriteStyle: mark.assetSettings?.spriteStyle || 'storybook_watercolor',
+                    name: item.name,
+                    type: item.type,
+                    status: 'pending',
+                });
+            }
+            return { ...block, assetTasks };
+        });
         this.view('dtoj_scratch_lesson_edit', {
             pageName: 'dtoj_training_scratch',
             course: { id: tid.toHexString(), title: course.title },
-            lesson: { ...lessonView, id: lessonId.toHexString() },
+            lesson: { ...lessonView, contentBlocks, id: lessonId.toHexString() },
             backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
             materialUploadUrl: this.url('dtoj_scratch_material_upload', { tid, lessonId }),
             startingProjectUploadUrl: this.url('dtoj_scratch_start_project', { tid, lessonId }),
+            startingProjectCleanUrl: this.url('dtoj_scratch_start_project_clean', { tid, lessonId }),
+            startingProjectSpriteDeleteUrl: this.url('dtoj_scratch_start_sprite_delete', { tid, lessonId }),
+            startingProjectBackdropDeleteUrl: this.url('dtoj_scratch_start_backdrop_delete', { tid, lessonId }),
             aiUrl: this.url('dtoj_scratch_lesson_ai', { tid, lessonId }),
+            aiImageVersion: Date.now().toString(36),
             aiTextModels: AI_TEXT_MODELS,
             aiInboxPath: scratchAiHostHint(lessonHex),
             aiImageInboxPath: scratchAiHostHint(lessonHex, 'image'),
             aiAssetInboxPath: scratchAiHostHint(lessonHex, 'asset'),
-            aiMarks: await scratchAiMarks(lessonHex),
+            aiMarks,
             startingProjectSprites,
-            studentContentBlocks: lessonView.contentBlocks.filter((block) => block.audience === 'student'),
-            teacherContentBlocks: lessonView.contentBlocks.filter((block) => block.audience === 'teacher'),
+            startingProjectBackdrops,
+            startingProjectSizeBytes,
+            startingProjectReclaimableBytes,
+            startingProjectMaxBytes: SCRATCH_PROJECT_MAX_BYTES,
+            studentContentBlocks: contentBlocks.filter((block) => block.audience === 'student'),
+            teacherContentBlocks: contentBlocks.filter((block) => block.audience === 'teacher'),
         });
     }
 
@@ -1162,7 +1567,13 @@ class ScratchLessonEditHandler extends DtojDataHandler {
             ...lessonContentBlocks(existing).filter((block) => !retained.has(block.id)).map((block) => block.id),
             ...deletedBlockIds.filter((id) => !retained.has(id)),
         ]);
-        await Promise.all(Array.from(removed, (field) => removeScratchAiImage(lessonId.toHexString(), field)));
+        const lessonHex = lessonId.toHexString();
+        const removedFields = Array.from(removed);
+        const marks = await scratchAiMarks(lessonHex);
+        await Promise.all(Object.entries(marks)
+            .filter(([, mark]) => mark.asset && !!mark.assetOwnerField && removed.has(mark.assetOwnerField))
+            .map(([taskId]) => cancelScratchAiTask(lessonHex, taskId, 'asset')));
+        await Promise.all(removedFields.map((field) => removeScratchAiImage(lessonHex, field)));
         this.response.redirect = this.url('dtoj_scratch_lesson', { tid, lessonId });
     }
 }
@@ -1351,6 +1762,11 @@ class ScratchLessonAiHandler extends DtojPageHandler {
     @param('imageCount', Types.String, true)
     @param('imageMode', Types.String, true)
     @param('imageIndex', Types.String, true)
+    @param('assetPromptMode', Types.String, true)
+    @param('assetPrompt', Types.String, true)
+    @param('assetSpriteStyle', Types.String, true)
+    @param('assetItems', Types.String, true)
+    @param('assetOwnerField', Types.String, true)
     async post(
         domainId: string,
         tid: ObjectId,
@@ -1369,6 +1785,11 @@ class ScratchLessonAiHandler extends DtojPageHandler {
         imageCount = '1',
         imageMode = 'illustration',
         requestedImageIndex = '',
+        assetPromptMode = 'context',
+        assetPrompt = '',
+        assetSpriteStyle = 'storybook_watercolor',
+        assetItemsJson = '[]',
+        assetOwnerField = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         this.response.template = null;
@@ -1379,7 +1800,19 @@ class ScratchLessonAiHandler extends DtojPageHandler {
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         if (!lesson) return fail('课时不存在。');
         const knownBlock = lessonContentBlocks(lesson).some((block) => block.id === field);
-        if (!AI_FIELDS.has(field) && !knownBlock && !newAiBlockId(field)) return fail('这个栏位不能调用 AI。');
+        const assetTaskId = (action === 'asset' || action === 'completeAsset') && newAiAssetTaskId(field);
+        if (!AI_FIELDS.has(field) && !knownBlock && !newAiBlockId(field) && !assetTaskId) return fail('这个栏位不能调用 AI。');
+        if (assetTaskId && !assetOwnerField) return fail('新素材任务必须绑定所属内容块。');
+        if (assetOwnerField) {
+            const blocks = lessonContentBlocks(lesson);
+            const knownOwner = blocks.some((block) => block.id === assetOwnerField);
+            if (!assetTaskId || (!knownOwner && !newAiBlockId(assetOwnerField))) return fail('素材任务对应的内容块无效。');
+            const existingTaskOwner = blocks.find((block) => block.assetTasks.some((task) => task.id === field));
+            const existingTask = existingTaskOwner?.assetTasks.find((task) => task.id === field);
+            if (action === 'asset' && existingTask && (existingTask.status !== 'draft' || existingTaskOwner?.id !== assetOwnerField)) {
+                return fail('这个素材任务编号已存在，请重新创建任务卡。');
+            }
+        }
         const name = label.trim().slice(0, 40) || '课时内容';
         try {
             if (action === 'polish') {
@@ -1413,11 +1846,43 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                 if (!source) return fail('先写一点内容。');
                 if (action === 'image' && !AI_IMAGE_ASPECT_RATIOS.has(aspectRatio)) return fail('请选择配图比例。');
                 if (action === 'image' && !AI_IMAGE_STYLES[imageStyle]) return fail('请选择配图风格。');
+                if (action === 'asset' && !AI_IMAGE_STYLES[assetSpriteStyle]) return fail('请选择角色/道具风格。');
                 const requestedImageCount = Number(imageCount);
                 if (action === 'image' && (!Number.isInteger(requestedImageCount) || requestedImageCount < 1 || requestedImageCount > 3)) {
                     return fail('请选择 1 到 3 张配图。');
                 }
                 if (action === 'image' && imageMode !== 'illustration' && imageMode !== 'steps_grid') return fail('请选择配图类型。');
+                let requestedAssetItems: ScratchAiAssetItem[] = [];
+                const customAssetPrompt = assetPrompt.trim();
+                if (action === 'asset') {
+                    if (assetPromptMode !== 'context' && assetPromptMode !== 'custom') return fail('请选择素材提示词方式。');
+                    if (customAssetPrompt.length > 4000) return fail('自定义素材提示词不能超过 4000 个字符。');
+                    if (assetPromptMode === 'custom' && !customAssetPrompt) return fail('请填写自定义素材提示词。');
+                    let parsedAssetItems: unknown;
+                    try {
+                        parsedAssetItems = JSON.parse(assetItemsJson);
+                    } catch {
+                        return fail('素材清单格式有误，请重新填写。');
+                    }
+                    if (!Array.isArray(parsedAssetItems) || parsedAssetItems.some((item) => (
+                        typeof item === 'string'
+                        ? item.length > 200
+                        : !item || typeof item !== 'object'
+                            || typeof (item as any).name !== 'string'
+                            || !['sprite', 'character', 'prop', 'backdrop'].includes((item as any).type)
+                    ))) {
+                        return fail('素材清单格式有误，请重新填写。');
+                    }
+                    requestedAssetItems = parsedAssetItems.map((item: any) => typeof item === 'string'
+                        ? { name: item.trim().replace(/\s+/g, ' '), type: 'character' as const }
+                        : {
+                            name: item.name.trim().replace(/\s+/g, ' '),
+                            type: item.type === 'backdrop' ? 'backdrop' as const : item.type === 'prop' ? 'prop' as const : 'character' as const,
+                        }).filter((item) => item.name);
+                    if (!requestedAssetItems.length) return fail('请填写要生成的素材。');
+                    if (assetOwnerField && requestedAssetItems.length !== 1) return fail('每个新素材任务只能生成一项素材。');
+                    if (requestedAssetItems.some((item) => item.name.length > 200)) return fail('素材描述不能超过 200 个字符。');
+                }
                 const { course } = await getScratchTraining(domainId, tid);
                 const taskInput = {
                     lessonId: lessonId.toHexString(),
@@ -1428,6 +1893,10 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                     lesson: lesson.title,
                     source,
                     ...(action === 'image' ? { aspectRatio, imageStyle, imageCount: requestedImageCount, imageMode } : {}),
+                    ...(action === 'asset' ? {
+                        assetPromptMode, assetPrompt: customAssetPrompt, assetSpriteStyle,
+                        assetItems: requestedAssetItems, assetOwnerField,
+                    } : {}),
                 } as const;
                 const queueKey = `${domainId}:${tid.toHexString()}:${lessonId.toHexString()}`;
                 const task = await withScratchAiQueue(queueKey, () => writeScratchAiTask(taskInput));
@@ -1470,15 +1939,58 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                     this.response.body = { pending: true };
                     return;
                 }
+                const sprites = result.sprites.map((sprite) => ({
+                    ...sprite,
+                    spriteUrl: sprite.spriteId ? this.url('dtoj_scratch_start_sprite', {
+                        tid, lessonId, spriteId: sprite.spriteId,
+                    }) : '',
+                }));
+                const backdrops = result.backdrops.map((backdrop) => ({
+                    ...backdrop,
+                    backdropUrl: Number.isInteger(backdrop.backdropIndex) ? this.url('dtoj_scratch_start_backdrop', {
+                        tid, lessonId, backdropIndex: String(backdrop.backdropIndex),
+                    }) : '',
+                }));
+                const projectUsage = await scratchStartingProjectUsage(domainId, tid, lessonId);
                 this.response.body = {
                     uploaded: true,
                     kind: 'asset',
                     saved: result.saved,
                     alreadyCompleted: !!result.alreadyCompleted,
-                    spriteName: result.spriteName,
-                    spriteUrl: Number.isInteger(result.spriteIndex) ? this.url('dtoj_scratch_start_sprite', {
-                        tid, lessonId, spriteIndex: String(result.spriteIndex),
-                    }) : '',
+                    sprites,
+                    backdrops,
+                    spriteName: sprites[0]?.spriteName || '',
+                    spriteUrl: sprites[0]?.spriteUrl || '',
+                    backdropName: backdrops[0]?.backdropName || '',
+                    backdropUrl: backdrops[0]?.backdropUrl || '',
+                    ...projectUsage,
+                };
+                return;
+            }
+            if (action === 'completeImage') {
+                const lessonHex = lessonId.toHexString();
+                const result = await withScratchAiQueue(`${domainId}:${tid.toHexString()}:${lessonHex}`, () => completeScratchImage(lessonId, field));
+                if ('pending' in result && result.pending) {
+                    this.response.body = { pending: true };
+                    return;
+                }
+                if ('cancelled' in result && result.cancelled) {
+                    this.response.body = { cancelled: true };
+                    return;
+                }
+                if ('notStarted' in result && result.notStarted) {
+                    this.response.body = { notStarted: true };
+                    return;
+                }
+                this.response.body = {
+                    uploaded: true,
+                    kind: 'image',
+                    images: result.images.map(({ imageIndex, raw }) => ({
+                        imageIndex,
+                        src: `data:image/png;base64,${raw.toString('base64')}`,
+                    })),
+                    totalCount: result.totalCount,
+                    alreadyCompleted: result.alreadyCompleted,
                 };
                 return;
             }
@@ -1498,15 +2010,31 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                 const raw = images[0];
                 const result = await completeScratchAsset(domainId, tid, lessonId, field, name, this.user._id, raw);
                 if ('pending' in result && result.pending) return fail('没有读到上传的素材，请重试。');
+                const sprites = result.sprites.map((sprite) => ({
+                    ...sprite,
+                    spriteUrl: sprite.spriteId ? this.url('dtoj_scratch_start_sprite', {
+                        tid, lessonId, spriteId: sprite.spriteId,
+                    }) : '',
+                }));
+                const backdrops = result.backdrops.map((backdrop) => ({
+                    ...backdrop,
+                    backdropUrl: Number.isInteger(backdrop.backdropIndex) ? this.url('dtoj_scratch_start_backdrop', {
+                        tid, lessonId, backdropIndex: String(backdrop.backdropIndex),
+                    }) : '',
+                }));
+                const projectUsage = await scratchStartingProjectUsage(domainId, tid, lessonId);
                 this.response.body = {
                     uploaded: true,
                     kind,
                     saved: result.saved,
                     alreadyCompleted: !!result.alreadyCompleted,
-                    spriteName: result.spriteName,
-                    spriteUrl: Number.isInteger(result.spriteIndex) ? this.url('dtoj_scratch_start_sprite', {
-                        tid, lessonId, spriteIndex: String(result.spriteIndex),
-                    }) : '',
+                    sprites,
+                    backdrops,
+                    spriteName: sprites[0]?.spriteName || '',
+                    spriteUrl: sprites[0]?.spriteUrl || '',
+                    backdropName: backdrops[0]?.backdropName || '',
+                    backdropUrl: backdrops[0]?.backdropUrl || '',
+                    ...projectUsage,
                 };
                 return;
             }
@@ -1560,6 +2088,7 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
     @param('imageIndex', Types.String, true)
     async get(domainId: string, tid: ObjectId, lessonId: ObjectId, field: string, kind: string, imageIndex = '1') {
         this.response.template = null;
+        this.response.addHeader('Cache-Control', 'private, no-store');
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         const block = lesson ? lessonContentBlocks(lesson).find((item) => item.id === field) : null;
         if (!lesson || (!AI_FIELDS.has(field) && !block)) {
@@ -1708,30 +2237,47 @@ class ScratchStartProjectHandler extends DtojPageHandler {
         const now = new Date();
         await StorageModel.put(storagePath, file.filepath, this.user._id);
         await db.collection(LESSON_COLL).updateOne({ domainId, tid, _id: lessonId }, {
-            $set: { startingProjectPath: storagePath, startingProjectUpdatedAt: now, updatedAt: now },
+            $set: {
+                startingProjectPath: storagePath,
+                startingProjectUpdatedAt: now,
+                startingProjectAssetSources: [],
+                updatedAt: now,
+            },
         });
         if (lesson.startingProjectPath) await StorageModel.del([lesson.startingProjectPath], this.user._id);
         this.response.redirect = this.url('dtoj_scratch_lesson_edit', { tid, lessonId });
     }
 }
 
+class ScratchStartProjectCleanHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.template = null;
+        await getScratchTraining(domainId, tid);
+        const result = await cleanScratchStartingProject(domainId, tid, lessonId, this.user._id);
+        this.response.body = { ...result, maxBytes: SCRATCH_PROJECT_MAX_BYTES };
+    }
+}
+
 class ScratchStartSpriteHandler extends DtojPageHandler {
     @param('tid', Types.ObjectId)
     @param('lessonId', Types.ObjectId)
-    @param('spriteIndex', Types.String)
-    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteIndex: string) {
+    @param('spriteId', Types.String)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string) {
         this.response.template = null;
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         await getScratchTraining(domainId, tid);
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
-        if (!lesson?.startingProjectPath || !/^(?:0|[1-9]\d*)$/.test(spriteIndex)) {
+        if (!lesson?.startingProjectPath || typeof spriteId !== 'string' || !spriteId || spriteId.length > 200) {
             this.response.status = 404;
             return;
         }
         let sprite: ReturnType<typeof scratchProjectSpriteImages>[number] | undefined;
         try {
             const project = await readStorage(lesson.startingProjectPath);
-            sprite = scratchProjectSpriteImages(project)[Number(spriteIndex)];
+            sprite = scratchProjectSpriteImages(project).find((item) => item.targetId === spriteId);
         } catch {
             this.response.status = 404;
             return;
@@ -1744,6 +2290,88 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
         this.response.body = sprite.data;
         this.response.type = types[sprite.format.toLowerCase()] || 'application/octet-stream';
         this.response.addHeader('Cache-Control', 'private, no-store');
+    }
+}
+
+class ScratchStartSpriteDeleteHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('spriteId', Types.String)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.template = null;
+        if (typeof spriteId !== 'string' || !spriteId || spriteId.length > 200) throw new ValidationError('spriteId');
+        await getScratchTraining(domainId, tid);
+        const sprites = await deleteScratchStartSprite(domainId, tid, lessonId, spriteId, this.user._id);
+        this.response.body = {
+            deleted: true,
+            deletedSpriteId: spriteId,
+            sprites: sprites.map((sprite) => ({
+                spriteIndex: sprite.index,
+                spriteId: sprite.targetId,
+                spriteName: sprite.name,
+                spriteUrl: this.url('dtoj_scratch_start_sprite', {
+                    tid, lessonId, spriteId: sprite.targetId,
+                }),
+            })),
+        };
+    }
+}
+
+class ScratchStartBackdropHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('backdropIndex', Types.String)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropIndex: string) {
+        this.response.template = null;
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!lesson?.startingProjectPath || !/^(?:0|[1-9]\d*)$/.test(backdropIndex)) {
+            this.response.status = 404;
+            return;
+        }
+        let backdrop: ReturnType<typeof scratchProjectBackdropImages>[number] | undefined;
+        try {
+            const project = await readStorage(lesson.startingProjectPath);
+            backdrop = scratchProjectBackdropImages(project).find((item) => item.index === Number(backdropIndex));
+        } catch {
+            this.response.status = 404;
+            return;
+        }
+        if (!backdrop) {
+            this.response.status = 404;
+            return;
+        }
+        const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
+        this.response.body = backdrop.data;
+        this.response.type = types[backdrop.format.toLowerCase()] || 'application/octet-stream';
+        this.response.addHeader('Cache-Control', 'private, no-store');
+    }
+}
+
+class ScratchStartBackdropDeleteHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('backdropId', Types.String)
+    async post(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropId: string) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.template = null;
+        if (!/^[a-f0-9]{64}$/.test(backdropId)) throw new ValidationError('backdropId');
+        await getScratchTraining(domainId, tid);
+        const allBackdrops = await deleteScratchStartBackdrop(domainId, tid, lessonId, backdropId, this.user._id);
+        this.response.body = {
+            deleted: true,
+            backdrops: allBackdrops.map((backdrop) => ({
+                backdropIndex: backdrop.index,
+                backdropId: backdrop.backdropId,
+                backdropName: backdrop.name,
+                backdropUrl: this.url('dtoj_scratch_start_backdrop', {
+                    tid, lessonId, backdropIndex: String(backdrop.index),
+                }),
+                onlyOne: allBackdrops.length <= 1,
+            })),
+        };
     }
 }
 
@@ -1949,8 +2577,24 @@ export async function applyScratch(ctx: Context) {
         ScratchStartProjectHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
-        'dtoj_scratch_start_sprite', '/training/scratch/:tid/lesson/:lessonId/start-sprite/:spriteIndex',
+        'dtoj_scratch_start_project_clean', '/training/scratch/:tid/lesson/:lessonId/start-project-clean',
+        ScratchStartProjectCleanHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_start_sprite', '/training/scratch/:tid/lesson/:lessonId/start-sprite/:spriteId',
         ScratchStartSpriteHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_start_sprite_delete', '/training/scratch/:tid/lesson/:lessonId/start-sprite-delete',
+        ScratchStartSpriteDeleteHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_start_backdrop', '/training/scratch/:tid/lesson/:lessonId/start-backdrop/:backdropIndex',
+        ScratchStartBackdropHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_start_backdrop_delete', '/training/scratch/:tid/lesson/:lessonId/start-backdrop-delete',
+        ScratchStartBackdropDeleteHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
         'dtoj_scratch_asset', '/training/scratch/:tid/lesson/:lessonId/asset/:assetId/:format',

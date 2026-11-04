@@ -12,6 +12,123 @@ const IMAGE_STYLE_NAMES: Record<string, string> = {
     '3d_cartoon': '明亮 3D 卡通',
 };
 
+const IMAGE_ASPECT_RATIOS = new Set(['16:9', '4:3', '1:1', '3:4']);
+
+interface ScratchAiImageSettings {
+    imageCount: number;
+    imageMode: 'illustration' | 'steps_grid';
+    aspectRatio: string;
+    imageStyle: string;
+}
+
+export type ScratchAiAssetType = 'backdrop' | 'character' | 'prop';
+
+export interface ScratchAiAssetItem {
+    name: string;
+    type: ScratchAiAssetType;
+}
+
+interface ScratchAiAssetSettings {
+    promptMode: 'context' | 'custom';
+    prompt: string;
+    spriteStyle: string;
+    items: ScratchAiAssetItem[];
+}
+
+interface ScratchAiAssetTask {
+    settings: ScratchAiAssetSettings;
+    taskItems: ScratchAiAssetItem[];
+    completedCount: number;
+    ownerField?: string;
+}
+
+function normalizeAssetItems(items: unknown[]): ScratchAiAssetItem[] {
+    return items.map((item) => {
+        if (typeof item === 'string') return { name: item, type: 'character' as const };
+        if (item && typeof item === 'object' && 'name' in item) {
+            const value = item as { name?: unknown, type?: unknown };
+            return {
+                name: String(value.name || ''),
+                type: value.type === 'backdrop' ? 'backdrop' as const : value.type === 'prop' ? 'prop' as const : 'character' as const,
+            };
+        }
+        return { name: '', type: 'character' as const };
+    });
+}
+
+function imageSettingsFromTask(taskText: string): ScratchAiImageSettings {
+    const countMatch = taskText.match(/^生成数量：(\d+) 张/m);
+    const count = Number(countMatch?.[1]);
+    const ratioMatch = taskText.match(/^画幅比例：([^\s。]+)(?:。)?$/m);
+    const styleMatch = taskText.match(/^配图风格：([^\n]+)$/m);
+    const styleName = styleMatch?.[1].replace(/。$/, '').trim();
+    const imageStyle = Object.entries(IMAGE_STYLE_NAMES).find(([, name]) => name === styleName)?.[0];
+    const mode = taskText.match(/^配图类型：([^\n]+)$/m)?.[1].replace(/。$/, '').trim();
+
+    return {
+        imageCount: Number.isInteger(count) && count >= 1 && count <= 3 ? count : 1,
+        imageMode: mode === '步骤方格图' ? 'steps_grid' : 'illustration',
+        aspectRatio: ratioMatch && IMAGE_ASPECT_RATIOS.has(ratioMatch[1]) ? ratioMatch[1] : '16:9',
+        imageStyle: imageStyle || 'storybook_watercolor',
+    };
+}
+
+function assetTaskFromValue(value: any): ScratchAiAssetTask | null {
+    const parsed = value?.settings || value;
+    if (
+        (parsed?.promptMode !== 'context' && parsed?.promptMode !== 'custom')
+        || typeof parsed.prompt !== 'string'
+        || !Array.isArray(parsed.items)
+        || !parsed.items.every((item: unknown) => typeof item === 'string' || (item && typeof item === 'object' && 'name' in item))
+    ) return null;
+    const settings: ScratchAiAssetSettings = {
+        promptMode: parsed.promptMode,
+        prompt: parsed.prompt,
+        spriteStyle: IMAGE_STYLE_NAMES[parsed.spriteStyle] ? parsed.spriteStyle : 'storybook_watercolor',
+        items: normalizeAssetItems(parsed.items),
+    };
+    const taskItems = Array.isArray(value.taskItems)
+        ? normalizeAssetItems(value.taskItems)
+        : settings.items;
+    const completedCount = Number.isInteger(value.completedCount)
+        ? Math.max(0, Math.min(settings.items.length, value.completedCount))
+        : 0;
+    return {
+        settings,
+        taskItems,
+        completedCount,
+        ownerField: typeof value.ownerField === 'string' ? value.ownerField : undefined,
+    };
+}
+
+function assetTaskFromText(taskText: string): ScratchAiAssetTask {
+    const encoded = taskText.match(/^<!-- scratch-ai-asset-settings:(.+) -->$/m)?.[1];
+    if (encoded) {
+        try {
+            const parsed = assetTaskFromValue(JSON.parse(encoded));
+            if (parsed) return parsed;
+        } catch {
+            // Fall back to the readable task sections for older or edited task files.
+        }
+    }
+    const promptSection = taskText.match(/^## 素材提示词\n([\s\S]*?)(?=\n## 生成什么素材)/m)?.[1] || '';
+    const itemsSection = taskText.match(/^## 生成什么素材\n([\s\S]*?)(?=\n## 课时内容)/m)?.[1] || '';
+    const promptMode = /^提示词方式：自己填写提示词$/m.test(promptSection) || /^提示词方式：自己填写$/m.test(promptSection) ? 'custom' : 'context';
+    const prompt = promptSection.match(/^自填提示词：\n```text\n([\s\S]*?)\n```/m)?.[1]?.trim() || '';
+    const spriteStyleName = taskText.match(/^角色\/道具风格：([^\n]+)$/m)?.[1]?.trim();
+    const spriteStyle = Object.entries(IMAGE_STYLE_NAMES).find(([, name]) => name === spriteStyleName)?.[0] || 'storybook_watercolor';
+    const items = Array.from(itemsSection.matchAll(/^\d+\.\s+(.+)$/gm), (match) => {
+        const item = match[1].trim();
+        const type = item.match(/\s*[（(]类型：(舞台背景|角色|道具|角色\/道具)[）)]$/)?.[1];
+        return {
+            name: item.replace(/\s*[（(]类型：(舞台背景|角色|道具|角色\/道具)[）)]$/, '').trim(),
+            type: type === '舞台背景' ? 'backdrop' as const : type === '道具' ? 'prop' as const : 'character' as const,
+        };
+    }).filter((item) => item.name);
+    const settings = { promptMode, prompt, spriteStyle, items };
+    return { settings, taskItems: items, completedCount: 0 };
+}
+
 export function scratchAiInbox(lessonId: string) {
     const root = process.env.SCRATCH_AI_INBOX
         || path.join(process.cwd(), 'packages/dtoj-training/scratch-ai-inbox');
@@ -31,6 +148,157 @@ export function scratchAiHostHint(lessonId: string, kind?: 'image' | 'asset') {
 
 function scratchAiLegacyResultPath(lessonId: string, field: string, kind: 'image' | 'asset') {
     return path.join(scratchAiInbox(lessonId), `${field}.${kind}.png`);
+}
+
+export function scratchAiAssetResultPath(lessonId: string, field: string, index: number, legacy = false) {
+    if (!FIELDS.test(field) || !Number.isInteger(index) || index < 1 || index > MAX_SCRATCH_AI_IMAGE_INDEX) return '';
+    const dir = legacy ? scratchAiInbox(lessonId) : scratchAiKindInbox(lessonId, 'asset');
+    return path.join(dir, `${field}.asset-${index}.png`);
+}
+
+function scratchAiAssetStatePath(lessonId: string, field: string) {
+    return path.join(scratchAiKindInbox(lessonId, 'asset'), `.${field}.asset-state.json`);
+}
+
+async function readScratchAiAssetState(lessonId: string, field: string) {
+    try {
+        return assetTaskFromValue(JSON.parse(await fs.readFile(scratchAiAssetStatePath(lessonId, field), 'utf8')));
+    } catch (error: any) {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+async function writeScratchAiAssetState(lessonId: string, field: string, state: ScratchAiAssetTask) {
+    const file = scratchAiAssetStatePath(lessonId, field);
+    await fs.mkdir(path.dirname(file), { recursive: true });
+    await fs.writeFile(file, JSON.stringify(state), 'utf8');
+}
+
+async function scratchAiAssetResultCount(lessonId: string, field: string) {
+    const dirs = [scratchAiKindInbox(lessonId, 'asset'), scratchAiInbox(lessonId)];
+    const namesByDir = await Promise.all(dirs.map(async (dir) => {
+        try {
+            return await fs.readdir(dir);
+        } catch (error: any) {
+            if (error?.code === 'ENOENT') return [];
+            throw error;
+        }
+    }));
+    const indexes = new Set<number>();
+    for (const names of namesByDir) {
+        for (const name of names) {
+            const match = name.match(new RegExp(`^${field}\\.asset-(\\d+)\\.png$`));
+            if (match) indexes.add(Number(match[1]));
+            else if (name === `${field}.asset.png`) indexes.add(1);
+        }
+    }
+    return indexes.size;
+}
+
+async function removeScratchAiAssetFiles(lessonId: string, field: string) {
+    const dirs = [scratchAiKindInbox(lessonId, 'asset'), scratchAiInbox(lessonId)];
+    const namesByDir = await Promise.all(dirs.map(async (dir) => {
+        try {
+            return await fs.readdir(dir);
+        } catch (error: any) {
+            if (error?.code === 'ENOENT') return [];
+            throw error;
+        }
+    }));
+    const removals = namesByDir.flatMap((names, index) => names
+        .filter((name) => new RegExp(`^${field}\\.asset(?:-\\d+)?\\.png$`).test(name))
+        .map((name) => fs.rm(path.join(dirs[index], name), { force: true })));
+    await Promise.all(removals);
+}
+
+async function removeScratchAiAssetTaskFiles(lessonId: string, field: string) {
+    const dirs = [scratchAiKindInbox(lessonId, 'asset'), scratchAiInbox(lessonId)];
+    const namesByDir = await Promise.all(dirs.map(async (dir) => {
+        try {
+            return await fs.readdir(dir);
+        } catch (error: any) {
+            if (error?.code === 'ENOENT') return [];
+            throw error;
+        }
+    }));
+    const removals = namesByDir.flatMap((names, index) => names
+        .filter((name) => new RegExp(`^${field}\\.asset(?:-\\d+)?\\.(?:png|md)$`).test(name)
+            || name === `.${field}.asset-state.json`
+            || name === `.${field}.asset.cancelled`)
+        .map((name) => fs.rm(path.join(dirs[index], name), { force: true })));
+    const referencesDir = path.join(scratchAiKindInbox(lessonId, 'asset'), 'references');
+    try {
+        const references = await fs.readdir(referencesDir);
+        for (const reference of references.filter((name) => name === field || name.startsWith(`${field}-`))) {
+            removals.push(fs.rm(path.join(referencesDir, reference), { recursive: true, force: true }));
+        }
+    } catch (error: any) {
+        if (error?.code !== 'ENOENT') throw error;
+    }
+    await Promise.all(removals);
+}
+
+export async function removeScratchAiAssetOutput(lessonId: string, field: string, index: number) {
+    if (!FIELDS.test(field) || !Number.isInteger(index) || index < 1 || index > MAX_SCRATCH_AI_IMAGE_INDEX) return;
+    const state = await readScratchAiAssetState(lessonId, field);
+    if (state?.ownerField) {
+        await removeScratchAiAssetTaskFiles(lessonId, field);
+        return;
+    }
+
+    const dirs = [scratchAiKindInbox(lessonId, 'asset'), scratchAiInbox(lessonId)];
+    const filenames = [`${field}.asset-${index}.png`, ...(index === 1 ? [`${field}.asset.png`] : [])];
+    await Promise.all(dirs.flatMap((dir) => filenames.map((name) => fs.rm(path.join(dir, name), { force: true }))));
+
+    const referencesDir = path.join(scratchAiKindInbox(lessonId, 'asset'), 'references');
+    try {
+        const references = await fs.readdir(referencesDir);
+        await Promise.all(references.filter((name) => name === field || name.startsWith(`${field}-`)).flatMap((reference) => (
+            ['assets', 'legacy'].flatMap((source) => filenames.map((filename) => fs.rm(
+                path.join(referencesDir, reference, source, filename), { force: true },
+            )))
+        )));
+    } catch (error: any) {
+        if (error?.code !== 'ENOENT') throw error;
+    }
+
+    if (state) {
+        const taskItemIndex = index - 1;
+        const settingsIndex = state.completedCount + taskItemIndex;
+        state.taskItems = state.taskItems.filter((_, itemIndex) => itemIndex !== taskItemIndex);
+        state.settings.items = state.settings.items.filter((_, itemIndex) => itemIndex !== settingsIndex);
+        if (!state.taskItems.length && !state.completedCount) {
+            await removeScratchAiAssetTaskFiles(lessonId, field);
+        } else {
+            await writeScratchAiAssetState(lessonId, field, state);
+        }
+    }
+}
+
+async function archiveScratchAiAssetFiles(lessonId: string, field: string) {
+    const dirs = [scratchAiKindInbox(lessonId, 'asset'), scratchAiInbox(lessonId)];
+    const namesByDir = await Promise.all(dirs.map(async (dir) => {
+        try {
+            return await fs.readdir(dir);
+        } catch (error: any) {
+            if (error?.code === 'ENOENT') return [];
+            throw error;
+        }
+    }));
+    const files = namesByDir.flatMap((names, index) => names
+        .filter((name) => new RegExp(`^${field}\\.asset(?:-\\d+)?\\.png$`).test(name))
+        .map((name) => ({ dir: dirs[index], source: index === 0 ? 'assets' : 'legacy', name })));
+    if (!files.length) return;
+
+    const referencesDir = path.join(scratchAiKindInbox(lessonId, 'asset'), 'references');
+    await fs.mkdir(referencesDir, { recursive: true });
+    const archiveDir = await fs.mkdtemp(path.join(referencesDir, `${field}-`));
+    await Promise.all(files.map(async ({ dir, source, name }) => {
+        const targetDir = path.join(archiveDir, source);
+        await fs.mkdir(targetDir, { recursive: true });
+        await fs.rename(path.join(dir, name), path.join(targetDir, name));
+    }));
 }
 
 async function fileExists(file: string) {
@@ -55,12 +323,18 @@ function taskText(
     imageCount: number,
     imageMode: string,
     imageStartIndex: number,
+    assetSettings: ScratchAiAssetSettings,
+    assetTaskItems: ScratchAiAssetItem[],
+    assetCompletedCount: number,
+    assetOwnerField: string,
 ) {
     const title = kind === 'asset' ? '生成素材' : '配图';
+    const imageField = assetOwnerField || field;
     const imageFiles = Array.from({ length: imageCount }, (_, index) => `${field}.image-${imageStartIndex + index}.png`);
-    const files = kind === 'image' ? imageFiles : [`${field}.${kind}.png`];
+    const assetFiles = assetTaskItems.map((_, index) => `${field}.asset-${index + 1}.png`);
+    const files = kind === 'image' ? imageFiles : assetFiles;
     const ask = kind === 'asset'
-        ? '请生成一张透明背景的 PNG，作为儿童 Scratch 的角色或道具。只有一个主体，造型简单，不要文字，不要边框，不要白底。'
+        ? '请按每项素材的类型要求，为 Scratch 项目生成清晰易辨认的舞台背景、角色或道具素材。'
         : imageMode === 'steps_grid'
             ? '请把课时步骤设计成一张清晰的步骤方格图：用连续、易读的格子表现操作顺序，格内按从左到右、从上到下排列并标注阿拉伯数字；角色和画面风格保持一致。严格根据原文，不增加或遗漏步骤。可用简短中文说明辅助理解，确保文字准确清楚。'
             : '请生成适合儿童 Scratch 课堂的配图，画面清楚，突出课时中的关键人物、场景和动作，不要大段文字。';
@@ -71,6 +345,10 @@ function taskText(
         `课时：${lesson}`,
         `栏位：${label}`,
         `结果文件名：${files.join('、')}`,
+        ...(kind === 'asset' ? [`<!-- scratch-ai-asset-settings:${JSON.stringify({
+            ...assetSettings, taskItems: assetTaskItems, completedCount: assetCompletedCount,
+            ownerField: assetOwnerField || undefined,
+        })} -->`] : []),
         '',
         ask,
         ...(kind === 'image' ? [
@@ -79,6 +357,28 @@ function taskText(
             `画幅比例：${aspectRatio}。`,
             `配图风格：${IMAGE_STYLE_NAMES[imageStyle] || IMAGE_STYLE_NAMES.storybook_watercolor}。`,
             '按结果文件名的序号分别保存图片；多张图的角色造型和整体风格保持一致。构图要适合课时页面展示，主要人物和关键物体不要贴近边缘。',
+        ] : []),
+        ...(kind === 'asset' ? [
+            '',
+            '## 素材提示词',
+            `提示词方式：${assetSettings.promptMode === 'custom' ? '自己填写提示词' : 'AI文本润色（结合配图和配文）'}`,
+            ...(assetSettings.promptMode === 'custom'
+                ? ['自填提示词：', '```text', assetSettings.prompt, '```']
+                : [
+                    `结合“课时内容”和所属内容块的配图生成，配图目录为 ../images/，文件名为 ${imageField}.image-*.png。`,
+                    '生成前先观察配图并结合课时配文，逐项润色、补全素材描述；若没有匹配配图，以配文为准。',
+                    '保留课时设定、角色身份和动作，不添加与内容无关的细节。',
+                ]),
+            `角色/道具风格：${IMAGE_STYLE_NAMES[assetSettings.spriteStyle] || IMAGE_STYLE_NAMES.storybook_watercolor}`,
+            '若本目录 references/ 下有历史素材 PNG，可参考其角色造型、配色和画风；历史文件只作参考，不要覆盖或删除。',
+            '',
+            '## 生成什么素材',
+            ...assetTaskItems.map((item, index) => `${index + 1}. ${item.name}（类型：${item.type === 'backdrop' ? '舞台背景' : item.type === 'prop' ? '道具' : '角色'}）`),
+            'Scratch 导入尺寸：Stage 为 480×360；角色最长可见边约 220 舞台单位，道具约 96 舞台单位。导入时忽略 PNG 透明边距并保持原比例。',
+            '',
+            assetOwnerField
+                ? '当前独立任务卡只生成这一项，单独保存为一张 PNG，不要把多个素材合并。角色和道具使用透明背景；舞台背景不使用透明背景，按 Scratch 舞台 4:3 画幅完整绘制。'
+                : '清单中的每一项单独生成一张 PNG，不要把多个素材合并到一张图。角色使用透明背景，完整绘制单个角色；道具使用透明背景，只画指定道具；舞台背景不使用透明背景，按 Scratch 舞台 4:3 画幅完整绘制。按“结果文件名”中的顺序保存全部 PNG。',
         ] : []),
         '把图片保存在本文件同一目录，文件名用上面的结果文件名。不要改课时正文。',
         '',
@@ -147,6 +447,11 @@ interface ScratchAiTaskInput {
     imageStyle?: string;
     imageCount?: number;
     imageMode?: string;
+    assetPromptMode?: string;
+    assetPrompt?: string;
+    assetSpriteStyle?: string;
+    assetItems?: ScratchAiAssetItem[];
+    assetOwnerField?: string;
 }
 
 export async function writeScratchAiTask(input: ScratchAiTaskInput) {
@@ -154,6 +459,21 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
     const imageCount = input.kind === 'image' ? Number(input.imageCount || 1) : 1;
     if (!Number.isInteger(imageCount) || imageCount < 1 || imageCount > 3) throw new Error('配图数量请选择 1 到 3 张。');
     const imageMode = input.imageMode === 'steps_grid' ? 'steps_grid' : 'illustration';
+    const assetSettings: ScratchAiAssetSettings = {
+        promptMode: input.assetPromptMode === 'custom' ? 'custom' : 'context',
+        prompt: String(input.assetPrompt || '').trim(),
+        spriteStyle: IMAGE_STYLE_NAMES[input.assetSpriteStyle || ''] ? input.assetSpriteStyle! : 'storybook_watercolor',
+        items: normalizeAssetItems(input.assetItems || [])
+            .map((item) => ({ ...item, name: item.name.trim().replace(/\s+/g, ' ') }))
+            .filter((item) => item.name),
+    };
+    let assetTaskItems = assetSettings.items;
+    let assetCompletedCount = 0;
+    if (input.kind === 'asset' && !assetSettings.items.length) throw new Error('请填写要生成的素材。');
+    if (input.kind === 'asset' && input.assetOwnerField && assetSettings.items.length !== 1) throw new Error('每个新素材任务只能生成一项素材。');
+    if (input.kind === 'asset' && assetSettings.items.some((item) => item.name.length > 200)) throw new Error('素材描述不能超过 200 个字符。');
+    if (assetSettings.promptMode === 'custom' && !assetSettings.prompt) throw new Error('请填写自定义素材提示词。');
+    if (assetSettings.prompt.length > 4000) throw new Error('自定义素材提示词不能超过 4000 个字符。');
     const dir = scratchAiKindInbox(input.lessonId, input.kind);
     await fs.mkdir(dir, { recursive: true });
     const imageStartIndex = input.kind === 'image' ? await nextScratchAiImageIndex(input.lessonId, input.field) : 1;
@@ -170,16 +490,41 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
     } catch (error: any) {
         if (error?.code !== 'ENOENT') throw error;
     }
-    if (input.kind === 'asset' || wasCancelled) await fs.rm(resultPath, { force: true });
+    if (input.kind === 'asset') {
+        const previous = await readScratchAiAssetState(input.lessonId, input.field);
+        const previousCount = previous?.completedCount ?? await scratchAiAssetResultCount(input.lessonId, input.field);
+        if (input.assetOwnerField && (
+            previous
+            || previousCount > 0
+            || await fileExists(path.join(dir, name))
+        )) throw new Error('这个独立素材任务编号已经使用过，请新建一张任务卡。');
+        const prefixMatches = !previous || assetSettings.items.slice(0, previousCount).every((item, index) => {
+            const completedItem = previous.settings.items[index];
+            return completedItem && item.name === completedItem.name && item.type === completedItem.type;
+        });
+        if (previousCount > 0 && assetSettings.items.length > previousCount && prefixMatches) {
+            assetTaskItems = assetSettings.items.slice(previousCount);
+            assetCompletedCount = previousCount;
+        }
+        await writeScratchAiAssetState(input.lessonId, input.field, {
+            settings: assetSettings,
+            taskItems: assetTaskItems,
+            completedCount: assetCompletedCount,
+            ownerField: input.assetOwnerField || undefined,
+        });
+        if (!input.assetOwnerField) await archiveScratchAiAssetFiles(input.lessonId, input.field);
+    } else if (wasCancelled) await fs.rm(resultPath, { force: true });
     await fs.rm(cancelledPath, { force: true });
+    if (input.kind === 'asset') await fs.rm(path.join(scratchAiInbox(input.lessonId), `.${input.field}.asset.cancelled`), { force: true });
     const task = taskText(
         input.field, input.kind, input.label, input.course, input.lesson, input.source,
         input.aspectRatio || '16:9', input.imageStyle || 'storybook_watercolor', imageCount, imageMode, imageStartIndex,
+        assetSettings, assetTaskItems, assetCompletedCount, input.assetOwnerField || '',
     );
     await fs.writeFile(path.join(dir, name), task, 'utf8');
     const resultFiles = input.kind === 'image'
         ? Array.from({ length: imageCount }, (_, index) => `${input.field}.image-${imageStartIndex + index}.png`)
-        : [`${input.field}.${input.kind}.png`];
+        : assetTaskItems.map((_, index) => `${input.field}.asset-${index + 1}.png`);
     return {
         file: name,
         resultFile: resultFiles[0],
@@ -198,6 +543,11 @@ export interface ScratchAiMark {
     imageLegacy?: boolean;
     assetLegacy?: boolean;
     imageIndexes?: number[];
+    imageSettings?: ScratchAiImageSettings;
+    assetIndexes?: number[];
+    assetSettings?: ScratchAiAssetSettings;
+    assetTaskItems?: ScratchAiAssetItem[];
+    assetOwnerField?: string;
 }
 
 export async function scratchAiMarks(lessonId: string): Promise<Record<string, ScratchAiMark>> {
@@ -206,6 +556,10 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
         ready: boolean;
         cancelled: boolean;
         readyIndexes: number[];
+        imageSettings?: ScratchAiImageSettings;
+        assetSettings?: ScratchAiAssetSettings;
+        assetTaskItems?: ScratchAiAssetItem[];
+        assetOwnerField?: string;
     }
     interface SourceState {
         image: KindState;
@@ -225,6 +579,23 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
             throw error;
         }
         for (const name of names) {
+            const assetStateFile = name.match(/^\.([A-Za-z][A-Za-z0-9]{0,40})\.asset-state\.json$/);
+            if (assetStateFile) {
+                const field = assetStateFile[1];
+                const fieldSources = sources[field] ||= { modern: emptyState(), legacy: emptyState() };
+                const state = fieldSources[source].asset;
+                try {
+                    const manifest = assetTaskFromValue(JSON.parse(await fs.readFile(path.join(dir, name), 'utf8')));
+                    if (manifest) {
+                        state.assetSettings = manifest.settings;
+                        state.assetTaskItems = manifest.taskItems;
+                        state.assetOwnerField = manifest.ownerField;
+                    }
+                } catch (error: any) {
+                    if (error?.code !== 'ENOENT') throw error;
+                }
+                continue;
+            }
             const cancelled = name.match(/^\.([A-Za-z][A-Za-z0-9]{0,40})\.(image|asset)\.cancelled$/);
             const matched = name.match(/^([A-Za-z][A-Za-z0-9]{0,40})\.(image|asset)(?:-(\d+))?\.(md|png)$/);
             if (!matched && !cancelled) continue;
@@ -233,8 +604,25 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
             const fieldSources = sources[field] ||= { modern: emptyState(), legacy: emptyState() };
             const state = fieldSources[source][kind];
             if (cancelled) state.cancelled = true;
-            else if (matched![4] === 'md') state.pending = true;
-            else {
+            else if (matched![4] === 'md') {
+                state.pending = true;
+                if (kind === 'image') {
+                    try {
+                        state.imageSettings = imageSettingsFromTask(await fs.readFile(path.join(dir, name), 'utf8'));
+                    } catch (error: any) {
+                        if (error?.code !== 'ENOENT') throw error;
+                    }
+                } else {
+                    try {
+                        const task = assetTaskFromText(await fs.readFile(path.join(dir, name), 'utf8'));
+                        state.assetSettings = task.settings;
+                        state.assetTaskItems = task.taskItems;
+                        state.assetOwnerField = task.ownerField;
+                    } catch (error: any) {
+                        if (error?.code !== 'ENOENT') throw error;
+                    }
+                }
+            } else {
                 state.ready = true;
                 state.readyIndexes.push(Number(matched![3] || 1));
             }
@@ -258,6 +646,8 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
                 : modern.pending ? false : legacy.ready && !modern.ready;
             if (kind === 'image') {
                 if (pending) mark.image = true;
+                const pendingImageState = modern.pending ? modern : legacy;
+                if (pendingImageState.imageSettings) mark.imageSettings = pendingImageState.imageSettings;
                 if (ready) mark.imageReady = true;
                 const readyIndexes = [
                     ...(modern.ready && !modern.cancelled ? modern.readyIndexes : []),
@@ -268,7 +658,16 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
                 if (preferLegacy) mark.imageLegacy = true;
             } else {
                 if (pending) mark.asset = true;
+                const assetState = modern.pending ? modern : legacy.pending ? legacy : modern.assetSettings ? modern : legacy;
+                if (assetState.assetSettings) mark.assetSettings = assetState.assetSettings;
+                if (assetState.assetTaskItems) mark.assetTaskItems = assetState.assetTaskItems;
+                if (assetState.assetOwnerField) mark.assetOwnerField = assetState.assetOwnerField;
                 if (ready) mark.assetReady = true;
+                const readyIndexes = [
+                    ...(modern.ready && !modern.cancelled ? modern.readyIndexes : []),
+                    ...(legacy.ready && !legacy.cancelled ? legacy.readyIndexes : []),
+                ];
+                if (readyIndexes.length) mark.assetIndexes = Array.from(new Set(readyIndexes)).sort((a, b) => a - b);
                 if (modern.cancelled || legacy.cancelled) mark.assetCancelled = true;
                 if (preferLegacy) mark.assetLegacy = true;
             }
@@ -303,6 +702,21 @@ export async function completeScratchAiTask(lessonId: string, field: string, kin
     const result = scratchAiResultPath(lessonId, field, kind);
     if (!result) throw new Error('这个栏位不能上传。');
     const legacyDir = scratchAiInbox(lessonId);
+    if (kind === 'asset') {
+        const taskFiles = [path.join(path.dirname(result), `${field}.asset.md`), path.join(legacyDir, `${field}.asset.md`)];
+        for (const file of taskFiles) {
+            try {
+                const task = assetTaskFromText(await fs.readFile(file, 'utf8'));
+                await writeScratchAiAssetState(lessonId, field, {
+                    ...task,
+                    completedCount: task.settings.items.length,
+                });
+                break;
+            } catch (error: any) {
+                if (error?.code !== 'ENOENT') throw error;
+            }
+        }
+    }
     await Promise.all([
         fs.rm(path.join(path.dirname(result), `${field}.${kind}.md`), { force: true }),
         fs.rm(path.join(path.dirname(result), `.${field}.${kind}.cancelled`), { force: true }),
@@ -335,6 +749,8 @@ export async function cancelScratchAiTask(lessonId: string, field: string, kind:
         } catch (error: any) {
             if (error?.code !== 'ENOENT') throw error;
         }
+    } else {
+        await removeScratchAiAssetFiles(lessonId, field);
     }
     if (kind === 'asset' || !taskResultReady) {
         await fs.rm(resultInTaskDir, { force: true });
@@ -365,6 +781,8 @@ export async function removeScratchAiResult(lessonId: string, field: string, kin
                 if (new RegExp(`^${field}\\.image-\\d+\\.png$`).test(name)) removals.push(fs.rm(path.join(dirs[dirIndex], name), { force: true }));
             }
         }
+    } else {
+        await removeScratchAiAssetFiles(lessonId, field);
     }
     await Promise.all(removals);
 }
@@ -395,6 +813,30 @@ export async function removeScratchAiImageResult(lessonId: string, field: string
         );
     }
     await Promise.all(Array.from(new Set(paths.filter(Boolean))).map((file) => fs.rm(file, { force: true })));
+
+    const removedNames = new Set([`${field}.image-${index}.png`, ...(index === 1 ? [`${field}.image.png`] : [])]);
+    const dirs = [scratchAiKindInbox(lessonId, 'image'), scratchAiInbox(lessonId)];
+    for (const dir of dirs) {
+        const taskPath = path.join(dir, `${field}.image.md`);
+        try {
+            const task = await fs.readFile(taskPath, 'utf8');
+            const resultLine = task.match(/^结果文件名：(.+)$/m);
+            if (resultLine) {
+                const remaining = resultLine[1].split('、').map((name) => name.trim()).filter((name) => name && !removedNames.has(name));
+                if (remaining.length) {
+                    const updated = task
+                        .replace(/^结果文件名：.+$/m, `结果文件名：${remaining.join('、')}`)
+                        .replace(/^生成数量：\d+ 张。/m, `生成数量：${remaining.length} 张。`);
+                    await fs.writeFile(taskPath, updated, 'utf8');
+                } else {
+                    await fs.rm(taskPath, { force: true });
+                    await fs.rm(path.join(dir, `.${field}.image.cancelled`), { force: true });
+                }
+            }
+        } catch (error: any) {
+            if (error?.code !== 'ENOENT') throw error;
+        }
+    }
 }
 
 export async function removeScratchAiImage(lessonId: string, field: string) {
@@ -419,6 +861,7 @@ export async function removeScratchAiImage(lessonId: string, field: string) {
     }
     await Promise.all([
         ...indexedRemovals,
+        removeScratchAiAssetFiles(lessonId, field),
         fs.rm(path.join(imageDir, `${field}.image.png`), { force: true }),
         fs.rm(path.join(imageDir, `${field}.image.md`), { force: true }),
         fs.rm(path.join(imageDir, `.${field}.image.cancelled`), { force: true }),

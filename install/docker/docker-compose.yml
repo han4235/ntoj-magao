@@ -22,7 +22,7 @@ services:
       # 与 ppt-system 的 OJ_USER_SYNC_TOKEN 配成同一个随机值。
       PPT_USER_SYNC_TOKEN: ${PPT_USER_SYNC_TOKEN:-}
       JOYCODE_PUBLIC_URL: ${JOYCODE_PUBLIC_URL:-https://joycode.anosm.com}
-      JOYCODE_SSO_SECRET: ${JOYCODE_SSO_SECRET:-}
+      JOYCODE_SSO_SECRET: ${JOYCODE_SSO_SECRET:-8b84726495ec6e0d53a1489508dc59635c37293fd7fd9383dba938e35befcdcc}
     restart: always
     depends_on:
       oj-mongo:

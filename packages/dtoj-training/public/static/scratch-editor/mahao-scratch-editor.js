@@ -12,6 +12,8 @@
     const submitButton = document.getElementById('scratch-submit');
     const importInput = document.getElementById('scratch-import');
     const exportButton = document.getElementById('scratch-export');
+    const demo = workspace.dataset.demo === '1';
+    const saveStart = workspace.dataset.saveMode === 'start';
     let editorState;
     let vm;
 
@@ -110,15 +112,17 @@
         try { payload = await response.json(); } catch { /* keep the HTTP error below */ }
         if (!response.ok || !payload.ok) throw new Error(payload.message || `保存失败（HTTP ${response.status}）`);
         if (!fromGui) {
-            setStatus(action === 'submit' ? `第 ${payload.version} 版已提交，等待教师审核。` : `草稿已保存（第 ${payload.version} 版）。`, 'success');
+            setStatus(saveStart
+                ? '起始项目已更新。学生下次打开会看到这份。'
+                : (action === 'submit' ? `第 ${payload.version} 版已提交，等待教师审核。` : `草稿已保存（第 ${payload.version} 版）。`), 'success');
         }
         return payload;
     }
 
     async function withButton(button, label, task) {
         const originalLabel = button.textContent;
-        saveButton.disabled = true;
-        submitButton.disabled = true;
+        if (saveButton) saveButton.disabled = true;
+        if (submitButton) submitButton.disabled = true;
         button.textContent = label;
         setStatus(label.replace('…', '，请稍候'), '');
         try {
@@ -126,8 +130,8 @@
         } catch (error) {
             setStatus(error.message || '操作失败，请重试。', 'error');
         } finally {
-            saveButton.disabled = false;
-            submitButton.disabled = false;
+            if (saveButton) saveButton.disabled = false;
+            if (submitButton) submitButton.disabled = false;
             button.textContent = originalLabel;
         }
     }
@@ -170,6 +174,16 @@
         if (!response.ok) throw new Error(`载入草稿失败（HTTP ${response.status}）`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         await vm.loadProject(bytes);
+        if (demo && !saveStart) {
+            if (typeof vm.start === 'function') vm.start();
+            vm.greenFlag();
+            setStatus('正在运行这一步。可以看积木，也可以在舞台上观察效果。');
+            return;
+        }
+        if (saveStart) {
+            setStatus('已载入起始项目。改完点「保存起始项目」，学生下次打开会看到这份。');
+            return;
+        }
         setStatus(mergedStartingProject
             ? '已恢复最近保存的作品，并加入本课时新增的起始项目素材。'
             : '已恢复最近保存的作品。');
@@ -217,9 +231,9 @@
         await loadLatestProject();
     }
 
-    saveButton.addEventListener('click', () => withButton(saveButton, '保存中…', () => saveWork('draft', false)));
-    submitButton.addEventListener('click', () => withButton(submitButton, '提交中…', () => saveWork('submit', false)));
-    importInput.addEventListener('change', async () => {
+    if (saveButton) saveButton.addEventListener('click', () => withButton(saveButton, '保存中…', () => saveWork('draft', false)));
+    if (submitButton) submitButton.addEventListener('click', () => withButton(submitButton, '提交中…', () => saveWork('submit', false)));
+    if (importInput) importInput.addEventListener('change', async () => {
         const file = importInput.files && importInput.files[0];
         if (!file) return;
         if (!file.name.toLowerCase().endsWith('.sb3')) {
@@ -235,7 +249,7 @@
         }
         importInput.value = '';
     });
-    exportButton.addEventListener('click', async () => {
+    if (exportButton) exportButton.addEventListener('click', async () => {
         try {
             const blob = await vm.saveProjectSb3();
             const url = URL.createObjectURL(blob);

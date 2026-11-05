@@ -352,6 +352,7 @@ export interface ScratchProjectSpriteImage {
     index: number;
     targetId: string;
     name: string;
+    assetType?: 'character' | 'prop';
     format: string;
     data: Buffer;
 }
@@ -406,6 +407,7 @@ export function scratchProjectSpriteImages(data: Buffer): ScratchProjectSpriteIm
             index: sprites.length,
             targetId: scratchProjectSpriteId(target),
             name: String(target.name || `角色${sprites.length + 1}`),
+            assetType: target.dtojAssetType === 'prop' || target.dtojAssetType === 'character' ? target.dtojAssetType : undefined,
             format,
             data: image,
         });
@@ -728,6 +730,7 @@ export function addSpriteProject(existing: Buffer | null, png: Buffer, spriteLab
         direction: 90,
         draggable: false,
         rotationStyle: 'all around',
+        dtojAssetType: spriteType,
     }));
     files.set('project.json', Buffer.from(JSON.stringify(project)));
     files.set(picture.file.name, picture.file.data);

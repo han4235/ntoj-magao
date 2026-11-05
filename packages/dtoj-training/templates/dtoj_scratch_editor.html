@@ -37,18 +37,23 @@
 </style>
 <main id="scratch-workspace" class="scratch-workspace"
   data-save-url="{{ saveUrl }}" data-load-url="{{ loadUrl }}" data-asset-base-url="{{ assetBaseUrl }}"
-  data-start-project-version="{{ startingProjectVersion }}">
+  data-start-project-version="{{ startingProjectVersion }}" data-demo="{{ '1' if demo else '0' }}"
+  data-save-mode="{{ 'start' if canSaveStart else '' }}">
   <header class="scratch-toolbar">
     <div class="scratch-toolbar-title"><a href="{{ backUrl }}">返回课时</a><h1>{{ lesson.title }}</h1></div>
+    {% if not demo %}
     <label for="scratch-import">导入</label><input id="scratch-import" type="file" accept=".sb3,application/x.scratch.sb3,application/zip">
     <button id="scratch-export" type="button">导出</button>
     <button id="scratch-save" class="is-primary" type="button">保存</button>
     <button id="scratch-submit" class="is-submit" type="button">提交</button>
+    {% elif canSaveStart %}
+    <button id="scratch-save" class="is-primary" type="button">保存起始项目</button>
+    {% endif %}
     <span id="scratch-status" class="scratch-status" role="status" aria-live="polite">正在载入 Scratch 编辑器…</span>
   </header>
   <div id="scratch-editor-root" aria-label="Scratch 图形化编程编辑器"></div>
   <p class="scratch-license">编辑器使用 Scratch Foundation 发布的 Scratch GUI 15.3.0（AGPL-3.0-only）。作品保存在当前 MaHao 账号下。</p>
 </main>
 <script src="/static/scratch-editor/scratch-gui-standalone.js?v=6"></script>
-<script src="/static/scratch-editor/mahao-scratch-editor.js?v=7"></script>
+<script src="/static/scratch-editor/mahao-scratch-editor.js?v=9"></script>
 {% endblock %}

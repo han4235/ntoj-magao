@@ -3,6 +3,7 @@
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
+  @import url("https://fonts.loli.net/css2?family=Liu+Jian+Mao+Cao&family=Long+Cang&family=Ma+Shan+Zheng&family=ZCOOL+KuaiLe&family=ZCOOL+QingKe+HuangYou&family=ZCOOL+XiaoWei&display=swap");
   .dtoj-course-view { display: flex; flex-direction: column; gap: 16px; }
   .dtoj-course-back { margin: 0; }
   .dtoj-course-back a { color: var(--muted); font-weight: 700; text-decoration: none; }
@@ -26,9 +27,16 @@
   .se-block-list { display: grid; gap: 14px; }
   .se-block { display: grid; gap: 10px; padding: 16px; border: 1px solid #dce5ed; border-radius: 14px; background: #fbfdff; }
   .se-block-title label,.se-block-copy label { display: grid; gap: 7px; color: #354b61; font-size: 13px; font-weight: 800; }
-  .se-block-title { display: flex; align-items: end; gap: 10px; }
-  .se-block-title label { flex: 1; }
-  .se-block input[type="text"],.se-block textarea { width: 100%; padding: 11px 13px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #1d2c3d; font: inherit; line-height: 1.55; }
+  .se-md-font,.se-md-size { height: 28px; margin: 0 4px; padding: 0 6px; border: 1px solid #d0d7de; border-radius: 6px; background: #fff; color: #24292f; font-size: 13px; }
+  .se-block-title { display: flex; flex-wrap: wrap; align-items: end; gap: 10px; }
+  .se-block-title label { flex: 1 1 220px; }
+  .se-block-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .se-block.is-collapsed > :not(.se-block-title) { display: none; }
+  .se-fold-bar { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; }
+  .se-block-move { min-height: 38px; padding: 0 12px; border: 1px solid #b9cce0; border-radius: 9px; background: #f8fafc; color: #1d4f91; font-weight: 700; cursor: pointer; }
+  .se-block-move:disabled { opacity: .45; cursor: not-allowed; }
+  .se-block input[type="text"],.se-block textarea,.se-block select { width: 100%; padding: 11px 13px; border: 1px solid #cbd7e2; border-radius: 11px; background: #fff; color: #1d2c3d; font: inherit; line-height: 1.55; }
+  .se-block-title label:has(select) { flex: 0 1 180px; }
   .se-block textarea { min-height: 104px; resize: vertical; }
   .se-block input:focus,.se-block textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
   .se-block .md-editor.textbox { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 11px; background: #fff; box-shadow: none; }
@@ -95,6 +103,25 @@
   .se-ai-upload { display: flex; align-items: center; gap: 6px; color: #526579; font-size: 12px; font-weight: 700; white-space: nowrap; }
   .se-ai-upload input { max-width: 180px; font-weight: 500; }
   .se-ai button:disabled { opacity: .6; cursor: wait; }
+  .se-steps-editor { display: grid; gap: 10px; }
+  .se-steps-editor[hidden],.se-block-copy[hidden] { display: none; }
+  .se-steps-editor > p { margin: 0; color: #526579; font-size: 12px; line-height: 1.6; }
+  .se-step-card { display: grid; gap: 8px; padding: 12px; border: 1px solid #d7e3ee; border-radius: 12px; background: #fff; }
+  .se-step-card label,.se-line-head { display: grid; gap: 6px; margin: 0; color: #31475f; font-size: 13px; font-weight: 700; }
+  .se-step-card textarea { min-height: 72px; padding: 10px 12px; border: 1px solid #cbd7e2; border-radius: 10px; background: #fff; color: #1d2c3d; font: inherit; font-weight: 500; line-height: 1.55; resize: vertical; }
+  .se-step-card .md-editor { min-height: 220px; }
+  .se-step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .se-step-add { justify-self: start; min-height: 36px; padding: 0 12px; border: 1px dashed #b9cce0; border-radius: 9px; background: #f8fafc; color: #1d4f91; font-weight: 700; cursor: pointer; }
+  .se-step-demos { display: grid; gap: 8px; }
+  .se-step-demos > p,.se-step-demo p { margin: 0; color: #526579; font-size: 12px; line-height: 1.6; }
+  .se-step-demo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .se-step-demo p { flex: 1 1 100%; }
+  .se-step-demo button { min-height: 34px; padding: 0 10px; border: 1px solid #cbd7e2; border-radius: 8px; background: #f8fafc; color: #1d4f91; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+  .se-step-demo button.is-wait { border-color: #d97706; background: #fff7ed; color: #9a3412; }
+  .se-step-demo button:disabled { opacity: .6; cursor: wait; }
+  .se-step-demo input[type="file"] { max-width: 220px; color: #526579; font-size: 12px; }
+  .se-ai-reason { flex-basis: 100%; margin: 0; color: #b42318; font-size: 13px; font-weight: 650; line-height: 1.5; overflow-wrap: anywhere; }
+  .se-ai-reason[hidden] { display: none; }
   .se-ai-note { flex-basis: 100%; margin: 0; color: #526579; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
   .se-ai-note:empty { display: none; }
   .se-ai-preview-row { display: flex; flex: 0 0 100%; min-width: 0; }
@@ -130,7 +157,7 @@
   .se-start-backdrop-empty { margin: 12px 0; color: #596b7e; font-size: 13px; }
 </style>
 {% macro ai_asset_task_panel(owner_field, saved_asset_tasks) %}
-<details class="se-ai-asset-tasks" data-ai-asset-panel data-asset-folder="{{ aiAssetInboxPath }}">
+<details class="se-ai-asset-tasks" data-ai-asset-panel>
   <summary data-asset-task-summary>素材生成任务{% if saved_asset_tasks and saved_asset_tasks.length %} · {{ saved_asset_tasks.length }} 项{% endif %}</summary>
   <div class="se-ai-options">
     <div class="se-ai-asset-task-list" data-ai-asset-task-list tabindex="0" aria-label="素材生成任务横向列表，可横向滚动">
@@ -163,7 +190,7 @@
           <button type="button" data-ai-task-cancel{% if assetTask.status != 'pending' %} hidden{% endif %}>取消任务</button>
           <button type="button" data-ai-task-remove{% if assetTask.status == 'pending' %} hidden{% endif %}>移除草稿</button>
         </div>
-        <p class="se-asset-task-note" data-asset-task-note>{% if assetTask.status == 'pending' %}任务文件：{{ aiAssetInboxPath }}/{{ assetTask.id }}.asset.md。PNG 到齐后会自动加入起始项目。{% else %}此卡只生成一种素材；完成后卡片自动收起，已生成素材继续保留。{% endif %}</p>
+        <p class="se-asset-task-note" data-asset-task-note>{% if assetTask.status == 'pending' %}任务已建立。PNG 到齐后会自动加入起始项目。{% else %}此卡只生成一种素材；完成后卡片自动收起，已生成素材继续保留。{% endif %}</p>
       </article>
       {% endfor %}
       <button type="button" class="se-ai-asset-add" data-ai-add-task>＋ 新建素材任务</button>
@@ -198,7 +225,7 @@
 {% set imageSettings = (mark and mark.imageSettings) or {} %}
 {% set assetSettings = (mark and mark.assetSettings) or {} %}
 {% set savedAssetTasks = saved_asset_tasks or [] %}
-<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}" data-image-folder="{% if mark and mark.imageLegacy %}{{ aiInboxPath }}{% else %}{{ aiImageInboxPath }}{% endif %}" data-asset-folder="{% if mark and mark.assetLegacy %}{{ aiInboxPath }}{% else %}{{ aiAssetInboxPath }}{% endif %}">
+<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}">
   <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
@@ -223,6 +250,7 @@
     </div>
   </details>
   <button type="button" class="se-ai-task-action" data-ai="polish">AI文本润色</button>
+  <p class="se-ai-reason" data-ai-reason="polish" hidden></p>
   </div>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
@@ -257,7 +285,7 @@
   </div>
   {{ ai_asset_task_panel(field_id, savedAssetTasks) }}
   {% if mark and mark.asset and not mark.assetOwnerField %}<button type="button" data-ai="asset" class="is-wait" title="继续检查或再次点击取消任务">旧版素材任务 · 待处理（再点取消）</button>{% endif %}
-  <p class="se-ai-note">{% if mark and mark.image %}待配图。任务文件：{% if mark.imageLegacy %}{{ aiInboxPath }}{% else %}{{ aiImageInboxPath }}{% endif %}/{{ field_id }}.image.md；结果 PNG 文件名以任务文件中的“结果文件名”为准。{% endif %}{% if mark and mark.asset and not mark.assetOwnerField %}等待旧版素材任务完成。任务文件：{% if mark.assetLegacy %}{{ aiInboxPath }}{% else %}{{ aiAssetInboxPath }}{% endif %}/{{ field_id }}.asset.md；所有 PNG 的文件名以任务文件中的“结果文件名”为准。文件齐全后会自动回传，并逐项加入本课时起始项目。{% endif %}</p>
+  <p class="se-ai-note">{% if mark and mark.image %}待配图。PNG 齐全后会自动回传。{% endif %}{% if mark and mark.asset and not mark.assetOwnerField %}等待旧版素材任务完成。PNG 齐全后会自动回传，并逐项加入本课时起始项目。{% endif %}</p>
   <div class="se-ai-preview-row"{% if not (mark and mark.imageReady) %} hidden{% endif %}>
     <div class="se-ai-preview-gallery" data-ai-preview-list>
       {% for imageIndex in imageIndexes %}
@@ -282,34 +310,112 @@
       <p>{{ course.title }} · {{ lesson.title }}。每块包含标题、配文和配图；学生内容会显示给学生，备课内容仅教师可见。</p>
     </div>
   </header>
-  <form class="se-form" method="post" action="{{ url('dtoj_scratch_lesson_edit', tid=course.id, lessonId=lesson.id) }}" data-ai-url="{{ aiUrl }}">
+  <form class="se-form" method="post" action="{{ url('dtoj_scratch_lesson_edit', tid=course.id, lessonId=lesson.id) }}" data-ai-url="{{ aiUrl }}" data-step-demo-url="{{ stepDemoUploadUrl }}">
+    <div class="se-fold-bar">
+      <button class="se-block-move" type="button" data-toggle-all="close">全部收起</button>
+      <button class="se-block-move" type="button" data-toggle-all="open">全部打开</button>
+    </div>
     <h2>学生看到的</h2>
-    <div class="se-field"><label for="title">课时标题</label><input id="title" name="title" maxlength="120" value="{{ lesson.title }}" required></div>
+    <input type="hidden" name="title" value="{{ lesson.title }}">
     <div class="se-block-list" data-block-container="student">
       {% for block in studentContentBlocks %}
-      <section class="se-block" data-content-block data-block-id="{{ block.id }}" data-audience="student" data-format="{{ block.format }}">
+      <section class="se-block is-collapsed" data-content-block data-block-id="{{ block.id }}" data-audience="student" data-format="{{ block.format }}">
         <div class="se-block-title">
-          <label>标题<input type="text" maxlength="120" value="{{ block.title }}" data-block-title required></label>
-          <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+          <label>{% if block.id == 'lessonTitle' %}课时标题{% else %}标题{% endif %}<input type="text" maxlength="120" value="{{ block.title }}" data-block-title required></label>
+          <label>分类<select data-block-format>
+            <option value="markdown"{% if block.format == 'markdown' %} selected{% endif %}>正文</option>
+            <option value="list"{% if block.format == 'list' %} selected{% endif %}>列表</option>
+            <option value="steps"{% if block.format == 'steps' %} selected{% endif %}>代码分步演示</option>
+            <option value="cover"{% if block.format == 'cover' %} selected{% endif %}>课时头图</option>
+          </select></label>
+          <div class="se-block-actions">
+            <button class="se-block-move" type="button" data-toggle-block>收起</button>
+            <button class="se-block-move" type="button" data-move-block="up">上移</button>
+            <button class="se-block-move" type="button" data-move-block="down">下移</button>
+            <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+          </div>
         </div>
-        <div class="se-block-copy"><label>配文<textarea id="content-{{ block.id }}" data-block-text data-markdown>{{ block.text }}</textarea></label></div>
-        {{ ai_bar(block.id, block.title, block.assetTasks) }}
+        <p class="se-steps-editor"{% if block.format != 'cover' %} hidden{% endif %} data-cover-note>这张图显示在课程章节标题下面，作为这节课的头图。用下面的配图生成或上传。</p>
+        <div class="se-block-copy"{% if block.format != 'markdown' and block.format != 'cover' %} hidden{% endif %}><label>配文<textarea id="content-{{ block.id }}" data-block-text{% if block.format == 'markdown' or block.format == 'cover' %} data-markdown{% endif %}>{{ block.text }}</textarea></label></div>
+        <div class="se-steps-editor"{% if block.format != 'list' %} hidden{% endif %} data-list-editor>
+          <p>一条写一项。学生页会显示成圆点列表。</p>
+          {% for line in block.listLines %}
+          <div class="se-step-card" data-list-card data-list-index="{{ loop.index }}">
+            <p class="se-line-head">第 {{ loop.index }} 条</p><textarea data-list-line>{{ line }}</textarea>
+            <button class="se-step-add" type="button" data-remove-list>删除这条</button>
+            {{ ai_bar(block.id ~ 'l' ~ loop.index, '第' ~ loop.index ~ '条', block.listAssetTasks[loop.index0]) }}
+          </div>
+          {% endfor %}
+          <button class="se-step-add" type="button" data-add-list>添加一条</button>
+        </div>
+        <div class="se-steps-editor"{% if block.format != 'steps' %} hidden{% endif %} data-steps-editor>
+          <p>一步写一件事。改完先保存，AI 按已保存的文字写 .sb3，也可以自己上传。</p>
+          {% for line in block.stepLines %}
+          <div class="se-step-card" data-step-card data-step-saved="1" data-step-index="{{ loop.index }}">
+            <p class="se-line-head">第 {{ loop.index }} 步</p><textarea data-step-line>{{ line }}</textarea>
+            <div class="se-step-demo" data-step-demo data-block-id="{{ block.id }}" data-step-index="{{ loop.index }}"{% if block.stepPending[loop.index0] %} data-step-pending="1"{% endif %}>
+              <p data-step-note>{% if block.stepReady[loop.index0] %}已有项目{% else %}还没有项目{% endif %}</p>
+              <div class="se-step-actions">
+                <button type="button" data-step-ai{% if block.stepPending[loop.index0] %} class="is-wait"{% endif %}>{% if block.stepPending[loop.index0] %}AI生成 · 待处理（再点取消）{% else %}AI生成这一步{% endif %}</button>
+                <input type="file" accept=".sb3,application/x.scratch.sb3,application/zip" data-step-file>
+                <button type="button" data-step-save>保存上传的项目</button>
+              </div>
+            </div>
+            {{ ai_bar(block.id ~ 's' ~ loop.index, '第' ~ loop.index ~ '步', block.stepAssetTasks[loop.index0]) }}
+          </div>
+          {% endfor %}
+          <button class="se-step-add" type="button" data-add-step>添加一步</button>
+        </div>
+        {% if block.format != 'steps' and block.format != 'list' %}{{ ai_bar(block.id, block.title, block.assetTasks) }}{% endif %}
         {% if block.id == 'outcomes' %}<small>有这两句，学生就要提交作品，教师按这两句审核。</small>{% endif %}
       </section>
       {% endfor %}
     </div>
     <button class="se-block-add" type="button" data-add-block="student">＋ 添加学生内容块</button>
-    <div class="se-field"><label class="se-check"><input type="checkbox" name="contentReady" value="1"{% if lesson.contentReady %} checked{% endif %}>这节课可以学习</label><small>做完要看到、新积木、至少三步、改一个数都写好之后才能勾选。</small></div>
+    <div class="se-field"><label class="se-check"><input type="checkbox" name="contentReady" value="1"{% if lesson.contentReady %} checked{% endif %}>这节课可以学习</label><small>勾选并保存后，学生可以学习这节课。</small></div>
     <h2>备课，学生看不到</h2>
     <div class="se-block-list" data-block-container="teacher">
       {% for block in teacherContentBlocks %}
-      <section class="se-block" data-content-block data-block-id="{{ block.id }}" data-audience="teacher" data-format="{{ block.format }}">
+      <section class="se-block is-collapsed" data-content-block data-block-id="{{ block.id }}" data-audience="teacher" data-format="{{ block.format }}">
         <div class="se-block-title">
-          <label>标题<input type="text" maxlength="120" value="{{ block.title }}" data-block-title required></label>
-          <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+          <label>{% if block.id == 'lessonTitle' %}课时标题{% else %}标题{% endif %}<input type="text" maxlength="120" value="{{ block.title }}" data-block-title required></label>
+          <label>分类<select data-block-format>
+            <option value="markdown"{% if block.format == 'markdown' %} selected{% endif %}>正文</option>
+            <option value="list"{% if block.format == 'list' %} selected{% endif %}>列表</option>
+            <option value="steps"{% if block.format == 'steps' %} selected{% endif %}>代码分步演示</option>
+            <option value="cover"{% if block.format == 'cover' %} selected{% endif %}>课时头图</option>
+          </select></label>
+          <div class="se-block-actions">
+            <button class="se-block-move" type="button" data-toggle-block>收起</button>
+            <button class="se-block-move" type="button" data-move-block="up">上移</button>
+            <button class="se-block-move" type="button" data-move-block="down">下移</button>
+            <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+          </div>
         </div>
-        <div class="se-block-copy"><label>配文<textarea id="content-{{ block.id }}" data-block-text data-markdown>{{ block.text }}</textarea></label></div>
-        {{ ai_bar(block.id, block.title, block.assetTasks) }}
+        <p class="se-steps-editor"{% if block.format != 'cover' %} hidden{% endif %} data-cover-note>这张图显示在课程章节标题下面，作为这节课的头图。用下面的配图生成或上传。</p>
+        <div class="se-block-copy"{% if block.format != 'markdown' and block.format != 'cover' %} hidden{% endif %}><label>配文<textarea id="content-{{ block.id }}" data-block-text{% if block.format == 'markdown' or block.format == 'cover' %} data-markdown{% endif %}>{{ block.text }}</textarea></label></div>
+        <div class="se-steps-editor"{% if block.format != 'list' %} hidden{% endif %} data-list-editor>
+          <p>一条写一项。学生页会显示成圆点列表。</p>
+          {% for line in block.listLines %}
+          <div class="se-step-card" data-list-card data-list-index="{{ loop.index }}">
+            <p class="se-line-head">第 {{ loop.index }} 条</p><textarea data-list-line>{{ line }}</textarea>
+            <button class="se-step-add" type="button" data-remove-list>删除这条</button>
+            {{ ai_bar(block.id ~ 'l' ~ loop.index, '第' ~ loop.index ~ '条', block.listAssetTasks[loop.index0]) }}
+          </div>
+          {% endfor %}
+          <button class="se-step-add" type="button" data-add-list>添加一条</button>
+        </div>
+        <div class="se-steps-editor"{% if block.format != 'steps' %} hidden{% endif %} data-steps-editor>
+          <p>一步写一件事。保存后学生页按步显示。</p>
+          {% for line in block.stepLines %}
+          <div class="se-step-card" data-step-card data-step-saved="1" data-step-index="{{ loop.index }}">
+            <p class="se-line-head">第 {{ loop.index }} 步</p><textarea data-step-line>{{ line }}</textarea>
+            {{ ai_bar(block.id ~ 's' ~ loop.index, '第' ~ loop.index ~ '步', block.stepAssetTasks[loop.index0]) }}
+          </div>
+          {% endfor %}
+          <button class="se-step-add" type="button" data-add-step>添加一步</button>
+        </div>
+        {% if block.format != 'steps' and block.format != 'list' %}{{ ai_bar(block.id, block.title, block.assetTasks) }}{% endif %}
       </section>
       {% endfor %}
     </div>
@@ -322,10 +428,30 @@
     <section class="se-block" data-content-block data-block-id="" data-audience="" data-format="markdown">
       <div class="se-block-title">
         <label>标题<input type="text" maxlength="120" value="新内容" data-block-title required></label>
-        <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+        <label>分类<select data-block-format>
+          <option value="markdown" selected>正文</option>
+          <option value="list">列表</option>
+          <option value="steps">代码分步演示</option>
+          <option value="cover">课时头图</option>
+        </select></label>
+        <div class="se-block-actions">
+          <button class="se-block-move" type="button" data-toggle-block>收起</button>
+          <button class="se-block-move" type="button" data-move-block="up">上移</button>
+          <button class="se-block-move" type="button" data-move-block="down">下移</button>
+          <button class="se-block-remove" type="button" data-remove-block>删除整个内容块</button>
+        </div>
       </div>
+      <p class="se-steps-editor" hidden data-cover-note>这张图显示在课程章节标题下面，作为这节课的头图。用下面的配图生成或上传。</p>
       <div class="se-block-copy"><label>配文<textarea data-block-text data-markdown></textarea></label></div>
-      <div class="se-ai" data-field="" data-label="" data-image-folder="{{ aiImageInboxPath }}" data-asset-folder="{{ aiAssetInboxPath }}">
+      <div class="se-steps-editor" hidden data-list-editor>
+        <p>一条写一项。学生页会显示成圆点列表。</p>
+        <button class="se-step-add" type="button" data-add-list>添加一条</button>
+      </div>
+      <div class="se-steps-editor" hidden data-steps-editor>
+        <p>一步写一件事。保存后才能生成或上传这一步的项目。</p>
+        <button class="se-step-add" type="button" data-add-step>添加一步</button>
+      </div>
+      <div class="se-ai" data-field="" data-label="">
         <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
@@ -350,6 +476,7 @@
     </div>
   </details>
   <button type="button" class="se-ai-task-action" data-ai="polish">AI文本润色</button>
+  <p class="se-ai-reason" data-ai-reason="polish" hidden></p>
   </div>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
@@ -429,23 +556,32 @@
       {% endif %}
     </div>
     <h3>项目中的角色素材</h3>
-    <p>显示项目里每个角色的当前造型；AI生成素材会自动追加到这里。</p>
-    <div data-start-project-sprites data-delete-url="{{ startingProjectSpriteDeleteUrl }}">
-      {% if startingProjectSprites and startingProjectSprites.length %}
+    <p>显示类型为角色的造型。道具会单独列在下面。</p>
+    <div data-start-project-sprites data-start-sprite-kind="character" data-delete-url="{{ startingProjectSpriteDeleteUrl }}">
       <div class="se-start-sprite-gallery" data-start-sprite-list>
-        {% for sprite in startingProjectSprites %}
-        <figure class="se-start-sprite" data-sprite-index="{{ sprite.index }}" data-sprite-id="{{ sprite.targetId }}" data-sprite-name="{{ sprite.name }}">
+        {% for sprite in startingProjectCharacters %}
+        <figure class="se-start-sprite" data-sprite-index="{{ sprite.index }}" data-sprite-id="{{ sprite.targetId }}" data-sprite-name="{{ sprite.name }}" data-sprite-type="character">
           <img src="{{ sprite.url }}" alt="{{ sprite.name }}" loading="lazy">
           <figcaption>{{ sprite.name }}</figcaption>
           <button type="button" class="se-start-sprite-delete" data-delete-start-sprite="{{ sprite.targetId }}">删除素材</button>
         </figure>
         {% endfor %}
       </div>
-      <p class="se-start-sprite-empty" data-start-sprite-empty hidden>项目中暂无角色素材。</p>
-      {% else %}
-      <div class="se-start-sprite-gallery" data-start-sprite-list></div>
-      <p class="se-start-sprite-empty" data-start-sprite-empty>项目中暂无角色素材。</p>
-      {% endif %}
+      <p class="se-start-sprite-empty" data-start-sprite-empty {% if startingProjectCharacters.length %}hidden{% endif %}>项目中暂无角色素材。</p>
+    </div>
+    <h3>项目中的道具素材</h3>
+    <p>素材类型选「道具」的图会放在这里，不会和角色混在一起。</p>
+    <div data-start-project-sprites data-start-sprite-kind="prop" data-delete-url="{{ startingProjectSpriteDeleteUrl }}">
+      <div class="se-start-sprite-gallery" data-start-sprite-list>
+        {% for sprite in startingProjectProps %}
+        <figure class="se-start-sprite" data-sprite-index="{{ sprite.index }}" data-sprite-id="{{ sprite.targetId }}" data-sprite-name="{{ sprite.name }}" data-sprite-type="prop">
+          <img src="{{ sprite.url }}" alt="{{ sprite.name }}" loading="lazy">
+          <figcaption>{{ sprite.name }}</figcaption>
+          <button type="button" class="se-start-sprite-delete" data-delete-start-sprite="{{ sprite.targetId }}">删除素材</button>
+        </figure>
+        {% endfor %}
+      </div>
+      <p class="se-start-sprite-empty" data-start-sprite-empty {% if startingProjectProps.length %}hidden{% endif %}>项目中暂无道具素材。</p>
     </div>
     <form method="post" enctype="multipart/form-data" action="{{ startingProjectUploadUrl }}">
       <label for="start-project-file">选择 .sb3 文件</label><input id="start-project-file" type="file" name="file" accept=".sb3,application/x.scratch.sb3,application/zip" required>
@@ -464,6 +600,9 @@
 <script>
 (function () {
   var form = document.querySelector('.se-form');
+  Array.prototype.forEach.call(form.querySelectorAll('[data-content-block].is-collapsed [data-toggle-block]'), function (button) {
+    button.textContent = '打开';
+  });
   if (!form) return;
   var deletedBlockIds = new Set();
   var startProjectUsage = document.querySelector('[data-start-project-usage]');
@@ -555,6 +694,130 @@
       imageDialogImage.removeAttribute('src');
     });
   }
+  var cuteFonts = [
+    ['ZCOOL KuaiLe', '快乐体'],
+    ['ZCOOL QingKe HuangYou', '黄油体'],
+    ['ZCOOL XiaoWei', '小薇体'],
+    ['Ma Shan Zheng', '毛笔楷'],
+    ['Liu Jian Mao Cao', '毛草体'],
+    ['Long Cang', '龙藏体'],
+    ['Wawati SC', '娃娃体'],
+    ['Yuanti SC', '圆体'],
+    ['Hannotate SC', '手札体']
+  ];
+  var cuteSizes = [16, 18, 20, 24, 28, 32, 40, 48];
+  function placeEditor(editor) {
+    var card = editor.closest('.se-step-card');
+    if (!card) return;
+    var head = card.querySelector('.se-line-head');
+    var before = head ? head.nextSibling : card.firstChild;
+    if (before !== editor) card.insertBefore(editor, before);
+  }
+  function editorController(editor) {
+    var textarea = editor.parentElement && editor.parentElement.querySelector('textarea');
+    var inst = window.jQuery && textarea && jQuery(textarea).data('vjEditorInstance');
+    return inst && inst.markdownEditor;
+  }
+  function wrapMarkdown(editor, open, close) {
+    var api = editorController(editor);
+    if (api && api.insert) {
+      api.insert(function (selected) {
+        var text = selected || '文字';
+        return {
+          targetValue: open + text + close,
+          select: true,
+          deviationStart: open.length,
+          deviationEnd: -close.length,
+        };
+      });
+      return;
+    }
+    var view = api && api.getEditorView && api.getEditorView();
+    if (view && view.state) {
+      var range = view.state.selection.main;
+      var picked = view.state.sliceDoc(range.from, range.to) || '文字';
+      view.dispatch(view.state.replaceSelection(open + picked + close));
+      return;
+    }
+  }
+  var toolbarCommands = {
+    '加粗': 'bold',
+    '下划线': 'underline',
+    '斜体': 'italic',
+    '删除线': 'strikeThrough',
+    '引用': 'quote',
+    '无序列表': 'unorderedList',
+    '有序列表': 'orderedList',
+    '任务列表': 'task',
+    '行内代码': 'codeRow',
+    '块级代码': 'code',
+    '链接': 'link',
+    '图片': 'image',
+    '表格': 'table',
+    '一级标题': 'h1',
+    '二级标题': 'h2',
+    '三级标题': 'h3',
+    '四级标题': 'h4',
+    '五级标题': 'h5',
+    '六级标题': 'h6'
+  };
+  form.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('button') : null;
+    if (!button || !form.contains(button) || button.classList.contains('se-md-font') || button.classList.contains('se-md-size')) return;
+    var editor = button.closest('.md-editor');
+    if (!editor) return;
+    var title = button.getAttribute('title') || button.getAttribute('aria-label') || '';
+    var command = toolbarCommands[title];
+    var color = /^#[0-9a-fA-F]{6}$/.test(title) ? title : '';
+    if (!command && !color) return;
+    var api = editorController(editor);
+    if (!api) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (color) wrapMarkdown(editor, '<font color="' + color + '">', '</font>');
+    else if (api.execCommand) api.execCommand(command);
+  }, true);
+  function ensureLineEditors(block) {
+    if (!window.jQuery) return;
+    Array.prototype.forEach.call(block.querySelectorAll('textarea[data-list-line], textarea[data-step-line]'), function (textarea) {
+      if (textarea.dataset.editorReady) return;
+      textarea.dataset.editorReady = '1';
+      textarea.setAttribute('data-markdown', '');
+      jQuery(textarea.parentElement || textarea).trigger('vjContentNew');
+    });
+  }
+  function mountFontTool(editor) {
+    var bar = editor.querySelector('.md-editor-toolbar-left') || editor.querySelector('.md-editor-toolbar');
+    if (!bar || bar.querySelector('.se-md-font')) return;
+    var select = document.createElement('select');
+    select.className = 'se-md-font';
+    select.title = '给选中的文字换字体';
+    select.innerHTML = '<option value="">字体</option>' + cuteFonts.map(function (item) {
+      return '<option value="' + item[0] + '" style="font-family:\'' + item[0] + '\',cursive">' + item[1] + '</option>';
+    }).join('');
+    select.addEventListener('mousedown', function (event) { event.stopPropagation(); });
+    select.addEventListener('change', function () {
+      var face = select.value;
+      select.value = '';
+      if (!face) return;
+      wrapMarkdown(editor, '<font face="' + face + '">', '</font>');
+    });
+    var size = document.createElement('select');
+    size.className = 'se-md-size';
+    size.title = '给选中的文字改字号';
+    size.innerHTML = '<option value="">字号</option>' + cuteSizes.map(function (item) {
+      return '<option value="' + item + '">' + item + '</option>';
+    }).join('');
+    size.addEventListener('mousedown', function (event) { event.stopPropagation(); });
+    size.addEventListener('change', function () {
+      var px = size.value;
+      size.value = '';
+      if (!px) return;
+      wrapMarkdown(editor, '<span style="font-size: ' + px + 'px">', '</span>');
+    });
+    bar.appendChild(select);
+    bar.appendChild(size);
+  }
   function textOf(target) {
     var el = typeof target === 'string' ? document.getElementById(target) : target;
     var editor = window.jQuery && jQuery(el).data('vjEditorInstance');
@@ -594,37 +857,47 @@
     figure.appendChild(button);
     return figure;
   }
-  function addStartProjectSprite(data) {
-    if (!data) return;
-    var gallery = document.querySelector('[data-start-project-sprites]');
+  function startSpriteGallery(kind) {
+    return document.querySelector('[data-start-sprite-kind="' + (kind === 'prop' ? 'prop' : 'character') + '"]');
+  }
+  function refreshStartSpriteEmpty(gallery) {
     if (!gallery) return;
     var list = gallery.querySelector('[data-start-sprite-list]');
     var empty = gallery.querySelector('[data-start-sprite-empty]');
-    if (!list) return;
+    if (empty && list) empty.hidden = list.children.length > 0;
+  }
+  function addStartProjectSprite(data) {
+    if (!data) return;
     var sprites = Array.isArray(data.sprites) ? data.sprites : [data];
     sprites.forEach(function (sprite) {
       if (!sprite || !sprite.spriteUrl || !sprite.spriteName) return;
-      var existing = list.querySelectorAll('[data-sprite-id]');
+      var gallery = startSpriteGallery(sprite.spriteType);
+      var list = gallery && gallery.querySelector('[data-start-sprite-list]');
+      if (!list) return;
+      var existing = document.querySelectorAll('[data-start-project-sprites] [data-sprite-id]');
       for (var i = 0; i < existing.length; i += 1) {
         if (existing[i].getAttribute('data-sprite-id') === String(sprite.spriteId)) return;
       }
       var figure = makeStartProjectSprite(sprite);
       if (figure) list.appendChild(figure);
+      refreshStartSpriteEmpty(gallery);
     });
-    if (empty) empty.hidden = true;
   }
   function renderStartProjectSprites(data) {
-    var gallery = document.querySelector('[data-start-project-sprites]');
-    var list = gallery && gallery.querySelector('[data-start-sprite-list]');
-    var empty = gallery && gallery.querySelector('[data-start-sprite-empty]');
     var sprites = data && Array.isArray(data.sprites) ? data.sprites : [];
-    if (!gallery || !list) return;
-    list.textContent = '';
-    sprites.forEach(function (sprite) {
-      var figure = makeStartProjectSprite(sprite);
-      if (figure) list.appendChild(figure);
+    ['character', 'prop'].forEach(function (kind) {
+      var gallery = startSpriteGallery(kind);
+      var list = gallery && gallery.querySelector('[data-start-sprite-list]');
+      if (!list) return;
+      list.textContent = '';
+      sprites.forEach(function (sprite) {
+        var spriteKind = sprite && sprite.spriteType === 'prop' ? 'prop' : 'character';
+        if (spriteKind !== kind) return;
+        var figure = makeStartProjectSprite(sprite);
+        if (figure) list.appendChild(figure);
+      });
+      refreshStartSpriteEmpty(gallery);
     });
-    if (empty) empty.hidden = list.children.length > 0;
   }
   function makeStartProjectBackdrop(backdrop) {
     if (!backdrop || !backdrop.backdropUrl || !backdrop.backdropName || !/^[a-f0-9]{64}$/.test(String(backdrop.backdropId || ''))
@@ -716,6 +989,88 @@
       button.disabled = false;
       button.textContent = '清理未引用文件';
       if (status) status.textContent = error.message || '清理失败，请刷新页面后重试。';
+    });
+  });
+  function stepDemoBody(box, action) {
+    var body = new FormData();
+    body.set('blockId', box.getAttribute('data-block-id') || '');
+    body.set('stepIndex', box.getAttribute('data-step-index') || '');
+    body.set('action', action);
+    return body;
+  }
+  function stepDemoPost(body) {
+    return fetch(form.getAttribute('data-step-demo-url'), {
+      method: 'POST', credentials: 'same-origin', headers: { Accept: 'application/json' }, body: body,
+    }).then(function (res) {
+      return res.text().then(function (raw) {
+        var data = {};
+        try { data = JSON.parse(raw); } catch (e) { data = { error: '请求失败。' }; }
+        if (!res.ok || data.error) throw new Error(data.error || '请求失败。');
+        return data;
+      });
+    });
+  }
+  function watchStepDemo(box) {
+    if (!box || box.dataset.stepWatching === '1') return;
+    box.dataset.stepWatching = '1';
+    var attempts = 0;
+    var note = box.querySelector('[data-step-note]');
+    function poll() {
+      if (box.dataset.stepWatching !== '1' || !document.body.contains(box)) return;
+      attempts += 1;
+      stepDemoPost(stepDemoBody(box, 'complete')).then(function (data) {
+        if (data.pending) {
+          if (note) note.textContent = '正在等待这一步的 sb3，文件到齐后会自动保存。';
+          if (attempts < 720) window.setTimeout(poll, 5000);
+          return;
+        }
+        window.location.reload();
+      }).catch(function (error) {
+        if (note) note.textContent = error.message || '自动保存失败。';
+      });
+    }
+    poll();
+  }
+  document.querySelectorAll('[data-step-demo][data-step-pending="1"]').forEach(watchStepDemo);
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-step-ai]') : null;
+    if (!button) return;
+    var box = button.closest('[data-step-demo]');
+    if (!box) return;
+    button.disabled = true;
+    var waiting = button.classList.contains('is-wait');
+    stepDemoPost(stepDemoBody(box, waiting ? 'cancel' : 'ai')).then(function () {
+      if (waiting) {
+        button.classList.remove('is-wait');
+        button.textContent = 'AI生成这一步';
+        button.disabled = false;
+        delete box.dataset.stepWatching;
+        return;
+      }
+      button.classList.add('is-wait');
+      button.textContent = 'AI生成 · 待处理（再点取消）';
+      button.disabled = false;
+      watchStepDemo(box);
+    }).catch(function (error) {
+      button.disabled = false;
+      window.alert(error.message || '生成任务没有建立。');
+    });
+  });
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest ? event.target.closest('[data-step-save]') : null;
+    if (!button) return;
+    var box = button.closest('[data-step-demo]');
+    var input = box && box.querySelector('[data-step-file]');
+    var file = input && input.files && input.files[0];
+    if (!box || !file) { window.alert('请先选择这一步的 .sb3 项目。'); return; }
+    button.disabled = true;
+    var body = stepDemoBody(box, 'upload');
+    body.set('file', file);
+    stepDemoPost(body).then(function () {
+      window.location.reload();
+    }).catch(function (error) {
+      button.disabled = false;
+      window.alert(error.message || '保存失败。');
     });
   });
   document.addEventListener('click', function (event) {
@@ -858,8 +1213,6 @@
     var maxAttempts = 720;
     var field = taskCard ? taskCard.getAttribute('data-task-id') : bar.getAttribute('data-field');
     var ownerField = taskCard ? taskCard.getAttribute('data-owner-field') : '';
-    var panel = bar.querySelector('[data-ai-asset-panel]');
-    var folder = taskCard && panel ? panel.getAttribute('data-asset-folder') : (bar.getAttribute('data-asset-folder') || '');
     var note = taskCard ? taskCard.querySelector('[data-asset-task-note]') : bar.querySelector('.se-ai-note');
     var button = taskCard ? taskCard.querySelector('[data-ai-task-retry]') : bar.querySelector('[data-ai="asset"]');
     function stop() { delete target.dataset.assetWatching; }
@@ -896,7 +1249,7 @@
             note.textContent = '暂时还没找到任务文件中的 PNG；卡片仍保留，可以修正文件后点“检查并回传”。';
             return;
           }
-          note.textContent = '等待 Codex 写入 ' + field + '.asset-1.png；文件出现后会自动加入起始项目。任务目录：' + folder + '。';
+          note.textContent = '等待写入 ' + field + '.asset-1.png；文件出现后会自动加入起始项目。';
           window.setTimeout(poll, 5000);
           return;
         }
@@ -939,7 +1292,7 @@
         }
         stop();
         if (button) button.hidden = false;
-        note.textContent = '自动回传失败：' + (error.message || '请检查任务目录里的 PNG。') + '。修正文件后可重试。';
+        note.textContent = '自动回传失败：' + (error.message || '请检查对应的 PNG。') + '。修正文件后可重试。';
       });
     }
     if (button) button.hidden = true;
@@ -953,7 +1306,6 @@
     var attempts = 0;
     var maxAttempts = 720;
     var field = bar.getAttribute('data-field');
-    var folder = bar.getAttribute('data-image-folder') || '';
     var note = bar.querySelector('.se-ai-note');
     function stop() { delete bar.dataset.imageWatching; }
     function poll() {
@@ -984,10 +1336,10 @@
         if (data.pending) {
           if (attempts >= maxAttempts) {
             stop();
-            note.textContent = '仍在等待任务目录中的 PNG；修正或补齐后刷新页面会继续自动检查。目录：' + folder + '。';
+            note.textContent = '仍在等待 PNG；修正或补齐后刷新页面会继续自动检查。';
             return;
           }
-          note.textContent = '正在等待 Codex 写入全部配图；PNG 齐全后会自动回传。任务目录：' + folder + '。';
+          note.textContent = '正在等待全部配图；PNG 齐全后会自动回传。';
           window.setTimeout(poll, 5000);
           return;
         }
@@ -1019,7 +1371,7 @@
         }
         stop();
         setAiStatus(bar, 'image', '回传失败', 'error');
-        note.textContent = '自动回传失败：' + (error.message || '请检查任务目录里的 PNG。') + '。修正文件后刷新页面重试，或点击配图按钮取消任务。';
+        note.textContent = '自动回传失败：' + (error.message || '请检查对应的 PNG。') + '。修正文件后刷新页面重试，或点击配图按钮取消任务。';
       });
     }
     poll();
@@ -1097,7 +1449,7 @@
       card.querySelector('[data-ai-task-cancel]').hidden = false;
       card.querySelector('[data-ai-task-remove]').hidden = true;
       Array.prototype.forEach.call(card.querySelectorAll('input, select, textarea'), function (input) { input.disabled = true; });
-      card.querySelector('[data-asset-task-note]').textContent = '任务文件：' + data.folder + '/' + data.file + '；按说明生成：' + (data.resultFiles || [data.resultFile]).join('、') + '。完成后自动加入起始项目并收起本卡。';
+      card.querySelector('[data-asset-task-note]').textContent = '任务已建立。按说明生成：' + (data.resultFiles || [data.resultFile]).join('、') + '。完成后自动加入起始项目并收起本卡。';
       startAssetWatcher(card);
     }).catch(function (error) {
       card.querySelector('[data-asset-task-note]').textContent = error.message || '创建任务失败。';
@@ -1253,6 +1605,103 @@
       updateAssetTaskSummary(taskPanel);
       return;
     }
+    function setBlockFold(block, collapsed) {
+      if (!block) return;
+      block.classList.toggle('is-collapsed', collapsed);
+      var toggle = block.querySelector('[data-toggle-block]');
+      if (toggle) toggle.textContent = collapsed ? '打开' : '收起';
+      if (!collapsed) ensureLineEditors(block);
+    }
+    var toggleAll = event.target.closest ? event.target.closest('[data-toggle-all]') : null;
+    if (toggleAll && form.contains(toggleAll)) {
+      var collapsed = toggleAll.getAttribute('data-toggle-all') === 'close';
+      Array.prototype.forEach.call(form.querySelectorAll('[data-content-block]'), function (block) {
+        setBlockFold(block, collapsed);
+      });
+      return;
+    }
+    var toggleButton = event.target.closest ? event.target.closest('[data-toggle-block]') : null;
+    if (toggleButton && form.contains(toggleButton)) {
+      var folding = toggleButton.closest('[data-content-block]');
+      setBlockFold(folding, !folding.classList.contains('is-collapsed'));
+      return;
+    }
+    var moveButton = event.target.closest ? event.target.closest('[data-move-block]') : null;
+    if (moveButton && form.contains(moveButton)) {
+      var moving = moveButton.closest('[data-content-block]');
+      var neighbor = moveButton.getAttribute('data-move-block') === 'up' ? moving.previousElementSibling : moving.nextElementSibling;
+      if (!moving || !neighbor || neighbor.getAttribute('data-content-block') === null && !neighbor.hasAttribute('data-content-block')) return;
+      if (!neighbor.hasAttribute('data-content-block')) return;
+      if (moveButton.getAttribute('data-move-block') === 'up') moving.parentNode.insertBefore(moving, neighbor);
+      else moving.parentNode.insertBefore(neighbor, moving);
+      return;
+    }
+    function renumberList(editor) {
+      Array.prototype.forEach.call(editor.querySelectorAll('[data-list-card]'), function (card, index) {
+        var label = card.querySelector('.se-line-head');
+        if (label) label.textContent = '第 ' + (index + 1) + ' 条';
+      });
+    }
+    var addList = event.target.closest ? event.target.closest('[data-add-list]') : null;
+    if (addList && form.contains(addList)) {
+      var listEditor = addList.closest('[data-list-editor]');
+      var listCard = document.createElement('div');
+      listCard.className = 'se-step-card';
+      listCard.setAttribute('data-list-card', '');
+      var listCount = 0;
+      Array.prototype.forEach.call(listEditor.querySelectorAll('[data-list-index]'), function (card) {
+        listCount = Math.max(listCount, Number(card.getAttribute('data-list-index')) || 0);
+      });
+      listCount += 1;
+      var listBlock = listEditor.closest('[data-content-block]');
+      listCard.setAttribute('data-list-index', String(listCount));
+      listCard.innerHTML = '<p class="se-line-head">第 ' + listCount + ' 条</p><textarea data-list-line data-markdown></textarea><button class="se-step-add" type="button" data-remove-list>删除这条</button>';
+      var listProto = document.getElementById('se-content-block-template').content.querySelector('.se-ai');
+      if (listProto && listBlock) {
+        var listBar = listProto.cloneNode(true);
+        listBar.dataset.field = listBlock.dataset.blockId + 'l' + listCount;
+        listBar.dataset.label = '第' + listCount + '条';
+        listCard.appendChild(listBar);
+      }
+      listEditor.insertBefore(listCard, addList);
+      var addedList = listCard.querySelector('textarea');
+      addedList.dataset.editorReady = '1';
+      if (window.jQuery) jQuery(addedList.parentElement || addedList).trigger('vjContentNew');
+      listCard.querySelector('textarea').focus();
+      return;
+    }
+    var removeList = event.target.closest ? event.target.closest('[data-remove-list]') : null;
+    if (removeList && form.contains(removeList)) {
+      var removing = removeList.closest('[data-list-card]');
+      var removingEditor = removing.closest('[data-list-editor]');
+      removing.remove();
+      renumberList(removingEditor);
+      return;
+    }
+    var addStep = event.target.closest ? event.target.closest('[data-add-step]') : null;
+    if (addStep && form.contains(addStep)) {
+      var editor = addStep.closest('[data-steps-editor]');
+      var card = document.createElement('div');
+      card.className = 'se-step-card';
+      card.setAttribute('data-step-card', '');
+      var count = editor.querySelectorAll('[data-step-line]').length + 1;
+      var block = editor.closest('[data-content-block]');
+      card.setAttribute('data-step-index', String(count));
+      card.innerHTML = '<p class="se-line-head">第 ' + count + ' 步</p><textarea data-step-line data-markdown></textarea><p>保存后才能生成或上传这一步的项目。</p>';
+      var proto = document.getElementById('se-content-block-template').content.querySelector('.se-ai');
+      if (proto) {
+        var bar = proto.cloneNode(true);
+        bar.dataset.field = block.dataset.blockId + 's' + count;
+        bar.dataset.label = '第' + count + '步';
+        card.appendChild(bar);
+      }
+      editor.insertBefore(card, addStep);
+      var addedStep = card.querySelector('textarea');
+      addedStep.dataset.editorReady = '1';
+      if (window.jQuery) jQuery(addedStep.parentElement || addedStep).trigger('vjContentNew');
+      addedStep.focus();
+      return;
+    }
     var addButton = event.target.closest ? event.target.closest('[data-add-block]') : null;
     if (addButton) {
       var template = document.getElementById('se-content-block-template');
@@ -1282,25 +1731,108 @@
       var title = block.querySelector('[data-block-title]').value.trim() || '未命名内容';
       if (!window.confirm('确定删除“' + title + '”这个内容块吗？保存后会一起删除正文、配图、素材和待处理任务。')) return;
       deletedBlockIds.add(block.dataset.blockId);
-      if (['outcomes', 'knowledge', 'steps', 'tweak'].indexOf(block.dataset.blockId) >= 0) {
-        var ready = form.querySelector('[name="contentReady"]');
-        if (ready) ready.checked = false;
-      }
       if (window.jQuery) jQuery(block).trigger('vjContentRemove');
       block.remove();
       return;
+    }
+  });
+  function listText(block) {
+    return Array.prototype.map.call(block.querySelectorAll('[data-list-line]'), function (input) {
+      return textOf(input).trim();
+    }).filter(Boolean).join('\n\n<!--item-->\n\n');
+  }
+  function plainLines(value) {
+    return String(value || '').split(/\r?\n/).map(function (item) {
+      return item.replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').replace(/^\d+\s*[.、]\s*/, '').trim();
+    }).filter(Boolean);
+  }
+  function fillList(block) {
+    var editor = block.querySelector('[data-list-editor]');
+    if (!editor || editor.querySelector('[data-list-line]')) return;
+    var addList = editor.querySelector('[data-add-list]');
+    plainLines(textOf(block.querySelector('[data-block-text]'))).forEach(function (line, index) {
+      var card = document.createElement('div');
+      card.className = 'se-step-card';
+      card.setAttribute('data-list-card', '');
+      card.setAttribute('data-list-index', String(index + 1));
+      card.innerHTML = '<p class="se-line-head">第 ' + (index + 1) + ' 条</p><textarea data-list-line data-markdown></textarea><button class="se-step-add" type="button" data-remove-list>删除这条</button>';
+      var listProto = document.getElementById('se-content-block-template').content.querySelector('.se-ai');
+      if (listProto) {
+        var listBar = listProto.cloneNode(true);
+        listBar.dataset.field = block.dataset.blockId + 'l' + (index + 1);
+        listBar.dataset.label = '第' + (index + 1) + '条';
+        card.appendChild(listBar);
+      }
+      card.querySelector('textarea').value = line;
+      editor.insertBefore(card, addList);
+      var addedListLine = card.querySelector('textarea');
+      addedListLine.dataset.editorReady = '1';
+      if (window.jQuery) jQuery(addedListLine.parentElement || addedListLine).trigger('vjContentNew');
+    });
+  }
+  function stepText(block) {
+    return Array.prototype.map.call(block.querySelectorAll('[data-step-line]'), function (input, index) {
+      var line = textOf(input).trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '');
+      return line;
+    }).filter(Boolean).join('\n\n<!--step-->\n\n');
+  }
+  function fillSteps(block) {
+    var editor = block.querySelector('[data-steps-editor]');
+    if (!editor || editor.querySelector('[data-step-line]')) return;
+    var textarea = block.querySelector('[data-block-text]');
+    var raw = textOf(textarea);
+    var parts = raw.indexOf('<!--step-->') >= 0 ? raw.split('<!--step-->') : raw.split(/\r?\n/);
+    var lines = parts.map(function (item) {
+      return item.trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').replace(/^\d+\s*[.、]\s*/, '').trim();
+    }).filter(Boolean);
+    var addStep = editor.querySelector('[data-add-step]');
+    lines.forEach(function (line, index) {
+      var card = document.createElement('div');
+      card.className = 'se-step-card';
+      card.setAttribute('data-step-card', '');
+      card.innerHTML = '<p class="se-line-head">第 ' + (index + 1) + ' 步</p><textarea data-step-line data-markdown></textarea><p>保存后才能生成或上传这一步的项目。</p>';
+      card.querySelector('textarea').value = line;
+      editor.insertBefore(card, addStep);
+      var addedStepLine = card.querySelector('textarea');
+      addedStepLine.dataset.editorReady = '1';
+      if (window.jQuery) jQuery(addedStepLine.parentElement || addedStepLine).trigger('vjContentNew');
+    });
+  }
+  form.addEventListener('change', function (event) {
+    var formatSelect = event.target.closest ? event.target.closest('[data-block-format]') : null;
+    if (!formatSelect || !form.contains(formatSelect)) return;
+    var block = formatSelect.closest('[data-content-block]');
+    var copy = block.querySelector('.se-block-copy');
+    var editor = block.querySelector('[data-steps-editor]');
+    var listEditor = block.querySelector('[data-list-editor]');
+    var textarea = block.querySelector('[data-block-text]');
+    var previous = block.dataset.format;
+    var plain = previous === 'steps' ? stepText(block) : previous === 'list' ? listText(block) : textOf(textarea);
+    if (textarea) writeText(textarea, plain);
+    block.dataset.format = formatSelect.value;
+    if (copy) copy.hidden = formatSelect.value !== 'markdown' && formatSelect.value !== 'cover';
+    if (editor) editor.hidden = formatSelect.value !== 'steps';
+    if (listEditor) listEditor.hidden = formatSelect.value !== 'list';
+    var coverNote = block.querySelector('[data-cover-note]');
+    if (coverNote) coverNote.hidden = formatSelect.value !== 'cover';
+    if (formatSelect.value === 'steps') fillSteps(block);
+    if (formatSelect.value === 'list') fillList(block);
+    if ((formatSelect.value === 'markdown' || formatSelect.value === 'cover') && textarea && !textarea.hasAttribute('data-markdown')) {
+      textarea.setAttribute('data-markdown', '');
+      if (window.jQuery) jQuery(textarea.parentElement || textarea).trigger('vjContentNew');
     }
   });
   form.addEventListener('submit', function () {
     var blocks = Array.prototype.map.call(form.querySelectorAll('[data-content-block]'), function (block) {
       var textarea = block.querySelector('[data-block-text]');
       var title = block.querySelector('[data-block-title]');
+      var format = (block.querySelector('[data-block-format]') || {}).value || block.dataset.format;
       return {
         id: block.dataset.blockId,
         title: title.value.trim(),
-        text: textOf(textarea.id),
+        text: format === 'steps' ? stepText(block) : format === 'list' ? listText(block) : textOf(textarea.id),
         audience: block.dataset.audience,
-        format: block.dataset.format,
+        format: format,
         assetTasks: Array.prototype.map.call(block.querySelectorAll('[data-asset-task]'), function (card) {
           return {
             id: card.getAttribute('data-task-id'),
@@ -1310,10 +1842,14 @@
             name: card.querySelector('[data-asset-name]').value.trim(),
             type: card.querySelector('[data-asset-type]').value,
             status: card.getAttribute('data-task-status') || 'draft',
+            stepIndex: Number((card.closest('[data-step-card]') || card.closest('[data-list-card]') || {}).getAttribute?.('data-step-index') || (card.closest('[data-list-card]') || {}).getAttribute?.('data-list-index')) || undefined,
           };
         }),
       };
     });
+    var lessonTitle = form.querySelector('[data-block-id="lessonTitle"] [data-block-title]');
+    var titleInput = form.querySelector('[name="title"]');
+    if (lessonTitle && titleInput) titleInput.value = lessonTitle.value.trim();
     form.querySelector('[name="contentBlocksJson"]').value = JSON.stringify(blocks);
     form.querySelector('[name="deletedBlockIdsJson"]').value = JSON.stringify(Array.from(deletedBlockIds));
   });
@@ -1385,15 +1921,23 @@
       return;
     }
     var block = bar.closest('[data-content-block]');
-    var textInput = block ? block.querySelector('[data-block-text]') : field;
-    var source = textOf(textInput).trim();
+    var stepLine = bar.closest('[data-step-card]') ? bar.closest('[data-step-card]').querySelector('[data-step-line]') : null;
+    var listLine = bar.closest('[data-list-card]') ? bar.closest('[data-list-card]').querySelector('[data-list-line]') : null;
+    var textInput = listLine || stepLine || (block ? block.querySelector('[data-block-text]') : field);
+    var format = block ? ((block.querySelector('[data-block-format]') || {}).value || block.dataset.format) : '';
+    var titleText = block ? (block.querySelector('[data-block-title]').value || '').trim() : '';
+    var source = textOf(textInput).trim() || (format === 'cover' ? titleText : '');
     if (!source) {
       note.textContent = '先写一点内容。';
       return;
     }
     var buttons = bar.querySelectorAll('button');
     Array.prototype.forEach.call(buttons, function (item) { item.disabled = true; });
-    if (action === 'polish') setAiStatus(bar, action, '正在润色…', 'working');
+    if (action === 'polish') {
+      setAiStatus(bar, action, '正在润色…', 'working');
+      var oldReason = bar.querySelector('[data-ai-reason="polish"]');
+      if (oldReason) { oldReason.hidden = true; oldReason.textContent = ''; }
+    }
     if (action === 'image') setAiStatus(bar, action, '正在创建任务…', 'working');
     note.textContent = action === 'polish' ? '正在润色…' : '正在把任务写到本地…';
     var body = new URLSearchParams();
@@ -1421,7 +1965,12 @@
       return res.text().then(function (raw) {
         var data = {};
         try { data = JSON.parse(raw); } catch (e) { data = { error: 'AI 请求失败。' }; }
-        if (!res.ok || data.error) throw new Error(data.error || data.detail || 'AI 请求失败。');
+        if (!res.ok || data.error || data.detail) {
+          var detail = data.error || data.detail || '';
+          if (detail && typeof detail !== 'string') detail = detail.msg || '';
+          var plain = String(raw || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+          throw new Error(String(detail || plain || ('AI 请求失败（HTTP ' + res.status + '）')).slice(0, 180));
+        }
         return data;
       });
     }).then(function (data) {
@@ -1434,15 +1983,19 @@
       button.classList.remove('is-done');
       button.classList.add('is-wait');
       button.title = '再次点击取消任务';
-      bar.setAttribute('data-image-folder', data.folder);
       button.textContent = 'AI配图 · 待处理（再点取消）';
       setAiStatus(bar, action, '待处理 · 再点取消', 'waiting');
-      note.textContent = '任务文件：' + data.folder + '/' + data.file + '；等待 Codex 写入 ' + (data.resultFiles || [data.resultFile]).join('、') + '，PNG 齐全后会自动回传。';
+      note.textContent = '任务已建立。等待写入 ' + (data.resultFiles || [data.resultFile]).join('、') + '，PNG 齐全后会自动回传。';
       startImageWatcher(bar);
     }).catch(function (error) {
-      if (action === 'polish') setAiStatus(bar, action, '失败 · 可重试', 'error');
+      var reason = error.message || 'AI 请求失败。';
+      if (action === 'polish') {
+        setAiStatus(bar, action, '失败 · 可重试', 'error');
+        var reasonEl = bar.querySelector('[data-ai-reason="polish"]');
+        if (reasonEl) { reasonEl.hidden = false; reasonEl.textContent = reason; }
+      }
       if (action === 'image') setAiStatus(bar, action, '启动失败 · 可重试', 'error');
-      note.textContent = error.message || 'AI 请求失败。';
+      note.textContent = reason;
     }).then(function () {
       Array.prototype.forEach.call(buttons, function (item) { item.disabled = false; });
     });
@@ -1457,6 +2010,19 @@
   Array.prototype.forEach.call(form.querySelectorAll('.se-ai button[data-ai="image"].is-wait'), function (button) {
     startImageWatcher(button.closest('.se-ai'));
   });
+  Array.prototype.forEach.call(form.querySelectorAll('.md-editor'), function (editor) {
+    placeEditor(editor);
+    mountFontTool(editor);
+  });
+  if (window.MutationObserver) {
+    var fontObserver = new MutationObserver(function () {
+      Array.prototype.forEach.call(form.querySelectorAll('.md-editor'), function (editor) {
+        placeEditor(editor);
+        mountFontTool(editor);
+      });
+    });
+    fontObserver.observe(form, { childList: true, subtree: true });
+  }
 })();
 </script>
 {% endblock %}

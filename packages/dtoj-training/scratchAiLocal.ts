@@ -129,14 +129,98 @@ function assetTaskFromText(taskText: string): ScratchAiAssetTask {
     return { settings, taskItems: items, completedCount: 0 };
 }
 
-export function scratchAiInbox(lessonId: string) {
-    const root = process.env.SCRATCH_AI_INBOX
+export function scratchAiInboxRoot() {
+    return process.env.SCRATCH_AI_INBOX
         || path.join(process.cwd(), 'packages/dtoj-training/scratch-ai-inbox');
-    return path.join(root, lessonId);
+}
+
+export function scratchAiInbox(lessonId: string) {
+    return path.join(scratchAiInboxRoot(), lessonId);
 }
 
 function scratchAiKindInbox(lessonId: string, kind: 'image' | 'asset') {
     return path.join(scratchAiInbox(lessonId), kind === 'image' ? 'images' : 'assets');
+}
+
+function scratchStepInbox(lessonId: string) {
+    return path.join(scratchAiInbox(lessonId), 'steps');
+}
+
+export function scratchStepTaskPaths(lessonId: string, blockId: string, index: number) {
+    if ((!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(blockId) && !/^block[a-f0-9]{12}$/i.test(blockId))
+        || !Number.isInteger(index) || index < 1 || index > 30) return null;
+    const dir = scratchStepInbox(lessonId);
+    const base = `${blockId}.step-${index}`;
+    return { dir, task: path.join(dir, `${base}.md`), result: path.join(dir, `${base}.sb3`) };
+}
+
+export async function writeScratchStepTask(input: {
+    lessonId: string, blockId: string, index: number, course: string, lesson: string, title: string, lines: string[],
+    sprites?: string[], backdrops?: string[],
+}) {
+    const paths = scratchStepTaskPaths(input.lessonId, input.blockId, input.index);
+    if (!paths) throw new Error('这一步不能生成。');
+    await fs.mkdir(paths.dir, { recursive: true });
+    const steps = input.lines.map((line, index) => `${index + 1}. ${line}${index + 1 === input.index ? '（本步要生成）' : ''}`).join('\n');
+    const resultName = `${input.blockId}.step-${input.index}.sb3`;
+    const hostRoot = process.env.SCRATCH_AI_HOST_INBOX
+        || '/Users/hanshilin/Desktop/hanshilin/magao/NOI/Hydro-magao/packages/dtoj-training/scratch-ai-inbox';
+    const resultPath = path.join(hostRoot, input.lessonId, 'steps', resultName);
+    const task = [
+        `# ${input.title} · 第 ${input.index} 步`,
+        '',
+        `课程：${input.course}`,
+        `课时：${input.lesson}`,
+        `结果文件名：${resultName}`,
+        `结果路径：${resultPath}`,
+        '',
+        '请用 Codex 阅读本任务，按本课实际步骤生成一个 Scratch 3 的 .sb3，不要套用固定课例。',
+        '只做到标了「本步要生成」的这一步，包含前面各步已经完成的效果，不要提前做后面的步骤。',
+        '舞台、角色和积木都要能在 Scratch 里打开并运行。角色、道具、背景使用下面列出的已有素材名称；没有列出的就按课文新建。',
+        '完成后把 .sb3 写到「结果路径」，文件名必须与「结果文件名」一致。不要只写说明。',
+        '',
+        '## 已有角色',
+        (input.sprites && input.sprites.length ? input.sprites.map((name) => `- ${name}`).join('\n') : '- 无'),
+        '',
+        '## 已有背景',
+        (input.backdrops && input.backdrops.length ? input.backdrops.map((name) => `- ${name}`).join('\n') : '- 无'),
+        '',
+        '## 分步做',
+        steps,
+        '',
+    ].join('\n');
+    await fs.writeFile(paths.task, task, 'utf8');
+    return { file: `${input.blockId}.step-${input.index}.md`, resultFile: resultName };
+}
+
+export async function scratchStepTaskPending(lessonId: string, blockId: string, index: number) {
+    const paths = scratchStepTaskPaths(lessonId, blockId, index);
+    if (!paths) return false;
+    try {
+        await fs.access(paths.task);
+        return true;
+    } catch (error: any) {
+        if (error?.code === 'ENOENT') return false;
+        throw error;
+    }
+}
+
+export async function readScratchStepResult(lessonId: string, blockId: string, index: number) {
+    const paths = scratchStepTaskPaths(lessonId, blockId, index);
+    if (!paths) return null;
+    try {
+        return await fs.readFile(paths.result);
+    } catch (error: any) {
+        if (error?.code === 'ENOENT') return null;
+        throw error;
+    }
+}
+
+export async function removeScratchStepTask(lessonId: string, blockId: string, index: number) {
+    const paths = scratchStepTaskPaths(lessonId, blockId, index);
+    if (!paths) return;
+    await fs.rm(paths.task, { force: true });
+    await fs.rm(paths.result, { force: true });
 }
 
 export function scratchAiHostHint(lessonId: string, kind?: 'image' | 'asset') {

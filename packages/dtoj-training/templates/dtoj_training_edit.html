@@ -48,6 +48,7 @@
     font-weight: 700;
     line-height: 1.6;
   }
+  .dtoj-plan [hidden] { display: none !important; }
   .dtoj-plan label {
     display: flex;
     flex-direction: column;
@@ -294,6 +295,12 @@
                 <option value="scratch"{% if language == 'scratch' %} selected{% endif %}>Scratch</option>
               </select>
             </label>
+            <label data-cpp-task{% if language != 'cpp' %} hidden{% endif %}>题目类型
+              <select>
+                <option value="program" selected>C++编程题</option>
+              </select>
+            </label>
+            <p class="dtoj-plan-note" data-cpp-task-note{% if language != 'cpp' %} hidden{% endif %}>C++ 训练只有编程题，按章节从题库选题做评测。</p>
             <label data-python-task{% if language != 'python' %} hidden{% endif %}>题目类型
               <select name="pythonTask">
                 <option value=""{% if not pythonTask %} selected{% endif %}>请选择</option>
@@ -302,7 +309,7 @@
                 <option value="teach"{% if pythonTask == 'teach' %} selected{% endif %}>Python教学题</option>
               </select>
             </label>
-            <p class="dtoj-plan-note" data-python-task-note{% if language != 'python' %} hidden{% endif %}>海龟画图题和编程题按章节从题库选题。教学题用下方的逐课教学内容，页面按教学题来排。</p>
+            <p class="dtoj-plan-note" data-python-task-note{% if language != 'python' %} hidden{% endif %}>海龟画图题、编程题和教学题都按章节从题库选题。教学题的页面按教学课来排。</p>
             <div class="dtoj-plan-meta">
               <div class="dtoj-tag-field" data-field="direction">
                 <span>{{ directionLabel }}</span>
@@ -390,13 +397,7 @@
             </div>
           </div>
         </section>
-        {% if language == 'python' %}
-        <section data-python-lessons{% if pythonTask != 'teach' %} hidden{% endif %}>
-          <h2>逐课教学内容</h2>
-          <p class="dtoj-plan-note">课时按章节编号关联。每课支持 2 课时、学习目标、关键概念、课堂活动、原创练习、示例代码和资料链接。请编辑下面的 JSON；学生的手动完成状态会独立保存，不受修改讲义影响。</p>
-          <label>课时 JSON<textarea class="dtoj-lesson-json" name="lessonJson" rows="24" spellcheck="false">{{ lessonJson }}</textarea></label>
-        </section>
-        {% else %}<input type="hidden" name="lessonJson" value="{{ lessonJson }}">{% endif %}
+        <input type="hidden" name="lessonJson" value="{{ lessonJson }}">
         <div class="dtoj-plan-actions">
           <button class="dtoj-plan-save" type="submit" name="operation" value="save">保存</button>
           <button class="dtoj-plan-save" type="button" data-back="{{ backUrl }}" data-dtoj-back-same="{{ backUrl }}" data-dtoj-back-escape="{% if language == 'python' %}/training/python/{% elif language == 'scratch' %}/training/scratch{% else %}/training/{% endif %}">返回训练</button>
@@ -419,16 +420,17 @@
           var language = form.querySelector('[name="language"]');
           var task = form.querySelector('[data-python-task]');
           var taskNote = form.querySelector('[data-python-task-note]');
-          var taskSelect = form.querySelector('[name="pythonTask"]');
-          var lessons = form.querySelector('[data-python-lessons]');
+          var cppTask = form.querySelector('[data-cpp-task]');
+          var cppNote = form.querySelector('[data-cpp-task-note]');
           function syncPythonTask() {
             var python = language && language.value === 'python';
+            var cpp = !language || language.value === 'cpp';
             if (task) task.hidden = !python;
             if (taskNote) taskNote.hidden = !python;
-            if (lessons) lessons.hidden = !python || !taskSelect || taskSelect.value !== 'teach';
+            if (cppTask) cppTask.hidden = !cpp;
+            if (cppNote) cppNote.hidden = !cpp;
           }
           if (language) language.addEventListener('change', syncPythonTask);
-          if (taskSelect) taskSelect.addEventListener('change', syncPythonTask);
           syncPythonTask();
           form.addEventListener('submit', function (ev) {
             var sub = ev.submitter;

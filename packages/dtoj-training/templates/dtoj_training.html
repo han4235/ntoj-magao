@@ -684,8 +684,7 @@
           </nav>
         </div>
         {% if canCreate or canSeedCurriculum %}<div class="dtoj-train-head-actions">
-          {% if canSeedCurriculum and language == 'scratch' %}<a class="dtoj-train-new" href="{{ url('dtoj_scratch_plan') }}">添加 Scratch 课程计划</a>{% elif canSeedCurriculum %}<form method="post" action="{{ pythonTrainingUrl }}" onsubmit="return confirm('将只补充当前域里缺失的 4 门 Python 课程，不覆盖已有课程和学习进度。继续吗？')"><button class="dtoj-train-new dtoj-train-seed" type="submit" name="operation" value="createCurriculum">添加 Python 课程计划</button></form>{% endif %}
-          {% if canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建训练</a>{% endif %}
+          {% if language == 'scratch' and (canCreate or canSeedCurriculum) %}<a class="dtoj-train-new" href="{{ url('dtoj_scratch_course_create') }}">新建计划</a>{% elif canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建计划</a>{% endif %}
         </div>{% endif %}
       </header>
       {% if curriculumNotice %}<p class="dtoj-train-empty-note" role="status">{{ curriculumNotice }}</p>{% endif %}

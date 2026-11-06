@@ -29,6 +29,8 @@
   }
   .dtoj-problem .problem-content { margin-top: 20px; }
   .dtoj-problem .typo { color: var(--ink); font-size: 16px; line-height: 1.85; }
+  .dtoj-problem .typo.sl-body-copy { font-family: "SimSun", "Songti SC", serif; font-size: 20px; line-height: 1.8; }
+  .dtoj-problem .typo li.sl-list-copy,.dtoj-problem .typo h3.sl-step-heading,.dtoj-problem .typo.sl-step-copy { color: #1a7f37; font-family: "Yuanti SC", sans-serif; font-size: 20px; line-height: 1.8; }
   .dtoj-problem .typo h2, .dtoj-problem .typo h3 {
     margin: 32px 0 8px; color: var(--ink);
     font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
@@ -77,15 +79,24 @@
   }
   .dtoj-problem .section--problem-sidebar a.menu__link:hover { background: #f4f7fb; color: #243044; }
   .sl-preview { display: block; width: 100%; height: auto; margin-top: 10px; border: 1px solid #dce4eb; border-radius: 12px; }
-  .sl-story-gallery { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 16px; margin: 14px 0 20px; }
-  .sl-story-figure { flex: 1 1 480px; min-width: min(220px, 100%); max-width: 720px; margin: 0; }
+  .sl-story-gallery { display: flex; flex-direction: column; align-items: stretch; gap: 16px; margin: 14px 0 20px; }
+  .sl-story-figure { flex: 0 0 auto; width: 100%; min-width: 0; max-width: none; margin: 0; }
   .sl-story-image { display: block; width: 100%; height: auto; border: 1px solid #dce4eb; border-radius: 12px; }
-  .sl-step-gallery .sl-story-figure { flex: 0 1 360px; max-width: 360px; }
-  .sl-cover-gallery .sl-story-figure { flex: 1 1 100%; max-width: none; }
+  .sl-story-gallery.sl-list-gallery,.sl-story-gallery.sl-step-gallery { flex-direction: row; flex-wrap: wrap; align-items: flex-start; }
+  .sl-list-gallery .sl-story-figure,.sl-step-gallery .sl-story-figure { flex: 0 1 340px; width: 340px; min-width: 0; max-width: 100%; }
+  .sl-list-gallery .sl-story-image,.sl-step-gallery .sl-story-image { height: auto; object-fit: contain; border: 0; border-radius: 0; background: transparent; }
+  .sl-material-row { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .sl-material-asset-gallery { display: flex; justify-content: flex-start; margin: 0; }
+  .sl-material-asset-figure { width: 100%; max-width: 240px; margin: 0; }
+  .sl-material-asset-image { display: block; width: 100%; height: 180px; object-fit: contain; border: 1px solid #dce4eb; border-radius: 12px; background: #f4f7fb; }
   .sl-cover-gallery .sl-story-image { height: auto; object-fit: contain; }
   @media (max-width: 980px) {
     .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
     .dtoj-problem-main { padding: 16px; }
+  }
+  @media (max-width: 640px) {
+    .sl-material-row { gap: 10px; }
+    .sl-material-asset-image { height: 112px; }
   }
 </style>
 <div class="row">
@@ -111,18 +122,34 @@
                 <section class="sl-story-block">
                   {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
                   {% if block.format == 'list' and block.lines.length %}
-                  <ul>{% for item in block.lines %}<li>{{ item|markdown|safe }}{% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-step-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}</li>{% endfor %}</ul>
+                  <ul>
+                    {% for item in block.lines %}
+                    <li class="sl-list-copy">
+                      {% if block.lineAssetUrls and block.lineAssetUrls[loop.index0].length %}
+                      <div class="sl-material-row">
+                        <div>{{ item|markdown|safe }}</div>
+                        <div class="sl-material-asset-gallery">
+                          {% for imageUrl in block.lineAssetUrls[loop.index0] %}<figure class="sl-material-asset-figure"><img class="sl-material-asset-image" src="{{ imageUrl }}" alt="{{ item }}素材预览"></figure>{% endfor %}
+                        </div>
+                      </div>
+                      {% else %}
+                      {{ item|markdown|safe }}
+                      {% endif %}
+                      {% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-list-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}
+                    </li>
+                    {% endfor %}
+                  </ul>
                   {% elif block.format == 'steps' and block.lines.length %}
                   {% for item in block.lines %}
-                  <h3>第 {{ loop.index }} 步</h3>
-                  <div class="typo richmedia">{{ item|markdown|safe }}</div>
+                  <h3 class="sl-step-heading">第 {{ loop.index }} 步</h3>
+                  <div class="typo richmedia sl-step-copy">{{ item|markdown|safe }}</div>
                   {% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-step-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}
                   {% if loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}">运行本步 · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
                   {% endfor %}
                   {% elif block.text %}
-                  <div class="typo richmedia">{{ block.text|markdown|safe }}</div>
+                  <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text|markdown|safe }}</div>
                   {% endif %}
-                  {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
+                  {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery{% if block.format == 'list' %} sl-list-gallery{% endif %}">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
                 </section>
                 {% endfor %}
                 {% if canEdit and lesson.teacherContentBlocks.length %}
@@ -131,18 +158,34 @@
                 <section class="sl-story-block">
                   {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
                   {% if block.format == 'list' and block.lines.length %}
-                  <ul>{% for item in block.lines %}<li>{{ item|markdown|safe }}{% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-step-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}</li>{% endfor %}</ul>
+                  <ul>
+                    {% for item in block.lines %}
+                    <li class="sl-list-copy">
+                      {% if block.lineAssetUrls and block.lineAssetUrls[loop.index0].length %}
+                      <div class="sl-material-row">
+                        <div>{{ item|markdown|safe }}</div>
+                        <div class="sl-material-asset-gallery">
+                          {% for imageUrl in block.lineAssetUrls[loop.index0] %}<figure class="sl-material-asset-figure"><img class="sl-material-asset-image" src="{{ imageUrl }}" alt="{{ item }}素材预览"></figure>{% endfor %}
+                        </div>
+                      </div>
+                      {% else %}
+                      {{ item|markdown|safe }}
+                      {% endif %}
+                      {% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-list-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}
+                    </li>
+                    {% endfor %}
+                  </ul>
                   {% elif block.format == 'steps' and block.lines.length %}
                   {% for item in block.lines %}
-                  <h3>第 {{ loop.index }} 步</h3>
-                  <div class="typo richmedia">{{ item|markdown|safe }}</div>
+                  <h3 class="sl-step-heading">第 {{ loop.index }} 步</h3>
+                  <div class="typo richmedia sl-step-copy">{{ item|markdown|safe }}</div>
                   {% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-step-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}
                   {% if loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}">运行本步 · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
                   {% endfor %}
                   {% elif block.text %}
-                  <div class="typo richmedia">{{ block.text|markdown|safe }}</div>
+                  <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text|markdown|safe }}</div>
                   {% endif %}
-                  {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
+                  {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery{% if block.format == 'list' %} sl-list-gallery{% endif %}">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
                 </section>
                 {% endfor %}
                 {% endif %}

@@ -174,7 +174,7 @@
         if (!response.ok) throw new Error(`载入草稿失败（HTTP ${response.status}）`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         await vm.loadProject(bytes);
-        if (demo && !saveStart) {
+        if (demo) {
             if (typeof vm.start === 'function') vm.start();
             vm.greenFlag();
             setStatus('正在运行这一步。可以看积木，也可以在舞台上观察效果。');

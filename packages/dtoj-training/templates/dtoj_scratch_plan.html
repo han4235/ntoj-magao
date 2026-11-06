@@ -17,6 +17,7 @@
   .sp input::placeholder, .sp textarea::placeholder { color: #8b95a3; }
   .sp input.is-missing, .sp textarea.is-missing { border-color: #8a1f1f; background: #fff6f6; }
   .sp textarea { min-height: 88px; resize: vertical; }
+  .sp .sc-limit { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; align-items: end; }
   .sp-row { display: grid; grid-template-columns: 1fr 220px; gap: 12px; }
   .sp-error { margin: 0; color: #8a1f1f; font-weight: 700; }
   .sp button, .sp-back {
@@ -39,34 +40,57 @@
     <div class="dtoj-shell dtoj-train">
       <header class="dtoj-train-head">
         <div>
-          <h1>添加 Scratch 课程计划</h1>
-          <p>课程标题、最佳人群、课程时长和章节数要填写。其余可以手写，也可以点补充课程计划让模型补上。全部填完后才能生成课程计划。</p>
+          <h1>{% if plan.tid %}修改 Scratch 课程计划{% else %}添加 Scratch 课程计划{% endif %}</h1>
+          {% if existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
         </div>
       </header>
       <div class="sp">
-      {% if not job %}
+      {% if existingLessons %}
+      <h2>{{ plan.title }}</h2>
+      {% for lesson in existingLessons %}
+      <section class="sp-chapter">
+        <h2>第 {{ lesson.stageIndex }} 章{% if lesson.chapterTitle %} · {{ lesson.chapterTitle }}{% endif %}</h2>
+        <a href="{{ lesson.editUrl }}">编辑课时 · {{ lesson.title }}</a>
+      </section>
+      {% else %}
+      <p>这门课还没有课时。</p>
+      {% endfor %}
+      {% elif not job %}
       <form id="sp-plan" method="post" action="{{ url('dtoj_scratch_plan') }}">
         <input type="hidden" name="operation" value="generate">
+        <input type="hidden" name="tid" value="{{ plan.tid or '' }}">
+        <input type="hidden" name="direction" value="{{ plan.direction or '' }}">
+        <input type="hidden" name="kind" value="{{ plan.kind or '' }}">
+        <input type="hidden" name="pin" value="{{ plan.pin or '0' }}">
+        <input type="hidden" name="content" value="{{ plan.content or '' }}">
+        <label>课程类型
+          <select name="scratchTask">
+            <option value="teach"{% if plan.scratchTask != 'work' and plan.scratchTask != 'program' %} selected{% endif %}>Scratch教学题</option>
+            <option value="work"{% if plan.scratchTask == 'work' %} selected{% endif %}>Scratch作品题</option>
+            <option value="program"{% if plan.scratchTask == 'program' %} selected{% endif %}>Scratch编程题</option>
+          </select>
+        </label>
+        <p data-task-note style="margin:0;color:#5f6b7a;font-weight:600;"></p>
         <label>课程标题<input name="title" value="{{ plan.title }}" placeholder="必填" required></label>
         <div class="sp-row">
           <label>最佳人群<input name="audience" value="{{ plan.audience }}" placeholder="必填，如小学一年级学员" required></label>
           <label>课程时长（分钟）<input name="duration" type="number" min="1" max="300" value="{{ plan.duration }}" placeholder="必填，只填数字，如 90" required></label>
         </div>
-        <label>概要<textarea name="summary" placeholder="不填则由 AI 生成">{{ plan.summary }}</textarea></label>
-        <label>教学目标 · 知识与技能<textarea name="knowledge" placeholder="不填则由 AI 生成，一行一条">{{ plan.knowledge }}</textarea></label>
-        <label>教学目标 · 过程与方法<textarea name="methods" placeholder="不填则由 AI 生成，一行一条">{{ plan.methods }}</textarea></label>
-        <label>教学目标 · 情感态度价值观<textarea name="values" placeholder="不填则由 AI 生成，一行一条">{{ plan.values }}</textarea></label>
-        <label>重点<textarea name="keyPoints" placeholder="不填则由 AI 生成，一行一条">{{ plan.keyPoints }}</textarea></label>
-        <label>难点<textarea name="difficulties" placeholder="不填则由 AI 生成，一行一条">{{ plan.difficulties }}</textarea></label>
-        <label>一段故事<textarea name="story" placeholder="不填则由 AI 生成">{{ plan.story }}</textarea></label>
-        <div class="sp-row">
-          <label>章节数<input name="chapterCount" type="number" min="1" max="12" value="{{ plan.chapterCount }}" placeholder="必填，1 到 12" required></label>
-          <label>AI 模型
-            <select name="model" required>
-              {% for name in models %}<option value="{{ name }}"{% if plan.model == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
-            </select>
-          </label>
+        <div data-lesson-fields>
+        <div class="sc-limit"><label>概要<textarea name="summary" placeholder="不填则按右侧字数生成">{{ plan.summary }}</textarea></label><label>至少字数<input name="summaryChars" type="number" min="40" max="800" value="{{ plan.summaryChars or 200 }}"></label></div>
+        <div class="sc-limit"><label>知识与技能<textarea name="knowledge" placeholder="不填则按右侧字数生成，一行一条">{{ plan.knowledge }}</textarea></label><label>每条至少字数<input name="knowledgeChars" type="number" min="20" max="400" value="{{ plan.knowledgeChars or 80 }}"></label></div>
+        <div class="sc-limit"><label>怎么教<textarea name="methods" placeholder="不填则按右侧字数生成，一行一条">{{ plan.methods }}</textarea></label><label>每条至少字数<input name="methodsChars" type="number" min="20" max="400" value="{{ plan.methodsChars or 80 }}"></label></div>
+        <div class="sc-limit"><label>情感<textarea name="values" placeholder="不填则按右侧字数生成，一行一条">{{ plan.values }}</textarea></label><label>每条至少字数<input name="valuesChars" type="number" min="20" max="400" value="{{ plan.valuesChars or 80 }}"></label></div>
+        <div class="sc-limit"><label>重点<textarea name="keyPoints" placeholder="不填则按右侧字数生成，一行一条">{{ plan.keyPoints }}</textarea></label><label>每条至少字数<input name="keyPointsChars" type="number" min="20" max="400" value="{{ plan.keyPointsChars or 60 }}"></label></div>
+        <div class="sc-limit"><label>难点<textarea name="difficulties" placeholder="不填则按右侧字数生成，一行一条">{{ plan.difficulties }}</textarea></label><label>每条至少字数<input name="difficultiesChars" type="number" min="20" max="400" value="{{ plan.difficultiesChars or 60 }}"></label></div>
+        <div class="sc-limit"><label>一段故事<textarea name="story" placeholder="不填则按右侧字数生成">{{ plan.story }}</textarea></label><label>每章至少字数<input name="storyChars" type="number" min="40" max="800" value="{{ plan.storyChars or 200 }}"></label></div>
+        <label>AI 模型
+          <select name="model">
+            {% for name in models %}<option value="{{ name }}"{% if plan.model == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
+          </select>
+        </label>
         </div>
+        <label>章节数<input name="chapterCount" type="number" min="1" max="12" value="{{ plan.chapterCount }}" placeholder="必填，1 到 12" required></label>
         <p id="sp-hint" class="sp-error"></p>
         <div class="sp-actions">
           <button type="button" class="is-quiet" id="sp-fill">补充课程计划</button>
@@ -78,14 +102,31 @@
           var form = document.getElementById('sp-plan');
           var op = form.querySelector('[name=operation]');
           var generate = document.getElementById('sp-generate');
+          var task = form.querySelector('[name=scratchTask]');
+          var lessonFields = form.querySelector('[data-lesson-fields]');
+          var taskNote = form.querySelector('[data-task-note]');
           var names = ['title', 'audience', 'duration', 'summary', 'knowledge', 'methods', 'values', 'keyPoints', 'difficulties', 'story', 'chapterCount', 'model'];
+          var notes = {
+            teach: '教学题会按固定课时模板生成每一课。',
+            work: '作品题会生成课时。学生打开编辑器保存作品，不做评测。',
+            program: '编程题只创建章节。创建后到编辑页给每一章填题号。'
+          };
+          function isProgram() { return task.value === 'program'; }
           function filled() {
-            return names.every(function (name) {
+            var need = isProgram() ? ['title', 'audience', 'duration', 'chapterCount'] : names;
+            return need.every(function (name) {
               var field = form.querySelector('[name="' + name + '"]');
               return field && field.value.trim();
             });
           }
-          function refresh() { generate.disabled = !filled(); }
+          function refresh() {
+            var program = isProgram();
+            lessonFields.hidden = program;
+            document.getElementById('sp-fill').hidden = program;
+            generate.textContent = program ? '创建编程课' : '生成课程计划';
+            taskNote.textContent = notes[task.value] || notes.teach;
+            generate.disabled = !filled();
+          }
           form.addEventListener('input', refresh);
           form.addEventListener('change', refresh);
             var required = ['title', 'audience', 'duration', 'chapterCount', 'model'];
@@ -225,18 +266,18 @@
           }
           function show(job) {
             var st = job.status || 'queued';
-            var failed = st === 'failed' || (job.errors && job.errors.length) || (job.createdAt && (Date.now() / 1000 - job.createdAt) > 200 && st !== 'done');
+            var failed = st === 'failed' || (job.errors && job.errors.length);
             wrap.className = 'ai-job-status-wrap ' + (failed ? 'is-fail' : st === 'running' ? 'is-run' : 'is-wait');
             pill.textContent = failed ? '失败' : (st === 'running' ? '处理中' : '排队');
             pill.className = 'ai-pill ' + (failed ? 'ai-pill-fail' : st === 'running' ? 'ai-pill-run' : 'ai-pill-wait');
             paint(failed ? '失败' : (labels[st] || '处理中'), failed);
             stage(failed ? 'running' : st);
             hint.textContent = failed
-              ? '请返回修改后重新生成。模型超过 3 分钟没有返回时，换一个模型再试。'
+              ? '请返回修改后重新生成。'
               : (st === 'queued' ? '等待 ai-server 接单…' : '正在调用模型，请勿关闭本页');
             if (failed) {
               errBox.hidden = false;
-              errBody.textContent = (job.errors && job.errors.length) ? job.errors.join('\n') : '这个模型超过 3 分钟还没有返回。';
+              errBody.textContent = (job.errors && job.errors.length) ? job.errors.join('\n') : '生成没有完成。';
               return;
             }
             if (st === 'done') location.reload();
@@ -251,7 +292,7 @@
                 return;
               }
               show(job);
-              if (job.status !== 'done' && job.status !== 'failed' && !(job.createdAt && (Date.now() / 1000 - job.createdAt) > 200)) setTimeout(poll, 2500);
+              if (job.status !== 'done' && job.status !== 'failed') setTimeout(poll, 2500);
             }).catch(function () { setTimeout(poll, 5000); });
           }
           show({ status: '{{ job.status }}', errors: {{ job.errors|json|safe }}, createdAt: {{ job.createdAt or 0 }} });
@@ -263,21 +304,22 @@
         <section class="sp-card">
           <h2 style="margin:0">{{ brief.title }}</h2>
           <p>最佳人群：{{ brief.audience }}。课程时长：{{ brief.duration }}。{{ brief.summary }}</p>
-          <p>这些内容会原样写进每一节课，生成结果不会覆盖它们。</p>
+          <p>{% if brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。{% endif %}</p>
         </section>
         {% for chapter in chapters %}
         <section class="sp-chapter">
           <h2>第 {{ loop.index }} 章</h2>
           <label>章节名<input name="chapterTitle" value="{{ chapter.title }}"></label>
           <label>课时标题<input name="lessonTitle" value="{{ chapter.lessonTitle }}"></label>
-          <label>这一章的故事<textarea name="story">{{ chapter.story }}</textarea></label>
-          <label>作品任务<textarea name="task">{{ chapter.task }}</textarea></label>
-          <label>积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
-          <label>课堂步骤<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>
-          <label>改一改<textarea name="tweak">{{ chapter.tweak }}</textarea></label>
+          <label>我们今天的故事<textarea name="story">{{ chapter.story }}</textarea></label>
+          <label>我们最终的效果<textarea name="task">{{ chapter.task }}</textarea></label>
+          <label>今天新用的积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
+          <label>这一课的素材<textarea name="materials">{{ (chapter.materials or []).join('\n') }}</textarea></label>
+          <label>分步做<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>
+          <label>学以致用<textarea name="tweak">{{ chapter.practice or chapter.tweak }}</textarea></label>
         </section>
         {% endfor %}
-        <button type="submit" name="operation" value="save">确认加入课程</button>
+        <button type="submit" name="operation" value="save">{% if brief.tid %}保存到这门课{% else %}确认加入课程{% endif %}</button>
       </form>
       {% endif %}
       </div>

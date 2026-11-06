@@ -13,6 +13,7 @@ from app.cursor_agent import (
 from app.jobs import digest_of, enqueue, get_job, list_jobs
 from app.kinds import require_kind
 from app.llm import LlmClient
+from app.polish import polish_text
 from app.gemini import GEMINI_MODELS, is_gemini_model
 from app.siwc import CHATGPT_PLAN_MODELS, MODEL_ALIAS, SIWCError, is_chatgpt_model
 from app.ojimport_spec import bundle_missing, spec_version
@@ -137,12 +138,10 @@ def polish(
     if not client.configured():
         raise HTTPException(503, '所选模型尚未配置')
     try:
-        text = client.chat([
-            {'role': 'system', 'content': '你是少儿编程课的编辑。润色用户给出的课时文字，保留原意、人称和条目换行，不添加标题、解释或引号。只返回润色后的正文。'},
-            {'role': 'user', 'content': prompt},
-        ], model=model).strip()
+        text = polish_text(client, prompt, model)
     except Exception as e:
-        raise HTTPException(502, '润色请求失败，请稍后重试') from e
+        reason = str(e).strip().replace('\n', ' ')[:180] or '润色请求失败，请稍后重试'
+        raise HTTPException(502, reason) from e
     if not text:
         raise HTTPException(502, '模型没有返回润色结果')
     return {'text': text}

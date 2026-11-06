@@ -40,6 +40,8 @@
   .se-block textarea { min-height: 104px; resize: vertical; }
   .se-block input:focus,.se-block textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
   .se-block .md-editor.textbox { width: 100%; min-height: 0; padding: 0; border: 0; border-radius: 11px; background: #fff; box-shadow: none; }
+  .se-block-copy .md-editor-preview,.se-block-copy .md-editor-html { font-family: "SimSun", "Songti SC", serif; font-size: 20px; line-height: 1.8; }
+  .se-step-card .md-editor-preview,.se-step-card .md-editor-html { color: #1a7f37; font-family: "Yuanti SC", sans-serif; font-size: 20px; line-height: 1.8; }
   .se-block-remove { min-height: 38px; padding: 0 12px; border: 1px solid #fecaca; border-radius: 9px; background: #fff7f7; color: #b42318; font-weight: 700; cursor: pointer; }
   .se-block-add { justify-self: start; min-height: 40px; padding: 0 14px; border: 1px solid #b9cce0; border-radius: 10px; background: #f8fafc; color: #1d4f91; font-weight: 750; cursor: pointer; }
   .se-field input:focus,.se-field textarea:focus { outline: 3px solid rgba(37,99,235,.22); border-color: var(--brand); }
@@ -95,7 +97,8 @@
   .se-ai-asset-task-list > .se-ai-asset-add:hover { transform: translateY(-1px); border-color: #1d4f91; background: #f1f6fb; }
   .se-ai-asset-task-list > .se-ai-asset-add:focus-visible { outline: 3px solid rgba(37,99,235,.24); outline-offset: 2px; }
   .se-ai-options [hidden] { display: none; }
-  .se-ai-options small { grid-column: 1 / -1; color: #596b7e; font-size: 12px; line-height: 1.5; }
+  .se-ai-options small, .se-ai-options .se-ai-hint { grid-column: 1 / -1; color: #596b7e; font-size: 12px; line-height: 1.5; }
+  .se-ai-options .se-ai-hint { color: #354b61; font-weight: 700; }
   .se-ai button { min-height: 34px; padding: 0 10px; border: 1px solid #cbd7e2; border-radius: 8px; background: #f8fafc; color: #1d4f91; font-size: 13px; font-weight: 700; cursor: pointer; }
   .se-ai button.is-wait { border-color: #d97706; background: #fff7ed; color: #9a3412; }
   .se-ai button.is-done { border-color: #86efac; background: #f0fdf4; color: #166534; }
@@ -246,7 +249,10 @@
       <label class="se-ai-custom-limit" hidden>字数上限（汉字和标点）
         <input class="se-ai-max-chars" type="number" min="1" max="1000" step="1" value="100">
       </label>
-      <small>润色会保留知识点、积木名称、数字和操作步骤，只调整表达。</small>
+      <label class="se-ai-hint">补充提示词
+        <textarea class="se-ai-hint-text" maxlength="500" placeholder="可选。比如：改成第二人称，保留「当绿旗被点击」。"></textarea>
+      </label>
+      <small>选「指定字数上限」时，会按这个字数把同一件事写开，不会只改几个字。原文里的人名、地点和积木名称会留下来。补充提示词用来告诉模型往哪展开。</small>
     </div>
   </details>
   <button type="button" class="se-ai-task-action" data-ai="polish">AI文本润色</button>
@@ -472,7 +478,10 @@
       <label class="se-ai-custom-limit" hidden>字数上限（汉字和标点）
         <input class="se-ai-max-chars" type="number" min="1" max="1000" step="1" value="100">
       </label>
-      <small>润色会保留知识点、积木名称、数字和操作步骤，只调整表达。</small>
+      <label class="se-ai-hint">补充提示词
+        <textarea class="se-ai-hint-text" maxlength="500" placeholder="可选。比如：改成第二人称，保留「当绿旗被点击」。"></textarea>
+      </label>
+      <small>选「指定字数上限」时，会按这个字数把同一件事写开，不会只改几个字。原文里的人名、地点和积木名称会留下来。补充提示词用来告诉模型往哪展开。</small>
     </div>
   </details>
   <button type="button" class="se-ai-task-action" data-ai="polish">AI文本润色</button>
@@ -694,6 +703,14 @@
       imageDialogImage.removeAttribute('src');
     });
   }
+  var standardFonts = [
+    ['SimSun, Songti SC, serif', '宋体'],
+    ['Microsoft YaHei, PingFang SC, sans-serif', '微软雅黑'],
+    ['SimHei, Heiti SC, sans-serif', '黑体'],
+    ['KaiTi, Kaiti SC, serif', '楷体'],
+    ['FangSong, STFangsong, serif', '仿宋'],
+    ['DengXian, sans-serif', '等线']
+  ];
   var cuteFonts = [
     ['ZCOOL KuaiLe', '快乐体'],
     ['ZCOOL QingKe HuangYou', '黄油体'],
@@ -714,9 +731,22 @@
     if (before !== editor) card.insertBefore(editor, before);
   }
   function editorController(editor) {
-    var textarea = editor.parentElement && editor.parentElement.querySelector('textarea');
-    var inst = window.jQuery && textarea && jQuery(textarea).data('vjEditorInstance');
-    return inst && inst.markdownEditor;
+    if (!window.jQuery || !editor) return null;
+    var nodes = [];
+    var host = editor.parentElement;
+    if (host && host.previousElementSibling) nodes.push(host.previousElementSibling);
+    var block = editor.closest('[data-content-block], .se-step-card, .se-field, .se-block');
+    if (block) {
+      Array.prototype.forEach.call(block.querySelectorAll('textarea'), function (textarea) {
+        nodes.push(textarea);
+      });
+    }
+    for (var i = 0; i < nodes.length; i += 1) {
+      if (!nodes[i] || nodes[i].tagName !== 'TEXTAREA') continue;
+      var inst = jQuery(nodes[i]).data('vjEditorInstance');
+      if (inst && inst.markdownEditor) return inst.markdownEditor;
+    }
+    return null;
   }
   function wrapMarkdown(editor, open, close) {
     var api = editorController(editor);
@@ -772,10 +802,16 @@
     if (!command && !color) return;
     var api = editorController(editor);
     if (!api) return;
+    if (color) {
+      event.preventDefault();
+      event.stopPropagation();
+      wrapMarkdown(editor, '<font color="' + color + '">', '</font>');
+      return;
+    }
+    if (!api.execCommand) return;
     event.preventDefault();
     event.stopPropagation();
-    if (color) wrapMarkdown(editor, '<font color="' + color + '">', '</font>');
-    else if (api.execCommand) api.execCommand(command);
+    api.execCommand(command);
   }, true);
   function ensureLineEditors(block) {
     if (!window.jQuery) return;
@@ -792,7 +828,9 @@
     var select = document.createElement('select');
     select.className = 'se-md-font';
     select.title = '给选中的文字换字体';
-    select.innerHTML = '<option value="">字体</option>' + cuteFonts.map(function (item) {
+    select.innerHTML = '<option value="">字体</option>' + standardFonts.map(function (item) {
+      return '<option value="' + item[0] + '" style="font-family:' + item[0] + '">' + item[1] + '</option>';
+    }).join('') + cuteFonts.map(function (item) {
       return '<option value="' + item[0] + '" style="font-family:\'' + item[0] + '\',cursive">' + item[1] + '</option>';
     }).join('');
     select.addEventListener('mousedown', function (event) { event.stopPropagation(); });
@@ -1950,6 +1988,8 @@
       body.set('polishTone', bar.querySelector('.se-ai-tone').value);
       body.set('lengthMode', bar.querySelector('.se-ai-length').value);
       body.set('maxChars', bar.querySelector('.se-ai-max-chars').value);
+      var hint = bar.querySelector('.se-ai-hint-text');
+      body.set('polishHint', hint ? hint.value : '');
     } else if (action === 'image') {
       body.set('aspectRatio', bar.querySelector('.se-ai-aspect').value);
       body.set('imageStyle', bar.querySelector('.se-ai-style').value);

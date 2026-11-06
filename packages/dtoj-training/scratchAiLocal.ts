@@ -645,7 +645,11 @@ export interface ScratchAiMark {
     assetOwnerField?: string;
 }
 
+const scratchAiMarkCache = new Map<string, { at: number, marks: Record<string, ScratchAiMark> }>();
+
 export async function scratchAiMarks(lessonId: string): Promise<Record<string, ScratchAiMark>> {
+    const cached = scratchAiMarkCache.get(lessonId);
+    if (cached && Date.now() - cached.at < 15_000) return cached.marks;
     interface KindState {
         pending: boolean;
         ready: boolean;
@@ -768,6 +772,7 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
             }
         }
     }
+    scratchAiMarkCache.set(lessonId, { at: Date.now(), marks });
     return marks;
 }
 
@@ -790,6 +795,7 @@ export async function saveScratchAiPng(lessonId: string, field: string, kind: 'i
     if (!target) throw new Error('这个栏位不能上传。');
     await fs.mkdir(path.dirname(target), { recursive: true });
     await fs.writeFile(target, png);
+    scratchAiMarkCache.delete(lessonId);
     return target;
 }
 

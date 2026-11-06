@@ -418,6 +418,7 @@ function taskText(
     imageCount: number,
     imageMode: string,
     imageStartIndex: number,
+    imageSize: string,
     assetSettings: ScratchAiAssetSettings,
     assetTaskItems: ScratchAiAssetItem[],
     assetCompletedCount: number,
@@ -447,9 +448,10 @@ function taskText(
         '',
         ask,
         ...(kind === 'image' ? [
-            `生成数量：${imageCount} 张。每张单独生成一个 PNG，不要把多张合并成拼图。`,
+            `生成数量：${imageCount} 张。每张单独生成一个 JPEG，不要透明背景，不要把多张合并成拼图。`,
             `配图类型：${imageMode === 'steps_grid' ? '步骤方格图' : '普通配图'}。`,
             `画幅比例：${aspectRatio}。`,
+            ...(imageSize ? [`输出尺寸：${imageSize} 像素。按这个像素大小出 JPEG，不要另改分辨率。`] : []),
             `配图风格：${IMAGE_STYLE_NAMES[imageStyle] || IMAGE_STYLE_NAMES.storybook_watercolor}。`,
             '按结果文件名的序号分别保存图片；多张图的角色造型和整体风格保持一致。构图要适合课时页面展示，主要人物和关键物体不要贴近边缘。',
         ] : []),
@@ -468,12 +470,19 @@ function taskText(
             '若本目录 references/ 下有历史素材 PNG，可参考其角色造型、配色和画风；历史文件只作参考，不要覆盖或删除。',
             '',
             '## 生成什么素材',
-            ...assetTaskItems.map((item, index) => `${index + 1}. ${item.name}（类型：${item.type === 'backdrop' ? '舞台背景' : item.type === 'prop' ? '道具' : '角色'}）`),
-            'Scratch 导入尺寸：Stage 为 480×360；角色最长可见边约 220 舞台单位，道具约 96 舞台单位。导入时忽略 PNG 透明边距并保持原比例。',
+            ...assetTaskItems.map((item, index) => {
+                const size = item.type === 'backdrop'
+                    ? '输出尺寸 480×360 像素，不透明，按 4:3 画满，保存为 256 色 PNG'
+                    : item.type === 'prop'
+                        ? '输出尺寸最长边 97 像素，透明背景，保存为带透明的 256 色 PNG'
+                        : '输出尺寸最长边 220 像素，透明背景，保存为带透明的 256 色 PNG';
+                const typeName = item.type === 'backdrop' ? '舞台背景' : item.type === 'prop' ? '道具' : '角色';
+                return `${index + 1}. ${item.name}（类型：${typeName}，${size}。按这个像素大小出图，不要另改分辨率。）`;
+            }),
             '',
             assetOwnerField
-                ? '当前独立任务卡只生成这一项，单独保存为一张 PNG，不要把多个素材合并。角色和道具使用透明背景；舞台背景不使用透明背景，按 Scratch 舞台 4:3 画幅完整绘制。'
-                : '清单中的每一项单独生成一张 PNG，不要把多个素材合并到一张图。角色使用透明背景，完整绘制单个角色；道具使用透明背景，只画指定道具；舞台背景不使用透明背景，按 Scratch 舞台 4:3 画幅完整绘制。按“结果文件名”中的顺序保存全部 PNG。',
+                ? '当前独立任务卡只生成这一项，单独保存为一张 256 色 PNG，不要把多个素材合并。角色和道具保留透明背景；舞台背景不使用透明背景，按 480×360 完整绘制。'
+                : '清单中的每一项单独生成一张 256 色 PNG，不要把多个素材合并到一张图。角色和道具保留透明背景；舞台背景不使用透明背景，按 480×360 完整绘制。按“结果文件名”中的顺序保存全部 PNG。',
         ] : []),
         '把图片保存在本文件同一目录，文件名用上面的结果文件名。不要改课时正文。',
         '',
@@ -542,6 +551,7 @@ interface ScratchAiTaskInput {
     imageStyle?: string;
     imageCount?: number;
     imageMode?: string;
+    imageSize?: string;
     assetPromptMode?: string;
     assetPrompt?: string;
     assetSpriteStyle?: string;
@@ -614,6 +624,7 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
     const task = taskText(
         input.field, input.kind, input.label, input.course, input.lesson, input.source,
         input.aspectRatio || '16:9', input.imageStyle || 'storybook_watercolor', imageCount, imageMode, imageStartIndex,
+        input.imageSize || '',
         assetSettings, assetTaskItems, assetCompletedCount, input.assetOwnerField || '',
     );
     await fs.writeFile(path.join(dir, name), task, 'utf8');
@@ -696,7 +707,7 @@ export async function scratchAiMarks(lessonId: string): Promise<Record<string, S
                 continue;
             }
             const cancelled = name.match(/^\.([A-Za-z][A-Za-z0-9]{0,40})\.(image|asset)\.cancelled$/);
-            const matched = name.match(/^([A-Za-z][A-Za-z0-9]{0,40})\.(image|asset)(?:-(\d+))?\.(md|png)$/);
+            const matched = name.match(/^([A-Za-z][A-Za-z0-9]{0,40})\.(image|asset)(?:-(\d+))?\.(md|png|jpe?g)$/);
             if (!matched && !cancelled) continue;
             const field = (matched || cancelled)![1];
             const kind = (matched || cancelled)![2] as 'image' | 'asset';

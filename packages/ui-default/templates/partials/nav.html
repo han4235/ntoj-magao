@@ -311,9 +311,11 @@
     .dtoj-help-nav-cols { grid-template-columns: minmax(0, 1fr); }
     .dtoj-help-nav-col a { white-space: normal; }
   }
-  /* 首页采用独立的悬浮导航；其余页面仍沿用原有顶栏。 */
+  /* 全站同一套悬浮导航。记录页等没有 .dtoj-home 的页面原先还是整宽旧顶栏。 */
   @media (min-width: 601px) {
-    body:has(.dtoj-home) .nav {
+    .slideout-panel .main { padding-top: 96px; }
+    .nav--placeholder + .main { padding-top: 4rem; }
+    body .nav {
       top: 16px;
       left: 50%;
       width: min(calc(100% - 32px), 1360px);
@@ -325,13 +327,13 @@
       background: #fff;
       box-shadow: 0 12px 30px rgba(29, 55, 69, 0.12);
     }
-    body:has(.dtoj-home) .nav > .row {
+    body .nav > .row {
       width: 100%;
       max-width: none;
       padding: 0 16px;
       box-sizing: border-box;
     }
-    body:has(.dtoj-home) .nav .nav__item {
+    body .nav .nav__item {
       height: 54px;
       margin: 4px 0;
       padding: 0 12px;
@@ -343,13 +345,13 @@
       line-height: 54px;
       white-space: nowrap;
     }
-    body:has(.dtoj-home) .nav .nav__list--secondary {
+    body .nav .nav__list--secondary {
       display: flex;
       align-items: center;
       gap: 6px;
     }
-    body:has(.dtoj-home) .nav .nav__list--secondary .nav__list-item { float: none; }
-    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round {
+    body .nav .nav__list--secondary .nav__list-item { float: none; }
+    body .nav .nav__list--secondary .nav__item--round {
       display: flex;
       align-items: center;
       justify-content: center;
@@ -364,26 +366,26 @@
       font-weight: 750;
       line-height: 1;
     }
-    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:is(:visited, :active) { color: #174754; }
-    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:hover,
-    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:focus-visible {
+    body .nav .nav__list--secondary .nav__item--round:is(:visited, :active) { color: #174754; }
+    body .nav .nav__list--secondary .nav__item--round:hover,
+    body .nav .nav__list--secondary .nav__item--round:focus-visible {
       background: #dceaf0;
       color: #174754;
     }
-    body:has(.dtoj-home) .nav .nav__list--secondary .nav__item--round:focus-visible {
+    body .nav .nav__list--secondary .nav__item--round:focus-visible {
       outline: 3px solid rgba(37, 99, 235, 0.35);
       outline-offset: 2px;
     }
     @media (min-width: 1300px) {
-      body:has(.dtoj-home) .nav {
+      body .nav {
         width: fit-content;
         max-width: calc(100% - 32px);
       }
-      body:has(.dtoj-home) .nav > .row {
+      body .nav > .row {
         width: fit-content;
         max-width: 100%;
       }
-      body:has(.dtoj-home) .nav > .row > .columns {
+      body .nav > .row > .columns {
         display: flex;
         align-items: center;
         gap: 16px;
@@ -392,8 +394,8 @@
         float: none;
         padding: 0;
       }
-      body:has(.dtoj-home) .nav .nav__list--main,
-      body:has(.dtoj-home) .nav .nav__list--secondary {
+      body .nav .nav__list--main,
+      body .nav .nav__list--secondary {
         float: none;
         flex: 0 0 max-content;
         width: max-content;
@@ -402,18 +404,18 @@
         white-space: nowrap;
       }
     }
-    body:has(.dtoj-home) .nav .nav__item:hover,
-    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn:hover,
-    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn:focus-visible {
+    body .nav .nav__item:hover,
+    body .nav .dtoj-nav-drop-btn:hover,
+    body .nav .dtoj-nav-drop-btn:focus-visible {
       background: #eef4f6;
       color: #174754;
     }
-    body:has(.dtoj-home) .nav .nav__item.nav--active {
+    body .nav .nav__item.nav--active {
       background: #eaf2f5;
       color: #174754;
       font-weight: 750;
     }
-    body:has(.dtoj-home) .nav .nav__item.nav--active::before {
+    body .nav .nav__item.nav--active::before {
       top: -5px;
       left: calc(50% - 20px);
       width: 40px;
@@ -422,9 +424,9 @@
       background: #174754;
       box-shadow: none;
     }
-    body:has(.dtoj-home) .nav .dtoj-nav-drop-btn { border: 0; }
-    body:has(.dtoj-home) .nav .nav__logo { height: 30px; margin: 17px 14px 17px 0; }
-    body:has(.dtoj-home) .nav--shadow { display: none; }
+    body .nav .dtoj-nav-drop-btn { border: 0; }
+    body .nav .nav__logo { height: 30px; margin: 17px 14px 17px 0; }
+    body .nav--shadow { display: none; }
   }
 </style>
 {%- macro nav_item(item) -%}

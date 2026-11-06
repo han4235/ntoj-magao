@@ -185,6 +185,7 @@
             <option value="prop"{% if assetTask.type == 'prop' %} selected{% endif %}>道具</option>
             <option value="backdrop"{% if assetTask.type == 'backdrop' %} selected{% endif %}>舞台背景</option>
           </select></label>
+          <p data-asset-size>{% if assetTask.type == 'backdrop' %}生成尺寸 480×360，256 色 PNG{% elif assetTask.type == 'prop' %}生成尺寸最长边 97 像素，256 色透明 PNG{% else %}生成尺寸最长边 220 像素，256 色透明 PNG{% endif %}，会写入提示词。</p>
           <label class="se-asset-task-prompt"{% if assetTask.promptMode != 'custom' %} hidden{% endif %}>自定义提示词<textarea maxlength="4000" data-asset-prompt placeholder="描述素材的外观、画风或生成要求">{{ assetTask.prompt }}</textarea></label>
         </div>
         <div class="se-asset-task-actions">
@@ -206,6 +207,7 @@
           <label>角色/道具风格<select data-asset-style><option value="storybook_watercolor" selected>儿童绘本水彩</option><option value="flat_vector">扁平卡通矢量</option><option value="crayon">蜡笔彩铅</option><option value="comic">漫画分镜</option><option value="3d_cartoon">明亮 3D 卡通</option></select></label>
           <label>生成什么素材<input type="text" maxlength="200" data-asset-name placeholder="例如：背着行囊的小红军"></label>
           <label>素材类型<select data-asset-type><option value="character" selected>角色</option><option value="prop">道具</option><option value="backdrop">舞台背景</option></select></label>
+          <p data-asset-size>生成尺寸最长边 220 像素，256 色透明 PNG，会写入提示词。</p>
           <label class="se-asset-task-prompt" hidden>自定义提示词<textarea maxlength="4000" data-asset-prompt placeholder="描述素材的外观、画风或生成要求"></textarea></label>
         </div>
         <div class="se-asset-task-actions">
@@ -222,13 +224,16 @@
 </details>
 {% endmacro %}
 
-{% macro ai_bar(field_id, field_label, saved_asset_tasks) %}
+{% macro ai_bar(field_id, field_label, saved_asset_tasks, field_format) %}
 {% set mark = (aiMarks or {})[field_id] %}
 {% set imageIndexes = (mark and mark.imageIndexes) or [] %}
 {% set imageSettings = (mark and mark.imageSettings) or {} %}
 {% set assetSettings = (mark and mark.assetSettings) or {} %}
 {% set savedAssetTasks = saved_asset_tasks or [] %}
-<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}">
+{% set display_width = 1200 %}
+{% if field_format == 'cover' or field_id == 'lessonTitle' %}{% set display_width = 960 %}{% endif %}
+{% if field_format == 'list' or field_format == 'steps' %}{% set display_width = 680 %}{% endif %}
+<div class="se-ai" data-field="{{ field_id }}" data-label="{{ field_label }}" data-display-width="{{ display_width }}">
   <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
@@ -260,7 +265,7 @@
   </div>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
-    <summary>配图设置 <span class="se-ai-status" data-ai-status="image" data-state="{% if mark and mark.image %}waiting{% elif mark and mark.imageReady %}done{% else %}idle{% endif %}" aria-live="polite">{% if mark and mark.image %}待处理 · 再点取消{% elif mark and mark.imageReady %}已完成{% else %}未开始{% endif %}</span></summary>
+    <summary>配图设置 <span class="se-ai-status" data-ai-status="image" data-state="{% if mark and mark.image %}waiting{% elif mark and mark.imageReady %}done{% else %}idle{% endif %}" aria-live="polite">{% if mark and mark.image %}待处理 · 再点取消{% elif mark and mark.imageReady %}已完成{% else %}未开始{% endif %}</span> <span data-display-size>生成尺寸按宽 {{ display_width }} 像素</span></summary>
     <div class="se-ai-options">
       <label>生成数量<select class="se-ai-image-count">
         <option value="1"{% if imageSettings.imageCount == 1 %} selected{% endif %}>1 张</option>
@@ -297,7 +302,7 @@
       {% for imageIndex in imageIndexes %}
       {% set imageUrl = url('dtoj_scratch_lesson_ai_file', tid=course.id, lessonId=lesson.id, field=field_id, kind='image') %}
       <figure class="se-ai-preview-item" data-ai-image-item data-image-index="{{ imageIndex }}">
-        <img class="se-ai-preview" alt="{{ field_label }}配图 {{ loop.index }}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="点击放大查看配图 {{ loop.index }}" title="点击放大查看配图" data-preview-kind="image" src="{{ imageUrl }}?imageIndex={{ imageIndex }}&amp;v={{ aiImageVersion }}">
+        <img class="se-ai-preview" alt="{{ field_label }}配图 {{ loop.index }}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="点击放大查看配图 {{ loop.index }}" title="点击放大查看配图" data-preview-kind="image" src="{{ imageUrl }}?imageIndex={{ imageIndex }}&amp;v={{ aiImageVersion }}&amp;w={{ display_width }}">
         <button type="button" class="se-ai-delete" data-ai-delete-image="{{ imageIndex }}">删除配图</button>
       </figure>
       {% endfor %}
@@ -349,7 +354,7 @@
           <div class="se-step-card" data-list-card data-list-index="{{ loop.index }}">
             <p class="se-line-head">第 {{ loop.index }} 条</p><textarea data-list-line>{{ line }}</textarea>
             <button class="se-step-add" type="button" data-remove-list>删除这条</button>
-            {{ ai_bar(block.id ~ 'l' ~ loop.index, '第' ~ loop.index ~ '条', block.listAssetTasks[loop.index0]) }}
+            {{ ai_bar(block.id ~ 'l' ~ loop.index, '第' ~ loop.index ~ '条', block.listAssetTasks[loop.index0], 'list') }}
           </div>
           {% endfor %}
           <button class="se-step-add" type="button" data-add-list>添加一条</button>
@@ -367,12 +372,12 @@
                 <button type="button" data-step-save>保存上传的项目</button>
               </div>
             </div>
-            {{ ai_bar(block.id ~ 's' ~ loop.index, '第' ~ loop.index ~ '步', block.stepAssetTasks[loop.index0]) }}
+            {{ ai_bar(block.id ~ 's' ~ loop.index, '第' ~ loop.index ~ '步', block.stepAssetTasks[loop.index0], 'steps') }}
           </div>
           {% endfor %}
           <button class="se-step-add" type="button" data-add-step>添加一步</button>
         </div>
-        {% if block.format != 'steps' and block.format != 'list' %}{{ ai_bar(block.id, block.title, block.assetTasks) }}{% endif %}
+        {% if block.format != 'steps' and block.format != 'list' %}{{ ai_bar(block.id, block.title, block.assetTasks, block.format) }}{% endif %}
         {% if block.id == 'outcomes' %}<small>有这两句，学生就要提交作品，教师按这两句审核。</small>{% endif %}
       </section>
       {% endfor %}
@@ -406,7 +411,7 @@
           <div class="se-step-card" data-list-card data-list-index="{{ loop.index }}">
             <p class="se-line-head">第 {{ loop.index }} 条</p><textarea data-list-line>{{ line }}</textarea>
             <button class="se-step-add" type="button" data-remove-list>删除这条</button>
-            {{ ai_bar(block.id ~ 'l' ~ loop.index, '第' ~ loop.index ~ '条', block.listAssetTasks[loop.index0]) }}
+            {{ ai_bar(block.id ~ 'l' ~ loop.index, '第' ~ loop.index ~ '条', block.listAssetTasks[loop.index0], 'list') }}
           </div>
           {% endfor %}
           <button class="se-step-add" type="button" data-add-list>添加一条</button>
@@ -416,12 +421,12 @@
           {% for line in block.stepLines %}
           <div class="se-step-card" data-step-card data-step-saved="1" data-step-index="{{ loop.index }}">
             <p class="se-line-head">第 {{ loop.index }} 步</p><textarea data-step-line>{{ line }}</textarea>
-            {{ ai_bar(block.id ~ 's' ~ loop.index, '第' ~ loop.index ~ '步', block.stepAssetTasks[loop.index0]) }}
+            {{ ai_bar(block.id ~ 's' ~ loop.index, '第' ~ loop.index ~ '步', block.stepAssetTasks[loop.index0], 'steps') }}
           </div>
           {% endfor %}
           <button class="se-step-add" type="button" data-add-step>添加一步</button>
         </div>
-        {% if block.format != 'steps' and block.format != 'list' %}{{ ai_bar(block.id, block.title, block.assetTasks) }}{% endif %}
+        {% if block.format != 'steps' and block.format != 'list' %}{{ ai_bar(block.id, block.title, block.assetTasks, block.format) }}{% endif %}
       </section>
       {% endfor %}
     </div>
@@ -457,7 +462,7 @@
         <p>一步写一件事。保存后才能生成或上传这一步的项目。</p>
         <button class="se-step-add" type="button" data-add-step>添加一步</button>
       </div>
-      <div class="se-ai" data-field="" data-label="">
+      <div class="se-ai" data-field="" data-label="" data-display-width="1200">
         <label>文字模型<select class="se-ai-text">{% for item in aiTextModels %}<option value="{{ item.id }}">{{ item.name }}</option>{% endfor %}</select></label>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
@@ -489,7 +494,7 @@
   </div>
   <div class="se-ai-task-row">
   <details class="se-ai-settings">
-    <summary>配图设置 <span class="se-ai-status" data-ai-status="image" data-state="idle" aria-live="polite">未开始</span></summary>
+    <summary>配图设置 <span class="se-ai-status" data-ai-status="image" data-state="idle" aria-live="polite">未开始</span> <span data-display-size>生成尺寸按宽 1200 像素</span></summary>
     <div class="se-ai-options">
       <label>生成数量<select class="se-ai-image-count">
         <option value="1">1 张</option>
@@ -1542,6 +1547,14 @@
       input.closest('[data-asset-task]').querySelector('.se-asset-task-prompt').hidden = input.value !== 'custom';
       return;
     }
+    if (input && input.matches && input.matches('[data-asset-type]')) {
+      var sizeNote = input.closest('[data-asset-task]').querySelector('[data-asset-size]');
+      if (sizeNote) {
+        var sizeText = input.value === 'backdrop' ? '生成尺寸 480×360，256 色 PNG' : input.value === 'prop' ? '生成尺寸最长边 97 像素，256 色透明 PNG' : '生成尺寸最长边 220 像素，256 色透明 PNG';
+        sizeNote.textContent = sizeText + '，会写入提示词。';
+      }
+      return;
+    }
     if (!input || !input.hasAttribute || !input.hasAttribute('data-ai-upload')) return;
     var files = Array.prototype.slice.call(input.files || []);
     var bar = input.closest('.se-ai');
@@ -1836,6 +1849,24 @@
       if (window.jQuery) jQuery(addedStepLine.parentElement || addedStepLine).trigger('vjContentNew');
     });
   }
+  function displayPixels(width, ratio) {
+    var parts = String(ratio || '16:9').split(':');
+    var wide = Number(parts[0]) || 16;
+    var high = Number(parts[1]) || 9;
+    return width + '×' + Math.round(width * high / wide);
+  }
+  function refreshDisplaySize(bar) {
+    var note = bar.querySelector('[data-display-size]');
+    var aspect = bar.querySelector('.se-ai-aspect');
+    if (!note) return;
+    var width = Number(bar.getAttribute('data-display-width') || 1200);
+    note.textContent = '生成尺寸 ' + displayPixels(width, aspect ? aspect.value : '16:9') + ' 像素的 JPEG，会写入配图提示词。页面按宽 ' + width + ' 像素显示。';
+  }
+  form.querySelectorAll('.se-ai').forEach(refreshDisplaySize);
+  form.addEventListener('change', function (event) {
+    var aspect = event.target.closest ? event.target.closest('.se-ai-aspect') : null;
+    if (aspect && form.contains(aspect)) refreshDisplaySize(aspect.closest('.se-ai'));
+  });
   form.addEventListener('change', function (event) {
     var formatSelect = event.target.closest ? event.target.closest('[data-block-format]') : null;
     if (!formatSelect || !form.contains(formatSelect)) return;
@@ -1853,6 +1884,12 @@
     if (listEditor) listEditor.hidden = formatSelect.value !== 'list';
     var coverNote = block.querySelector('[data-cover-note]');
     if (coverNote) coverNote.hidden = formatSelect.value !== 'cover';
+    var blockAi = block.querySelector(':scope > .se-ai');
+    if (blockAi) {
+      var nextWidth = formatSelect.value === 'cover' ? 960 : (formatSelect.value === 'list' || formatSelect.value === 'steps' ? 680 : 1200);
+      blockAi.setAttribute('data-display-width', String(nextWidth));
+      refreshDisplaySize(blockAi);
+    }
     if (formatSelect.value === 'steps') fillSteps(block);
     if (formatSelect.value === 'list') fillList(block);
     if ((formatSelect.value === 'markdown' || formatSelect.value === 'cover') && textarea && !textarea.hasAttribute('data-markdown')) {
@@ -1995,6 +2032,7 @@
       body.set('imageStyle', bar.querySelector('.se-ai-style').value);
       body.set('imageCount', bar.querySelector('.se-ai-image-count').value);
       body.set('imageMode', bar.querySelector('.se-ai-image-mode').value);
+      body.set('imageWidth', bar.getAttribute('data-display-width') || '1200');
     }
     fetch(form.getAttribute('data-ai-url'), {
       method: 'POST',

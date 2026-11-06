@@ -1,6 +1,8 @@
+import { spawn } from 'node:child_process';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { DtojDataHandler, DtojPageHandler, queryString } from 'dtoj-ui';
 import {
@@ -16,7 +18,7 @@ import {
     readScratchStepResult, removeScratchStepTask, scratchAiAssetResultPath, scratchAiImageResultPath, scratchAiImageTaskIndexes, scratchAiMarks, scratchAiResultPath, scratchStepTaskPending, writeScratchAiTask, writeScratchStepTask,
     type ScratchAiAssetItem,
 } from './scratchAiLocal';
-import { scratchCourses, type ScratchCourseSeed, scratchLessonCount } from './scratchCatalog';
+import { scratchCourses, type ScratchCourseSeed } from './scratchCatalog';
 import { registerScratchPlan, saveScratchVocab, scratchVocab } from './scratchPlan';
 import {
     SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
@@ -26,6 +28,35 @@ import {
     cleanUnreferencedScratchProjectFiles, removeScratchProjectBackdrop, removeScratchProjectSprite,
     scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
+
+const DISPLAY_WIDTHS = new Set([480, 680, 960, 1200]);
+
+function scratchImagePixels(width: number, aspectRatio: string) {
+    if (!DISPLAY_WIDTHS.has(width)) return '';
+    const [wide, high] = aspectRatio.split(':').map(Number);
+    if (!wide || !high) return '';
+    return `${width}×${Math.round(width * high / wide)}`;
+}
+
+function scratchDisplayJpeg(source: Buffer, width: number): Promise<Buffer | null> {
+    const key = createHash('sha1').update(source).update(String(width)).digest('hex');
+    const file = path.join(os.tmpdir(), 'scratch-display', `${key}.jpg`);
+    return fs.readFile(file).catch(async () => {
+        const jpeg = await new Promise<Buffer | null>((resolve) => {
+            const input = source.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])) ? 'jpeg:-' : 'png:-';
+            const child = spawn('convert', [input, '-thumbnail', `${width}x>`, '-quality', '80', '-strip', 'jpg:-']);
+            const chunks: Buffer[] = [];
+            child.stdout.on('data', (chunk) => chunks.push(chunk));
+            child.on('error', () => resolve(null));
+            child.on('close', (code) => resolve(code === 0 && chunks.length ? Buffer.concat(chunks) : null));
+            child.stdin.end(source);
+        });
+        if (!jpeg) return null;
+        await fs.mkdir(path.dirname(file), { recursive: true });
+        await fs.writeFile(file, jpeg).catch(() => undefined);
+        return jpeg;
+    });
+}
 
 const LESSON_COLL = 'dtoj_scratch_lesson';
 const COURSE_COLL = 'dtoj_scratch_course';
@@ -330,111 +361,11 @@ function lessonDocument(
     };
 }
 
-// Seed courses and lessons in deterministic order so sequence numbers and cross-worker recovery stay stable.
-/* eslint-disable no-await-in-loop */
-async function seedScratchCoursesInternal(domainId: string) {
+// 只保证索引。目录里的四门内置课不再自动创建，删掉后不会补回来。
+async function seedScratchCoursesInternal(_domainId: string) {
     await ensureIndexes();
-    const domain = await DomainModel.get(domainId);
-    const owner = Number(domain?.owner) || 1;
-    for (const course of scratchCourses) {
-        // Keep these courses inside Hydro's training model so enrollment and course permission checks stay native.
-        let registry = await db.collection(COURSE_COLL).findOne({ domainId, courseKey: course.key }) as ScratchCourseRegistryDoc | null;
-        let tdoc = registry ? await TrainingModel.get(domainId, registry.tid).catch(() => null) as any : null;
-        tdoc ||= await TrainingModel.getMulti(domainId, { 'dtoj.scratch.courseKey': course.key }).limit(1).next() as any;
-        let createdTid: ObjectId | undefined;
-        if (!tdoc) {
-            const dag = course.stages.map((stage, index) => ({
-                _id: index + 1,
-                title: stage.title,
-                requireNids: [],
-                pids: [],
-            }));
-            const tid = await TrainingModel.add(
-                domainId,
-                course.title,
-                course.description,
-                owner,
-                dag as any,
-                course.description,
-                0,
-            );
-            createdTid = tid;
-            await TrainingModel.edit(domainId, tid, {
-                dtoj: {
-                    language: 'scratch',
-                    scratch: {
-                        courseKey: course.key,
-                        packageId: course.packageId,
-                        grade: course.grade,
-                        sourceUrl: course.sourceUrl,
-                        sourceNote: course.sourceNote || '',
-                        stageCount: course.stages.length,
-                        lessonCount: scratchLessonCount(course),
-                    },
-                },
-            } as any);
-            tdoc = await TrainingModel.get(domainId, tid);
-        }
-        if (registry) {
-            if (registry.tid.toHexString() !== tdoc.docId.toHexString()) {
-                await db.collection(COURSE_COLL).updateOne({ _id: registry._id }, { $set: { tid: tdoc.docId } });
-            }
-        } else {
-            try {
-                await db.collection(COURSE_COLL).insertOne({
-                    _id: new ObjectId(), domainId, courseKey: course.key, tid: tdoc.docId,
-                });
-            } catch (error: any) {
-                if (error?.code !== 11000) throw error;
-                if (createdTid) await TrainingModel.del(domainId, createdTid);
-                registry = await db.collection(COURSE_COLL).findOne({ domainId, courseKey: course.key }) as ScratchCourseRegistryDoc | null;
-                if (!registry) throw error;
-                tdoc = await TrainingModel.get(domainId, registry.tid);
-            }
-        }
-        for (let stageIndex = 0; stageIndex < course.stages.length; stageIndex++) {
-            const stage = course.stages[stageIndex];
-            for (let lessonIndex = 0; lessonIndex < stage.lessons.length; lessonIndex++) {
-                const lesson = stage.lessons[lessonIndex];
-                const row = lessonDocument(domainId, tdoc.docId, course, stageIndex + 1, lessonIndex + 1, lesson);
-                const lessonFilter = { domainId, courseKey: course.key, sourceLessonId: lesson.sourceLessonId };
-                await db.collection(LESSON_COLL).updateOne(
-                    lessonFilter,
-                    { $setOnInsert: { ...row, _id: new ObjectId() } },
-                    { upsert: true },
-                );
-                if (lesson.steps?.length) {
-                    const current = await db.collection(LESSON_COLL).findOne(lessonFilter) as ScratchLessonDoc | null;
-                    if (current && !current.steps?.length) {
-                        await db.collection(LESSON_COLL).updateOne(lessonFilter, {
-                            $set: {
-                                sourceSummary: row.sourceSummary,
-                                task: row.task,
-                                knowledge: row.knowledge,
-                                outcomes: row.outcomes,
-                                steps: row.steps,
-                                tweak: row.tweak,
-                                drills: row.drills,
-                                extend: row.extend,
-                                objectives: row.objectives,
-                                methods: row.methods,
-                                values: row.values,
-                                keyPoints: row.keyPoints,
-                                difficulties: row.difficulties,
-                                pendingSections: row.pendingSections,
-                                sourceStatus: row.sourceStatus,
-                                contentReady: row.contentReady,
-                                requiresReview: row.requiresReview,
-                                updatedAt: new Date(),
-                            },
-                        });
-                    }
-                }
-            }
-        }
-    }
 }
-/* eslint-enable no-await-in-loop */
+
 
 export async function ensureScratchCourses(domainId: string) {
     const pending = seedByDomain.get(domainId);
@@ -1337,7 +1268,7 @@ class ScratchCourseHandler extends DtojDataHandler {
             const mark = (await scratchAiMarks(lesson._id.toHexString()))[block.id];
             const imageIndex = mark?.imageIndexes?.[0] || (mark?.imageReady ? 1 : 0);
             if (!imageIndex) return '';
-            return `${this.url('dtoj_scratch_lesson_ai_file', { tid, lessonId: lesson._id, field: block.id, kind: 'image' })}?imageIndex=${imageIndex}`;
+            return `${this.url('dtoj_scratch_lesson_ai_file', { tid, lessonId: lesson._id, field: block.id, kind: 'image' })}?imageIndex=${imageIndex}&w=480`;
         }));
         const coverUrl = new Map(lessons.map((lesson, index) => [lesson._id.toHexString(), coverMarks[index]]));
         const stages = course.stages.map((stage, stageIndex) => ({
@@ -1451,8 +1382,8 @@ class ScratchLessonHandler extends DtojDataHandler {
                         : materialLines.findIndex((line) => line.includes(shownName));
                     if (lineIndex < 0 || lineIndex >= materialLines.length || !materialLines[lineIndex].includes(shownName)) continue;
                     materialAssetUrls[lineIndex].push(source.kind === 'sprite'
-                        ? this.url('dtoj_scratch_start_sprite', { tid, lessonId, spriteId: asset.targetId })
-                        : this.url('dtoj_scratch_start_backdrop', { tid, lessonId, backdropIndex: String(asset.index) }));
+                        ? `${this.url('dtoj_scratch_start_sprite', { tid, lessonId, spriteId: asset.targetId })}?w=480`
+                        : `${this.url('dtoj_scratch_start_backdrop', { tid, lessonId, backdropIndex: String(asset.index) })}?w=680`);
                 }
             } catch {
                 // Keep the lesson readable if an older starting project has unreadable assets.
@@ -1469,11 +1400,12 @@ class ScratchLessonHandler extends DtojDataHandler {
                     lineImageUrls: (block.format === 'list' || block.format === 'steps' ? lines : []).map((_, index) => {
                         const field = `${block.id}${block.format === 'steps' ? 's' : 'l'}${index + 1}`;
                         const mark = aiMarks[field];
+                        const displayWidth = block.format === 'steps' || block.format === 'list' ? 680 : 1200;
                         return (mark?.imageIndexes || (mark?.imageReady ? [1] : [])).map((imageIndex) => {
                             const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
                                 tid, lessonId, field, kind: 'image',
                             });
-                            return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
+                            return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}&w=${displayWidth}`;
                         });
                     }),
                     stepProjects: (lesson.stepDemos || []).filter((demo) => demo.blockId === block.id).map((demo) => demo.index),
@@ -1482,7 +1414,8 @@ class ScratchLessonHandler extends DtojDataHandler {
                             const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
                                 tid, lessonId, field: block.id, kind: 'image',
                             });
-                            return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
+                            const displayWidth = block.format === 'cover' ? 960 : 1200;
+                            return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}&w=${displayWidth}`;
                         }),
                 };
             })
@@ -1568,18 +1501,18 @@ class ScratchLessonEditHandler extends DtojDataHandler {
                     targetId: sprite.targetId,
                     name: sprite.name,
                     assetType: scratchSpriteAssetType(lesson, sprite.name, sprite.assetType),
-                    url: this.url('dtoj_scratch_start_sprite', {
+                    url: `${this.url('dtoj_scratch_start_sprite', {
                         tid, lessonId, spriteId: sprite.targetId,
-                    }),
+                    })}?w=480`,
                 }));
                 const backdrops = scratchProjectBackdropImages(project);
                 startingProjectBackdrops = backdrops.map((backdrop) => ({
                     index: backdrop.index,
                     backdropId: backdrop.backdropId,
                     name: backdrop.name,
-                    url: this.url('dtoj_scratch_start_backdrop', {
+                    url: `${this.url('dtoj_scratch_start_backdrop', {
                         tid, lessonId, backdropIndex: String(backdrop.index),
-                    }),
+                    })}?w=680`,
                     onlyOne: backdrops.length <= 1,
                 }));
             } catch {
@@ -2138,6 +2071,7 @@ class ScratchLessonAiHandler extends DtojPageHandler {
     @param('imageStyle', Types.String, true)
     @param('imageCount', Types.String, true)
     @param('imageMode', Types.String, true)
+    @param('imageWidth', Types.UnsignedInt, true)
     @param('imageIndex', Types.String, true)
     @param('assetPromptMode', Types.String, true)
     @param('assetPrompt', Types.String, true)
@@ -2162,6 +2096,7 @@ class ScratchLessonAiHandler extends DtojPageHandler {
         imageStyle = 'storybook_watercolor',
         imageCount = '1',
         imageMode = 'illustration',
+        imageWidth = 0,
         requestedImageIndex = '',
         assetPromptMode = 'context',
         assetPrompt = '',
@@ -2280,7 +2215,10 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                     course: course.title,
                     lesson: lesson.title,
                     source,
-                    ...(action === 'image' ? { aspectRatio, imageStyle, imageCount: requestedImageCount, imageMode } : {}),
+                    ...(action === 'image' ? {
+                        aspectRatio, imageStyle, imageCount: requestedImageCount, imageMode,
+                        imageSize: scratchImagePixels(imageWidth, aspectRatio),
+                    } : {}),
                     ...(action === 'asset' ? {
                         assetPromptMode, assetPrompt: customAssetPrompt, assetSpriteStyle,
                         assetItems: requestedAssetItems, assetOwnerField,
@@ -2329,15 +2267,15 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                 }
                 const sprites = result.sprites.map((sprite) => ({
                     ...sprite,
-                    spriteUrl: sprite.spriteId ? this.url('dtoj_scratch_start_sprite', {
+                    spriteUrl: sprite.spriteId ? `${this.url('dtoj_scratch_start_sprite', {
                         tid, lessonId, spriteId: sprite.spriteId,
-                    }) : '',
+                    })}?w=480` : '',
                 }));
                 const backdrops = result.backdrops.map((backdrop) => ({
                     ...backdrop,
-                    backdropUrl: Number.isInteger(backdrop.backdropIndex) ? this.url('dtoj_scratch_start_backdrop', {
+                    backdropUrl: Number.isInteger(backdrop.backdropIndex) ? `${this.url('dtoj_scratch_start_backdrop', {
                         tid, lessonId, backdropIndex: String(backdrop.backdropIndex),
-                    }) : '',
+                    })}?w=680` : '',
                 }));
                 const projectUsage = await scratchStartingProjectUsage(domainId, tid, lessonId);
                 this.response.body = {
@@ -2400,15 +2338,15 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                 if ('pending' in result && result.pending) return fail('没有读到上传的素材，请重试。');
                 const sprites = result.sprites.map((sprite) => ({
                     ...sprite,
-                    spriteUrl: sprite.spriteId ? this.url('dtoj_scratch_start_sprite', {
+                    spriteUrl: sprite.spriteId ? `${this.url('dtoj_scratch_start_sprite', {
                         tid, lessonId, spriteId: sprite.spriteId,
-                    }) : '',
+                    })}?w=480` : '',
                 }));
                 const backdrops = result.backdrops.map((backdrop) => ({
                     ...backdrop,
-                    backdropUrl: Number.isInteger(backdrop.backdropIndex) ? this.url('dtoj_scratch_start_backdrop', {
+                    backdropUrl: Number.isInteger(backdrop.backdropIndex) ? `${this.url('dtoj_scratch_start_backdrop', {
                         tid, lessonId, backdropIndex: String(backdrop.backdropIndex),
-                    }) : '',
+                    })}?w=680` : '',
                 }));
                 const projectUsage = await scratchStartingProjectUsage(domainId, tid, lessonId);
                 this.response.body = {
@@ -2474,7 +2412,8 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
     @param('field', Types.Name)
     @param('kind', Types.Name)
     @param('imageIndex', Types.String, true)
-    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, field: string, kind: string, imageIndex = '1') {
+    @param('w', Types.UnsignedInt, true)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, field: string, kind: string, imageIndex = '1', w = 0) {
         this.response.template = null;
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         const blocks = lesson ? lessonContentBlocks(lesson) : [];
@@ -2517,10 +2456,11 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
         const alternate = kind === 'image'
             ? scratchAiImageResultPath(lessonId.toHexString(), field, index, !legacy)
             : scratchAiResultPath(lessonId.toHexString(), field, kind, !legacy);
-        const files = [primary, alternate];
+        const files = [primary, alternate].flatMap((file) => (file ? [file, file.replace(/\.png$/, '.jpg')] : []));
         if (kind === 'image' && index === 1) {
             files.push(scratchAiResultPath(lessonId.toHexString(), field, 'image', legacy));
             files.push(scratchAiResultPath(lessonId.toHexString(), field, 'image', !legacy));
+            files.push(...files.filter((file) => file.endsWith('.png')).map((file) => file.replace(/\.png$/, '.jpg')));
         }
         try {
             const images = await Promise.all(files.filter(Boolean).map(async (file) => {
@@ -2533,8 +2473,10 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
             }));
             const image = images.find((value) => value !== null);
             if (!image) throw new Error('图片不存在。');
-            this.response.body = image;
-            this.response.type = 'image/png';
+            const jpeg = image.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+            const display = DISPLAY_WIDTHS.has(w) ? await scratchDisplayJpeg(image, w) : null;
+            this.response.body = display || image;
+            this.response.type = display || jpeg ? 'image/jpeg' : 'image/png';
             this.response.addHeader('Cache-Control', 'private, max-age=3600');
         } catch {
             this.response.status = 404;
@@ -2660,7 +2602,8 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
     @param('tid', Types.ObjectId)
     @param('lessonId', Types.ObjectId)
     @param('spriteId', Types.String)
-    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string) {
+    @param('w', Types.UnsignedInt, true)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string, w = 0) {
         this.response.template = null;
         await getScratchTraining(domainId, tid);
         requireStudentOrTeacher(this, await enrolled(domainId, tid, this.user._id));
@@ -2682,8 +2625,10 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
             return;
         }
         const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
-        this.response.body = sprite.data;
-        this.response.type = types[sprite.format.toLowerCase()] || 'application/octet-stream';
+        const display = sprite.format.toLowerCase() === 'png' && DISPLAY_WIDTHS.has(w)
+            ? await scratchDisplayJpeg(sprite.data, w) : null;
+        this.response.body = display || sprite.data;
+        this.response.type = display ? 'image/jpeg' : (types[sprite.format.toLowerCase()] || 'application/octet-stream');
         this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 }
@@ -2706,9 +2651,9 @@ class ScratchStartSpriteDeleteHandler extends DtojPageHandler {
                 spriteId: sprite.targetId,
                 spriteName: sprite.name,
                 spriteType: sprite.assetType,
-                spriteUrl: this.url('dtoj_scratch_start_sprite', {
+                spriteUrl: `${this.url('dtoj_scratch_start_sprite', {
                     tid, lessonId, spriteId: sprite.targetId,
-                }),
+                })}?w=480`,
             })),
         };
     }
@@ -2718,7 +2663,8 @@ class ScratchStartBackdropHandler extends DtojPageHandler {
     @param('tid', Types.ObjectId)
     @param('lessonId', Types.ObjectId)
     @param('backdropIndex', Types.String)
-    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropIndex: string) {
+    @param('w', Types.UnsignedInt, true)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropIndex: string, w = 0) {
         this.response.template = null;
         await getScratchTraining(domainId, tid);
         requireStudentOrTeacher(this, await enrolled(domainId, tid, this.user._id));
@@ -2740,8 +2686,10 @@ class ScratchStartBackdropHandler extends DtojPageHandler {
             return;
         }
         const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
-        this.response.body = backdrop.data;
-        this.response.type = types[backdrop.format.toLowerCase()] || 'application/octet-stream';
+        const display = backdrop.format.toLowerCase() === 'png' && DISPLAY_WIDTHS.has(w)
+            ? await scratchDisplayJpeg(backdrop.data, w) : null;
+        this.response.body = display || backdrop.data;
+        this.response.type = display ? 'image/jpeg' : (types[backdrop.format.toLowerCase()] || 'application/octet-stream');
         this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 }
@@ -2762,9 +2710,9 @@ class ScratchStartBackdropDeleteHandler extends DtojPageHandler {
                 backdropIndex: backdrop.index,
                 backdropId: backdrop.backdropId,
                 backdropName: backdrop.name,
-                backdropUrl: this.url('dtoj_scratch_start_backdrop', {
+                backdropUrl: `${this.url('dtoj_scratch_start_backdrop', {
                     tid, lessonId, backdropIndex: String(backdrop.index),
-                }),
+                })}?w=680`,
                 onlyOne: allBackdrops.length <= 1,
             })),
         };

@@ -132,12 +132,20 @@
             var required = ['title', 'audience', 'duration', 'chapterCount', 'model'];
           function markRequired() {
             var missing = false;
+            var firstMissing = null;
             required.forEach(function (name) {
               var field = form.querySelector('[name="' + name + '"]');
               var empty = !field.value.trim();
               field.classList.toggle('is-missing', empty);
-              if (empty) missing = true;
+              if (empty) {
+                missing = true;
+                if (!firstMissing) firstMissing = field;
+              }
             });
+            if (firstMissing) {
+              firstMissing.focus({ preventScroll: true });
+              firstMissing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            }
             return missing;
           }
           required.forEach(function (name) {

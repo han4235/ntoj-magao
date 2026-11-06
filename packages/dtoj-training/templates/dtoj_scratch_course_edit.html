@@ -16,6 +16,7 @@
     box-shadow: 0 16px 40px rgba(28, 39, 64, 0.07);
   }
   .dtoj-plan h2 { margin: 0 0 16px; color: var(--ink); font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
+  .dtoj-plan input.is-missing, .dtoj-plan select.is-missing, .dtoj-plan textarea.is-missing { border: 2px solid #dc2626 !important; outline-color: #dc2626; }
   .dtoj-plan-error { margin: 0; padding: 12px 14px; border-radius: 12px; background: #f8e6e6; color: #8a1f1f; font-size: 14px; font-weight: 700; }
   .sc-limit { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; align-items: end; }
   .sc-limit label:last-child input { min-height: 48px; }
@@ -152,7 +153,7 @@
               <div class="sc-limit"><label>一段故事<textarea name="story" placeholder="不填则按右侧字数生成。每一章会写成那一课的「我们今天的故事」。"></textarea></label><label>每章至少字数<input name="storyChars" type="number" min="40" max="800" value="200"></label></div>
               <label>AI 模型
                 <select name="model">
-                  {% for name in models %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                  {% for name in models %}<option value="{{ name }}"{% if name == 'gemini-flash' %} selected{% endif %}>{{ name }}</option>{% endfor %}
                 </select>
               </label>
               <label>章节数<input name="chapterCount" type="number" min="1" max="12" placeholder="必填，1 到 12"></label>
@@ -243,19 +244,38 @@
   }
   if (task) task.addEventListener('change', syncTask);
   syncTask();
+  form.addEventListener('input', function (event) {
+    var field = event.target;
+    if (field.classList.contains('is-missing') && String(field.value || '').trim()) {
+      field.classList.remove('is-missing');
+      field.removeAttribute('aria-invalid');
+    }
+  });
   form.querySelectorAll('[data-plan]').forEach(function (button) {
     button.addEventListener('click', function () {
       var hint = form.querySelector('[data-plan-hint]');
       var need = ['title', 'audience', 'duration', 'chapterCount', 'model'];
-      var missing = need.some(function (name) {
+      var firstMissing = null;
+      need.forEach(function (name) {
         var field = form.querySelector('[name="' + name + '"]');
-        return !field || !String(field.value || '').trim();
+        if (!field) return;
+        var empty = !String(field.value || '').trim();
+        field.classList.toggle('is-missing', empty);
+        if (empty) {
+          field.setAttribute('aria-invalid', 'true');
+          if (!firstMissing) firstMissing = field;
+        } else field.removeAttribute('aria-invalid');
       });
+      var missing = !!firstMissing;
       if (hint) {
         hint.hidden = !missing;
         hint.textContent = missing ? '先写课程标题、最佳人群、课程时长和章节数。' : '';
       }
-      if (missing) return;
+      if (missing) {
+        firstMissing.focus({ preventScroll: true });
+        firstMissing.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
       var op = document.createElement('input');
       op.type = 'hidden';
       op.name = 'operation';

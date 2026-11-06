@@ -150,7 +150,7 @@ function emptyForm() {
     return {
         scratchTask: 'teach', title: '', audience: '', duration: '', summary: '', story: '',
         knowledge: '', methods: '', values: '', keyPoints: '', difficulties: '',
-        chapterCount: '', model: MODELS[0], scriptModel: MODELS[0],
+        chapterCount: '', model: 'gemini-flash', scriptModel: 'gemini-flash',
     };
 }
 

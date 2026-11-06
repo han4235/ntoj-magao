@@ -65,7 +65,7 @@ class LlmClient:
                 client = client if self.model == CHATGPT_ALIAS else ChatGPTPlanClient()
             elif client is None or client.model != use:
                 client = ChatGPTPlanClient(model=use)
-            return client.chat(messages)
+            return client.chat(messages, timeout=timeout)
         if is_gemini_model(use):
             client = self.gemini
             if client is None or client.model != use:
@@ -90,7 +90,7 @@ class LlmClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=timeout or 120) as resp:
+            with urllib.request.urlopen(req, timeout=None if timeout == 0 else (timeout or 120)) as resp:
                 payload = json.loads(resp.read().decode())
         except urllib.error.HTTPError as e:
             detail = e.read().decode('utf-8', 'replace')[:300]

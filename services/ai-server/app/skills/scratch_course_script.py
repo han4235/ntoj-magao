@@ -19,14 +19,45 @@ OUTLINE_SYSTEM = """你是小学 Scratch 图形化编程老师。根据课程标
 SYSTEM = """你是小学 Scratch 图形化编程老师。根据课程标题、上课的孩子、课时时长，以及老师已经写下的说明，生成课程说明和分章剧本。
 
 只输出一个 JSON 对象，不要 Markdown，不要解释。格式：
-{"summary":"两三句课程说明","knowledge":["知识与技能"],"methods":["过程与方法"],"values":["情感态度价值观"],"keyPoints":["重点"],"difficulties":["难点"],"story":"三四句总故事","chapters":[{"title":"章节名","story":"这一章的小故事","lessonTitle":"课时标题","task":"学生要完成的作品","knowledge":["积木名"],"steps":["第1步","第2步","第3步"],"tweak":"只改一个数或一个动作"}]}
+{"summary":"两三句课程说明","knowledge":["知识与技能"],"methods":["过程与方法"],"values":["情感态度价值观"],"keyPoints":["重点"],"difficulties":["难点"],"story":"三四句总故事","chapters":[{"title":"章节名","story":"这一章自己的小故事","lessonTitle":"课时标题","task":"这一课做完要看到的效果","knowledge":["积木名"],"materials":["草地（舞台背景）","小猫（角色）","小鱼（道具）"],"steps":["打开舞台看看绿旗","选一个角色放到起点","点绿旗让角色说一句话"],"practice":"学以致用，让学生改一处再做一次"}]}
 
 要求：
 - 老师某项留空时由你补上；老师已经写了的内容保持原意，不要改写成另一件事。
 - chapters 的数量必须正好等于要求的章节数，一章都不能少。如果故事里写的章数和章节数不一致，以章节数为准，把故事拆开或补全到正好这么多章。
-- 每一章 steps 至少 3 步。章节里的 knowledge 只写 Scratch 积木，例如“当绿旗被点击”“移到 xy”。
+- 每一章的 story、task、practice 必须只写这一章，不能把课程总说明复制到每一章。
+- 每一章 steps 至少 3 步，不要写“第几步”，页面会自己编号。章节里的 knowledge 只写 Scratch 积木，例如“当绿旗被点击”“移到 xy”。
+- 每一章 materials 列出这一课舞台上要用到的全部素材，一条一个，名称后面标明类型，例如“雪山（舞台背景）”“小红军（角色）”“红旗（道具）”。至少 1 个舞台背景、1 个角色。步骤里出现的背景、角色、道具都要写上，名字和步骤里一致，不要漏，也不要多写用不到的。
 - 用小学生课堂能懂的话，不要口号。
 """
+
+
+def _limits(brief: dict) -> dict:
+    raw = brief.get('charLimits') if isinstance(brief.get('charLimits'), dict) else {}
+    defaults = {
+        'summary': 200, 'knowledge': 80, 'methods': 80, 'values': 80,
+        'keyPoints': 60, 'difficulties': 60, 'story': 200,
+    }
+    limits = {}
+    for key, fallback in defaults.items():
+        try:
+            value = int(raw.get(key) or brief.get('minChars') or fallback)
+        except (TypeError, ValueError):
+            value = fallback
+        limits[key] = min(800 if key in ('summary', 'story') else 400, max(20, value))
+    return limits
+
+
+def _length_rule(limits: dict, chapters: int) -> str:
+    return (
+        "老师留空的内容要写详细，不要只写一两句。"
+        f"summary 不少于 {limits['summary']} 个汉字。"
+        f"knowledge 至少 3 条，每条不少于 {limits['knowledge']} 个汉字。"
+        f"methods 至少 3 条，每条不少于 {limits['methods']} 个汉字。"
+        f"values 至少 3 条，每条不少于 {limits['values']} 个汉字。"
+        f"keyPoints 至少 2 条，每条不少于 {limits['keyPoints']} 个汉字。"
+        f"difficulties 至少 2 条，每条不少于 {limits['difficulties']} 个汉字。"
+        f"story 必须正好 {chapters} 章，每一章不少于 {limits['story']} 个汉字，写出课堂上发生的事，不能只写一句话。"
+    )
 
 
 def _json_text(raw: str) -> dict:
@@ -82,6 +113,41 @@ def _outline(data: dict) -> dict:
     return outline
 
 
+def _materials(raw, index: int) -> list[str]:
+    rows = raw if isinstance(raw, list) else []
+    alias = {
+        '舞台背景': '舞台背景', '背景': '舞台背景', 'backdrop': '舞台背景',
+        '角色': '角色', '人物': '角色', 'character': '角色',
+        '道具': '道具', 'prop': '道具',
+    }
+    items = []
+    for item in rows:
+        kind = ''
+        if isinstance(item, dict):
+            name = str(item.get('name') or item.get('title') or '').strip()
+            kind = alias.get(str(item.get('type') or '').strip().lower(), '') or alias.get(str(item.get('type') or '').strip(), '')
+            text = f'{name}（{kind}）' if name and kind else name
+        else:
+            text = str(item).strip().replace('(', '（').replace(')', '）')
+            match = re.search(r'（\s*(舞台背景|背景|角色|人物|道具)\s*）\s*$', text)
+            if match:
+                kind = alias[match.group(1)]
+                name = re.sub(r'（\s*(舞台背景|背景|角色|人物|道具)\s*）\s*$', '', text).strip(' ：:，,')
+                text = f'{name}（{kind}）' if name else ''
+            else:
+                for word in ('舞台背景', '背景', '道具', '角色', '人物'):
+                    if word in text:
+                        kind = alias[word]
+                        break
+                if kind and text and not text.endswith(f'（{kind}）'):
+                    text = f'{text}（{kind}）'
+        if text:
+            items.append(text)
+    if not items:
+        raise ValueError(f'第 {index} 章没有写出舞台背景、角色或道具')
+    return items[:12]
+
+
 def _chapters(data: dict, count: int) -> list[dict]:
     rows = data.get('chapters')
     if not isinstance(rows, list) or len(rows) != count:
@@ -92,21 +158,23 @@ def _chapters(data: dict, count: int) -> list[dict]:
             raise ValueError(f'第 {index} 章不是对象')
         steps = [str(item).strip() for item in (row.get('steps') or []) if str(item).strip()]
         knowledge = [str(item).strip() for item in (row.get('knowledge') or []) if str(item).strip()]
+        materials = _materials(row.get('materials'), index)
         title = str(row.get('title') or '').strip()
         lesson = str(row.get('lessonTitle') or title).strip()
         story = str(row.get('story') or '').strip()
         task = str(row.get('task') or '').strip()
-        tweak = str(row.get('tweak') or '').strip()
-        if not title or not lesson or not story or not task or not tweak or len(steps) < 3 or not knowledge:
-            raise ValueError(f'第 {index} 章缺少故事、任务、积木、三步或改一改')
+        practice = str(row.get('practice') or row.get('tweak') or '').strip()
+        if not title or not lesson or not story or not task or not practice or len(steps) < 3 or not knowledge or not materials:
+            raise ValueError(f'第 {index} 章缺少故事、效果、积木、素材、三步或学以致用')
         chapters.append({
             'title': title,
             'story': story,
             'lessonTitle': lesson,
             'task': task,
             'knowledge': knowledge[:8],
+            'materials': materials,
             'steps': steps[:8],
-            'tweak': tweak,
+            'practice': practice,
         })
     return chapters
 
@@ -126,29 +194,29 @@ class ScratchCourseScriptSkill(Skill):
                 return SkillResult(errors=['补充前先填写章节数，范围是 1 到 12。'])
             if not str(brief.get('title') or '').strip() or not str(brief.get('audience') or '').strip():
                 return SkillResult(errors=['先写课程标题和最佳人群'])
+            limits = _limits(brief)
             messages = [
-                {'role': 'system', 'content': OUTLINE_SYSTEM},
+                {'role': 'system', 'content': OUTLINE_SYSTEM + '\n' + _length_rule(limits, count)},
                 {'role': 'user', 'content': json.dumps({
                     'title': brief.get('title') or '',
                     'audience': brief.get('audience') or '',
                     'duration': brief.get('duration') or '',
                     'chapterCount': count,
+                    'charLimits': limits,
                 }, ensure_ascii=False)},
             ]
             try:
-                raw = await asyncio.wait_for(asyncio.to_thread(ctx.llm.chat, messages, timeout=170), timeout=180)
+                raw = await asyncio.to_thread(ctx.llm.chat, messages, timeout=0)
                 outline = _outline(_json_text(raw))
                 if not story_matches(outline['story'], count):
                     fix = messages + [
                         {'role': 'assistant', 'content': raw},
-                        {'role': 'user', 'content': f'故事章数不对。请只重写 JSON，story 必须正好 {count} 章，从第一章写到第{_CN[count - 1]}章，每章一句，不能停在更早的一章。'},
+                        {'role': 'user', 'content': f'故事章数不对。请只重写 JSON，story 必须正好 {count} 章，从第一章写到第{_CN[count - 1]}章，每一章不少于 {limits["story"]} 个汉字，不能停在更早的一章。'},
                     ]
-                    raw = await asyncio.wait_for(asyncio.to_thread(ctx.llm.chat, fix, timeout=170), timeout=180)
+                    raw = await asyncio.to_thread(ctx.llm.chat, fix, timeout=0)
                     outline = _outline(_json_text(raw))
                 if not story_matches(outline['story'], count):
                     return SkillResult(errors=[f'故事没有按 {count} 章写完，请再点一次补充课程计划。'])
-            except asyncio.TimeoutError:
-                return SkillResult(errors=['模型超过 3 分钟没有返回，请换一个模型再试。'])
             except Exception as error:
                 return SkillResult(errors=[str(error)])
             return SkillResult(payload={'mode': 'outline', 'outline': outline}, logs=['已生成课程说明'])
@@ -165,18 +233,22 @@ class ScratchCourseScriptSkill(Skill):
             'objectives': brief.get('objectives') or {},
             'keyPoints': brief.get('keyPoints') or [],
             'difficulties': brief.get('difficulties') or [],
+            'charLimits': _limits(brief),
         }, ensure_ascii=False)
+        limits = _limits(brief)
+        system = SYSTEM + '\n' + _length_rule(limits, count)
+        system += f"\n每一章的 story 不少于 {limits['story']} 个汉字，task 和 practice 各不少于 {limits['summary']} 个汉字。steps 至少 4 步，每步写清学生要做的动作。"
+        if brief.get('scratchTask') == 'teach':
+            system += '\n这是 Scratch 教学课。每一章必须对应固定栏目：story 写入「我们今天的故事」，task 写入「我们最终的效果」，knowledge 写入「今天新用的积木」，materials 写入「这一课的素材」，steps 写入「分步做」，practice 写入「学以致用」。课程总说明只放在备课栏，不要复制进每一章的 story。'
         messages = [
-            {'role': 'system', 'content': SYSTEM},
+            {'role': 'system', 'content': system},
             {'role': 'user', 'content': user},
         ]
         try:
-            raw = await asyncio.wait_for(asyncio.to_thread(ctx.llm.chat, messages, timeout=170), timeout=180)
+            raw = await asyncio.to_thread(ctx.llm.chat, messages, timeout=0)
             data = _json_text(raw)
             chapters = _chapters(data, count)
             outline = _outline(data)
-        except asyncio.TimeoutError:
-            return SkillResult(errors=['模型超过 3 分钟没有返回，请换一个模型再试。'])
         except Exception as error:
             return SkillResult(errors=[str(error)])
         return SkillResult(payload={'chapters': chapters, 'outline': outline}, logs=[f'生成 {len(chapters)} 章'])

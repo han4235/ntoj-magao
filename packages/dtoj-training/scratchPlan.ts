@@ -2,12 +2,56 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { DtojDataHandler } from 'dtoj-ui';
 import {
-    Context, db, ObjectId, param, PERM, TrainingModel, Types, ValidationError,
+    Context, db, DomainModel, ObjectId, param, PERM, ProblemModel, TrainingModel, Types, ValidationError,
 } from 'hydrooj';
+import { removeScratchAiInboxes } from './scratchAiLocal';
 
 const LESSON_COLL = 'dtoj_scratch_lesson';
 const COURSE_COLL = 'dtoj_scratch_course';
 const SKILL = 'scratch_course_script';
+const scratchStages = ['小学1年级', '1年级及以上', '3年级及以上', '进阶学年'];
+const scratchTopics = ['启蒙', '入门', '基础', '进阶'];
+
+function cleanName(raw: string) {
+    return String(raw || '').trim().replace(/\s+/g, ' ');
+}
+
+function listedTags(saved: unknown, base: string[]) {
+    const extra = Array.isArray(saved) ? saved.map((item) => cleanName(String(item || ''))).filter(Boolean) : [];
+    const names = base.slice();
+    for (const name of extra) if (!names.includes(name)) names.push(name);
+    return names;
+}
+
+export async function scratchVocab(domainId: string) {
+    const saved = ((await DomainModel.get(domainId)) as any)?.dtojTraining || {};
+    return {
+        directions: listedTags(saved.scratchDirections, scratchStages),
+        kinds: listedTags(saved.scratchKinds, scratchTopics),
+    };
+}
+
+export async function saveScratchVocab(domainId: string, directions: string[], kinds: string[]) {
+    const saved = ((await DomainModel.get(domainId)) as any)?.dtojTraining || {};
+    await DomainModel.edit(domainId, { dtojTraining: { ...saved, scratchDirections: directions, scratchKinds: kinds } } as any);
+}
+
+function scratchTaskOf(course: any) {
+    const value = course?.dtoj?.scratchTask;
+    if (value === 'program' || value === 'work') return value;
+    return 'teach';
+}
+
+function normalizeScratchTask(value: string) {
+    if (value === 'program' || value === 'work') return value;
+    return 'teach';
+}
+
+export async function scratchLessonIdsForCourse(domainId: string, tid: ObjectId) {
+    const lessons = await db.collection(LESSON_COLL).find({ domainId, tid }).project({ _id: 1 }).toArray();
+    return lessons.map((lesson: any) => String(lesson._id));
+}
+
 const MODELS = ['deepseek-flash', 'deepseek-v4-pro', 'gemini-flash', 'gpt-6-luna', 'chatgpt-plan'];
 
 function lines(text: string) {
@@ -57,6 +101,7 @@ async function aiFetch(path: string, skill: string, digest: string, init: Reques
 
 function briefOf(body: Record<string, string>, chapterCount: number) {
     return {
+        scratchTask: normalizeScratchTask(body.scratchTask || ''),
         title: body.title.trim(),
         audience: body.audience.trim(),
         duration: body.duration.trim(),
@@ -74,6 +119,24 @@ function briefOf(body: Record<string, string>, chapterCount: number) {
     };
 }
 
+function charLimit(raw: string, fallback: number, max = 800) {
+    const value = Number(String(raw || '').trim());
+    if (!Number.isInteger(value)) return fallback;
+    return Math.min(max, Math.max(20, value));
+}
+
+function charLimits(input: Record<string, string>) {
+    return {
+        summary: charLimit(input.summaryChars, 200),
+        knowledge: charLimit(input.knowledgeChars, 80, 400),
+        methods: charLimit(input.methodsChars, 80, 400),
+        values: charLimit(input.valuesChars, 80, 400),
+        keyPoints: charLimit(input.keyPointsChars, 60, 400),
+        difficulties: charLimit(input.difficultiesChars, 60, 400),
+        story: charLimit(input.storyChars, 200),
+    };
+}
+
 function briefError(brief: ReturnType<typeof briefOf>) {
     if (!brief.title) return '先写课程标题。';
     if (!brief.audience) return '先写最佳人群。';
@@ -85,7 +148,7 @@ function briefError(brief: ReturnType<typeof briefOf>) {
 
 function emptyForm() {
     return {
-        title: '', audience: '', duration: '', summary: '', story: '',
+        scratchTask: 'teach', title: '', audience: '', duration: '', summary: '', story: '',
         knowledge: '', methods: '', values: '', keyPoints: '', difficulties: '',
         chapterCount: '', model: MODELS[0], scriptModel: MODELS[0],
     };
@@ -104,6 +167,34 @@ function join(items: string[] | undefined) {
     return (items || []).join('\n');
 }
 
+function paragraphs(items: string[]) {
+    return items.map((item) => item.trim()).filter(Boolean).join('\n\n');
+}
+
+function lessonBlocks(chapter: {
+    lessonTitle: string, story: string, task: string, knowledge: string[], materials: string[], steps: string[], practice: string,
+}, teacher: { pending: string[], objectives: string[], methods: string[], values: string[], keyPoints: string[], difficulties: string[] }) {
+    const steps = chapter.steps.map((item) => item.trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').trim()).filter(Boolean);
+    const rows: Array<[string, string, string, 'student' | 'teacher', string]> = [
+        ['lessonTitle', chapter.lessonTitle, '', 'student', 'cover'],
+        ['sourceSummary', '我们今天的故事', chapter.story, 'student', 'markdown'],
+        ['outcomes', '我们最终的效果', chapter.task, 'student', 'markdown'],
+        ['knowledge', '今天新用的积木', chapter.knowledge.join('\n\n<!--item-->\n\n'), 'student', 'list'],
+        ['materials', '这一课的素材', (chapter.materials || []).join('\n\n<!--item-->\n\n'), 'student', 'list'],
+        ['steps', '分步做', steps.join('\n\n<!--step-->\n\n'), 'student', 'steps'],
+        ['extend', '学以致用', chapter.practice, 'student', 'markdown'],
+        ['pendingSections', '待补充', paragraphs(teacher.pending), 'teacher', 'markdown'],
+        ['objectives', '知识与技能', paragraphs(teacher.objectives), 'teacher', 'markdown'],
+        ['methods', '怎么教', paragraphs(teacher.methods), 'teacher', 'markdown'],
+        ['values', '情感', paragraphs(teacher.values), 'teacher', 'markdown'],
+        ['keyPoints', '重点', paragraphs(teacher.keyPoints), 'teacher', 'markdown'],
+        ['difficulties', '难点', paragraphs(teacher.difficulties), 'teacher', 'markdown'],
+    ];
+    return rows.map(([id, title, text, audience, format]) => ({
+        id, title, text, audience, format, assetTasks: [],
+    }));
+}
+
 const chapterMarks = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十', '十一', '十二'];
 
 function storyChapterCount(story: string) {
@@ -120,6 +211,7 @@ export class ScratchPlanHandler extends DtojDataHandler {
         renderPlan(this, emptyForm());
     }
 
+    @param('scratchTask', Types.String, true)
     @param('title', Types.String, true)
     @param('audience', Types.String, true)
     @param('duration', Types.String, true)
@@ -132,16 +224,37 @@ export class ScratchPlanHandler extends DtojDataHandler {
     @param('difficulties', Types.String, true)
     @param('chapterCount', Types.String, true)
     @param('model', Types.String, true)
+    @param('tid', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('content', Types.String, true)
+    @param('summaryChars', Types.String, true)
+    @param('knowledgeChars', Types.String, true)
+    @param('methodsChars', Types.String, true)
+    @param('valuesChars', Types.String, true)
+    @param('keyPointsChars', Types.String, true)
+    @param('difficultiesChars', Types.String, true)
+    @param('storyChars', Types.String, true)
     async postOutline(
-        domainId: string, title = '', audience = '', duration = '', summary = '', story = '',
-        knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = '', model = '',
+        domainId: string, scratchTask = '', title = '', audience = '', duration = '', summary = '', story = '',
+        knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = '', model = '', tid = '',
+        direction = '', kind = '', pin = '', content = '',
+        summaryChars = '', knowledgeChars = '', methodsChars = '', valuesChars = '', keyPointsChars = '', difficultiesChars = '', storyChars = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        if (tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
+        const task = normalizeScratchTask(scratchTask);
+        if (task === 'program') {
+            renderPlan(this, { ...emptyForm(), scratchTask: task, title: title.trim(), audience: audience.trim(), duration: duration.trim(), chapterCount: String(chapterCount || '').trim() }, '编程题不用补充剧本，直接创建课程后去编辑页填题号。');
+            return;
+        }
         const form = {
             ...emptyForm(),
+            scratchTask: task,
             title: title.trim(), audience: audience.trim(), duration: duration.trim(),
             summary, story, knowledge, methods, values, keyPoints, difficulties,
-            chapterCount: String(chapterCount || '').trim(), model: model.trim(), scriptModel: model.trim(),
+            chapterCount: String(chapterCount || '').trim(), model: model.trim(), scriptModel: model.trim(), tid: tid.trim(),
         };
         if (!form.title || !form.audience || !form.duration) {
             renderPlan(this, form, '补充前先写课程标题、最佳人群和课程时长。');
@@ -152,8 +265,10 @@ export class ScratchPlanHandler extends DtojDataHandler {
             return;
         }
         const text = JSON.stringify({
-            mode: 'outline', title: form.title, audience: form.audience, duration: form.duration, model: form.model,
-            chapterCount: form.chapterCount, summary, story, knowledge, methods, values, keyPoints, difficulties,
+            mode: 'outline', scratchTask: form.scratchTask, title: form.title, audience: form.audience, duration: form.duration, model: form.model,
+            chapterCount: form.chapterCount, summary, story, knowledge, methods, values, keyPoints, difficulties, tid: form.tid,
+            direction: direction.trim(), kind: kind.trim(), pin: pin.trim(), content: content.trim().slice(0, 500),
+            charLimits: charLimits({ summaryChars, knowledgeChars, methodsChars, valuesChars, keyPointsChars, difficultiesChars, storyChars }),
         });
         const digest = crypto.createHash('sha256').update(text).digest('hex');
         const body = new FormData();
@@ -166,6 +281,7 @@ export class ScratchPlanHandler extends DtojDataHandler {
         this.response.redirect = this.url('dtoj_scratch_plan_job', { jobId: created.id });
     }
 
+    @param('scratchTask', Types.String, true)
     @param('title', Types.String, true)
     @param('audience', Types.String, true)
     @param('duration', Types.String, true)
@@ -179,24 +295,47 @@ export class ScratchPlanHandler extends DtojDataHandler {
     @param('chapterCount', Types.String, true)
     @param('model', Types.String, true)
     @param('scriptModel', Types.String, true)
+    @param('tid', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('content', Types.String, true)
+    @param('summaryChars', Types.String, true)
+    @param('knowledgeChars', Types.String, true)
+    @param('methodsChars', Types.String, true)
+    @param('valuesChars', Types.String, true)
+    @param('keyPointsChars', Types.String, true)
+    @param('difficultiesChars', Types.String, true)
+    @param('storyChars', Types.String, true)
     async postGenerate(
-        domainId: string, title = '', audience = '', duration = '', summary = '', story = '',
-        knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = 4, model = '', scriptModel = '',
+        domainId: string, scratchTask = '', title = '', audience = '', duration = '', summary = '', story = '',
+        knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = 4, model = '', scriptModel = '', tid = '',
+        direction = '', kind = '', pin = '', content = '',
+        summaryChars = '', knowledgeChars = '', methodsChars = '', valuesChars = '', keyPointsChars = '', difficultiesChars = '', storyChars = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        if (tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
+        if (normalizeScratchTask(scratchTask) === 'program') {
+            await this.postCreateProgram(domainId, title, audience, duration, chapterCount);
+            return;
+        }
         const chosen = (scriptModel || model).trim();
         const brief = briefOf({
-            title, audience, duration, summary, story, knowledge, methods, values, keyPoints, difficulties, model: chosen,
+            scratchTask, title, audience, duration, summary, story, knowledge, methods, values, keyPoints, difficulties, model: chosen,
         }, Number(chapterCount) || 4);
         const error = briefError(brief);
         if (error) {
             renderPlan(this, {
                 ...brief, knowledge, methods, values, keyPoints, difficulties,
-                chapterCount: brief.chapterCount, model, scriptModel: chosen,
+                chapterCount: brief.chapterCount, model, scriptModel: chosen, scratchTask: brief.scratchTask,
             }, error);
             return;
         }
-        const text = JSON.stringify(brief);
+        const text = JSON.stringify({
+            ...brief, tid: String(tid || '').trim(),
+            direction: direction.trim(), kind: kind.trim(), pin: pin.trim(), content: content.trim().slice(0, 500),
+            charLimits: charLimits({ summaryChars, knowledgeChars, methodsChars, valuesChars, keyPointsChars, difficultiesChars, storyChars }),
+        });
         const digest = crypto.createHash('sha256').update(text).digest('hex');
         const form = new FormData();
         form.append('skill', SKILL);
@@ -206,6 +345,42 @@ export class ScratchPlanHandler extends DtojDataHandler {
         form.append('domain_id', domainId);
         const created = await aiFetch('/internal/jobs', SKILL, digest, { method: 'POST', body: form }, 'scratch_script', brief.model);
         this.response.redirect = this.url('dtoj_scratch_plan_job', { jobId: created.id });
+    }
+
+    @param('title', Types.String, true)
+    @param('audience', Types.String, true)
+    @param('duration', Types.String, true)
+    @param('chapterCount', Types.String, true)
+    async postCreateProgram(domainId: string, title = '', audience = '', duration = '', chapterCount = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const count = Number(chapterCount);
+        const form = {
+            ...emptyForm(), scratchTask: 'program', title: title.trim(), audience: audience.trim(),
+            duration: duration.trim(), chapterCount: String(chapterCount || '').trim(),
+        };
+        if (!form.title || !form.audience || !form.duration || count < 1 || count > 12) {
+            renderPlan(this, form, '编程题先写课程标题、最佳人群、课程时长和章节数。');
+            return;
+        }
+        const dag = Array.from({ length: count }, (_, index) => ({
+            _id: index + 1, title: `第${index + 1}章`, requireNids: [], pids: [],
+        }));
+        const summary = `${form.audience}，${form.duration} 分钟。各章题目到课程编辑页填写。`;
+        const courseKey = `ai-${new ObjectId().toHexString()}`;
+        const tid = await TrainingModel.add(domainId, form.title, summary, this.user._id, dag as any, summary, 0);
+        await TrainingModel.edit(domainId, tid, {
+            dtoj: {
+                language: 'scratch',
+                scratchTask: 'program',
+                direction: '小学1年级',
+                kind: '入门',
+                scratch: { courseKey, grade: form.audience, sourceNote: '', stageCount: count, lessonCount: 0 },
+            },
+        } as any);
+        await db.collection(COURSE_COLL).insertOne({
+            _id: new ObjectId(), domainId, courseKey, tid,
+        });
+        this.response.redirect = this.url('dtoj_scratch_course_edit', { tid });
     }
 }
 
@@ -224,6 +399,7 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         if (brief?.mode === 'outline' && job?.status === 'done' && job.payload?.outline) {
             const outline = job.payload.outline;
             renderPlan(this, {
+                scratchTask: normalizeScratchTask(brief.scratchTask || ''),
                 title: brief.title, audience: brief.audience, duration: brief.duration || '',
                 summary: brief.summary || outline.summary,
                 knowledge: brief.knowledge || join(outline.knowledge),
@@ -234,7 +410,17 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
                 story: storyChapterCount(String(brief.story || '')) === Number(brief.chapterCount)
                     ? brief.story
                     : outline.story,
+                direction: brief.direction || '', kind: brief.kind || '', pin: brief.pin || '0', content: brief.content || '',
+                minChars: brief.minChars || '200',
+                summaryChars: brief.charLimits?.summary || 200,
+                knowledgeChars: brief.charLimits?.knowledge || 80,
+                methodsChars: brief.charLimits?.methods || 80,
+                valuesChars: brief.charLimits?.values || 80,
+                keyPointsChars: brief.charLimits?.keyPoints || 60,
+                difficultiesChars: brief.charLimits?.difficulties || 60,
+                storyChars: brief.charLimits?.story || 200,
                 chapterCount: brief.chapterCount || '', model: brief.model, scriptModel: brief.model,
+                tid: brief.tid || '',
             });
             return;
         }
@@ -264,16 +450,18 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
     @param('story', Types.ArrayOf(Types.String), true)
     @param('task', Types.ArrayOf(Types.String), true)
     @param('knowledge', Types.ArrayOf(Types.String), true)
+    @param('materials', Types.ArrayOf(Types.String), true)
     @param('steps', Types.ArrayOf(Types.String), true)
     @param('tweak', Types.ArrayOf(Types.String), true)
     async postSave(
         domainId: string, jobId: string, chapterTitle: string[] = [], lessonTitle: string[] = [],
-        story: string[] = [], task: string[] = [], knowledge: string[] = [], steps: string[] = [], tweak: string[] = [],
+        story: string[] = [], task: string[] = [], knowledge: string[] = [], materials: string[] = [], steps: string[] = [], tweak: string[] = [],
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const job = await aiFetch(`/internal/jobs/${jobId}`, 'get', jobId);
         if (job.status !== 'done' || !job.text) throw new ValidationError('job', null, '剧本还没生成完。');
         const brief = JSON.parse(job.text);
+        if (brief.tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
         const invalid = briefError(brief);
         if (invalid) throw new ValidationError('brief', null, invalid);
         const titles = many(chapterTitle);
@@ -281,6 +469,7 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         const stories = many(story);
         const tasks = many(task);
         const knowledges = many(knowledge);
+        const materialTexts = many(materials);
         const stepTexts = many(steps);
         const tweaks = many(tweak);
         if (!titles.length || titles.length !== brief.chapterCount) throw new ValidationError('chapters', null, '章节数量和生成时不一致。');
@@ -290,11 +479,12 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             story: String(stories[index] || '').trim(),
             task: String(tasks[index] || '').trim(),
             knowledge: lines(knowledges[index] || ''),
+            materials: lines(materialTexts[index] || ''),
             steps: lines(stepTexts[index] || ''),
-            tweak: String(tweaks[index] || '').trim(),
+            practice: String(tweaks[index] || '').trim(),
         }));
-        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || chapter.steps.length < 3 || !chapter.knowledge.length || !chapter.tweak)) {
-            throw new ValidationError('chapters', null, '每一章都要有标题、故事、任务、至少三条步骤、积木和改一改。');
+        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || chapter.steps.length < 3 || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
+            throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、至少三条步骤、积木、素材和学以致用。');
         }
         const courseKey = `ai-${new ObjectId().toHexString()}`;
         const outline = job.payload?.outline || {};
@@ -309,15 +499,51 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         if (!summary || !objectives.knowledge.length || !objectives.methods.length || !objectives.values.length || !keyPoints.length || !difficulties.length) {
             throw new ValidationError('outline', null, '概要或教学目标没有生成出来，请重新生成。');
         }
-        const durationText = /^\d+$/.test(String(brief.duration)) ? `${brief.duration}分钟` : brief.duration;
-        const overview = [`最佳人群：${brief.audience}`, `课程时长：${durationText}`, summary].join('\n');
+        const teacher = {
+            pending: [] as string[],
+            objectives: objectives.knowledge,
+            methods: objectives.methods,
+            values: objectives.values,
+            keyPoints,
+            difficulties,
+        };
+        const lessonFields = (chapter: typeof chapters[number], index: number) => {
+            const steps = chapter.steps.map((item) => item.trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').trim()).filter(Boolean);
+            return {
+                title: chapter.lessonTitle,
+                sourceSummary: chapter.story,
+                task: chapter.task,
+                knowledge: chapter.knowledge,
+                outcomes: [chapter.task],
+                steps,
+                tweak: '',
+                drills: [],
+                extend: chapter.practice,
+                objectives: teacher.objectives,
+                methods: teacher.methods,
+                values: teacher.values,
+                keyPoints,
+                difficulties,
+                contentBlocks: lessonBlocks(chapter, teacher),
+                contentReady: true,
+                requiresReview: true,
+                pendingSections: [],
+                updatedAt: new Date(),
+            };
+        };
         const dag = chapters.map((chapter, index) => ({
             _id: index + 1, title: chapter.title, requireNids: [], pids: [],
         }));
-        const tid = await TrainingModel.add(domainId, brief.title, summary, this.user._id, dag as any, summary, 0);
+        const courseTask = normalizeScratchTask(brief.scratchTask || '');
+        const intro = String(brief.content || '').trim() || summary;
+        const nextPin = /^\d+$/.test(String(brief.pin || '0')) ? Number(brief.pin || 0) : 0;
+        const tid = await TrainingModel.add(domainId, brief.title, intro, this.user._id, dag as any, intro, nextPin);
         await TrainingModel.edit(domainId, tid, {
             dtoj: {
                 language: 'scratch',
+                scratchTask: courseTask,
+                direction: String(brief.direction || '').trim() || '小学1年级',
+                kind: String(brief.kind || '').trim() || '入门',
                 scratch: {
                     courseKey,
                     grade: brief.audience,
@@ -339,30 +565,280 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             stageIndex: index + 1,
             lessonIndex: 1,
             sourceLessonId: index + 1,
-            title: chapter.lessonTitle,
             sourceUrl: '',
             sourceStatus: 'verified' as const,
-            pendingSections: [],
-            sourceSummary: overview,
-            task: chapter.task,
-            knowledge: chapter.knowledge,
-            outcomes: [chapter.task],
-            steps: chapter.steps,
-            tweak: chapter.tweak,
-            drills: [],
-            extend: chapter.story,
-            objectives: objectives.knowledge,
-            methods: objectives.methods,
-            values: objectives.values,
-            keyPoints,
-            difficulties,
             materials: [],
-            contentReady: true,
-            requiresReview: true,
+            ...lessonFields(chapter, index),
             updatedAt: now,
         })));
         this.response.redirect = this.url('dtoj_scratch_course', { tid });
     }
+}
+
+export class ScratchPlanEditHandler extends DtojDataHandler {
+    async show(domainId: string, tid: ObjectId, error = '', draft: Record<string, any> = {}) {
+        const tdoc = await TrainingModel.get(domainId, tid);
+        if (!tdoc || tdoc.dtoj?.language !== 'scratch') throw new ValidationError('tid', null, '没有找到这门 Scratch 课程。');
+        const lessons = await db.collection(LESSON_COLL).find({ domainId, tid }).sort({ stageIndex: 1, lessonIndex: 1 }).toArray();
+        const vocab = draft.vocab || await scratchVocab(domainId);
+        const task = draft.scratchTask || scratchTaskOf(tdoc);
+        const savedDirection = String(tdoc.dtoj?.direction || '');
+        const savedKind = String(tdoc.dtoj?.kind || '');
+        this.view('dtoj_scratch_course_edit', {
+            pageName: 'dtoj_scratch_course_edit',
+            course: { ...tdoc, title: draft.title ?? tdoc.title, content: draft.content ?? tdoc.content },
+            error,
+            scratchTask: task,
+            direction: draft.direction ?? (savedDirection || (task === 'teach' ? '小学1年级' : '')),
+            kind: draft.kind ?? (savedKind || (task === 'teach' ? '入门' : '')),
+            pin: draft.pin ?? tdoc.pin ?? 0,
+            directions: vocab.directions,
+            kinds: vocab.kinds,
+            chapters: (tdoc.dag || []).map((node) => ({
+                id: node._id,
+                title: node.title,
+                pids: (node.pids || []).join(','),
+                lessons: lessons.filter((lesson) => lesson.stageIndex === Number(node._id)).map((lesson) => ({
+                    title: lesson.title,
+                    editUrl: this.url('dtoj_scratch_lesson_edit', { tid, lessonId: lesson._id }),
+                })),
+            })),
+            backUrl: this.url('dtoj_scratch_course', { tid }),
+        });
+    }
+
+    @param('tid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.show(domainId, tid);
+    }
+
+    @param('tid', Types.ObjectId)
+    async postDelete(domainId: string, tid: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const course = await TrainingModel.get(domainId, tid);
+        if (!course || course.dtoj?.language !== 'scratch') throw new ValidationError('tid', null, '没有找到这门 Scratch 课程。');
+        const lessonIds = await scratchLessonIdsForCourse(domainId, tid);
+        await TrainingModel.del(domainId, tid);
+        await removeScratchAiInboxes(lessonIds);
+        this.response.redirect = this.url('dtoj_scratch_training');
+    }
+
+    draftOf(title: string, content: string, scratchTask: string, direction: string, kind: string, pin: string) {
+        return {
+            title, content, direction, kind, pin,
+            scratchTask: normalizeScratchTask(scratchTask),
+        };
+    }
+
+    async changeTag(
+        domainId: string, tid: ObjectId, draft: ReturnType<ScratchPlanEditHandler['draftOf']>,
+        which: 'direction' | 'kind', mode: 'add' | 'drop' | 'rename', raw: string, nextRaw = '',
+    ) {
+        const vocab = await scratchVocab(domainId);
+        const key = which === 'direction' ? 'directions' : 'kinds';
+        const label = which === 'direction' ? '年级' : '层次';
+        const name = cleanName(raw);
+        if (mode === 'add') {
+            if (!name || name.length > 16) {
+                await this.show(domainId, tid, name ? '标签不能超过 16 个字。' : `先写${label}。`, { ...draft, vocab });
+                return;
+            }
+            if (!vocab[key].includes(name)) {
+                vocab[key].push(name);
+                await saveScratchVocab(domainId, vocab.directions, vocab.kinds);
+            }
+            draft[which] = name;
+        } else if (mode === 'drop' && name && vocab[key].includes(name)) {
+            vocab[key] = vocab[key].filter((item) => item !== name);
+            await saveScratchVocab(domainId, vocab.directions, vocab.kinds);
+            if (draft[which] === name) draft[which] = '';
+        } else if (mode === 'rename' && name && vocab[key].includes(name)) {
+            const next = cleanName(nextRaw);
+            if (!next || next.length > 16) {
+                await this.show(domainId, tid, next ? '标签不能超过 16 个字。' : `先写新的${label}。`, { ...draft, vocab });
+                return;
+            }
+            if (next !== name) {
+                const at = vocab[key].indexOf(name);
+                if (vocab[key].includes(next)) vocab[key].splice(at, 1);
+                else vocab[key][at] = next;
+                await saveScratchVocab(domainId, vocab.directions, vocab.kinds);
+                const docs = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).toArray();
+                for (const doc of docs) {
+                    if (doc.dtoj?.[which] !== name) continue;
+                    await TrainingModel.edit(domainId, doc.docId, { dtoj: { ...doc.dtoj, [which]: next } } as any);
+                }
+                if (draft[which] === name) draft[which] = next;
+            }
+        }
+        await this.show(domainId, tid, '', { ...draft, vocab });
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('newDirection', Types.String, true)
+    async postAddDirection(domainId: string, tid: ObjectId, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', newDirection = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.changeTag(domainId, tid, this.draftOf(title, content, scratchTask, direction, kind, pin), 'direction', 'add', newDirection);
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('tagName', Types.String, true)
+    async postDropDirection(domainId: string, tid: ObjectId, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', tagName = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.changeTag(domainId, tid, this.draftOf(title, content, scratchTask, direction, kind, pin), 'direction', 'drop', tagName);
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('tagName', Types.String, true)
+    @param('tagNext', Types.String, true)
+    async postRenameDirection(domainId: string, tid: ObjectId, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', tagName = '', tagNext = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.changeTag(domainId, tid, this.draftOf(title, content, scratchTask, direction, kind, pin), 'direction', 'rename', tagName, tagNext);
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('newKind', Types.String, true)
+    async postAddKind(domainId: string, tid: ObjectId, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', newKind = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.changeTag(domainId, tid, this.draftOf(title, content, scratchTask, direction, kind, pin), 'kind', 'add', newKind);
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('tagName', Types.String, true)
+    async postDropKind(domainId: string, tid: ObjectId, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', tagName = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.changeTag(domainId, tid, this.draftOf(title, content, scratchTask, direction, kind, pin), 'kind', 'drop', tagName);
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('tagName', Types.String, true)
+    @param('tagNext', Types.String, true)
+    async postRenameKind(domainId: string, tid: ObjectId, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', tagName = '', tagNext = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await this.changeTag(domainId, tid, this.draftOf(title, content, scratchTask, direction, kind, pin), 'kind', 'rename', tagName, tagNext);
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('title', Types.String)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String)
+    async postSave(
+        domainId: string, tid: ObjectId, title: string, content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '',
+    ) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const course = await TrainingModel.get(domainId, tid);
+        if (!course || course.dtoj?.language !== 'scratch') throw new ValidationError('tid');
+        let rows: { id: number | null; title: string; pids?: string }[];
+        try { rows = JSON.parse(chaptersJson); } catch { rows = []; }
+        const bad = !title.trim() || title.length > 128 || content.length > 500
+            || !Array.isArray(rows) || !rows.length || rows.length > 100
+            || rows.some((row) => !row || typeof row.title !== 'string' || !row.title.trim() || row.title.length > 128);
+        if (bad) {
+            await this.show(domainId, tid, '请填写课程和章节标题，简介最多 500 字。');
+            return;
+        }
+        const existing = course.dag || [];
+        const ids = rows.filter((row) => row.id !== null).map((row) => Number(row.id));
+        if (new Set(ids).size !== ids.length || ids.some((id) => !existing.some((node) => Number(node._id) === id))) {
+            await this.show(domainId, tid, '章节已发生变化，请刷新后再保存。');
+            return;
+        }
+        const lessons = await db.collection(LESSON_COLL).find({ domainId, tid }).toArray();
+        const removed = existing.filter((node) => !ids.includes(Number(node._id)));
+        if (removed.some((node) => lessons.some((lesson) => lesson.stageIndex === Number(node._id)))) {
+            await this.show(domainId, tid, '还有课时的章节不能删除。');
+            return;
+        }
+        const nextTask = normalizeScratchTask(scratchTask);
+        const missing = [];
+        const resolved = [];
+        for (const row of rows) {
+            const tokens = String(row.pids || '').split(/[\s,，]+/).filter(Boolean);
+            if (nextTask === 'program' && !tokens.length) {
+                await this.show(domainId, tid, '编程题的每一章都要填题号。', { title, content, scratchTask: nextTask, direction, kind, pin });
+                return;
+            }
+            const pids = [];
+            for (const token of tokens) {
+                const pdoc = await ProblemModel.get(domainId, token);
+                if (!pdoc) missing.push(token);
+                else if (!pids.includes(pdoc.docId)) pids.push(pdoc.docId);
+            }
+            resolved.push(pids);
+        }
+        if (missing.length) {
+            await this.show(domainId, tid, `题库里没有这些题号：${Array.from(new Set(missing)).join('、')}`, { title, content, scratchTask: nextTask, direction, kind, pin });
+            return;
+        }
+        let nextId = Math.max(0, ...existing.map((node) => Number(node._id))) + 1;
+        const dag = rows.map((row, index) => ({
+            ...(existing.find((node) => Number(node._id) === Number(row.id)) || { _id: nextId++, requireNids: [], pids: [] }),
+            title: row.title.trim(),
+            pids: resolved[index],
+        }));
+        const vocab = await scratchVocab(domainId);
+        const nextDirection = vocab.directions.includes(direction) ? direction : (nextTask === 'teach' ? '小学1年级' : '');
+        const nextKind = vocab.kinds.includes(kind) ? kind : (nextTask === 'teach' ? '入门' : '');
+        const nextPin = /^\d+$/.test(String(pin).trim()) ? Number(pin) : null;
+        if (nextPin == null) {
+            await this.show(domainId, tid, '置顶要写非负整数。', { title, content, scratchTask: nextTask, direction, kind, pin });
+            return;
+        }
+        if ((!!course.pin) !== (!!nextPin)) this.checkPerm(PERM.PERM_PIN_TRAINING);
+        await TrainingModel.edit(domainId, tid, {
+            title: title.trim(), content: content.trim(), description: content.trim(), dag, pin: nextPin,
+            dtoj: {
+                ...course.dtoj,
+                scratchTask: nextTask,
+                direction: nextDirection,
+                kind: nextKind,
+                scratch: { ...course.dtoj.scratch, stageCount: dag.length },
+            },
+        } as any);
+        this.response.redirect = this.url('dtoj_scratch_course', { tid });
+    }
+
 }
 
 export class ScratchPlanPollHandler extends DtojDataHandler {
@@ -384,8 +860,239 @@ export class ScratchPlanPollHandler extends DtojDataHandler {
     }
 }
 
+export class ScratchCourseCreateHandler extends DtojDataHandler {
+    allow() {
+        if (!this.user.hasPerm(PERM.PERM_CREATE_TRAINING) && !this.user.hasPerm(PERM.PERM_EDIT_TRAINING)) {
+            this.checkPerm(PERM.PERM_CREATE_TRAINING);
+        }
+    }
+
+    chaptersOf(raw: string) {
+        let rows: { title?: string, pids?: string }[] = [];
+        try { rows = JSON.parse(raw || '[]'); } catch { rows = []; }
+        if (!Array.isArray(rows) || !rows.length) return [{ id: null, title: '', pids: '', lessons: [] }];
+        return rows.map((row) => ({
+            id: null,
+            title: String(row?.title || ''),
+            pids: String(row?.pids || ''),
+            lessons: [],
+        }));
+    }
+
+    async show(domainId: string, error = '', draft: Record<string, any> = {}) {
+        const vocab = draft.vocab || await scratchVocab(domainId);
+        const task = normalizeScratchTask(draft.scratchTask || 'teach');
+        this.view('dtoj_scratch_course_edit', {
+            pageName: 'dtoj_scratch_course_create',
+            creating: true,
+            course: { title: draft.title || '', content: draft.content || '' },
+            error,
+            scratchTask: task,
+            direction: draft.direction ?? (task === 'teach' ? '小学1年级' : ''),
+            kind: draft.kind ?? (task === 'teach' ? '入门' : ''),
+            pin: draft.pin ?? 0,
+            directions: vocab.directions,
+            kinds: vocab.kinds,
+            chapters: draft.chapters || [{ id: null, title: '', pids: '', lessons: [] }],
+            models: ['deepseek-flash', 'deepseek-v4-pro', 'gemini-flash', 'gpt-6-luna', 'chatgpt-plan'],
+            backUrl: this.url('dtoj_scratch_training'),
+        });
+    }
+
+    async get() {
+        this.allow();
+        await this.show(this.args.domainId);
+    }
+
+    async retag(domainId: string, draft: Record<string, any>, which: 'direction' | 'kind', mode: 'add' | 'drop' | 'rename', raw: string, nextRaw = '') {
+        const vocab = await scratchVocab(domainId);
+        const key = which === 'direction' ? 'directions' : 'kinds';
+        const label = which === 'direction' ? '年级' : '层次';
+        const name = cleanName(raw);
+        if (mode === 'add') {
+            if (!name || name.length > 16) {
+                await this.show(domainId, name ? '标签不能超过 16 个字。' : `先写${label}。`, { ...draft, vocab, chapters: this.chaptersOf(draft.chaptersJson) });
+                return;
+            }
+            if (!vocab[key].includes(name)) {
+                vocab[key].push(name);
+                await saveScratchVocab(domainId, vocab.directions, vocab.kinds);
+            }
+            draft[which] = name;
+        } else if (mode === 'drop' && name) {
+            vocab[key] = vocab[key].filter((item) => item !== name);
+            await saveScratchVocab(domainId, vocab.directions, vocab.kinds);
+            if (draft[which] === name) draft[which] = '';
+        } else if (mode === 'rename' && name) {
+            const next = cleanName(nextRaw);
+            if (!next || next.length > 16) {
+                await this.show(domainId, next ? '标签不能超过 16 个字。' : `先写新的${label}。`, { ...draft, vocab, chapters: this.chaptersOf(draft.chaptersJson) });
+                return;
+            }
+            if (next !== name && vocab[key].includes(name)) {
+                const at = vocab[key].indexOf(name);
+                if (vocab[key].includes(next)) vocab[key].splice(at, 1);
+                else vocab[key][at] = next;
+                await saveScratchVocab(domainId, vocab.directions, vocab.kinds);
+                if (draft[which] === name) draft[which] = next;
+            }
+        }
+        await this.show(domainId, '', { ...draft, vocab, chapters: this.chaptersOf(draft.chaptersJson) });
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    @param('newDirection', Types.String, true)
+    async postAddDirection(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '', newDirection = '') {
+        this.allow();
+        await this.retag(domainId, { title, content, scratchTask, direction, kind, pin, chaptersJson }, 'direction', 'add', newDirection);
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    @param('tagName', Types.String, true)
+    async postDropDirection(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '', tagName = '') {
+        this.allow();
+        await this.retag(domainId, { title, content, scratchTask, direction, kind, pin, chaptersJson }, 'direction', 'drop', tagName);
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    @param('tagName', Types.String, true)
+    @param('tagNext', Types.String, true)
+    async postRenameDirection(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '', tagName = '', tagNext = '') {
+        this.allow();
+        await this.retag(domainId, { title, content, scratchTask, direction, kind, pin, chaptersJson }, 'direction', 'rename', tagName, tagNext);
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    @param('newKind', Types.String, true)
+    async postAddKind(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '', newKind = '') {
+        this.allow();
+        await this.retag(domainId, { title, content, scratchTask, direction, kind, pin, chaptersJson }, 'kind', 'add', newKind);
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    @param('tagName', Types.String, true)
+    async postDropKind(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '', tagName = '') {
+        this.allow();
+        await this.retag(domainId, { title, content, scratchTask, direction, kind, pin, chaptersJson }, 'kind', 'drop', tagName);
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    @param('tagName', Types.String, true)
+    @param('tagNext', Types.String, true)
+    async postRenameKind(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '', tagName = '', tagNext = '') {
+        this.allow();
+        await this.retag(domainId, { title, content, scratchTask, direction, kind, pin, chaptersJson }, 'kind', 'rename', tagName, tagNext);
+    }
+
+    @param('title', Types.String, true)
+    @param('content', Types.String, true)
+    @param('scratchTask', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('pin', Types.String, true)
+    @param('chaptersJson', Types.String, true)
+    async postSave(domainId: string, title = '', content = '', scratchTask = '', direction = '', kind = '', pin = '', chaptersJson = '') {
+        this.allow();
+        const draft = { title, content, scratchTask, direction, kind, pin, chapters: this.chaptersOf(chaptersJson) };
+        let rows: { title?: string, pids?: string }[] = [];
+        try { rows = JSON.parse(chaptersJson || '[]'); } catch { rows = []; }
+        const bad = !title.trim() || title.length > 128 || content.length > 500
+            || !Array.isArray(rows) || !rows.length || rows.length > 100
+            || rows.some((row) => !row || typeof row.title !== 'string' || !row.title.trim() || row.title.length > 128);
+        if (bad) {
+            await this.show(domainId, '请填写课程和章节标题，简介最多 500 字。', draft);
+            return;
+        }
+        const nextTask = normalizeScratchTask(scratchTask);
+        const resolved = [];
+        const missing = [];
+        for (const row of rows) {
+            const tokens = String(row.pids || '').split(/[\s,，]+/).filter(Boolean);
+            if (nextTask === 'program' && !tokens.length) {
+                await this.show(domainId, '编程题的每一章都要填题号。', draft);
+                return;
+            }
+            const pids = [];
+            for (const token of tokens) {
+                const pdoc = await ProblemModel.get(domainId, token);
+                if (!pdoc) missing.push(token);
+                else if (!pids.includes(pdoc.docId)) pids.push(pdoc.docId);
+            }
+            resolved.push(pids);
+        }
+        if (missing.length) {
+            await this.show(domainId, `题库里没有这些题号：${Array.from(new Set(missing)).join('、')}`, draft);
+            return;
+        }
+        const nextPin = /^\d+$/.test(String(pin).trim()) ? Number(pin) : null;
+        if (nextPin == null) {
+            await this.show(domainId, '置顶要写非负整数。', draft);
+            return;
+        }
+        if (nextPin) this.checkPerm(PERM.PERM_PIN_TRAINING);
+        const vocab = await scratchVocab(domainId);
+        const nextDirection = vocab.directions.includes(direction) ? direction : (nextTask === 'teach' ? '小学1年级' : '');
+        const nextKind = vocab.kinds.includes(kind) ? kind : (nextTask === 'teach' ? '入门' : '');
+        const dag = rows.map((row, index) => ({
+            _id: index + 1, title: String(row.title).trim(), requireNids: [], pids: resolved[index],
+        }));
+        const courseKey = `scratch-${new ObjectId().toHexString()}`;
+        const tid = await TrainingModel.add(domainId, title.trim(), content.trim(), this.user._id, dag as any, content.trim(), nextPin);
+        await TrainingModel.edit(domainId, tid, {
+            dtoj: {
+                language: 'scratch',
+                scratchTask: nextTask,
+                direction: nextDirection,
+                kind: nextKind,
+                scratch: { courseKey, grade: nextDirection, sourceNote: '', stageCount: dag.length, lessonCount: 0 },
+            },
+        } as any);
+        await db.collection(COURSE_COLL).insertOne({ _id: new ObjectId(), domainId, courseKey, tid });
+        this.response.redirect = this.url(nextTask === 'program' ? 'dtoj_training_detail' : 'dtoj_scratch_course', { tid });
+    }
+}
+
 export function registerScratchPlan(ctx: Context) {
+    ctx.Route('dtoj_scratch_course_create', '/training/scratch/create', ScratchCourseCreateHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_scratch_plan', '/training/scratch/plan', ScratchPlanHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_course_edit', '/training/scratch/:tid/edit', ScratchPlanEditHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_plan_edit', '/training/scratch/:tid/plan', ScratchPlanEditHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_poll', '/training/scratch/plan/:jobId/poll', ScratchPlanPollHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_job', '/training/scratch/plan/:jobId', ScratchPlanJobHandler, PERM.PERM_EDIT_TRAINING);
 }

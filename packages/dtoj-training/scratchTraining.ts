@@ -17,7 +17,7 @@ import {
     type ScratchAiAssetItem,
 } from './scratchAiLocal';
 import { scratchCourses, type ScratchCourseSeed, scratchLessonCount } from './scratchCatalog';
-import { registerScratchPlan } from './scratchPlan';
+import { registerScratchPlan, saveScratchVocab, scratchVocab } from './scratchPlan';
 import {
     SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
@@ -83,20 +83,21 @@ interface ScratchContentBlock {
     assetTasks: ScratchAssetTaskConfig[];
 }
 
+// 以「爬雪山过草地」编辑页的内容框作为 Scratch 教学课默认模板。
 const LEGACY_CONTENT_BLOCKS: Omit<ScratchContentBlock, 'text' | 'assetTasks'>[] = [
-    { id: 'sourceSummary', title: '一句故事', audience: 'student', format: 'markdown' },
-    { id: 'outcomes', title: '做完要看到', audience: 'student', format: 'list' },
+    { id: 'lessonTitle', title: '', audience: 'student', format: 'cover' },
+    { id: 'sourceSummary', title: '我们今天的故事', audience: 'student', format: 'markdown' },
+    { id: 'outcomes', title: '我们最终的效果', audience: 'student', format: 'markdown' },
     { id: 'knowledge', title: '今天新用的积木', audience: 'student', format: 'list' },
+    { id: 'materials', title: '这一课的素材', audience: 'student', format: 'list' },
     { id: 'steps', title: '分步做', audience: 'student', format: 'steps' },
-    { id: 'tweak', title: '改一个数', audience: 'student', format: 'markdown' },
-    { id: 'drills', title: '练一练', audience: 'student', format: 'list' },
     { id: 'extend', title: '学以致用', audience: 'student', format: 'markdown' },
-    { id: 'pendingSections', title: '待补充', audience: 'teacher', format: 'list' },
-    { id: 'objectives', title: '知识与技能', audience: 'teacher', format: 'list' },
-    { id: 'methods', title: '怎么教', audience: 'teacher', format: 'list' },
-    { id: 'values', title: '情感', audience: 'teacher', format: 'list' },
-    { id: 'keyPoints', title: '重点', audience: 'teacher', format: 'list' },
-    { id: 'difficulties', title: '难点', audience: 'teacher', format: 'list' },
+    { id: 'pendingSections', title: '待补充', audience: 'teacher', format: 'markdown' },
+    { id: 'objectives', title: '知识与技能', audience: 'teacher', format: 'markdown' },
+    { id: 'methods', title: '怎么教', audience: 'teacher', format: 'markdown' },
+    { id: 'values', title: '情感', audience: 'teacher', format: 'markdown' },
+    { id: 'keyPoints', title: '重点', audience: 'teacher', format: 'markdown' },
+    { id: 'difficulties', title: '难点', audience: 'teacher', format: 'markdown' },
 ];
 
 function scratchStepLines(text: string) {
@@ -459,12 +460,31 @@ function scriptedCourse(tdoc: any, courseKey: string) {
     };
 }
 
+function seededCourse(tdoc: any, seed: ScratchCourseSeed): ScratchCourseSeed {
+    const seededStages = new Map(seed.stages.map((stage, index) => [index + 1, stage]));
+    return {
+        ...seed,
+        title: String(tdoc.title || seed.title),
+        grade: String(tdoc.dtoj?.scratch?.grade || seed.grade),
+        description: String(tdoc.content || tdoc.description || seed.description),
+        sourceNote: String(tdoc.dtoj?.scratch?.sourceNote || seed.sourceNote || ''),
+        stages: (tdoc.dag || []).map((node, index) => {
+            const original = seededStages.get(Number(node._id ?? index + 1));
+            return {
+                ...original,
+                title: String(node.title || original?.title || `章节 ${index + 1}`),
+                lessons: original?.lessons || [],
+            };
+        }),
+    };
+}
+
 async function getScratchTraining(domainId: string, tid: ObjectId) {
     await ensureScratchCourses(domainId);
     const tdoc = await TrainingModel.get(domainId, tid) as any;
     const courseKey = String(tdoc?.dtoj?.scratch?.courseKey || '');
     const seeded = scratchCourses.find((item) => item.key === courseKey);
-    if (seeded) return { tdoc, course: seeded, courseKey };
+    if (seeded) return { tdoc, course: seededCourse(tdoc, seeded), courseKey };
     if (tdoc?.dtoj?.language === 'scratch' && courseKey.startsWith('ai-')) {
         return { tdoc, course: scriptedCourse(tdoc, courseKey), courseKey };
     }
@@ -499,9 +519,12 @@ async function withScratchAiQueue<T>(key: string, operation: () => Promise<T>): 
 
 function legacyContentBlocks(lesson: any): ScratchContentBlock[] {
     return LEGACY_CONTENT_BLOCKS.map((block) => {
-        const value = block.id === 'outcomes' && !lesson.outcomes?.length ? lesson.task : lesson[block.id];
+        const value = block.id === 'lessonTitle'
+            ? ''
+            : block.id === 'outcomes' && !lesson.outcomes?.length ? lesson.task : lesson[block.id];
         return {
             ...block,
+            title: block.id === 'lessonTitle' ? String(lesson.title || '') : block.title,
             text: Array.isArray(value) ? value.join('\n') : String(value || ''),
             assetTasks: [],
         };
@@ -1141,11 +1164,13 @@ class ScratchTrainingHandler extends DtojDataHandler {
             const enrolled = !!status?.enroll;
             return {
                 id: tdoc.docId.toHexString(),
-                href: this.url('dtoj_scratch_course', { tid: tdoc.docId }),
+                href: tdoc.dtoj?.scratchTask === 'program'
+                    ? this.url('dtoj_training_detail', { tid: tdoc.docId })
+                    : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
                 title: tdoc.title,
                 language: 'scratch',
-                direction: String(tdoc.dtoj?.scratch?.grade || '剧本课'),
-                kind: '剧本课',
+                direction: String(tdoc.dtoj?.direction || tdoc.dtoj?.scratch?.grade || '剧本课'),
+                kind: String(tdoc.dtoj?.kind || '剧本课'),
                 brief: String(tdoc.content || ''),
                 chapters: (tdoc.dag || []).length,
                 lessons: rows.length,
@@ -1170,11 +1195,13 @@ class ScratchTrainingHandler extends DtojDataHandler {
             const enrolled = !!status?.enroll;
             return {
                 id: tdoc.docId.toHexString(),
-                href: this.url('dtoj_scratch_course', { tid: tdoc.docId }),
+                href: tdoc.dtoj?.scratchTask === 'program'
+                    ? this.url('dtoj_training_detail', { tid: tdoc.docId })
+                    : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
                 title: seed.title,
                 language: 'scratch',
-                direction: seed.grade,
-                kind: scratchLevels[seed.key] || '图形化',
+                direction: String(tdoc.dtoj?.direction || seed.grade),
+                kind: String(tdoc.dtoj?.kind || scratchLevels[seed.key] || '图形化'),
                 brief: seed.description,
                 chapters: seed.stages.length,
                 lessons: rows.length,
@@ -1190,8 +1217,21 @@ class ScratchTrainingHandler extends DtojDataHandler {
         }))).filter((card) => card).concat(aiCards) as Array<{
             title: string, brief: string, direction: string, kind: string, learning: boolean,
         }>;
-        const directions = [...new Set(cards.map((card) => card.direction))];
-        const kinds = [...new Set(cards.map((card) => card.kind))];
+        const vocab = await scratchVocab(domainId);
+        const directions = vocab.directions.slice();
+        const kinds = vocab.kinds.slice();
+        let vocabDirty = false;
+        for (const card of cards) {
+            if (card.direction && !directions.includes(card.direction)) {
+                directions.push(card.direction);
+                vocabDirty = true;
+            }
+            if (card.kind && !kinds.includes(card.kind)) {
+                kinds.push(card.kind);
+                vocabDirty = true;
+            }
+        }
+        if (vocabDirty) await saveScratchVocab(domainId, directions, kinds);
         const needle = q.trim().toLowerCase();
         const shown = cards.filter((card) => (!direction || card.direction === direction)
             && (!kind || card.kind === kind)
@@ -1256,6 +1296,11 @@ class ScratchTrainingHandler extends DtojDataHandler {
 class ScratchCourseHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     async get(domainId: string, tid: ObjectId) {
+        const opened = await TrainingModel.get(domainId, tid);
+        if (opened?.dtoj?.language === 'scratch' && opened.dtoj?.scratchTask === 'program') {
+            this.response.redirect = this.url('dtoj_training_detail', { tid });
+            return;
+        }
         const { tdoc, course, courseKey } = await getScratchTraining(domainId, tid);
         const lessons = await getLessons(domainId, tid);
         const status = await TrainingModel.getStatus(domainId, tid, this.user._id);
@@ -1280,8 +1325,8 @@ class ScratchCourseHandler extends DtojDataHandler {
         const stages = course.stages.map((stage, stageIndex) => ({
             title: stage.title,
             number: stageIndex + 1,
-            done: lessons.filter((lesson) => lesson.stageIndex === stageIndex + 1 && prog.get(lesson._id.toHexString())?.done).length,
-            lessons: lessons.filter((lesson) => lesson.stageIndex === stageIndex + 1).map((lesson) => {
+            done: lessons.filter((lesson) => lesson.stageIndex === Number(tdoc.dag?.[stageIndex]?._id ?? stageIndex + 1) && prog.get(lesson._id.toHexString())?.done).length,
+            lessons: lessons.filter((lesson) => lesson.stageIndex === Number(tdoc.dag?.[stageIndex]?._id ?? stageIndex + 1)).map((lesson) => {
                 const submission = latestByLesson.get(lesson._id.toHexString());
                 return {
                     ...lesson,
@@ -1319,6 +1364,8 @@ class ScratchCourseHandler extends DtojDataHandler {
             canEdit: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
             canReview: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
             reviewUrl: this.url('dtoj_scratch_review'),
+            planUrl: this.url('dtoj_scratch_course_edit', { tid }),
+            filesUrl: this.url('training_files', { tid }),
             trainingUrl: this.url('dtoj_scratch_training'),
         });
     }
@@ -1341,10 +1388,11 @@ class ScratchLessonHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('lessonId', Types.ObjectId)
     async get(domainId: string, tid: ObjectId, lessonId: ObjectId) {
-        const { course } = await getScratchTraining(domainId, tid);
+        const { tdoc, course } = await getScratchTraining(domainId, tid);
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         if (!lesson) throw new AccessDeniedError();
-        const stage = course.stages[lesson.stageIndex - 1];
+        const stageIndex = (tdoc.dag || []).findIndex((node, index) => Number(node._id ?? index + 1) === lesson.stageIndex);
+        const stage = course.stages[stageIndex];
         const isEnrolled = await enrolled(domainId, tid, this.user._id);
         requireStudentOrTeacher(this, isEnrolled);
         const completed = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
@@ -1355,30 +1403,71 @@ class ScratchLessonHandler extends DtojDataHandler {
         const lessonView = presentLesson(lesson);
         const aiMarks = await scratchAiMarks(lessonId.toHexString());
         const imageCacheVersion = Date.now().toString(36);
+        const materialBlock = lessonView.contentBlocks.find((block) => (
+            block.audience === 'student' && block.format === 'list'
+            && (block.id === 'materials' || block.title.trim() === '这一课的素材')
+        ));
+        const materialLines = materialBlock ? scratchListItems(materialBlock.text) : [];
+        const materialAssetUrls: string[][] = materialLines.map(() => []);
+        if (materialBlock && lesson.startingProjectPath && lesson.startingProjectAssetSources?.length) {
+            try {
+                const project = await readStorage(lesson.startingProjectPath);
+                const sprites = scratchProjectSpriteImages(project);
+                const backdrops = scratchProjectBackdropImages(project);
+                for (const source of lesson.startingProjectAssetSources) {
+                    const mark = aiMarks[source.taskId] || {};
+                    const ownerField = mark.assetOwnerField || source.taskId;
+                    const ownerLine = scratchStepAiBlock([materialBlock], ownerField);
+                    if (ownerField !== materialBlock.id && !ownerLine) continue;
+                    const items = mark.assetSettings?.items || mark.assetTaskItems || [];
+                    const assetName = String(items[source.resultIndex - 1]?.name || '').trim();
+                    const asset = source.kind === 'sprite'
+                        ? sprites.find((sprite) => sprite.targetId === source.id)
+                            || sprites.find((sprite) => assetName && (sprite.name === assetName || sprite.name.startsWith(`${assetName}-`)))
+                        : backdrops.find((backdrop) => backdrop.backdropId === source.id)
+                            || backdrops.find((backdrop) => assetName && backdrop.name === assetName);
+                    if (!asset) continue;
+                    const shownName = assetName || asset.name;
+                    const lineIndex = ownerLine
+                        ? Number(ownerField.slice(materialBlock.id.length + 1)) - 1
+                        : materialLines.findIndex((line) => line.includes(shownName));
+                    if (lineIndex < 0 || lineIndex >= materialLines.length || !materialLines[lineIndex].includes(shownName)) continue;
+                    materialAssetUrls[lineIndex].push(source.kind === 'sprite'
+                        ? this.url('dtoj_scratch_start_sprite', { tid, lessonId, spriteId: asset.targetId })
+                        : this.url('dtoj_scratch_start_backdrop', { tid, lessonId, backdropIndex: String(asset.index) }));
+                }
+            } catch {
+                // Keep the lesson readable if an older starting project has unreadable assets.
+            }
+        }
         const contentBlocks = lessonView.contentBlocks
             .filter((block) => block.audience === 'student' || canEdit)
-            .map((block) => ({
-                ...block,
-                lines: block.format === 'list' ? scratchListItems(block.text) : scratchStepLines(block.text),
-                lineImageUrls: (block.format === 'list' || block.format === 'steps' ? (block.format === 'list' ? scratchListItems(block.text) : scratchStepLines(block.text)) : []).map((_, index) => {
-                    const field = `${block.id}${block.format === 'steps' ? 's' : 'l'}${index + 1}`;
-                    const mark = aiMarks[field];
-                    return (mark?.imageIndexes || (mark?.imageReady ? [1] : [])).map((imageIndex) => {
-                        const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
-                            tid, lessonId, field, kind: 'image',
+            .map((block) => {
+                const lines = block.format === 'list' ? scratchListItems(block.text) : scratchStepLines(block.text);
+                return {
+                    ...block,
+                    lines,
+                    lineAssetUrls: block.id === materialBlock?.id ? materialAssetUrls : [],
+                    lineImageUrls: (block.format === 'list' || block.format === 'steps' ? lines : []).map((_, index) => {
+                        const field = `${block.id}${block.format === 'steps' ? 's' : 'l'}${index + 1}`;
+                        const mark = aiMarks[field];
+                        return (mark?.imageIndexes || (mark?.imageReady ? [1] : [])).map((imageIndex) => {
+                            const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
+                                tid, lessonId, field, kind: 'image',
+                            });
+                            return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
                         });
-                        return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
-                    });
-                }),
-                stepProjects: (lesson.stepDemos || []).filter((demo) => demo.blockId === block.id).map((demo) => demo.index),
-                imageUrls: (aiMarks[block.id]?.imageIndexes || (aiMarks[block.id]?.imageReady ? [1] : []))
-                    .map((imageIndex) => {
-                        const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
-                            tid, lessonId, field: block.id, kind: 'image',
-                        });
-                        return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
                     }),
-            }))
+                    stepProjects: (lesson.stepDemos || []).filter((demo) => demo.blockId === block.id).map((demo) => demo.index),
+                    imageUrls: (aiMarks[block.id]?.imageIndexes || (aiMarks[block.id]?.imageReady ? [1] : []))
+                        .map((imageIndex) => {
+                            const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
+                                tid, lessonId, field: block.id, kind: 'image',
+                            });
+                            return `${imageUrl}?imageIndex=${imageIndex}&v=${imageCacheVersion}`;
+                        }),
+                };
+            })
             .filter((block) => block.text.trim() || block.imageUrls.length);
         const studentContentBlocks = contentBlocks.filter((block) => block.audience === 'student');
         const teacherContentBlocks = contentBlocks.filter((block) => block.audience === 'teacher');
@@ -2037,6 +2126,7 @@ class ScratchLessonAiHandler extends DtojPageHandler {
     @param('assetSpriteStyle', Types.String, true)
     @param('assetItems', Types.String, true)
     @param('assetOwnerField', Types.String, true)
+    @param('polishHint', Types.String, true)
     async post(
         domainId: string,
         tid: ObjectId,
@@ -2060,6 +2150,7 @@ class ScratchLessonAiHandler extends DtojPageHandler {
         assetSpriteStyle = 'storybook_watercolor',
         assetItemsJson = '[]',
         assetOwnerField = '',
+        polishHint = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         this.response.template = null;
@@ -2072,9 +2163,11 @@ class ScratchLessonAiHandler extends DtojPageHandler {
         const blocks = lessonContentBlocks(lesson);
         const knownBlock = blocks.some((block) => block.id === field);
         const stepField = scratchStepAiBlock(blocks, field);
-        const assetTaskId = (action === 'asset' || action === 'completeAsset') && newAiAssetTaskId(field);
+        const assetTaskId = newAiAssetTaskId(field) && (
+            action === 'asset' || action === 'completeAsset' || (action === 'cancelTask' && kind === 'asset')
+        );
         if (!AI_FIELDS.has(field) && !knownBlock && !newAiBlockId(field) && !assetTaskId && !stepField) return fail('这个栏位不能调用 AI。');
-        if (assetTaskId && !assetOwnerField) return fail('新素材任务必须绑定所属内容块。');
+        if (assetTaskId && action !== 'cancelTask' && !assetOwnerField) return fail('新素材任务必须绑定所属内容块。');
         if (assetOwnerField) {
             const knownOwner = blocks.some((block) => block.id === assetOwnerField) || !!scratchStepAiBlock(blocks, assetOwnerField);
             if (!assetTaskId || (!knownOwner && !newAiBlockId(assetOwnerField))) return fail('素材任务对应的内容块无效。');
@@ -2100,13 +2193,16 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                 if (lengthMode === 'concise') lengthInstruction = '在完整保留信息的前提下，比原文更简洁。';
                 if (lengthMode === 'custom') {
                     if (!/^\d+$/.test(maxChars) || Number(maxChars) < 1 || Number(maxChars) > 1000) return fail('字数上限请填写 1 到 1000 之间的整数。');
-                    lengthInstruction = `润色后的中文正文不超过 ${Number(maxChars)} 个汉字和标点字符。`;
+                    lengthInstruction = `把正文写到接近 ${Number(maxChars)} 个汉字和标点，不得超过。原文明显更短时，按口吻把同一件事讲完整，不要只改几个字。`;
                 }
+                const hint = polishHint.trim().slice(0, 500);
                 const prompt = [
                     `请润色课时栏「${name}」的原文。`,
                     `说话口吻：${tone}`,
                     `篇幅要求：${lengthInstruction}`,
-                    '只改善表达，不改变原意；保留全部知识点、Scratch 积木名称、数字、条件、操作顺序和步骤，不得删减关键内容或凭空添加事实。',
+                    '保留原文里的人物、地点、事件、知识点、Scratch 积木名称、数字和操作顺序，这些词必须出现在正文里，不能删掉或换成更空的说法。',
+                    '可以按口吻把同一件事写得更有画面，不要另编原文和补充提示词里没有的情节、角色或操作。',
+                    ...(hint ? [`老师补充的要求（必须写进正文，用来展开，不是可有可无的备注）：${hint}`] : []),
                     '润色后的正文直接输出，不要添加说明、标题或引号。',
                     '',
                     source,
@@ -2548,8 +2644,8 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
     @param('spriteId', Types.String)
     async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string) {
         this.response.template = null;
-        this.checkPerm(PERM.PERM_EDIT_TRAINING);
         await getScratchTraining(domainId, tid);
+        requireStudentOrTeacher(this, await enrolled(domainId, tid, this.user._id));
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         if (!lesson?.startingProjectPath || typeof spriteId !== 'string' || !spriteId || spriteId.length > 200) {
             this.response.status = 404;
@@ -2606,8 +2702,8 @@ class ScratchStartBackdropHandler extends DtojPageHandler {
     @param('backdropIndex', Types.String)
     async get(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropIndex: string) {
         this.response.template = null;
-        this.checkPerm(PERM.PERM_EDIT_TRAINING);
         await getScratchTraining(domainId, tid);
+        requireStudentOrTeacher(this, await enrolled(domainId, tid, this.user._id));
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         if (!lesson?.startingProjectPath || !/^(?:0|[1-9]\d*)$/.test(backdropIndex)) {
             this.response.status = 404;

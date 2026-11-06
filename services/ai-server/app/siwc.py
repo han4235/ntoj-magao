@@ -249,15 +249,15 @@ class ChatGPTPlanClient:
             if isinstance(row, dict) and row.get('visibility') == 'list' and row.get('slug')
         ]
 
-    def chat(self, messages: list[dict]) -> str:
+    def chat(self, messages: list[dict], timeout: int | None = None) -> str:
         if not self.model:
             raise SIWCError('未配置 CHATGPT_PLAN_MODEL，请先查看账户可用模型并设置')
         token = self.store.access_token()
         try:
-            return self._responses(messages, token)
+            return self._responses(messages, token, timeout)
         except SIWCUnauthorized:
             token = self.store.access_token(force_refresh=True)
-            return self._responses(messages, token)
+            return self._responses(messages, token, timeout)
 
     def generate_image(self, prompt: str, image_model: str = '', background: str = 'auto') -> bytes:
         prompt = (prompt or '').strip()
@@ -276,7 +276,7 @@ class ChatGPTPlanClient:
             token = self.store.access_token(force_refresh=True)
             return self._image(prompt, token, image_model, background)
 
-    def _responses(self, messages: list[dict], token: str) -> str:
+    def _responses(self, messages: list[dict], token: str, timeout: int | None = None) -> str:
         instructions, input_items = _to_responses_input(messages)
         body = {
             'model': self.model,
@@ -287,7 +287,7 @@ class ChatGPTPlanClient:
         }
         if instructions:
             body['instructions'] = instructions
-        return _read_response_stream(self._open(body, token))
+        return _read_response_stream(self._open(body, token, timeout))
 
     def _image(self, prompt: str, token: str, image_model: str, background: str) -> bytes:
         draft_model = image_model or os.environ.get('CHATGPT_IMAGE_MODEL', 'gpt-image-2.5-flare').strip() or 'gpt-image-2.5-flare'
@@ -318,7 +318,7 @@ class ChatGPTPlanClient:
             token,
         ))
 
-    def _open(self, body: dict, token: str):
+    def _open(self, body: dict, token: str, timeout: int | None = None):
         request = urllib.request.Request(
             RESPONSES_URL,
             data=json.dumps(body, ensure_ascii=False).encode('utf-8'),
@@ -330,7 +330,7 @@ class ChatGPTPlanClient:
             method='POST',
         )
         try:
-            return urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS)
+            return urllib.request.urlopen(request, timeout=None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS))
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 raise SIWCUnauthorized('ChatGPT access token 被拒绝') from exc

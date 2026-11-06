@@ -9,6 +9,8 @@ import {
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
+import { removeScratchAiInboxes } from './scratchAiLocal';
+import { scratchLessonIdsForCourse } from './scratchPlan';
 import { applyScratch } from './scratchTraining';
 
 const blankChapter = { title: '', note: '', pids: '' };
@@ -693,7 +695,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     @param('stage', Types.String, true)
     async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '') {
         const tdoc = await TrainingModel.get(domainId, tid);
-        if (languageOf(tdoc) === 'scratch') {
+        if (languageOf(tdoc) === 'scratch' && tdoc.dtoj?.scratchTask !== 'program') {
             this.response.redirect = this.url('dtoj_scratch_course', { tid });
             return;
         }
@@ -915,8 +917,8 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 })),
             },
             language: courseInfo.language,
-            trainingHomeUrl: this.url(courseInfo.language === 'python' ? 'dtoj_training_python' : 'training_main'),
-            trainingHomePath: courseInfo.language === 'python' ? '/training/python/' : '/training/',
+            trainingHomeUrl: this.url(courseInfo.language === 'python' ? 'dtoj_training_python' : courseInfo.language === 'scratch' ? 'dtoj_scratch_training' : 'training_main'),
+            trainingHomePath: courseInfo.language === 'python' ? '/training/python/' : courseInfo.language === 'scratch' ? '/training/scratch/' : '/training/',
             canEdit,
             trainingFilesUrl: this.url('training_files', { tid }),
             canManageProblems,
@@ -1421,7 +1423,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
         if (!this.tdoc) return;
         const tid = this.tdoc.docId;
         const language = languageOf(this.tdoc);
+        const scratchLessonIds = language === 'scratch' ? await scratchLessonIdsForCourse(domainId, tid) : [];
         await TrainingModel.del(domainId, tid);
+        if (scratchLessonIds.length) await removeScratchAiInboxes(scratchLessonIds);
         if (this.tdoc.files?.length) {
             await StorageModel.del(
                 this.tdoc.files.map((file) => `training/${domainId}/${tid}/${file.name}`),

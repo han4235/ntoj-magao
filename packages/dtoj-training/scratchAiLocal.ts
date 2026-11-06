@@ -138,6 +138,17 @@ export function scratchAiInbox(lessonId: string) {
     return path.join(scratchAiInboxRoot(), lessonId);
 }
 
+export async function removeScratchAiInboxes(lessonIds: string[]) {
+    const root = path.resolve(scratchAiInboxRoot());
+    if (root === path.parse(root).root) return;
+    await Promise.all(Array.from(new Set(lessonIds)).map((lessonId) => {
+        if (!/^[a-f\d]{24}$/i.test(lessonId)) return Promise.resolve();
+        const dir = path.resolve(root, lessonId);
+        if (path.dirname(dir) !== root) return Promise.resolve();
+        return fs.rm(dir, { recursive: true, force: true });
+    }));
+}
+
 function scratchAiKindInbox(lessonId: string, kind: 'image' | 'asset') {
     return path.join(scratchAiInbox(lessonId), kind === 'image' ? 'images' : 'assets');
 }

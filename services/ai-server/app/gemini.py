@@ -75,7 +75,7 @@ def _post_chat(
     key: str,
     api_model: str,
     messages: list[dict],
-    timeout: int = REQUEST_TIMEOUT_SECONDS,
+    timeout: int | None = REQUEST_TIMEOUT_SECONDS,
 ) -> dict:
     body = json.dumps({
         'model': api_model,
@@ -114,7 +114,7 @@ class GeminiClient:
         for idx, api_model in enumerate(candidates):
             has_next = idx + 1 < len(candidates)
             try:
-                payload = _post_chat(base, key, api_model, messages, timeout or REQUEST_TIMEOUT_SECONDS)
+                payload = _post_chat(base, key, api_model, messages, None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS))
                 break
             except urllib.error.HTTPError as e:
                 detail = e.read().decode('utf-8', 'replace')[:300]

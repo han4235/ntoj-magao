@@ -524,7 +524,7 @@
               <a class="dtoj-course-go" href="{{ url('user_login') }}">登录后参加</a>
               {% endif %}
             </div>
-            {% if canEdit %}<a class="dtoj-edit" href="{{ url('dtoj_training_edit', tid=course.id) }}">编辑</a>{% endif %}
+            {% if canEdit %}<a class="dtoj-edit" href="{% if course.language == 'scratch' %}{{ url('dtoj_scratch_course_edit', tid=course.id) }}{% else %}{{ url('dtoj_training_edit', tid=course.id) }}{% endif %}">编辑</a>{% endif %}
           </div>
         </header>
         <article class="dtoj-panel">

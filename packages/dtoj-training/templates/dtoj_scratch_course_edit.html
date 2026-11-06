@@ -1,0 +1,389 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-plan-page { display: flex; flex-direction: column; gap: 28px; }
+  .dtoj-plan-page h1 {
+    margin: 0; color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(32px, 4vw, 48px); font-weight: 700; letter-spacing: -0.04em; line-height: 1.16;
+  }
+  .dtoj-plan-page .dtoj-plan-lead { margin: 12px 0 0; max-width: 65ch; color: #3e4c63; font-size: 14px; line-height: 1.9; }
+  .dtoj-plan {
+    display: flex; flex-direction: column; gap: 32px; padding: 28px;
+    border: 1px solid var(--line); border-radius: 24px; background: rgba(255, 255, 255, 0.94);
+    box-shadow: 0 16px 40px rgba(28, 39, 64, 0.07);
+  }
+  .dtoj-plan h2 { margin: 0 0 16px; color: var(--ink); font-size: 22px; font-weight: 800; letter-spacing: -0.03em; }
+  .dtoj-plan-error { margin: 0; padding: 12px 14px; border-radius: 12px; background: #f8e6e6; color: #8a1f1f; font-size: 14px; font-weight: 700; }
+  .sc-limit { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 12px; align-items: end; }
+  .sc-limit label:last-child input { min-height: 48px; }
+  .dtoj-plan label { display: flex; flex-direction: column; gap: 8px; color: #3e4c63; font-size: 12px; font-weight: 700; }
+  .dtoj-plan label > input, .dtoj-plan label > textarea, .dtoj-plan label > select {
+    width: 100%; margin: 0; border: 1px solid rgba(30, 41, 59, 0.14); border-radius: 12px; background-color: #fff;
+    color: var(--ink); font-size: 16px; font-weight: 400; line-height: 1.5; box-shadow: none; appearance: none;
+  }
+  .dtoj-plan label > select {
+    min-height: 48px; height: 48px; padding: 0 40px 0 14px;
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'><path d='M1 1l5 5 5-5' fill='none' stroke='%233e4c63' stroke-width='1.6' stroke-linecap='round'/></svg>");
+    background-repeat: no-repeat; background-position: right 14px center;
+  }
+  .dtoj-plan label > select:focus, .dtoj-plan label > select:focus-visible {
+    outline: 3px solid rgba(79, 70, 229, 0.45); outline-offset: 2px; border-color: rgba(30, 41, 59, 0.14); box-shadow: none;
+  }
+  .dtoj-plan label > input, .dtoj-tag-add > input { min-height: 48px; padding: 0 14px; }
+  .dtoj-tag-field { display: flex; flex-direction: column; gap: 8px; }
+  .dtoj-tag-field > span { color: #3e4c63; font-size: 12px; font-weight: 700; }
+  .dtoj-tag-row, .dtoj-tag-add { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dtoj-tag-chip { display: inline-flex; align-items: center; border-radius: 999px; background: #eef0fb; }
+  .dtoj-tag-chip.is-on { background: #4f46e5; }
+  .dtoj-tag-add input { flex: 1 1 180px; border: 1px solid rgba(30, 41, 59, 0.14); border-radius: 12px; background: #fff; }
+  .dtoj-plan label > textarea { min-height: 120px; padding: 12px 14px; resize: vertical; }
+  .dtoj-plan label > input:focus-visible, .dtoj-plan label > textarea:focus-visible,
+  .dtoj-plan button:focus-visible, .dtoj-plan a:focus-visible { outline: 3px solid rgba(79, 70, 229, 0.45); outline-offset: 2px; }
+  .dtoj-plan-note { margin: 0; color: #3e4c63; font-size: 14px; line-height: 1.5; }
+  .dtoj-plan-stack { display: flex; flex-direction: column; gap: 16px; }
+  .dtoj-chapter { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: #eef0fb; }
+  .dtoj-chapter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .dtoj-chapter-title { margin: 0; font-size: 16px; font-weight: 800; }
+  .dtoj-chapter-actions, .dtoj-plan-actions, .dtoj-lesson-links { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dtoj-plan button, .dtoj-lesson-links a {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px;
+    border: 0; border-radius: 12px; background: #fff; color: #1e3a8a; font-size: 14px; font-weight: 800;
+    text-decoration: none; box-shadow: inset 0 0 0 1px rgba(30, 41, 59, 0.14); cursor: pointer;
+  }
+  .dtoj-plan button[hidden] { display: none; }
+  .dtoj-tag-chip button {
+    min-height: 36px; padding: 0 8px; border-radius: 999px; background: transparent; color: #1e3a8a; box-shadow: none;
+  }
+  .dtoj-tag-chip button[data-pick] { padding-left: 12px; }
+  .dtoj-tag-chip button[data-rename] { padding: 0 4px; font-size: 12px; opacity: 0.72; }
+  .dtoj-tag-chip.is-on button { color: #fff; }
+  .dtoj-tag-rename {
+    width: 8em; margin: 4px 0 4px 8px; min-height: 28px; padding: 0 8px;
+    border: 0; border-radius: 8px; background: #fff; color: #1e3a8a; font-size: 14px; font-weight: 700; box-shadow: none;
+  }
+  .dtoj-plan-save { min-height: 48px; padding: 0 18px; background: #245ac5; color: #fff; box-shadow: none; }
+  .dtoj-plan-quiet { background: #fff; color: #1e3a8a; }
+  .dtoj-chapter-drop { color: #8a1f1f; }
+  .dtoj-plan-dialog { max-width: 420px; padding: 20px; border: 0; border-radius: 16px; }
+  .dtoj-plan-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
+  .dtoj-plan-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+  .dtoj-plan-danger-fill { background: #8a1f1f; color: #fff; box-shadow: none; }
+  .dtoj-lesson-links a { background: #fff; }
+  @media (max-width: 720px) { .dtoj-plan { padding: 20px; } .dtoj-chapter-head { align-items: flex-start; flex-direction: column; } }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-plan-page">
+      <header>
+        <h1>{% if creating %}新建 Scratch 课程{% else %}编辑 Scratch 课程{% endif %}</h1>
+        <p class="dtoj-plan-lead">{% if creating %}先选题目类型。教学题按课程计划生成每一课。作品题和编程题再写章节，编程题要填题号。{% else %}先写课程标题和简介，再调整章节。每一课的故事和步骤在课时编辑页里改。{% endif %}</p>
+      </header>
+      <form method="post" class="dtoj-plan" id="sc-form"{% if creating %} data-creating="1" data-plan-url="{{ url('dtoj_scratch_plan') }}"{% endif %}>
+        <input type="hidden" name="chaptersJson" id="sc-json">
+        <input type="hidden" name="tagName" value="">
+        <input type="hidden" name="tagNext" value="">
+        {% if error %}<p class="dtoj-plan-error">{{ error }}</p>{% endif %}
+        <section>
+          <h2>课程</h2>
+          <div class="dtoj-plan-stack">
+            <label>标题<input name="title" required maxlength="128" value="{{ course.title }}"></label>
+            <label>题目类型
+              <select name="scratchTask">
+                <option value="teach"{% if scratchTask == 'teach' %} selected{% endif %}>Scratch教学题</option>
+                <option value="work"{% if scratchTask == 'work' %} selected{% endif %}>Scratch作品题</option>
+                <option value="program"{% if scratchTask == 'program' %} selected{% endif %}>Scratch编程题</option>
+              </select>
+            </label>
+            <p class="dtoj-plan-note" data-task-note>这里的年级和层次，就是 Scratch 训练列表上的筛选标签。教学题和作品题都进入课时页。作品题像 Python 海龟作品题：学生打开编辑器完成作品，不进入题目评测。编程题才按题号做评测。教学题一般放在年级「小学1年级」，层次用「入门」。</p>
+            <div data-structure>
+            <div class="dtoj-tag-field" data-field="direction">
+              <span>年级</span>
+              <input type="hidden" name="direction" value="{{ direction }}">
+              <div class="dtoj-tag-row">
+                {% for d in directions %}
+                <span class="dtoj-tag-chip{% if direction == d %} is-on{% endif %}">
+                  <button type="button" data-pick="{{ d }}">{{ d }}</button>
+                  <button type="button" data-rename="{{ d }}">改</button>
+                  <button type="button" data-op="dropDirection" data-drop="{{ d }}">×</button>
+                </span>
+                {% endfor %}
+              </div>
+              <div class="dtoj-tag-add">
+                <input name="newDirection" placeholder="新的年级">
+                <button class="dtoj-plan-quiet" type="button" data-op="addDirection">添加</button>
+              </div>
+            </div>
+            <div class="dtoj-tag-field" data-field="kind">
+              <span>层次</span>
+              <input type="hidden" name="kind" value="{{ kind }}">
+              <div class="dtoj-tag-row">
+                {% for k in kinds %}
+                <span class="dtoj-tag-chip{% if kind == k %} is-on{% endif %}">
+                  <button type="button" data-pick="{{ k }}">{{ k }}</button>
+                  <button type="button" data-rename="{{ k }}">改</button>
+                  <button type="button" data-op="dropKind" data-drop="{{ k }}">×</button>
+                </span>
+                {% endfor %}
+              </div>
+              <div class="dtoj-tag-add">
+                <input name="newKind" placeholder="新的层次">
+                <button class="dtoj-plan-quiet" type="button" data-op="addKind">添加</button>
+              </div>
+            </div>
+            <label>置顶<input name="pin" value="{{ pin }}" inputmode="numeric"></label>
+            <label>简介<textarea name="content" maxlength="500">{{ course.content }}</textarea></label>
+            </div>
+            {% if creating %}
+            <div data-teach-plan hidden>
+              <p class="dtoj-plan-note">生成后每一课都是教学模板：课时头图、我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用。下面的知识与技能、怎么教、情感、重点、难点写进老师看的栏目。待补充留空，到课时里再写。一段故事只用来拆成各课的故事，不会整段复制到每一课。</p>
+              <div class="sp-row" style="display:grid;grid-template-columns:1fr 220px;gap:12px;">
+                <label>最佳人群<input name="audience" placeholder="必填，如小学一年级学员"></label>
+                <label>课程时长（分钟）<input name="duration" type="number" min="1" max="300" placeholder="必填，只填数字，如 90"></label>
+              </div>
+              <div class="sc-limit"><label>概要<textarea name="summary" placeholder="不填则按右侧字数生成。写在课程介绍里，不进每一课的故事。"></textarea></label><label>至少字数<input name="summaryChars" type="number" min="40" max="800" value="200"></label></div>
+              <div class="sc-limit"><label>知识与技能<textarea name="knowledge" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="knowledgeChars" type="number" min="20" max="400" value="80"></label></div>
+              <div class="sc-limit"><label>怎么教<textarea name="methods" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="methodsChars" type="number" min="20" max="400" value="80"></label></div>
+              <div class="sc-limit"><label>情感<textarea name="values" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="valuesChars" type="number" min="20" max="400" value="80"></label></div>
+              <div class="sc-limit"><label>重点<textarea name="keyPoints" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="keyPointsChars" type="number" min="20" max="400" value="60"></label></div>
+              <div class="sc-limit"><label>难点<textarea name="difficulties" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="difficultiesChars" type="number" min="20" max="400" value="60"></label></div>
+              <div class="sc-limit"><label>一段故事<textarea name="story" placeholder="不填则按右侧字数生成。每一章会写成那一课的「我们今天的故事」。"></textarea></label><label>每章至少字数<input name="storyChars" type="number" min="40" max="800" value="200"></label></div>
+              <label>AI 模型
+                <select name="model">
+                  {% for name in models %}<option value="{{ name }}">{{ name }}</option>{% endfor %}
+                </select>
+              </label>
+              <label>章节数<input name="chapterCount" type="number" min="1" max="12" placeholder="必填，1 到 12"></label>
+              <p class="dtoj-plan-error" data-plan-hint hidden></p>
+            </div>
+            {% endif %}
+          </div>
+        </section>
+        <section data-chapters>
+          <h2>章节</h2>
+          <div class="dtoj-plan-stack" id="sc-chapters">
+            <template id="sc-blank">
+              <div class="dtoj-chapter" data-id="">
+                <div class="dtoj-chapter-head">
+                  <p class="dtoj-chapter-title">第 1 章</p>
+                  <div class="dtoj-chapter-actions">
+                    <button class="dtoj-plan-quiet" type="button" data-move="-1">上移</button>
+                    <button class="dtoj-plan-quiet" type="button" data-move="1">下移</button>
+                    <button class="dtoj-plan-quiet dtoj-chapter-drop" type="button" data-drop-chapter>删除本章</button>
+                  </div>
+                </div>
+                <label>标题<input data-title required maxlength="128" value=""></label>
+                <label data-program-pids{% if scratchTask != 'program' %} hidden{% endif %}>题号<input class="dtoj-pids" data-pids placeholder="输入题号或标题搜题" value=""></label>
+                <p class="dtoj-plan-note" data-teach-note{% if scratchTask == 'program' %} hidden{% endif %}>保存课程后再添加这一章的课时。</p>
+              </div>
+            </template>
+            {% for chapter in chapters %}
+            <div class="dtoj-chapter" data-id="{{ chapter.id }}">
+              <div class="dtoj-chapter-head">
+                <p class="dtoj-chapter-title">第 {{ loop.index }} 章</p>
+                <div class="dtoj-chapter-actions">
+                  <button class="dtoj-plan-quiet" type="button" data-move="-1">上移</button>
+                  <button class="dtoj-plan-quiet" type="button" data-move="1">下移</button>
+                  <button class="dtoj-plan-quiet dtoj-chapter-drop" type="button" data-drop-chapter>删除本章</button>
+                </div>
+              </div>
+              <label>标题<input data-title required maxlength="128" value="{{ chapter.title }}"></label>
+              <label data-program-pids{% if scratchTask != 'program' %} hidden{% endif %}>题号<input class="dtoj-pids" data-pids placeholder="输入题号或标题搜题" value="{{ chapter.pids }}"></label>
+              <div class="dtoj-lesson-links"{% if scratchTask == 'program' %} hidden{% endif %}>
+                {% for lesson in chapter.lessons %}
+                <a href="{{ lesson.editUrl }}">编辑课时 · {{ lesson.title }}</a>
+                {% else %}
+                <p class="dtoj-plan-note">本章暂无课时。</p>
+                {% endfor %}
+              </div>
+            </div>
+            {% endfor %}
+            <div>
+              <button class="dtoj-plan-save" type="button" id="sc-add">加一章</button>
+            </div>
+          </div>
+        </section>
+        <div class="dtoj-plan-actions">
+          <button class="dtoj-plan-save" type="submit" name="operation" value="save" data-save>保存</button>
+          {% if creating %}
+          <button class="dtoj-plan-save" type="button" data-plan="outline" hidden>补充课程计划</button>
+          <button class="dtoj-plan-save" type="button" data-plan="generate" hidden>生成课程计划</button>
+          {% endif %}
+          <button class="dtoj-plan-save" type="button" id="sc-back">{% if creating %}返回训练{% else %}返回课程{% endif %}</button>
+          {% if not creating %}<button class="dtoj-plan-save" type="button" id="sc-ask-delete">删除本课程</button>{% endif %}
+        </div>
+        {% if not creating %}<dialog class="dtoj-plan-dialog" id="sc-dialog">
+          <p>确定删除这门 Scratch 课程？章节和参加记录会一起去掉。</p>
+          <div class="dtoj-plan-dialog-actions">
+            <button class="dtoj-plan-quiet" type="button" id="sc-abandon">放弃</button>
+            <button class="dtoj-plan-danger-fill" type="submit" name="operation" value="delete">确认删除</button>
+          </div>
+        </dialog>{% endif %}
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var form = document.getElementById('sc-form');
+  var list = document.getElementById('sc-chapters');
+  var dialog = document.getElementById('sc-dialog');
+  var task = form.querySelector('[name="scratchTask"]');
+  function syncTask() {
+    var program = task && task.value === 'program';
+    var teachPlan = form.hasAttribute('data-creating') && task && task.value === 'teach';
+    form.querySelectorAll('[data-program-pids]').forEach(function (el) { el.hidden = !program || teachPlan; });
+    form.querySelectorAll('[data-teach-note], .dtoj-lesson-links').forEach(function (el) { el.hidden = program || teachPlan; });
+    form.querySelectorAll('[data-chapters], [data-save]').forEach(function (el) { el.hidden = teachPlan; });
+    form.querySelectorAll('[data-teach-plan], [data-plan]').forEach(function (el) { el.hidden = !teachPlan; });
+    var note = form.querySelector('[data-task-note]');
+    if (note) note.hidden = false;
+  }
+  if (task) task.addEventListener('change', syncTask);
+  syncTask();
+  form.querySelectorAll('[data-plan]').forEach(function (button) {
+    button.addEventListener('click', function () {
+      var hint = form.querySelector('[data-plan-hint]');
+      var need = ['title', 'audience', 'duration', 'chapterCount', 'model'];
+      var missing = need.some(function (name) {
+        var field = form.querySelector('[name="' + name + '"]');
+        return !field || !String(field.value || '').trim();
+      });
+      if (hint) {
+        hint.hidden = !missing;
+        hint.textContent = missing ? '先写课程标题、最佳人群、课程时长和章节数。' : '';
+      }
+      if (missing) return;
+      var op = document.createElement('input');
+      op.type = 'hidden';
+      op.name = 'operation';
+      op.value = button.getAttribute('data-plan');
+      form.appendChild(op);
+      form.action = form.getAttribute('data-plan-url');
+      form.submit();
+    });
+  });
+  function attachPids(root) {
+    var api = window.HydroExports;
+    if (!api || !api.ProblemSelectAutoComplete || !api.$) return false;
+    var list = (root || document).querySelectorAll('input.dtoj-pids');
+    for (var i = 0; i < list.length; i++) {
+      if (api.ProblemSelectAutoComplete.get(api.$(list[i]))) continue;
+      api.ProblemSelectAutoComplete.getOrConstruct(api.$(list[i]), { multi: true });
+    }
+    return true;
+  }
+  (function waitForPicker(tries) {
+    if (attachPids(form)) return;
+    if ((tries || 0) > 200) return;
+    window.setTimeout(function () { waitForPicker((tries || 0) + 1); }, 50);
+  }(0));
+  function rows() { return Array.from(list.querySelectorAll(':scope > .dtoj-chapter')); }
+  function renumber() {
+    rows().forEach(function (row, index) {
+      row.querySelector('.dtoj-chapter-title').textContent = '第 ' + (index + 1) + ' 章';
+      row.querySelector('[data-move="-1"]').disabled = index === 0;
+      row.querySelector('[data-move="1"]').disabled = index === rows().length - 1;
+    });
+  }
+  document.getElementById('sc-add').addEventListener('click', function () {
+    var node = document.getElementById('sc-blank').content.cloneNode(true);
+    list.insertBefore(node, document.getElementById('sc-add').parentElement);
+    attachPids(list);
+    syncTask();
+    renumber();
+    rows().pop().querySelector('input').focus();
+  });
+  list.addEventListener('click', function (event) {
+    var move = event.target.closest('[data-move]');
+    var drop = event.target.closest('[data-drop-chapter]');
+    var row = event.target.closest('.dtoj-chapter');
+    if (!row) return;
+    if (drop) { row.remove(); renumber(); return; }
+    if (!move) return;
+    if (move.dataset.move === '-1' && row.previousElementSibling) list.insertBefore(row, row.previousElementSibling);
+    if (move.dataset.move === '1' && row.nextElementSibling && row.nextElementSibling.classList.contains('dtoj-chapter')) list.insertBefore(row.nextElementSibling, row);
+    renumber();
+  });
+  form.addEventListener('submit', function () {
+    document.getElementById('sc-json').value = JSON.stringify(rows().map(function (row) {
+      var pid = row.querySelector('[data-pids]');
+      return { id: row.dataset.id ? Number(row.dataset.id) : null, title: row.querySelector('[data-title]').value, pids: pid ? pid.value : '' };
+    }));
+  });
+  document.getElementById('sc-back').addEventListener('click', function () { location.href = '{{ backUrl }}'; });
+  form.querySelectorAll('[data-pick]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var box = btn.closest('[data-field]');
+      var hidden = box.querySelector('input[type="hidden"]');
+      var next = hidden.value === btn.getAttribute('data-pick') ? '' : btn.getAttribute('data-pick');
+      hidden.value = next;
+      box.querySelectorAll('[data-pick]').forEach(function (el) {
+        el.parentElement.classList.toggle('is-on', el.getAttribute('data-pick') === next && next !== '');
+      });
+    });
+  });
+  form.querySelectorAll('[data-op]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var op = document.createElement('input');
+      op.type = 'hidden';
+      op.name = 'operation';
+      op.value = btn.getAttribute('data-op');
+      form.appendChild(op);
+      if (btn.getAttribute('data-drop')) form.querySelector('[name="tagName"]').value = btn.getAttribute('data-drop');
+      form.requestSubmit();
+    });
+  });
+  form.querySelectorAll('[data-rename]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var chip = btn.closest('.dtoj-tag-chip');
+      var field = btn.closest('[data-field]');
+      var pick = chip && chip.querySelector('[data-pick]');
+      var oldName = btn.getAttribute('data-rename') || '';
+      if (!chip || !field || !pick || chip.querySelector('.dtoj-tag-rename')) return;
+      var input = document.createElement('input');
+      input.className = 'dtoj-tag-rename';
+      input.value = oldName;
+      input.maxLength = 16;
+      pick.hidden = true;
+      chip.insertBefore(input, btn);
+      input.focus();
+      input.select();
+      var done = false;
+      function finish(commit) {
+        if (done) return;
+        var next = input.value.trim();
+        if (!commit || !next || next === oldName) {
+          done = true;
+          input.remove();
+          pick.hidden = false;
+          return;
+        }
+        done = true;
+        form.querySelector('[name="tagName"]').value = oldName;
+        form.querySelector('[name="tagNext"]').value = next;
+        var op = document.createElement('input');
+        op.type = 'hidden';
+        op.name = 'operation';
+        op.value = field.getAttribute('data-field') === 'kind' ? 'renameKind' : 'renameDirection';
+        form.appendChild(op);
+        form.dispatchEvent(new Event('submit'));
+        form.submit();
+      }
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); finish(true); }
+        if (e.key === 'Escape') { e.preventDefault(); finish(false); }
+      });
+      input.addEventListener('blur', function () { finish(true); });
+    });
+  });
+  var askDelete = document.getElementById('sc-ask-delete');
+  var abandon = document.getElementById('sc-abandon');
+  if (askDelete && dialog) askDelete.addEventListener('click', function () { dialog.showModal(); });
+  if (abandon && dialog) abandon.addEventListener('click', function () { dialog.close(); });
+  renumber();
+})();
+</script>
+{% endblock %}

@@ -491,14 +491,32 @@ async function getScratchTraining(domainId: string, tid: ObjectId) {
     throw new AccessDeniedError();
 }
 
+const storageCache = new Map<string, { at: number, data: Buffer }>();
+
 async function readStorage(storagePath: string) {
+    const hit = storageCache.get(storagePath);
+    if (hit && Date.now() - hit.at < 60_000) return hit.data;
     const data = await StorageModel.get(storagePath);
-    if (Buffer.isBuffer(data)) return data;
-    const chunks: Buffer[] = [];
-    for await (const chunk of data as AsyncIterable<Buffer | Uint8Array>) {
-        chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+    const buf = Buffer.isBuffer(data) ? data : await (async () => {
+        const chunks: Buffer[] = [];
+        for await (const chunk of data as AsyncIterable<Buffer | Uint8Array>) {
+            chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+        }
+        return Buffer.concat(chunks);
+    })();
+    storageCache.set(storagePath, { at: Date.now(), data: buf });
+    if (storageCache.size > 8) {
+        let oldest = '';
+        let oldestAt = Infinity;
+        for (const [key, value] of storageCache) {
+            if (value.at < oldestAt) {
+                oldest = key;
+                oldestAt = value.at;
+            }
+        }
+        if (oldest) storageCache.delete(oldest);
     }
-    return Buffer.concat(chunks);
+    return buf;
 }
 
 const scratchAiQueues = new Map<string, Promise<void>>();
@@ -1402,7 +1420,7 @@ class ScratchLessonHandler extends DtojDataHandler {
         const canEdit = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
         const lessonView = presentLesson(lesson);
         const aiMarks = await scratchAiMarks(lessonId.toHexString());
-        const imageCacheVersion = Date.now().toString(36);
+        const imageCacheVersion = String(lesson.updatedAt ? new Date(lesson.updatedAt).getTime() : 0);
         const materialBlock = lessonView.contentBlocks.find((block) => (
             block.audience === 'student' && block.format === 'list'
             && (block.id === 'materials' || block.title.trim() === '这一课的素材')
@@ -2458,7 +2476,6 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
     @param('imageIndex', Types.String, true)
     async get(domainId: string, tid: ObjectId, lessonId: ObjectId, field: string, kind: string, imageIndex = '1') {
         this.response.template = null;
-        this.response.addHeader('Cache-Control', 'private, no-store');
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         const blocks = lesson ? lessonContentBlocks(lesson) : [];
         const block = blocks.find((item) => item.id === field);
@@ -2518,6 +2535,7 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
             if (!image) throw new Error('图片不存在。');
             this.response.body = image;
             this.response.type = 'image/png';
+            this.response.addHeader('Cache-Control', 'private, max-age=3600');
         } catch {
             this.response.status = 404;
         }
@@ -2556,7 +2574,7 @@ class ScratchAssetHandler extends DtojPageHandler {
             json: 'application/json', svg: 'image/svg+xml', png: 'image/png', wav: 'audio/wav', sb3: 'application/octet-stream',
         };
         this.response.type = typeByFormat[this.args.scratchAssetFormat] || 'application/octet-stream';
-        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 
     async post() {
@@ -2666,7 +2684,7 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
         const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
         this.response.body = sprite.data;
         this.response.type = types[sprite.format.toLowerCase()] || 'application/octet-stream';
-        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 }
 
@@ -2724,7 +2742,7 @@ class ScratchStartBackdropHandler extends DtojPageHandler {
         const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
         this.response.body = backdrop.data;
         this.response.type = types[backdrop.format.toLowerCase()] || 'application/octet-stream';
-        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 }
 

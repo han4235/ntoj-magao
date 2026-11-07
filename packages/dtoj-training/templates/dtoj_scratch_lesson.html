@@ -154,7 +154,7 @@
                   <h3 class="sl-step-heading">第 {{ loop.index }} 步</h3>
                   <div class="typo richmedia sl-step-copy">{{ item|markdown|safe }}</div>
                   {% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-step-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}
-                  {% if loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}">运行本步 · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
+                  {% if not canEdit or loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}" target="_blank" rel="noopener">{% if canEdit %}运行本步{% else %}开始本步{% endif %} · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
                   {% endfor %}
                   {% elif block.text %}
                   <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text|markdown|safe }}</div>
@@ -190,7 +190,7 @@
                   <h3 class="sl-step-heading">第 {{ loop.index }} 步</h3>
                   <div class="typo richmedia sl-step-copy">{{ item|markdown|safe }}</div>
                   {% if block.lineImageUrls and block.lineImageUrls[loop.index0] %}<div class="sl-story-gallery sl-step-gallery">{% for imageUrl in block.lineImageUrls[loop.index0] %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图"></figure>{% endfor %}</div>{% endif %}
-                  {% if loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}">运行本步 · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
+                  {% if not canEdit or loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}" target="_blank" rel="noopener">{% if canEdit %}运行本步{% else %}开始本步{% endif %} · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
                   {% endfor %}
                   {% elif block.text %}
                   <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text|markdown|safe }}</div>

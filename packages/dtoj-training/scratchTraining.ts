@@ -2605,7 +2605,8 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
     @param('lessonId', Types.ObjectId)
     @param('spriteId', Types.String)
     @param('w', Types.UnsignedInt, true)
-    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string, w = 0) {
+    @param('download', Types.String, true)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, spriteId: string, w = 0, download = '') {
         this.response.template = null;
         await getScratchTraining(domainId, tid);
         requireStudentOrTeacher(this, await enrolled(domainId, tid, this.user._id));
@@ -2627,10 +2628,11 @@ class ScratchStartSpriteHandler extends DtojPageHandler {
             return;
         }
         const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
-        const display = sprite.format.toLowerCase() === 'png' && DISPLAY_WIDTHS.has(w)
+        const display = download !== '1' && sprite.format.toLowerCase() === 'png' && DISPLAY_WIDTHS.has(w)
             ? await scratchDisplayJpeg(sprite.data, w) : null;
         this.response.body = display || sprite.data;
         this.response.type = display ? 'image/jpeg' : (types[sprite.format.toLowerCase()] || 'application/octet-stream');
+        if (download === '1') this.response.disposition = `attachment; filename="${encodeURIComponent(`${sprite.name || '素材'}.${sprite.format}`)}"`;
         this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 }
@@ -2666,7 +2668,8 @@ class ScratchStartBackdropHandler extends DtojPageHandler {
     @param('lessonId', Types.ObjectId)
     @param('backdropIndex', Types.String)
     @param('w', Types.UnsignedInt, true)
-    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropIndex: string, w = 0) {
+    @param('download', Types.String, true)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, backdropIndex: string, w = 0, download = '') {
         this.response.template = null;
         await getScratchTraining(domainId, tid);
         requireStudentOrTeacher(this, await enrolled(domainId, tid, this.user._id));
@@ -2688,10 +2691,11 @@ class ScratchStartBackdropHandler extends DtojPageHandler {
             return;
         }
         const types: Record<string, string> = { png: 'image/png', svg: 'image/svg+xml', jpg: 'image/jpeg', jpeg: 'image/jpeg' };
-        const display = backdrop.format.toLowerCase() === 'png' && DISPLAY_WIDTHS.has(w)
+        const display = download !== '1' && backdrop.format.toLowerCase() === 'png' && DISPLAY_WIDTHS.has(w)
             ? await scratchDisplayJpeg(backdrop.data, w) : null;
         this.response.body = display || backdrop.data;
         this.response.type = display ? 'image/jpeg' : (types[backdrop.format.toLowerCase()] || 'application/octet-stream');
+        if (download === '1') this.response.disposition = `attachment; filename="${encodeURIComponent(`${backdrop.name || '素材'}.${backdrop.format}`)}"`;
         this.response.addHeader('Cache-Control', 'private, max-age=3600');
     }
 }

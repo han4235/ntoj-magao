@@ -87,8 +87,18 @@
   .sl-list-gallery .sl-story-image,.sl-step-gallery .sl-story-image { height: auto; object-fit: contain; border: 0; border-radius: 0; background: transparent; }
   .sl-material-row { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
   .sl-material-asset-gallery { display: flex; justify-content: flex-start; margin: 0; }
-  .sl-material-asset-figure { width: 100%; max-width: 240px; margin: 0; }
+  .sl-material-asset-figure { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; max-width: 240px; margin: 0; }
   .sl-material-asset-image { display: block; width: 100%; height: 180px; object-fit: contain; border: 1px solid #dce4eb; border-radius: 12px; background: #f4f7fb; }
+  .dtoj-problem .typo a.sl-material-asset-download,
+  .dtoj-problem .typo a.sl-material-asset-download:link,
+  .dtoj-problem .typo a.sl-material-asset-download:visited {
+    display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 16px;
+    border: 1px solid #1d4ed8; border-radius: 8px; background: #1d4ed8; color: #ffffff; -webkit-text-fill-color: #ffffff;
+    font-size: 15px; font-weight: 800; line-height: 1; text-decoration: none; opacity: 1;
+  }
+  .dtoj-problem .typo a.sl-material-asset-download:hover,
+  .dtoj-problem .typo a.sl-material-asset-download:active { border-color: #1e3a8a; background: #1e3a8a; color: #ffffff; -webkit-text-fill-color: #ffffff; }
+  .dtoj-problem .typo a.sl-material-asset-download:focus-visible { outline: 3px solid rgba(29, 78, 216, 0.28); outline-offset: 2px; }
   .sl-cover-gallery .sl-story-image { height: auto; object-fit: contain; }
   @media (max-width: 980px) {
     .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
@@ -129,7 +139,7 @@
                       <div class="sl-material-row">
                         <div>{{ item|markdown|safe }}</div>
                         <div class="sl-material-asset-gallery">
-                          {% for imageUrl in block.lineAssetUrls[loop.index0] %}<figure class="sl-material-asset-figure"><img class="sl-material-asset-image" src="{{ imageUrl }}" alt="{{ item }}素材预览"></figure>{% endfor %}
+                          {% for imageUrl in block.lineAssetUrls[loop.index0] %}<figure class="sl-material-asset-figure"><img class="sl-material-asset-image" src="{{ imageUrl }}" alt="{{ item }}素材预览"><a class="sl-material-asset-download" href="{{ imageUrl }}&download=1">下载素材</a></figure>{% endfor %}
                         </div>
                       </div>
                       {% else %}

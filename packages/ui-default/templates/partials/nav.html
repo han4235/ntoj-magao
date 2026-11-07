@@ -241,7 +241,10 @@
     line-height: 18px;
   }
   .drop.nav__dropdown:has(.dtoj-user-dropdown) {
-    overflow: hidden;
+    max-height: min(640px, calc(100vh - 32px));
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
     border: 1px solid rgba(30, 41, 59, 0.09);
     border-radius: 16px;
     background: #fff;
@@ -304,6 +307,51 @@
     border-top: 1px solid rgba(30, 41, 59, 0.09);
     background: transparent;
   }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-drop { position: static; }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-drop-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    margin: 0;
+    padding: 9px 12px;
+    border: 0;
+    border-radius: 10px;
+    background: transparent;
+    color: #475569;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    cursor: pointer;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-drop-btn:hover,
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-drop-btn.is-on {
+    background: #f4f7fb;
+    color: #1e40af;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-drop-btn:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, 0.28);
+    outline-offset: -3px;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-panel {
+    position: static;
+    width: auto;
+    max-width: none;
+    margin: 0 0 6px;
+    padding: 6px 8px 8px;
+    border-radius: 10px;
+    background: #f8fafc;
+    box-shadow: none;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-nav-panel--help {
+    left: auto;
+    right: auto;
+  }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-help-nav-top { flex-direction: column; padding-bottom: 8px; }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-help-nav-top .dtoj-nav-link { padding: 6px 10px; }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-help-nav-cols { grid-template-columns: minmax(0, 1fr); }
+  .drop.nav__dropdown .dtoj-user-dropdown .dtoj-help-nav-col a { white-space: normal; }
   @media (max-width: 800px) {
     .dtoj-nav-panel { position: static; width: auto; margin-top: 4px; box-shadow: none; }
     /* 窄屏上面板已改成随流排布，三列并排会横着溢出，落成一列 */
@@ -483,40 +531,11 @@
             </a>
           </div>
         </li>
-        {% elif item.name == 'dtoj_community' %}
-        <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_rank') or page_name.startsWith('dtoj_wiki') %} nav--active{% endif %}">
-          <button type="button" class="nav__item dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_rank') or page_name.startsWith('dtoj_wiki') %} nav--active{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-community">
-            社区 <span class="dtoj-nav-caret" aria-hidden="true"></span>
-          </button>
-          <div class="dtoj-nav-panel" id="dtoj-nav-community" hidden>
-            <p class="dtoj-nav-space">社区空间</p>
-            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_community') %} is-on{% endif %}" href="{{ url('dtoj_community') }}">
-              <strong>社区</strong><small>浏览动态与文章</small>
-            </a>
-            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_discuss') %} is-on{% endif %}" href="{{ url('discussion_main') }}">
-              <strong>讨论</strong><small>交流题目与解法</small>
-            </a>
-            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" href="{{ url('wiki_main') }}">
-              <strong>Wiki</strong><small>浏览本地教程与知识文章</small>
-            </a>
-            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_rank') %} is-on{% endif %}" href="{{ url('dtoj_rank') }}">
-              <strong>等级分</strong><small>查看等级分排名</small>
-            </a>
-            <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_shop') %} is-on{% endif %}" href="{{ url('dtoj_shop') }}">
-              <strong>神秘商店</strong><small>查看商品与订单</small>
-            </a>
-          </div>
-        </li>
         {% elif item.name != 'homework_main' and item.name != 'contest_main' and item.name != 'discussion_main' and item.name != 'dtoj_shop' %}
         {{ nav_item(item) }}
         {% endif %}
       {% endif %}{%- endfor -%}
-      {#
-        「帮助」：主导航的最右一项，原先散在 /home/domain 页面上的「什么是域？」收在这里。
-        三组目录并排列出来，点哪节跳哪节（锚点即 wiki_help.html 里各节的 id）。
-        记账在模板里，不在 handler：这些条目就是帮助页的目录本身，
-        加一节时这里补一行即可，不值得为它绕一趟后端。
-      #}
+      {# 帮助目录：供账号菜单里的帮助子菜单使用，链接锚点对应 wiki_help.html 各节的 id。 #}
       {% set helpMenu = [
         ['评测与提交', [
           ['compiler', '编译环境'],
@@ -539,31 +558,6 @@
           ['markdown', 'Markdown']
         ]]
       ] %}
-      <li class="nav__list-item dtoj-nav-drop{% if page_name.startsWith('wiki') %} nav--active{% endif %}">
-        <button type="button" class="nav__item dtoj-nav-drop-btn" aria-expanded="false" aria-controls="dtoj-nav-help">
-          帮助 <span class="dtoj-nav-caret" aria-hidden="true"></span>
-        </button>
-        <div class="dtoj-nav-panel dtoj-nav-panel--help" id="dtoj-nav-help" hidden>
-          <div class="dtoj-help-nav-top">
-            <a class="dtoj-nav-link{% if page_name == 'wiki_help' %} is-on{% endif %}" href="{{ url('wiki_help') }}">
-              <strong>帮助中心</strong><small>评测、比赛、域名与常见问题</small>
-            </a>
-            <a class="dtoj-nav-link{% if page_name == 'wiki_about' %} is-on{% endif %}" href="{{ url('wiki_about') }}">
-              <strong>关于</strong><small>服务说明与隐私政策</small>
-            </a>
-          </div>
-          <div class="dtoj-help-nav-cols">
-            {% for group in helpMenu %}
-            <div class="dtoj-help-nav-col">
-              <p>{{ group[0] }}</p>
-              {% for sec in group[1] %}
-              <a href="{{ url('wiki_help', anchor=sec[0]) }}">{{ sec[1] }}</a>
-              {% endfor %}
-            </div>
-            {% endfor %}
-          </div>
-        </div>
-      </li>
     </ol>
     <ol class="nav__list nav__list--secondary clearfix">
     {% if not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
@@ -634,6 +628,52 @@
             </a>
           </li>
           <li class="menu__seperator"></li>
+          <li class="menu__item dtoj-nav-drop{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_wiki') %} is-on{% endif %}">
+            <button type="button" class="menu__link dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-community-user">
+              社区 <span class="dtoj-nav-caret" aria-hidden="true"></span>
+            </button>
+            <div class="dtoj-nav-panel dtoj-user-dropdown__panel" id="dtoj-nav-community-user" hidden>
+              <p class="dtoj-nav-space">社区空间</p>
+              <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_community') %} is-on{% endif %}" href="{{ url('dtoj_community') }}">
+                <strong>社区</strong><small>浏览动态与文章</small>
+              </a>
+              <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_discuss') %} is-on{% endif %}" href="{{ url('discussion_main') }}">
+                <strong>讨论</strong><small>交流题目与解法</small>
+              </a>
+              <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" href="{{ url('wiki_main') }}">
+                <strong>Wiki</strong><small>浏览本地教程与知识文章</small>
+              </a>
+              <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_shop') %} is-on{% endif %}" href="{{ url('dtoj_shop') }}">
+                <strong>神秘商店</strong><small>查看商品与订单</small>
+              </a>
+            </div>
+          </li>
+          <li class="menu__item dtoj-nav-drop{% if page_name.startsWith('wiki') %} is-on{% endif %}">
+            <button type="button" class="menu__link dtoj-nav-drop-btn{% if page_name.startsWith('wiki') %} is-on{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-help-user">
+              帮助 <span class="dtoj-nav-caret" aria-hidden="true"></span>
+            </button>
+            <div class="dtoj-nav-panel dtoj-nav-panel--help dtoj-user-dropdown__panel" id="dtoj-nav-help-user" hidden>
+              <div class="dtoj-help-nav-top">
+                <a class="dtoj-nav-link{% if page_name == 'wiki_help' %} is-on{% endif %}" href="{{ url('wiki_help') }}">
+                  <strong>帮助中心</strong><small>评测、比赛、域名与常见问题</small>
+                </a>
+                <a class="dtoj-nav-link{% if page_name == 'wiki_about' %} is-on{% endif %}" href="{{ url('wiki_about') }}">
+                  <strong>关于</strong><small>服务说明与隐私政策</small>
+                </a>
+              </div>
+              <div class="dtoj-help-nav-cols">
+                {% for group in helpMenu %}
+                <div class="dtoj-help-nav-col">
+                  <p>{{ group[0] }}</p>
+                  {% for sec in group[1] %}
+                  <a href="{{ url('wiki_help', anchor=sec[0]) }}">{{ sec[1] }}</a>
+                  {% endfor %}
+                </div>
+                {% endfor %}
+              </div>
+            </div>
+          </li>
+          <li class="menu__seperator"></li>
           <li class="menu__item">
             <a href="{{ url('home_settings', category='domain') }}" class="menu__link">
               <span class="icon icon-web"></span> @ {{ handler.domain['name'] }}
@@ -702,8 +742,7 @@
 <nav class="nav--shadow"></nav>
 <script>
   (function () {
-    // 顶栏有三处同类下拉（训练、社区、帮助），而且窗口一窄，「更多」逻辑会把节点搬到别处去，
-    // 所以不绑在按钮上，改成绑在 document 上认人：节点搬到哪儿，这套逻辑都还认得它。
+    // 下拉入口可能随窄屏布局被移到「更多」里，因此统一在 document 上处理按钮点击。
     function parts(drop) {
       return {
         btn: drop.querySelector('.dtoj-nav-drop-btn'),

@@ -12,10 +12,12 @@ class DtojRankHandler extends DtojDataHandler {
             'ranking',
         );
         const udict = await UserModel.getList(domainId, dudocs.map((dudoc) => dudoc.uid));
-        const rows = dudocs.map((dudoc) => {
+        const pageSize = Number(this.ctx.setting.get('pagination.ranking')) || 20;
+        const rows = dudocs.map((dudoc, index) => {
             const udoc = udict[dudoc.uid];
             return {
-                name: udoc?.uname || '—',
+                rank: Number(dudoc.rank) > 0 ? dudoc.rank : (page - 1) * pageSize + index + 1,
+                udoc,
                 now: Math.round(Number(udoc?.rp ?? dudoc.rp) || 0),
                 best: '—',
             };

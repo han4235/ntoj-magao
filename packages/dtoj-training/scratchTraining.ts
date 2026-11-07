@@ -24,7 +24,7 @@ import {
     SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
 import {
-    addBackdropProject, addSpriteProject, mergeScratchProjectSprites, normalizeScratchProject,
+    addBackdropProject, addSpriteProject, normalizeScratchProject,
     cleanUnreferencedScratchProjectFiles, removeScratchProjectBackdrop, removeScratchProjectSprite,
     scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
@@ -1833,19 +1833,23 @@ class ScratchStepRunHandler extends DtojDataHandler {
         const lines = scratchStepLines(block?.text || '');
         const demo = lesson.stepDemos?.find((item) => item.blockId === blockId && item.index === stepIndex);
         if (!block || stepIndex < 1 || stepIndex > lines.length) throw new AccessDeniedError();
-        if (!lesson.startingProjectPath && !demo) throw new AccessDeniedError();
         const canSaveStart = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+        if (canSaveStart && !lesson.startingProjectPath && !demo) throw new AccessDeniedError();
         this.view('dtoj_scratch_editor', {
             pageName: 'dtoj_training_scratch',
             course: { id: tid.toHexString(), title: course.title },
             lesson: { id: lessonId.toHexString(), title: `${lesson.title} · 第 ${stepIndex} 步` },
             goal: lines[stepIndex - 1],
-            saveUrl: canSaveStart ? this.url('dtoj_scratch_step_start_save', { tid, lessonId, blockId, stepIndex }) : '',
-            loadUrl: this.url('dtoj_scratch_step_file', { tid, lessonId, blockId, stepIndex }),
+            saveUrl: canSaveStart
+                ? this.url('dtoj_scratch_step_start_save', { tid, lessonId, blockId, stepIndex })
+                : this.url('dtoj_scratch_save', { tid, lessonId }),
+            loadUrl: canSaveStart
+                ? this.url('dtoj_scratch_step_file', { tid, lessonId, blockId, stepIndex })
+                : this.url('dtoj_scratch_project', { tid, lessonId }),
             assetBaseUrl: this.url('dtoj_scratch_asset', { tid, lessonId, assetId: 'ASSET_ID', format: 'FORMAT' }),
             backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
-            startingProjectVersion: lesson.startingProjectUpdatedAt?.getTime() || 0,
-            demo: true,
+            startingProjectVersion: canSaveStart ? lesson.startingProjectUpdatedAt?.getTime() || 0 : 0,
+            demo: canSaveStart,
             canSaveStart,
         });
     }
@@ -1897,13 +1901,6 @@ class ScratchEditorHandler extends DtojDataHandler {
         const isEnrolled = await enrolled(domainId, tid, this.user._id);
         requireStudentOrTeacher(this, isEnrolled);
         if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) throw new AccessDeniedError();
-        if (lesson.startingProjectPath && !lesson.startingProjectUpdatedAt) {
-            lesson.startingProjectUpdatedAt = lesson.updatedAt || new Date(0);
-            await db.collection(LESSON_COLL).updateOne({
-                domainId, tid, _id: lessonId, startingProjectUpdatedAt: { $exists: false },
-            }, { $set: { startingProjectUpdatedAt: lesson.startingProjectUpdatedAt } });
-        }
-        const startingProjectVersion = lesson.startingProjectUpdatedAt?.getTime() || 0;
         this.view('dtoj_scratch_editor', {
             pageName: 'dtoj_training_scratch',
             course: { id: tid.toHexString(), title: course.title },
@@ -1913,7 +1910,7 @@ class ScratchEditorHandler extends DtojDataHandler {
             loadUrl: this.url('dtoj_scratch_project', { tid, lessonId }),
             assetBaseUrl: this.url('dtoj_scratch_asset', { tid, lessonId, assetId: 'ASSET_ID', format: 'FORMAT' }),
             backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
-            startingProjectVersion,
+            startingProjectVersion: 0,
             demo: false,
         });
     }
@@ -1929,32 +1926,12 @@ class ScratchProjectHandler extends DtojPageHandler {
         const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
         if (!lesson) throw new AccessDeniedError();
         const submission = await latestSubmission(domainId, tid, lessonId, this.user._id);
-        const projectPath = submission?.projectPath || lesson.startingProjectPath;
-        const startingProjectVersion = lesson.startingProjectUpdatedAt?.getTime() || 0;
-        this.response.addHeader('X-Scratch-Starting-Project-Version', String(startingProjectVersion));
-        if (!projectPath) {
+        if (!submission?.projectPath) {
             this.response.status = 204;
             return;
         }
         this.response.type = 'application/octet-stream';
-        if (submission && lesson.startingProjectPath && startingProjectVersion > (submission.startingProjectVersion || 0)) {
-            const [savedProject, startingProject] = await Promise.all([
-                readStorage(submission.projectPath), readStorage(lesson.startingProjectPath),
-            ]);
-            const merged = mergeScratchProjectSprites(savedProject, startingProject);
-            this.response.body = merged;
-            if (!merged.equals(savedProject)) this.response.addHeader('X-Scratch-Starting-Project-Merged', '1');
-            return;
-        }
-        if (!submission && lesson.startingProjectPath) {
-            this.response.body = normalizeScratchProject(await readStorage(lesson.startingProjectPath));
-            return;
-        }
-        if (submission) {
-            this.response.body = normalizeScratchProject(await readStorage(submission.projectPath));
-            return;
-        }
-        this.response.body = await StorageModel.get(projectPath);
+        this.response.body = normalizeScratchProject(await readStorage(submission.projectPath));
     }
 }
 

@@ -1,35 +1,201 @@
 {% set page_name = "dtoj_rank" %}
 {% extends "layout/basic.html" %}
 {% import "components/paginator.html" as paginator with context %}
+{% import "components/user.html" as user with context %}
 {% block content %}
 {% include "dtoj_style.html" %}
+<style>
+  .dtoj-rank {
+    --rank-row: #f8fafc;
+    --rank-hover: #eef4fb;
+  }
+  .dtoj-rank .dtoj-shell { gap: 24px; }
+  .dtoj-rank__head {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 20px;
+  }
+  .dtoj-rank__head p { max-width: 54rem; }
+  .dtoj-rank__freshness {
+    flex: 0 0 auto;
+    margin-bottom: 2px;
+    padding: 8px 12px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.72);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-rank__sheet { overflow: hidden; border-radius: 20px; }
+  .dtoj-rank__table-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
+  .dtoj-rank .dtoj-rank__table {
+    width: 100%;
+    min-width: 720px;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .dtoj-rank__table col.col--rank { width: 76px; }
+  .dtoj-rank__table col.col--user { width: auto; }
+  .dtoj-rank__table col.col--rp,
+  .dtoj-rank__table col.col--best { width: 174px; }
+  .dtoj-rank__table thead th {
+    padding: 17px 20px;
+    border-bottom: 1px solid var(--line);
+    background: #f4f7fb;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.07em;
+  }
+  .dtoj-rank__table tbody td {
+    padding: 13px 20px;
+    border-bottom: 1px solid var(--line);
+    background: #fff;
+    font-size: 15px;
+    transition: background-color 140ms ease;
+  }
+  .dtoj-rank__table tbody tr:nth-child(even) td { background: var(--rank-row); }
+  .dtoj-rank__table tbody tr:hover td { background: var(--rank-hover); }
+  .dtoj-rank__table tbody tr:last-child td { border-bottom: 0; }
+  .dtoj-rank__table .col--rank { text-align: center; }
+  .dtoj-rank__place {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    color: var(--muted);
+    font-size: 15px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__place.is-top { background: #e7eefb; color: var(--brand-deep); }
+  .dtoj-rank__user { min-width: 0; }
+  .dtoj-rank__user .user-profile-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    max-width: 100%;
+    vertical-align: middle;
+  }
+  .dtoj-rank__user .user-profile-avatar {
+    flex: 0 0 auto;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e8eef5;
+  }
+  .dtoj-rank__user .user-profile-name {
+    min-width: 0;
+    color: var(--brand-deep);
+    font-size: 15px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+    text-decoration: none;
+    text-underline-offset: 3px;
+  }
+  .dtoj-rank__user .user-profile-name:hover { text-decoration: underline; }
+  .dtoj-rank__user .user-profile-name:focus-visible {
+    border-radius: 3px;
+    outline: 3px solid rgba(37, 99, 235, 0.28);
+    outline-offset: 3px;
+  }
+  .dtoj-rank__table .col--rp,
+  .dtoj-rank__table .col--best { text-align: right; }
+  .dtoj-rank__score {
+    color: var(--brand-deep);
+    font-size: 19px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__best {
+    color: var(--muted);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__empty {
+    padding: 40px 24px !important;
+    color: var(--muted);
+    text-align: center;
+    line-height: 1.7;
+  }
+  .dtoj-rank__pagination { padding: 12px 16px 16px; border-top: 1px solid var(--line); }
+  .dtoj-rank__pagination:empty { display: none; }
+  @media (max-width: 640px) {
+    .dtoj-rank .dtoj-shell { gap: 18px; }
+    .dtoj-rank__head { display: block; }
+    .dtoj-rank__freshness { display: inline-flex; margin-top: 14px; }
+    .dtoj-rank__sheet { border-radius: 16px; }
+    .dtoj-rank .dtoj-rank__table { min-width: 0; }
+    .dtoj-rank__table col.col--rank { width: 48px; }
+    .dtoj-rank__table col.col--rp { width: 86px; }
+    .dtoj-rank__table .col--best { display: none; }
+    .dtoj-rank__table thead th { padding: 14px 9px; font-size: 11px; letter-spacing: 0; }
+    .dtoj-rank__table tbody td { padding: 12px 9px; font-size: 14px; }
+    .dtoj-rank__place { min-width: 30px; height: 30px; font-size: 14px; }
+    .dtoj-rank__user .user-profile-link { gap: 9px; }
+    .dtoj-rank__user .user-profile-avatar { width: 34px; height: 34px; }
+    .dtoj-rank__user .user-profile-name { font-size: 14px; }
+    .dtoj-rank__score { font-size: 17px; }
+    .dtoj-rank__pagination { padding: 10px 8px 12px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-rank__table tbody td { transition: none; }
+  }
+</style>
 <div class="row">
-  <div class="medium-12 columns dtoj-page dtoj-home">
+  <div class="medium-12 columns dtoj-page dtoj-home dtoj-rank">
     <div class="dtoj-shell">
-      <header class="dtoj-page-head">
-        <h1>等级分</h1>
-        <p>当前分是已经算好的分数，打开页面时不会重新计算。</p>
+      <header class="dtoj-page-head dtoj-rank__head">
+        <div>
+          <h1>等级分</h1>
+          <p>按当前 RP 从高到低排列。榜单每天更新；历史最高 RP 暂无记录。</p>
+        </div>
+        <span class="dtoj-rank__freshness">仅显示 RP 大于 0 的用户</span>
       </header>
-      <section class="dtoj-sheet">
-        <table>
-          <thead>
-            <tr>
-              <th>用户</th>
-              <th>当前分</th>
-              <th>历史最高分</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in rows %}
-            <tr>
-              <td>{{ row.name }}</td>
-              <td>{{ row.now }}</td>
-              <td>{{ row.best }}</td>
-            </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-        {{ paginator.render(page, pages) }}
+      <section class="dtoj-sheet dtoj-rank__sheet" aria-label="等级分排行榜">
+        <div class="dtoj-rank__table-scroll" role="region" aria-label="等级分列表" tabindex="0">
+          <table class="dtoj-rank__table">
+            <colgroup>
+              <col class="col--rank">
+              <col class="col--user">
+              <col class="col--rp">
+              <col class="col--best">
+            </colgroup>
+            <thead>
+              <tr>
+                <th scope="col" class="col--rank">#</th>
+                <th scope="col" class="col--user">用户</th>
+                <th scope="col" class="col--rp">当前 RP</th>
+                <th scope="col" class="col--best" title="当前系统尚未保存历史最高 RP">历史最高 RP</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% if rows %}
+                {% for row in rows %}
+                <tr>
+                  <td class="col--rank">
+                    <span class="dtoj-rank__place{% if row.rank <= 3 %} is-top{% endif %}">{{ row.rank }}</span>
+                  </td>
+                  <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true) }}</td>
+                  <td class="col--rp"><span class="dtoj-rank__score">{{ row.now }}</span></td>
+                  <td class="col--best"><span class="dtoj-rank__best" title="当前系统尚未保存历史最高 RP">{{ row.best }}</span></td>
+                </tr>
+                {% endfor %}
+              {% else %}
+                <tr>
+                  <td class="dtoj-rank__empty" colspan="4">还没有 RP 大于 0 的用户。完成题目或参加计分比赛后，榜单会在每日计算后更新。</td>
+                </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+        <div class="dtoj-rank__pagination">{{ paginator.render(page, pages) }}</div>
       </section>
     </div>
   </div>

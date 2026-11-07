@@ -306,10 +306,10 @@
                 <option value=""{% if not pythonTask %} selected{% endif %}>请选择</option>
                 <option value="turtle"{% if pythonTask == 'turtle' %} selected{% endif %}>Python海龟画图题</option>
                 <option value="program"{% if pythonTask == 'program' %} selected{% endif %}>Python编程题</option>
-                <option value="teach"{% if pythonTask == 'teach' %} selected{% endif %}>Python教学题</option>
+                <option value="teach"{% if pythonTask == 'teach' %} selected{% endif %}>Python作品题</option>
               </select>
             </label>
-            <p class="dtoj-plan-note" data-python-task-note{% if language != 'python' %} hidden{% endif %}>海龟画图题、编程题和教学题都按章节从题库选题。教学题的页面按教学课来排。</p>
+            <p class="dtoj-plan-note" data-python-task-note{% if language != 'python' %} hidden{% endif %}>海龟画图题、编程题和作品题都按章节从题库选题。作品题的页面按课时来排。</p>
             <div class="dtoj-plan-meta">
               <div class="dtoj-tag-field" data-field="direction">
                 <span>{{ directionLabel }}</span>

@@ -1,7 +1,7 @@
 {% if page_name == 'problem_detail' or page_name == 'problem_submit' %}
 {% include "partials/problem_sidebar_information_card.html" %}
 {% endif %}
-{% set _isTeachProject = '教学题' in (pdoc.tag|default([])) %}
+{% set _isTeachProject = 'Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([])) %}
 {% set _isTurtleProject = 'Turtle作品' in (pdoc.tag|default([])) %}
 {% set _isPythonProblem = _isTurtleProject or _isTeachProject %}
 {% if page_name == 'problem_detail' and (_isTurtleProject or _isTeachProject)

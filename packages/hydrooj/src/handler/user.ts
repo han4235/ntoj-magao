@@ -448,8 +448,9 @@ class UserDetailHandler extends Handler {
         }
         for (const pdoc of pdocs) {
             for (const tag of pdoc.tag) {
-                if (acInfo[tag]) acInfo[tag]++;
-                else acInfo[tag] = 1;
+                const normalizedTag = tag === '教学题' ? 'Python作品题' : tag;
+                if (acInfo[normalizedTag]) acInfo[normalizedTag]++;
+                else acInfo[normalizedTag] = 1;
             }
         }
         const tags = Object.entries(acInfo).sort((a, b) => b[1] - a[1]).slice(0, 20);

@@ -30,7 +30,7 @@ function normalizePythonTask(raw: unknown, tdoc?: any): PythonTask | '' {
 function pythonTaskLabel(task: string) {
     if (task === 'turtle') return 'Python海龟画图题';
     if (task === 'program') return 'Python编程题';
-    if (task === 'teach') return 'Python教学题';
+    if (task === 'teach') return 'Python作品题';
     return '';
 }
 

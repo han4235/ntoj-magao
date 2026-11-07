@@ -23,8 +23,9 @@
 {%- if pdoc.tag|length > 0 %}
   {%- if not inline %}<ul class="problem__tags">{% endif -%}
   {%- for tag in pdoc['tag'] %}
-    {% set _w = '"' if tag and tag.includes(' ') else '' %}
-    <li class="problem__tag"><a class="problem__tag-link" href="{{ url('problem_main', query={q:'category:'+_w+tag+_w}) }}">{{ tag }}</a></li>
+    {% set displayTag = 'Python作品题' if tag == '教学题' else tag %}
+    {% set _w = '"' if displayTag and displayTag.includes(' ') else '' %}
+    <li class="problem__tag"><a class="problem__tag-link" href="{{ url('problem_main', query={q:'category:'+_w+displayTag+_w}) }}">{{ displayTag }}</a></li>
   {%- endfor -%}
   {%- if not inline %}</ul>{% endif -%}
 {%- else -%}

@@ -98,7 +98,7 @@ const availableLangs = getAvailableLangs(UiContext.pdoc.config.langs);
 const keys = Object.keys(availableLangs);
 const problemTags = UiContext.pdoc?.tag || [];
 const isTurtleProject = problemTags.includes('Turtle作品');
-const isTeachProject = problemTags.includes('教学题') && !isTurtleProject;
+const isTeachProject = (problemTags.includes('Python作品题') || problemTags.includes('教学题')) && !isTurtleProject;
 const isArtworkEditor = isTurtleProject || isTeachProject;
 
 function captureTurtleArtworkPreview() {

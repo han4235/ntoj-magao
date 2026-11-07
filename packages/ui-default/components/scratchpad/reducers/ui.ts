@@ -2,7 +2,7 @@ import Notification from 'vj/components/notification';
 import { i18n } from 'vj/utils';
 
 const editorTags = UiContext.pdoc?.tag || [];
-const teachEditor = editorTags.includes('教学题') && !editorTags.includes('Turtle作品');
+const teachEditor = (editorTags.includes('Python作品题') || editorTags.includes('教学题')) && !editorTags.includes('Turtle作品');
 const editorConfigKey = teachEditor ? 'editor.config.teach' : 'editor.config';
 const editorDefaults = {
   fontSize: 16,
@@ -25,7 +25,8 @@ export default function reducer(state = {
     visible: UiContext.pdoc.config?.type === 'default',
   },
   records: {
-    visible: !(UiContext.pdoc?.tag || []).includes('教学题')
+    visible: !(UiContext.pdoc?.tag || []).includes('Python作品题')
+      && !(UiContext.pdoc?.tag || []).includes('教学题')
       && UiContext.canViewRecord && localStorage.getItem('scratchpad/records') === 'true',
     isLoading: false,
   },

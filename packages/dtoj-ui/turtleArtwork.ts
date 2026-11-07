@@ -6,7 +6,7 @@ export type TurtleArtworkRunStatus = 'not_run' | 'completed' | 'failed' | 'timeo
 
 export function isPythonArtworkProblem(pdoc: { tag?: string[] } | null | undefined) {
     const tags = pdoc?.tag || [];
-    return tags.includes('Turtle作品') || tags.includes('教学题');
+    return tags.includes('Turtle作品') || tags.includes('Python作品题') || tags.includes('教学题');
 }
 
 export interface TurtleArtworkDoc {

@@ -79,7 +79,7 @@ function turtleArtworkRunLabel(status: string) {
 
 function isTeachArtworkProblem(pdoc: { tag?: string[] } | null | undefined) {
     const tags = pdoc?.tag || [];
-    return tags.includes('教学题') && !tags.includes('Turtle作品');
+    return (tags.includes('Python作品题') || tags.includes('教学题')) && !tags.includes('Turtle作品');
 }
 
 async function teachPretestStatus(domainId: string, rows: { _id: any, uid: number, pid: number, code?: string }[]) {
@@ -182,7 +182,7 @@ class DtojRecordHandler extends DtojDataHandler {
         else if (src === 'contest') q.contest = { $ne: null };
         const canFilterSource = canViewAllRecords || !problemRecordList;
         const artworkIds = (await ProblemModel.getMulti(domainId, {
-            tag: { $in: ['教学题', 'Turtle作品'] },
+            tag: { $in: ['Python作品题', '教学题', 'Turtle作品'] },
         }).project({ docId: 1 }).toArray()).map((doc) => doc.docId);
         const artworkOnly = typeof q.pid === 'number' && artworkIds.includes(q.pid);
         if (!artworkOnly && artworkIds.length && q.pid == null) q.pid = { $nin: artworkIds };

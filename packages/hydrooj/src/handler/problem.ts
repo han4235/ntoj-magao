@@ -50,6 +50,14 @@ import { ContestDetailBaseHandler } from './contest';
 const logger = new Logger('problem');
 
 export const parseCategory = (value: string) => value.replace(/，/g, ',').split(',').map((e) => e.trim());
+const pythonArtworkKindTags = ['Python作品题', '教学题'];
+
+function categoryFilter(tag: string): Filter<ProblemDoc> {
+    if (pythonArtworkKindTags.includes(tag)) {
+        return { $or: pythonArtworkKindTags.map((kindTag) => ({ tag: kindTag })) };
+    }
+    return { tag };
+}
 
 function buildQuery(udoc: User) {
     const q: Filter<ProblemDoc> = {};
@@ -137,7 +145,7 @@ export class ProblemMainHandler extends Handler {
         if (parsed.difficulty?.every((i) => Number.isSafeInteger(+i))) {
             query.difficulty = { $in: parsed.difficulty.flatMap((i) => +i === 0 ? [0, undefined] : [+i]) };
         }
-        if (category.length) query.$and = category.map((tag) => ({ tag }));
+        if (category.length) query.$and = category.map(categoryFilter);
         if (parsed.namespace?.length) {
             const mappedPrefix = this.domain.namespaces?.[parsed.namespace[0]];
             query.$and ||= [];
@@ -294,7 +302,7 @@ export class ProblemRandomHandler extends Handler {
             .filter((i) => i.startsWith('category:'))
             .map((i) => i.split('category:')[1]?.split(',')));
         const q = buildQuery(this.user);
-        if (category.length) q.$and = category.map((tag) => ({ tag }));
+        if (category.length) q.$and = category.map(categoryFilter);
         await this.ctx.parallel('problem/list', q, this);
         const pid = await problem.random(domainId, q);
         if (!pid) throw new NoProblemError();
@@ -783,7 +791,9 @@ export class ProblemManageHandler extends ProblemDetailHandler {
     }
 }
 
-const PROBLEM_KIND_TAGS = ['C++', 'Python', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', '编程题', '教学题'];
+const PROBLEM_KIND_TAGS = [
+    'C++', 'Python', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', '编程题', '教学题', 'Python作品题',
+];
 
 function applyProblemKind(tag: string[] = [], lang = 'cpp', pythonKind = '') {
     const next = tag.filter((item) => !PROBLEM_KIND_TAGS.includes(item));
@@ -791,7 +801,7 @@ function applyProblemKind(tag: string[] = [], lang = 'cpp', pythonKind = '') {
     else if (lang === 'python') {
         next.push('Python');
         if (pythonKind === 'turtle') next.push('Turtle', '海龟绘图', 'Turtle作品');
-        else if (pythonKind === 'teach') next.push('教学题');
+        else if (pythonKind === 'teach') next.push('Python作品题');
         else next.push('编程题');
     } else next.push('C++');
     return next;

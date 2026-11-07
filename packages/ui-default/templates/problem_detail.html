@@ -4,8 +4,8 @@
 {{ set(UiContext, {
   problemId: pdoc.pid|default(pdoc.docId),
   problemNumId: pdoc.docId,
-  codeLang: 'py.py3' if '教学题' in (pdoc.tag|default([])) else handler.user.codeLang,
-  codeTemplate: '' if '教学题' in (pdoc.tag|default([])) else handler.user.codeTemplate,
+  codeLang: 'py.py3' if ('Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) else handler.user.codeLang,
+  codeTemplate: '' if ('Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) else handler.user.codeTemplate,
   pdoc: pdoc
 }) }}
 {% if tdoc %}
@@ -31,7 +31,7 @@
   {{ set(UiContext, 'getRecordDetailUrl', url('record_detail', rid='{rid}')) }}
   {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId) }}
 {% endif %}
-{% if ('Turtle作品' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
+{% if ('Turtle作品' in (pdoc.tag|default([])) or 'Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
   and (not tdoc or tdoc.rule == 'homework') %}
   {% if tdoc and tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK) %}
     {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={tid:tdoc.docId})) }}
@@ -1425,7 +1425,7 @@
 })();
 </script>
 <div style="display:none" class="outer-loader-container"><div class="loader"></div></div>
-{% if '教学题' in (pdoc.tag|default([])) and 'Turtle作品' not in (pdoc.tag|default([])) %}
+{% if ('Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) and 'Turtle作品' not in (pdoc.tag|default([])) %}
 {% include "partials/problem_editor_teach.html" %}
 {% elif 'Turtle作品' in (pdoc.tag|default([])) %}
 {% include "partials/problem_editor_turtle.html" %}

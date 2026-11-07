@@ -57,7 +57,7 @@
   </div>
   {% if pdoc.tag and pdoc.tag.length %}
   <div class="dtoj-side-taglist" data-tags hidden>
-    {% for tag in pdoc.tag %}<span>{{ tag }}</span>{% endfor %}
+    {% for tag in pdoc.tag %}<span>{{ 'Python作品题' if tag == '教学题' else tag }}</span>{% endfor %}
   </div>
   {% endif %}
   {% endif %}

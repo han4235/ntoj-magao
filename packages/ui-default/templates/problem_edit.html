@@ -268,12 +268,13 @@
   <div class="medium-9 columns">
     <div class="qs-problem-sheet">
       {% set tags = pdoc['tag']|default([]) %}
-      {% set problemLang = 'scratch' if 'Scratch' in tags else ('python' if ('Python' in tags or 'Turtle作品' in tags or '海龟绘图' in tags) else 'cpp') %}
-      {% set pythonKind = 'teach' if '教学题' in tags else ('turtle' if ('Turtle作品' in tags or '海龟绘图' in tags or 'Turtle' in tags) else 'program') %}
+      {% set displayTags = tags|join(', ')|replace('教学题', 'Python作品题') %}
+      {% set problemLang = 'scratch' if 'Scratch' in tags else ('python' if ('Python' in tags or 'Python作品题' in tags or '教学题' in tags or 'Turtle作品' in tags or '海龟绘图' in tags) else 'cpp') %}
+      {% set pythonKind = 'teach' if ('Python作品题' in tags or '教学题' in tags) else ('turtle' if ('Turtle作品' in tags or '海龟绘图' in tags or 'Turtle' in tags) else 'program') %}
       <header class="qs-problem-hero">
         <h1>{% if page_name == 'problem_create' %}创建题目{% else %}编辑题目{% endif %}</h1>
         <div class="qs-rule"></div>
-        <p class="qs-lead">先选语言。Python 再选海龟画图、编程或教学。C++ 的创建和编辑用同一张表。</p>
+        <p class="qs-lead">先选语言。Python 再选海龟画图、编程或作品题。C++ 的创建和编辑用同一张表。</p>
       </header>
       <div class="section">
         <div class="section__body">
@@ -307,7 +308,7 @@
                 <select class="textbox" name="pythonKind">
                   <option value="turtle"{% if pythonKind == 'turtle' %} selected{% endif %}>Python海龟画图题</option>
                   <option value="program"{% if pythonKind == 'program' %} selected{% endif %}>Python编程题</option>
-                  <option value="teach"{% if pythonKind == 'teach' %} selected{% endif %}>Python教学题</option>
+                  <option value="teach"{% if pythonKind == 'teach' %} selected{% endif %}>Python作品题</option>
                 </select>
               </label>
             </div>
@@ -318,7 +319,7 @@
                  label:'Tags',
                  help_text:'Split by \', \'.',
                  name:'tag',
-                 value:pdoc['tag']|default([])|join(', ')
+                 value:displayTags
                }) }}
             </div>
             {% set d = pdoc['difficulty'] or 0 %}

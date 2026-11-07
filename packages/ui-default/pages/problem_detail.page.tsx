@@ -115,7 +115,7 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
   function setupTurtleProject() {
     const tags = (UiContext.pdoc?.tag || []) as string[];
     const isTurtle = tags.includes('Turtle作品');
-    const isTeach = tags.includes('教学题');
+    const isTeach = tags.includes('Python作品题') || tags.includes('教学题');
     if (!isTurtle && !isTeach) return;
 
     document.body.classList.add(isTurtle ? 'mode--turtle-project' : 'mode--teach-project');

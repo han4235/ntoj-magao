@@ -2430,8 +2430,10 @@ class ScratchLessonAiFileHandler extends DtojPageHandler {
         }
         if (kind === 'image' && (block?.audience === 'student' || stepFieldBlock?.audience === 'student')) {
             await getScratchTraining(domainId, tid);
-            const isEnrolled = await enrolled(domainId, tid, this.user._id);
-            requireStudentOrTeacher(this, isEnrolled);
+            if (block?.format !== 'cover') {
+                const isEnrolled = await enrolled(domainId, tid, this.user._id);
+                requireStudentOrTeacher(this, isEnrolled);
+            }
         } else this.checkPerm(PERM.PERM_EDIT_TRAINING);
         if (kind !== 'image' && kind !== 'asset') {
             this.response.status = 404;

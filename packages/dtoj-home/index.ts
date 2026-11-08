@@ -360,7 +360,12 @@ class DtojProblemHandler extends DtojDataHandler {
         }
         await this.ctx.parallel('problem/list', query, this, []);
         const docs = await ProblemModel.getMulti(domainId, query).toArray();
-        const keyword = q.trim().toLowerCase();
+        const queryParts = q.trim().split(/\s+/).filter(Boolean);
+        const selectedCategories = queryParts
+            .filter((part) => part.startsWith('category:'))
+            .flatMap((part) => part.slice('category:'.length).replace(/，/g, ',').split(',').map((category) => category.trim()).filter(Boolean));
+        const searchText = queryParts.filter((part) => !part.startsWith('category:')).join(' ');
+        const keyword = searchText.toLowerCase();
         const wanted = levelNames.includes(diff) ? diff : '';
         const order = ['old', 'id', 'easy', 'hard'].includes(sort) ? sort : 'new';
         const cards = docs.map((pdoc) => ({
@@ -379,6 +384,7 @@ class DtojProblemHandler extends DtojDataHandler {
         const matched = cards.filter((card) => {
             if (wanted && card.level !== wanted) return false;
             if (tag && !card.tags.includes(tag)) return false;
+            if (selectedCategories.some((category) => !card.tags.includes(category))) return false;
             if (!keyword) return true;
             const blob = `${card.pid} ${card.title} ${card.tags.join(' ')}`.toLowerCase();
             return blob.includes(keyword);
@@ -407,6 +413,8 @@ class DtojProblemHandler extends DtojDataHandler {
             levels: levelNames,
             total: matched.length,
             q,
+            searchText,
+            selectedCategories,
             tag,
             diff: wanted,
             sort: order,

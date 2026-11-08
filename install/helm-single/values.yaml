@@ -30,6 +30,8 @@ Judge:
         uname: root
         password: rootroot
         detail: full
+        concurrency: 2
+    stdio_size: 64m
 
 Global:
   Mongo:

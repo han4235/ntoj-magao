@@ -5,3 +5,5 @@ hosts:
     uname: judge
     password: examplepassword
     detail: full
+    concurrency: 2
+stdio_size: 64m

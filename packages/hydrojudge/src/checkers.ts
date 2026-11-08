@@ -62,18 +62,23 @@ function parseDiffMsg(msg: string) {
 const compareSh = `#!/bin/bash
 set -e
 process_file() {
-  cat $1 | awk '
-    {sub(/\\r+$/,"")}
-    /^$/{n=n RS};
-    /./{
-      printf "%s",n; n="";
-      for (i=length; i>0; i--) {
-        c = substr($0, i, 1);
-        if (c != " " && c != "\\t" && c != "\\r") break
+  perl -e '
+    my ($in, $out) = @ARGV;
+    open my $fi, "<", $in or die $!;
+    open my $fo, ">", $out or die $!;
+    my @blank;
+    while (my $line = <$fi>) {
+      $line =~ s/[\\r\\n]+\\z//;
+      $line =~ s/[ \\t\\r]+\\z//;
+      if ($line eq "") {
+        push @blank, "\\n";
+      } else {
+        print $fo @blank if @blank;
+        @blank = ();
+        print $fo $line, "\\n";
       }
-      if (i == 0) print ""
-      else print substr($0, 1, i);
-    }' >$2
+    }
+  ' "$1" "$2"
 }
 if [ "$1" = "BZ" ]; then
   process_file usrout usrout.processed

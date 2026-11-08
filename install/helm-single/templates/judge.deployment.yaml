@@ -28,6 +28,8 @@ spec:
               name: judge-volume
             - mountPath: /root/.judge-config-map
               name: config-json-volume
+            - mountPath: /dev/shm
+              name: judge-shm
           ports:
             - name: server-port
               containerPort: 80
@@ -47,3 +49,7 @@ spec:
         - name: config-volume
           configMap:
             name: judge-config-map
+        - name: judge-shm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 2Gi

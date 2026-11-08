@@ -48,6 +48,7 @@ services:
     container_name: oj-judge
     restart: always
     privileged: true
+    shm_size: 2gb
     depends_on:
       oj-backend:
         condition: service_healthy

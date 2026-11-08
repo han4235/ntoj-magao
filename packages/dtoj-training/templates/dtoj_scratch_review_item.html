@@ -31,8 +31,10 @@
   </header>
   <section class="sri-card">
     <h2>作品材料</h2>
-    <div class="sri-links"><a href="{{ submission.projectUrl }}">下载 .sb3 项目</a></div>
-    {% if submission.previewUrl %}<img src="{{ submission.previewUrl }}" alt="学生作品预览" style="margin-top:14px">{% endif %}
+    <div class="sri-links">
+      {% if submission.previewUrl %}<a href="{{ submission.previewUrl }}" target="_blank" rel="noopener">查看作品与代码</a>{% endif %}
+      <a href="{{ submission.projectUrl }}">下载 .sb3 项目</a>
+    </div>
   </section>
   <section class="sri-card">
     <h2>教师意见</h2>

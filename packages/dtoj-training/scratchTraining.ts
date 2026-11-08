@@ -2738,11 +2738,42 @@ class ScratchFileHandler extends DtojPageHandler {
         if (!canReadScratchSubmission(
             this.user._id, submission.uid, this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
         )) this.checkPerm(PERM.PERM_EDIT_TRAINING);
-        const filePath = kind === 'preview' ? submission.previewPath : kind === 'project' ? submission.projectPath : '';
+        const filePath = kind === 'preview' ? submission.previewPath
+            : kind === 'project' || kind === 'project-preview' ? submission.projectPath : '';
         if (!filePath) throw new AccessDeniedError();
         this.response.type = kind === 'preview' ? 'image/png' : 'application/octet-stream';
-        this.response.disposition = kind === 'project' ? `attachment; filename="${course.title}-${submission.version}.sb3"` : 'inline';
+        const filename = encodeURIComponent(`${course.title}-${submission.version}.sb3`);
+        this.response.disposition = kind === 'project' ? `attachment; filename="${filename}"` : 'inline';
         this.response.body = await StorageModel.get(filePath);
+    }
+}
+
+class ScratchSubmissionPreviewHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, sid: ObjectId) {
+        const { course } = await getScratchTraining(domainId, tid);
+        const submission = await db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, _id: sid }) as ScratchSubmissionDoc | null;
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        if (!submission?.projectPath || !lesson) throw new AccessDeniedError();
+        if (!canReadScratchSubmission(
+            this.user._id, submission.uid, this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+        )) this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.view('dtoj_scratch_editor', {
+            pageName: 'dtoj_training_scratch',
+            course: { id: tid.toHexString(), title: course.title },
+            lesson: { id: lessonId.toHexString(), title: lesson.title },
+            goal: '',
+            saveUrl: '',
+            loadUrl: this.url('dtoj_scratch_file', { tid, lessonId, sid, kind: 'project-preview' }),
+            assetBaseUrl: this.url('dtoj_scratch_asset', { tid, lessonId, assetId: 'ASSET_ID', format: 'FORMAT' }),
+            backUrl: '/record',
+            startingProjectVersion: 0,
+            demo: false,
+            canSaveStart: false,
+            previewOnly: true,
+        });
     }
 }
 
@@ -2775,10 +2806,8 @@ class ScratchReviewHandler extends DtojDataHandler {
                 uid: row.uid,
                 version: row.version,
                 createdAt: row.createdAt,
-                previewUrl: row.previewPath
-                    ? this.url('dtoj_scratch_file', {
-                        tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'preview',
-                    }) : '',
+                previewUrl: row.projectPath
+                    ? this.url('dtoj_scratch_submission_preview', { tid: row.tid, lessonId: row.lessonId, sid: row._id }) : '',
                 projectUrl: this.url('dtoj_scratch_file', {
                     tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'project',
                 }),
@@ -2810,7 +2839,7 @@ class ScratchReviewItemHandler extends DtojPageHandler {
                 id: sid.toHexString(), uid: submission.uid, version: submission.version,
                 status: submission.status, feedback: submission.feedback,
                 reviewable: submission.status === 'submitted',
-                previewUrl: submission.previewPath ? this.url('dtoj_scratch_file', { tid, lessonId, sid, kind: 'preview' }) : '',
+                previewUrl: submission.projectPath ? this.url('dtoj_scratch_submission_preview', { tid, lessonId, sid }) : '',
                 projectUrl: this.url('dtoj_scratch_file', { tid, lessonId, sid, kind: 'project' }),
                 updatedAt: submission.updatedAt,
             },
@@ -2946,6 +2975,10 @@ export async function applyScratch(ctx: Context) {
     ctx.Route(
         'dtoj_scratch_material_file', '/training/scratch/:tid/lesson/:lessonId/material/:materialId',
         ScratchMaterialFileHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_submission_preview', '/training/scratch/:tid/lesson/:lessonId/submission/:sid/view',
+        ScratchSubmissionPreviewHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
         'dtoj_scratch_file', '/training/scratch/:tid/lesson/:lessonId/submission/:sid/:kind',

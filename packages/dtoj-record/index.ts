@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
 import {
-    Context, ContestModel, ForbiddenError, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
+    Context, ContestModel, db, ForbiddenError, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
     STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, SettingModel, StorageModel, TrainingModel,
     Types, UserModel, canViewAllDomainRecords, param,
 } from 'hydrooj';
@@ -234,6 +234,9 @@ class DtojRecordHandler extends DtojDataHandler {
         let artworkRows: any[] = [];
         let artworkTotal = 0;
         let showTurtleArtworkList = problemRecordList && isTurtleProblem;
+        let scratchSubmissionRows: any[] = [];
+        let scratchSubmissionTotal = 0;
+        let showScratchSubmissionList = false;
         if (isTurtleProblem && !invalid && (!artworkUids || artworkUids.length)) {
             const submissions = await listTurtleArtworksForProblem(domainId, pdocForView.docId, {
                 uids: artworkUids,
@@ -348,6 +351,64 @@ class DtojRecordHandler extends DtojDataHandler {
                 }
             }
         }
+        if (!fullStatus && !invalid && !problemRecordList && !pdocForView) {
+            // Scratch 作品使用单独的提交集合；只列已提交版本，不显示学生自动保存的草稿。
+            // 文件接口只允许作品本人或课程管理者访问，因此没有课程管理权限时仅显示本人记录。
+            const canViewAllScratchSubmissions = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+            if (canViewAllScratchSubmissions || q.uid === undefined || q.uid === this.user._id) {
+                const scratchQuery: Record<string, any> = {
+                    domainId,
+                    status: { $in: ['submitted', 'approved', 'revise', 'superseded'] },
+                };
+                if (typeof q.uid === 'number') scratchQuery.uid = q.uid;
+                else if (!canViewAllScratchSubmissions) scratchQuery.uid = this.user._id;
+                const scratchSubmissions = db.collection<any>('dtoj_scratch_submission' as any);
+                const [submissions, total] = await Promise.all([
+                    scratchSubmissions.find(scratchQuery).sort({ createdAt: -1, _id: -1 }).limit(100).toArray(),
+                    scratchSubmissions.countDocuments(scratchQuery),
+                ]);
+                scratchSubmissionTotal = total;
+                showScratchSubmissionList = true;
+                if (submissions.length) {
+                    const tids = [...new Map(submissions.map((row: any) => [row.tid.toHexString(), row.tid])).values()];
+                    const lessonIds = [...new Map(submissions.map((row: any) => [row.lessonId.toHexString(), row.lessonId])).values()];
+                    const uids = [...new Set(submissions.map((row: any) => row.uid))];
+                    const [scratchTrainings, scratchLessons, scratchUsers] = await Promise.all([
+                        TrainingModel.getMulti(domainId, { docId: { $in: tids } }).toArray(),
+                        db.collection<any>('dtoj_scratch_lesson' as any)
+                            .find({ domainId, _id: { $in: lessonIds } })
+                            .project({ _id: 1, tid: 1, title: 1 }).toArray(),
+                        UserModel.getList(domainId, uids),
+                    ]);
+                    const trainingById = new Map<string, any>(scratchTrainings.map((doc: any) => [doc.docId.toHexString(), doc]));
+                    const lessonById = new Map<string, any>(scratchLessons.map((doc: any) => [doc._id.toHexString(), doc]));
+                    scratchSubmissionRows = submissions.map((row: any) => {
+                        const training = trainingById.get(row.tid.toHexString());
+                        const lesson = lessonById.get(row.lessonId.toHexString());
+                        const canOpen = row.uid === this.user._id || canViewAllScratchSubmissions;
+                        const statusText = row.status === 'approved' ? '老师已确认'
+                            : row.status === 'revise' ? '需要修改'
+                                : row.status === 'superseded' ? '已被新版本替代' : '等待老师确认';
+                        return {
+                            user: scratchUsers[row.uid]?.uname || '—',
+                            course: training?.title || 'Scratch课程',
+                            lesson: lesson?.title || '课时',
+                            status: statusText,
+                            version: row.version,
+                            submittedAt: row.createdAt || row._id,
+                            previewUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_submission_preview', {
+                                tid: row.tid, lessonId: row.lessonId, sid: row._id,
+                            }) : '',
+                            projectUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_file', {
+                                tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'project',
+                            }) : '',
+                            reviewUrl: canViewAllScratchSubmissions && row.status === 'submitted'
+                                ? this.url('dtoj_scratch_review_item', { tid: row.tid, lessonId: row.lessonId, sid: row._id }) : '',
+                        };
+                    });
+                }
+            }
+        }
         if (fullStatus) {
             // Scratchpad 的“评测记录”面板使用 rdocs JSON 结构；作品是自定义记录，
             // 用独立 kind 标识，由面板行组件跳转到经过权限校验的作品详情。
@@ -382,6 +443,10 @@ class DtojRecordHandler extends DtojDataHandler {
             artworkTotal,
             showTurtleArtworkList,
             artworkRowsTruncated: artworkTotal > artworkRows.length,
+            scratchSubmissionRows,
+            scratchSubmissionTotal,
+            showScratchSubmissionList,
+            scratchSubmissionRowsTruncated: scratchSubmissionTotal > scratchSubmissionRows.length,
             langs: langChoices(),
             statuses: Object.entries(STATUS_TEXTS).map(([id]) => ({
                 id,

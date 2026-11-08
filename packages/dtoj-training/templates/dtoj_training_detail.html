@@ -217,7 +217,8 @@
     background: #e7eefb;
   }
   .dtoj-practice .dtoj-sheet {
-    overflow: hidden;
+    overflow-x: auto;
+    overflow-y: hidden;
     border-radius: 14px;
     background: #fff;
   }
@@ -252,6 +253,7 @@
   .dtoj-state.is-done i { background: #15803d; }
   .dtoj-sheet { width: 100%; overflow-x: auto; }
   .dtoj-sheet table { width: 100%; border-collapse: collapse; table-layout: fixed; font-variant-numeric: tabular-nums; }
+  .dtoj-practice .dtoj-sheet table { min-width: 680px; }
   .dtoj-col-state { width: 96px; }
   .dtoj-col-id { width: 120px; }
   .dtoj-col-diff { width: 160px; }
@@ -274,9 +276,7 @@
   .dtoj-save-note.is-bad { color: #b42318; }
   .dtoj-sheet .dtoj-col-grip,
   .dtoj-sheet .dtoj-col-drop { padding-left: 0; padding-right: 0; text-align: center; }
-  /* 多了两列之后，窄窗口下 fixed 布局会把「题目名称」挤到几乎看不见。
-     别让它挤：给个下限，让 .dtoj-sheet 自己的横向滚动条出来。
-     只对加了两列的这张表生效，学生那边看到的还是老样子。 */
+  /* 管理视图多两列，给题目名称保留阅读空间；窄屏由 .dtoj-sheet 横向滚动。 */
   .dtoj-practice[data-manage-problems] .dtoj-sheet table { min-width: 780px; }
   .dtoj-grip {
     display: inline-flex;
@@ -487,14 +487,12 @@
   .dtoj-empty { margin: 0; color: var(--muted); }
   .dtoj-edit { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
   @media (max-width: 900px) {
-    .dtoj-practice,
+    .dtoj-practice { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-practice > .dtoj-side { position: static; grid-row: 1; }
+    .dtoj-practice > div:first-child { grid-row: 2; }
     .dtoj-facts,
     .dtoj-stats,
     .dtoj-members { grid-template-columns: 1fr; }
-    /* 上面那条 1fr 其实是 minmax(auto, 1fr)：练习表有列宽地板，会把整列顶宽、页面跟着横向滚。
-       练习区单独改成 minmax(0, 1fr)，宽度交给里面的 .dtoj-sheet 自己滚。 */
-    .dtoj-practice { grid-template-columns: minmax(0, 1fr); }
-    .dtoj-side { position: static; }
     .dtoj-course-body { padding: 16px; }
     .dtoj-course-title { align-items: flex-start; flex-direction: column; }
     .dtoj-course-title h1 { font-size: 32px; }

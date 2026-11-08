@@ -156,7 +156,7 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
           store.dispatch({ type: 'SCRATCHPAD_EDITOR_SET_LANG', payload: 'py.py3' });
           store.dispatch({
             type: 'SCRATCHPAD_EDITOR_UPDATE_CODE',
-            payload: cumulativeCode,
+            payload: isTurtle ? cumulativeCode : snippet,
           });
           if (isTurtle) store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_RUN' });
           else store.dispatch({ type: 'SCRATCHPAD_TURTLE_PREVIEW_CLOSE' });

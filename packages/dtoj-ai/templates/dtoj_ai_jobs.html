@@ -47,7 +47,7 @@
     border: 1px solid rgba(30, 41, 59, 0.09); border-radius: 11px; background: #fff;
   }
   .ai-file input:focus, .ai-file textarea:focus { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
-  .ai-source { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 0 0 16px; }
+  .ai-source { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 0 0 16px; }
   .ai-source label {
     display: flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; margin: 0;
     padding: 10px 12px; border: 1px solid rgba(30, 41, 59, 0.09); border-radius: 12px; font-weight: 700;
@@ -85,7 +85,65 @@
   .ai-add:disabled { border-color: rgba(30, 41, 59, 0.16); color: #8b95a5; cursor: not-allowed; }
   .ai-add-hint { color: #5f6b7a; font-size: 13px; }
   .ai-panel { margin: 0 0 4px; }
-  .ai-panel[hidden] { display: none; }
+  .ai-panel[hidden], .ai-screenshot-paste[hidden], [data-screenshot-preview][hidden] { display: none; }
+  .ai-screenshot-upload input {
+    box-sizing: border-box; min-width: 0; min-height: 48px; margin-top: 10px; padding: 8px 10px;
+  }
+  .ai-screenshot-upload input::file-selector-button {
+    margin-right: 10px; padding: 7px 12px; border: 1px solid #cbd5e1; border-radius: 8px;
+    background: #f4f7fb; color: #1e40af; font: inherit; font-weight: 700; cursor: pointer;
+  }
+  .ai-screenshot-help { margin: 12px 0; color: #5f6b7a; font-size: 13px; line-height: 1.6; }
+  .ai-screenshot-paste {
+    display: grid; place-content: center; gap: 5px; min-height: 104px; padding: 16px;
+    border: 1px dashed #9aa9bd; border-radius: 12px; background: #fff; color: #1e40af;
+    text-align: center; cursor: text;
+  }
+  .ai-screenshot-paste:hover { border-color: #1e40af; background: #f8faff; }
+  .ai-screenshot-paste:focus { outline: 3px solid rgba(37, 99, 235, 0.35); outline-offset: 2px; }
+  .ai-screenshot-paste strong { font-size: 14px; }
+  .ai-screenshot-paste span { color: #5f6b7a; font-size: 12px; }
+  .ai-screenshot-preview {
+    position: relative; display: inline-grid; gap: 8px; max-width: 100%; margin: 0; padding: 10px;
+    border: 1px solid rgba(30, 41, 59, 0.12); border-radius: 12px; background: #fff;
+  }
+  .ai-screenshot-thumb {
+    display: grid; place-items: center; width: 184px; height: 132px; max-width: calc(100vw - 100px);
+    padding: 0; overflow: hidden; border: 1px solid rgba(30, 41, 59, 0.09); border-radius: 9px;
+    background: #f4f7fb; cursor: zoom-in;
+  }
+  .ai-screenshot-thumb [data-screenshot-image] { display: grid; place-items: center; width: 100%; height: 100%; }
+  .ai-screenshot-thumb img { display: block; max-width: 100%; max-height: 100%; object-fit: contain; }
+  .ai-screenshot-preview figcaption { max-width: 184px; color: #5f6b7a; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+  .ai-screenshot-remove, .ai-lightbox-close {
+    display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0;
+    border-radius: 999px; background: #172237; color: #fff; cursor: pointer;
+  }
+  .ai-screenshot-remove {
+    position: absolute; top: 6px; right: 6px; opacity: 0; pointer-events: none;
+    transform: scale(0.92); transition: opacity 120ms ease-out, transform 120ms ease-out;
+  }
+  .ai-screenshot-preview:hover .ai-screenshot-remove,
+  .ai-screenshot-preview:focus-within .ai-screenshot-remove {
+    opacity: 1; pointer-events: auto; transform: scale(1);
+  }
+  .ai-screenshot-remove:focus-visible, .ai-lightbox-close:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, 0.55); outline-offset: 2px;
+  }
+  .ai-screenshot-remove svg, .ai-lightbox-close svg { width: 16px; height: 16px; }
+  .ai-screenshot-lightbox {
+    max-width: none; max-height: none; padding: 0; overflow: visible; border: 0; background: transparent;
+  }
+  .ai-screenshot-lightbox::backdrop { background: rgba(15, 23, 42, 0.78); }
+  .ai-lightbox-stage {
+    position: relative; max-width: 94vw; max-height: 92vh; padding: 42px 12px 12px;
+    border-radius: 14px; background: #fff; box-shadow: 0 24px 64px rgba(15, 23, 42, 0.3);
+  }
+  .ai-lightbox-stage img { display: block; max-width: min(92vw, 1200px); max-height: 84vh; object-fit: contain; }
+  .ai-lightbox-close { position: absolute; top: 8px; right: 8px; }
+  @media (hover: none) {
+    .ai-screenshot-remove { opacity: 1; pointer-events: auto; transform: scale(1); }
+  }
   .ai-file textarea {
     display: block; width: 100%; min-height: 140px; margin-top: 8px; padding: 12px; color: #111827;
     border: 1px solid rgba(30, 41, 59, 0.09); border-radius: 11px; background: #fff; font: inherit; line-height: 1.6;
@@ -132,6 +190,7 @@
   @media (max-width: 700px) {
     .ai-sheet { padding: 20px 16px; border-radius: 16px; }
     .ai-kind { grid-template-columns: 1fr; }
+    .ai-source { grid-template-columns: repeat(2, 1fr); }
     .ai-task { padding: 14px 12px; }
     .ai-jobs h1 { font-size: 28px; }
   }
@@ -141,7 +200,7 @@
     <div class="ai-sheet">
       <h1>从材料生成题目</h1>
       <div class="ai-rule"></div>
-      <p class="ai-lead">先选单题或理论试卷，再提供 PDF、Word、网页链接或纯文本。单题可选择 C++ 或 Python 独立规范。</p>
+      <p class="ai-lead">选择编程题、理论试卷、Python 作品题或海龟题，再提供文件、链接、文本或截图。作品题和海龟题生成草稿后，由你预览确认入库。</p>
       {% if error %}<p class="ai-error">{{ error }}</p>{% endif %}
       <form method="post" enctype="multipart/form-data" id="ai-import-form" data-list="{{ url('dtoj_ai_jobs') }}">
         <div id="ai-task-list">
@@ -176,16 +235,38 @@
                 <strong>理论试卷</strong>
                 <span>整份试卷作为一道题。选择题、判断题用 select，答案写在 config.yaml。</span>
               </label>
+              <label><input type="radio" data-role="kind" name="kind" value="python_work"><strong>Python 作品题</strong><span>生成课堂讲解、独立运行示例和动手练习，预览后确认入库。</span></label>
+              <label><input type="radio" data-role="kind" name="kind" value="python_turtle"><strong>Python 海龟题</strong><span>生成累计绘图步骤、观察提示与创作练习，预览后确认入库。</span></label>
             </div>
             <div class="ai-source">
               <label><input type="radio" data-role="source" name="source" value="file" checked> 文件</label>
               <label><input type="radio" data-role="source" name="source" value="url"> 链接</label>
               <label><input type="radio" data-role="source" name="source" value="text"> 文本</label>
+              <label><input type="radio" data-role="source" name="source" value="screenshot"> 截图</label>
             </div>
             <div class="ai-panel" data-panel="file">
-              <label class="ai-file">PDF / Word / 文本文件
-                <input type="file" data-role="file" name="file" accept=".pdf,.doc,.docx,.txt,.md,.markdown,application/pdf">
+              <label class="ai-file">PDF / Word / 文本 / Python 源码（作品题、海龟题）
+                <input type="file" data-role="file" name="file" accept=".pdf,.doc,.docx,.txt,.md,.markdown,.py,application/pdf">
               </label>
+            </div>
+            <div class="ai-panel" data-panel="screenshot" tabindex="0" hidden>
+              <label class="ai-file ai-screenshot-upload">选择截图上传
+                <input type="file" data-role="screenshot" name="screenshot" accept=".png,.jpg,.jpeg,.webp,image/png,image/jpeg,image/webp">
+              </label>
+              <p class="ai-screenshot-help">每个任务一张图片，支持 PNG、JPG、WebP，最大 10MB。可上传，也可粘贴截图。</p>
+              <div class="ai-screenshot-paste" data-screenshot-paste tabindex="0" aria-label="截图粘贴区域">
+                <strong>在此粘贴截图</strong>
+                <span>点击此区域，然后按 ⌘V / Ctrl+V</span>
+              </div>
+              <figure class="ai-screenshot-preview" data-screenshot-preview hidden>
+                <button type="button" class="ai-screenshot-thumb" data-screenshot-thumb aria-label="查看截图缩略图">
+                  <div data-screenshot-image></div>
+                </button>
+                <button type="button" class="ai-screenshot-remove" data-screenshot-remove aria-label="删除截图" title="删除截图">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+                </button>
+                <figcaption data-screenshot-name></figcaption>
+              </figure>
             </div>
             <div class="ai-panel" data-panel="url" hidden>
               <label class="ai-file">网页链接
@@ -207,8 +288,16 @@
           <span class="ai-add-hint" id="ai-add-hint"></span>
         </div>
         <p class="ai-error" id="ai-submit-error" hidden></p>
-        <button type="submit" class="ai-submit">生成并导入</button>
+        <button type="submit" class="ai-submit">开始生成</button>
       </form>
+      <dialog class="ai-screenshot-lightbox" id="ai-screenshot-lightbox" aria-label="截图预览">
+        <div class="ai-lightbox-stage">
+          <button type="button" class="ai-lightbox-close" data-lightbox-close aria-label="关闭截图预览">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"></path></svg>
+          </button>
+          <div data-lightbox-image></div>
+        </div>
+      </dialog>
       <script>
       (function () {
         var form = document.getElementById('ai-import-form');
@@ -221,9 +310,10 @@
         var LIMIT = 5;
         // 新增的卡要各自成为一个单选组，name 得跟着序号走。第一张保持原始 name，
         // 这样即使脚本没跑起来，单任务的老表单也还能照常提交。
-        var FIELD_NAMES = { kind: 'kind', language: 'language', source: 'source', file: 'file', url: 'url', text: 'text', cookie: 'fetchCookie', model: 'model' };
+        var FIELD_NAMES = { kind: 'kind', language: 'language', source: 'source', file: 'file', url: 'url', text: 'text', cookie: 'fetchCookie', model: 'model', screenshot: 'screenshot' };
         var seq = 0;
         var busy = false;
+        var screenshots = new WeakMap();
 
         function blocks() {
           return Array.prototype.slice.call(list.querySelectorAll('[data-task]'));
@@ -251,6 +341,7 @@
             el.hidden = el.getAttribute('data-panel') !== mode;
           });
           field(block, 'file').required = mode === 'file';
+          field(block, 'screenshot').required = mode === 'screenshot' && !screenshots.has(block);
           field(block, 'url').required = mode === 'url';
           field(block, 'text').required = mode === 'text';
         }
@@ -265,7 +356,7 @@
           addHint.textContent = all.length >= LIMIT
             ? '已达上限 ' + LIMIT + ' 个'
             : '还可以增加 ' + (LIMIT - all.length) + ' 个，一次最多提交 ' + LIMIT + ' 个';
-          submitBtn.textContent = all.length > 1 ? '生成并导入 ' + all.length + ' 个任务' : '生成并导入';
+          submitBtn.textContent = all.length > 1 ? '开始生成 ' + all.length + ' 个任务' : '开始生成';
         }
 
         function rename(block) {
@@ -286,6 +377,10 @@
             if (el.type === 'radio' || el.type === 'checkbox') el.checked = false;
             else el.value = '';
           });
+          copy.querySelector('[data-screenshot-preview]').hidden = true;
+          copy.querySelector('[data-screenshot-paste]').hidden = false;
+          copy.querySelector('[data-screenshot-image]').replaceChildren();
+          copy.querySelector('[data-screenshot-name]').textContent = '';
           field(copy, 'language').value = '';
           field(copy, 'source').checked = true;
           sync(copy);
@@ -296,7 +391,10 @@
 
         function removeTask(btn) {
           if (blocks().length < 2) return;
-          btn.closest('[data-task]').remove();
+          var block = btn.closest('[data-task]');
+          var screenshot = screenshots.get(block);
+          if (screenshot) URL.revokeObjectURL(screenshot.url);
+          block.remove();
           renumber();
         }
 
@@ -305,7 +403,7 @@
         function buildForm(block) {
           var kind = picked(block, 'kind');
           var source = picked(block, 'source');
-          if (!kind) throw new Error('还没选生成单题还是理论试卷');
+          if (!kind) throw new Error('请选择导入类型');
           if (!source) throw new Error('还没选材料怎么给');
           var data = new FormData();
           data.append('kind', kind.value);
@@ -324,6 +422,11 @@
             var text = field(block, 'text').value.trim();
             if (!text) throw new Error('请填写或粘贴文本');
             data.append('text', text);
+          } else if (source.value === 'screenshot') {
+            var screenshot = screenshots.get(block);
+            var image = screenshot ? screenshot.file : field(block, 'screenshot').files[0];
+            if (!image) throw new Error('请上传或粘贴截图');
+            data.append('file', image, image.name || 'screenshot.png');
           } else {
             var file = field(block, 'file').files[0];
             if (!file) throw new Error('请上传文件');
@@ -392,14 +495,83 @@
           submitAll();
         });
         addBtn.addEventListener('click', addTask);
+        function screenshotName(file) {
+          if (/\.(png|jpe?g|webp)$/i.test(file.name)) return file.name;
+          var extension = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp' }[file.type];
+          return 'pasted-screenshot.' + (extension || 'png');
+        }
+
+        function clearScreenshot(block) {
+          var screenshot = screenshots.get(block);
+          if (screenshot) URL.revokeObjectURL(screenshot.url);
+          screenshots.delete(block);
+          block.querySelector('[data-screenshot-preview]').hidden = true;
+          block.querySelector('[data-screenshot-paste]').hidden = false;
+          block.querySelector('[data-screenshot-image]').replaceChildren();
+          block.querySelector('[data-screenshot-name]').textContent = '';
+          field(block, 'screenshot').value = '';
+          errorBox.hidden = true;
+          sync(block);
+        }
+
+        function setScreenshot(block, file, focusPreview) {
+          if (!file) return;
+          var supportedType = /^(image\/(png|jpeg|webp))$/i.test(file.type);
+          var supportedName = /\.(png|jpe?g|webp)$/i.test(file.name);
+          if ((!supportedType && !supportedName) || file.size > 10 * 1024 * 1024 || !file.size) {
+            clearScreenshot(block);
+            errorBox.textContent = '截图支持 PNG、JPG、WebP，大小不能超过10MB'; errorBox.hidden = false;
+            return;
+          }
+          var previous = screenshots.get(block);
+          if (previous) URL.revokeObjectURL(previous.url);
+          var url = URL.createObjectURL(file);
+          screenshots.set(block, { file: file, url: url });
+          var preview = block.querySelector('[data-screenshot-preview]');
+          var image = document.createElement('img');
+          image.alt = '待识别截图预览';
+          image.src = url;
+          preview.querySelector('[data-screenshot-image]').replaceChildren(image);
+          preview.hidden = false;
+          block.querySelector('[data-screenshot-paste]').hidden = true;
+          block.querySelector('[data-screenshot-name]').textContent = screenshotName(file);
+          if (focusPreview) preview.querySelector('[data-screenshot-thumb]').focus({ preventScroll: true });
+          errorBox.hidden = true; sync(block);
+        }
+        list.addEventListener('paste', function (event) {
+          var block = event.target.closest('[data-task]');
+          var pasteArea = event.target.closest('[data-screenshot-paste]');
+          if (!block || !pasteArea || !picked(block, 'source') || picked(block, 'source').value !== 'screenshot') return;
+          var files = event.clipboardData && event.clipboardData.files;
+          if (files && files.length) { event.preventDefault(); setScreenshot(block, files[0], true); }
+          else { event.preventDefault(); errorBox.textContent = '剪贴板中没有截图，请先复制图片再粘贴'; errorBox.hidden = false; }
+        });
         list.addEventListener('change', function (event) {
           var block = event.target.closest('[data-task]');
+          if (block && event.target.matches('[data-role="screenshot"]')) setScreenshot(block, event.target.files[0]);
           if (block) sync(block);
         });
         list.addEventListener('click', function (event) {
           var btn = event.target.closest('[data-del]');
-          if (btn) removeTask(btn);
+          if (btn) { removeTask(btn); return; }
+          var removeScreenshot = event.target.closest('[data-screenshot-remove]');
+          if (removeScreenshot) { clearScreenshot(removeScreenshot.closest('[data-task]')); return; }
+          var thumb = event.target.closest('[data-screenshot-thumb]');
+          if (thumb) {
+            var block = thumb.closest('[data-task]');
+            var screenshot = screenshots.get(block);
+            if (!screenshot) return;
+            var image = document.createElement('img');
+            image.src = screenshot.url;
+            image.alt = screenshotName(screenshot.file);
+            lightbox.querySelector('[data-lightbox-image]').replaceChildren(image);
+            lightbox.showModal();
+          }
         });
+        var lightbox = document.getElementById('ai-screenshot-lightbox');
+        lightbox.querySelector('[data-lightbox-close]').addEventListener('click', function () { lightbox.close(); });
+        lightbox.addEventListener('click', function (event) { if (event.target === lightbox) lightbox.close(); });
+        window.addEventListener('pageshow', function () { blocks().forEach(sync); });
         blocks().forEach(sync);
         renumber();
       })();
@@ -414,7 +586,7 @@
           {% for job in jobs %}
           <tr>
             <td>{{ job.createdAtText }}</td>
-            <td>{% if job.kind == 'single' %}单题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}样例再生{% elif job.kind == 'solution' %}AI 题解{% else %}未填写{% endif %}</td>
+            <td>{% if job.kind == 'single' %}单题{% elif job.kind == 'python_work' %}Python 作品题{% elif job.kind == 'python_turtle' %}Python 海龟题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}样例再生{% elif job.kind == 'solution' %}AI 题解{% else %}未填写{% endif %}</td>
             <td>{{ job.sourceLabel or '文件' }}</td>
             <td class="ai-material">{% if job.material and job.material.url %}<a href="{{ job.material.url }}" target="_blank" rel="noopener noreferrer" title="{{ job.material.title }}">{{ job.material.text }}</a>{% elif job.material %}<span title="{{ job.material.text }}">{{ job.material.text }}</span>{% else %}{{ job.filename }}{% endif %}</td>
             <td data-job-id="{{ job.id }}" data-status="{{ job.status }}">

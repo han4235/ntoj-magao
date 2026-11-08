@@ -119,3 +119,10 @@ Cursor Agent 接口独立于 `ctx.llm.chat()`，不会作为普通模型出现�
 接口为 `POST /internal/cursor/agent`，表单字段 `prompt`，需使用 `AI_SERVER_HMAC_SECRET` 签名。签名摘要为 `sha256(prompt.encode("utf-8"))`，签名消息为 `timestamp + "\n" + "cursor_agent" + "\n" + digest`；提示词上限 64KB。接口同步等待 Agent 返回文本。
 
 默认关闭。设置 `CURSOR_AGENT_ENABLED=1` 和 `CURSOR_API_KEY` 后启用；可选 `CURSOR_AGENT_MODEL` 指定账号可用的模型，留空使用账号/团队默认模型。无仓库 Cloud Agent 需要账号或团队启用该功能，且仓库范围受限的 API Key 不能创建无仓库 Agent。SDK 调用按 Cursor 的计划和用量计费。供多个 OJ 用户使用时应采用获准的团队 Service Account Key，不要未经 Cursor 确认就把个人订阅包装成面向用户的共享代理。
+
+
+### Python 教学题导入
+
+`python_work_import`（kind=`python_work`）与 `python_turtle_import`（kind=`python_turtle`）分别读取同名目录的 FLOW.md、VERSION、prompts/import.md。两者支持已有文件/链接/文本提取能力，`.py` 文件直接读取源码。结果保存为任务 payload 与工作目录 manifest.json，生成后不自动入库。Hydro `/ai/jobs` 提供 Markdown 草稿预览、标题与题面编辑、教师参考代码查看和逐题确认导入。海龟题累计代码通过 AST 校验并与完整参考源码一致，作品题示例独立校验。静态语法校验不会执行模型代码；浏览器运行验收需要在导入后的题目编辑器完成。当前未实现素材图片生成、导入前画布运行或课程章节自动关联。
+
+截图材料：Hydro 增加截图来源，支持上传或粘贴单张 PNG/JPG/WebP（10MB以内），提交前展示预览。ai-server 将图片识别为 screenshot 来源，通过共享视觉识别提取 Markdown，四种导入类型共用该识别入口。识别模型优先使用 LLM_VISION_MODEL，未设置时沿用任务模型。视觉服务断开或返回空内容时，会尝试本机 tesseract（中英文）识别文字；仅在识别到足够文字时继续，任务中明确提示图示、公式和代码缩进待人工核对。

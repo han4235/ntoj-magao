@@ -410,11 +410,150 @@
     color: #5f6b7a;
     line-height: 1.7;
   }
+  #ai-teaching-preview {
+    margin-top: 28px;
+    padding-top: 24px;
+    border-top: 1px solid rgba(30, 41, 59, 0.12);
+  }
+  #ai-teaching-preview > h2 {
+    margin: 0 0 8px;
+    color: #1e40af;
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 22px;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+    line-height: 1.3;
+  }
+  #ai-teaching-preview > p {
+    max-width: 68ch;
+    margin: 0 0 22px;
+    color: #435166;
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  #ai-teaching-preview > details {
+    margin: 0 0 20px;
+    padding: 12px 14px;
+    border: 1px solid rgba(30, 41, 59, 0.1);
+    border-radius: 12px;
+    background: #f8fafc;
+  }
+  #ai-teaching-preview > details > summary,
+  .ai-teaching-reference > summary {
+    color: #334155;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.6;
+    cursor: pointer;
+  }
+  #ai-teaching-preview .typo {
+    margin-top: 14px;
+    color: #334155;
+    font-size: 14px;
+    line-height: 1.8;
+  }
+  #ai-teaching-preview [data-teaching-problems] { display: grid; }
+  .ai-teaching-problem {
+    display: grid;
+    gap: 16px;
+    margin: 0;
+  }
+  .ai-teaching-problem + .ai-teaching-problem {
+    margin-top: 24px;
+    padding-top: 24px;
+    border-top: 1px solid rgba(30, 41, 59, 0.12);
+  }
+  #ai-teaching-preview label.ai-teaching-label {
+    display: grid;
+    gap: 8px;
+    margin: 0;
+    color: #334155;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.5;
+  }
+  #ai-teaching-preview input.ai-teaching-title,
+  #ai-teaching-preview textarea.ai-teaching-markdown {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #fff;
+    color: #111827;
+    font-size: 14px;
+  }
+  #ai-teaching-preview input.ai-teaching-title {
+    min-height: 46px;
+    padding: 10px 12px;
+    font-family: inherit;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  #ai-teaching-preview textarea.ai-teaching-markdown {
+    display: block;
+    height: clamp(320px, 52vh, 520px);
+    padding: 14px;
+    font-family: var(--code-font-family) !important;
+    font-weight: 400;
+    line-height: 1.75;
+    tab-size: 4;
+    resize: vertical;
+  }
+  #ai-teaching-preview input.ai-teaching-title:focus,
+  #ai-teaching-preview textarea.ai-teaching-markdown:focus {
+    border-color: #2563eb;
+    outline: 3px solid rgba(37, 99, 235, 0.2);
+    outline-offset: 1px;
+  }
+  #ai-teaching-preview input.ai-teaching-title:disabled,
+  #ai-teaching-preview textarea.ai-teaching-markdown:disabled { background: #f4f7fb; color: #5f6b7a; }
+  .ai-teaching-reference {
+    margin: 0;
+    padding-top: 14px;
+    border-top: 1px solid rgba(30, 41, 59, 0.1);
+  }
+  .ai-teaching-reference pre {
+    max-height: 360px;
+    margin: 12px 0;
+    padding: 14px 16px;
+    overflow: auto;
+    border-radius: 10px;
+    background: #172237;
+    color: #f6f8fd;
+    font-family: "JetBrains Mono", "Cascadia Code", monospace;
+    font-size: 14px;
+    line-height: 1.7;
+    scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+  }
+  .ai-teaching-source { margin: 0; color: #435166; font-size: 14px; line-height: 1.8; }
+  .ai-teaching-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+  .ai-teaching-import.button {
+    min-height: 44px;
+    margin: 0;
+    padding: 10px 18px;
+    border: 0;
+    border-radius: 10px;
+    background: #1e40af;
+    color: #fff;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1.5;
+    cursor: pointer;
+  }
+  .ai-teaching-import.button:hover:not(:disabled) { background: #1e3a8a; }
+  .ai-teaching-import.button:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.35); outline-offset: 2px; }
+  .ai-teaching-import.button:disabled { opacity: 0.65; cursor: default; }
+  .ai-teaching-result { margin: 0; color: #145c32; font-size: 14px; line-height: 1.6; }
+  .ai-teaching-result a { color: #1e40af; font-weight: 700; text-underline-offset: 3px; }
   @media (max-width: 700px) {
     .ai-job-sheet { padding: 20px 16px; border-radius: 16px; }
     .ai-job-meta { grid-template-columns: 1fr; }
     .ai-job h1 { font-size: 28px; }
     .ai-job-stage .ai-stage-sep { width: 12px; }
+    #ai-teaching-preview { margin-top: 22px; padding-top: 20px; }
+    #ai-teaching-preview textarea.ai-teaching-markdown { height: clamp(300px, 62vh, 460px); }
   }
 </style>
 <div class="row"><div class="medium-10 columns">
@@ -448,11 +587,11 @@
       <dl class="ai-job-meta">
         <div class="ai-job-meta-item">
           <dt>类型</dt>
-          <dd>{% if job.kind == 'single' %}单题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}AI 样例再生{% elif job.kind == 'solution' %}AI 生成题解{% else %}{{ job.kind }}{% endif %}</dd>
+          <dd>{% if job.kind == 'single' %}单题{% elif job.kind == 'python_work' %}Python 作品题{% elif job.kind == 'python_turtle' %}Python 海龟题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}AI 样例再生{% elif job.kind == 'solution' %}AI 生成题解{% else %}{{ job.kind }}{% endif %}</dd>
         </div>
         <div class="ai-job-meta-item">
           <dt>来源</dt>
-          <dd>{% if job.source == 'url' %}链接{% elif job.source == 'text' %}文本{% else %}文件{% endif %}</dd>
+          <dd>{% if job.source == 'url' %}链接{% elif job.source == 'screenshot' %}截图{% elif job.source == 'text' %}文本{% else %}文件{% endif %}</dd>
         </div>
         <div class="ai-job-meta-item">
           <dt>AI 模型</dt>
@@ -464,6 +603,16 @@
         </div>
       </dl>
 
+      <section id="ai-teaching-preview" data-apply="{{ url('dtoj_ai_job_apply_teaching', id=job.id) }}" hidden>
+        <h2>教学题草稿</h2>
+        <p>核对并修改标题和 Markdown 题面后，逐题确认导入。参考代码保留在任务页供教师查看。代码目前仅经过语法检查，请在题目编辑器中验收实际运行效果。</p>
+        {% if job.payload and job.payload.problems %}
+        {% for problem in job.payload.problems %}
+        <details><summary>AI 生成稿预览：{{ problem.title }}</summary><div class="typo">{{ problem.statement|markdown|safe }}</div></details>
+        {% endfor %}
+        {% endif %}
+        <div data-teaching-problems></div>
+      </section>
       <div class="ai-job-stage" id="ai-job-stage" aria-hidden="true">
         <span data-step="queued"><span class="ai-stage-dot"></span>排队</span>
         <span class="ai-stage-sep" aria-hidden="true"></span>
@@ -604,7 +753,56 @@
     return st;
   }
 
+  let teachingRendered = false;
+  function renderTeaching(job) {
+    const preview = document.getElementById('ai-teaching-preview');
+    if (teachingRendered || !preview || !job.payload || !Array.isArray(job.payload.problems)) return;
+    if (!['python_work_import', 'python_turtle_import'].includes(jobSkill)) return;
+    teachingRendered = true;
+    preview.hidden = false;
+    const list = preview.querySelector('[data-teaching-problems]');
+    job.payload.problems.forEach(function (problem, index) {
+      const section = document.createElement('section');
+      section.className = 'ai-teaching-problem';
+      const titleLabel = document.createElement('label');
+      titleLabel.className = 'ai-teaching-label';
+      titleLabel.textContent = '题目 ' + (index + 1) + ' 标题';
+      const title = document.createElement('input');
+      title.className = 'textbox ai-teaching-title'; title.value = problem.title;
+      titleLabel.appendChild(title);
+      const bodyLabel = document.createElement('label');
+      bodyLabel.className = 'ai-teaching-label';
+      bodyLabel.textContent = '题面 Markdown（可修改）';
+      const body = document.createElement('textarea');
+      body.className = 'textbox ai-teaching-markdown'; body.rows = 18; body.value = problem.statement;
+      bodyLabel.appendChild(body);
+      const reference = document.createElement('details');
+      reference.className = 'ai-teaching-reference';
+      const summary = document.createElement('summary'); summary.textContent = '教师参考代码与来源说明';
+      const code = document.createElement('pre'); code.className = 'ai-teaching-code'; code.textContent = problem.referenceCode;
+      const source = document.createElement('p'); source.className = 'ai-teaching-source'; source.textContent = problem.sourceNote;
+      reference.append(summary, code, source);
+      const actions = document.createElement('div'); actions.className = 'ai-teaching-actions';
+      const button = document.createElement('button'); button.type = 'button'; button.className = 'button ai-teaching-import'; button.textContent = '确认导入这道题';
+      const result = document.createElement('p'); result.className = 'ai-teaching-result'; result.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
+      actions.append(button, result);
+      button.addEventListener('click', async function () {
+        button.disabled = true; result.textContent = '正在导入…';
+        try {
+          const form = new FormData(); form.append('index', String(index)); form.append('title', title.value); form.append('content', body.value);
+          const response = await fetch(preview.dataset.apply, { method: 'POST', body: form, credentials: 'same-origin' });
+          const data = await response.json();
+          if (!response.ok || data.error) throw new Error((data.error && data.error.message) || data.error || '导入失败');
+          result.textContent = ''; const link = document.createElement('a'); link.href = data.url; link.textContent = '已导入，打开题目运行验收'; result.appendChild(link);
+          button.textContent = '已导入'; title.disabled = true; body.disabled = true;
+        } catch (error) { result.textContent = error.message; button.disabled = false; }
+      });
+      section.append(titleLabel, bodyLabel, reference, actions); list.appendChild(section);
+    });
+  }
+
   function render(job) {
+    if (job) renderTeaching(job);
     const st = resolveStatus(job);
     const label = labels[st] || st;
     const active = st === 'queued' || st === 'running' || st === 'importing';
@@ -630,7 +828,8 @@
       hint.textContent = job.applied ? '题解已生成并作为置顶题解发布' : '正在把题解写入本题…';
     } else if (st === 'done' && jobSkill === 'problem_sample_regen') {
       hint.textContent = job.applied ? '题面样例与 25 组 testdata 已写入本题' : '正在写入题面与全部测试数据…';
-    } else if (st === 'done') hint.textContent = '题目已生成，可到题库查看';
+    } else if (st === 'done' && ['python_work_import', 'python_turtle_import'].includes(jobSkill)) hint.textContent = '教学题草稿已生成，请核对草稿并确认导入';
+    else if (st === 'done') hint.textContent = '题目已生成，可到题库查看';
     else if (st === 'failed') hint.textContent = '请查看下方错误信息，修正材料后重新提交';
     else if (st === 'importing') hint.textContent = '正在写入青石题库…';
     else if (st === 'queued') hint.textContent = '等待 ai-server 接单…';
@@ -712,6 +911,7 @@
       render(job);
       const terminal = resolveStatus(job);
       if (terminal === 'done') {
+        if (['python_work_import', 'python_turtle_import'].includes(jobSkill)) { window.location.reload(); return; }
         await applyResult();
         return;
       }

@@ -1,4 +1,5 @@
 import base64
+from pathlib import Path
 
 from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
 
@@ -244,6 +245,11 @@ def _pick_source(
     if file_data:
         if len(file_data) > 32 * 1024 * 1024:
             raise HTTPException(413, '文件超过 32MB')
+        from app.screenshot import IMAGE_SUFFIXES
+        if Path(name).suffix.lower() in IMAGE_SUFFIXES:
+            if len(file_data) > 10 * 1024 * 1024:
+                raise HTTPException(413, '截图不能超过10MB')
+            return 'screenshot', file_data, name, '', ''
         return 'file', file_data, name or 'upload.bin', '', ''
     if url:
         if len(url) > 4096:
@@ -294,6 +300,11 @@ async def create(
         raise HTTPException(400, '不支持的语言分支')
     if language == 'python' and skill == 'pdf_to_problem_packs' and kind != 'single':
         raise HTTPException(400, 'Python 搬题姬只支持单题任务')
+    teaching_kinds = {'python_work_import': 'python_work', 'python_turtle_import': 'python_turtle'}
+    if skill in teaching_kinds and kind != teaching_kinds[skill]:
+        raise HTTPException(400, '教学导入流程与题型不匹配')
+    if kind in teaching_kinds.values() and skill not in teaching_kinds:
+        raise HTTPException(400, '教学题必须使用独立导入流程')
     if skill == 'pdf_to_problem_packs':
         if language == 'python':
             from app.ojimport_python_spec import bundle_missing as python_ojimport_bundle_missing

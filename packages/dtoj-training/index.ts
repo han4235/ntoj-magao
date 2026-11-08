@@ -706,10 +706,11 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
             ? courseParts.filter((name) => name !== '练习' && name !== '排行')
             : courseParts;
         const chosen = pick(part, visibleParts, lessons.length ? '讲义' : '练习');
+        const lessonProblemIds = lessons.map((lesson) => +lesson.problemDocId).filter((pid) => Number.isSafeInteger(pid) && pid > 0);
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
         const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id;
         const [pdict, psdict, enrolledDocs, owner, userStatus] = await Promise.all([
-            ProblemModel.getList(domainId, pids, canViewHidden, false),
+            ProblemModel.getList(domainId, [...new Set([...pids, ...lessonProblemIds])], canViewHidden, false),
             loggedIn ? ProblemModel.getListStatus(domainId, this.user._id, pids) : {},
             TrainingModel.getMultiStatus(domainId, { docId: tid, uid: { $gt: 1 }, enroll: 1 }).project({ uid: 1 }).limit(500).toArray(),
             UserModel.getById(domainId, tdoc.owner),
@@ -724,11 +725,14 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 ? pythonClassroomFor(lesson.title)
                 : null;
             const workshop = classroom ? pythonTurtleWorkshopFor(lesson.title, classroom.kind) : null;
+            const problem = pdict[lesson.problemDocId];
             lessonsByNode.get(nodeId).push({
                 ...lesson,
                 ...(classroom && workshop ? pythonLessonPresentationFor(lesson.title, classroom, workshop) : {}),
                 classroom,
                 workshop,
+                difficulty: problem?.difficulty || null,
+                level: luoguLevel(problem?.difficulty),
                 completed: doneLessonIds.has(lesson.id),
             });
         }

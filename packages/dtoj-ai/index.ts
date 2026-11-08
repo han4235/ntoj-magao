@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import fs from 'fs-extra';
-import { Context, PERM, ProblemModel, SolutionModel, Types, param } from 'hydrooj';
+import {
+    Context, ObjectId, PERM, ProblemModel, SolutionModel, TrainingModel, Types, param, query,
+} from 'hydrooj';
 import { DtojPageHandler } from 'dtoj-ui';
 
 const SKILL = 'pdf_to_problem_packs';
@@ -38,16 +40,18 @@ function aiConfig() {
     };
 }
 
-function sign(skill: string, digest: string, kind = '', model = '') {
+function sign(skill: string, digest: string, kind = '', model = '', language = '') {
     const ts = String(Math.floor(Date.now() / 1000));
     const { secret } = aiConfig();
-    const payload = [ts, skill, digest, ...(kind ? [kind] : []), ...(model ? [model] : [])].join('\n');
+    const payload = [
+        ts, skill, digest, ...(kind ? [kind] : []), ...(model ? [model] : []), ...(language ? [language] : []),
+    ].join('\n');
     const signature = crypto.createHmac('sha256', secret).update(payload).digest('hex');
     return { ts, signature };
 }
 
-async function aiFetch(path: string, skill: string, digest: string, init: RequestInit = {}, kind = '', model = '') {
-    const { ts, signature } = sign(skill, digest, kind, model);
+async function aiFetch(path: string, skill: string, digest: string, init: RequestInit = {}, kind = '', model = '', language = '') {
+    const { ts, signature } = sign(skill, digest, kind, model, language);
     const res = await fetch(`${aiConfig().url}${path}`, {
         ...init,
         headers: {
@@ -126,15 +130,30 @@ class DtojAiJobsHandler extends DtojPageHandler {
     @param('text', Types.String, true)
     @param('fetchCookie', Types.String, true)
     @param('model', Types.String, true)
-    async post(domainId: string, kind: string, source = 'file', url = '', text = '', fetchCookie = '', model = '') {
+    @param('language', Types.Range(['python']), true)
+    async post(
+        domainId: string,
+        kind: string,
+        source = 'file',
+        url = '',
+        text = '',
+        fetchCookie = '',
+        model = '',
+        language = '',
+    ) {
         this.checkPerm(PERM.PERM_CREATE_PROBLEM);
         model = checkedModel(model);
         kind = (kind || '').trim();
         if (!KINDS.some(([id]) => id === kind)) throw new Error('请求不合理：必须标明生成单题还是理论试卷');
+        language = (language || '').trim().toLowerCase();
+        if (language && (language !== 'python' || kind !== 'single')) {
+            throw new Error('Python 规范只适用于单题导入');
+        }
         source = (source || 'file').trim();
         const form = new FormData();
         form.append('skill', SKILL);
         form.append('kind', kind);
+        if (language) form.append('language', language);
         if (model) form.append('model', model);
         let digest = '';
         if (source === 'url') {
@@ -163,7 +182,7 @@ class DtojAiJobsHandler extends DtojPageHandler {
             digest = digestOf(data);
             form.append('file', new Blob([data]), filename || 'upload.bin');
         }
-        const created = await aiFetch('/internal/jobs', SKILL, digest, { method: 'POST', body: form }, kind, model);
+        const created = await aiFetch('/internal/jobs', SKILL, digest, { method: 'POST', body: form }, kind, model, language);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }
@@ -259,12 +278,19 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
 
 class DtojAiSolutionHandler extends DtojPageHandler {
     @param('pid', Types.PositiveInt)
+    @param('language', Types.Range(['cpp', 'python']))
     @param('model', Types.String, true)
-    async post(domainId: string, pid: number, model = '') {
+    @query('trid', Types.ObjectId, true)
+    async post(domainId: string, pid: number, language: string, model = '', trid?: ObjectId) {
         model = checkedModel(model);
+        language = (language || '').trim().toLowerCase();
         this.checkPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new Error('题目不存在');
+        if (trid) {
+            const tdoc = await TrainingModel.get(domainId, trid);
+            if (!tdoc || !TrainingModel.getPids(tdoc.dag).includes(pid)) throw new Error('训练课程与题目不匹配');
+        }
         // 与侧栏入口同一条件：已经有置顶题解就不再生成，避免多份都挂着置顶
         const topCnt = await SolutionModel.count(domainId, { parentId: pid, top: true });
         if (topCnt) throw new Error('本题已有置顶题解，先取消置顶再生成');
@@ -275,10 +301,11 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         form.append('skill', SOLUTION_SKILL);
         form.append('kind', 'solution');
         if (model) form.append('model', model);
+        if (language) form.append('language', language);
         form.append('domain_id', domainId);
         form.append('doc_id', String(pid));
         form.append('text', text);
-        const created = await aiFetch('/internal/jobs', SOLUTION_SKILL, digest, { method: 'POST', body: form }, 'solution', model);
+        const created = await aiFetch('/internal/jobs', SOLUTION_SKILL, digest, { method: 'POST', body: form }, 'solution', model, language);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }

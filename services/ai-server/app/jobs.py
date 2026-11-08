@@ -40,6 +40,7 @@ async def enqueue(
     domain_id: str = '',
     doc_id: str = '',
     model: str = '',
+    language: str = '',
 ) -> dict:
     global QUEUE
     if QUEUE is None:
@@ -55,6 +56,8 @@ async def enqueue(
     meta = {}
     if (domain_id or '').strip() and (doc_id or '').strip():
         meta = {'domainId': domain_id.strip(), 'docId': int(doc_id.strip())}
+    if language:
+        meta['language'] = language
     job = {
         'id': job_id,
         'skill': skill,
@@ -130,14 +133,25 @@ async def _worker():
                 job['status'] = 'done'
                 continue
             if job['skill'] == 'problem_solution':
-                miss = solution_bundle_missing()
+                meta = job.get('meta') or {}
+                language = str(meta.get('language') or '').strip().lower()
+                is_python = language == 'python'
+                if is_python:
+                    from app.solution_python_spec import bundle_missing as solution_python_bundle_missing
+
+                    miss = solution_python_bundle_missing()
+                else:
+                    miss = solution_bundle_missing()
                 if miss:
                     job['status'] = 'failed'
                     job['errors'].append(f'题解技能材料缺失: {", ".join(miss[:5])}')
                     continue
-                skill = get_skill(job['skill'])
+                if is_python:
+                    from app.skills.python_problem_solution import PythonProblemSolutionSkill
+                    skill = PythonProblemSolutionSkill()
+                else:
+                    skill = get_skill(job['skill'])
                 src = ROOT / job_id / job['filename']
-                meta = job.get('meta') or {}
                 opts = {
                     'kind': job['kind'],
                     'domain_id': meta.get('domainId', ''),
@@ -159,7 +173,14 @@ async def _worker():
                 job['status'] = 'done'
                 continue
             if job['skill'] == 'pdf_to_problem_packs':
-                miss = bundle_missing()
+                meta = job.get('meta') or {}
+                language = str(meta.get('language') or '').strip().lower()
+                if language == 'python':
+                    from app.ojimport_python_spec import bundle_missing as python_ojimport_bundle_missing
+
+                    miss = python_ojimport_bundle_missing()
+                else:
+                    miss = bundle_missing()
                 if miss:
                     job['status'] = 'failed'
                     job['errors'].append(f'搬题姬材料缺失: {", ".join(miss)}')
@@ -172,6 +193,7 @@ async def _worker():
                 task_cookie = cookie_file.read_text(encoding='utf-8').strip()
             opts = {
                 'kind': job['kind'],
+                'language': (job.get('meta') or {}).get('language', ''),
                 'source': job.get('source', 'file'),
                 'url': url if (url := job.get('url')) else '',
                 'text': text if (text := job.get('text')) else '',
@@ -231,12 +253,15 @@ async def _worker():
             else:
                 job['logs'].append('未配置 HYDRO_IMPORT_TOKEN 且自动 sid 未启用，只生成了题包')
             if imported and pids:
-                job['logs'].append('step12: 归类训练课程')
-                try:
-                    for line in classify(pids):
-                        job['logs'].append(line)
-                except Exception as e:
-                    job['errors'].append(f'step12 归类失败: {e}')
+                if (job.get('meta') or {}).get('language') == 'python':
+                    job['logs'].append('Python 题包已导入；跳过 C++ 搬题姬的训练课程自动归类')
+                else:
+                    job['logs'].append('step12: 归类训练课程')
+                    try:
+                        for line in classify(pids):
+                            job['logs'].append(line)
+                    except Exception as e:
+                        job['errors'].append(f'step12 归类失败: {e}')
             job['status'] = 'done' if imported or not base else 'failed'
         except Exception as e:
             job['status'] = 'failed'

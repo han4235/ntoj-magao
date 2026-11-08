@@ -67,6 +67,7 @@
   }
   .ai-task-no { font-size: 13px; font-weight: 800; letter-spacing: 0.04em; color: #1e40af; }
   .ai-model { display: flex; align-items: center; gap: 10px; margin: 0 0 16px; color: #3d4a5c; font-weight: 700; }
+  .ai-model[hidden] { display: none; }
   .ai-model select { min-width: 190px; padding: 9px 12px; border: 1px solid #dbe4ef; border-radius: 10px; background: #fff; color: #111827; }
   .ai-model select:focus { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   .ai-task-del {
@@ -140,7 +141,7 @@
     <div class="ai-sheet">
       <h1>从材料生成题目</h1>
       <div class="ai-rule"></div>
-      <p class="ai-lead">先选单题或理论试卷，再提供 PDF、Word、网页链接或纯文本。服务端统一用 markdownify 转成 Markdown 后交给模型。</p>
+      <p class="ai-lead">先选单题或理论试卷，再提供 PDF、Word、网页链接或纯文本。单题可选择 C++ 或 Python 独立规范。</p>
       {% if error %}<p class="ai-error">{{ error }}</p>{% endif %}
       <form method="post" enctype="multipart/form-data" id="ai-import-form" data-list="{{ url('dtoj_ai_jobs') }}">
         <div id="ai-task-list">
@@ -156,6 +157,12 @@
                 <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
                 <option value="gemini-flash">Gemini Flash（免费）</option>
                 <option value="gpt-6-luna">gpt-6-luna</option>
+              </select>
+            </label>
+            <label class="ai-model" data-language-wrap hidden>单题语言
+              <select data-role="language" name="language">
+                <option value="">C++（默认）</option>
+                <option value="python">Python</option>
               </select>
             </label>
             <div class="ai-kind">
@@ -214,7 +221,7 @@
         var LIMIT = 5;
         // 新增的卡要各自成为一个单选组，name 得跟着序号走。第一张保持原始 name，
         // 这样即使脚本没跑起来，单任务的老表单也还能照常提交。
-        var FIELD_NAMES = { kind: 'kind', source: 'source', file: 'file', url: 'url', text: 'text', cookie: 'fetchCookie', model: 'model' };
+        var FIELD_NAMES = { kind: 'kind', language: 'language', source: 'source', file: 'file', url: 'url', text: 'text', cookie: 'fetchCookie', model: 'model' };
         var seq = 0;
         var busy = false;
 
@@ -233,6 +240,11 @@
         // 切来源只影响本卡的面板，required 也只压在选中那个字段上：
         // 否则隐藏面板里的必填项会让浏览器拦下提交却说不出焦点在哪。
         function sync(block) {
+          var selectedKind = picked(block, 'kind');
+          var isSingle = !!selectedKind && selectedKind.value === 'single';
+          var languageWrap = block.querySelector('[data-language-wrap]');
+          languageWrap.hidden = !isSingle;
+          field(block, 'language').disabled = !isSingle;
           var chosen = picked(block, 'source');
           var mode = chosen ? chosen.value : 'file';
           block.querySelectorAll('[data-panel]').forEach(function (el) {
@@ -274,6 +286,7 @@
             if (el.type === 'radio' || el.type === 'checkbox') el.checked = false;
             else el.value = '';
           });
+          field(copy, 'language').value = '';
           field(copy, 'source').checked = true;
           sync(copy);
           list.appendChild(copy);
@@ -288,7 +301,7 @@
         }
 
         // 手工拼每个任务的 FormData：DOM 上的 name 只服务于单选分组，
-        // 服务器认的是 kind / source / url / text / fetchCookie / file 这几个固定字段。
+        // 服务器认的是 kind / language / source / url / text / fetchCookie / file 这几个固定字段。
         function buildForm(block) {
           var kind = picked(block, 'kind');
           var source = picked(block, 'source');
@@ -298,6 +311,9 @@
           data.append('kind', kind.value);
           data.append('source', source.value);
           data.append('model', field(block, 'model').value);
+          if (kind.value === 'single' && field(block, 'language').value) {
+            data.append('language', field(block, 'language').value);
+          }
           if (source.value === 'url') {
             var url = field(block, 'url').value.trim();
             if (!url) throw new Error('请填写网页链接');

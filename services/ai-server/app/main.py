@@ -39,7 +39,30 @@ def health():
     solution_missing = solution_bundle_missing()
     bundle_ok = len(missing) == 0
     solution_ok = len(solution_missing) == 0
+    try:
+        from app.ojimport_python_spec import bundle_missing as python_ojimport_bundle_missing
+        from app.ojimport_python_spec import spec_version as python_ojimport_version
+
+        python_ojimport = {
+            'version': python_ojimport_version(),
+            'bundle_ok': not python_ojimport_bundle_missing(),
+            'missing': python_ojimport_bundle_missing(),
+        }
+    except Exception as e:
+        python_ojimport = {'version': 'unknown', 'bundle_ok': False, 'missing': [f'加载失败 ({type(e).__name__})']}
+    try:
+        from app.solution_python_spec import bundle_missing as solution_python_bundle_missing
+        from app.solution_python_spec import spec_version as solution_python_spec_version
+
+        python_solution = {
+            'version': solution_python_spec_version(),
+            'bundle_ok': not solution_python_bundle_missing(),
+            'missing': solution_python_bundle_missing(),
+        }
+    except Exception as e:
+        python_solution = {'version': 'unknown', 'bundle_ok': False, 'missing': [f'加载失败 ({type(e).__name__})']}
     return {
+        # Existing monitor fields retain their original meaning: C++-default bundles.
         'ok': bundle_ok and solution_ok,
         'skills': list(SKILLS),
         'llm': LlmClient().status(),
@@ -48,11 +71,13 @@ def health():
             'bundle_ok': bundle_ok,
             'missing': missing,
         },
+        'ojimport_python': python_ojimport,
         'solution': {
             'version': solution_spec_version(),
             'bundle_ok': solution_ok,
             'missing': solution_missing,
         },
+        'solution_python': python_solution,
     }
 
 
@@ -244,6 +269,7 @@ async def create(
     domain_id: str = Form(''),
     doc_id: str = Form(''),
     model: str = Form(''),
+    language: str = Form(''),
     x_ai_timestamp: str = Header(''),
     x_ai_signature: str = Header(''),
 ):
@@ -260,8 +286,21 @@ async def create(
         raise
     if skill not in SKILLS:
         raise HTTPException(400, '未知 skill')
+    language = (language or '').strip().lower()
+    supported_languages = {'python'} if skill == 'pdf_to_problem_packs' else (
+        {'cpp', 'python'} if skill == 'problem_solution' else set()
+    )
+    if language and language not in supported_languages:
+        raise HTTPException(400, '不支持的语言分支')
+    if language == 'python' and skill == 'pdf_to_problem_packs' and kind != 'single':
+        raise HTTPException(400, 'Python 搬题姬只支持单题任务')
     if skill == 'pdf_to_problem_packs':
-        missing = bundle_missing()
+        if language == 'python':
+            from app.ojimport_python_spec import bundle_missing as python_ojimport_bundle_missing
+
+            missing = python_ojimport_bundle_missing()
+        else:
+            missing = bundle_missing()
         if missing:
             raise HTTPException(
                 503,
@@ -269,7 +308,12 @@ async def create(
                 + ('…' if len(missing) > 5 else ''),
             )
     if skill == 'problem_solution':
-        missing = solution_bundle_missing()
+        if language == 'python':
+            from app.solution_python_spec import bundle_missing as solution_python_bundle_missing
+
+            missing = solution_python_bundle_missing()
+        else:
+            missing = solution_bundle_missing()
         if missing:
             raise HTTPException(
                 503,
@@ -284,7 +328,7 @@ async def create(
     if is_gemini_model(model) and not LlmClient(model).configured():
         raise HTTPException(503, 'Gemini 尚未配置 GEMINI_API_KEY')
     try:
-        check(x_ai_timestamp, skill, digest_of(data), x_ai_signature, kind, model)
+        check(x_ai_timestamp, skill, digest_of(data), x_ai_signature, kind, model, language)
     except PermissionError as e:
         raise HTTPException(401, str(e)) from e
     cookie = (fetch_cookie or '').strip()
@@ -304,4 +348,5 @@ async def create(
         domain_id=domain_id,
         doc_id=doc_id,
         model=model,
+        language=language,
     )

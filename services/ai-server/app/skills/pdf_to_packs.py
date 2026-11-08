@@ -59,6 +59,11 @@ _REPAIR_PROMPT = """你上一版输出没有通过校验，问题如下：
 3. 输出前把每个 subtask 的分逐个相加，确认结果正好是 100（不是 90、不是 82）；
 4. 样例（题面未内联时按题面约束自造最小样例）、`std_cpp`、`mkin_h` 一个都不能少，
    `mkin_h` 的 `void test()` 分支要与 `subtasks`、`total_cases` 一一对应。"""
+_PYTHON_REPAIR_PROMPT = """你上一版 Python 单题输出没有通过校验，问题如下：
+
+{issues}
+
+请只输出修正后的完整 JSON，不要解释或使用 Markdown 代码围栏。保留题面信息；字段、样例、total_cases 与 subtasks 要完整一致。每题必须提供可运行的 std_python，以及定义 gen_test(case) 并返回字符串输入的 mkin_python。前几组生成输入须与 samples 的输入完全一致；不得输出 std_cpp 或 mkin_h。"""
 _THEORY_REPAIR_PROMPT = """你上一版理论卷输出没有通过完整性校验，问题如下：
 
 {issues}
@@ -97,9 +102,18 @@ class PdfToPacks(Skill):
             kind = require_kind(str(ctx.options.get('kind') or ''))
         except ValueError as e:
             return SkillResult(errors=[str(e)])
+        language = str(ctx.options.get('language') or '').strip().lower()
+        if language not in ('', 'python'):
+            return SkillResult(errors=['搬题姬不支持的语言分支'])
+        if language == 'python' and kind != 'single':
+            return SkillResult(errors=['Python 搬题姬只支持单题任务'])
         source = str(ctx.options.get('source') or 'file').strip()
         logs = [f'生成类型: {kind}', f'来源: {source}']
-        logs.append(f'规范 ojimport {spec_version()}')
+        if language == 'python':
+            from app.ojimport_python_spec import spec_version as python_ojimport_version
+            logs.append(f'规范 ojimport-python {python_ojimport_version()}')
+        else:
+            logs.append(f'规范 ojimport {spec_version()}')
         logs.append(f'step00: 输入类型 {source}')
         try:
             text, md_logs = await _to_markdown(ctx, input_path, source)
@@ -170,10 +184,17 @@ class PdfToPacks(Skill):
                 text = text[:TEXT_LIMIT]
             logs.append(f'正文超过 {TEXT_LIMIT} 字，已截断后再交给模型')
         (ctx.work_root / 'model_input.md').write_text(text, encoding='utf-8')
-        system = single_llm_system() if kind == 'single' else theory_llm_system()
         # 预检要按题面判断「该不该有测试点划分」，故把题面正文带上
-        precheck = partial(_single_issues, text=text) if kind == 'single' else _theory_content_issues
-        repair_prompt = _REPAIR_PROMPT if kind == 'single' else _THEORY_REPAIR_PROMPT
+        if language == 'python':
+            from app.ojimport_python_spec import single_llm_system as python_single_llm_system
+            from app.python_problem_pack import python_single_issues
+            system = python_single_llm_system()
+            precheck = partial(python_single_issues, text=text)
+            repair_prompt = _PYTHON_REPAIR_PROMPT
+        else:
+            system = single_llm_system() if kind == 'single' else theory_llm_system()
+            precheck = partial(_single_issues, text=text) if kind == 'single' else _theory_content_issues
+            repair_prompt = _REPAIR_PROMPT if kind == 'single' else _THEORY_REPAIR_PROMPT
         try:
             data, error = await _chat_until_valid(
                 ctx, system, text, precheck, logs, repair_prompt=repair_prompt,
@@ -184,7 +205,11 @@ class PdfToPacks(Skill):
             return SkillResult(errors=[error], logs=logs, warnings=warnings)
         if kind == 'single':
             try:
-                result = _single_packs(ctx.work_root, data, logs)
+                if language == 'python':
+                    from app.python_problem_pack import python_single_packs
+                    result = python_single_packs(ctx.work_root, data, logs)
+                else:
+                    result = _single_packs(ctx.work_root, data, logs)
                 result.warnings.extend(warnings)
                 return result
             except ValueError as e:

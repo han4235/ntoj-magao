@@ -11,7 +11,7 @@ python3 scripts/phase_b_autofill_env.py   # 自动填 LLM_API_KEY；HYDRO sid �
 ./scripts/phase_b_restart.sh
 ```
 
-`GET /health` 须 `ok: true` 且 `ojimport.bundle_ok: true`。`HYDRO_BASE_URL` 默认本机即可；`HYDRO_IMPORT_TOKEN` 可留空（`HYDRO_AUTO_SID=1` 时走 oj-mongo 短时票据，同 upload-hydro-problems）。
+`GET /health` 的 `ok` 和旧 `ojimport` / `solution` 字段表示 C++ 默认分支；Python 分支分别看 `ojimport_python.bundle_ok` 和 `solution_python.bundle_ok`。`HYDRO_BASE_URL` 默认本机即可；`HYDRO_IMPORT_TOKEN` 可留空（`HYDRO_AUTO_SID=1` 时走 oj-mongo 短时票据，同 upload-hydro-problems）。
 
 ### 阶段 B 冒烟（理论卷，curl）
 
@@ -43,20 +43,21 @@ PDF 转题包先用 PyMuPDF 定位题干缺字和连续空选项。对这些 PDF
 
 教师可上传 **PDF/Word/文本文件**、提交 **网页链接** 或 **纯文本**。一律经 **markdownify（markitdown）** 转成 Markdown（`app/markdownify.py`），再交给模型整理题包。接口字段 `source` 为 `file` / `url` / `text`，详见 `docs/pdf-skill.md`。
 
-搬题姬步骤与模板在 `ojimport/`（随 Docker 镜像部署）。发版前执行 `python -m app.ojimport_spec`；线上 `/health` 须 `ojimport.bundle_ok` 为 true。
+C++ 搬题姬步骤与模板只在 `ojimport/`，沿用原有 GESP、CSP、C++ 标程及 `mkdata` 生成流程。AI 导题页的单题任务可以选择 Python；选 Python 时 `language=python`，独立走 `ojimport_python/` 提示词、`app.python_problem_pack` 校验与 `app.python_testdata_run` 数据生成，产出 `std.py` 和 `mkin.py`。未传语言时仍走 C++；理论试卷继续走原流程。Python 题包不会进入 C++ 标签自动归类。
+
+两套材料分别随镜像部署。发版前执行 `python -m app.ojimport_spec` 和 `python -m app.ojimport_python_spec`；`/health` 分别报告两个分支的版本、缺失项和 bundle 状态。
 
 ## 题解生成（skill=problem_solution）
 
-题目详情页的「AI 生成题解」走这条线，流程取自 `md-playwright-solution`（NOI 金牌教练题解规范），
-材料在 `solution/`（随镜像部署）：`SKILL.md`、`steps/*.md`、`references/solution-spec.md`，
-另外 `solution/prompts/solution_preamble.md` 说明本服务与 skill 原文的差异（不抓网页、不落盘、直接输出 Markdown）。
+题目详情页的「AI 生成题解」由教师先选择 C++ 分档题解或 Python 完整题解，再将所选 `language` 签名传给 ai-server。从课程进入时，后端仍验证 `trid` 确实包含当前题目。Python 选择走独立 Python skill，在唯一的 `## 完整题解` 下按问题建模、解题思路、算法步骤、Python 实现、正确性与复杂度五块组织内容，方便配置分段解题引导；这些分块属于同一个解法，不按分数或测试点拆阶段。简单题不添加无必要的 `sys`、`main()` 和入口保护。
+
+C++ 材料只在 `solution/`，Python 材料和 skill 分别在 `solution_python/` 与 `app/skills/python_problem_solution.py`。两个分支有独立的版本、提示词、结构校验和 health 状态；调整 Python 规范不会改变 C++ 文件清单或 C++ skill。
 
 - 入口：`POST /internal/jobs`，`skill=problem_solution`、`kind=solution`、`domain_id` + `doc_id`
 - 产出：`payload.content` 是整篇题解 Markdown，后端写为置顶题解
-- 自检：`app/skills/problem_solution.py` 的 `issues_of()` 按 step 07 核对标题层级、版本/档位对齐、代码完整性、正文行数；
-  不过关就把问题回抛给模型补齐，最多 3 轮，**不降级输出**
-- skill 更新：`scripts/sync_solution_from_skill.sh` 覆盖 `solution/SKILL.md`、`steps/`、`references/`
-- 发版前执行 `python -m app.solution_spec`；`/health.solution.bundle_ok` 须为 true，缺材料时创建任务返回 503
+- 自检：`app/skills/problem_solution.py` 的 C++ 校验和 `app/skills/python_problem_solution.py` 的 Python 校验相互独立；不合规时各自回抛模型补齐，最多 3 轮
+- skill 更新：`scripts/sync_solution_from_skill.sh` 只同步 C++ 的 `solution/` 材料；Python 规范只改 `solution_python/`
+- 发版前执行 `python -m app.solution_spec` 和 `python -m app.solution_python_spec`；分别检查 `/health.solution.bundle_ok` 与 `/health.solution_python.bundle_ok`
 
 ## 模型与 ChatGPT 订阅
 
@@ -66,7 +67,7 @@ Skill 需要模型时调用 `ctx.llm.chat()`：默认及 DeepSeek 请求发到�
 
 可选模型 `gpt-6-luna` 使用服务端统一授权的 ChatGPT 账号，通过 Sign in with ChatGPT 调用 Responses API；它与 one-api 并存，不会影响现有 DeepSeek 模型。所有选择该模型的任务共用同一账号和用量，不按教师隔离。`chatgpt-plan` 仅作为旧任务的内部兼容别名保留。启用前请确认账号、组织和使用场景符合 OpenAI 当前 SIWC 条款及预览限制。
 
-可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini（默认优先尝试 `gemini-3.8-flash`，失败自动切到 `gemini-3.6-flash`，若遇 429/503 高峰限流再无缝回退到 `gemini-3-flash-preview`）。所有题解生成任务的第 2 步通俗化润色都优先走 `gemini-flash-lite`（即 `gemini-3.5-flash-lite`）；调用失败或润色稿未通过校验时，再回退到该任务原选模型。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
+可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini（默认优先尝试 `gemini-3.8-flash`，失败自动切到 `gemini-3.6-flash`，若遇 429/503 高峰限流再无缝回退到 `gemini-3-flash-preview`）。C++ 分档题解的通俗化润色优先走 `gemini-flash-lite`（即 `gemini-3.5-flash-lite`）；Python 简化题解不走该润色步骤。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
 
 - `GEMINI_API_KEY`：AI Studio 创建的 Key（勿提交 git）
 - `GEMINI_FLASH_MODEL`：可选，默认 `gemini-3.8-flash`（自动降级链：`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3-flash-preview`）

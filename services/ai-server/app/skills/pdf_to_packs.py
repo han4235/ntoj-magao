@@ -495,6 +495,9 @@ async def _chat_until_valid(
 
 
 async def _to_markdown(ctx: SkillContext, input_path: Path, source: str) -> tuple[str, list[str]]:
+    from app.screenshot import IMAGE_SUFFIXES, screenshot_to_markdown
+    if source == 'screenshot' or input_path.suffix.lower() in IMAGE_SUFFIXES:
+        return await asyncio.to_thread(screenshot_to_markdown, input_path, ctx.llm)
     if source == 'url':
         url = str(ctx.options.get('url') or '').strip()
         if not url and input_path.is_file():

@@ -37,6 +37,8 @@ RUN set -eux; \
 COPY app ./app
 COPY ojimport ./ojimport
 COPY ojimport_python ./ojimport_python
+COPY python_work_import ./python_work_import
+COPY python_turtle_import ./python_turtle_import
 COPY solution ./solution
 COPY solution_python ./solution_python
 

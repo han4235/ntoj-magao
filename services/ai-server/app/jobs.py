@@ -207,6 +207,12 @@ async def _worker():
             result = await skill.run(ctx, src)
             job['logs'].extend(result.logs)
             job['warnings'].extend(result.warnings)
+            job['warnings'].extend(line.removeprefix('截图识别提示：') for line in result.logs if line.startswith('截图识别提示：'))
+            if job['skill'] in ('python_work_import', 'python_turtle_import'):
+                job['payload'] = result.payload
+                job['errors'].extend(result.errors)
+                job['status'] = 'done' if result.payload and not result.errors else 'failed'
+                continue
             if result.errors and not result.work_dirs:
                 job['status'] = 'failed'
                 job['errors'].extend(result.errors)

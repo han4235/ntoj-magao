@@ -36,7 +36,9 @@ RUN set -eux; \
 
 COPY app ./app
 COPY ojimport ./ojimport
+COPY ojimport_python ./ojimport_python
 COPY solution ./solution
+COPY solution_python ./solution_python
 
 ENV JOB_DATA_DIR=/data/jobs
 EXPOSE 8090

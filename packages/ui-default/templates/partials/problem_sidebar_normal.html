@@ -179,10 +179,18 @@
       {% if handler.user.hasPerm(perm.PERM_EDIT_PROBLEM_SOLUTION) and not hasTopSolution %}
       <li class="menu__item">
         {# 没有置顶题解 = 这题还缺一份可当参考答案的题解，给管理员和教师留个入口。
-           生成按 md-playwright-solution 流程走 ai-server，完成后自动作为置顶题解写入。 #}
-        <form method="post" action="{{ url('dtoj_ai_problem_solution', pid=pdoc.docId) }}"
-              onsubmit='return confirm("AI 会按金牌教练题解流程通读本题题面，写出分档解析、多版代码与复杂度分析，完成后自动作为置顶题解发布。过程需要几分钟，确定生成吗？");'>
+           提交时必须由教师选择 Python 完整题解或 C++ 分档题解；完成后自动置顶。 #}
+        <form method="post" action="{{ url('dtoj_ai_problem_solution', pid=pdoc.docId, query={trid: handler.args.trid} if handler.args.trid else {}) }}"
+              onsubmit='return confirm("AI 将按你选择的语言规范生成题解，并自动作为置顶题解发布，过程需要几分钟，确定生成吗？");'>
           <input type="hidden" name="model" value="" data-dtoj-ai-model-value>
+          <label for="dtoj-ai-solution-language" style="display:flex;align-items:center;gap:8px;padding:8px 12px;color:#526176;font-size:13px;">
+            题解语言
+            <select id="dtoj-ai-solution-language" name="language" required style="min-width:0;flex:1;padding:7px;border:1px solid #dbe4ef;border-radius:8px;background:#fff;color:#26354b;">
+              <option value="" selected disabled>请选择</option>
+              <option value="cpp">C++ 分档题解</option>
+              <option value="python">Python 完整题解</option>
+            </select>
+          </label>
           <button type="submit" class="menu__link" name="problem-sidebar__ai-solution">
             <span class="dtoj-ai-glyph" aria-hidden="true">AI</span> 生成题解
           </button>

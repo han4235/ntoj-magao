@@ -419,7 +419,7 @@
 </style>
 <div class="row"><div class="medium-10 columns">
   <div class="ai-job">
-    <div class="ai-job-sheet" id="ai-job-root"{% if job %} data-job-id="{{ job.id }}" data-poll="{{ url('dtoj_ai_job_poll', { id: job.id }) }}" data-apply="{% if job.skill == 'problem_solution' %}{{ url('dtoj_ai_job_apply_solution', { id: job.id }) }}{% else %}{{ url('dtoj_ai_job_apply', { id: job.id }) }}{% endif %}" data-skill="{{ job.skill }}"{% if job.meta and job.meta.docId %} data-problem-url="{{ url('problem_detail', pid=job.meta.docId) }}"{% endif %}{% endif %}>
+    <div class="ai-job-sheet" id="ai-job-root"{% if job %} data-job-id="{{ job.id }}" data-poll="{{ url('dtoj_ai_job_poll', { id: job.id }) }}" data-apply="{% if job.skill == 'problem_solution' %}{{ url('dtoj_ai_job_apply_solution', { id: job.id }) }}{% else %}{{ url('dtoj_ai_job_apply', { id: job.id }) }}{% endif %}" data-skill="{{ job.skill }}" data-language="{{ job.meta.language or 'cpp' }}"{% if job.meta and job.meta.docId %} data-problem-url="{{ url('problem_detail', pid=job.meta.docId) }}"{% endif %}{% endif %}>
       <div class="ai-job-head">
         <div>
           <h1>{% if job and job.kind == 'sample_regen' %}AI 样例再生{% elif job and job.kind == 'solution' %}AI 生成题解{% else %}生成任务{% endif %}</h1>
@@ -522,6 +522,7 @@
   const pollUrl = root.dataset.poll;
   const applyUrl = root.dataset.apply || '';
   const jobSkill = root.dataset.skill || '';
+  const jobLanguage = root.dataset.language || 'cpp';
   const problemUrl = root.dataset.problemUrl || '';
   // 这两类任务的结果要写回题库：样例题面 + testdata / 题解 + 置顶
   const APPLY_SKILLS = ['problem_sample_regen', 'problem_solution'];
@@ -634,6 +635,8 @@
     else if (st === 'importing') hint.textContent = '正在写入青石题库…';
     else if (st === 'queued') hint.textContent = '等待 ai-server 接单…';
     else if (st === 'running' && jobSkill === 'problem_sample_regen') hint.textContent = '搬题姬流程：模型生成标程与 mkin.h，随后 mkdata 编译生成 25 组数据…';
+    else if (st === 'running' && jobSkill === 'pdf_to_problem_packs' && jobLanguage === 'python') hint.textContent = 'Python 搬题姬流程：生成 Python 标程与测试生成器，核对样例后打包…';
+    else if (st === 'running' && jobSkill === 'problem_solution' && jobLanguage === 'python') hint.textContent = 'Python 题解流程：整理思路、说明算法步骤并生成一份完整代码…';
     else if (st === 'running' && jobSkill === 'problem_solution') hint.textContent = '题解流程：模型分档推导、给多版完整代码，再逐项结构自检…';
     else hint.textContent = '正在解析材料并调用模型…';
 

@@ -13,6 +13,7 @@
     position: fixed; inset: 0; z-index: 80; display: grid; grid-template-rows: 48px minmax(0, 1fr);
     background: #e5f0ff; color: #1d2c3d;
   }
+  .scratch-workspace[data-preview-only="1"] .scratch-status { display: none; }
   .scratch-toolbar { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 12px; background: #4c97ff; color: #fff; }
   .scratch-toolbar-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex: 1; }
   .scratch-toolbar-title a { flex: none; color: #fff; font-size: 13px; font-weight: 750; text-decoration: none; }
@@ -39,15 +40,16 @@
 <main id="scratch-workspace" class="scratch-workspace"
   data-save-url="{{ saveUrl }}" data-load-url="{{ loadUrl }}" data-asset-base-url="{{ assetBaseUrl }}"
   data-start-project-version="{{ startingProjectVersion }}" data-demo="{{ '1' if demo else '0' }}"
+  data-preview-only="{{ '1' if previewOnly else '0' }}"
   data-save-mode="{{ 'start' if canSaveStart else '' }}">
   <header class="scratch-toolbar">
-    <div class="scratch-toolbar-title"><a href="{{ backUrl }}">返回课时</a><h1>{{ lesson.title }}</h1></div>
-    {% if not demo %}
+    <div class="scratch-toolbar-title"><a href="{{ backUrl }}">{{ '返回作品记录' if previewOnly else '返回课时' }}</a><h1>{{ lesson.title }}</h1></div>
+    {% if not demo and not previewOnly %}
     <label for="scratch-import">导入</label><input id="scratch-import" type="file" accept=".sb3,application/x.scratch.sb3,application/zip">
     <button id="scratch-export" type="button">导出</button>
     <button id="scratch-save" class="is-primary" type="button">保存</button>
-    <button id="scratch-submit" class="is-submit" type="button">提交</button>
-    {% elif canSaveStart %}
+    <button id="scratch-submit" class="is-submit" type="button">保存并提交</button>
+    {% elif canSaveStart and not previewOnly %}
     <button id="scratch-save" class="is-primary" type="button">保存起始项目</button>
     {% endif %}
     <span id="scratch-status" class="scratch-status" role="status" aria-live="polite">正在载入 Scratch 编辑器…</span>
@@ -56,5 +58,5 @@
   <p class="scratch-license">编辑器使用 Scratch Foundation 发布的 Scratch GUI 15.3.0（AGPL-3.0-only）。作品保存在当前 MaHao 账号下。</p>
 </main>
 <script src="/static/scratch-editor/scratch-gui-standalone.js?v=7"></script>
-<script src="/static/scratch-editor/mahao-scratch-editor.js?v=10"></script>
+<script src="/static/scratch-editor/mahao-scratch-editor.js?v=14"></script>
 {% endblock %}

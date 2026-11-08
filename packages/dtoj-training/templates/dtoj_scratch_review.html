@@ -25,7 +25,7 @@
     <article class="sr-row">
       <div><h2>{{ row.courseTitle }} · {{ row.lessonTitle }}</h2><p>{{ row.student }} · 第 {{ row.version }} 版 · {{ datetimeSpan(row.createdAt) }}</p></div>
       <div class="sr-actions">
-        {% if row.previewUrl %}<a class="sr-button" href="{{ row.previewUrl }}" target="_blank" rel="noopener">查看预览</a>{% endif %}
+        {% if row.previewUrl %}<a class="sr-button" href="{{ row.previewUrl }}" target="_blank" rel="noopener">查看作品与代码</a>{% endif %}
         <a class="sr-button" href="{{ row.projectUrl }}">下载 .sb3</a>
         <a class="sr-button" href="{{ row.reviewUrl }}">批改作品</a>
       </div>

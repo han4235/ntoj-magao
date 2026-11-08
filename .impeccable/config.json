@@ -20,6 +20,45 @@
         ],
         "createdAt": "2026-11-01T15:08:37.780Z",
         "reason": "Agent: single-line inline-flex brand wordmark; compact line-height 1.15 is intentional"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "packages/dtoj-training/templates/dtoj_scratch_editor.html"
+        ],
+        "createdAt": "2026-11-04T15:01:39.176Z",
+        "reason": "Scratch 编辑器顶栏沿用原有蓝底白字，这次只加分步演示标记，不改配色。"
+      },
+      {
+        "rule": "low-contrast",
+        "value": "*",
+        "files": [
+          "packages/dtoj-training/templates/dtoj_scratch_lesson.html"
+        ],
+        "createdAt": "2026-11-04T15:02:08.425Z",
+        "reason": "课时页原有文字对比度问题，这次只给分步做加上运行链接。"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "simsun",
+        "createdAt": "2026-11-05T14:19:54.906Z",
+        "reason": "User requested Songti as the default body font; SimSun is the corresponding fallback in the existing editor markup."
+      },
+      {
+        "rule": "design-system-font",
+        "value": "yuanti sc",
+        "createdAt": "2026-11-05T14:31:22.958Z",
+        "reason": "User requested 圆体 for list and code-step text; Yuanti SC is the matching font in the existing editor font options."
+      },
+      {
+        "rule": "tight-leading",
+        "value": "*",
+        "files": [
+          "packages/dtoj-training/templates/dtoj_scratch_lesson.html"
+        ],
+        "createdAt": "2026-11-07T05:19:24.619Z",
+        "reason": "Agent: sub-1.3 line heights are limited to single-line button labels; lesson body and step text use 1.8 or 1.85."
       }
     ]
   }

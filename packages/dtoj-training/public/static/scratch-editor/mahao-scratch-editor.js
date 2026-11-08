@@ -13,6 +13,7 @@
     const importInput = document.getElementById('scratch-import');
     const exportButton = document.getElementById('scratch-export');
     const demo = workspace.dataset.demo === '1';
+    const previewOnly = workspace.dataset.previewOnly === '1';
     const saveStart = workspace.dataset.saveMode === 'start';
     let editorState;
     let vm;
@@ -44,14 +45,14 @@
         }
     }
 
-    function installMaHaoStorage(storage) {
+    function installMaHaoStorage(storage, readOnly = false) {
         const imageAndSound = [storage.AssetType.ImageBitmap, storage.AssetType.ImageVector, storage.AssetType.Sound];
         storage.addWebStore(imageAndSound, asset => assetUrl(asset.assetId, asset.dataFormat));
         storage.addWebStore(imageAndSound, assetCdnUrl);
         const originalStore = storage.store.bind(storage);
         storage.store = async function (assetType, dataFormat, data, assetId) {
             const asset = await originalStore(assetType, dataFormat, data, assetId);
-            if (assetId && data) {
+            if (!readOnly && assetId && data) {
                 const format = String(dataFormat || assetType.runtimeFormat || '').toLowerCase();
                 const form = new FormData();
                 form.set('file', new File([data], `${assetId}.${format}`, { type: assetType.contentType || 'application/octet-stream' }));
@@ -63,6 +64,7 @@
             scratchStorage: storage,
             getLibraryAssetUrl: (assetId, dataFormat) => `https://assets.scratch.mit.edu/internalapi/asset/${assetId}.${dataFormat}/get/`,
             saveProject: async (projectId, vmState) => {
+                if (readOnly) return { id: String(projectId || 'mahao-scratch-project') };
                 const saved = await saveWork('draft', false);
                 return { id: saved.id || String(projectId || 'mahao-scratch-project') };
             },
@@ -70,6 +72,36 @@
     }
 
     function previewBlob() {
+        const renderer = vm && vm.runtime && vm.runtime.renderer;
+        if (renderer && typeof renderer.requestSnapshot === 'function') {
+            return new Promise((resolve) => {
+                let settled = false;
+                let timeout;
+                const finish = (blob) => {
+                    if (settled) return;
+                    settled = true;
+                    window.clearTimeout(timeout);
+                    resolve(blob);
+                };
+                timeout = window.setTimeout(() => finish(null), 3000);
+                try {
+                    renderer.requestSnapshot((dataUrl) => {
+                        try {
+                            const encoded = String(dataUrl || '').split(',')[1];
+                            if (!encoded) return finish(null);
+                            const binary = window.atob(encoded);
+                            const bytes = new Uint8Array(binary.length);
+                            for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index);
+                            finish(new Blob([bytes], { type: 'image/png' }));
+                        } catch {
+                            finish(null);
+                        }
+                    });
+                } catch {
+                    finish(null);
+                }
+            });
+        }
         const canvas = editorNode.querySelector('.stage-wrapper canvas, canvas');
         if (!canvas) return Promise.resolve(null);
         return new Promise((resolve) => {
@@ -174,6 +206,10 @@
         if (!response.ok) throw new Error(`载入草稿失败（HTTP ${response.status}）`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         await vm.loadProject(bytes);
+        if (previewOnly) {
+            setStatus('只读作品查看，可以切换代码、造型和声音。');
+            return;
+        }
         if (demo) {
             if (typeof vm.start === 'function') vm.start();
             vm.greenFlag();
@@ -211,7 +247,7 @@
         const gui = window.GUI;
         const scratchStorage = new gui.ScratchStorage();
         addDefaultAssets(scratchStorage, gui);
-        const storageConfig = installMaHaoStorage(scratchStorage);
+        const storageConfig = installMaHaoStorage(scratchStorage, previewOnly);
         // isEmbedded 会把界面锁成全屏播放，积木区不会出现。
         editorState = new gui.EditorState({ locale: 'zh-cn' }, () => ({ storage: storageConfig }));
         gui.setAppElement(editorNode);
@@ -220,7 +256,7 @@
             isEmbedded: false,
             isPlayerOnly: false,
             isFullScreen: false,
-            canSave: true,
+            canSave: !previewOnly,
             canCreateNew: false,
             canCreateCopy: false,
             canRemix: false,
@@ -232,7 +268,7 @@
     }
 
     if (saveButton) saveButton.addEventListener('click', () => withButton(saveButton, '保存中…', () => saveWork('draft', false)));
-    if (submitButton) submitButton.addEventListener('click', () => withButton(submitButton, '提交中…', () => saveWork('submit', false)));
+    if (submitButton) submitButton.addEventListener('click', () => withButton(submitButton, '保存并提交中…', () => saveWork('submit', false)));
     if (importInput) importInput.addEventListener('change', async () => {
         const file = importInput.files && importInput.files[0];
         if (!file) return;
@@ -243,7 +279,7 @@
         }
         try {
             await vm.loadProject(new Uint8Array(await file.arrayBuffer()));
-            setStatus(`已导入 ${file.name}，请保存草稿或提交作品。`, 'success');
+            setStatus(`已导入 ${file.name}，请保存或保存并提交作品。`, 'success');
         } catch (error) {
             setStatus(error.message || '无法打开这个 Scratch 项目。', 'error');
         }

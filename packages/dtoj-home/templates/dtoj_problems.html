@@ -6,6 +6,7 @@
 <style>
   .dtoj-bank { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 22px; align-items: start; }
   .dtoj-bank-main, .dtoj-bank-side { display: flex; flex-direction: column; gap: 16px; }
+  .dtoj-bank-main { min-width: 0; }
   .dtoj-bank-bar {
     display: flex;
     align-items: center;
@@ -37,21 +38,27 @@
   .dtoj-bank-bar select { width: auto; flex: 0 0 auto; }
   .dtoj-bank-toggle { margin-left: auto; color: var(--brand-deep); font-size: 14px; font-weight: 700; text-decoration: none; }
   .dtoj-bank-toggle:hover { text-decoration: underline; text-underline-offset: 0.18em; }
-  .dtoj-bank-scroll { overflow-x: auto; }
-  .dtoj-bank-table { width: 100%; min-width: 860px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-  .dtoj-bank-table th, .dtoj-bank-table td { padding: 12px 16px; border-bottom: 1px solid var(--line); text-align: left; font-size: 14px; vertical-align: middle; }
+  .dtoj-bank-scroll { width: 100%; min-width: 0; overflow: hidden; }
+  .dtoj-bank-table { width: 100%; min-width: 100%; table-layout: fixed; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  .dtoj-bank-table th, .dtoj-bank-table td { box-sizing: border-box; padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: left; font-size: 14px; vertical-align: middle; }
   .dtoj-bank-table th { background: #f4f7fb; color: var(--muted); font-size: 12px; font-weight: 700; }
   .dtoj-bank-table tbody tr:hover td { background: #f8fafc; }
   .dtoj-bank-table tr:last-child td { border-bottom: 0; }
-  .dtoj-bank-id { width: 5.5rem; color: var(--muted); font-weight: 700; }
-  .dtoj-bank-name { text-align: left; }
-  .dtoj-bank-name > a { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
+  .dtoj-bank-check { width: 3rem; }
+  .dtoj-bank-id { width: 7.5rem; max-width: 7.5rem; overflow: hidden; color: var(--muted); font-weight: 700; text-overflow: ellipsis; white-space: nowrap; }
+  .dtoj-bank-name { width: 20rem; max-width: 20rem; overflow: hidden; text-align: left; white-space: nowrap; }
+  .dtoj-bank-name > a { display: inline-block; max-width: 100%; overflow: hidden; color: var(--brand-deep); font-weight: 700; text-decoration: none; text-overflow: ellipsis; vertical-align: middle; white-space: nowrap; }
+  .dtoj-bank-name.has-hidden > a { max-width: calc(100% - 4rem); }
   .dtoj-bank-name > a.is-hang { margin-left: -0.7em; }
   .dtoj-bank-name > a:hover { text-decoration: underline; text-underline-offset: 0.18em; }
-  .dtoj-bank-tags-col { width: 34%; }
+  .dtoj-bank-tags-col { overflow: hidden; }
+  .dtoj-bank-table a.dtoj-bank-tag { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-bank-tags, .dtoj-bank-cloud { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-bank-table .dtoj-bank-tags { min-width: 0; flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  .dtoj-bank-table .dtoj-bank-tags.has-two-tags > .dtoj-bank-tag { flex: 1 1 0; min-width: 0; }
+  .dtoj-bank-table .dtoj-bank-tag > span { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-bank-none { color: var(--muted); }
-  .dtoj-bank-diff { width: 11rem; white-space: nowrap; }
+  .dtoj-bank-diff { overflow: hidden; white-space: nowrap; }
   .dtoj-bank-diff a {
     display: inline-flex;
     align-items: center;
@@ -136,10 +143,10 @@
     font-weight: 700;
     vertical-align: middle;
   }
-  .dtoj-bank-rate { display: flex; align-items: center; gap: 8px; min-width: 120px; }
-  .dtoj-bank-rate i { flex: 1; height: 6px; border-radius: 999px; background: #e8eef5; overflow: hidden; }
+  .dtoj-bank-rate { display: flex; align-items: center; gap: 6px; width: 100%; min-width: 0; }
+  .dtoj-bank-rate i { flex: 1; min-width: 0; height: 6px; border-radius: 999px; background: #e8eef5; overflow: hidden; }
   .dtoj-bank-rate i b { display: block; height: 100%; background: var(--brand); }
-  .dtoj-bank-rate span { width: 2.6rem; color: var(--muted); font-size: 12px; text-align: right; }
+  .dtoj-bank-rate span { flex: 0 0 2.6rem; color: var(--muted); font-size: 12px; text-align: right; }
   .dtoj-bank-side .dtoj-panel { padding: 16px 18px 18px; }
   .dtoj-bank-cathead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
   .dtoj-bank-cathead h2 { margin: 0; }
@@ -320,8 +327,8 @@
               <thead>
                 <tr>
                   {% if loggedIn %}<th class="dtoj-bank-check"><input type="checkbox" data-check-all aria-label="选择本页题目"></th>{% endif %}
-                  <th>ID</th>
-                  <th>题目名称</th>
+                  <th class="dtoj-bank-id">ID</th>
+                  <th class="dtoj-bank-name">题目名称</th>
                   {% if showTags %}<th>标签</th>{% endif %}
                   <th class="dtoj-bank-diff"{% if sort == 'easy' %} aria-sort="ascending"{% elif sort == 'hard' %} aria-sort="descending"{% endif %}>
                     <a href="{{ url('dtoj_problems') }}?q={{ q }}&diff={{ diff }}&sort={{ 'hard' if sort == 'easy' else 'easy' }}{% if tag %}&tag={{ tag }}{% endif %}{% if not showTags %}&tags=0{% endif %}">难度<span class="dtoj-bank-sort" aria-hidden="true"><i class="up{% if sort == 'easy' %} is-on{% endif %}"></i><i class="down{% if sort == 'hard' %} is-on{% endif %}"></i></span></a>
@@ -333,14 +340,16 @@
                 {% for p in problems %}
                 <tr>
                   {% if loggedIn %}<td class="dtoj-bank-check"><input type="checkbox" data-pid="{{ p.pid }}" data-doc="{{ p.docId }}" aria-label="选择 {{ p.title }}"></td>{% endif %}
-                  <td class="dtoj-bank-id">{{ p.pid }}</td>
-                  <td class="dtoj-bank-name"><a class="{% if p.hang %}is-hang{% endif %}" href="{{ url('problem_detail', pid=p.link) }}">{{ p.title }}</a>{% if p.hidden %}<span class="dtoj-bank-hidden" title="已隐藏，只在管理员和维护者的题库里出现">隐藏</span>{% endif %}</td>
+                  <td class="dtoj-bank-id" title="{{ p.pid }}">{{ p.pid }}</td>
+                  <td class="dtoj-bank-name{% if p.hidden %} has-hidden{% endif %}"><a class="{% if p.hang %}is-hang{% endif %}" href="{{ url('problem_detail', pid=p.link) }}" title="{{ p.title }}">{{ p.title }}</a>{% if p.hidden %}<span class="dtoj-bank-hidden" title="已隐藏，只在管理员和维护者的题库里出现">隐藏</span>{% endif %}</td>
                   {% if showTags %}
                   <td class="dtoj-bank-tags-col">
                     {% if p.tags.length %}
-                    <span class="dtoj-bank-tags">
+                    <span class="dtoj-bank-tags{% if p.tags.length > 1 %} has-two-tags{% endif %}">
                       {% for name in p.tags %}
-                      <a class="dtoj-bank-tag" href="{{ url('dtoj_problems') }}?tag={{ name }}&diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if not showTags %}&tags=0{% endif %}">{{ name }}</a>
+                      {% if loop.index <= 2 %}
+                      <a class="dtoj-bank-tag" href="{{ url('dtoj_problems') }}?tag={{ name }}&diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if not showTags %}&tags=0{% endif %}" title="{{ name }}"><span>{{ name }}</span></a>
+                      {% endif %}
                       {% endfor %}
                     </span>
                     {% else %}<span class="dtoj-bank-none">—</span>{% endif %}

@@ -425,11 +425,11 @@
           <div class="dtoj-bank-cats">
             {% for cat in categories %}
             <div class="dtoj-bank-cat">
-              <a class="{% if tag == cat.name %}is-on{% endif %}" href="{{ url('dtoj_problems') }}?tag={{ cat.name }}&diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if not showTags %}&tags=0{% endif %}">{{ cat.name }}</a>
+              <a class="{% if cat.name in selectedCategories %}is-on{% endif %}" href="{{ url('dtoj_problems', query={q: 'category:' ~ cat.name ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, tags: '0'} if not showTags else {q: 'category:' ~ cat.name ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort}) }}">{{ cat.name }}</a>
               {% if cat.children.length %}
               <div class="dtoj-bank-sub">
                 {% for sub in cat.children %}
-                <a class="{% if tag == sub %}is-on{% endif %}" href="{{ url('dtoj_problems') }}?tag={{ sub }}&diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if not showTags %}&tags=0{% endif %}">{{ sub }}</a>
+                <a class="{% if sub in selectedCategories %}is-on{% endif %}" href="{{ url('dtoj_problems', query={q: 'category:' ~ sub ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, tags: '0'} if not showTags else {q: 'category:' ~ sub ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort}) }}">{{ sub }}</a>
                 {% endfor %}
               </div>
               {% endif %}

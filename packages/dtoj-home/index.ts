@@ -319,6 +319,29 @@ class DtojFarmHandler extends DtojPlaceHandler {
     pageName = 'dtoj_farm';
 }
 
+const bankCategories = [
+    { name: '动态规划', children: ['最长公共子序列', '最长上升子序列', '背包', '单调性DP', '环上动态规划', '树形动态规划', '状态压缩动态规划'] },
+    { name: '枚举', children: [] },
+    { name: '搜索', children: ['搜索与剪枝', '启发式搜索', 'DLX', '双向搜索', '折半搜索', '记忆化搜索', '模拟退火'] },
+    { name: '计算几何', children: ['半平面交', '凸包', '几何图形的交与并', '旋转卡壳', '点定位', '坐标变换', '离散化与扫描', '反演', '几何知识'] },
+    { name: '贪心', children: [] },
+    { name: '树', children: ['最近公共祖先', '生成树', '次小生成树', 'DFS序列', '树上倍增', '树的分治', '树链剖分', 'Link-Cut-Tree'] },
+    { name: '图论', children: ['Floyd', 'Dijkstra', 'SPFA', '负权边', '平面图', '二分图', '二分图匹配', '最短路', '差分约束', '拓扑排序', '网络流', '强连通分量', '割点割边', '欧拉回路', '2-SAT'] },
+    { name: '数论', children: ['素数判定', '欧几里得算法', '不定方程', '数位统计', '解线性同余方程', '积性函数', 'Fibonacci数列'] },
+    { name: '模拟', children: [] },
+    { name: '数据结构', children: ['栈', '队列', '链表', '单调队列', '并查集', '堆', '平衡树', '线段树', '树状数组', 'Hashing'] },
+    { name: '博弈论', children: ['巴什博弈', '尼姆博弈', '威佐夫博弈', '斐波那契博弈', 'SG定理'] },
+    { name: '字符串', children: ['KMP', '后缀数据结构', 'Trie树', 'AC自动机', 'Manacher', '表达式处理', '最小表示法'] },
+    { name: '差分', children: [] },
+    { name: '组合数学', children: ['鸽笼', '生成函数', '容斥原理', '康托展开', 'Catalan数列', 'Stirling数', 'Polya定理'] },
+    { name: '线性代数', children: ['矩阵乘法', '高斯消元', '线性规划'] },
+    { name: '高精度', children: ['FFT'] },
+    { name: '递推', children: [] },
+    { name: '概率论', children: ['随机化'] },
+    { name: 'NPC', children: [] },
+    { name: '其他', children: ['二分查找', '三分查找', '双指针扫描', '分治', '分块', 'RMQ', '快速幂', '数学', '排序', '构造', '打表', '位运算', '离散化', '莫队'] },
+];
+
 class DtojProblemHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
@@ -353,8 +376,6 @@ class DtojProblemHandler extends DtojDataHandler {
             rank: Number(pdoc.difficulty) || 0,
             rate: passRate(pdoc.nSubmit, pdoc.nAccept),
         }));
-        const tagSet = new Set<string>();
-        for (const card of cards) for (const name of card.tags) tagSet.add(name);
         const matched = cards.filter((card) => {
             if (wanted && card.level !== wanted) return false;
             if (tag && !card.tags.includes(tag)) return false;
@@ -382,7 +403,7 @@ class DtojProblemHandler extends DtojDataHandler {
         const listQuery = { q, tag, diff: wanted, sort: order };
         this.view('dtoj_problems', {
             problems: matched.slice((safePage - 1) * size, safePage * size),
-            tags: [...tagSet].sort((a, b) => a.localeCompare(b, 'zh')),
+            categories: bankCategories,
             levels: levelNames,
             total: matched.length,
             q,

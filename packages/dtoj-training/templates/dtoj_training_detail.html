@@ -578,7 +578,7 @@
                           <span class="is-locked" title="请先点击「参加训练计划」">{{ lesson.title }}</span>
                           {% endif %}
                         </td>
-                        <td class="dtoj-col-diff">—</td>
+                        <td class="dtoj-col-diff">{% if lesson.level %}<span class="dtoj-diff" data-diff="{{ lesson.difficulty }}">{{ lesson.level }}</span>{% else %}—{% endif %}</td>
                         <td class="dtoj-col-rate">—</td>
                       </tr>
                       {% else %}

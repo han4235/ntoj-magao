@@ -27,7 +27,7 @@ TRAINING_DOC_TYPE = 40
 THEORY_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级理论$')
 LEVEL_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级$')
 THEORY_TITLE_RE = re.compile(r'^GESP(20\d{2})(\d{2})([一二三四五六七八])级客观题(模拟题)?')
-SKIP_TAGS = {'官方真题', '其他', 'CSP-J', 'CSP-S'}
+SKIP_TAGS = {'官方真题', '其他', '理论', 'CSP-J', 'CSP-S'}
 
 # 子类标签 → 大类标签；表外的标签本身即大类
 SUBCLASS_MAJOR = {

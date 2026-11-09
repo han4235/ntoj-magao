@@ -6,7 +6,11 @@ import {
 import { DtojPageHandler } from 'dtoj-ui';
 
 const SKILL = 'pdf_to_problem_packs';
-const TEACHING_SKILLS = { python_work: 'python_work_import', python_turtle: 'python_turtle_import' };
+const TEACHING_SKILLS = {
+    python_work: 'python_work_import',
+    python_turtle: 'python_turtle_import',
+    scratch_work: 'scratch_work_import',
+};
 const SAMPLE_SKILL = 'problem_sample_regen';
 const SOLUTION_SKILL = 'problem_solution';
 const MODELS = [
@@ -24,10 +28,12 @@ function checkedModel(model = '') {
 }
 
 const KINDS = [
-    ['single', '单题'],
+    ['single', '编程题'],
     ['theory', '理论试卷'],
+    ['python_exam', 'Python 试卷自动分类'],
     ['python_work', 'Python 作品题'],
     ['python_turtle', 'Python 海龟题'],
+    ['scratch_work', 'Scratch 作品题'],
 ];
 
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -149,9 +155,10 @@ class DtojAiJobsHandler extends DtojPageHandler {
         model = checkedModel(model);
         kind = (kind || '').trim();
         if (!KINDS.some(([id]) => id === kind)) throw new Error('请求不合理：请选择有效的导入类型');
+        if (kind === 'scratch_work') this.checkPerm(PERM.PERM_EDIT_TRAINING);
         language = (language || '').trim().toLowerCase();
-        if (language && (language !== 'python' || kind !== 'single')) {
-            throw new Error('Python 规范只适用于单题导入');
+        if (language && (language !== 'python' || !['single', 'python_exam'].includes(kind))) {
+            throw new Error('Python 规范只适用于编程题或 Python 试卷分类');
         }
         source = (source || 'file').trim();
         const form = new FormData();
@@ -185,7 +192,8 @@ class DtojAiJobsHandler extends DtojPageHandler {
             if (source === 'screenshot' && !IMAGE_EXT.some((ext) => lower.endsWith(ext))) {
                 throw new Error('截图支持 PNG、JPG、WebP 图片');
             }
-            if (source !== 'screenshot' && !FILE_EXT.some((ext) => lower.endsWith(ext)) && !(TEACHING_SKILLS[kind] && lower.endsWith('.py'))) {
+            const pythonSource = (kind === 'python_work' || kind === 'python_turtle') && lower.endsWith('.py');
+            if (source !== 'screenshot' && !FILE_EXT.some((ext) => lower.endsWith(ext)) && !pythonSource) {
                 throw new Error('支持 PDF、Word、文本；Python 作品题和海龟题还支持 .py 文件');
             }
             const data = await fs.readFile(file.filepath);
@@ -194,7 +202,9 @@ class DtojAiJobsHandler extends DtojPageHandler {
             form.append('file', new Blob([data]), filename || 'upload.bin');
         }
         const created = await aiFetch('/internal/jobs', importSkill, digest, { method: 'POST', body: form }, kind, model, language);
-        this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
+        this.response.redirect = kind === 'scratch_work'
+            ? this.url('dtoj_scratch_plan_job', { jobId: created.id })
+            : this.url('dtoj_ai_job', { id: created.id });
     }
 }
 
@@ -204,6 +214,7 @@ class DtojAiJobHandler extends DtojPageHandler {
         this.checkPerm(PERM.PERM_CREATE_PROBLEM);
         let job = null;
         let error = '';
+        let trainingCourses: any[] = [];
         try {
             const raw = await aiFetch(`/internal/jobs/${id}`, 'get', id);
             job = jobForClient(raw);
@@ -211,7 +222,20 @@ class DtojAiJobHandler extends DtojPageHandler {
         } catch (e) {
             error = e.message || String(e);
         }
-        this.view('dtoj_ai_job', { job, error });
+        if (this.user.hasPerm(PERM.PERM_EDIT_TRAINING)) {
+            try {
+                const courses = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'python' } as any).toArray();
+                trainingCourses = courses.map((tdoc: any) => ({
+                    id: tdoc.docId.toHexString(),
+                    title: tdoc.title,
+                    task: tdoc.dtoj?.pythonTask || (tdoc.dtoj?.kind === '海龟绘图' ? 'turtle' : ''),
+                    chapters: (tdoc.dag || []).map((node: any) => ({ id: Number(node._id), title: node.title })),
+                })).filter((course: any) => ['program', 'teach', 'turtle'].includes(course.task) && course.chapters.length);
+            } catch (e) {
+                // 课程列表只是可选的归课入口，不阻止题目预览。
+            }
+        }
+        this.view('dtoj_ai_job', { job, error, trainingCourses });
     }
 }
 
@@ -220,13 +244,50 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
     @param('index', Types.UnsignedInt)
     @param('title', Types.String)
     @param('content', Types.Content)
-    async post(domainId: string, id: string, index: number, title: string, content: string) {
+    @param('trainingId', Types.ObjectId, true)
+    @param('nodeId', Types.PositiveInt, true)
+    async post(
+        domainId: string, id: string, index: number, title: string, content: string, trainingId?: ObjectId, nodeId?: number,
+    ) {
         this.checkPerm(PERM.PERM_CREATE_PROBLEM);
         const job = await aiFetch(`/internal/jobs/${id}`, 'get', id);
-        const turtle = job.skill === TEACHING_SKILLS.python_turtle;
-        if (![TEACHING_SKILLS.python_work, TEACHING_SKILLS.python_turtle].includes(job.skill)
-            || job.status !== 'done' || !job.payload?.problems?.[index]) throw new Error('教学题草稿不存在或尚未生成完成');
+        const draft = job.payload?.problems?.[index];
+        const importKind = draft?.importKind || job.skill;
+        const turtle = importKind === 'python_turtle' || importKind === TEACHING_SKILLS.python_turtle;
+        const teachingSkill = turtle ? TEACHING_SKILLS.python_turtle : TEACHING_SKILLS.python_work;
+        const isMixedDraft = job.payload?.kind === 'mixed_exam' && ['python_turtle', 'python_work'].includes(importKind);
+        if ((!isMixedDraft && job.skill !== teachingSkill) || job.status !== 'done' || !draft) {
+            throw new Error('教学题草稿不存在或尚未生成完成');
+        }
         if (!title.trim() || !content.trim()) throw new Error('标题与题面不能为空');
+        const knownAttachments = new Set((draft.attachmentNames || [])
+            .filter((name: unknown) => typeof name === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(name)));
+        const attachmentNames = [...new Set(Array.from(
+            content.matchAll(/file:\/\/([A-Za-z0-9_.-]+)/g), (match) => match[1],
+        ).filter((name) => knownAttachments.has(name)))];
+        const attachmentFiles = attachmentNames.length
+            ? (await aiFetch(
+                `/internal/jobs/${id}/attachments?names=${encodeURIComponent(attachmentNames.join(','))}`,
+                'get', id,
+            )).files || []
+            : [];
+        if (attachmentFiles.length !== attachmentNames.length) throw new Error('题面引用的原卷图片附件不完整，请重新生成草稿');
+        let course: any = null;
+        let courseDag: any[] = [];
+        if (trainingId || nodeId) {
+            if (!trainingId || !nodeId) throw new Error('请选择训练课程和章节');
+            this.checkPerm(PERM.PERM_EDIT_TRAINING);
+            course = await TrainingModel.get(domainId, trainingId);
+            const task = course?.dtoj?.pythonTask || (course?.dtoj?.kind === '海龟绘图' ? 'turtle' : '');
+            const expectedTask = turtle ? 'turtle' : 'teach';
+            if (course?.dtoj?.language !== 'python' || task !== expectedTask) {
+                throw new Error('所选课程与 Python 题型不匹配');
+            }
+            courseDag = (course.dag || []).map((node: any) => ({ ...node, pids: [...(node.pids || [])] }));
+            if (!courseDag.some((item: any) => +item._id === nodeId)) {
+                throw new Error('所选训练章节不存在，请刷新页面重试');
+            }
+        }
         const pid = `${turtle ? 'PYTURTLE' : 'PYWORK'}${id}${index + 1}`;
         const existing = await ProblemModel.getMulti(domainId, { pid }).toArray();
         let docId = existing[0]?.docId;
@@ -241,8 +302,84 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
             await ProblemModel.addTestdata(domainId, docId, 'config.yaml', Buffer.from(config), this.user._id);
             await ProblemModel.edit(domainId, docId, { config });
         }
+        for (const file of attachmentFiles) {
+            await ProblemModel.addAdditionalFile(domainId, docId, file.name, Buffer.from(file.data, 'base64'), this.user._id);
+        }
+        let courseUrl = '';
+        if (course && trainingId) {
+            const node = courseDag.find((item: any) => +item._id === nodeId);
+            if (!node.pids.some((item: any) => +item === +docId)) node.pids.push(docId);
+            const changes: any = { dag: courseDag };
+            if (!turtle) {
+                const lessons = [...(course.dtoj?.lessons || [])];
+                if (!lessons.some((lesson: any) => +lesson.problemDocId === +docId)) {
+                    const problem = draft;
+                    const goal = String(problem.goal || '').trim();
+                    const steps = Array.isArray(problem.steps) ? problem.steps : [];
+                    lessons.push({
+                        id: `ai_${id}_${index + 1}`,
+                        nodeId,
+                        title: title.trim(),
+                        periods: 2,
+                        summary: goal.slice(0, 2000),
+                        objectives: goal ? [goal.slice(0, 500)] : [],
+                        concepts: (problem.knowledge || []).slice(0, 12).map((item: any) => String(item).slice(0, 500)),
+                        activity: String(problem.explanation || '').slice(0, 10000),
+                        workedExample: steps.map((step: any) => [step.title, step.explanation, step.code].filter(Boolean).join('\n')).join('\n\n').slice(0, 5000),
+                        exercise: String(problem.practice || '').slice(0, 5000),
+                        sampleCode: String(problem.referenceCode || '').slice(0, 10000),
+                        resources: [],
+                        problemDocId: docId,
+                    });
+                }
+                changes.dtoj = { ...course.dtoj, lessons };
+            }
+            await TrainingModel.edit(domainId, trainingId, changes);
+            courseUrl = this.url('dtoj_training_detail', { tid: trainingId });
+        }
         this.response.type = 'application/json';
-        this.response.body = { ok: true, docId, url: this.url('problem_detail', { pid: docId }) };
+        this.response.body = { ok: true, docId, url: this.url('problem_detail', { pid: docId }), courseUrl };
+    }
+}
+
+class DtojAiJobTrainingApplyHandler extends DtojPageHandler {
+    @param('id', Types.String)
+    @param('trainingId', Types.ObjectId)
+    @param('nodeId', Types.PositiveInt)
+    async post(domainId: string, id: string, trainingId: ObjectId, nodeId: number) {
+        this.checkPerm(PERM.PERM_CREATE_PROBLEM);
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const job = await aiFetch(`/internal/jobs/${id}`, 'get', id);
+        if (job.skill !== SKILL || job.status !== 'done' || job.payload?.kind !== 'mixed_exam') {
+            throw new Error('混合试卷任务尚未完成');
+        }
+        const pids = job.payload.pidsByType?.python_programming;
+        if (!Array.isArray(pids) || !pids.length) throw new Error('没有可加入课程的 Python 编程题');
+        const tdoc = await TrainingModel.get(domainId, trainingId);
+        if (tdoc?.dtoj?.language !== 'python' || tdoc?.dtoj?.pythonTask !== 'program') {
+            throw new Error('请选择 Python 编程训练课程');
+        }
+        const dag = (tdoc.dag || []).map((node: any) => ({ ...node, pids: [...(node.pids || [])] }));
+        const node = dag.find((item: any) => +item._id === nodeId);
+        if (!node) throw new Error('所选训练章节不存在，请刷新页面重试');
+        const problems = await ProblemModel.getMulti(domainId, { pid: { $in: pids } }).toArray();
+        if (problems.length !== pids.length || problems.some((pdoc: any) => !(pdoc.tag || []).includes('Python'))) {
+            throw new Error('Python 编程题入库记录不完整，暂不能加入课程');
+        }
+        let added = 0;
+        for (const pdoc of problems) {
+            if (node.pids.some((item: any) => +item === +pdoc.docId)) continue;
+            node.pids.push(pdoc.docId);
+            added += 1;
+        }
+        if (added) await TrainingModel.edit(domainId, trainingId, { dag } as any);
+        this.response.type = 'application/json';
+        this.response.body = {
+            ok: true,
+            count: problems.length,
+            added,
+            courseUrl: this.url('dtoj_training_detail', { tid: trainingId }),
+        };
     }
 }
 
@@ -425,6 +562,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_ai_job_poll', '/ai/jobs/:id/poll', DtojAiJobPollHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_jobs_poll', '/ai-jobs-status', DtojAiJobsPollHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_apply_teaching', '/ai/jobs/:id/apply-teaching', DtojAiTeachingApplyHandler, PERM.PERM_CREATE_PROBLEM);
+    ctx.Route('dtoj_ai_job_apply_training', '/ai/jobs/:id/apply-training', DtojAiJobTrainingApplyHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_apply', '/ai/jobs/:id/apply-samples', DtojAiJobApplyHandler, PERM.PERM_EDIT_PROBLEM);
     ctx.Route('dtoj_ai_job_apply_solution', '/ai/jobs/:id/apply-solution', DtojAiSolutionApplyHandler, PERM.PERM_EDIT_PROBLEM_SOLUTION);
     ctx.Route('dtoj_ai_problem_sample', '/ai/problem/:pid/sample-regen', DtojAiProblemSampleHandler, PERM.PERM_EDIT_PROBLEM);

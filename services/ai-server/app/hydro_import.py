@@ -33,6 +33,11 @@ def make_zip(works: list[Path], dest: Path) -> list[str]:
                 for f in td.iterdir():
                     if f.is_file():
                         z.write(f, f'{pid}/testdata/{f.name}')
+            attachments = work / 'attachments'
+            if attachments.is_dir():
+                for f in attachments.iterdir():
+                    if f.is_file():
+                        z.write(f, f'{pid}/attachments/{f.name}')
     return pids
 
 

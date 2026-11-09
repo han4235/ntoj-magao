@@ -1,7 +1,8 @@
 import base64
+import re
 from pathlib import Path
 
-from fastapi import FastAPI, File, Form, Header, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 
 from app.auth import check
 from app.homework_review import humanize_homework_review
@@ -11,7 +12,7 @@ from app.cursor_agent import (
     enabled as cursor_agent_enabled,
     run_prompt as run_cursor_prompt,
 )
-from app.jobs import digest_of, enqueue, get_job, list_jobs
+from app.jobs import ROOT, digest_of, enqueue, get_job, list_jobs
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.polish import polish_text
@@ -101,6 +102,46 @@ def job(job_id: str, x_ai_timestamp: str = Header(''), x_ai_signature: str = Hea
     if not found:
         raise HTTPException(404, '任务不存在')
     return found
+
+
+@app.get('/internal/jobs/{job_id}/attachments')
+def job_attachments(
+    job_id: str,
+    names: str = Query(''),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    try:
+        check(x_ai_timestamp, 'get', job_id, x_ai_signature)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    if not get_job(job_id):
+        raise HTTPException(404, '任务不存在')
+    requested = [name for name in names.split(',') if name]
+    if len(requested) > 40 or any(
+        name in ('.', '..') or not re.fullmatch(r'[A-Za-z0-9_.-]{1,128}', name)
+        for name in requested
+    ):
+        raise HTTPException(400, '附件名称无效')
+    root = (ROOT / job_id).resolve()
+    available: dict[str, Path] = {}
+    for folder in root.rglob('attachments'):
+        if folder.is_dir():
+            for path in folder.iterdir():
+                if path.is_file() and path.name not in available:
+                    available[path.name] = path
+    files = []
+    total_size = 0
+    for name in requested:
+        path = available.get(name)
+        if not path or not path.resolve().is_relative_to(root):
+            raise HTTPException(404, f'附件不存在：{name}')
+        content = path.read_bytes()
+        total_size += len(content)
+        if total_size > 32 * 1024 * 1024:
+            raise HTTPException(413, '附件总大小超过32MB')
+        files.append({'name': name, 'data': base64.b64encode(content).decode('ascii')})
+    return {'files': files}
 
 
 @app.post('/internal/homework-review')
@@ -298,15 +339,19 @@ async def create(
     )
     if language and language not in supported_languages:
         raise HTTPException(400, '不支持的语言分支')
-    if language == 'python' and skill == 'pdf_to_problem_packs' and kind != 'single':
-        raise HTTPException(400, 'Python 搬题姬只支持单题任务')
-    teaching_kinds = {'python_work_import': 'python_work', 'python_turtle_import': 'python_turtle'}
+    if language == 'python' and skill == 'pdf_to_problem_packs' and kind not in ('single', 'python_exam'):
+        raise HTTPException(400, 'Python 搬题姬只支持单题或 Python 试卷分类任务')
+    teaching_kinds = {
+        'python_work_import': 'python_work',
+        'python_turtle_import': 'python_turtle',
+        'scratch_work_import': 'scratch_work',
+    }
     if skill in teaching_kinds and kind != teaching_kinds[skill]:
         raise HTTPException(400, '教学导入流程与题型不匹配')
     if kind in teaching_kinds.values() and skill not in teaching_kinds:
         raise HTTPException(400, '教学题必须使用独立导入流程')
     if skill == 'pdf_to_problem_packs':
-        if language == 'python':
+        if language == 'python' or kind == 'python_exam':
             from app.ojimport_python_spec import bundle_missing as python_ojimport_bundle_missing
 
             missing = python_ojimport_bundle_missing()

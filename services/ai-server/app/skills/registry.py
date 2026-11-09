@@ -4,10 +4,11 @@ from app.skills.pdf_to_packs import PdfToPacks
 from app.skills.problem_sample_regen import ProblemSampleRegenSkill
 from app.skills.problem_solution import ProblemSolutionSkill
 from app.skills.scratch_course_script import ScratchCourseScriptSkill
+from app.skills.scratch_work_import import ScratchWorkImport
 
 SKILLS = {
     s.name: s()
-    for s in (PythonWorkImport, PythonTurtleImport, MockPackSkill, PdfToPacks, ProblemSampleRegenSkill, ProblemSolutionSkill, ScratchCourseScriptSkill)
+    for s in (PythonWorkImport, PythonTurtleImport, ScratchWorkImport, MockPackSkill, PdfToPacks, ProblemSampleRegenSkill, ProblemSolutionSkill, ScratchCourseScriptSkill)
 }
 
 

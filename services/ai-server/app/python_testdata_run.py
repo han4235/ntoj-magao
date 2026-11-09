@@ -34,6 +34,11 @@ def _environment() -> dict[str, str]:
     return {**os.environ, 'PYTHONIOENCODING': 'utf-8', 'PYTHONDONTWRITEBYTECODE': '1'}
 
 
+def _normalize_sample_input(value: str) -> str:
+    normalized = value.replace('\r\n', '\n').replace('\r', '\n')
+    return normalized[:-1] if normalized.endswith('\n') else normalized
+
+
 def _run(cmd: list[str], cwd: Path, timeout: int, label: str) -> subprocess.CompletedProcess:
     try:
         result = subprocess.run(
@@ -96,9 +101,9 @@ def run_python_testdata_pipeline(
     if any(len(value.encode('utf-8')) > MAX_CASE_BYTES for value in inputs):
         raise ValueError(f'单组测试输入超过 {MAX_CASE_BYTES} 字节')
 
-    expected_samples = [sample[0].replace('\r\n', '\n').replace('\r', '\n') for sample in samples]
+    expected_samples = [_normalize_sample_input(sample[0]) for sample in samples]
     for index, expected in enumerate(expected_samples):
-        if inputs[index] != expected:
+        if _normalize_sample_input(inputs[index]) != expected:
             raise ValueError(f'mkin.py 的第 {index + 1} 组输入没有与题面样例完全一致')
 
     for index, input_text in enumerate(inputs, 1):

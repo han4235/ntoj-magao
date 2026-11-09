@@ -106,29 +106,106 @@ class PythonWorkImport(Skill):
             else:
                 text, extracted_logs = await _to_markdown(ctx, input_path, ctx.options.get('source', 'file'))
                 logs.extend(extracted_logs)
-            if not text.strip():
-                raise ValueError('材料没有可用正文')
-            if len(text) > 100000:
-                raise ValueError('材料超过10万字，请拆分后导入，避免遗漏题目')
-            (ctx.work_root / 'extracted.md').write_text(text, encoding='utf-8')
-            prompt = (SPEC_ROOT / self.name / 'prompts/import.md').read_text(encoding='utf-8')
-            data, error = await _chat_until_valid(ctx, prompt, text,
-                lambda value: validate_payload(value, self.turtle, text), logs,
-                repair_prompt='请修复以下问题，重新输出完整JSON。原题片段必须直接复制材料原文，不得总结、改写或遗漏输入输出要求和样例：\n{issues}')
-            if error:
-                return SkillResult(errors=[error], logs=logs)
-            if len(data['problems']) == 1:
-                data['problems'][0]['sourceStatement'] = text
-            for problem in data['problems']:
-                if problem['sourceTitle'].strip():
-                    problem['title'] = problem['sourceTitle'].strip()
-                problem['statement'] = statement(problem, self.turtle)
-            payload = {'version': '1.0.0', 'kind': self.name, 'problems': data['problems']}
-            (ctx.work_root / 'manifest.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
-            logs.append('草稿生成完成，等待教师预览并确认入库；代码已做语法检查，尚未执行运行验收')
-            return SkillResult(payload=payload, logs=logs)
+            pdf_path = input_path if input_path.suffix.lower() == '.pdf' and ctx.options.get('source', 'file') == 'file' else None
+            return await self.generate_from_text(ctx, text, logs, pdf_path)
         except (ValueError, OSError, RuntimeError) as error:
             return SkillResult(errors=[str(error)], logs=logs)
+
+    async def generate_from_text(
+        self, ctx: SkillContext, text: str, logs: list[str] | None = None,
+        pdf_path: Path | None = None,
+    ) -> SkillResult:
+        logs = logs if logs is not None else []
+        if not text.strip():
+            return SkillResult(errors=['材料没有可用正文'], logs=logs)
+        if len(text) > 100000:
+            return SkillResult(errors=['材料超过10万字，请拆分后导入，避免遗漏题目'], logs=logs)
+        (ctx.work_root / 'extracted.md').write_text(text, encoding='utf-8')
+        prompt = (SPEC_ROOT / self.name / 'prompts/import.md').read_text(encoding='utf-8')
+        data, error = await _chat_until_valid(ctx, prompt, text,
+            lambda value: validate_payload(value, self.turtle, text), logs,
+            repair_prompt='请修复以下问题，重新输出完整JSON。原题片段必须直接复制材料原文，不得总结、改写或遗漏输入输出要求和样例：\n{issues}')
+        if error:
+            return SkillResult(errors=[error], logs=logs)
+        if len(data['problems']) == 1:
+            data['problems'][0]['sourceStatement'] = text
+        if pdf_path:
+            self._attach_pdf_images(ctx, data['problems'], pdf_path, logs)
+        for problem in data['problems']:
+            if problem['sourceTitle'].strip():
+                problem['title'] = problem['sourceTitle'].strip()
+            problem['statement'] = statement(problem, self.turtle)
+        payload = {'version': '1.0.0', 'kind': self.name, 'problems': data['problems']}
+        (ctx.work_root / 'manifest.json').write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8')
+        logs.append('草稿生成完成，等待教师预览并确认入库；代码已做语法检查，尚未执行运行验收')
+        return SkillResult(payload=payload, logs=logs)
+
+    def _attach_pdf_images(self, ctx: SkillContext, problems: list[dict], pdf_path: Path, logs: list[str]) -> None:
+        from app.pdf_assets import extract_pdf_images
+
+        image_type = 'python_turtle' if self.turtle else 'python_work'
+        assets, asset_logs = extract_pdf_images(pdf_path, image_type)
+        assets = [asset for asset in assets if asset.question_type == image_type]
+        logs.extend(asset_logs)
+        if not assets:
+            return
+
+        marker_re = re.compile(r'`?【待人工核对：PDF图片】`?')
+        assigned: set[str] = set()
+        for asset in assets:
+            index = (asset.question_index or 1) - 1
+            if len(problems) == 1:
+                index = 0
+            if not 0 <= index < len(problems):
+                continue
+            problem = problems[index]
+            reference = f'![原卷第 {asset.page} 页插图](file://{asset.filename})'
+            source = str(problem.get('sourceStatement') or '')
+            if asset.option_label:
+                source = self._insert_option_image_reference(source, asset.option_label, reference)
+                problem['sourceStatement'] = source
+            else:
+                problem['sourceStatement'] = self._insert_image_reference(source, reference, marker_re)
+            problem.setdefault('attachmentNames', []).append(asset.filename)
+            assigned.add(asset.filename)
+
+        unplaced = [asset for asset in assets if asset.filename not in assigned]
+        if unplaced and problems:
+            problem = problems[0]
+            appendix = ['## 原卷中未能定位到具体题目的图片']
+            for asset in unplaced:
+                appendix.append(f'![原卷第 {asset.page} 页插图](file://{asset.filename})')
+                problem.setdefault('attachmentNames', []).append(asset.filename)
+            problem['sourceStatement'] = str(problem.get('sourceStatement') or '').rstrip() + '\n\n' + '\n\n'.join(appendix)
+
+        for asset in assets:
+            target = ctx.work_root / 'attachments' / asset.filename
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes(asset.content)
+        logs.append(f'PDF原卷图片对应：已关联 {len(assigned)} 张，未能定位到题目/选项 {len(assets) - len(assigned)} 张')
+
+    @staticmethod
+    def _insert_image_reference(value: str, reference: str, marker_re: re.Pattern) -> str:
+        match = marker_re.search(value)
+        if match:
+            return value[:match.start()] + reference + value[match.end():]
+        return value.rstrip() + '\n\n' + reference if value.strip() else reference
+
+    @staticmethod
+    def _insert_option_image_reference(value: str, label: str, reference: str) -> str:
+        lines = value.splitlines()
+        option_re = re.compile(r'^\s*([A-F])[.．、)]?(?:\s|$)')
+        start = next((i for i, line in enumerate(lines) if (m := option_re.match(line)) and m.group(1) == label), None)
+        if start is None:
+            return value.rstrip() + '\n\n' + reference if value.strip() else reference
+        end = len(lines)
+        for i in range(start + 1, len(lines)):
+            option = option_re.match(lines[i])
+            if (option and option.group(1) != label) or re.match(r'^\s*(?:答案|解析|参考答案)\s*[:：]?', lines[i]):
+                end = i
+                break
+        lines.insert(end, reference)
+        return '\n'.join(lines)
 
 
 class PythonTurtleImport(PythonWorkImport):

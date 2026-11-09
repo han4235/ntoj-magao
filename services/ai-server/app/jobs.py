@@ -72,6 +72,7 @@ async def enqueue(
         'errors': [],
         'warnings': [],
         'pids': [],
+        'pidsByType': {},
         'meta': meta,
         'payload': None,
         'createdAt': int(time.time()),
@@ -181,6 +182,10 @@ async def _worker():
                     miss = python_ojimport_bundle_missing()
                 else:
                     miss = bundle_missing()
+                    if job['kind'] == 'theory':
+                        from app.ojimport_python_spec import bundle_missing as python_ojimport_bundle_missing
+
+                        miss.extend(python_ojimport_bundle_missing())
                 if miss:
                     job['status'] = 'failed'
                     job['errors'].append(f'搬题姬材料缺失: {", ".join(miss)}')
@@ -198,6 +203,7 @@ async def _worker():
                 'url': url if (url := job.get('url')) else '',
                 'text': text if (text := job.get('text')) else '',
                 'fetch_cookie': task_cookie,
+                'model': job.get('model', ''),
             }
             if opts['source'] == 'url' and not opts['url'] and src.is_file():
                 opts['url'] = src.read_text(encoding='utf-8').strip()
@@ -208,7 +214,10 @@ async def _worker():
             job['logs'].extend(result.logs)
             job['warnings'].extend(result.warnings)
             job['warnings'].extend(line.removeprefix('截图识别提示：') for line in result.logs if line.startswith('截图识别提示：'))
-            if job['skill'] in ('python_work_import', 'python_turtle_import'):
+            if result.payload:
+                job['payload'] = result.payload
+                job['pidsByType'] = result.payload.get('pidsByType') or {}
+            if job['skill'] in ('python_work_import', 'python_turtle_import', 'scratch_work_import'):
                 job['payload'] = result.payload
                 job['errors'].extend(result.errors)
                 job['status'] = 'done' if result.payload and not result.errors else 'failed'
@@ -219,6 +228,9 @@ async def _worker():
                 continue
             job['errors'].extend(result.errors)
             if not result.work_dirs:
+                if (job.get('payload') or {}).get('kind') == 'mixed_exam':
+                    job['status'] = 'done'
+                    continue
                 job['status'] = 'failed'
                 job['errors'].append('没有生成题包')
                 continue
@@ -259,7 +271,23 @@ async def _worker():
             else:
                 job['logs'].append('未配置 HYDRO_IMPORT_TOKEN 且自动 sid 未启用，只生成了题包')
             if imported and pids:
-                if (job.get('meta') or {}).get('language') == 'python':
+                if (job.get('payload') or {}).get('kind') == 'mixed_exam':
+                    pids_by_type = job.get('pidsByType') or {}
+                    classify_pids = list(dict.fromkeys(
+                        pids_by_type.get('theory', []) + pids_by_type.get('cpp_programming', [])
+                    ))
+                    if not classify_pids:
+                        job['logs'].append('混合试卷中的 Python 编程题保留在题库，等待教师选择训练课程')
+                    else:
+                        job['logs'].append('step12: 归类理论卷与 C++ 编程题训练课程')
+                        try:
+                            for line in classify(classify_pids):
+                                job['logs'].append(line)
+                        except Exception as e:
+                            job['errors'].append(f'step12 归类失败: {e}')
+                    if pids_by_type.get('python_programming'):
+                        job['logs'].append('Python 编程题已导入题库，等待教师选择 Python 编程训练课程')
+                elif (job.get('meta') or {}).get('language') == 'python':
                     job['logs'].append('Python 题包已导入；跳过 C++ 搬题姬的训练课程自动归类')
                 else:
                     job['logs'].append('step12: 归类训练课程')

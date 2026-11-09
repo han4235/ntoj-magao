@@ -145,7 +145,7 @@ function aiBlockId(value: string) {
     return /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(value);
 }
 
-function scratchStepAiBlock(blocks: { id: string, format: string }[], field: string) {
+function scratchStepAiBlock<T extends { id: string, format: string }>(blocks: T[], field: string): T | null {
     for (const block of blocks) {
         const marker = block.format === 'steps' ? 's' : block.format === 'list' ? 'l' : '';
         if (!marker || !field.startsWith(`${block.id}${marker}`)) continue;
@@ -224,6 +224,7 @@ interface ScratchLessonDoc {
     keyPoints: string[];
     difficulties: string[];
     materials: { id?: ObjectId, label: string, url: string, storagePath?: string }[];
+    sourceImages?: { id: ObjectId, label: string, storagePath: string }[];
     startingProjectPath?: string;
     startingProjectUpdatedAt?: Date;
     startingProjectAssetSources?: ScratchStartAiAssetSource[];
@@ -1381,7 +1382,7 @@ class ScratchLessonHandler extends DtojDataHandler {
                         ? Number(ownerField.slice(materialBlock.id.length + 1)) - 1
                         : materialLines.findIndex((line) => line.includes(shownName));
                     if (lineIndex < 0 || lineIndex >= materialLines.length || !materialLines[lineIndex].includes(shownName)) continue;
-                    materialAssetUrls[lineIndex].push(source.kind === 'sprite'
+                    materialAssetUrls[lineIndex].push(source.kind === 'sprite' && 'targetId' in asset
                         ? `${this.url('dtoj_scratch_start_sprite', { tid, lessonId, spriteId: asset.targetId })}?w=480`
                         : `${this.url('dtoj_scratch_start_backdrop', { tid, lessonId, backdropIndex: String(asset.index) })}?w=680`);
                 }
@@ -2726,6 +2727,26 @@ class ScratchMaterialFileHandler extends DtojPageHandler {
     }
 }
 
+class ScratchSourceImageHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('imageId', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId, lessonId: ObjectId, imageId: ObjectId) {
+        await getScratchTraining(domainId, tid);
+        const lesson = await db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }) as ScratchLessonDoc | null;
+        const image = lesson?.sourceImages?.find((item) => item.id.equals(imageId));
+        if (!image?.storagePath) throw new AccessDeniedError();
+        const isEnrolled = await enrolled(domainId, tid, this.user._id);
+        requireStudentOrTeacher(this, isEnrolled);
+        const extension = path.extname(image.storagePath).toLowerCase();
+        const types: Record<string, string> = {
+            '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp',
+        };
+        this.response.type = types[extension] || 'application/octet-stream';
+        this.response.body = await StorageModel.get(image.storagePath);
+    }
+}
+
 class ScratchFileHandler extends DtojPageHandler {
     @param('tid', Types.ObjectId)
     @param('lessonId', Types.ObjectId)
@@ -2975,6 +2996,10 @@ export async function applyScratch(ctx: Context) {
     ctx.Route(
         'dtoj_scratch_material_file', '/training/scratch/:tid/lesson/:lessonId/material/:materialId',
         ScratchMaterialFileHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_source_image', '/training/scratch/:tid/lesson/:lessonId/source-image/:imageId',
+        ScratchSourceImageHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
         'dtoj_scratch_submission_preview', '/training/scratch/:tid/lesson/:lessonId/submission/:sid/view',

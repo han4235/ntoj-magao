@@ -1,7 +1,7 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 <style>
-  .ai-jobs { max-width: 880px; color: #111827; }
+  .ai-jobs { max-width: 880px; margin: 0 auto; color: #111827; }
   .ai-sheet {
     background: #ffffff;
     border: 1px solid rgba(30, 41, 59, 0.09);
@@ -195,12 +195,12 @@
     .ai-jobs h1 { font-size: 28px; }
   }
 </style>
-<div class="row"><div class="medium-10 columns">
+<div class="row"><div class="medium-10 medium-offset-1 columns">
   <div class="ai-jobs">
     <div class="ai-sheet">
       <h1>从材料生成题目</h1>
       <div class="ai-rule"></div>
-      <p class="ai-lead">选择编程题、理论试卷、Python 作品题或海龟题，再提供文件、链接、文本或截图。作品题和海龟题生成草稿后，由你预览确认入库。</p>
+        <p class="ai-lead">选择编程题、理论试卷、Python 试卷自动分类、Python 作品题、海龟题或 Scratch 作品题，再提供文件、链接、文本或截图。分类任务会按题型分别处理；作品题和海龟题生成草稿后，由你预览确认入库。</p>
       {% if error %}<p class="ai-error">{{ error }}</p>{% endif %}
       <form method="post" enctype="multipart/form-data" id="ai-import-form" data-list="{{ url('dtoj_ai_jobs') }}">
         <div id="ai-task-list">
@@ -218,7 +218,7 @@
                 <option value="gpt-6-luna">gpt-6-luna</option>
               </select>
             </label>
-            <label class="ai-model" data-language-wrap hidden>单题语言
+            <label class="ai-model" data-language-wrap hidden>编程题语言
               <select data-role="language" name="language">
                 <option value="">C++（默认）</option>
                 <option value="python">Python</option>
@@ -227,16 +227,18 @@
             <div class="ai-kind">
               <label>
                 <input type="radio" data-role="kind" name="kind" value="single" required>
-                <strong>单题</strong>
+                <strong>编程题</strong>
                 <span>一道编程题一个题包。题面按搬题姬的小节写，样例单独成对保存。</span>
               </label>
               <label>
                 <input type="radio" data-role="kind" name="kind" value="theory">
                 <strong>理论试卷</strong>
-                <span>整份试卷作为一道题。选择题、判断题用 select，答案写在 config.yaml。</span>
+                <span>识别选择题、判断题并合成理论卷；编程题、Python 海龟题和作品题分别生成题包或待审核草稿。</span>
               </label>
+              <label><input type="radio" data-role="kind" name="kind" value="python_exam"><strong>Python 试卷自动分类</strong><span>自动识别 Python 编程题、海龟题和作品题，分别生成题包或预览草稿。</span></label>
               <label><input type="radio" data-role="kind" name="kind" value="python_work"><strong>Python 作品题</strong><span>生成课堂讲解、独立运行示例和动手练习，预览后确认入库。</span></label>
               <label><input type="radio" data-role="kind" name="kind" value="python_turtle"><strong>Python 海龟题</strong><span>生成累计绘图步骤、观察提示与创作练习，预览后确认入库。</span></label>
+              <label><input type="radio" data-role="kind" name="kind" value="scratch_work"><strong>Scratch 作品题</strong><span>保留原题要求和插图，生成作品课时草稿，预览确认后加入 Scratch 课程。</span></label>
             </div>
             <div class="ai-source">
               <label><input type="radio" data-role="source" name="source" value="file" checked> 文件</label>
@@ -245,7 +247,7 @@
               <label><input type="radio" data-role="source" name="source" value="screenshot"> 截图</label>
             </div>
             <div class="ai-panel" data-panel="file">
-              <label class="ai-file">PDF / Word / 文本 / Python 源码（作品题、海龟题）
+              <label class="ai-file"><span data-file-help>PDF / Word / 文本材料</span>
                 <input type="file" data-role="file" name="file" accept=".pdf,.doc,.docx,.txt,.md,.markdown,.py,application/pdf">
               </label>
             </div>
@@ -332,9 +334,16 @@
         function sync(block) {
           var selectedKind = picked(block, 'kind');
           var isSingle = !!selectedKind && selectedKind.value === 'single';
+          var isPythonTeaching = !!selectedKind && (selectedKind.value === 'python_work' || selectedKind.value === 'python_turtle');
+          var fileHelp = block.querySelector('[data-file-help]');
           var languageWrap = block.querySelector('[data-language-wrap]');
           languageWrap.hidden = !isSingle;
           field(block, 'language').disabled = !isSingle;
+          field(block, 'file').accept = '.pdf,.doc,.docx,.txt,.md,.markdown' + (isPythonTeaching ? ',.py' : '') + ',application/pdf';
+          fileHelp.textContent = isPythonTeaching
+            ? 'PDF / Word / 文本 / Python 源码'
+            : selectedKind && selectedKind.value === 'python_exam' ? 'PDF / Word / 文本试卷'
+            : selectedKind && selectedKind.value === 'scratch_work' ? 'PDF / Word / 文本（Scratch 作品题材料）' : 'PDF / Word / 文本材料';
           var chosen = picked(block, 'source');
           var mode = chosen ? chosen.value : 'file';
           block.querySelectorAll('[data-panel]').forEach(function (el) {
@@ -586,7 +595,7 @@
           {% for job in jobs %}
           <tr>
             <td>{{ job.createdAtText }}</td>
-            <td>{% if job.kind == 'single' %}单题{% elif job.kind == 'python_work' %}Python 作品题{% elif job.kind == 'python_turtle' %}Python 海龟题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}样例再生{% elif job.kind == 'solution' %}AI 题解{% else %}未填写{% endif %}</td>
+            <td>{% if job.kind == 'single' %}编程题{% elif job.kind == 'python_exam' %}Python 试卷自动分类{% elif job.kind == 'python_work' %}Python 作品题{% elif job.kind == 'python_turtle' %}Python 海龟题{% elif job.kind == 'scratch_work' %}Scratch 作品题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}样例再生{% elif job.kind == 'solution' %}AI 题解{% else %}未填写{% endif %}</td>
             <td>{{ job.sourceLabel or '文件' }}</td>
             <td class="ai-material">{% if job.material and job.material.url %}<a href="{{ job.material.url }}" target="_blank" rel="noopener noreferrer" title="{{ job.material.title }}">{{ job.material.text }}</a>{% elif job.material %}<span title="{{ job.material.text }}">{{ job.material.text }}</span>{% else %}{{ job.filename }}{% endif %}</td>
             <td data-job-id="{{ job.id }}" data-status="{{ job.status }}">

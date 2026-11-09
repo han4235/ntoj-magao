@@ -25,11 +25,15 @@
     border: 1px solid #2563eb; border-radius: 11px; background: #2563eb; color: #fff; font-size: 14px; font-weight: 700; text-decoration: none; cursor: pointer;
   }
   .sp button:hover, .sp-back:hover { background: #1d4ed8; color: #fff; }
-  .sp button:disabled { background: #d5dde8; border-color: #d5dde8; color: #6b7280; cursor: not-allowed; }
+  .sp button:disabled { background: #d5dde8; border-color: #d5dde8; color: #475569; cursor: not-allowed; }
   .sp-actions { display: flex; flex-wrap: wrap; gap: 10px; }
   .sp-actions button.is-quiet { background: #fff; color: #1e3a8a; }
   .sp-chapter { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid rgba(30, 41, 59, 0.09); }
   .sp-chapter h2 { margin: 0; font-size: 18px; }
+  .sp-source-images { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
+  .sp-source-images figure { width: min(240px, 100%); margin: 0; padding: 8px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+  .sp-source-images img { display: block; width: 100%; max-height: 220px; object-fit: contain; }
+  .sp-source-images figcaption { margin-top: 6px; color: #64748b; font-size: 12px; overflow-wrap: anywhere; }
   @media (max-width: 800px) {
     .dtoj-train-head { align-items: flex-start; flex-direction: column; }
     .sp-row { grid-template-columns: 1fr; }
@@ -38,13 +42,14 @@
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell dtoj-train">
-      <header class="dtoj-train-head">
+      {% if not job or job.status == 'done' %}<header class="dtoj-train-head">
         <div>
-          <h1>{% if plan.tid %}修改 Scratch 课程计划{% else %}添加 Scratch 课程计划{% endif %}</h1>
-          {% if existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
+          <h1>{% if brief and brief.sourceImport %}预览 Scratch 作品课{% elif plan.tid %}修改 Scratch 课程计划{% else %}添加 Scratch 课程计划{% endif %}</h1>
+          {% if brief and brief.sourceImport %}<p>核对每道原题、图片和 AI 教学补充；确认后将草稿保存为 Scratch 作品课时。</p>{% elif existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
         </div>
-      </header>
+      </header>{% endif %}
       <div class="sp">
+      {% if error %}<p class="sp-error" role="alert">{{ error }}</p>{% endif %}
       {% if existingLessons %}
       <h2>{{ plan.title }}</h2>
       {% for lesson in existingLessons %}
@@ -165,23 +170,36 @@
       <section class="ai-job-sheet" id="sp-job" data-poll="{{ url('dtoj_scratch_plan_poll', jobId=job.id) }}" data-back="{{ url('dtoj_scratch_plan') }}">
         <div class="ai-job-head">
           <div>
-            <h2>{% if brief and brief.mode == 'outline' %}生成课程说明{% else %}生成课程内容{% endif %}</h2>
+            <h2>{% if job.skill == 'scratch_work_import' %}生成任务{% elif brief and brief.mode == 'outline' %}生成课程说明{% else %}生成课程内容{% endif %}</h2>
             <div class="ai-job-rule" aria-hidden="true"></div>
           </div>
           <p class="ai-job-id">{{ job.id }}</p>
         </div>
+        {% if job.skill == 'scratch_work_import' %}
+        <a class="ai-job-back" href="{{ url('dtoj_ai_jobs') }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>返回任务列表</a>
+        {% else %}
         <a class="ai-job-back" href="{{ url('dtoj_scratch_plan') }}">返回修改</a>
+        {% endif %}
+        {% if job.skill == 'scratch_work_import' %}
+        <dl class="ai-job-meta">
+          <div class="ai-job-meta-item"><dt>类型</dt><dd>Scratch 作品题</dd></div>
+          <div class="ai-job-meta-item"><dt>来源</dt><dd>{% if job.source == 'url' %}链接{% elif job.source == 'screenshot' %}截图{% elif job.source == 'text' %}文本{% else %}文件{% endif %}</dd></div>
+          <div class="ai-job-meta-item"><dt>AI 模型</dt><dd>{% if job.model == 'deepseek-flash' %}DeepSeek Flash{% elif job.model == 'deepseek-v4-pro' %}DeepSeek V4 Pro{% elif job.model == 'gemini-flash' %}Gemini Flash{% elif job.model == 'chatgpt-plan' %}ChatGPT 订阅{% elif job.model == 'gpt-6-luna' %}gpt-6-luna{% else %}系统默认(gemini){% endif %}</dd></div>
+          <div class="ai-job-meta-item is-file"><dt>材料</dt><dd>{% if job.source == 'url' and job.url %}<a class="ai-job-material-link" href="{{ job.url }}" target="_blank" rel="noopener noreferrer" title="{{ job.url }}">{{ job.url }}</a>{% elif job.source == 'text' %}粘贴的文本{% else %}{{ job.filename or '—' }}{% endif %}</dd></div>
+        </dl>
+        {% else %}
         <dl class="ai-job-meta">
           <div class="ai-job-meta-item"><dt>课程</dt><dd>{{ brief.title if brief else '—' }}</dd></div>
           <div class="ai-job-meta-item"><dt>模型</dt><dd>{{ brief.model if brief else '—' }}</dd></div>
           <div class="ai-job-meta-item"><dt>任务</dt><dd>{% if brief and brief.mode == 'outline' %}概要和故事{% else %}{{ brief.chapterCount }} 章剧本{% endif %}</dd></div>
         </dl>
+        {% endif %}
         <div class="ai-job-stage" id="sp-stage" aria-hidden="true">
           <span data-step="queued"><span class="ai-stage-dot"></span>排队</span>
           <span class="ai-stage-sep"></span>
-          <span data-step="running"><span class="ai-stage-dot"></span>模型生成</span>
+          <span data-step="running"><span class="ai-stage-dot"></span>{% if job.skill == 'scratch_work_import' %}解析生成{% else %}模型生成{% endif %}</span>
           <span class="ai-stage-sep"></span>
-          <span data-step="done"><span class="ai-stage-dot"></span>填回页面</span>
+          <span data-step="done"><span class="ai-stage-dot"></span>{% if job.skill == 'scratch_work_import' %}预览确认{% else %}填回页面{% endif %}</span>
         </div>
         <div class="ai-job-status-wrap is-wait" id="sp-status">
           <div class="ai-job-status-top">
@@ -198,25 +216,27 @@
         </div>
       </section>
       <style>
-        .ai-job-sheet { background:#fff; border:1px solid rgba(30,41,59,.09); border-radius:24px; box-shadow:0 16px 40px rgba(28,39,64,.07); padding:28px; }
-        .ai-job-head { display:flex; justify-content:space-between; gap:12px; align-items:flex-start; }
-        .ai-job-head h2 { margin:0; color:#1e40af; font-family:"Source Han Serif SC","Noto Serif SC","Songti SC",serif; font-size:32px; font-weight:760; letter-spacing:-.04em; }
+        .ai-job-sheet { background:#fff; border:1px solid rgba(30,41,59,.09); border-radius:24px; box-shadow:0 16px 40px rgba(28,39,64,.07); padding:28px 28px 24px; }
+        .ai-job-head { display:flex; flex-wrap:wrap; align-items:flex-start; justify-content:space-between; gap:12px 20px; margin-bottom:4px; }
+        .ai-job-head h2 { margin:0; color:#1e40af; font-family:"Source Han Serif SC","Noto Serif SC","Songti SC",serif; font-size:32px; font-weight:760; letter-spacing:-.045em; line-height:1.16; }
         .ai-job-rule { width:72px; height:4px; margin:12px 0 0; border-radius:999px; background:linear-gradient(90deg,#2563eb,#6fa7b3); }
-        .ai-job-id { margin:0; padding:6px 10px; border-radius:11px; background:#f4f7fb; border:1px solid rgba(30,41,59,.09); font-family:ui-monospace,monospace; font-size:11px; color:#5f6b7a; }
-        .ai-job-back { display:inline-flex; margin:16px 0 22px; color:#1e40af; font-weight:700; text-decoration:none; }
+        .ai-job-id { margin:0; padding:6px 10px; border-radius:11px; background:#f4f7fb; border:1px solid rgba(30,41,59,.09); font-family:"JetBrains Mono","Cascadia Code",monospace; font-size:11px; font-weight:600; color:#5f6b7a; letter-spacing:.02em; }
+        .ai-job-back { display:inline-flex; align-items:center; gap:6px; margin:16px 0 22px; padding:8px 0; color:#1e40af; font-weight:700; font-size:14px; text-decoration:none; }
         .ai-job-meta { display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin:0 0 24px; }
-        .ai-job-meta-item { padding:14px 16px; border-radius:16px; background:#f4f7fb; }
-        .ai-job-meta-item dt { margin:0 0 6px; font-size:12px; font-weight:700; color:#5f6b7a; }
-        .ai-job-meta-item dd { margin:0; font-size:15px; font-weight:700; }
-        .ai-job-stage { display:flex; align-items:center; justify-content:center; gap:8px; margin:0 0 20px; font-size:12px; font-weight:700; color:#5f6b7a; }
-        .ai-job-stage span[data-step] { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; }
+        .ai-job-meta-item { padding:14px 16px; border-radius:16px; background:#f4f7fb; border:1px solid rgba(30,41,59,.06); }
+        .ai-job-meta-item dt { margin:0 0 6px; font-size:12px; font-weight:700; letter-spacing:.08em; color:#5f6b7a; }
+        .ai-job-meta-item dd { margin:0; font-size:15px; font-weight:700; color:#111827; line-height:1.45; overflow-wrap:anywhere; }
+        .ai-job-meta-item.is-file dd { font-weight:600; font-size:14px; }
+        .ai-job-material-link { color:#1e40af; text-decoration:underline; text-underline-offset:3px; }
+        .ai-job-stage { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:8px 4px; margin:0 0 20px; padding:0 8px; font-size:12px; font-weight:700; color:#5f6b7a; }
+        .ai-job-stage span[data-step] { display:inline-flex; align-items:center; gap:6px; padding:6px 12px; border-radius:999px; background:transparent; transition:background .25s ease-out,color .25s ease-out; }
         .ai-job-stage span.is-active { color:#1e40af; background:#e8eef5; }
         .ai-job-stage span.is-done { color:#145c32; }
         .ai-stage-dot { width:7px; height:7px; border-radius:50%; background:rgba(30,41,59,.2); }
         .ai-job-stage span.is-active .ai-stage-dot { background:#2563eb; box-shadow:0 0 0 3px rgba(37,99,235,.25); }
         .ai-job-stage span.is-done .ai-stage-dot { background:#145c32; }
-        .ai-stage-sep { width:20px; height:1px; background:rgba(30,41,59,.12); }
-        .ai-job-status-wrap { position:relative; text-align:center; padding:32px 20px 28px; border-radius:20px; overflow:hidden; }
+        .ai-stage-sep { width:20px; height:1px; background:rgba(30,41,59,.12); flex-shrink:0; }
+        .ai-job-status-wrap { position:relative; text-align:center; padding:32px 20px 28px; border-radius:20px; margin:0 0 20px; overflow:hidden; }
         .ai-job-status-wrap.is-wait { background:#f4f7fb; }
         .ai-job-status-wrap.is-run { background:#f8f1dc; }
         .ai-job-status-wrap.is-fail { background:#f8e6e6; }
@@ -225,7 +245,8 @@
         .ai-pill-wait { color:#6a4b00; background:rgba(255,255,255,.55); }
         .ai-pill-run { color:#1e40af; background:rgba(255,255,255,.6); }
         .ai-pill-fail { color:#8a1f1f; background:rgba(255,255,255,.65); }
-        .ai-job-pulse { width:8px; height:8px; border-radius:50%; background:#2563eb; animation:ai-pulse 1.4s ease-out infinite; }
+        .ai-job-pulse { width:8px; height:8px; border-radius:50%; background:#2563eb; opacity:0; }
+        .ai-job-status-wrap.is-wait .ai-job-pulse, .ai-job-status-wrap.is-run .ai-job-pulse { opacity:1; animation:ai-pulse 1.4s ease-out infinite; }
         .ai-job-status-wrap.is-fail .ai-job-pulse { display:none; }
         @keyframes ai-pulse { 0%,100%{transform:scale(1);opacity:.45} 50%{transform:scale(1.35);opacity:1} }
         .ai-job-bar { position:absolute; left:0; right:0; bottom:0; height:3px; background:rgba(30,41,59,.06); overflow:hidden; }
@@ -241,11 +262,12 @@
         .ai-job-hint { margin:14px auto 0; max-width:42ch; color:#5f6b7a; line-height:1.7; }
         .ai-job-errors { margin-top:16px; padding:14px 16px; border-radius:12px; background:#f8e6e6; color:#8a1f1f; }
         .ai-job-errors[hidden] { display:none; }
-        @media (max-width:700px){ .ai-job-meta{grid-template-columns:1fr} }
+        @media (max-width:700px){ .ai-job-meta{grid-template-columns:1fr} .ai-job-sheet{padding:20px 16px;border-radius:16px} }
       </style>
       <script>
         (function () {
           var root = document.getElementById('sp-job');
+          var isScratchImport = '{{ job.skill }}' === 'scratch_work_import';
           var wrap = document.getElementById('sp-status');
           var pill = document.getElementById('sp-pill');
           var jump = document.getElementById('sp-jump');
@@ -281,8 +303,8 @@
             paint(failed ? '失败' : (labels[st] || '处理中'), failed);
             stage(failed ? 'running' : st);
             hint.textContent = failed
-              ? '请返回修改后重新生成。'
-              : (st === 'queued' ? '等待 ai-server 接单…' : '正在调用模型，请勿关闭本页');
+              ? (isScratchImport ? '请返回任务列表，修正材料后重新提交。' : '请返回修改后重新生成。')
+              : (st === 'queued' ? '等待 ai-server 接单…' : (isScratchImport ? '正在解析材料并调用模型…' : '正在调用模型，请勿关闭本页'));
             if (failed) {
               errBox.hidden = false;
               errBody.textContent = (job.errors && job.errors.length) ? job.errors.join('\n') : '生成没有完成。';
@@ -312,7 +334,7 @@
         <section class="sp-card">
           <h2 style="margin:0">{{ brief.title }}</h2>
           <p>最佳人群：{{ brief.audience }}。课程时长：{{ brief.duration }}。{{ brief.summary }}</p>
-          <p>{% if brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。{% endif %}</p>
+          <p>{% if brief.sourceImport %}原题要求保留在“原题题面”；讲解、步骤和拓展练习作为 AI 教学补充，可在下方核对修改。{% elif brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。{% endif %}</p>
         </section>
         {% for chapter in chapters %}
         <section class="sp-chapter">
@@ -320,7 +342,11 @@
           <label>章节名<input name="chapterTitle" value="{{ chapter.title }}"></label>
           <label>课时标题<input name="lessonTitle" value="{{ chapter.lessonTitle }}"></label>
           <label>我们今天的故事<textarea name="story">{{ chapter.story }}</textarea></label>
-          <label>我们最终的效果<textarea name="task">{{ chapter.task }}</textarea></label>
+          <label>{% if brief.sourceImport %}原题题面（保留原文，可修改）{% else %}我们最终的效果{% endif %}<textarea name="task">{{ chapter.task }}</textarea></label>
+          {% if brief.sourceImport %}
+          {% if chapter.sourceImages.length %}<div class="sp-source-images">{% for image in chapter.sourceImages %}<figure><img src="{{ image.src }}" alt="原卷题目插图"><figcaption>{{ image.name }}</figcaption></figure>{% endfor %}</div>{% endif %}
+          <label>AI 教学补充<textarea name="supplement">{{ chapter.explanation }}</textarea></label>
+          {% endif %}
           <label>今天新用的积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
           <label>这一课的素材<textarea name="materials">{{ (chapter.materials or []).join('\n') }}</textarea></label>
           <label>分步做<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>

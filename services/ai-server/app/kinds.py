@@ -3,6 +3,8 @@
 KINDS = {
     'python_work': 'Python 作品题',
     'python_turtle': 'Python 海龟题',
+    'python_exam': 'Python 试卷自动分类',
+    'scratch_work': 'Scratch 作品题',
     'single': '单题',
     'theory': '理论试卷',
     'sample_regen': 'AI 样例再生',

@@ -2,13 +2,14 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { DtojDataHandler } from 'dtoj-ui';
 import {
-    Context, db, DomainModel, ObjectId, param, PERM, ProblemModel, TrainingModel, Types, ValidationError,
+    Context, db, DomainModel, ObjectId, param, PERM, ProblemModel, StorageModel, TrainingModel, Types, ValidationError,
 } from 'hydrooj';
 import { removeScratchAiInboxes } from './scratchAiLocal';
 
 const LESSON_COLL = 'dtoj_scratch_lesson';
 const COURSE_COLL = 'dtoj_scratch_course';
 const SKILL = 'scratch_course_script';
+const SCRATCH_WORK_SKILL = 'scratch_work_import';
 const scratchStages = ['小学1年级', '1年级及以上', '3年级及以上', '进阶学年'];
 const scratchTopics = ['启蒙', '入门', '基础', '进阶'];
 
@@ -172,7 +173,7 @@ function paragraphs(items: string[]) {
 }
 
 function lessonBlocks(chapter: {
-    lessonTitle: string, story: string, task: string, knowledge: string[], materials: string[], steps: string[], practice: string,
+    lessonTitle: string, story: string, task: string, explanation?: string, knowledge: string[], materials: string[], steps: string[], practice: string,
 }, teacher: { pending: string[], objectives: string[], methods: string[], values: string[], keyPoints: string[], difficulties: string[] }) {
     const steps = chapter.steps.map((item) => item.trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').trim()).filter(Boolean);
     const rows: Array<[string, string, string, 'student' | 'teacher', string]> = [
@@ -190,8 +191,9 @@ function lessonBlocks(chapter: {
         ['keyPoints', '重点', paragraphs(teacher.keyPoints), 'teacher', 'markdown'],
         ['difficulties', '难点', paragraphs(teacher.difficulties), 'teacher', 'markdown'],
     ];
+    if (chapter.explanation) rows.splice(3, 0, ['aiSupplement', 'AI 教学补充', chapter.explanation, 'student', 'markdown']);
     return rows.map(([id, title, text, audience, format]) => ({
-        id, title, text, audience, format, assetTasks: [],
+        id, title, text, audience, format: format as 'markdown' | 'list' | 'steps' | 'cover', assetTasks: [],
     }));
 }
 
@@ -316,7 +318,7 @@ export class ScratchPlanHandler extends DtojDataHandler {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         if (tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
         if (normalizeScratchTask(scratchTask) === 'program') {
-            await this.postCreateProgram(domainId, title, audience, duration, chapterCount);
+            await this.postCreateProgram(domainId, title, audience, duration, String(chapterCount));
             return;
         }
         const chosen = (scriptModel || model).trim();
@@ -395,7 +397,9 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         } catch (err: any) {
             error = err.message || '没有找到这次生成。';
         }
-        const brief = job?.text ? JSON.parse(job.text) : null;
+        const brief = job?.skill === SCRATCH_WORK_SKILL
+            ? job.payload?.brief || null
+            : job?.text ? JSON.parse(job.text) : null;
         if (brief?.mode === 'outline' && job?.status === 'done' && job.payload?.outline) {
             const outline = job.payload.outline;
             renderPlan(this, {
@@ -432,6 +436,34 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             return;
         }
         const chapters = job?.status === 'done' ? (job.payload?.chapters || []) : [];
+        if (job?.status === 'done' && job.skill === SCRATCH_WORK_SKILL && chapters.length) {
+            const names = Array.from(new Set(chapters.flatMap((chapter: any) => chapter.attachmentNames || [])))
+                .filter((name: unknown) => typeof name === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(name));
+            if (names.length) {
+                try {
+                    const data = await aiFetch(
+                        `/internal/jobs/${jobId}/attachments?names=${encodeURIComponent(names.join(','))}`,
+                        'get', jobId,
+                    );
+                    const mimeTypes: Record<string, string> = {
+                        png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp',
+                    };
+                    const files = new Map<string, { name: string, data: string }>(
+                        (data.files || []).map((file: any) => [String(file.name), file] as [string, { name: string, data: string }]),
+                    );
+                    for (const chapter of chapters) {
+                        chapter.sourceImages = (chapter.attachmentNames || []).map((name: string) => {
+                            const file = files.get(name);
+                            const extension = String(name).split('.').pop()?.toLowerCase() || '';
+                            if (!file || !mimeTypes[extension]) return null;
+                            return { name, src: `data:${mimeTypes[extension]};base64,${file.data}` };
+                        }).filter(Boolean);
+                    }
+                } catch (err: any) {
+                    error = `原题图片预览加载失败：${err.message || String(err)}`;
+                }
+            }
+        }
         this.view('dtoj_scratch_plan', {
             pageName: 'dtoj_scratch_plan',
             models: MODELS,
@@ -453,14 +485,17 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
     @param('materials', Types.ArrayOf(Types.String), true)
     @param('steps', Types.ArrayOf(Types.String), true)
     @param('tweak', Types.ArrayOf(Types.String), true)
+    @param('supplement', Types.ArrayOf(Types.String), true)
     async postSave(
         domainId: string, jobId: string, chapterTitle: string[] = [], lessonTitle: string[] = [],
-        story: string[] = [], task: string[] = [], knowledge: string[] = [], materials: string[] = [], steps: string[] = [], tweak: string[] = [],
+        story: string[] = [], task: string[] = [], knowledge: string[] = [], materials: string[] = [], steps: string[] = [], tweak: string[] = [], supplement: string[] = [],
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const job = await aiFetch(`/internal/jobs/${jobId}`, 'get', jobId);
-        if (job.status !== 'done' || !job.text) throw new ValidationError('job', null, '剧本还没生成完。');
-        const brief = JSON.parse(job.text);
+        const isScratchWorkImport = job.skill === SCRATCH_WORK_SKILL;
+        if (job.status !== 'done' || (!job.text && !isScratchWorkImport)) throw new ValidationError('job', null, '剧本还没生成完。');
+        const brief = isScratchWorkImport ? job.payload?.brief : JSON.parse(job.text);
+        if (!brief) throw new ValidationError('job', null, '没有找到 Scratch 作品课草稿。');
         if (brief.tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
         const invalid = briefError(brief);
         if (invalid) throw new ValidationError('brief', null, invalid);
@@ -472,20 +507,40 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         const materialTexts = many(materials);
         const stepTexts = many(steps);
         const tweaks = many(tweak);
+        const supplements = many(supplement);
         if (!titles.length || titles.length !== brief.chapterCount) throw new ValidationError('chapters', null, '章节数量和生成时不一致。');
         const chapters = titles.map((title, index) => ({
             title: String(title || '').trim(),
             lessonTitle: String(lessons[index] || title || '').trim(),
             story: String(stories[index] || '').trim(),
             task: String(tasks[index] || '').trim(),
+            explanation: isScratchWorkImport ? String(supplements[index] || '').trim() : '',
             knowledge: lines(knowledges[index] || ''),
             materials: lines(materialTexts[index] || ''),
             steps: lines(stepTexts[index] || ''),
             practice: String(tweaks[index] || '').trim(),
         }));
-        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || chapter.steps.length < 3 || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
+        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || (isScratchWorkImport && !chapter.explanation) || chapter.steps.length < 3 || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
             throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、至少三条步骤、积木、素材和学以致用。');
         }
+        const imageRefs = chapters.map((chapter, index) => {
+            const refs = isScratchWorkImport
+                ? Array.from(chapter.task.matchAll(/!\[[^\]]*\]\(file:\/\/([A-Za-z0-9_.-]+)\)/g), (match) => match[1])
+                : [];
+            const draftNames = new Set((job.payload?.chapters?.[index]?.attachmentNames || [])
+                .filter((name: unknown) => typeof name === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(name)));
+            if (refs.some((name) => !draftNames.has(name))) throw new ValidationError('task', null, '题面引用了不属于本题草稿的图片附件，请重新生成。');
+            return [...new Set(refs)];
+        });
+        const requestedImageNames = [...new Set(imageRefs.flat())];
+        const imageFiles = requestedImageNames.length
+            ? (await aiFetch(
+                `/internal/jobs/${jobId}/attachments?names=${encodeURIComponent(requestedImageNames.join(','))}`,
+                'get', jobId,
+            )).files || []
+            : [];
+        if (imageFiles.length !== requestedImageNames.length) throw new ValidationError('task', null, '原题图片附件不完整，请重新生成草稿。');
+        const imageFileMap = new Map(imageFiles.map((file: any) => [file.name, file]));
         const courseKey = `ai-${new ObjectId().toHexString()}`;
         const outline = job.payload?.outline || {};
         const summary = brief.summary || outline.summary || '';
@@ -557,20 +612,52 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             _id: new ObjectId(), domainId, courseKey, tid,
         });
         const now = new Date();
-        await db.collection(LESSON_COLL).insertMany(chapters.map((chapter, index) => ({
-            _id: new ObjectId(),
-            domainId,
-            tid,
-            courseKey,
-            stageIndex: index + 1,
-            lessonIndex: 1,
-            sourceLessonId: index + 1,
-            sourceUrl: '',
-            sourceStatus: 'verified' as const,
-            materials: [],
-            ...lessonFields(chapter, index),
-            updatedAt: now,
-        })));
+        const storedPaths: string[] = [];
+        try {
+            const lessonDocs = await Promise.all(chapters.map(async (chapter, index) => {
+                const lessonId = new ObjectId();
+                const sourceImages = await Promise.all(imageRefs[index].map(async (name) => {
+                    const file = imageFileMap.get(name) as { data?: string } | undefined;
+                    if (!file?.data) throw new ValidationError('task', null, '原题图片附件数据不完整，请重新生成草稿。');
+                    const extension = /\.(png|jpe?g|webp)$/i.exec(name)?.[0].toLowerCase() || '.png';
+                    const imageId = new ObjectId();
+                    const storagePath = `scratch-original/${domainId}/${tid.toHexString()}/${lessonId.toHexString()}/${imageId.toHexString()}${extension}`;
+                    await StorageModel.put(storagePath, Buffer.from(file.data, 'base64'), this.user._id);
+                    storedPaths.push(storagePath);
+                    return { id: imageId, label: name, storagePath };
+                }));
+                const imageUrls = new Map(sourceImages.map((image) => [
+                    image.label,
+                    this.url('dtoj_scratch_source_image', { tid, lessonId, imageId: image.id }),
+                ]));
+                const contentChapter = {
+                    ...chapter,
+                    task: chapter.task.replace(/!\[([^\]]*)\]\(file:\/\/([A-Za-z0-9_.-]+)\)/g, (match, alt, name) => {
+                        const url = imageUrls.get(name);
+                        return url ? `![${alt}](${url})` : match;
+                    }),
+                };
+                return {
+                    _id: lessonId,
+                    domainId,
+                    tid,
+                    courseKey,
+                    stageIndex: index + 1,
+                    lessonIndex: 1,
+                    sourceLessonId: index + 1,
+                    sourceUrl: '',
+                    sourceStatus: 'verified' as const,
+                    materials: [],
+                    sourceImages,
+                    ...lessonFields(contentChapter, index),
+                    updatedAt: now,
+                };
+            }));
+            await db.collection(LESSON_COLL).insertMany(lessonDocs);
+        } catch (error) {
+            if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => {});
+            throw error;
+        }
         this.response.redirect = this.url('dtoj_scratch_course', { tid });
     }
 }

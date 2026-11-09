@@ -8,7 +8,7 @@ B 区来源与同步方式见 **`SOURCE.md`**。仓库内副本：
 
 | 路径 | 说明 |
 |------|------|
-| `template/` | **当前标准**：`problem.yaml`、`problem_zh.md`、`testdata/config.yaml`（GESP202506 一级客观题样卷结构） |
+| `template/` | **当前标准**：通用题包字段与评分结构；题目示例保留历史 GESP 内容，生成时必须以当前原卷标题和题面为准 |
 | `FORMAT.md` | 字段与排版约定（生成与人工校对必读） |
 | `example_*` | 与 `template/` 同内容的别名；改模版后请一并覆盖，避免脚本仍读旧 `example_*` |
 

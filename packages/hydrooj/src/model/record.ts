@@ -26,7 +26,7 @@ export default class RecordModel {
         '_id', 'score', 'time', 'memory', 'lang',
         'uid', 'pid', 'rejudged', 'progress', 'domainId',
         'contest', 'judger', 'judgeAt', 'status', 'source',
-        'files', 'hackTarget', 'submissionOrigin',
+        'files', 'hackTarget', 'submissionOrigin', 'submissionTrainingId',
     ];
 
     static STAT_QUERY = {
@@ -137,6 +137,7 @@ export default class RecordModel {
             type: 'judge' | 'rejudge' | 'pretest' | 'hack' | 'generate';
             notify?: boolean;
             submissionOrigin?: RecordDoc['submissionOrigin'];
+            submissionTrainingId?: ObjectId;
         } = { type: 'judge' },
     ) {
         const data: RecordDoc = {
@@ -160,6 +161,7 @@ export default class RecordModel {
         let isContest = !!args.contest;
         if (args.contest) data.contest = args.contest;
         if (args.submissionOrigin) data.submissionOrigin = args.submissionOrigin;
+        if (args.submissionTrainingId) data.submissionTrainingId = args.submissionTrainingId;
         if (args.files) data.files = args.files;
         if (args.hackTarget) data.hackTarget = args.hackTarget;
         if (args.notify) data.notify = true;

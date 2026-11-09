@@ -687,6 +687,8 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
         // 否则记录里没有 contest，作业详情只认 journal，会一直显示「没有递交」。
         // 判定规则见 contest.getHomeworkCandidatesForSubmission。
         let submitTid = tid;
+        const submissionOrigin = tid ? (this.tdoc?.rule === 'homework' ? 'homework' : 'contest')
+            : this.args.trid ? 'training' : 'problem';
         if (!pretest && !tid) {
             const hits = await contest.getHomeworkCandidatesForSubmission(domainId, this.pdoc.docId, this.user._id);
             // 老师在题库里试交自己管的作业不算：不能在题目页悄悄改掉学生成绩
@@ -701,7 +703,9 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
         }
         const rid = await record.add(
             domainId, this.pdoc.docId, this.user._id, lang, code, true,
-            pretest ? { input, type: 'pretest' } : { contest: submitTid, files, type: 'judge' },
+            pretest ? { input, type: 'pretest' } : {
+                contest: submitTid, files, type: 'judge', submissionOrigin,
+            },
         );
         if (!pretest) {
             await Promise.all([

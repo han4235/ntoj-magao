@@ -705,6 +705,7 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
             domainId, this.pdoc.docId, this.user._id, lang, code, true,
             pretest ? { input, type: 'pretest' } : {
                 contest: submitTid, files, type: 'judge', submissionOrigin,
+                submissionTrainingId: submissionOrigin === 'training' ? this.args.trid : undefined,
             },
         );
         if (!pretest) {

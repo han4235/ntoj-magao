@@ -89,6 +89,13 @@ const submissionSourceLabels = {
     training: '训练课程',
 };
 
+const submissionSourceLists = {
+    problem: 'dtoj_problems',
+    homework: 'homework_main',
+    contest: 'contest_main',
+    training: 'training_main',
+} as const;
+
 async function teachPretestStatus(domainId: string, rows: { _id: any, uid: number, pid: number, code?: string }[]) {
     const map = new Map<string, number>();
     if (!rows.length) return map;
@@ -203,7 +210,8 @@ class DtojRecordHandler extends DtojDataHandler {
             );
         const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id;
         const contextIds = fullStatus ? [] : rdocs
-            .filter((row) => row.contest && !row.submissionOrigin
+            .filter((row) => row.contest && (!row.submissionOrigin
+                || row.submissionOrigin === 'homework' || row.submissionOrigin === 'contest')
                 && !RecordModel.RECORD_PRETEST.equals(row.contest) && !RecordModel.RECORD_GENERATE.equals(row.contest))
             .map((row) => row.contest);
         const [udict, pdict, studentNotes, contexts] = await Promise.all([
@@ -226,6 +234,14 @@ class DtojRecordHandler extends DtojDataHandler {
             const origin = rdoc.submissionOrigin || (rdoc.contest
                 ? rule && (rule === 'homework' ? 'homework' : 'contest')
                 : 'problem');
+            let sourceUrl = origin ? this.url(submissionSourceLists[origin]) : '';
+            if (origin === 'problem' && visible) {
+                sourceUrl = this.url('problem_detail', { pid: pdoc.pid || pdoc.docId });
+            } else if (origin === 'training' && rdoc.submissionTrainingId) {
+                sourceUrl = this.url('dtoj_training_detail', { tid: rdoc.submissionTrainingId });
+            } else if (rule && rdoc.contest && origin === (rule === 'homework' ? 'homework' : 'contest')) {
+                sourceUrl = this.url(rule === 'homework' ? 'homework_detail' : 'contest_detail', { tid: rdoc.contest });
+            }
             return {
                 id: rdoc._id,
                 statusKey: recordStatusLabel(rdoc.status),
@@ -236,6 +252,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 memory: rdoc.memory ? memoryText(rdoc.memory) : '—',
                 lang: SettingModel.langs[rdoc.lang]?.display || rdoc.lang || '—',
                 source: origin ? submissionSourceLabels[origin] : '—',
+                sourceUrl,
                 problem: visible ? pdoc.title : '*',
                 problemLink: visible ? (pdoc.pid || pdoc.docId) : '',
                 user: udoc?.uname || '—',
@@ -267,24 +284,34 @@ class DtojRecordHandler extends DtojDataHandler {
             showTurtleArtworkList = true;
             const teachRows = isTeachArtworkProblem(pdocForView) ? submissions : [];
             const pretestStatus = await teachPretestStatus(domainId, teachRows);
-            artworkRows = submissions.map((row) => ({
-                id: row._id,
-                uid: row.uid,
-                user: artworkUsers[row.uid]?.uname || '—',
-                outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
-                runStatus: pretestStatus.has(String(row._id))
-                    ? teachRunLabel(pretestStatus.get(String(row._id)))
-                    : turtleArtworkRunLabel(row.runStatus),
-                version: row.version,
-                submittedAt: row.createdAt || row._id,
-                problem: pdocForView.title,
-                source: submissionSourceLabels[row.contextType || (row.tid ? 'homework' : 'problem')],
-                link: this.url('turtle_artwork_record', {
-                    pid: pdocForView.docId,
-                    sid: row._id,
-                    query: { ...(tid ? { tid } : {}), ...(trid ? { trid } : {}) },
-                }),
-            }));
+            artworkRows = submissions.map((row) => {
+                const origin = row.contextType || (row.tid ? 'homework' : 'problem');
+                const contextId = row.contextId || row.tid;
+                const sourceUrl = origin === 'problem'
+                    ? this.url('problem_detail', { pid: pdocForView.pid || pdocForView.docId })
+                    : contextId
+                        ? this.url(origin === 'homework' ? 'homework_detail' : 'dtoj_training_detail', { tid: contextId })
+                        : this.url(submissionSourceLists[origin]);
+                return {
+                    id: row._id,
+                    uid: row.uid,
+                    user: artworkUsers[row.uid]?.uname || '—',
+                    outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
+                    runStatus: pretestStatus.has(String(row._id))
+                        ? teachRunLabel(pretestStatus.get(String(row._id)))
+                        : turtleArtworkRunLabel(row.runStatus),
+                    version: row.version,
+                    submittedAt: row.createdAt || row._id,
+                    problem: pdocForView.title,
+                    source: submissionSourceLabels[origin],
+                    sourceUrl,
+                    link: this.url('turtle_artwork_record', {
+                        pid: pdocForView.docId,
+                        sid: row._id,
+                        query: { ...(tid ? { tid } : {}), ...(trid ? { trid } : {}) },
+                    }),
+                };
+            });
         } else if (!fullStatus && !invalid && !problemRecordList) {
             // Turtle 作品保存在独立集合，不会出现在 Hydro 的自动评测记录集合中。
             // 普通评测记录页按当前提交者/题目/来源筛选后，另列最近保存的作品。
@@ -350,6 +377,14 @@ class DtojRecordHandler extends DtojDataHandler {
                             || canManageContext
                             || (!!pdoc && canReadTurtleArtworkCodes(this.user, pdoc));
                         const visible = pdoc?.title && pdoc.title !== '*';
+                        let sourceUrl = this.url(submissionSourceLists[contextType]);
+                        if (contextType === 'problem' && visible) {
+                            sourceUrl = this.url('problem_detail', { pid: pdoc.pid || pdoc.docId });
+                        } else if (contextType === 'homework' && context?.rule === 'homework') {
+                            sourceUrl = this.url('homework_detail', { tid: context.docId });
+                        } else if (contextType === 'training' && context) {
+                            sourceUrl = this.url('dtoj_training_detail', { tid: context.docId });
+                        }
                         return {
                             id: row._id,
                             uid: row.uid,
@@ -363,6 +398,7 @@ class DtojRecordHandler extends DtojDataHandler {
                             problem: visible ? pdoc.title : '不可见题目',
                             problemLink: visible ? (pdoc.pid || pdoc.docId) : '',
                             source: submissionSourceLabels[contextType],
+                            sourceUrl,
                             link: canOpen ? this.url('turtle_artwork_record', { pid: row.pid, sid: row._id }) : '',
                         };
                     });
@@ -413,6 +449,8 @@ class DtojRecordHandler extends DtojDataHandler {
                             lesson: lesson?.title || '课时',
                             status: statusText,
                             source: submissionSourceLabels.training,
+                            sourceUrl: training
+                                ? this.url('dtoj_scratch_course', { tid: row.tid }) : this.url('training_main'),
                             version: row.version,
                             submittedAt: row.createdAt || row._id,
                             previewUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_submission_preview', {

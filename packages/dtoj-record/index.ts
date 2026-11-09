@@ -82,6 +82,13 @@ function isTeachArtworkProblem(pdoc: { tag?: string[] } | null | undefined) {
     return (tags.includes('Python作品题') || tags.includes('教学题')) && !tags.includes('Turtle作品');
 }
 
+const submissionSourceLabels = {
+    problem: '题库',
+    homework: '作业',
+    contest: '比赛',
+    training: '训练课程',
+};
+
 async function teachPretestStatus(domainId: string, rows: { _id: any, uid: number, pid: number, code?: string }[]) {
     const map = new Map<string, number>();
     if (!rows.length) return map;
@@ -180,7 +187,6 @@ class DtojRecordHandler extends DtojDataHandler {
         if (!canViewAllRecords && !selfOnly) src = 'practice';
         if (src === 'practice') q.contest = null;
         else if (src === 'contest') q.contest = { $ne: null };
-        const canFilterSource = canViewAllRecords || !problemRecordList;
         const artworkIds = (await ProblemModel.getMulti(domainId, {
             tag: { $in: ['Python作品题', '教学题', 'Turtle作品'] },
         }).project({ docId: 1 }).toArray()).map((doc) => doc.docId);
@@ -196,18 +202,30 @@ class DtojRecordHandler extends DtojDataHandler {
                 'record',
             );
         const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id;
-        const [udict, pdict, studentNotes] = await Promise.all([
+        const contextIds = fullStatus ? [] : rdocs
+            .filter((row) => row.contest && !row.submissionOrigin
+                && !RecordModel.RECORD_PRETEST.equals(row.contest) && !RecordModel.RECORD_GENERATE.equals(row.contest))
+            .map((row) => row.contest);
+        const [udict, pdict, studentNotes, contexts] = await Promise.all([
             UserModel.getList(domainId, rdocs.map((rdoc) => rdoc.uid)),
             this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
                 ? ProblemModel.getList(domainId, rdocs.map((rdoc) => rdoc.pid), canViewHidden, false, ProblemModel.PROJECTION_LIST)
                 : {},
             canViewAllRecords ? studentNotesForUsers(domainId, rdocs.map((rdoc) => rdoc.uid)) : {},
+            contextIds.length
+                ? ContestModel.getMulti(domainId, { docId: { $in: contextIds } }).project({ docId: 1, rule: 1 }).toArray()
+                : [],
         ]);
+        const contextRules = new Map(contexts.map((doc) => [String(doc.docId), doc.rule]));
         const running = new Set([STATUS.STATUS_JUDGING, STATUS.STATUS_COMPILING, STATUS.STATUS_FETCHED]);
         const records = rdocs.map((rdoc) => {
             const pdoc = pdict[rdoc.pid];
             const visible = pdoc && pdoc.title && pdoc.title !== '*';
             const udoc = udict[rdoc.uid];
+            const rule = contextRules.get(String(rdoc.contest));
+            const origin = rdoc.submissionOrigin || (rdoc.contest
+                ? rule && (rule === 'homework' ? 'homework' : 'contest')
+                : 'problem');
             return {
                 id: rdoc._id,
                 statusKey: recordStatusLabel(rdoc.status),
@@ -217,6 +235,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 time: rdoc.time ? `${Math.round(rdoc.time)}ms` : '—',
                 memory: rdoc.memory ? memoryText(rdoc.memory) : '—',
                 lang: SettingModel.langs[rdoc.lang]?.display || rdoc.lang || '—',
+                source: origin ? submissionSourceLabels[origin] : '—',
                 problem: visible ? pdoc.title : '*',
                 problemLink: visible ? (pdoc.pid || pdoc.docId) : '',
                 user: udoc?.uname || '—',
@@ -259,7 +278,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 version: row.version,
                 submittedAt: row.createdAt || row._id,
                 problem: pdocForView.title,
-                source: tid ? '课后作业' : (trid ? '训练课程' : '题库练习'),
+                source: submissionSourceLabels[row.contextType || (row.tid ? 'homework' : 'problem')],
                 link: this.url('turtle_artwork_record', {
                     pid: pdocForView.docId,
                     sid: row._id,
@@ -343,8 +362,7 @@ class DtojRecordHandler extends DtojDataHandler {
                             submittedAt: row.createdAt || row._id,
                             problem: visible ? pdoc.title : '不可见题目',
                             problemLink: visible ? (pdoc.pid || pdoc.docId) : '',
-                            source: contextType === 'homework' ? '课后作业'
-                                : contextType === 'training' ? '训练课程' : '题库练习',
+                            source: submissionSourceLabels[contextType],
                             link: canOpen ? this.url('turtle_artwork_record', { pid: row.pid, sid: row._id }) : '',
                         };
                     });
@@ -394,6 +412,7 @@ class DtojRecordHandler extends DtojDataHandler {
                             course: training?.title || 'Scratch课程',
                             lesson: lesson?.title || '课时',
                             status: statusText,
+                            source: submissionSourceLabels.training,
                             version: row.version,
                             submittedAt: row.createdAt || row._id,
                             previewUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_submission_preview', {
@@ -456,10 +475,8 @@ class DtojRecordHandler extends DtojDataHandler {
             pid: pid || '',
             lang: lang || '',
             status: typeof status === 'number' ? String(status) : '',
-            source: src,
             tid: tid?.toHexString() || '',
             trid: trid?.toHexString() || '',
-            canFilterSource,
             page,
             pages: rpcount,
             qs: queryString({

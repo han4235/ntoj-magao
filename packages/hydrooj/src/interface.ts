@@ -225,6 +225,7 @@ export type RecordDoc = {
 } & {
     _id: ObjectId;
     notify?: boolean;
+    submissionOrigin?: 'problem' | 'homework' | 'contest' | 'training';
 };
 
 export interface RecordHistoryDoc extends RecordJudgeInfo {

@@ -16,6 +16,7 @@
     font-size: clamp(32px, 4vw, 48px); font-weight: 760; letter-spacing: -0.04em; line-height: 1.16;
   }
   .dtoj-course-title p { margin: 8px 0 0; color: #334155; font-size: 16px; line-height: 1.6; }
+  .dtoj-course-source { display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 9px; border-radius: 999px; background: #e7eefb; color: #244db8; font-size: 13px; font-weight: 800; vertical-align: 1px; }
   .dtoj-course-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
   .dtoj-course-join { margin: 0; color: #145c32; font-weight: 700; white-space: nowrap; }
   .dtoj-course-join button, .dtoj-course-join a.dtoj-course-go {
@@ -87,7 +88,7 @@
         <header class="dtoj-course-title">
           <div>
             <h1>{{ course.title }}</h1>
-            <p>{{ course.grade }} · {{ course.kind }} · {{ course.stages }} 章 · {{ course.lessons }} 节课</p>
+            <p>{{ course.grade }} · {{ course.kind }} · {{ course.stages }} 章 · {{ course.lessons }} 节课{% if course.sourceTag %}<span class="dtoj-course-source">{{ course.sourceTag }}</span>{% endif %}{% if course.examPeriodTag %}<span class="dtoj-course-source">{{ course.examPeriodTag }}</span>{% endif %}</p>
           </div>
           <div class="dtoj-course-actions">
             {% if canEdit %}<a class="dtoj-edit" href="{{ filesUrl }}">课程附件</a>{% endif %}

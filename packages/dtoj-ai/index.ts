@@ -27,6 +27,43 @@ function checkedModel(model = '') {
     return value;
 }
 
+function checkedJobActionModel(model = '__keep__') {
+    const value = model.trim();
+    if (value === '__keep__' || !value || MODELS.includes(value)) return value;
+    throw new Error('不支持的 AI 模型');
+}
+
+function pythonExamCourseMatches(course: any, draft: any) {
+    const sourceTag = ['CIE', 'GESP'].includes(draft?.sourceTag) ? draft.sourceTag : '';
+    const levelTag = String(draft?.pythonLevelTag || '');
+    const levelMatch = /^Python([一二三四五六七八])级$/.exec(levelTag);
+    if (!sourceTag || !levelMatch || course?.dtoj?.language !== 'python'
+        || course?.dtoj?.pythonTask !== 'comprehensive') return false;
+    if (sourceTag === 'CIE') return course.title === `CIE Python ${levelMatch[1]}级考试训练`;
+    const dtoj = course.dtoj || {};
+    const labels = [course.title, dtoj.direction, dtoj.topic, dtoj.sourceTag, dtoj.pythonLevelTag, dtoj.level]
+        .filter((value) => typeof value === 'string').join(' ');
+    return labels.includes('GESP') && (labels.includes(levelTag) || labels.includes(`${levelMatch[1]}级`));
+}
+
+function inferPythonLevelTag(draft: any, materialName: string) {
+    if (/^Python[一二三四五六七八]级$/.test(draft?.pythonLevelTag || '')) return draft.pythonLevelTag;
+    const match = /python\s*([一二三四五六七八1-8])\s*级/i.exec(materialName);
+    if (!match) return '';
+    const numeral = /^[1-8]$/.test(match[1])
+        ? '一二三四五六七八'[Number(match[1]) - 1]
+        : match[1];
+    return `Python${numeral}级`;
+}
+
+function sameExamPeriod(title: string, period: string) {
+    const normalize = (value: string) => {
+        const match = /^(20\d{2})年(0?[1-9]|1[0-2])月$/.exec(value || '');
+        return match ? `${match[1]}年${Number(match[2])}月` : '';
+    };
+    return !!normalize(period) && normalize(title) === normalize(period);
+}
+
 const KINDS = [
     ['single', '编程题'],
     ['theory', '理论试卷'],
@@ -72,7 +109,11 @@ async function aiFetch(path: string, skill: string, digest: string, init: Reques
     });
     const text = await res.text();
     let body: any = {};
-    try { body = text ? JSON.parse(text) : {}; } catch { body = { raw: text }; }
+    try {
+        body = text ? JSON.parse(text) : {};
+    } catch {
+        body = { raw: text };
+    }
     if (!res.ok) {
         const detail = body.detail || text || String(res.status);
         throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail));
@@ -84,11 +125,26 @@ function digestOf(buf: Buffer) {
     return crypto.createHash('sha256').update(buf).digest('hex');
 }
 
+function canRestartJob(job: Record<string, unknown>) {
+    const pids = job.pids as unknown[] | undefined;
+    return job.status === 'failed' && (!pids || !pids.length) && !job.restartJobId && !job.restartRequested;
+}
+
+function canResumeJob(job: Record<string, unknown>) {
+    return job.status === 'failed' && job.resumable === true;
+}
+
 /** 避免与 Hydro response.status 混淆，详情页轮询用 phase */
 function jobForClient(raw: Record<string, unknown> | null) {
     if (!raw) return null;
     const status = raw.status;
-    return { ...raw, phase: status, status };
+    return {
+        ...raw,
+        phase: status,
+        status,
+        restartable: canRestartJob(raw),
+        resumable: canResumeJob(raw),
+    };
 }
 
 /** 「材料」该显示什么：链接来源要给能点的原链接，文件来源要给上传时的文件名。
@@ -120,6 +176,8 @@ class DtojAiJobsHandler extends DtojPageHandler {
             const data = await aiFetch('/internal/jobs', 'list', 'list');
             jobs = (data.jobs || []).map((job) => ({
                 ...job,
+                restartable: canRestartJob(job),
+                resumable: canResumeJob(job),
                 material: jobMaterial(job),
                 createdAtText: job.createdAt
                     ? new Date(job.createdAt * 1000).toLocaleString('zh-CN', { hour12: false })
@@ -229,13 +287,47 @@ class DtojAiJobHandler extends DtojPageHandler {
                     id: tdoc.docId.toHexString(),
                     title: tdoc.title,
                     task: tdoc.dtoj?.pythonTask || (tdoc.dtoj?.kind === '海龟绘图' ? 'turtle' : ''),
+                    direction: tdoc.dtoj?.direction || '',
                     chapters: (tdoc.dag || []).map((node: any) => ({ id: Number(node._id), title: node.title })),
-                })).filter((course: any) => ['program', 'teach', 'turtle'].includes(course.task) && course.chapters.length);
+                })).filter((course: any) => ['program', 'teach', 'turtle', 'comprehensive'].includes(course.task)
+                    && course.chapters.length);
             } catch (e) {
                 // 课程列表只是可选的归课入口，不阻止题目预览。
             }
         }
         this.view('dtoj_ai_job', { job, error, trainingCourses });
+    }
+}
+
+class DtojAiJobRestartHandler extends DtojPageHandler {
+    @param('id', Types.String)
+    @param('model', Types.String, true)
+    async post(domainId: string, id: string, model = '__keep__') {
+        this.checkPerm(PERM.PERM_CREATE_PROBLEM);
+        model = checkedJobActionModel(model);
+        const oldJob = await aiFetch(`/internal/jobs/${id}`, 'get', id);
+        if (oldJob.kind === 'scratch_work') this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const created = await aiFetch(
+            `/internal/jobs/${id}/restart?model=${encodeURIComponent(model)}`,
+            'restart', id, { method: 'POST' }, '', model,
+        );
+        this.response.redirect = created.kind === 'scratch_work'
+            ? this.url('dtoj_scratch_plan_job', { jobId: created.id })
+            : this.url('dtoj_ai_job', { id: created.id });
+    }
+}
+
+class DtojAiJobResumeHandler extends DtojPageHandler {
+    @param('id', Types.String)
+    @param('model', Types.String, true)
+    async post(domainId: string, id: string, model = '__keep__') {
+        this.checkPerm(PERM.PERM_CREATE_PROBLEM);
+        model = checkedJobActionModel(model);
+        const resumed = await aiFetch(
+            `/internal/jobs/${id}/resume?model=${encodeURIComponent(model)}`,
+            'resume', id, { method: 'POST' }, '', model,
+        );
+        this.response.redirect = this.url('dtoj_ai_job', { id: resumed.id });
     }
 }
 
@@ -259,6 +351,12 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
         if ((!isMixedDraft && job.skill !== teachingSkill) || job.status !== 'done' || !draft) {
             throw new Error('教学题草稿不存在或尚未生成完成');
         }
+        draft.pythonLevelTag = inferPythonLevelTag(
+            draft, `${job.filename || ''} ${job.material?.title || ''}`,
+        ) || draft.pythonLevelTag;
+        const isPythonExamDraft = ['CIE', 'GESP'].includes(draft.sourceTag)
+            && /^Python[一二三四五六七八]级$/.test(draft.pythonLevelTag || '')
+            && /^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(draft.examPeriodTag || '');
         if (!title.trim() || !content.trim()) throw new Error('标题与题面不能为空');
         const knownAttachments = new Set((draft.attachmentNames || [])
             .filter((name: unknown) => typeof name === 'string' && /^[A-Za-z0-9_.-]{1,128}$/.test(name)));
@@ -274,18 +372,63 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
         if (attachmentFiles.length !== attachmentNames.length) throw new Error('题面引用的原卷图片附件不完整，请重新生成草稿');
         let course: any = null;
         let courseDag: any[] = [];
+        let courseDagPrepared = false;
+        let autoCourseWarning = '';
+        const courseWasRequested = !!trainingId || !!nodeId;
+        if ((turtle || isPythonExamDraft) && !courseWasRequested) {
+            const period = String(draft.examPeriodTag || '');
+            if (!['CIE', 'GESP'].includes(draft.sourceTag)
+                || !/^Python[一二三四五六七八]级$/.test(draft.pythonLevelTag || '')
+                || !/^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(period)) {
+                autoCourseWarning = '原卷来源、Python 级别或考试年月信息不完整，题目已先导入题库，未能自动归课。';
+            } else if (!this.user.hasPerm(PERM.PERM_EDIT_TRAINING)) {
+                autoCourseWarning = '题目已先导入题库；当前账号没有训练课程编辑权限，未能自动归课。';
+            } else {
+                try {
+                    const courses = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'python' } as any).toArray();
+                    const matches = courses.filter((item: any) => pythonExamCourseMatches(item, draft));
+                    if (matches.length !== 1) {
+                        autoCourseWarning = matches.length
+                            ? '题目已先导入题库；匹配到多个同级考试课程，未自动归类以免放错课程。'
+                            : '题目已先导入题库；没有找到对应的 Python 考级综合课程，未能自动归课。';
+                    } else {
+                        course = matches[0];
+                        courseDag = (course.dag || []).map((node: any) => ({ ...node, pids: [...(node.pids || [])] }));
+                        courseDagPrepared = true;
+                        let targetNode = courseDag.find((item: any) => sameExamPeriod(item.title, period));
+                        if (!targetNode) {
+                            const nextId = courseDag.reduce((max: number, node: any) => Math.max(max, +node._id || 0), 0) + 1;
+                            targetNode = { _id: nextId, title: period, requireNids: [], pids: [] };
+                            courseDag.push(targetNode);
+                        }
+                        trainingId = course.docId;
+                        nodeId = Number(targetNode._id);
+                    }
+                } catch (error) {
+                    course = null;
+                    courseDag = [];
+                    courseDagPrepared = false;
+                    autoCourseWarning = `题目已先导入题库；自动匹配训练课程时出错：${error.message || String(error)}`;
+                }
+            }
+        }
         if (trainingId || nodeId) {
             if (!trainingId || !nodeId) throw new Error('请选择训练课程和章节');
             this.checkPerm(PERM.PERM_EDIT_TRAINING);
-            course = await TrainingModel.get(domainId, trainingId);
+            if (!course) course = await TrainingModel.get(domainId, trainingId);
             const task = course?.dtoj?.pythonTask || (course?.dtoj?.kind === '海龟绘图' ? 'turtle' : '');
             const expectedTask = turtle ? 'turtle' : 'teach';
-            if (course?.dtoj?.language !== 'python' || task !== expectedTask) {
+            const comprehensiveCourse = task === 'comprehensive' && pythonExamCourseMatches(course, draft);
+            if (course?.dtoj?.language !== 'python' || (task !== expectedTask && !comprehensiveCourse)) {
                 throw new Error('所选课程与 Python 题型不匹配');
             }
-            courseDag = (course.dag || []).map((node: any) => ({ ...node, pids: [...(node.pids || [])] }));
-            if (!courseDag.some((item: any) => +item._id === nodeId)) {
+            if (!courseDagPrepared) courseDag = (course.dag || []).map((node: any) => ({ ...node, pids: [...(node.pids || [])] }));
+            const targetNode = courseDag.find((item: any) => +item._id === nodeId);
+            if (!targetNode) {
                 throw new Error('所选训练章节不存在，请刷新页面重试');
+            }
+            if (comprehensiveCourse && draft.examPeriodTag && !sameExamPeriod(targetNode.title, draft.examPeriodTag)) {
+                throw new Error('考级综合课程章节应与原卷考试年月一致');
             }
         }
         const pid = `${turtle ? 'PYTURTLE' : 'PYWORK'}${id}${index + 1}`;
@@ -295,50 +438,80 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
             const knowledge = job.payload.problems[index].knowledge.filter((item) => typeof item === 'string'
                 && !['Python', 'C++', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', 'Python作品题', '教学题', '编程题'].includes(item));
             const tags = turtle ? ['Python', 'Turtle', '海龟绘图', 'Turtle作品'] : ['Python', 'Python作品题'];
-            docId = await ProblemModel.add(domainId, pid, title.trim(), JSON.stringify({ zh: content }), this.user._id, [...tags, ...knowledge]);
+            const sourceTag = ['CIE', 'GESP'].includes(draft.sourceTag) ? draft.sourceTag : '';
+            const examPeriodTag = /^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(draft.examPeriodTag || '') ? draft.examPeriodTag : '';
+            const pythonLevelTag = /^Python[一二三四五六七八]级$/.test(draft.pythonLevelTag || '') ? draft.pythonLevelTag : '';
+            docId = await ProblemModel.add(
+                domainId, pid, title.trim(), JSON.stringify({ zh: content }), this.user._id,
+                [...new Set([...tags, sourceTag, examPeriodTag, pythonLevelTag, ...knowledge].filter(Boolean))],
+            );
         }
         if (!existing[0]?.config) {
             const config = 'type: default\ntime: 1s\nmemory: 256m\n';
             await ProblemModel.addTestdata(domainId, docId, 'config.yaml', Buffer.from(config), this.user._id);
             await ProblemModel.edit(domainId, docId, { config });
         }
+        const existingFiles = new Set((existing[0]?.additional_file || []).map((file: any) => file.name));
         for (const file of attachmentFiles) {
-            await ProblemModel.addAdditionalFile(domainId, docId, file.name, Buffer.from(file.data, 'base64'), this.user._id);
+            if (!existingFiles.has(file.name)) {
+                await ProblemModel.addAdditionalFile(domainId, docId, file.name, Buffer.from(file.data, 'base64'), this.user._id);
+            }
         }
         let courseUrl = '';
         if (course && trainingId) {
-            const node = courseDag.find((item: any) => +item._id === nodeId);
-            if (!node.pids.some((item: any) => +item === +docId)) node.pids.push(docId);
-            const changes: any = { dag: courseDag };
-            if (!turtle) {
-                const lessons = [...(course.dtoj?.lessons || [])];
-                if (!lessons.some((lesson: any) => +lesson.problemDocId === +docId)) {
-                    const problem = draft;
-                    const goal = String(problem.goal || '').trim();
-                    const steps = Array.isArray(problem.steps) ? problem.steps : [];
-                    lessons.push({
-                        id: `ai_${id}_${index + 1}`,
-                        nodeId,
-                        title: title.trim(),
-                        periods: 2,
-                        summary: goal.slice(0, 2000),
-                        objectives: goal ? [goal.slice(0, 500)] : [],
-                        concepts: (problem.knowledge || []).slice(0, 12).map((item: any) => String(item).slice(0, 500)),
-                        activity: String(problem.explanation || '').slice(0, 10000),
-                        workedExample: steps.map((step: any) => [step.title, step.explanation, step.code].filter(Boolean).join('\n')).join('\n\n').slice(0, 5000),
-                        exercise: String(problem.practice || '').slice(0, 5000),
-                        sampleCode: String(problem.referenceCode || '').slice(0, 10000),
-                        resources: [],
-                        problemDocId: docId,
-                    });
+            try {
+                // Refresh immediately before editing so consecutive auto-imports don't overwrite one another's pids.
+                course = await TrainingModel.get(domainId, trainingId) || course;
+                courseDag = (course.dag || []).map((item: any) => ({ ...item, pids: [...(item.pids || [])] }));
+                const comprehensiveCourse = pythonExamCourseMatches(course, draft);
+                let node = comprehensiveCourse
+                    ? courseDag.find((item: any) => sameExamPeriod(item.title, String(draft.examPeriodTag || '')))
+                    : courseDag.find((item: any) => +item._id === nodeId);
+                if (!node && comprehensiveCourse && !courseWasRequested) {
+                    const nextId = courseDag.reduce((max: number, item: any) => Math.max(max, +item._id || 0), 0) + 1;
+                    node = { _id: nextId, title: draft.examPeriodTag, requireNids: [], pids: [] };
+                    courseDag.push(node);
                 }
-                changes.dtoj = { ...course.dtoj, lessons };
+                if (!node) throw new Error('训练课程章节已变化，请刷新任务页重试');
+                if (!node.pids.some((item: any) => +item === +docId)) node.pids.push(docId);
+                const changes: any = { dag: courseDag };
+                if (!turtle && !comprehensiveCourse) {
+                    const lessons = [...(course.dtoj?.lessons || [])];
+                    if (!lessons.some((lesson: any) => +lesson.problemDocId === +docId)) {
+                        const problem = draft;
+                        const goal = String(problem.goal || '').trim();
+                        const steps = Array.isArray(problem.steps) ? problem.steps : [];
+                        lessons.push({
+                            id: `ai_${id}_${index + 1}`,
+                            nodeId: Number(node._id),
+                            title: title.trim(),
+                            periods: 2,
+                            summary: goal.slice(0, 2000),
+                            objectives: goal ? [goal.slice(0, 500)] : [],
+                            concepts: (problem.knowledge || []).slice(0, 12).map((item: any) => String(item).slice(0, 500)),
+                            activity: String(problem.explanation || '').slice(0, 10000),
+                            workedExample: steps.map((step: any) => [step.title, step.explanation, step.code].filter(Boolean).join('\n')).join('\n\n').slice(0, 5000),
+                            exercise: String(problem.practice || '').slice(0, 5000),
+                            sampleCode: String(problem.referenceCode || '').slice(0, 10000),
+                            resources: [],
+                            problemDocId: docId,
+                        });
+                    }
+                    changes.dtoj = { ...course.dtoj, lessons };
+                }
+                await TrainingModel.edit(domainId, trainingId, changes);
+                courseUrl = this.url('dtoj_training_detail', { tid: trainingId });
+            } catch (error) {
+                if (!courseWasRequested && (turtle || isPythonExamDraft)) {
+                    autoCourseWarning = `题目已导入题库；自动加入课程失败：${error.message || String(error)}`;
+                } else throw error;
             }
-            await TrainingModel.edit(domainId, trainingId, changes);
-            courseUrl = this.url('dtoj_training_detail', { tid: trainingId });
         }
         this.response.type = 'application/json';
-        this.response.body = { ok: true, docId, url: this.url('problem_detail', { pid: docId }), courseUrl };
+        this.response.body = {
+            ok: true, docId, alreadyExisted: !!existing[0], url: this.url('problem_detail', { pid: docId }),
+            courseUrl, courseWarning: autoCourseWarning,
+        };
     }
 }
 
@@ -356,7 +529,9 @@ class DtojAiJobTrainingApplyHandler extends DtojPageHandler {
         const pids = job.payload.pidsByType?.python_programming;
         if (!Array.isArray(pids) || !pids.length) throw new Error('没有可加入课程的 Python 编程题');
         const tdoc = await TrainingModel.get(domainId, trainingId);
-        if (tdoc?.dtoj?.language !== 'python' || tdoc?.dtoj?.pythonTask !== 'program') {
+        const task = tdoc?.dtoj?.pythonTask || '';
+        const comprehensive = task === 'comprehensive';
+        if (tdoc?.dtoj?.language !== 'python' || (!comprehensive && task !== 'program')) {
             throw new Error('请选择 Python 编程训练课程');
         }
         const dag = (tdoc.dag || []).map((node: any) => ({ ...node, pids: [...(node.pids || [])] }));
@@ -365,6 +540,20 @@ class DtojAiJobTrainingApplyHandler extends DtojPageHandler {
         const problems = await ProblemModel.getMulti(domainId, { pid: { $in: pids } }).toArray();
         if (problems.length !== pids.length || problems.some((pdoc: any) => !(pdoc.tag || []).includes('Python'))) {
             throw new Error('Python 编程题入库记录不完整，暂不能加入课程');
+        }
+        if (comprehensive) {
+            const sourceTags = problems.map((pdoc: any) => (pdoc.tag || []).find((tag: string) => ['CIE', 'GESP'].includes(tag)));
+            const levelTag = problems.map((pdoc: any) => (pdoc.tag || []).find((tag: string) => /^Python[一二三四五六七八]级$/.test(tag)));
+            const periodTags = problems.map((pdoc: any) => (pdoc.tag || []).find((tag: string) => /^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(tag)));
+            const uniqueSource = new Set(sourceTags).size === 1 ? sourceTags[0] : '';
+            const uniqueLevel = new Set(levelTag).size === 1 ? levelTag[0] : '';
+            const uniquePeriod = new Set(periodTags).size === 1 ? periodTags[0] : '';
+            const levelMatch = /^Python([一二三四五六七八])级$/.exec(uniqueLevel || '');
+            if (!uniqueSource || !levelMatch || !uniquePeriod
+                || tdoc.title !== `${uniqueSource} Python ${levelMatch[1]}级考试训练`
+                || node.title !== uniquePeriod) {
+                throw new Error('CIE/GESP Python 题目应加入相同来源、级别和考试年月的综合课程章节');
+            }
         }
         let added = 0;
         for (const pdoc of problems) {
@@ -548,7 +737,12 @@ class DtojAiJobsPollHandler extends DtojPageHandler {
         try {
             const data = await aiFetch('/internal/jobs', 'list', 'list');
             this.response.body = {
-                jobs: (data.jobs || []).map((job: any) => ({ id: job.id, status: job.status })),
+                jobs: (data.jobs || []).map((job: any) => ({
+                    id: job.id,
+                    status: job.status,
+                    restartable: canRestartJob(job),
+                    resumable: canResumeJob(job),
+                })),
             };
         } catch (e) {
             this.response.body = { error: e.message || String(e) };
@@ -559,6 +753,8 @@ class DtojAiJobsPollHandler extends DtojPageHandler {
 export async function apply(ctx: Context) {
     ctx.Route('dtoj_ai_jobs', '/ai/jobs', DtojAiJobsHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job', '/ai/jobs/:id', DtojAiJobHandler, PERM.PERM_CREATE_PROBLEM);
+    ctx.Route('dtoj_ai_job_restart', '/ai/jobs/:id/restart', DtojAiJobRestartHandler, PERM.PERM_CREATE_PROBLEM);
+    ctx.Route('dtoj_ai_job_resume', '/ai/jobs/:id/resume', DtojAiJobResumeHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_poll', '/ai/jobs/:id/poll', DtojAiJobPollHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_jobs_poll', '/ai-jobs-status', DtojAiJobsPollHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_apply_teaching', '/ai/jobs/:id/apply-teaching', DtojAiTeachingApplyHandler, PERM.PERM_CREATE_PROBLEM);

@@ -97,6 +97,20 @@ function installTurtleRunawayGuard(Sk: any, target: HTMLDivElement): TurtleRunaw
   };
 }
 
+function alignTurtleCanvasLayers(target: HTMLDivElement) {
+  const align = () => {
+    const layers = target.querySelectorAll<HTMLCanvasElement>('canvas');
+    layers.forEach((layer, index) => {
+      const marginTop = index === 0 ? '0px' : `-${target.clientHeight}px`;
+      if (layer.style.marginTop !== marginTop) layer.style.marginTop = marginTop;
+    });
+  };
+  const observer = new MutationObserver(align);
+  observer.observe(target, { childList: true });
+  align();
+  return observer;
+}
+
 const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: any) => ({
   code: state.editor.code,
   runId: state.ui.turtlePreview.runId,
@@ -221,6 +235,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
     this.props.started();
     this.setState({ output: '', running: true, error: '', status: i18n('Turtle Graphics Running') });
     this.target?.replaceChildren();
+    const canvasLayerObserver = this.target ? alignTurtleCanvasLayers(this.target) : null;
     let runawayGuard: TurtleRunawayGuard | null = null;
 
     try {
@@ -308,6 +323,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
         });
       }
     } finally {
+      canvasLayerObserver?.disconnect();
       runawayGuard?.dispose();
       if (this.runawayGuard === runawayGuard) this.runawayGuard = null;
       if (token === this.runToken) {

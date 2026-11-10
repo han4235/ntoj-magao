@@ -348,6 +348,7 @@
   .dtoj-practice-sort .up.is-on,
   .dtoj-practice-sort .down.is-on { color: var(--brand); }
   .dtoj-sheet td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
+  .dtoj-sheet td.dtoj-col-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-sheet .dtoj-name { text-align: left; }
   .dtoj-sheet .dtoj-name > a.is-hang { margin-left: -0.7em; }
   .dtoj-sheet a { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
@@ -774,7 +775,7 @@
                           <span class="dtoj-try">{% if item.mineScore or item.mineScore == 0 %}得分 {{ item.mineScore }}{% else %}已提交{% endif %}</span>
                           {% endif %}
                         </td>
-                        <td class="dtoj-col-id">{{ item.show }}</td>
+                        <td class="dtoj-col-id" title="{{ item.show }}">{{ item.show }}</td>
                         <td class="dtoj-name">
                           {% if item.missing %}
                           {{ item.show }} 题库里没有这道题

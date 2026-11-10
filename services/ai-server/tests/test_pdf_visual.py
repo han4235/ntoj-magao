@@ -1,9 +1,13 @@
+import json
+import re
 import sys
+import threading
 import types
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
-from app.pdf_visual import extract_pdf_visual_regions
+from app.pdf_visual import PdfVisualRegion, extract_pdf_visual_regions, recognize_pdf_visual_regions
 
 
 class PdfVisualExtractionTests(unittest.TestCase):
@@ -50,6 +54,45 @@ class PdfVisualExtractionTests(unittest.TestCase):
         self.assertEqual(regions[0].image, b'rendered-page-crop')
         self.assertEqual(regions[0].mime_type, 'image/png')
         self.assertEqual(regions[0].anchor, '二叉树示意图')
+
+
+class PdfVisualConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_nine_batches_report_progress_with_three_calls_in_flight(self):
+        regions = [
+            PdfVisualRegion(f'r{i}', 1, 'embedded_image', '公式', 'image/png', b'png')
+            for i in range(9)
+        ]
+        lock = threading.Lock()
+        wave = threading.Barrier(3, timeout=3)
+        active = peak = 0
+
+        def chat(messages, model):
+            nonlocal active, peak
+            region_id = re.search(r'区域 ID：(r\d+)；', messages[1]['content'][1]['text'])[1]
+            with lock:
+                active += 1
+                peak = max(peak, active)
+            try:
+                wave.wait()
+                return json.dumps({
+                    'checked_regions': [region_id],
+                    'corrections': [{'region_id': region_id, 'content': 'x', 'confidence': 0.99}],
+                })
+            finally:
+                with lock:
+                    active -= 1
+
+        progress = []
+        with patch('app.pdf_visual.extract_pdf_visual_regions', return_value=regions), patch(
+            'app.pdf_visual.VISION_BATCH_SIZE', 1,
+        ):
+            corrections, _, _ = await recognize_pdf_visual_regions(
+                Path('sample.pdf'), types.SimpleNamespace(chat=chat),
+                lambda completed, total: progress.append((completed, total)),
+            )
+        self.assertEqual(peak, 3)
+        self.assertEqual(progress, [(i, 9) for i in range(10)])
+        self.assertEqual([row['region_id'] for row in corrections], [region.region_id for region in regions])
 
 
 if __name__ == '__main__':

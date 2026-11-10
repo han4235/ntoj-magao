@@ -3,16 +3,20 @@ import json
 import os
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 
-from app.gemini import GeminiClient, MODEL_ALIAS as GEMINI_ALIAS, is_gemini_model
+from app.gemini import GeminiClient, is_gemini_model
 from app.siwc import ChatGPTPlanClient, MODEL_ALIAS as CHATGPT_ALIAS, is_chatgpt_model
+
+FALLBACK_MODELS = ('gpt-6-luna', 'deepseek-flash')
 
 
 class LlmClient:
-    def __init__(self, model: str = ''):
+    def __init__(self, model: str = '', on_fallback: Callable[[str, str, str], None] | None = None):
         self.base = os.environ.get('LLM_BASE_URL', 'http://one-api:3000/v1').rstrip('/')
         self.key = os.environ.get('LLM_API_KEY', '')
-        self.model = model or os.environ.get('LLM_MODEL', GEMINI_ALIAS) or GEMINI_ALIAS
+        self.model = model or os.environ.get('LLM_MODEL', 'gpt-6-luna') or 'gpt-6-luna'
+        self.on_fallback = on_fallback
         self.chatgpt = (
             ChatGPTPlanClient(model=None if self.model == CHATGPT_ALIAS else self.model)
             if is_chatgpt_model(self.model) else None
@@ -20,11 +24,25 @@ class LlmClient:
         self.gemini = GeminiClient(self.model) if is_gemini_model(self.model) else None
 
     def configured(self) -> bool:
-        if self.chatgpt:
-            return self.chatgpt.configured()
-        if self.gemini:
-            return self.gemini.configured()
+        return any(self._model_configured(model) for model in self._candidate_models(self.model))
+
+    def _model_configured(self, model: str) -> bool:
+        if is_chatgpt_model(model):
+            client = self.chatgpt if model == self.model and self.chatgpt else ChatGPTPlanClient(
+                model=None if model == CHATGPT_ALIAS else model,
+            )
+            return client.configured()
+        if is_gemini_model(model):
+            client = self.gemini if model == self.model and self.gemini else GeminiClient(model)
+            return client.configured()
         return bool(self.key)
+
+    @staticmethod
+    def _candidate_models(model: str) -> list[str]:
+        fallbacks = FALLBACK_MODELS
+        if model == CHATGPT_ALIAS and os.environ.get('CHATGPT_PLAN_MODEL', '').strip() == 'gpt-6-luna':
+            fallbacks = tuple(candidate for candidate in fallbacks if candidate != 'gpt-6-luna')
+        return list(dict.fromkeys((model, *fallbacks)))
 
     def status(self) -> dict:
         if self.chatgpt:
@@ -58,7 +76,30 @@ class LlmClient:
             return False
 
     def chat(self, messages: list[dict], model: str | None = None, timeout: int | None = None) -> str:
-        use = model or self.model
+        candidates = self._candidate_models(model or self.model)
+        errors: list[tuple[str, Exception]] = []
+        for index, use in enumerate(candidates):
+            try:
+                result = self._chat_with_model(messages, use, timeout)
+                if not isinstance(result, str) or not result.strip():
+                    raise RuntimeError(f'{use} 返回内容为空')
+                return result
+            except (RuntimeError, urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                errors.append((use, exc))
+                if index + 1 >= len(candidates):
+                    break
+                next_model = candidates[index + 1]
+                if self.on_fallback:
+                    try:
+                        self.on_fallback(use, next_model, str(exc)[:240])
+                    except Exception:
+                        pass
+        if len(errors) == 1:
+            raise errors[0][1]
+        detail = '；'.join(f'{name}: {str(error)[:300]}' for name, error in errors)
+        raise RuntimeError(f'所有候选模型均调用失败（{len(errors)} 个）：{detail}') from errors[-1][1]
+
+    def _chat_with_model(self, messages: list[dict], use: str, timeout: int | None = None) -> str:
         if is_chatgpt_model(use):
             client = self.chatgpt
             if use == CHATGPT_ALIAS:

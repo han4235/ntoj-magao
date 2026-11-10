@@ -6,6 +6,9 @@ from app.skills.pdf_to_packs import _theory_option_lines, _theory_pack
 
 
 class TheoryOptionTests(unittest.TestCase):
+    def test_multiline_numeric_output_remains_a_single_option(self):
+        self.assertEqual(_theory_option_lines('3\n4'), ['+  ```', '   3', '   4', '   ```'])
+
     def test_fenced_and_unfenced_multiline_code_stays_in_one_list_item(self):
         fenced = '```cpp\nres = f1 + f2;\nf1 = f2;\nf2 = res;\n```'
         raw = 'struct Person {\n    int age;\n};'
@@ -25,7 +28,7 @@ class TheoryOptionTests(unittest.TestCase):
                 _theory_option_lines(option)
 
     def test_generated_paper_keeps_all_options_and_answer(self):
-        data = {'title': '测试卷', 'tags': ['GESP一级理论'], 'sections': [
+        data = {'title': '测试卷\n2026 年 6 月', 'tags': ['GESP一级理论'], 'sections': [
             {'type': 'choice', 'questions': [{'stem': '选择代码', 'options': [
                 '```cpp\nres = f1 + f2;\nf1 = f2;\nf2 = res;\n```',
                 'res = f1 + f2;\nf2 = res;\nf1 = f2;',
@@ -33,8 +36,9 @@ class TheoryOptionTests(unittest.TestCase):
             {'type': 'judge', 'questions': [{'stem': '判断题', 'answer': 'A'}]},
         ]}
         with tempfile.TemporaryDirectory() as temp:
-            result = _theory_pack(Path(temp), data, [])
+            result = _theory_pack(Path(temp), data, [], data['title'])
             work = result.work_dirs[0]
+            self.assertIn('title: "测试卷\\n2026 年 6 月"', (work / 'problem.yaml').read_text(encoding='utf-8'))
             text = (work / 'problem_zh.md').read_text(encoding='utf-8')
             config = (work / 'testdata/config.yaml').read_text(encoding='utf-8')
             self.assertIn('+  ```cpp\n   res = f1 + f2;\n   f1 = f2;\n   f2 = res;\n   ```', text)

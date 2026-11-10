@@ -1,4 +1,5 @@
 """Python 单题题包校验与写盘；不调用 C++ 搬题姬的题包或生成器。"""
+import ast
 import re
 import secrets
 from pathlib import Path
@@ -54,12 +55,17 @@ def normalize_python_item(item) -> tuple[dict, list[str]]:
             if not isinstance(sample, dict):
                 issues.append(f'第 {index} 组样例格式不对')
                 continue
+            if 'input' not in sample or 'output' not in sample:
+                issues.append(f'第 {index} 组样例缺少输入或输出字段')
+                continue
             inp = str(sample.get('input') or '').replace('\r\n', '\n').replace('\r', '\n')
             out = str(sample.get('output') or '').replace('\r\n', '\n').replace('\r', '\n')
+            if re.fullmatch(
+                r'\s*[（(]?\s*(?:无输出|直接退出查询[，,、\s]*不显示任何数据)\s*[）)]?\s*[。.!！]?\s*',
+                out,
+            ):
+                out = ''
             explanation = str(sample.get('explanation') or '').strip()
-            if not inp.strip() or not out.strip():
-                issues.append(f'第 {index} 组样例输入或输出为空')
-                continue
             samples.append((inp, out, explanation))
 
     raw_tags = item.get('tags') if isinstance(item.get('tags'), list) else []
@@ -76,6 +82,30 @@ def normalize_python_item(item) -> tuple[dict, list[str]]:
     std_python = _strip_fence(str(item.get('std_python') or ''))
     if not std_python:
         issues.append('缺少完整 std_python')
+    else:
+        try:
+            std_tree = ast.parse(std_python)
+        except SyntaxError:
+            std_tree = None
+        if std_tree:
+            for node in ast.walk(std_tree):
+                if not (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Name)
+                    and node.func.id == 'input'
+                    and node.args
+                ):
+                    continue
+                try:
+                    prompt = ast.literal_eval(node.args[0])
+                except (ValueError, TypeError, SyntaxError):
+                    prompt = None
+                if isinstance(prompt, str) and not prompt.strip():
+                    continue
+                if isinstance(prompt, str) and any(prompt in sample[1] for sample in samples):
+                    continue
+                issues.append('std_python 的 input() 提示语会进入标准输出，但题目样例没有要求输出提示语；请改用 input() 读取')
+                break
     mkin_python = _strip_fence(str(item.get('mkin_python') or ''))
     if not re.search(r'\bdef\s+gen_test\s*\(\s*case\b', mkin_python):
         issues.append('mkin_python 须定义 gen_test(case)')

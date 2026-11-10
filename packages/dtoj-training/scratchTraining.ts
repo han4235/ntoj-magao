@@ -1301,6 +1301,8 @@ class ScratchCourseHandler extends DtojDataHandler {
                 description: course.description,
                 grade: course.grade,
                 kind: scratchLevels[courseKey] || '图形化',
+                sourceTag: tdoc.dtoj?.scratch?.sourceTag || '',
+                examPeriodTag: tdoc.dtoj?.scratch?.examPeriodTag || '',
                 sourceUrl: course.sourceUrl,
                 sourceNote: course.sourceNote || '',
                 stages: course.stages.length,

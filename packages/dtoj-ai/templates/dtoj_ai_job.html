@@ -248,6 +248,11 @@
     transform: translateX(-100%);
     animation: ai-bar 2.2s ease-in-out infinite;
   }
+  .ai-job-bar.is-measured span {
+    animation: none;
+    transform: none;
+    transition: width 0.25s ease-out;
+  }
   .ai-job-status-wrap.is-done .ai-job-bar,
   .ai-job-status-wrap.is-fail .ai-job-bar { display: none; }
   .ai-job-status-wrap.is-done .ai-job-pulse,
@@ -326,6 +331,18 @@
     word-break: break-word;
   }
   .ai-job-errors[hidden] { display: none; }
+  .ai-job-restart {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 10px 14px;
+    margin: -4px 0 20px;
+    color: #5f6b7a;
+    font-size: 13px;
+  }
+  .ai-job-restart[hidden] { display: none; }
+  .ai-job-restart label { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+  .ai-job-restart select { min-height: 34px; padding: 5px 28px 5px 9px; border: 1px solid #dbe2ec; border-radius: 8px; background: #fff; color: #334155; font: inherit; }
   .ai-job-errors-title {
     display: flex;
     align-items: center;
@@ -630,11 +647,11 @@
       </dl>
 
       <section id="ai-teaching-preview" data-apply="{{ url('dtoj_ai_job_apply_teaching', id=job.id) }}" hidden>
-        <h2>教学题草稿</h2>
-        <p>核对并修改标题和 Markdown 题面后，逐题确认导入。参考代码保留在任务页供教师查看。代码目前仅经过语法检查，请在题目编辑器中验收实际运行效果。</p>
+        <h2>{% if job.skill == 'python_turtle_import' %}Python 海龟题自动入库{% else %}教学题草稿{% endif %}</h2>
+        <p>Python 海龟题会自动导入题库；Python 作品题仍需预览确认。参考代码保留在任务页供教师查看，代码目前仅经过语法检查。</p>
         {% if job.payload and job.payload.problems %}
         {% for problem in job.payload.problems %}
-        <details><summary>{% if problem.importKind == 'python_turtle' or job.skill == 'python_turtle_import' %}Python 海龟题{% else %}Python 作品题{% endif %}草稿：{{ problem.title }}</summary><div class="typo">{{ problem.statement|markdown|safe }}</div></details>
+        {% if problem.importKind != 'python_turtle' and job.skill != 'python_turtle_import' %}<details><summary>Python 作品题草稿：{{ problem.title }}</summary><div class="typo">{{ problem.statement|markdown|safe }}</div></details>{% endif %}
         {% endfor %}
         {% endif %}
         <div data-teaching-problems></div>
@@ -654,6 +671,7 @@
         </div>
         <div class="ai-jump" id="ai-job-jump" aria-live="polite" role="status"></div>
         <p class="ai-job-hint" id="ai-job-hint">页面会自动刷新进度，请勿关闭本页</p>
+        <p class="ai-job-hint" id="ai-job-progress" role="status" hidden></p>
         <div class="ai-job-bar" id="ai-job-bar" aria-hidden="true"><span></span></div>
       </div>
 
@@ -680,6 +698,35 @@
         </p>
         <p class="ai-job-errors-body" id="ai-job-errors-body">{% if job.errors %}{{ job.errors|join('\n') }}{% endif %}</p>
       </div>
+      <form class="ai-job-restart" id="ai-job-resume" method="post" action="{{ url('dtoj_ai_job_resume', id=job.id) }}"{% if not job.resumable %} hidden{% endif %}>
+        <label>后续 AI 调用使用
+          <select name="model">
+            <option value="__keep__" selected>沿用原模型</option>
+            <option value="">系统默认</option>
+            <option value="deepseek-flash">DeepSeek Flash</option>
+            <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+            <option value="gemini-flash">Gemini Flash</option>
+            <option value="gpt-6-luna">gpt-6-luna</option>
+          </select>
+        </label>
+        <button class="button" type="submit">继续尝试</button>
+        <span>复用已提取的材料、模型回复和已完成题型，只继续处理失败步骤。</span>
+      </form>
+      <form class="ai-job-restart" id="ai-job-restart" method="post" action="{{ url('dtoj_ai_job_restart', id=job.id) }}"{% if not job.restartable %} hidden{% endif %}>
+        <label>重新开始使用
+          <select name="model">
+            <option value="__keep__" selected>沿用原模型</option>
+            <option value="">系统默认</option>
+            <option value="deepseek-flash">DeepSeek Flash</option>
+            <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+            <option value="gemini-flash">Gemini Flash</option>
+            <option value="gpt-6-luna">gpt-6-luna</option>
+          </select>
+        </label>
+        <button class="button" type="submit">重新开始任务</button>
+        <span>使用原始材料和选项创建新任务，当前失败记录会保留。</span>
+      </form>
+      {% if job.status == 'failed' and job.pids and job.pids.length %}<p class="ai-job-warnings">任务已生成题号，为避免重复入库，不能直接重启。请先核对已导入题目。</p>{% endif %}
 
       <div class="ai-job-warnings" id="ai-job-warnings" role="status" aria-live="polite"{% if not job.warnings or not job.warnings.length %} hidden{% endif %}>
         <p class="ai-job-warnings-title">
@@ -718,9 +765,14 @@
   const wrap = document.getElementById('ai-job-status-wrap');
   const jump = document.getElementById('ai-job-jump');
   const hint = document.getElementById('ai-job-hint');
+  const progressText = document.getElementById('ai-job-progress');
+  const bar = document.getElementById('ai-job-bar');
+  const barFill = bar.querySelector('span');
   const pill = document.getElementById('ai-job-pill');
   const stageRoot = document.getElementById('ai-job-stage');
   const errBox = document.getElementById('ai-job-errors');
+  const restartForm = document.getElementById('ai-job-restart');
+  const resumeForm = document.getElementById('ai-job-resume');
   let trainingCourses = [];
   try {
     const coursesNode = document.getElementById('ai-training-courses');
@@ -804,14 +856,76 @@
     if (!['python_work_import', 'python_turtle_import'].includes(jobSkill) && job.payload.kind !== 'mixed_exam') return;
     teachingRendered = true;
     preview.hidden = false;
+    const heading = preview.querySelector('h2');
+    const description = preview.querySelector(':scope > p');
+    const hasTurtleDraft = job.payload.problems.some(function (problem) {
+      const kind = problem.importKind || jobSkill;
+      return kind === 'python_turtle' || kind === 'python_turtle_import';
+    });
+    const hasWorkDraft = job.payload.problems.some(function (problem) {
+      const kind = problem.importKind || jobSkill;
+      return kind === 'python_work' || kind === 'python_work_import';
+    });
+    if (hasTurtleDraft && heading && description) {
+      heading.textContent = hasWorkDraft ? 'Python 海龟题自动入库 · Python 作品题预览' : 'Python 海龟题自动入库';
+      description.textContent = hasWorkDraft
+        ? '海龟题将自动写入题库并尝试加入对应考级课程；Python 作品题仍由教师预览确认。'
+        : '海龟题会自动写入题库，并按已识别的考级来源、级别和年月加入对应训练章节。';
+    }
     const list = preview.querySelector('[data-teaching-problems]');
+    let turtleImportQueue = Promise.resolve();
     job.payload.problems.forEach(function (problem, index) {
       const importKind = problem.importKind || jobSkill;
       const isTurtle = importKind === 'python_turtle' || importKind === 'python_turtle_import';
       const section = document.createElement('section');
       section.className = 'ai-teaching-problem';
       const type = document.createElement('p'); type.className = 'ai-teaching-type';
-      type.textContent = isTurtle ? 'Python 海龟题' : 'Python 作品题';
+      type.textContent = (isTurtle ? 'Python 海龟题' : 'Python 作品题')
+        + [problem.sourceTag, problem.examPeriodTag].filter(Boolean).map(function (tag) { return ' · ' + tag; }).join('');
+      if (isTurtle) {
+        const title = document.createElement('h3');
+        title.textContent = problem.title;
+        const reference = document.createElement('details');
+        reference.className = 'ai-teaching-reference';
+        const summary = document.createElement('summary'); summary.textContent = '查看参考代码与来源说明';
+        const code = document.createElement('pre'); code.className = 'ai-teaching-code'; code.textContent = problem.referenceCode;
+        const source = document.createElement('p'); source.className = 'ai-teaching-source'; source.textContent = problem.sourceNote;
+        reference.append(summary, code, source);
+        const actions = document.createElement('div'); actions.className = 'ai-teaching-actions';
+        const result = document.createElement('p'); result.className = 'ai-teaching-result';
+        result.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
+        const retry = document.createElement('button');
+        retry.type = 'button'; retry.className = 'button ai-teaching-import'; retry.textContent = '重试自动导入'; retry.hidden = true;
+        actions.append(result, retry);
+        section.append(type, title, reference, actions);
+        list.appendChild(section);
+        async function importTurtle() {
+          retry.hidden = true; retry.disabled = true; result.textContent = '正在自动导入题库，并匹配考级训练课程…';
+          try {
+            const form = new FormData(); form.append('index', String(index));
+            form.append('title', problem.title); form.append('content', problem.statement);
+            const response = await fetch(preview.dataset.apply, { method: 'POST', body: form, credentials: 'same-origin' });
+            const data = await response.json();
+            if (!response.ok || data.error) throw new Error((data.error && data.error.message) || data.error || '导入失败');
+            result.textContent = data.alreadyExisted ? '题目已在题库中。' : '题目已自动导入题库。';
+            if (data.courseUrl) result.append(' 已加入对应训练课程章节。');
+            if (data.courseWarning) result.append(' ' + data.courseWarning);
+            const link = document.createElement('a'); link.href = data.url; link.textContent = '打开题目'; result.append(' '); result.appendChild(link);
+            if (data.courseUrl) {
+              const courseLink = document.createElement('a'); courseLink.href = data.courseUrl; courseLink.textContent = '查看训练课程';
+              result.append(' '); result.appendChild(courseLink);
+            }
+          } catch (error) {
+            result.textContent = '自动导入失败：' + error.message;
+            retry.hidden = false;
+          } finally { retry.disabled = false; }
+        }
+        retry.addEventListener('click', function () {
+          turtleImportQueue = turtleImportQueue.then(importTurtle);
+        });
+        turtleImportQueue = turtleImportQueue.then(importTurtle);
+        return;
+      }
       const titleLabel = document.createElement('label');
       titleLabel.className = 'ai-teaching-label';
       titleLabel.textContent = '题目 ' + (index + 1) + ' 标题';
@@ -833,7 +947,13 @@
       let courseSelect = null;
       let chapterSelect = null;
       let courseControls = null;
-      const compatibleCourses = trainingCourses.filter(function (course) { return course.task === (isTurtle ? 'turtle' : 'teach'); });
+      const levelMatch = /^Python([一二三四五六七八])级$/.exec(problem.pythonLevelTag || '');
+      const examCourseTitle = ['CIE', 'GESP'].includes(problem.sourceTag) && levelMatch
+        ? problem.sourceTag + ' Python ' + levelMatch[1] + '级考试训练' : '';
+      const compatibleCourses = trainingCourses.filter(function (course) {
+        if (course.task === (isTurtle ? 'turtle' : 'teach')) return true;
+        return course.task === 'comprehensive' && examCourseTitle && course.title === examCourseTitle;
+      });
       if (compatibleCourses.length) {
         courseControls = document.createElement('div'); courseControls.className = 'ai-teaching-course';
         const courseLabel = document.createElement('label'); courseLabel.className = 'ai-teaching-label'; courseLabel.textContent = '训练课程（可选）';
@@ -861,6 +981,19 @@
           chapterSelect.disabled = !course.chapters || !course.chapters.length;
         });
         courseControls.append(courseLabel, chapterLabel);
+        if (examCourseTitle && problem.examPeriodTag) {
+          const matchingCourse = compatibleCourses.find(function (course) {
+            return course.task === 'comprehensive' && course.title === examCourseTitle;
+          });
+          if (matchingCourse) {
+            courseSelect.value = matchingCourse.id;
+            courseSelect.dispatchEvent(new Event('change'));
+            const matchingChapter = Array.from(chapterSelect.options).find(function (option) {
+              return option.textContent === problem.examPeriodTag;
+            });
+            if (matchingChapter) chapterSelect.value = matchingChapter.value;
+          }
+        }
       }
       const actions = document.createElement('div'); actions.className = 'ai-teaching-actions';
       const button = document.createElement('button'); button.type = 'button'; button.className = 'button ai-teaching-import'; button.textContent = '确认导入这道题';
@@ -911,7 +1044,16 @@
     const pids = pidsByType.python_programming;
     if (pythonCourseRendered || (job.phase || job.status) !== 'done' || !section || !controls || !Array.isArray(pids) || !pids.length) return;
     pythonCourseRendered = true; section.hidden = false;
-    const courses = trainingCourses.filter(function (course) { return course.task === 'program'; });
+    const sourceTag = (job.payload && job.payload.sourceTag) || '';
+    const levelTag = (job.payload && job.payload.pythonLevelTag) || '';
+    const periodTag = (job.payload && job.payload.examPeriodTag) || '';
+    const levelMatch = /^Python([一二三四五六七八])级$/.exec(levelTag);
+    const examCourseTitle = ['CIE', 'GESP'].includes(sourceTag) && levelMatch
+      ? sourceTag + ' Python ' + levelMatch[1] + '级考试训练' : '';
+    const courses = trainingCourses.filter(function (course) {
+      if (course.task === 'program') return true;
+      return course.task === 'comprehensive' && examCourseTitle && course.title === examCourseTitle;
+    });
     if (!courses.length) {
       controls.textContent = '目前没有可选的 Python 编程训练课程；题目仍已导入题库。';
       return;
@@ -939,6 +1081,19 @@
       });
       chapterSelect.disabled = !course.chapters || !course.chapters.length;
     });
+    if (examCourseTitle && periodTag) {
+      const matchingCourse = courses.find(function (course) {
+        return course.task === 'comprehensive' && course.title === examCourseTitle;
+      });
+      if (matchingCourse) {
+        courseSelect.value = matchingCourse.id;
+        courseSelect.dispatchEvent(new Event('change'));
+        const matchingChapter = Array.from(chapterSelect.options).find(function (option) {
+          return option.textContent === periodTag;
+        });
+        if (matchingChapter) chapterSelect.value = matchingChapter.value;
+      }
+    }
     const actions = document.createElement('div'); actions.className = 'ai-teaching-actions';
     const button = document.createElement('button'); button.type = 'button'; button.className = 'button ai-teaching-import'; button.textContent = '加入训练课程';
     const result = document.createElement('p'); result.className = 'ai-teaching-result'; result.setAttribute('role', 'status'); result.setAttribute('aria-live', 'polite');
@@ -961,6 +1116,8 @@
   function render(job) {
     if (job) { renderTeaching(job); renderMixedSummary(job); renderPythonProgrammingCourse(job); }
     const st = resolveStatus(job);
+    if (restartForm) restartForm.hidden = !(st === 'failed' && job.restartable);
+    if (resumeForm) resumeForm.hidden = !(st === 'failed' && job.resumable);
     const label = labels[st] || st;
     const active = st === 'queued' || st === 'running' || st === 'importing';
     const wrapClass =
@@ -986,10 +1143,16 @@
     } else if (st === 'done' && jobSkill === 'problem_sample_regen') {
       hint.textContent = job.applied ? '题面样例与 25 组 testdata 已写入本题' : '正在写入题面与全部测试数据…';
     } else if (st === 'done' && job.payload && job.payload.kind === 'mixed_exam') {
-      hint.textContent = '已按题型导入理论卷和编程题；Python 教学题请预览后逐题确认';
-    } else if (st === 'done' && ['python_work_import', 'python_turtle_import'].includes(jobSkill)) hint.textContent = '教学题草稿已生成，请核对草稿并确认导入';
+      const problems = job.payload.problems || [];
+      const hasTurtle = problems.some(function (problem) { return (problem.importKind || '') === 'python_turtle'; });
+      const hasWork = problems.some(function (problem) { return (problem.importKind || '') === 'python_work'; });
+      hint.textContent = hasTurtle && hasWork
+        ? '海龟题正在自动导入题库；Python 作品题请预览后确认'
+        : hasTurtle ? 'Python 海龟题正在自动导入题库并匹配训练课程' : '已按题型导入试卷题目';
+    } else if (st === 'done' && jobSkill === 'python_turtle_import') hint.textContent = 'Python 海龟题正在自动导入题库并匹配训练课程';
+    else if (st === 'done' && jobSkill === 'python_work_import') hint.textContent = 'Python 作品题草稿已生成，请预览并确认导入';
     else if (st === 'done') hint.textContent = '题目已生成，可到题库查看';
-    else if (st === 'failed') hint.textContent = '请查看下方错误信息，修正材料后重新提交';
+    else if (st === 'failed') hint.textContent = '请查看下方错误信息；可修复的 Python 样例校验会自动续试，也可重新开始任务';
     else if (st === 'importing') hint.textContent = '正在写入青石题库…';
     else if (st === 'queued') hint.textContent = '等待 ai-server 接单…';
     else if (st === 'running' && jobSkill === 'problem_sample_regen') hint.textContent = '搬题姬流程：模型生成标程与 mkin.h，随后 mkdata 编译生成 25 组数据…';
@@ -997,6 +1160,17 @@
     else if (st === 'running' && jobSkill === 'problem_solution' && jobLanguage === 'python') hint.textContent = 'Python 题解流程：整理思路、说明算法步骤并生成一份完整代码…';
     else if (st === 'running' && jobSkill === 'problem_solution') hint.textContent = '题解流程：模型分档推导、给多版完整代码，再逐项结构自检…';
     else hint.textContent = '正在解析材料并调用模型…';
+
+    const progress = (st === 'running' || st === 'importing') && job.progress;
+    const stage = typeof progress?.stage === 'string' ? progress.stage : '';
+    const measured = !!stage && Number.isInteger(progress.completed) && Number.isInteger(progress.total)
+      && progress.total > 0 && progress.completed >= 0 && progress.completed <= progress.total;
+    const progressLabel = measured ? `${stage} · 已完成 ${progress.completed} / ${progress.total} 批` : stage;
+    hint.hidden = !!progressLabel;
+    progressText.hidden = !progressLabel;
+    if (progressText.textContent !== progressLabel) progressText.textContent = progressLabel;
+    bar.classList.toggle('is-measured', measured);
+    barFill.style.width = measured ? `${100 * progress.completed / progress.total}%` : '';
 
     if (job.errors && job.errors.length) {
       errBox.hidden = false;

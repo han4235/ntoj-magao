@@ -87,6 +87,74 @@ _OCR_LANG = 'chi_sim+eng'
 _OCR_MIN_AVG_CONFIDENCE = 48.0
 _OCR_MIN_TOKEN_CONFIDENCE = 25.0
 _MAX_OCR_REGIONS = 128
+_FULL_PAGE_OCR_SCALE = 2.0
+
+
+def pdf_page_count(pdf_path: Path) -> int:
+    """Return the number of pages in a PDF for scan-OCR progress reporting."""
+    try:
+        import pymupdf
+    except ImportError as exc:
+        raise PdfTextOcrError('缺少 PyMuPDF，无法渲染扫描版 PDF') from exc
+    try:
+        document = pymupdf.open(str(pdf_path))
+    except Exception as exc:
+        raise PdfTextOcrError(f'无法读取 PDF 页面: {exc}') from exc
+    try:
+        return document.page_count
+    finally:
+        document.close()
+
+
+def ocr_pdf_page(pdf_path: Path, page_index: int) -> str:
+    """Render one scanned PDF page and OCR it locally with Chinese and English."""
+    try:
+        import pymupdf
+    except ImportError as exc:
+        raise PdfTextOcrError('缺少 PyMuPDF，无法渲染扫描版 PDF') from exc
+    try:
+        document = pymupdf.open(str(pdf_path))
+    except Exception as exc:
+        raise PdfTextOcrError(f'无法读取 PDF 页面: {exc}') from exc
+    try:
+        if page_index < 0 or page_index >= document.page_count:
+            raise PdfTextOcrError(f'PDF 第 {page_index + 1} 页不存在')
+        page = document.load_page(page_index)
+        image = page.get_pixmap(
+            matrix=pymupdf.Matrix(_FULL_PAGE_OCR_SCALE, _FULL_PAGE_OCR_SCALE),
+            alpha=False,
+        ).tobytes('png')
+    except PdfTextOcrError:
+        raise
+    except Exception as exc:
+        raise PdfTextOcrError(f'渲染 PDF 第 {page_index + 1} 页失败: {exc}') from exc
+    finally:
+        document.close()
+
+    try:
+        process = subprocess.run(
+            [
+                'tesseract', 'stdin', 'stdout', '--oem', '1', '--psm', '6',
+                '-l', _OCR_LANG, '-c', 'preserve_interword_spaces=1',
+            ],
+            input=image,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=60,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise PdfTextOcrError('容器中未安装 Tesseract') from exc
+    except subprocess.TimeoutExpired as exc:
+        raise PdfTextOcrError(f'PDF 第 {page_index + 1} 页整页 OCR 超时') from exc
+    except Exception as exc:
+        raise PdfTextOcrError(f'无法执行 PDF 第 {page_index + 1} 页整页 OCR: {exc}') from exc
+    if process.returncode != 0:
+        detail = process.stderr.decode('utf-8', 'replace').strip()[:240]
+        raise PdfTextOcrError(
+            f'PDF 第 {page_index + 1} 页整页 OCR 失败: {detail or process.returncode}'
+        )
+    return process.stdout.decode('utf-8', 'replace').strip()
 
 
 def locate_pdf_text_gaps(pdf_path: Path) -> tuple[list[PdfTextGapRegion], list[str]]:

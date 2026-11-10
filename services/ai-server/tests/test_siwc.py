@@ -202,8 +202,8 @@ class SIWCResponsesTests(unittest.TestCase):
             def access_token(self, force_refresh=False):
                 return 'access-token'
 
-        client = siwc.ChatGPTPlanClient(Store())
         with patch.dict(os.environ, {'CHATGPT_PLAN_MODEL': 'gpt-6-luna'}):
+            client = siwc.ChatGPTPlanClient(Store())
             with self.assertRaisesRegex(siwc.SIWCError, '配图提示不能为空'):
                 client.generate_image('  ')
             stream = b'data: {"type":"response.completed","response":{"output":[]}}\n\n'
@@ -257,7 +257,7 @@ class LlmProviderRoutingTests(unittest.TestCase):
             def __init__(self, store=None, model=None):
                 self.model = model
 
-            def chat(self, _messages):
+            def chat(self, _messages, timeout=None):
                 return self.model
 
         models = ('gpt-6-luna',)

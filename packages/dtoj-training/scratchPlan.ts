@@ -603,6 +603,8 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
                     courseKey,
                     grade: brief.audience,
                     sourceNote: '',
+                    sourceTag: ['CIE', 'GESP'].includes(brief.sourceTag) ? brief.sourceTag : '',
+                    examPeriodTag: /^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(brief.examPeriodTag || '') ? brief.examPeriodTag : '',
                     stageCount: chapters.length,
                     lessonCount: chapters.length,
                 },

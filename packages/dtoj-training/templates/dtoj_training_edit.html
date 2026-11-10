@@ -307,9 +307,10 @@
                 <option value="turtle"{% if pythonTask == 'turtle' %} selected{% endif %}>Python海龟画图题</option>
                 <option value="program"{% if pythonTask == 'program' %} selected{% endif %}>Python编程题</option>
                 <option value="teach"{% if pythonTask == 'teach' %} selected{% endif %}>Python作品题</option>
+                <option value="comprehensive"{% if pythonTask == 'comprehensive' %} selected{% endif %}>综合</option>
               </select>
             </label>
-            <p class="dtoj-plan-note" data-python-task-note{% if language != 'python' %} hidden{% endif %}>海龟画图题、编程题和作品题都按章节从题库选题。作品题的页面按课时来排。</p>
+            <p class="dtoj-plan-note" data-python-task-note{% if language != 'python' %} hidden{% endif %}>可按章节混合编程、理论、海龟画图等 Python 题型；作品题的页面按课时来排。</p>
             <div class="dtoj-plan-meta">
               <div class="dtoj-tag-field" data-field="direction">
                 <span>{{ directionLabel }}</span>
@@ -587,6 +588,27 @@
             if ((tries || 0) > 200) return;
             window.setTimeout(function () { waitForPicker((tries || 0) + 1); }, 50);
           }(0));
+          form.addEventListener('submit', function () {
+            form.querySelectorAll('.dtoj-chapter').forEach(function (chapter) {
+              var input = chapter.querySelector('input.dtoj-pids');
+              var api = window.HydroExports;
+              var instance = api && api.ProblemSelectAutoComplete && api.$ && input
+                ? api.ProblemSelectAutoComplete.get(api.$(input))
+                : null;
+              if (instance) {
+                var selected = instance.value();
+                if (Array.isArray(selected)) {
+                  input.value = selected.map(function (item) {
+                    if (item && typeof item === 'object') return item.docId || item.pid || item.id || item._id || item.value || '';
+                    return item == null ? '' : String(item);
+                  }).filter(Boolean).join(' ');
+                }
+              }
+              var editor = chapter.querySelector('.cm-content[contenteditable="true"]');
+              var note = chapter.querySelector('textarea[name="chapterNote"]');
+              if (editor && note) note.value = editor.innerText || '';
+            });
+          });
           var ask = document.getElementById('dtoj-plan-ask-delete');
           var dialog = document.getElementById('dtoj-plan-dialog');
           if (ask && dialog) {

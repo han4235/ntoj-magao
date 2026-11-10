@@ -2,6 +2,7 @@
 
 路由：`GESP{n}级理论` → `GESP{n}级理论训练`（章节=认证场次）；
 `官方真题` + `GESP{n}级` → `GESP{n}级真题训练`（章节=算法大类）；
+`CIE/GESP` + `Python{n}级` + 考试年月 → `{来源} Python {n}级考试训练`（章节=年月）；
 其余 → 算法专题课程（课程=算法大类标签）。
 
 章节命名分两套体系：`GESP真题训练` / `理论训练` 的章节是扁平知识点与认证场次，缺则新建；
@@ -27,7 +28,9 @@ TRAINING_DOC_TYPE = 40
 THEORY_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级理论$')
 LEVEL_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级$')
 THEORY_TITLE_RE = re.compile(r'^GESP(20\d{2})(\d{2})([一二三四五六七八])级客观题(模拟题)?')
-SKIP_TAGS = {'官方真题', '其他', '理论', 'CSP-J', 'CSP-S'}
+PYTHON_LEVEL_RE = re.compile(r'^Python([一二三四五六七八])级$')
+EXAM_PERIOD_RE = re.compile(r'^((?:19|20)\d{2})年(0?[1-9]|1[0-2])月$')
+SKIP_TAGS = {'官方真题', '其他', '理论', 'CSP-J', 'CSP-S', 'CIE', 'GESP'}
 
 # 子类标签 → 大类标签；表外的标签本身即大类
 SUBCLASS_MAJOR = {
@@ -54,11 +57,26 @@ def plan(tags: list[str], title: str) -> list[dict]:
     """标签 → [{course, kind, direction, chapter, major, algo}]。
 
     一道题最多归一门算法课程（站内现状：非 GESP 课程之间不重复）；
-    带 `GESP{n}级` 等级标签的归入对应的 `GESP{n}级真题训练`（章节=算法大类，缺则新建）。
+    带 CIE/GESP 来源、Python 级别和考试年月的题进入对应 Python 综合考级课程；
+    其他带 `GESP{n}级` 等级标签的题归入 `GESP{n}级真题训练`。
     `chapter` 对教材类课程只是候选话题名，落库前还要在既有章节里解析（见 `resolve_chapter`）。
     """
-    theory = next((m for t in tags if (m := THEORY_TAG_RE.match(str(t)))), None)
-    level = next((m for t in tags if (m := LEVEL_TAG_RE.match(str(t)))), None)
+    clean_tags = [str(t).strip() for t in tags]
+    python_level = next((m for t in clean_tags if (m := PYTHON_LEVEL_RE.match(t))), None)
+    period = next((m for t in clean_tags if (m := EXAM_PERIOD_RE.match(t))), None)
+    python_exam_source = next((t for t in clean_tags if t in {'CIE', 'GESP'}), None)
+    if python_exam_source and python_level and period:
+        month = f'{period.group(1)}年{int(period.group(2)):02d}月'
+        level = python_level.group(1)
+        return [{'course': f'{python_exam_source} Python {level}级考试训练',
+                 'kind': 'Python考级综合训练', 'direction': f'{python_exam_source}等考',
+                 'chapter': month, 'major': '', 'algo': []}]
+    # Python 题只进入明确识别出的 CIE/GESP 考级训练，不能误投 C++ 算法专题。
+    if any(t == 'Python' or t.startswith('Python') for t in clean_tags):
+        return []
+
+    theory = next((m for t in clean_tags if (m := THEORY_TAG_RE.match(t))), None)
+    level = next((m for t in clean_tags if (m := LEVEL_TAG_RE.match(t))), None)
 
     if theory:
         course = f'GESP{theory.group(1)}级理论训练'
@@ -69,8 +87,8 @@ def plan(tags: list[str], title: str) -> list[dict]:
         return [{'course': course, 'kind': 'GESP理论训练', 'direction': 'GESP',
                  'chapter': chapter, 'major': '', 'algo': []}]
 
-    algo = [str(t) for t in tags if str(t) not in SKIP_TAGS
-            and not LEVEL_TAG_RE.match(str(t)) and not THEORY_TAG_RE.match(str(t))]
+    algo = [t for t in clean_tags if t not in SKIP_TAGS
+            and not LEVEL_TAG_RE.match(t) and not THEORY_TAG_RE.match(t)]
     if not algo:
         return []
     major = SUBCLASS_MAJOR.get(algo[0], algo[0])
@@ -81,13 +99,28 @@ def plan(tags: list[str], title: str) -> list[dict]:
     if level:
         return [{'course': f'GESP{level.group(1)}级真题训练', 'kind': 'GESP真题训练',
                  'direction': 'GESP', 'chapter': major, 'major': major, 'algo': algo}]
-    direction = 'CSP-S' if 'CSP-S' in tags else (
-        'CSP-J' if 'CSP-J' in tags else (
+    direction = 'CSP-S' if 'CSP-S' in clean_tags else (
+        'CSP-J' if 'CSP-J' in clean_tags else (
             'CSP-S' if major in CSP_S_MAJORS else 'CSP-J'
         )
     )
     return [{'course': major, 'kind': '算法专题', 'direction': direction,
              'chapter': chapter, 'major': major, 'algo': algo}]
+
+
+def python_exam_target(source_tag: str, python_level_tag: str, exam_period_tag: str) -> dict | None:
+    """由已核对的原卷元数据生成 CIE/GESP Python 综合考级课程目标。"""
+    level = PYTHON_LEVEL_RE.fullmatch(str(python_level_tag or '').strip())
+    period = EXAM_PERIOD_RE.fullmatch(str(exam_period_tag or '').strip())
+    if source_tag not in {'CIE', 'GESP'} or not level or not period:
+        return None
+    month = f'{period.group(1)}年{int(period.group(2)):02d}月'
+    numeral = level.group(1)
+    return {
+        'course': f'{source_tag} Python {numeral}级考试训练',
+        'kind': 'Python考级综合训练', 'direction': f'{source_tag}等考',
+        'chapter': month, 'major': '', 'algo': [],
+    }
 
 
 def resolve_chapter(chapters: list[str], target: dict) -> tuple[str | None, str]:
@@ -140,6 +173,8 @@ print(JSON.stringify(m));
 
 
 def _load_problems_pymongo(pids: list[str], doc_ids: list[int]) -> dict[str, dict]:
+    if not pids and not doc_ids:
+        return {}
     from pymongo import MongoClient
 
     query: dict = {'domainId': DOMAIN, 'docType': PROBLEM_DOC_TYPE, '$or': []}
@@ -164,6 +199,31 @@ def _load_problems_pymongo(pids: list[str], doc_ids: list[int]) -> dict[str, dic
 
 def read_problems(pids: list[str], doc_ids: list[int]) -> dict[str, dict]:
     return _load_problems_pymongo(pids, doc_ids) if _mongo_uri() else load_problems(pids, doc_ids)
+
+
+def merge_problem_tags(doc: dict, tags: list[str]) -> bool:
+    """为由原卷元数据确认的题目补齐来源、级别与考试年月标签。"""
+    tags = list(dict.fromkeys(str(tag).strip() for tag in tags if str(tag).strip()))
+    if not tags:
+        return False
+    query = {'domainId': DOMAIN, 'docType': PROBLEM_DOC_TYPE, 'docId': doc['docId']}
+    if _mongo_uri():
+        from pymongo import MongoClient
+
+        client = MongoClient(_mongo_uri(), serverSelectionTimeoutMS=8000)
+        try:
+            result = client['hydro']['document'].update_one(query, {'$addToSet': {'tag': {'$each': tags}}})
+            return bool(result.modified_count)
+        finally:
+            client.close()
+    js = f"""
+const result = db.document.updateOne(
+  {{ domainId: {json.dumps(DOMAIN)}, docType: {PROBLEM_DOC_TYPE}, docId: {json.dumps(doc['docId'])} }},
+  {{ $addToSet: {{ tag: {{ $each: {json.dumps(tags, ensure_ascii=False)} }} }} }}
+);
+print(JSON.stringify({{ modified: result.modifiedCount }}));
+"""
+    return bool(json.loads(_mongosh(js).splitlines()[-1]).get('modified'))
 
 
 def _course_chapters_mongosh(course: str) -> list[str] | None:
@@ -302,7 +362,12 @@ if (!t) {{
     return json.loads(_mongosh(js).splitlines()[-1])
 
 
-def classify(pids: list[str], doc_ids: list[int] | None = None, dry_run: bool = False) -> list[str]:
+def classify(
+    pids: list[str],
+    doc_ids: list[int] | None = None,
+    dry_run: bool = False,
+    exam_context: dict | None = None,
+) -> list[str]:
     """归类一批题号，返回可读的结果行；未入库的标识跳过。"""
     doc_ids = doc_ids or []
     keys = [f'pid:{p}' for p in pids] + [f'doc:{d}' for d in doc_ids]
@@ -320,12 +385,26 @@ def classify(pids: list[str], doc_ids: list[int] | None = None, dry_run: bool = 
         if not doc:
             lines.append(f'{key} 未入库，已跳过')
             continue
-        targets = plan([str(t) for t in doc['tag']], str(doc['title'] or ''))
+        context_target = python_exam_target(
+            str((exam_context or {}).get('source_tag') or ''),
+            str((exam_context or {}).get('python_level_tag') or ''),
+            str((exam_context or {}).get('exam_period_tag') or ''),
+        )
+        if context_target and not dry_run:
+            exam_tags = [
+                str((exam_context or {}).get(key) or '')
+                for key in ('source_tag', 'python_level_tag', 'exam_period_tag')
+            ]
+            merge_problem_tags(doc, exam_tags)
+        targets = [context_target] if context_target else plan([str(t) for t in doc['tag']], str(doc['title'] or ''))
         if not targets:
             lines.append(f'{key} 无可用算法标签，未归类')
             continue
         for target in targets:
             course = target['course']
+            if target['kind'] == 'Python考级综合训练' and chapters_of(course) is None:
+                lines.append(f'{key} ⊘ 未归类：Python 考级综合训练「{course}」不存在，请先建立对应课程')
+                continue
             if target['kind'] in EDU_KINDS:
                 chapters = chapters_of(course)
                 if chapters is None:
@@ -357,11 +436,19 @@ def _main() -> int:
     ap = argparse.ArgumentParser(description='题目入库后按标签归入训练课程')
     ap.add_argument('--pid', action='append', default=[], help='平台题号，可重复（如 aip3f2a1b）')
     ap.add_argument('--doc-id', action='append', type=int, default=[], help='题目 docId，可重复')
+    ap.add_argument('--source-tag', default='', help='原卷来源标签，例如 CIE')
+    ap.add_argument('--python-level-tag', default='', help='Python 考级标签，例如 Python一级')
+    ap.add_argument('--exam-period-tag', default='', help='考级年月，例如 2025年06月')
     ap.add_argument('--dry-run', action='store_true', help='只打印归类结果，不写库')
     args = ap.parse_args()
     if not args.pid and not args.doc_id:
         ap.error('至少给一个 --pid 或 --doc-id')
-    for line in classify(args.pid, args.doc_id, args.dry_run):
+    exam_context = {
+        'source_tag': args.source_tag,
+        'python_level_tag': args.python_level_tag,
+        'exam_period_tag': args.exam_period_tag,
+    }
+    for line in classify(args.pid, args.doc_id, args.dry_run, exam_context):
         print(line, file=sys.stderr if '未归类' in line else sys.stdout)
     return 0
 

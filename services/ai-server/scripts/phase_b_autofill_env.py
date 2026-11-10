@@ -61,7 +61,7 @@ def main() -> int:
     base = base.rstrip('/')
     if base == 'https://api.deepseek.com':
         base = 'https://api.deepseek.com/v1'
-    model = prev.get('LLM_MODEL') or os.environ.get('LLM_MODEL') or 'gemini-flash'
+    model = prev.get('LLM_MODEL') or os.environ.get('LLM_MODEL') or 'gpt-6-luna'
     vision_model = prev.get('LLM_VISION_MODEL') or os.environ.get('LLM_VISION_MODEL') or 'deepseek-flash'
     gemini_key = prev.get('GEMINI_API_KEY') or os.environ.get('GEMINI_API_KEY', '')
     gemini_flash = prev.get('GEMINI_FLASH_MODEL') or os.environ.get('GEMINI_FLASH_MODEL', 'gemini-3.8-flash')

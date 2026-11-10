@@ -170,6 +170,14 @@
   }
   .ai-jobs td { padding: 12px 8px; border-top: 1px solid rgba(30, 41, 59, 0.09); vertical-align: middle; color: #111827; }
   .ai-jobs td a { color: #1e40af; }
+  .ai-jobs .ai-row-actions { white-space: nowrap; }
+  .ai-jobs .ai-row-action-form { display: inline-flex; align-items: center; gap: 7px; margin-left: 10px; }
+  .ai-jobs .ai-row-action-form[hidden], .ai-jobs .ai-row-actions [hidden] { display: none; }
+  .ai-jobs .ai-row-action-form select { max-width: 132px; padding: 5px 22px 5px 7px; border: 1px solid #dbe2ec; border-radius: 7px; background: #fff; color: #475569; font: inherit; font-size: 12px; }
+  .ai-jobs .ai-restart { border: 0; padding: 0; background: none; color: #1e40af; font: inherit; cursor: pointer; }
+  .ai-jobs .ai-restart:hover { text-decoration: underline; }
+  .ai-jobs .ai-resume { border: 0; padding: 0; background: none; color: #166534; font: inherit; cursor: pointer; }
+  .ai-jobs .ai-resume:hover { text-decoration: underline; }
   /* 材料可能是长文件名或整条链接，限宽加省略号，别把表格撑出横向滚动 */
   .ai-jobs td.ai-material { max-width: 300px; }
   .ai-jobs td.ai-material a,
@@ -605,7 +613,21 @@
               {% elif job.status == 'running' or job.status == 'importing' %}<span class="ai-pill ai-pill-run">{% if job.status == 'running' %}处理中{% else %}导入中{% endif %}</span>
               {% else %}{{ job.status }}{% endif %}
             </td>
-            <td><a href="{{ url('dtoj_ai_job', id=job.id) }}">查看</a></td>
+            <td class="ai-row-actions">
+              <a href="{{ url('dtoj_ai_job', id=job.id) }}">查看</a>
+              <form class="ai-row-action-form" method="post" action="{{ url('dtoj_ai_job_resume', id=job.id) }}" data-action-form{% if not job.resumable and not job.restartable %} hidden{% endif %}>
+                <select name="model" aria-label="续试或重新开始时使用的 AI 模型">
+                  <option value="__keep__" selected>沿用原模型</option>
+                  <option value="">系统默认</option>
+                  <option value="deepseek-flash">DeepSeek Flash</option>
+                  <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+                  <option value="gemini-flash">Gemini Flash</option>
+                  <option value="gpt-6-luna">gpt-6-luna</option>
+                </select>
+                <button class="ai-resume" type="submit" data-resume-action{% if not job.resumable %} hidden{% endif %}>继续尝试</button>
+                <button class="ai-restart" type="submit" formaction="{{ url('dtoj_ai_job_restart', id=job.id) }}" data-restart-action{% if not job.restartable %} hidden{% endif %}>重新开始</button>
+              </form>
+            </td>
           </tr>
           {% endfor %}
         </tbody>
@@ -629,7 +651,7 @@
           // 这一行不能一直挂着「处理中」，标个失效就收工。
           gone: ['已失效', 'ai-pill-wait'],
         };
-        var cells = Array.prototype.slice.call(box.querySelectorAll('[data-job-id]'));
+        var cells = Array.prototype.slice.call(box.querySelectorAll('td[data-job-id]'));
 
         function paint(cell, status) {
           var spec = PILL[status];
@@ -655,11 +677,12 @@
           }).then(function (data) {
             if (data.error) throw new Error(data.error);
             var by = {};
-            (data.jobs || []).forEach(function (j) { by[j.id] = j.status; });
+            (data.jobs || []).forEach(function (j) { by[j.id] = j; });
             var left = 0;
             cells.forEach(function (cell) {
               var id = cell.getAttribute('data-job-id');
-              var st = by[id];
+              var liveJob = by[id];
+              var st = liveJob && liveJob.status;
               var live = LIVE[cell.getAttribute('data-status')];
               // 返回里没有这个任务，而我们还在等它——多半是 ai-server 重启过，内存队列丢了
               if (!st && live) st = 'gone';
@@ -667,6 +690,12 @@
                 cell.setAttribute('data-status', st);
                 paint(cell, st);
               }
+              var actionForm = cell.parentElement.querySelector('[data-action-form]');
+              if (actionForm) actionForm.hidden = !(liveJob && (liveJob.restartable || liveJob.resumable));
+              var action = cell.parentElement.querySelector('[data-restart-action]');
+              if (action) action.hidden = !(liveJob && liveJob.restartable);
+              var resume = cell.parentElement.querySelector('[data-resume-action]');
+              if (resume) resume.hidden = !(liveJob && liveJob.resumable);
               if (LIVE[cell.getAttribute('data-status')]) left += 1;
             });
             if (left) setTimeout(tick, 3000);

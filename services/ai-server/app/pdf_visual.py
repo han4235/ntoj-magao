@@ -4,12 +4,14 @@ import base64
 import json
 import os
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 
 VISION_MODEL = os.environ.get('LLM_VISION_MODEL', 'deepseek-flash').strip() or 'deepseek-flash'
 VISION_BATCH_SIZE = 6
+VISION_MAX_CONCURRENT_BATCHES = 3
 MAX_REGIONS_PER_PDF = 96
 MAX_INLINE_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_BATCH_IMAGE_BYTES = 12 * 1024 * 1024
@@ -215,14 +217,15 @@ def _parse_json_object(raw: str) -> dict:
     return value
 
 
-async def recognize_pdf_visual_regions(pdf_path: Path, llm) -> tuple[list[dict], dict[str, PdfVisualRegion], list[str]]:
-    regions = extract_pdf_visual_regions(pdf_path)
+async def recognize_pdf_visual_regions(
+    pdf_path: Path, llm, on_progress: Callable[[int, int], None] | None = None,
+) -> tuple[list[dict], dict[str, PdfVisualRegion], list[str]]:
+    regions = await asyncio.to_thread(extract_pdf_visual_regions, pdf_path)
     logs: list[str] = []
     if not regions:
         return [], {}, ['PDF视觉核对：没有检测到嵌入图片或公式/图表候选区域']
 
     by_id = {region.region_id: region for region in regions}
-    corrections: list[dict] = []
     image_count = sum(region.kind == 'embedded_image' for region in regions)
     text_crop_count = len(regions) - image_count
     logs.append(
@@ -244,7 +247,8 @@ async def recognize_pdf_visual_regions(pdf_path: Path, llm) -> tuple[list[dict],
     if batch:
         batches.append(batch)
 
-    for batch in batches:
+    async def recognize_batch(batch: list[PdfVisualRegion]) -> list[dict]:
+        corrections: list[dict] = []
         content = [{
             'type': 'text',
             'text': (
@@ -300,7 +304,7 @@ async def recognize_pdf_visual_regions(pdf_path: Path, llm) -> tuple[list[dict],
                 raise PdfVisualRecognitionError('视觉模型 corrections 中有无效条目')
             region_id = str(row.get('region_id') or '')
             content_text = str(row.get('content') or '').strip()
-            if region_id not in by_id or not content_text:
+            if region_id not in expected_ids or not content_text:
                 raise PdfVisualRecognitionError('视觉模型返回了无效区域或空补充内容')
             try:
                 confidence = float(row.get('confidence', 0))
@@ -313,6 +317,29 @@ async def recognize_pdf_visual_regions(pdf_path: Path, llm) -> tuple[list[dict],
                 'content': content_text[:1200],
                 'confidence': confidence,
             })
+        return corrections
+
+    limit = asyncio.Semaphore(VISION_MAX_CONCURRENT_BATCHES)
+    completed = 0
+    if on_progress:
+        on_progress(completed, len(batches))
+
+    async def run_batch(batch: list[PdfVisualRegion]) -> list[dict]:
+        nonlocal completed
+        async with limit:
+            rows = await recognize_batch(batch)
+            completed += 1
+            if on_progress:
+                on_progress(completed, len(batches))
+            return rows
+
+    # Wait for in-flight calls to finish before leaving this stage. Keep source order.
+    results = await asyncio.gather(*(run_batch(batch) for batch in batches), return_exceptions=True)
+    corrections = []
+    for result in results:
+        if isinstance(result, BaseException):
+            raise result
+        corrections.extend(result)
 
     unique: list[dict] = []
     seen: set[tuple[str, str]] = set()

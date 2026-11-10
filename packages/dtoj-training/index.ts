@@ -17,7 +17,7 @@ const blankChapter = { title: '', note: '', pids: '' };
 type TrainingLanguage = 'cpp' | 'python' | 'scratch';
 const luoguLevels = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
 
-const pythonTasks = ['turtle', 'program', 'teach'] as const;
+const pythonTasks = ['turtle', 'program', 'teach', 'comprehensive'] as const;
 type PythonTask = typeof pythonTasks[number];
 
 function normalizePythonTask(raw: unknown, tdoc?: any): PythonTask | '' {
@@ -31,6 +31,7 @@ function pythonTaskLabel(task: string) {
     if (task === 'turtle') return 'Python海龟画图题';
     if (task === 'program') return 'Python编程题';
     if (task === 'teach') return 'Python作品题';
+    if (task === 'comprehensive') return '综合';
     return '';
 }
 
@@ -54,9 +55,30 @@ function luoguLevel(difficulty: unknown) {
 }
 
 function many(raw: unknown) {
+    const toText = (item: unknown): string => {
+        if (item == null) return '';
+        if (typeof item === 'string' || typeof item === 'number' || typeof item === 'boolean') return String(item);
+        if (Array.isArray(item)) return item.map(toText).filter(Boolean).join(' ');
+        if (typeof item === 'object') {
+            const record = item as Record<string, unknown>;
+            for (const key of ['value', 'title', 'text', 'content', 'docId', 'pid', 'id', '_id']) {
+                if (record[key] != null) return toText(record[key]);
+            }
+        }
+        return '';
+    };
     if (raw == null || raw === '') return [] as string[];
-    if (Array.isArray(raw)) return raw.map((item) => String(item ?? ''));
-    return [String(raw)];
+    if (Array.isArray(raw)) return raw.map(toText);
+    if (typeof raw === 'object') {
+        const record = raw as Record<string, unknown>;
+        const indexedKeys = Object.keys(record).filter((key) => /^\d+$/.test(key));
+        if (indexedKeys.length) {
+            return indexedKeys
+                .sort((a, b) => Number(a) - Number(b))
+                .map((key) => toText(record[key]));
+        }
+    }
+    return [toText(raw)];
 }
 
 function chaptersOf(raw: any) {
@@ -192,7 +214,7 @@ function courseOf(tdoc: any) {
         pythonTaskLabel: pythonTaskLabel(pythonTask),
         directionLabel: language === 'python' ? '学习阶段' : '学习方向',
         kindLabel: language === 'python' ? '课程主题' : '课程类型',
-        brief: language === 'python' && lessons.length && pythonTask !== 'program'
+        brief: language === 'python' && lessons.length && pythonTask === 'teach'
             ? `${intro ? `${intro} ` : ''}每课按“情境故事—老师示范—可视化实验—自己挑战”来学。`
             : intro,
         chapters: dag.length,
@@ -1450,7 +1472,10 @@ class DtojTrainingEditHandler extends DtojDataHandler {
     async postSave(
         domainId: string, title = '', content = '', direction = '', kind = '', pin = '', language = '', lessonJson = '', pythonTask = '',
     ) {
-        const draft = this.draft(domainId, title, content, direction, kind, pin, language);
+        const draft = {
+            ...this.draft(domainId, title, content, direction, kind, pin, language),
+            chapters: chaptersOf(this.request.body),
+        };
         const nextTitle = title.trim();
         const nextContent = content.trim();
         const vocab = await loadVocab(domainId, draft.language);

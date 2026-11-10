@@ -1,7 +1,9 @@
 """内存队列。进程重启后任务丢失，阶段 A 够用。"""
 import asyncio
 import hashlib
+import json
 import os
+import re
 import time
 import uuid
 from pathlib import Path
@@ -13,7 +15,7 @@ from app.ojimport_spec import bundle_missing
 from app.skills.base import SkillContext
 from app.skills.registry import get_skill
 from app.solution_spec import bundle_missing as solution_bundle_missing
-from app.training import classify
+from app.training import classify, read_problems
 
 JOBS: dict[str, dict] = {}
 ROOT = Path(os.environ.get('JOB_DATA_DIR', '/tmp/ai-jobs'))
@@ -21,11 +23,160 @@ QUEUE: asyncio.Queue | None = None
 
 
 def list_jobs() -> list[dict]:
-    return sorted(JOBS.values(), key=lambda j: j['createdAt'], reverse=True)
+    rows = sorted(JOBS.values(), key=lambda j: j['createdAt'], reverse=True)
+    return [{**job, 'resumable': can_resume_job(job)} for job in rows]
 
 
 def get_job(job_id: str) -> dict | None:
     return JOBS.get(job_id)
+
+
+def _persist_job(job: dict) -> None:
+    job_id = str(job.get('id') or '')
+    if not re.fullmatch(r'[a-f0-9]{12}', job_id):
+        return
+    work_root = (ROOT / job_id).resolve()
+    if not work_root.is_relative_to(ROOT.resolve()):
+        return
+    target = work_root / '.job.json'
+    temporary = work_root / '.job.json.tmp'
+    try:
+        temporary.write_text(json.dumps(job, ensure_ascii=False), encoding='utf-8')
+        temporary.replace(target)
+    except (OSError, TypeError, ValueError):
+        temporary.unlink(missing_ok=True)
+
+
+def _restore_jobs() -> None:
+    if not ROOT.is_dir():
+        return
+    for work_root in ROOT.iterdir():
+        if not work_root.is_dir() or not re.fullmatch(r'[a-f0-9]{12}', work_root.name):
+            continue
+        manifest = work_root / '.job.json'
+        try:
+            job = json.loads(manifest.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(job, dict) or job.get('id') != work_root.name:
+            continue
+        job.pop('resumeRequested', None)
+        job.pop('resumeAttempt', None)
+        job.pop('restartRequested', None)
+        if job.get('status') in ('queued', 'running', 'importing'):
+            job['status'] = 'failed'
+            errors = job.get('errors')
+            if not isinstance(errors, list):
+                errors = []
+                job['errors'] = errors
+            errors.append('ai-server 重启时任务中断；可从已保存材料继续尝试')
+        JOBS[work_root.name] = job
+        _persist_job(job)
+
+
+def can_resume_job(job: dict) -> bool:
+    if job.get('skill') != 'pdf_to_problem_packs' or job.get('status') != 'failed':
+        return False
+    if job.get('pids') or job.get('resumeRequested') or job.get('resumeAttempt'):
+        return False
+    job_id = str(job.get('id') or '')
+    if not re.fullmatch(r'[a-f0-9]{12}', job_id):
+        return False
+    work_root = (ROOT / job_id).resolve()
+    if not work_root.is_relative_to(ROOT.resolve()):
+        return False
+    return (work_root / 'model_input.md').is_file()
+
+
+def _job_llm(job: dict) -> LlmClient:
+    def report_fallback(previous: str, following: str, reason: str) -> None:
+        job['logs'].append(f'模型调用失败，降级尝试：{previous} → {following}（{reason}）')
+
+    return LlmClient(job.get('model', ''), on_fallback=report_fallback)
+
+
+async def resume_job(job_id: str, model: str = '__keep__') -> dict:
+    global QUEUE
+    job = get_job(job_id)
+    if not job:
+        raise LookupError('任务不存在或 ai-server 重启后任务记录已失效')
+    if job.get('status') != 'failed':
+        raise ValueError('只有失败任务可以继续尝试')
+    if job.get('pids'):
+        raise ValueError('任务已生成题号，继续导入可能造成重复；请先人工核对题库')
+    if not can_resume_job(job):
+        raise ValueError('没有找到可复用的解析材料，请使用“重新开始任务”')
+    if QUEUE is None:
+        QUEUE = asyncio.Queue()
+        asyncio.create_task(_worker())
+
+    previous_errors = [str(item) for item in job.get('errors') or [] if str(item).strip()]
+    if model != '__keep__':
+        job['model'] = model
+        job['logs'].append(f'继续尝试：后续 AI 调用使用模型 {model or "系统默认"}')
+    job['logs'].append('继续尝试：复用已保存的 model_input.md、模型回复和已完成题型题包')
+    if previous_errors:
+        job['logs'].append('上次失败原因：' + '；'.join(previous_errors))
+    job['errors'] = []
+    job['status'] = 'queued'
+    job.pop('progress', None)
+    job['resumeRequested'] = True
+    job['resumeAttempt'] = True
+    await QUEUE.put(job_id)
+    _persist_job(job)
+    return job
+
+
+async def restart_job(job_id: str, model: str = '__keep__') -> dict:
+    job = get_job(job_id)
+    if not job:
+        raise LookupError('任务不存在或 ai-server 重启后任务记录已失效')
+    if job.get('status') != 'failed':
+        raise ValueError('只有失败任务可以重新开始')
+    if job.get('pids'):
+        raise ValueError('任务已经生成或导入题包，为避免重复入库不能重启；请先人工核对')
+    if job.get('restartRequested') or job.get('restartJobId'):
+        raise ValueError('该任务已经重新开始，请在任务列表查看新任务')
+    if not re.fullmatch(r'[a-f0-9]{12}', job_id):
+        raise ValueError('任务编号无效')
+
+    job_root = (ROOT / job_id).resolve()
+    root = ROOT.resolve()
+    if not job_root.is_relative_to(root):
+        raise ValueError('任务材料路径无效')
+    filename = Path(str(job.get('filename') or '')).name
+    source_path = (job_root / filename).resolve()
+    if not filename or not source_path.is_relative_to(job_root) or not source_path.is_file():
+        raise FileNotFoundError('原始材料已不可用，请重新上传后开始任务')
+
+    meta = job.get('meta') or {}
+    cookie_path = job_root / '.fetch_cookie'
+    fetch_cookie = cookie_path.read_text(encoding='utf-8').strip() if cookie_path.is_file() else ''
+    job['restartRequested'] = True
+    try:
+        restarted = await enqueue(
+            job['skill'],
+            filename,
+            source_path.read_bytes(),
+            job['kind'],
+            source=job.get('source', 'file'),
+            url=job.get('url', ''),
+            text=job.get('text', ''),
+            fetch_cookie=fetch_cookie,
+            domain_id=str(meta.get('domainId') or ''),
+            doc_id=str(meta.get('docId') or ''),
+            model=job.get('model', '') if model == '__keep__' else model,
+            language=str(meta.get('language') or ''),
+        )
+    except Exception:
+        job.pop('restartRequested', None)
+        raise
+    job['restartJobId'] = restarted['id']
+    job.pop('restartRequested', None)
+    restarted['retryOf'] = job_id
+    _persist_job(job)
+    _persist_job(restarted)
+    return restarted
 
 
 async def enqueue(
@@ -78,6 +229,7 @@ async def enqueue(
         'createdAt': int(time.time()),
     }
     JOBS[job_id] = job
+    _persist_job(job)
     await QUEUE.put(job_id)
     return job
 
@@ -89,11 +241,14 @@ async def _worker():
         if not job:
             continue
         job['status'] = 'running'
+        resume = bool(job.pop('resumeAttempt', False))
+        job.pop('resumeRequested', None)
+        _persist_job(job)
         try:
             if job['skill'] == 'scratch_course_script':
                 skill = get_skill(job['skill'])
                 src = ROOT / job_id / job['filename']
-                ctx = SkillContext(job_id, ROOT / job_id, {'kind': job['kind']}, LlmClient(job.get('model', '')))
+                ctx = SkillContext(job_id, ROOT / job_id, {'kind': job['kind']}, _job_llm(job))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
                 job['warnings'].extend(result.warnings)
@@ -118,7 +273,7 @@ async def _worker():
                     'domain_id': meta.get('domainId', ''),
                     'doc_id': meta.get('docId', ''),
                 }
-                ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
+                ctx = SkillContext(job_id, ROOT / job_id, opts, _job_llm(job))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
                 job['warnings'].extend(result.warnings)
@@ -158,7 +313,7 @@ async def _worker():
                     'domain_id': meta.get('domainId', ''),
                     'doc_id': meta.get('docId', ''),
                 }
-                ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
+                ctx = SkillContext(job_id, ROOT / job_id, opts, _job_llm(job))
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
                 job['warnings'].extend(result.warnings)
@@ -204,13 +359,55 @@ async def _worker():
                 'text': text if (text := job.get('text')) else '',
                 'fetch_cookie': task_cookie,
                 'model': job.get('model', ''),
+                'resume': resume,
             }
             if opts['source'] == 'url' and not opts['url'] and src.is_file():
                 opts['url'] = src.read_text(encoding='utf-8').strip()
             if opts['source'] == 'text' and not opts['text'] and src.is_file():
                 opts['text'] = src.read_text(encoding='utf-8')
-            ctx = SkillContext(job_id, ROOT / job_id, opts, LlmClient(job.get('model', '')))
+            def report_progress(stage: str, completed: int | None = None, total: int | None = None) -> None:
+                progress = {'stage': stage}
+                if completed is not None and total is not None:
+                    progress.update(completed=completed, total=total)
+                job['progress'] = progress
+                _persist_job(job)
+
+            ctx = SkillContext(job_id, ROOT / job_id, opts, _job_llm(job), report_progress)
             result = await skill.run(ctx, src)
+            source_tag = exam_period_tag = python_level_tag = None
+            if job['skill'] in ('pdf_to_problem_packs', 'python_work_import', 'python_turtle_import', 'scratch_work_import'):
+                from app.exam_source import (
+                    detect_exam_period_tag, detect_exam_source_tag, detect_python_level_tag,
+                    tag_problem_yaml, tag_teaching_payload,
+                )
+
+                extracted_path = ROOT / job_id / 'extracted.md'
+                source_text = extracted_path.read_text(encoding='utf-8', errors='replace') if extracted_path.is_file() else opts['text']
+                source_tag = detect_exam_source_tag(src.name, source_text)
+                exam_period_tag = detect_exam_period_tag(src.name, source_text)
+                source_language = str(opts.get('language') or '').strip().lower()
+                if not source_language and job['skill'] in ('python_work_import', 'python_turtle_import'):
+                    source_language = 'python'
+                if (not source_language and source_tag in ('CIE', 'GESP')
+                        and re.search(r'python\s*[一二三四五六七八1-8]\s*级',
+                                      f'{src.name}\n{source_text[:6000]}', re.I)):
+                    source_language = 'python'
+                python_level_tag = detect_python_level_tag(
+                    src.name, source_text, source_tag, source_language,
+                )
+                if source_tag or exam_period_tag or python_level_tag:
+                    tag_teaching_payload(result.payload, source_tag, exam_period_tag, python_level_tag)
+                    untagged = [work_dir.name for work_dir in result.work_dirs
+                                if not tag_problem_yaml(
+                                    work_dir / 'problem.yaml', source_tag, exam_period_tag, python_level_tag,
+                                )]
+                    if untagged:
+                        labels = '、'.join(item for item in (source_tag, exam_period_tag, python_level_tag) if item)
+                        result.warnings.append(
+                            f'试卷标签已识别为 {labels}，但这些题包未能写入标签：{", ".join(untagged)}',
+                        )
+                    labels = '、'.join(item for item in (source_tag, exam_period_tag, python_level_tag) if item)
+                    result.logs.append(f'试卷标签识别：已添加 {labels} 标签')
             job['logs'].extend(result.logs)
             job['warnings'].extend(result.warnings)
             job['warnings'].extend(line.removeprefix('截图识别提示：') for line in result.logs if line.startswith('截图识别提示：'))
@@ -235,10 +432,12 @@ async def _worker():
                 job['errors'].append('没有生成题包')
                 continue
             job['status'] = 'importing'
+            report_progress('打包题目')
             zpath = ROOT / job_id / 'packs.zip'
             job['logs'].append('step08: 打包题包 zip')
-            pids = make_zip(result.work_dirs, zpath)
+            pids = await asyncio.to_thread(make_zip, result.work_dirs, zpath)
             job['pids'] = pids
+            _persist_job(job)
             base = os.environ.get('HYDRO_BASE_URL', '')
             sid = os.environ.get('HYDRO_IMPORT_TOKEN', '').strip()
             auto_sid = False
@@ -252,11 +451,29 @@ async def _worker():
             imported = False
             if base and sid:
                 try:
-                    code = post_zip(base, sid, zpath)
+                    report_progress('写入题库')
+                    code = await asyncio.to_thread(post_zip, base, sid, zpath)
                     job['logs'].append(f'导入接口返回 {code}')
                     if code not in (200, 302):
                         job['status'] = 'failed'
                         job['errors'].append(f'导入失败 HTTP {code}')
+                        continue
+                    expected_pids = list(dict.fromkeys(pids))
+                    found_count = 0
+                    for attempt in range(150):
+                        imported_docs = await asyncio.to_thread(read_problems, expected_pids, [])
+                        found_count = sum(f'pid:{pid}' in imported_docs for pid in expected_pids)
+                        report_progress('等待题目写入题库', found_count, len(expected_pids))
+                        if found_count == len(expected_pids):
+                            break
+                        if attempt < 149:
+                            await asyncio.sleep(2)
+                    if found_count != len(expected_pids):
+                        missing_pids = [pid for pid in expected_pids if f'pid:{pid}' not in imported_docs]
+                        job['status'] = 'failed'
+                        job['errors'].append(
+                            f'Hydro 已接受导入请求，但等待 5 分钟后仍有题目未写入题库：{", ".join(missing_pids)}',
+                        )
                         continue
                     imported = True
                 finally:
@@ -271,28 +488,46 @@ async def _worker():
             else:
                 job['logs'].append('未配置 HYDRO_IMPORT_TOKEN 且自动 sid 未启用，只生成了题包')
             if imported and pids:
+                report_progress('整理入库结果')
+                exam_context = None
+                if source_tag and python_level_tag and exam_period_tag:
+                    exam_context = {
+                        'source_tag': source_tag,
+                        'python_level_tag': python_level_tag,
+                        'exam_period_tag': exam_period_tag,
+                    }
                 if (job.get('payload') or {}).get('kind') == 'mixed_exam':
                     pids_by_type = job.get('pidsByType') or {}
-                    classify_pids = list(dict.fromkeys(
-                        pids_by_type.get('theory', []) + pids_by_type.get('cpp_programming', [])
+                    python_exam_pids = list(dict.fromkeys(
+                        pids_by_type.get('theory', []) + pids_by_type.get('python_programming', [])
                     ))
-                    if not classify_pids:
+                    cpp_pids = pids_by_type.get('cpp_programming', [])
+                    if not python_exam_pids and not cpp_pids:
                         job['logs'].append('混合试卷中的 Python 编程题保留在题库，等待教师选择训练课程')
                     else:
-                        job['logs'].append('step12: 归类理论卷与 C++ 编程题训练课程')
+                        job['logs'].append('step12: 归类理论卷与编程题训练课程')
                         try:
-                            for line in classify(classify_pids):
-                                job['logs'].append(line)
+                            if python_exam_pids:
+                                for line in classify(python_exam_pids, exam_context=exam_context):
+                                    job['logs'].append(line)
+                            if cpp_pids:
+                                for line in classify(cpp_pids):
+                                    job['logs'].append(line)
                         except Exception as e:
                             job['errors'].append(f'step12 归类失败: {e}')
                     if pids_by_type.get('python_programming'):
-                        job['logs'].append('Python 编程题已导入题库，等待教师选择 Python 编程训练课程')
+                        job['logs'].append('Python 编程题已导入题库，按 CIE/GESP 与级别年月标签归入综合训练课程')
                 elif (job.get('meta') or {}).get('language') == 'python':
-                    job['logs'].append('Python 题包已导入；跳过 C++ 搬题姬的训练课程自动归类')
+                    job['logs'].append('step12: 按 CIE/GESP 与 Python 考级标签归入训练课程')
+                    try:
+                        for line in classify(pids, exam_context=exam_context):
+                            job['logs'].append(line)
+                    except Exception as e:
+                        job['errors'].append(f'Python 训练课程归类失败: {e}')
                 else:
                     job['logs'].append('step12: 归类训练课程')
                     try:
-                        for line in classify(pids):
+                        for line in classify(pids, exam_context=exam_context):
                             job['logs'].append(line)
                     except Exception as e:
                         job['errors'].append(f'step12 归类失败: {e}')
@@ -300,6 +535,11 @@ async def _worker():
         except Exception as e:
             job['status'] = 'failed'
             job['errors'].append(str(e))
+        finally:
+            _persist_job(job)
+
+
+_restore_jobs()
 
 
 def digest_of(data: bytes) -> str:

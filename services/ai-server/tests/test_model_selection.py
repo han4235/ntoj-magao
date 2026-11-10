@@ -48,7 +48,7 @@ class ModelSelectionTests(unittest.IsolatedAsyncioTestCase):
         timestamp = str(int(time.time()))
         digest = hashlib.sha256(text.encode()).hexdigest()
         common = dict(file=None, url='', text=text, fetch_cookie='', domain_id='system', doc_id='1',
-                      x_ai_timestamp=timestamp)
+                      language='', x_ai_timestamp=timestamp)
         with patch.object(main, 'enqueue', new_callable=AsyncMock, return_value={'id': 'test'}) as enqueue, \
                 patch.object(main, 'bundle_missing', return_value=[]), \
                 patch.object(main, 'solution_bundle_missing', return_value=[]):

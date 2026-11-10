@@ -122,8 +122,17 @@ class PythonWorkImport(Skill):
             return SkillResult(errors=['材料超过10万字，请拆分后导入，避免遗漏题目'], logs=logs)
         (ctx.work_root / 'extracted.md').write_text(text, encoding='utf-8')
         prompt = (SPEC_ROOT / self.name / 'prompts/import.md').read_text(encoding='utf-8')
+        def validate_generated(value):
+            # A single already-segmented source block is authoritative. Let the
+            # model produce teaching content, then restore the exact OCR source
+            # before validation so a paraphrase cannot block importing the pack.
+            problems = value.get('problems') if isinstance(value, dict) else None
+            if isinstance(problems, list) and len(problems) == 1 and isinstance(problems[0], dict):
+                problems[0]['sourceStatement'] = text
+            return validate_payload(value, self.turtle, text)
+
         data, error = await _chat_until_valid(ctx, prompt, text,
-            lambda value: validate_payload(value, self.turtle, text), logs,
+            validate_generated, logs,
             repair_prompt='请修复以下问题，重新输出完整JSON。原题片段必须直接复制材料原文，不得总结、改写或遗漏输入输出要求和样例：\n{issues}')
         if error:
             return SkillResult(errors=[error], logs=logs)

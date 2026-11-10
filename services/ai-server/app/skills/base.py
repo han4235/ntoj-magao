@@ -1,4 +1,5 @@
 """Skill 契约。具体提示词与解析在单独文档里设计。"""
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -9,6 +10,11 @@ class SkillContext:
     work_root: Path
     options: dict
     llm: object = None
+    on_progress: Callable[[str, int | None, int | None], None] | None = None
+
+    def report_progress(self, stage: str, completed: int | None = None, total: int | None = None) -> None:
+        if self.on_progress:
+            self.on_progress(stage, completed, total)
 
 
 @dataclass

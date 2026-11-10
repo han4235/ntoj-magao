@@ -1,7 +1,7 @@
 export const directions = ['CSP-X', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI', 'GESP', '其他'];
 export const courseKinds = ['基础入门', '算法专题', '真题训练', '集训', '日常'];
 export const pythonLearningStages = ['入门', '基础', '进阶'];
-export const pythonCourseTopics = ['Python基础', '海龟绘图', '算法训练', '综合项目'];
+export const pythonCourseTopics = ['Python基础', '海龟绘图', '算法训练', '综合项目', 'GESP等考', 'CIE等考'];
 export const missingNote = '讲义待补充';
 
 export type Gesp1TheoryTopicId = 'computer' | 'syntax' | 'types' | 'operators' | 'conditions' | 'loops' | 'patterns' | 'numbers';

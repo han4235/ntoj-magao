@@ -12,7 +12,7 @@ from app.cursor_agent import (
     enabled as cursor_agent_enabled,
     run_prompt as run_cursor_prompt,
 )
-from app.jobs import ROOT, digest_of, enqueue, get_job, list_jobs
+from app.jobs import ROOT, can_resume_job, digest_of, enqueue, get_job, list_jobs, restart_job, resume_job
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.polish import polish_text
@@ -101,7 +101,52 @@ def job(job_id: str, x_ai_timestamp: str = Header(''), x_ai_signature: str = Hea
     found = get_job(job_id)
     if not found:
         raise HTTPException(404, '任务不存在')
-    return found
+    return {**found, 'resumable': can_resume_job(found)}
+
+
+@app.post('/internal/jobs/{job_id}/resume')
+async def resume(
+    job_id: str,
+    model: str = Query('__keep__'),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    try:
+        check(x_ai_timestamp, 'resume', job_id, x_ai_signature, model=model)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    if model not in ('__keep__', '') and model not in ALLOWED_MODELS:
+        raise HTTPException(422, '不支持的 AI 模型')
+    try:
+        resumed = await resume_job(job_id, model)
+        return {**resumed, 'resumable': can_resume_job(resumed)}
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.post('/internal/jobs/{job_id}/restart')
+async def restart(
+    job_id: str,
+    model: str = Query('__keep__'),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    try:
+        check(x_ai_timestamp, 'restart', job_id, x_ai_signature, model=model)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    if model not in ('__keep__', '') and model not in ALLOWED_MODELS:
+        raise HTTPException(422, '不支持的 AI 模型')
+    try:
+        return await restart_job(job_id, model)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+    except FileNotFoundError as e:
+        raise HTTPException(410, str(e)) from e
 
 
 @app.get('/internal/jobs/{job_id}/attachments')

@@ -17,7 +17,7 @@ description: >-
 - “只检查”“只盘点”“不要生成”等明确限制优先；此时只汇报对应范围，不生成或回传。
 - 读取 `images/*.image.md`、`assets/*.asset.md` 和 `steps/*.step-*.md` 任务卡。任务卡存在且结果缺失或不完整时，按卡片生成；已有结果不覆盖，除非用户要求修正。发现取消标记时跳过该任务并报告。
 
-1. 确认当前 Git 根目录和分支，在当前 checkout 查找任务。默认目录是 `packages/dtoj-training/scratch-ai-inbox/<lessonId>/`。如路径不符，查看 `packages/dtoj-training/scratchAiLocal.ts` 的 inbox 配置和任务卡指定路径。核实路径归属，避免误写其它工作树。
+1. 确认当前 Git 根目录和分支，在当前 checkout 查找任务。默认目录是 `install/docker/data/file/hydro/scratch-ai-inbox/<lessonId>/`，对应容器内 `/data/file/hydro/scratch-ai-inbox`。如路径不符，查看 `packages/dtoj-training/scratchAiLocal.ts` 的 inbox 配置和任务卡指定路径。核实路径归属，避免误写其它工作树。
 2. 按范围扫描任务卡。逐张读取正文、规格、参考素材和结果文件名，检查哪些结果已存在。默认处理收件箱范围内所有未完成卡片；用户指定范围时只处理该范围。课程标题和正文不一致时，以具体任务正文为准，并报告会影响结果的冲突。
 3. 图片任务按下面的规则执行。SB3 任务先读 [分步项目说明](references/sb3.md)。
 4. 写入前检查格式、尺寸、透明度或项目结构。按任务卡的结果文件名写入指定目录，先在同目录写临时文件再原子重命名，避免轮询读到半写入结果。保留任务卡、已有成果和课时正文，由应用的完成流程管理任务卡。

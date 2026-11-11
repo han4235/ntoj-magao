@@ -129,9 +129,12 @@ function assetTaskFromText(taskText: string): ScratchAiAssetTask {
     return { settings, taskItems: items, completedCount: 0 };
 }
 
+// 配图、素材和分步任务放在数据盘。本机 ./data/file 与线上 /opt/oj/file 都挂到 /data/file，重建容器不会丢掉。
+const SCRATCH_AI_STORE = '/data/file/hydro/scratch-ai-inbox';
+const SCRATCH_AI_HOST_STORE = '/Users/hanshilin/Desktop/hanshilin/magao/NOI/Hydro-magao/install/docker/data/file/hydro/scratch-ai-inbox';
+
 export function scratchAiInboxRoot() {
-    return process.env.SCRATCH_AI_INBOX
-        || path.join(process.cwd(), 'packages/dtoj-training/scratch-ai-inbox');
+    return process.env.SCRATCH_AI_INBOX || SCRATCH_AI_STORE;
 }
 
 export function scratchAiInbox(lessonId: string) {
@@ -174,8 +177,7 @@ export async function writeScratchStepTask(input: {
     await fs.mkdir(paths.dir, { recursive: true });
     const steps = input.lines.map((line, index) => `${index + 1}. ${line}${index + 1 === input.index ? '（本步要生成）' : ''}`).join('\n');
     const resultName = `${input.blockId}.step-${input.index}.sb3`;
-    const hostRoot = process.env.SCRATCH_AI_HOST_INBOX
-        || '/Users/hanshilin/Desktop/hanshilin/magao/NOI/Hydro-magao/packages/dtoj-training/scratch-ai-inbox';
+    const hostRoot = process.env.SCRATCH_AI_HOST_INBOX || SCRATCH_AI_HOST_STORE;
     const resultPath = path.join(hostRoot, input.lessonId, 'steps', resultName);
     const task = [
         `# ${input.title} · 第 ${input.index} 步`,
@@ -235,8 +237,7 @@ export async function removeScratchStepTask(lessonId: string, blockId: string, i
 }
 
 export function scratchAiHostHint(lessonId: string, kind?: 'image' | 'asset') {
-    const host = process.env.SCRATCH_AI_HOST_INBOX
-        || '/Users/hanshilin/.codex/worktrees/message-screenshot-attachments/Hydro-magao/packages/dtoj-training/scratch-ai-inbox';
+    const host = process.env.SCRATCH_AI_HOST_INBOX || SCRATCH_AI_HOST_STORE;
     const lessonInbox = path.join(host, lessonId);
     return kind ? path.join(lessonInbox, kind === 'image' ? 'images' : 'assets') : lessonInbox;
 }

@@ -88,6 +88,7 @@ const AI_IMAGE_STYLES: Record<string, string> = {
 const AI_IMAGE_ASPECT_RATIOS = new Set(['16:9', '4:3', '1:1', '3:4']);
 const AI_FIELDS = new Set([
     'sourceSummary', 'outcomes', 'knowledge', 'steps', 'tweak', 'drills', 'extend',
+    'plan', 'upgrade', 'broaden', 'wonder', 'checks',
     'pendingSections', 'objectives', 'methods', 'values', 'keyPoints', 'difficulties',
 ]);
 

@@ -129,6 +129,7 @@
               <div class="typo">
                 <p class="dtoj-meta">课程：<b>{{ course.title }}</b>　章节：<b>{{ lesson.stageTitle }}</b></p>
                 {% for block in lesson.studentContentBlocks %}
+                {% if block.format == 'cover' or block.text or block.lines.length or block.imageUrls.length %}
                 <section class="sl-story-block">
                   {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
                   {% if block.format == 'list' and block.lines.length %}
@@ -161,10 +162,12 @@
                   {% endif %}
                   {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery{% if block.format == 'list' %} sl-list-gallery{% endif %}">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
                 </section>
+                {% endif %}
                 {% endfor %}
                 {% if canEdit and lesson.teacherContentBlocks.length %}
                 <h2>备课（教师可见）</h2>
                 {% for block in lesson.teacherContentBlocks %}
+                {% if block.text or block.lines.length or block.imageUrls.length %}
                 <section class="sl-story-block">
                   {% if block.title %}<h2>{{ block.title }}</h2>{% endif %}
                   {% if block.format == 'list' and block.lines.length %}
@@ -197,6 +200,7 @@
                   {% endif %}
                   {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery{% if block.format == 'list' %} sl-list-gallery{% endif %}">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
                 </section>
+                {% endif %}
                 {% endfor %}
                 {% endif %}
                 {% if not lesson.contentReady %}

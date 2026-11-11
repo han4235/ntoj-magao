@@ -45,7 +45,7 @@
       {% if not job or job.status == 'done' %}<header class="dtoj-train-head">
         <div>
           <h1>{% if brief and brief.sourceImport %}预览 Scratch 作品课{% elif plan.tid %}修改 Scratch 课程计划{% else %}添加 Scratch 课程计划{% endif %}</h1>
-          {% if brief and brief.sourceImport %}<p>核对每道原题、图片和 AI 教学补充；确认后将草稿保存为 Scratch 作品课时。</p>{% elif existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
+          {% if brief and brief.sourceImport %}<p>核对每道原题、图片和 AI 教学补充；确认后将草稿保存为 Scratch 作品课时。</p>{% elif existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、先想清楚、分步做、学以致用、再改一改、生活里的这件事、想一想，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
         </div>
       </header>{% endif %}
       <div class="sp">
@@ -336,7 +336,7 @@
         <section class="sp-card">
           <h2 style="margin:0">{{ brief.title }}</h2>
           <p>最佳人群：{{ brief.audience }}。课程时长：{{ brief.duration }}。{{ brief.summary }}</p>
-          <p>{% if brief.sourceImport %}原题要求保留在“原题题面”；讲解、步骤和拓展练习作为 AI 教学补充，可在下方核对修改。{% elif brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、分步做、学以致用，备课说明写进老师看的栏目。{% endif %}</p>
+          <p>{% if brief.sourceImport %}原题要求保留在“原题题面”；讲解、步骤和拓展练习作为 AI 教学补充，可在下方核对修改。{% elif brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、先想清楚、分步做、学以致用、再改一改、生活里的这件事、想一想，备课说明写进老师看的栏目。{% endif %}</p>
         </section>
         {% for chapter in chapters %}
         <section class="sp-chapter">
@@ -351,8 +351,13 @@
           {% endif %}
           <label>今天新用的积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
           <label>这一课的素材<textarea name="materials">{{ (chapter.materials or []).join('\n') }}</textarea></label>
+          <label>先想清楚<textarea name="plan">{{ chapter.plan }}</textarea></label>
           <label>分步做<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>
           <label>学以致用<textarea name="tweak">{{ chapter.practice or chapter.tweak }}</textarea></label>
+          <label>再改一改<textarea name="upgrade">{{ chapter.upgrade }}</textarea></label>
+          <label>生活里的这件事<textarea name="broaden">{{ chapter.broaden }}</textarea></label>
+          <label>想一想<textarea name="wonder">{{ chapter.wonder }}</textarea></label>
+          <label>做到哪一步算过关<textarea name="checks">{{ chapter.checks }}</textarea></label>
         </section>
         {% endfor %}
         <button type="submit" name="operation" value="save">{% if brief.tid %}保存到这门课{% else %}确认加入课程{% endif %}</button>

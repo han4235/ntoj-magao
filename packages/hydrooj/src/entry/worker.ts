@@ -76,6 +76,11 @@ export async function apply(ctx: Context) {
             // eslint-disable-next-line no-await-in-loop
             if (await fs.pathExists(dir)) await fs.copy(dir, staticDir);
         }
+        // Scratch 编辑器包不进 git。放在数据盘，启动时盖到静态目录，重建容器后仍能加载。
+        const scratchEditor = '/data/file/hydro/scratch-editor';
+        if (await fs.pathExists(scratchEditor)) {
+            await fs.copy(scratchEditor, path.join(staticDir, 'static', 'scratch-editor'));
+        }
         await new Promise((resolve, reject) => {
             ctx.inject(['migration'], async (c) => {
                 c.migration.registerChannel('hydrooj', require('../upgrade').coreScripts);

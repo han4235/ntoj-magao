@@ -19,13 +19,14 @@ OUTLINE_SYSTEM = """你是小学 Scratch 图形化编程老师。根据课程标
 SYSTEM = """你是小学 Scratch 图形化编程老师。根据课程标题、上课的孩子、课时时长，以及老师已经写下的说明，生成课程说明和分章剧本。
 
 只输出一个 JSON 对象，不要 Markdown，不要解释。格式：
-{"summary":"两三句课程说明","knowledge":["知识与技能"],"methods":["过程与方法"],"values":["情感态度价值观"],"keyPoints":["重点"],"difficulties":["难点"],"story":"三四句总故事","chapters":[{"title":"章节名","story":"这一章自己的小故事","lessonTitle":"课时标题","task":"这一课做完要看到的效果","knowledge":["积木名"],"materials":["草地（舞台背景）","小猫（角色）","小鱼（道具）"],"steps":["打开舞台看看绿旗","选一个角色放到起点","点绿旗让角色说一句话"],"practice":"学以致用，让学生改一处再做一次"}]}
+{"summary":"两三句课程说明","knowledge":["知识与技能"],"methods":["过程与方法"],"values":["情感态度价值观"],"keyPoints":["重点"],"difficulties":["难点"],"story":"三四句总故事","chapters":[{"title":"章节名","story":"这一章自己的小故事","lessonTitle":"课时标题","task":"这一课做完要看到的效果","knowledge":["积木名"],"materials":["草地（舞台背景）","小猫（角色）","小鱼（道具）"],"plan":"先想清楚：这一课按哪几件事做完","steps":["到运动区拖出移动，把步数改成30，点一下会走得更远"],"practice":"学以致用，让学生改一处再做一次","upgrade":"再改一改：只把已经用过的步数或等待改大或改小","broaden":"生活里的这件事，扣住故事里的障碍，不另开编程点","wonder":"想一想：效果里出现过、分步没要求做完的一个动作","checks":"做到哪一步算过关：每步老师看哪一件事"}]}
 
 要求：
 - 老师某项留空时由你补上；老师已经写了的内容保持原意，不要改写成另一件事。
 - chapters 的数量必须正好等于要求的章节数，一章都不能少。如果故事里写的章数和章节数不一致，以章节数为准，把故事拆开或补全到正好这么多章。
 - 每一章的 story、task、practice 必须只写这一章，不能把课程总说明复制到每一章。
-- 每一章 steps 至少 3 步，不要写“第几步”，页面会自己编号。章节里的 knowledge 只写 Scratch 积木，例如“当绿旗被点击”“移到 xy”。
+- 每一章 steps 至少 3 步，不要写“第几步”，页面会自己编号。每步写清去哪个分区、拖哪一块、改哪个数、点一下会看到什么。若这一步会先露出毛病，下一步要写出学生会看到什么，以及所以要怎么改。章节里的 knowledge 只写 Scratch 积木，例如“当绿旗被点击”“移到 xy”。
+- plan 写这一课按哪两三件事做完，先说会看到的结果，不写积木参数。upgrade 只改一个分步里已经用过的数或等待时间。broaden 只讲故事里那个障碍在生活中是什么，不另开编程知识。wonder 只留一个效果里出现过、分步没有要求做完的动作。checks 按分步写出老师看哪一件事算这一步过关。
 - 每一章 materials 列出这一课舞台上要用到的全部素材，一条一个，名称后面标明类型，例如“雪山（舞台背景）”“小红军（角色）”“红旗（道具）”。至少 1 个舞台背景、1 个角色。步骤里出现的背景、角色、道具都要写上，名字和步骤里一致，不要漏，也不要多写用不到的。
 - 用小学生课堂能懂的话，不要口号。
 """
@@ -164,8 +165,13 @@ def _chapters(data: dict, count: int) -> list[dict]:
         story = str(row.get('story') or '').strip()
         task = str(row.get('task') or '').strip()
         practice = str(row.get('practice') or row.get('tweak') or '').strip()
-        if not title or not lesson or not story or not task or not practice or len(steps) < 3 or not knowledge or not materials:
-            raise ValueError(f'第 {index} 章缺少故事、效果、积木、素材、三步或学以致用')
+        plan = str(row.get('plan') or '').strip()
+        upgrade = str(row.get('upgrade') or '').strip()
+        broaden = str(row.get('broaden') or '').strip()
+        wonder = str(row.get('wonder') or '').strip()
+        checks = str(row.get('checks') or '').strip()
+        if not title or not lesson or not story or not task or not practice or not plan or not upgrade or not broaden or not wonder or not checks or len(steps) < 3 or not knowledge or not materials:
+            raise ValueError(f'第 {index} 章缺少故事、效果、先想清楚、积木、素材、三步、学以致用、再改一改、生活联系、想一想或检查点')
         chapters.append({
             'title': title,
             'story': story,
@@ -173,8 +179,13 @@ def _chapters(data: dict, count: int) -> list[dict]:
             'task': task,
             'knowledge': knowledge[:8],
             'materials': materials,
+            'plan': plan,
             'steps': steps[:8],
             'practice': practice,
+            'upgrade': upgrade,
+            'broaden': broaden,
+            'wonder': wonder,
+            'checks': checks,
         })
     return chapters
 
@@ -237,9 +248,9 @@ class ScratchCourseScriptSkill(Skill):
         }, ensure_ascii=False)
         limits = _limits(brief)
         system = SYSTEM + '\n' + _length_rule(limits, count)
-        system += f"\n每一章的 story 不少于 {limits['story']} 个汉字，task 和 practice 各不少于 {limits['summary']} 个汉字。steps 至少 4 步，每步写清学生要做的动作。"
+        system += f"\n每一章的 story 不少于 {limits['story']} 个汉字，task、practice、plan、upgrade、broaden、wonder、checks 各不少于 40 个汉字。steps 至少 4 步，每步写清分区、积木、要改的数和点一下会看到什么。"
         if brief.get('scratchTask') == 'teach':
-            system += '\n这是 Scratch 教学课。每一章必须对应固定栏目：story 写入「我们今天的故事」，task 写入「我们最终的效果」，knowledge 写入「今天新用的积木」，materials 写入「这一课的素材」，steps 写入「分步做」，practice 写入「学以致用」。课程总说明只放在备课栏，不要复制进每一章的 story。'
+            system += '\n这是 Scratch 教学课。原有栏目保持不变：story 写入「我们今天的故事」，task 写入「我们最终的效果」，knowledge 写入「今天新用的积木」，materials 写入「这一课的素材」，steps 写入「分步做」，practice 写入「学以致用」。在这些栏目之外补上 plan「先想清楚」、upgrade「再改一改」、broaden「生活里的这件事」、wonder「想一想」、checks「做到哪一步算过关」。课程总说明只放在备课栏，不要复制进每一章的 story。'
         messages = [
             {'role': 'system', 'content': system},
             {'role': 'user', 'content': user},

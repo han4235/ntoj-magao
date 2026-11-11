@@ -174,6 +174,7 @@ function paragraphs(items: string[]) {
 
 function lessonBlocks(chapter: {
     lessonTitle: string, story: string, task: string, explanation?: string, knowledge: string[], materials: string[], steps: string[], practice: string,
+    plan?: string, upgrade?: string, broaden?: string, wonder?: string, checks?: string,
 }, teacher: { pending: string[], objectives: string[], methods: string[], values: string[], keyPoints: string[], difficulties: string[] }) {
     const steps = chapter.steps.map((item) => item.trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').trim()).filter(Boolean);
     const rows: Array<[string, string, string, 'student' | 'teacher', string]> = [
@@ -182,14 +183,19 @@ function lessonBlocks(chapter: {
         ['outcomes', '我们最终的效果', chapter.task, 'student', 'markdown'],
         ['knowledge', '今天新用的积木', chapter.knowledge.join('\n\n<!--item-->\n\n'), 'student', 'list'],
         ['materials', '这一课的素材', (chapter.materials || []).join('\n\n<!--item-->\n\n'), 'student', 'list'],
+        ['plan', '先想清楚', chapter.plan || '', 'student', 'markdown'],
         ['steps', '分步做', steps.join('\n\n<!--step-->\n\n'), 'student', 'steps'],
         ['extend', '学以致用', chapter.practice, 'student', 'markdown'],
+        ['upgrade', '再改一改', chapter.upgrade || '', 'student', 'markdown'],
+        ['broaden', '生活里的这件事', chapter.broaden || '', 'student', 'markdown'],
+        ['wonder', '想一想', chapter.wonder || '', 'student', 'markdown'],
         ['pendingSections', '待补充', paragraphs(teacher.pending), 'teacher', 'markdown'],
         ['objectives', '知识与技能', paragraphs(teacher.objectives), 'teacher', 'markdown'],
         ['methods', '怎么教', paragraphs(teacher.methods), 'teacher', 'markdown'],
         ['values', '情感', paragraphs(teacher.values), 'teacher', 'markdown'],
         ['keyPoints', '重点', paragraphs(teacher.keyPoints), 'teacher', 'markdown'],
         ['difficulties', '难点', paragraphs(teacher.difficulties), 'teacher', 'markdown'],
+        ['checks', '做到哪一步算过关', chapter.checks || '', 'teacher', 'markdown'],
     ];
     if (chapter.explanation) rows.splice(3, 0, ['aiSupplement', 'AI 教学补充', chapter.explanation, 'student', 'markdown']);
     return rows.map(([id, title, text, audience, format]) => ({
@@ -485,10 +491,16 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
     @param('materials', Types.ArrayOf(Types.String), true)
     @param('steps', Types.ArrayOf(Types.String), true)
     @param('tweak', Types.ArrayOf(Types.String), true)
+    @param('plan', Types.ArrayOf(Types.String), true)
+    @param('upgrade', Types.ArrayOf(Types.String), true)
+    @param('broaden', Types.ArrayOf(Types.String), true)
+    @param('wonder', Types.ArrayOf(Types.String), true)
+    @param('checks', Types.ArrayOf(Types.String), true)
     @param('supplement', Types.ArrayOf(Types.String), true)
     async postSave(
         domainId: string, jobId: string, chapterTitle: string[] = [], lessonTitle: string[] = [],
-        story: string[] = [], task: string[] = [], knowledge: string[] = [], materials: string[] = [], steps: string[] = [], tweak: string[] = [], supplement: string[] = [],
+        story: string[] = [], task: string[] = [], knowledge: string[] = [], materials: string[] = [], steps: string[] = [], tweak: string[] = [],
+        plan: string[] = [], upgrade: string[] = [], broaden: string[] = [], wonder: string[] = [], checks: string[] = [], supplement: string[] = [],
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const job = await aiFetch(`/internal/jobs/${jobId}`, 'get', jobId);
@@ -507,6 +519,11 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         const materialTexts = many(materials);
         const stepTexts = many(steps);
         const tweaks = many(tweak);
+        const plans = many(plan);
+        const upgrades = many(upgrade);
+        const broadens = many(broaden);
+        const wonders = many(wonder);
+        const checkTexts = many(checks);
         const supplements = many(supplement);
         if (!titles.length || titles.length !== brief.chapterCount) throw new ValidationError('chapters', null, '章节数量和生成时不一致。');
         const chapters = titles.map((title, index) => ({
@@ -519,6 +536,11 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             materials: lines(materialTexts[index] || ''),
             steps: lines(stepTexts[index] || ''),
             practice: String(tweaks[index] || '').trim(),
+            plan: String(plans[index] || '').trim(),
+            upgrade: String(upgrades[index] || '').trim(),
+            broaden: String(broadens[index] || '').trim(),
+            wonder: String(wonders[index] || '').trim(),
+            checks: String(checkTexts[index] || '').trim(),
         }));
         if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || (isScratchWorkImport && !chapter.explanation) || chapter.steps.length < 3 || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
             throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、至少三条步骤、积木、素材和学以致用。');

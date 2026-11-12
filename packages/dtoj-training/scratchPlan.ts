@@ -107,12 +107,33 @@ function lessonRows(body: Record<string, any>) {
     const titles = many(body.lessonTopic);
     const skills = many(body.lessonSkill);
     const facts = many(body.lessonFact);
-    const count = Math.max(titles.length, skills.length, facts.length);
+    const skillCounts = many(body.lessonSkillCount);
+    const factChars = many(body.lessonFactChars);
+    const count = Math.max(titles.length, skills.length, facts.length, skillCounts.length, factChars.length);
     return Array.from({ length: count }, (_, index) => ({
         title: String(titles[index] || '').trim(),
         skill: String(skills[index] || '').trim(),
         knowledge: String(facts[index] || '').trim(),
-    })).filter((row) => row.title || row.skill || row.knowledge);
+        skillCount: Math.min(12, Math.max(1, Number(skillCounts[index]) || 3)),
+        factChars: Math.min(120, Math.max(8, Number(factChars[index]) || 40)),
+    })).filter((row) => row.title || row.skill || row.knowledge || skillCounts.length || factChars.length);
+}
+
+function packedLessons(raw: string) {
+    if (!raw.trim()) return null;
+    try {
+        const rows = JSON.parse(raw);
+        if (!Array.isArray(rows)) return null;
+        return rows.map((row) => ({
+            title: String(row?.title || '').trim(),
+            skill: String(row?.skill || '').trim(),
+            knowledge: String(row?.knowledge || '').trim(),
+            skillCount: Math.min(12, Math.max(1, Number(row?.skillCount) || 3)),
+            factChars: Math.min(120, Math.max(8, Number(row?.factChars) || 40)),
+        })).filter((row) => row.title || row.skill || row.knowledge);
+    } catch {
+        return null;
+    }
 }
 
 function briefOf(body: Record<string, any>, chapterCount: number) {
@@ -177,6 +198,8 @@ function renderPlan(handler: DtojDataHandler, form: Record<string, unknown>, err
         models: MODELS,
         plan: form,
         error,
+        polishUrl: handler.url('dtoj_scratch_plan_polish'),
+        lessonSaveUrl: form.lessonSaveUrl || '',
     });
 }
 
@@ -293,7 +316,7 @@ function storyChapterCount(story: string) {
 export class ScratchPlanHandler extends DtojDataHandler {
     async get() {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
-        renderPlan(this, emptyForm());
+        this.response.redirect = this.url('dtoj_scratch_course_create');
     }
 
     @param('scratchTask', Types.String, true)
@@ -321,11 +344,23 @@ export class ScratchPlanHandler extends DtojDataHandler {
     @param('keyPointsChars', Types.String, true)
     @param('difficultiesChars', Types.String, true)
     @param('storyChars', Types.String, true)
+    @param('skillCount', Types.String, true)
+    @param('factChars', Types.String, true)
+    @param('topicNote', Types.String, true)
+    @param('lessonTopic', Types.ArrayOf(Types.String), true)
+    @param('lessonSkill', Types.ArrayOf(Types.String), true)
+    @param('lessonFact', Types.ArrayOf(Types.String), true)
+    @param('lessonSkillCount', Types.ArrayOf(Types.String), true)
+    @param('lessonFactChars', Types.ArrayOf(Types.String), true)
+    @param('lessonsJson', Types.String, true)
     async postOutline(
         domainId: string, scratchTask = '', title = '', audience = '', duration = '', summary = '', story = '',
         knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = '', model = '', tid = '',
         direction = '', kind = '', pin = '', content = '',
         summaryChars = '', knowledgeChars = '', methodsChars = '', valuesChars = '', keyPointsChars = '', difficultiesChars = '', storyChars = '',
+        skillCount = '', factChars = '', topicNote = '',
+        lessonTopic: string[] = [], lessonSkill: string[] = [], lessonFact: string[] = [],
+        lessonSkillCount: string[] = [], lessonFactChars: string[] = [], lessonsJson = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         if (tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
@@ -352,6 +387,9 @@ export class ScratchPlanHandler extends DtojDataHandler {
         const text = JSON.stringify({
             mode: 'outline', scratchTask: form.scratchTask, title: form.title, audience: form.audience, duration: form.duration, model: form.model,
             chapterCount: form.chapterCount, summary, story, knowledge, methods, values, keyPoints, difficulties, tid: form.tid,
+            skillCount: String(skillCount || '3'), factChars: String(factChars || '40'),
+            topicNote: String(topicNote || '').trim().slice(0, 500),
+            lessons: packedLessons(lessonsJson) || lessonRows({ lessonTopic, lessonSkill, lessonFact, lessonSkillCount, lessonFactChars }),
             direction: direction.trim(), kind: kind.trim(), pin: pin.trim(), content: content.trim().slice(0, 500),
             charLimits: charLimits({ summaryChars, knowledgeChars, methodsChars, valuesChars, keyPointsChars, difficultiesChars, storyChars }),
         });
@@ -395,12 +433,16 @@ export class ScratchPlanHandler extends DtojDataHandler {
     @param('lessonTopic', Types.ArrayOf(Types.String), true)
     @param('lessonSkill', Types.ArrayOf(Types.String), true)
     @param('lessonFact', Types.ArrayOf(Types.String), true)
+    @param('lessonSkillCount', Types.ArrayOf(Types.String), true)
+    @param('lessonFactChars', Types.ArrayOf(Types.String), true)
+    @param('lessonsJson', Types.String, true)
     async postGenerate(
         domainId: string, scratchTask = '', title = '', audience = '', duration = '', summary = '', story = '',
         knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = 4, model = '', scriptModel = '', tid = '',
         direction = '', kind = '', pin = '', content = '',
         summaryChars = '', knowledgeChars = '', methodsChars = '', valuesChars = '', keyPointsChars = '', difficultiesChars = '', storyChars = '',
         lessonTopic: string[] = [], lessonSkill: string[] = [], lessonFact: string[] = [],
+        lessonSkillCount: string[] = [], lessonFactChars: string[] = [], lessonsJson = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         if (tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
@@ -411,8 +453,10 @@ export class ScratchPlanHandler extends DtojDataHandler {
         const chosen = (scriptModel || model).trim();
         const brief = briefOf({
             scratchTask, title, audience, duration, summary, story, knowledge, methods, values, keyPoints, difficulties, model: chosen,
-            lessonTopic, lessonSkill, lessonFact,
+            lessonTopic, lessonSkill, lessonFact, lessonSkillCount, lessonFactChars,
         }, Number(chapterCount) || 4);
+        const packed = packedLessons(lessonsJson);
+        if (packed) brief.lessons = packed;
         const error = briefError(brief);
         if (error) {
             renderPlan(this, {
@@ -514,14 +558,8 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
                 chapterCount: brief.chapterCount || '', model: brief.model, scriptModel: brief.model,
                 tid: brief.tid || '',
                 lessons: Array.isArray(outline.lessons) ? outline.lessons : [],
+                lessonSaveUrl: this.url('dtoj_scratch_plan_lesson', { jobId }),
             });
-            return;
-        }
-        if (brief?.mode === 'outline' && job?.status === 'failed') {
-            renderPlan(this, {
-                ...emptyForm(), title: brief.title || '', audience: brief.audience || '',
-                duration: brief.duration || '90min', model: brief.model || MODELS[0], scriptModel: brief.model || MODELS[0],
-            }, (job.errors || []).join(' ') || '课程说明没有生成出来。');
             return;
         }
         const chapters = job?.status === 'done' ? (job.payload?.chapters || []) : [];
@@ -1120,6 +1158,109 @@ export class ScratchPlanContinueHandler extends DtojDataHandler {
     }
 }
 
+export class ScratchPlanPolishHandler extends DtojDataHandler {
+    @param('title', Types.String, true)
+    @param('audience', Types.String, true)
+    @param('topicNote', Types.String, true)
+    @param('knowledge', Types.String, true)
+    @param('model', Types.String, true)
+    @param('lessonTitle', Types.String, true)
+    @param('skill', Types.String, true)
+    @param('fact', Types.String, true)
+    @param('skillCount', Types.String, true)
+    @param('factChars', Types.String, true)
+    @param('around', Types.String, true)
+    async post(
+        domainId: string, title = '', audience = '', topicNote = '', knowledge = '', model = '',
+        lessonTitle = '', skill = '', fact = '', skillCount = '', factChars = '', around = '',
+    ) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.type = 'application/json';
+        const count = Math.min(12, Math.max(1, Number(skillCount) || 3));
+        const chars = Math.min(120, Math.max(8, Number(factChars) || 40));
+        const chosen = MODELS.includes(model) ? model : 'gemini-flash';
+        const currentParts = skill.split(/[；;]/).map((item) => item.trim()).filter(Boolean);
+        const prompt = [
+            '请润色这一课的课题、技能和知识，只返回一个 JSON：{"title":"课题","skill":"技能","knowledge":"知识"}。',
+            '技能用中文分号连成一件作品里的交互：后一件接着前一件，发生在不同角色之间，或角色和克隆体之间。',
+            `老师把技能条数设成了 ${count}。原文现在是 ${currentParts.length} 条。`,
+            currentParts.length > count
+                ? `请合并相邻的交互，最后正好留下 ${count} 条，不能多也不能少。`
+                : currentParts.length < count
+                    ? `请把现有交互拆开，让角色和克隆体各自承担一步，最后正好写成 ${count} 条，不能多也不能少。`
+                    : `条数已经是 ${count}，保持 ${count} 条，只把每条写清楚。`,
+            `skill 字符串里用中文分号隔开，分号数量必须是 ${count - 1}。`,
+            `知识写到大约 ${chars} 个字，可以略多，不要明显少。这是要达到的字数，不是上限。`,
+            '保留老师已经写明的角色、积木和情节，不要改成另一件事。',
+            '',
+            `课程：${title}`,
+            `上课的孩子：${audience}`,
+            `课题要求：${topicNote || '做成能玩的小作品'}`,
+            `课程里的知识与技能：${knowledge}`,
+            `相邻课：${around || '无'}`,
+            `这一课原课题：${lessonTitle}`,
+            `这一课原技能：${skill}`,
+            `这一课原知识：${fact}`,
+        ].join('\n');
+        const ask = async (text: string) => {
+            const digest = crypto.createHash('sha256').update(text).digest('hex');
+            const body = new URLSearchParams();
+            body.set('prompt', text);
+            body.set('model', chosen);
+            const data = await aiFetch('/internal/polish', 'polish', digest, { method: 'POST', body }, '', chosen);
+            const raw = String(data.text || '').trim();
+            const start = raw.indexOf('{');
+            const end = raw.lastIndexOf('}');
+            const parsed = start >= 0 && end > start ? JSON.parse(raw.slice(start, end + 1)) : {};
+            const parts = String(parsed.skill || '').split(/[；;]/).map((item) => item.trim()).filter(Boolean);
+            return {
+                title: String(parsed.title || lessonTitle).trim(),
+                parts,
+                knowledge: String(parsed.knowledge || fact).trim(),
+            };
+        };
+        try {
+            let result = await ask(prompt);
+            if (result.parts.length !== count) {
+                result = await ask(`${prompt}\n\n上次 skill 有 ${result.parts.length} 条，不符合。请重写 JSON，skill 必须正好 ${count} 条。`);
+            }
+            if (result.parts.length !== count) {
+                this.response.status = 400;
+                this.response.body = { error: `润色后的技能是 ${result.parts.length} 条，这一课要 ${count} 条。请再点一次。` };
+                return;
+            }
+            this.response.body = {
+                title: result.title,
+                skill: result.parts.join('；'),
+                knowledge: result.knowledge,
+            };
+        } catch (err: any) {
+            const detail = Array.isArray(err?.params) ? err.params[2] : '';
+            this.response.status = 400;
+            this.response.body = { error: String(detail || '润色没有完成') };
+        }
+    }
+}
+
+export class ScratchPlanLessonHandler extends DtojDataHandler {
+    @param('jobId', Types.String)
+    @param('row', Types.String)
+    async post(domainId: string, jobId: string, row = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        this.response.type = 'application/json';
+        const body = new URLSearchParams();
+        body.set('row', row);
+        try {
+            await aiFetch(`/internal/jobs/${jobId}/lesson`, 'outline-lesson', jobId, { method: 'POST', body });
+            this.response.body = { ok: true };
+        } catch (err: any) {
+            const detail = Array.isArray(err?.params) ? err.params[2] : '';
+            this.response.status = 400;
+            this.response.body = { error: String(detail || '这一课没有保存') };
+        }
+    }
+}
+
 export class ScratchCourseCreateHandler extends DtojDataHandler {
     allow() {
         if (!this.user.hasPerm(PERM.PERM_CREATE_TRAINING) && !this.user.hasPerm(PERM.PERM_EDIT_TRAINING)) {
@@ -1156,12 +1297,75 @@ export class ScratchCourseCreateHandler extends DtojDataHandler {
             chapters: draft.chapters || [{ id: null, title: '', pids: '', lessons: [] }],
             models: ['deepseek-flash', 'deepseek-v4-pro', 'gemini-flash', 'gpt-6-luna', 'chatgpt-plan'],
             backUrl: this.url('dtoj_scratch_training'),
+            plan: {
+                audience: draft.audience || '',
+                duration: draft.duration || '',
+                summary: draft.summary || '',
+                knowledge: draft.knowledge || '',
+                methods: draft.methods || '',
+                values: draft.values || '',
+                keyPoints: draft.keyPoints || '',
+                difficulties: draft.difficulties || '',
+                story: draft.story || '',
+                chapterCount: draft.chapterCount || '',
+                topicNote: draft.topicNote || '',
+                skillCount: draft.skillCount || 3,
+                factChars: draft.factChars || 40,
+                model: draft.model || 'gemini-flash',
+                summaryChars: draft.summaryChars || 200,
+                knowledgeChars: draft.knowledgeChars || 80,
+                methodsChars: draft.methodsChars || 80,
+                valuesChars: draft.valuesChars || 80,
+                keyPointsChars: draft.keyPointsChars || 60,
+                difficultiesChars: draft.difficultiesChars || 60,
+                storyChars: draft.storyChars || 200,
+            },
         });
     }
 
-    async get() {
+    @param('from', Types.String, true)
+    async get(_domainId: string, from = '') {
         this.allow();
-        await this.show(this.args.domainId);
+        if (!/^[0-9a-f]{12}$/.test(from)) {
+            await this.show(this.args.domainId);
+            return;
+        }
+        try {
+            const job = await aiFetch(`/internal/jobs/${from}`, 'get', from);
+            const brief = JSON.parse(String(job.text || '{}'));
+            const limits = brief.charLimits || {};
+            await this.show(this.args.domainId, '', {
+                scratchTask: brief.scratchTask || 'teach',
+                title: brief.title || '',
+                content: brief.content || '',
+                audience: brief.audience || '',
+                duration: brief.duration || '',
+                summary: brief.summary || '',
+                knowledge: brief.knowledge || '',
+                methods: brief.methods || '',
+                values: brief.values || '',
+                keyPoints: brief.keyPoints || '',
+                difficulties: brief.difficulties || '',
+                story: brief.story || '',
+                chapterCount: brief.chapterCount || '',
+                topicNote: brief.topicNote || '',
+                skillCount: brief.skillCount || 3,
+                factChars: brief.factChars || 40,
+                model: brief.model || 'gemini-flash',
+                direction: brief.direction || '',
+                kind: brief.kind || '',
+                pin: brief.pin || 0,
+                summaryChars: limits.summary || 200,
+                knowledgeChars: limits.knowledge || 80,
+                methodsChars: limits.methods || 80,
+                valuesChars: limits.values || 80,
+                keyPointsChars: limits.keyPoints || 60,
+                difficultiesChars: limits.difficulties || 60,
+                storyChars: limits.story || 200,
+            });
+        } catch {
+            await this.show(this.args.domainId);
+        }
     }
 
     async retag(domainId: string, draft: Record<string, any>, which: 'direction' | 'kind', mode: 'add' | 'drop' | 'rename', raw: string, nextRaw = '') {
@@ -1350,11 +1554,13 @@ export class ScratchCourseCreateHandler extends DtojDataHandler {
 
 export function registerScratchPlan(ctx: Context) {
     ctx.Route('dtoj_scratch_course_create', '/training/scratch/create', ScratchCourseCreateHandler, PERM.PERM_VIEW_TRAINING);
+    ctx.Route('dtoj_scratch_plan_polish', '/training/scratch/plan/polish', ScratchPlanPolishHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan', '/training/scratch/plan', ScratchPlanHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_course_edit', '/training/scratch/:tid/edit', ScratchPlanEditHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_edit', '/training/scratch/:tid/plan', ScratchPlanEditHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_poll', '/training/scratch/plan/:jobId/poll', ScratchPlanPollHandler, PERM.PERM_EDIT_TRAINING);
-    ctx.Route('dtoj_scratch_plan_job', '/training/scratch/plan/:jobId', ScratchPlanJobHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_plan_lesson', '/training/scratch/plan/:jobId/lesson', ScratchPlanLessonHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_continue', '/training/scratch/plan/:jobId/continue', ScratchPlanContinueHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_cancel', '/training/scratch/plan/:jobId/cancel', ScratchPlanCancelHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_plan_job', '/training/scratch/plan/:jobId', ScratchPlanJobHandler, PERM.PERM_EDIT_TRAINING);
 }

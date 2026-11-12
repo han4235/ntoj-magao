@@ -1,4 +1,5 @@
 import base64
+import json
 import re
 from pathlib import Path
 
@@ -12,7 +13,7 @@ from app.cursor_agent import (
     enabled as cursor_agent_enabled,
     run_prompt as run_cursor_prompt,
 )
-from app.jobs import ROOT, can_resume_job, cancel_job, digest_of, enqueue, get_job, list_jobs, restart_job, resume_job
+from app.jobs import ROOT, can_resume_job, cancel_job, digest_of, enqueue, get_job, list_jobs, restart_job, resume_job, update_outline_lesson
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.polish import polish_text
@@ -124,6 +125,32 @@ async def resume(
         raise HTTPException(404, str(e)) from e
     except ValueError as e:
         raise HTTPException(409, str(e)) from e
+
+
+@app.post('/internal/jobs/{job_id}/lesson')
+async def save_outline_lesson(
+    job_id: str,
+    row: str = Form(''),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    try:
+        check(x_ai_timestamp, 'outline-lesson', job_id, x_ai_signature)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    try:
+        lesson = json.loads(row or '{}')
+    except json.JSONDecodeError as e:
+        raise HTTPException(400, '这一课的内容读不出来') from e
+    if not isinstance(lesson, dict):
+        raise HTTPException(400, '这一课的内容读不出来')
+    try:
+        update_outline_lesson(job_id, int(lesson.get('index', -1)), lesson)
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except (ValueError, TypeError) as e:
+        raise HTTPException(409, str(e)) from e
+    return {'ok': True}
 
 
 @app.post('/internal/jobs/{job_id}/cancel')

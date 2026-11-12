@@ -33,9 +33,12 @@
   .sp-lessons { display: grid; gap: 10px; }
   .sp-lessons h2 { margin: 0; font-size: 18px; }
   .sp-lessons p { margin: 0; color: #5f6b7a; font-size: 14px; font-weight: 600; line-height: 1.6; }
-  .sp-lesson-row { display: grid; grid-template-columns: 72px minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.2fr); gap: 10px; align-items: end; }
+  .sp-skill-slots { display: grid; gap: 6px; }
+  .sp-lesson-row { display: grid; grid-template-columns: 72px minmax(0, 0.9fr) 88px minmax(0, 1.2fr) 96px minmax(0, 1fr) auto; gap: 10px; align-items: end; }
+  .sp-lesson-row [data-polish-lesson] { white-space: nowrap; width: auto; min-width: 7em; padding: 0 14px; }
   .sp-lesson-head { color: #64748b; font-size: 13px; font-weight: 750; }
   .sp-lesson-row input[readonly] { background: #f8fafc; color: #334155; }
+  .sp-lesson-issue { grid-column: 1 / -1; margin: 0; color: #9a3412; font-size: 13px; }
   .sl-flow-wrap { max-width: 360px; padding: 12px; border: 1px solid #dbe4ef; border-radius: 12px; background: #fff; }
   .sl-flow-wrap svg { display: block; width: 100%; height: auto; }
   @media (max-width: 800px) {
@@ -110,15 +113,16 @@
         <label>章节数<input name="chapterCount" type="number" min="1" max="32" value="{{ plan.chapterCount }}" placeholder="必填，1 到 32" required></label>
         <section class="sp-lessons" id="sp-lessons" hidden>
           <h2>每一课</h2>
-          <p>按章节数填写。课题是这一课的名字，技能是要会的积木和动作，知识是顺带讲的生活或数学内容。总说明或某一课里写“重点”，或用「」标出的，生成时会多排一些，并先从其他内容过渡过去。</p>
-          <div class="sp-lesson-row sp-lesson-head" aria-hidden="true"><span>课次</span><span>课题</span><span>技能</span><span>知识</span></div>
+          <p>按章节数填写。每一课自己设技能条数和知识点字数。课题是这一课的名字，技能是要会的积木和动作，知识是顺带讲的生活或数学内容。总说明或某一课里写“重点”，或用「」标出的，生成时会多排一些，并先从其他内容过渡过去。</p>
+          <div class="sp-lesson-row sp-lesson-head" aria-hidden="true"><span>课次</span><span>课题</span><span>技能条数</span><span>技能</span><span>字数</span><span>知识</span><span></span></div>
           <div id="sp-lesson-rows"></div>
         </section>
         <script type="application/json" id="sp-lesson-seed">{{ (plan.lessons or [])|json|safe }}</script>
+        <input type="hidden" name="lessonsJson" value="">
         <p id="sp-hint" class="sp-error"></p>
         <div class="sp-actions">
-          <button type="button" class="is-quiet" id="sp-fill">补充课程计划</button>
-          <button type="submit" id="sp-generate" disabled>生成课程计划</button>
+          <button type="submit" id="sp-generate" disabled>生成课程</button>
+          <button type="button" class="is-quiet" id="sp-fill">重出技能表</button>
         </div>
       </form>
       <script>
@@ -137,14 +141,16 @@
           };
           function isProgram() { return task.value === 'program'; }
           function filled() {
-            var need = isProgram() ? ['title', 'audience', 'duration', 'chapterCount'] : names;
+            var need = isProgram() ? ['title', 'audience', 'duration', 'chapterCount'] : ['title', 'audience', 'duration', 'chapterCount', 'model'];
             return need.every(function (name) {
               var field = form.querySelector('[name="' + name + '"]');
               return field && field.value.trim();
-            });
+            }) && (isProgram() || lessonCount() > 0);
           }
           var lessonBox = document.getElementById('sp-lessons');
           var lessonRows = document.getElementById('sp-lesson-rows');
+          var lessonSaveUrl = '{{ lessonSaveUrl }}';
+          var lessonSaveTimers = new WeakMap();
           var lessonSeed = [];
           try { lessonSeed = JSON.parse(document.getElementById('sp-lesson-seed').textContent || '[]'); } catch (e) { lessonSeed = []; }
           function lessonCount() {
@@ -152,14 +158,40 @@
             if (!Number.isInteger(raw) || raw < 1 || raw > 32) return 0;
             return raw;
           }
+          function clampCount(raw, fallback, min, max) {
+            var value = Number(raw);
+            if (!Number.isInteger(value)) return fallback;
+            return Math.min(max, Math.max(min, value));
+          }
+          function skillParts(skill) {
+            return String(skill || '').split(/[；;]/).map(function (item) { return item.trim(); }).filter(Boolean);
+          }
           function readLessons() {
             return Array.prototype.map.call(lessonRows.querySelectorAll('.sp-lesson-row'), function (row) {
+              var parts = Array.prototype.map.call(row.querySelectorAll('[data-skill]'), function (input) {
+                return input.value.trim();
+              }).filter(Boolean);
               return {
                 title: row.querySelector('[name=lessonTopic]').value,
-                skill: row.querySelector('[name=lessonSkill]').value,
-                knowledge: row.querySelector('[name=lessonFact]').value
+                skill: parts.join('；'),
+                knowledge: row.querySelector('[name=lessonFact]').value,
+                skillCount: clampCount(row.querySelector('[name=lessonSkillCount]').value, 3, 1, 12),
+                factChars: clampCount(row.querySelector('[name=lessonFactChars]').value, 40, 8, 120),
+                issue: (row.querySelector('.sp-lesson-issue') || {}).textContent || ''
               };
             });
+          }
+          function fillSkillSlots(row, count, parts) {
+            var box = row.querySelector('[data-skill-slots]');
+            var kept = parts || Array.prototype.map.call(box.querySelectorAll('[data-skill]'), function (input) { return input.value; });
+            box.innerHTML = '';
+            for (var s = 0; s < count; s += 1) {
+              var input = document.createElement('input');
+              input.setAttribute('data-skill', '1');
+              input.setAttribute('aria-label', '技能' + (s + 1));
+              input.value = kept[s] || '';
+              box.appendChild(input);
+            }
           }
           function paintLessons() {
             var count = lessonCount();
@@ -171,28 +203,129 @@
             lessonRows.innerHTML = '';
             for (var i = 0; i < count; i += 1) {
               var item = saved[i] || {};
+              var skills = clampCount(item.skillCount, 3, 1, 12);
+              var limit = clampCount(item.factChars, 40, 8, 120);
               var row = document.createElement('div');
               row.className = 'sp-lesson-row';
+              if (item.issue) row.className += ' sp-lesson-marked';
               row.innerHTML = '<label><input readonly tabindex="-1" aria-label="课次" value="第 ' + (i + 1) + ' 课"></label>'
                 + '<label><input name="lessonTopic" aria-label="课题" value=""></label>'
-                + '<label><input name="lessonSkill" aria-label="技能" value=""></label>'
-                + '<label><input name="lessonFact" aria-label="知识" value=""></label>';
+                + '<label>技能条数<input name="lessonSkillCount" type="number" min="1" max="12" value="' + skills + '"></label>'
+                + '<label>技能<div data-skill-slots></div><input type="hidden" name="lessonSkill" value=""></label>'
+                + '<label>写到字数<input name="lessonFactChars" type="number" min="8" max="120" value="' + limit + '"></label>'
+                + '<label>知识<input name="lessonFact" aria-label="知识" value=""></label>'
+                + '<button type="button" data-polish-lesson>润色这一课</button>';
               row.querySelector('[name=lessonTopic]').value = item.title || '';
-              row.querySelector('[name=lessonSkill]').value = item.skill || '';
+              fillSkillSlots(row, skills, skillParts(item.skill));
               row.querySelector('[name=lessonFact]').value = item.knowledge || '';
+              if (item.issue) {
+                var note = document.createElement('p');
+                note.className = 'sp-lesson-issue';
+                note.textContent = item.issue;
+                row.appendChild(note);
+              }
               lessonRows.appendChild(row);
             }
+            syncSkills();
             lessonSeed = readLessons();
           }
+          function saveRow(row) {
+            if (!lessonSaveUrl || !row) return Promise.resolve();
+            syncSkills();
+            var rows = Array.prototype.slice.call(lessonRows.querySelectorAll('.sp-lesson-row'));
+            var body = new URLSearchParams();
+            body.set('row', JSON.stringify({
+              index: rows.indexOf(row),
+              title: row.querySelector('[name=lessonTopic]').value,
+              skill: row.querySelector('[name=lessonSkill]').value,
+              knowledge: row.querySelector('[name=lessonFact]').value,
+              skillCount: clampCount(row.querySelector('[name=lessonSkillCount]').value, 3, 1, 12),
+              factChars: clampCount(row.querySelector('[name=lessonFactChars]').value, 40, 8, 120)
+            }));
+            return fetch(lessonSaveUrl, { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+              .then(function (res) { return res.json().then(function (data) { if (!res.ok) throw new Error((data && data.error) || '这一课没有保存'); }); });
+          }
+          function queueSave(row) {
+            var timer = lessonSaveTimers.get(row);
+            if (timer) window.clearTimeout(timer);
+            lessonSaveTimers.set(row, window.setTimeout(function () {
+              saveRow(row).catch(function (error) { window.alert(error.message || '这一课没有保存'); });
+            }, 400));
+          }
+          function syncSkills() {
+            lessonRows.querySelectorAll('.sp-lesson-row').forEach(function (row) {
+              var parts = Array.prototype.map.call(row.querySelectorAll('[data-skill]'), function (input) {
+                return input.value.trim();
+              }).filter(Boolean);
+              row.querySelector('[name=lessonSkill]').value = parts.join('；');
+            });
+            var packed = form.querySelector('[name=lessonsJson]');
+            if (packed) packed.value = JSON.stringify(readLessons());
+          }
+          lessonRows.addEventListener('click', function (event) {
+            var button = event.target.closest('[data-polish-lesson]');
+            if (!button) return;
+            var row = button.closest('.sp-lesson-row');
+            syncSkills();
+            var rows = Array.prototype.slice.call(lessonRows.querySelectorAll('.sp-lesson-row'));
+            var index = rows.indexOf(row);
+            var around = rows.map(function (item, itemIndex) {
+              if (Math.abs(itemIndex - index) > 1 || itemIndex === index) return '';
+              return '第' + (itemIndex + 1) + '课 ' + item.querySelector('[name=lessonTopic]').value;
+            }).filter(Boolean).join('；');
+            button.disabled = true;
+            var body = new URLSearchParams();
+            function put(name, value) {
+              if (value && String(value).trim()) body.set(name, String(value).trim());
+            }
+            put('title', form.querySelector('[name=title]').value);
+            put('audience', form.querySelector('[name=audience]').value);
+            put('topicNote', (form.querySelector('[name=topicNote]') || { value: '' }).value);
+            put('knowledge', form.querySelector('[name=knowledge]').value);
+            put('model', form.querySelector('[name=model]').value);
+            put('lessonTitle', row.querySelector('[name=lessonTopic]').value);
+            put('skill', row.querySelector('[name=lessonSkill]').value);
+            put('fact', row.querySelector('[name=lessonFact]').value);
+            put('skillCount', row.querySelector('[name=lessonSkillCount]').value);
+            put('factChars', row.querySelector('[name=lessonFactChars]').value);
+            put('around', around);
+            fetch('{{ polishUrl }}', { method: 'POST', credentials: 'same-origin', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() })
+              .then(function (res) { return res.json().then(function (data) { if (!res.ok) throw new Error((data && (data.error && data.error.message || data.error)) || '润色没有完成'); return data; }); })
+              .then(function (data) {
+                var count = clampCount(row.querySelector('[name=lessonSkillCount]').value, 3, 1, 12);
+                row.querySelector('[name=lessonTopic]').value = data.title || row.querySelector('[name=lessonTopic]').value;
+                fillSkillSlots(row, count, String(data.skill || '').split(/[；;]/));
+                row.querySelector('[name=lessonFact]').value = data.knowledge || '';
+                var note = row.querySelector('.sp-lesson-issue');
+                if (note) note.remove();
+                syncSkills();
+                return saveRow(row);
+              })
+              .catch(function (error) { window.alert(error.message || '润色没有完成'); })
+              .then(function () { button.disabled = false; });
+          });
+          lessonRows.addEventListener('input', function (event) {
+            var row = event.target.closest('.sp-lesson-row');
+            if (!row) return;
+            if (event.target.name === 'lessonSkillCount') {
+              fillSkillSlots(row, clampCount(event.target.value, 3, 1, 12));
+              syncSkills();
+            }
+            queueSave(row);
+          });
           function refresh() {
             var program = isProgram();
             lessonFields.hidden = program;
             document.getElementById('sp-fill').hidden = program;
-            generate.textContent = program ? '创建编程课' : '生成课程计划';
+            generate.textContent = program ? '创建编程课' : '生成课程';
             taskNote.textContent = notes[task.value] || notes.teach;
             generate.disabled = !filled();
           }
           form.querySelector('[name=chapterCount]').addEventListener('input', paintLessons);
+          form.addEventListener('submit', function () {
+            op.value = 'generate';
+            syncSkills();
+          });
           task.addEventListener('change', paintLessons);
           form.addEventListener('input', refresh);
           form.addEventListener('change', refresh);
@@ -220,8 +353,9 @@
               this.classList.toggle('is-missing', !this.value.trim());
             });
           });
-          document.getElementById('sp-fill').addEventListener('click', function () {
+            document.getElementById('sp-fill').addEventListener('click', function () {
             if (markRequired()) return;
+            syncSkills();
             op.value = 'outline';
             form.submit();
           });
@@ -230,7 +364,7 @@
         })();
       </script>
       {% elif job.status != 'done' %}
-      <section class="ai-job-sheet" id="sp-job" data-poll="{{ url('dtoj_scratch_plan_poll', jobId=job.id) }}" data-back="{{ url('dtoj_scratch_plan') }}">
+      <section class="ai-job-sheet" id="sp-job" data-poll="{{ url('dtoj_scratch_plan_poll', jobId=job.id) }}">
         <div class="ai-job-head">
           <div>
             <h2>{% if job.skill == 'scratch_work_import' %}生成任务{% elif brief and brief.mode == 'outline' %}生成课程说明{% else %}生成课程内容{% endif %}</h2>
@@ -241,7 +375,7 @@
         {% if job.skill == 'scratch_work_import' %}
         <a class="ai-job-back" href="{{ url('dtoj_ai_jobs') }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>返回任务列表</a>
         {% else %}
-        <a class="ai-job-back" href="{{ url('dtoj_scratch_plan') }}">返回修改</a>
+        <a class="ai-job-back" href="{{ url('dtoj_scratch_course_create') }}?from={{ job.id }}">返回修改</a>
         {% endif %}
         {% if job.skill == 'scratch_work_import' %}
         <dl class="ai-job-meta">

@@ -102,6 +102,21 @@ async def resume_job(job_id: str, model: str = '__keep__') -> dict:
         raise LookupError('任务不存在或 ai-server 重启后任务记录已失效')
     if job.get('status') != 'failed':
         raise ValueError('只有失败任务可以继续尝试')
+    if job.get('skill') == 'scratch_course_script':
+        filename = str(job.get('filename') or '')
+        source = (ROOT / job_id / filename).resolve()
+        if not filename or not source.is_relative_to(ROOT.resolve()) or not source.is_file():
+            raise ValueError('原始材料已不可用，请重新生成')
+        if QUEUE is None:
+            QUEUE = asyncio.Queue()
+            asyncio.create_task(_worker())
+        job['logs'].append('继续任务：沿用原来的材料，一次写完全部章节')
+        job['errors'] = []
+        job['status'] = 'queued'
+        job['payload'] = None
+        await QUEUE.put(job_id)
+        _persist_job(job)
+        return job
     if job.get('pids'):
         raise ValueError('任务已生成题号，继续导入可能造成重复；请先人工核对题库')
     if not can_resume_job(job):
@@ -234,11 +249,30 @@ async def enqueue(
     return job
 
 
+def cancel_job(job_id: str) -> dict:
+    job = get_job(job_id)
+    if not job:
+        raise LookupError('任务不存在或 ai-server 重启后任务记录已失效')
+    if job.get('status') not in ('queued', 'running'):
+        raise ValueError('只有排队或进行中的任务可以终止')
+    job['cancel'] = True
+    job['status'] = 'failed'
+    job['errors'] = ['任务已终止']
+    job['logs'].append('已终止：不再采用这次生成的结果')
+    _persist_job(job)
+    return job
+
+
 async def _worker():
     while True:
         job_id = await QUEUE.get()
         job = JOBS.get(job_id)
         if not job:
+            continue
+        if job.get('cancel'):
+            job['status'] = 'failed'
+            job['errors'] = ['任务已终止']
+            _persist_job(job)
             continue
         job['status'] = 'running'
         resume = bool(job.pop('resumeAttempt', False))
@@ -252,11 +286,12 @@ async def _worker():
                 result = await skill.run(ctx, src)
                 job['logs'].extend(result.logs)
                 job['warnings'].extend(result.warnings)
-                if result.errors or not result.payload:
+                if result.payload:
+                    job['payload'] = result.payload
+                if result.errors or not result.payload or result.payload.get('partial'):
                     job['status'] = 'failed'
                     job['errors'].extend(result.errors or ['没有生成剧本'])
                     continue
-                job['payload'] = result.payload
                 job['status'] = 'done'
                 continue
             if job['skill'] == 'problem_sample_regen':
@@ -536,6 +571,9 @@ async def _worker():
             job['status'] = 'failed'
             job['errors'].append(str(e))
         finally:
+            if job.get('cancel'):
+                job['status'] = 'failed'
+                job['errors'] = ['任务已终止']
             _persist_job(job)
 
 

@@ -5,3 +5,7 @@
 3. 确保绿旗能复位舞台、角色位置和显示状态。按任务选择必要的事件、移动、循环、碰撞、广播等积木。碰撞检测应在仍可检测时执行，隐藏逻辑绑定到应隐藏的角色。通关条件和舞台响应仅在任务要求的阶段加入。
 4. 打包为 Scratch 3 ZIP，根目录包含 `project.json` 和所有造型及声音引用的资源文件。资源变更后同步更新资产哈希、`assetId`、`md5ext`、格式和中心坐标。核对目标、积木连接、输入与菜单影子块、广播 ID 和资源引用。复用仓库 `packages/dtoj-training/scratchSb3.ts` 的校验逻辑，条件允许时在 Scratch 编辑器打开并执行对应步骤，检查构图、绿旗复位和交互效果。
 5. 使用任务卡指定的 `<blockId>.step-<n>.sb3` 输出到课时的 `steps/`。对已回传的项目，原目录里放置修正版后仍需确认服务端是否重新接收。需要手动重新导入时，用对应步骤的上传入口，回读保存结果或比对服务端文件与修正版。
+
+## 上传前积木断言
+
+从每步文字和「积木图：」行列出该步最低限度要出现的核心 opcode，并逐个执行 `scripts/validate_sb3_step.py`。例如，讲解重复执行就传 `--expect control_forever`，讲解移到鼠标指针就传 `--expect motion_goto`，搭建跟随脚本就同时要求 `event_whenflagclicked`、`control_forever`、`motion_goto`。步骤确实只做角色或背景选择等非代码操作时，必须用 `--allow-empty` 写明原因。缺少预期 opcode、项目为空或 ZIP/project.json 无法读取时，停止上传并修复。

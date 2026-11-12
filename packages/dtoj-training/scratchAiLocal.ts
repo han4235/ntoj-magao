@@ -16,7 +16,7 @@ const IMAGE_ASPECT_RATIOS = new Set(['16:9', '4:3', '1:1', '3:4']);
 
 interface ScratchAiImageSettings {
     imageCount: number;
-    imageMode: 'illustration' | 'steps_grid';
+    imageMode: 'illustration' | 'steps_grid' | 'blocks';
     aspectRatio: string;
     imageStyle: string;
 }
@@ -26,6 +26,7 @@ export type ScratchAiAssetType = 'backdrop' | 'character' | 'prop';
 export interface ScratchAiAssetItem {
     name: string;
     type: ScratchAiAssetType;
+    costume?: string;
 }
 
 interface ScratchAiAssetSettings {
@@ -47,9 +48,11 @@ function normalizeAssetItems(items: unknown[]): ScratchAiAssetItem[] {
         if (typeof item === 'string') return { name: item, type: 'character' as const };
         if (item && typeof item === 'object' && 'name' in item) {
             const value = item as { name?: unknown, type?: unknown };
+            const costume = String((value as { costume?: unknown }).costume || '').trim().slice(0, 20);
             return {
                 name: String(value.name || ''),
                 type: value.type === 'backdrop' ? 'backdrop' as const : value.type === 'prop' ? 'prop' as const : 'character' as const,
+                ...(costume ? { costume } : {}),
             };
         }
         return { name: '', type: 'character' as const };
@@ -67,7 +70,7 @@ function imageSettingsFromTask(taskText: string): ScratchAiImageSettings {
 
     return {
         imageCount: Number.isInteger(count) && count >= 1 && count <= 3 ? count : 1,
-        imageMode: mode === '步骤方格图' ? 'steps_grid' : 'illustration',
+        imageMode: mode === '步骤方格图' ? 'steps_grid' : mode === '积木图' ? 'blocks' : 'illustration',
         aspectRatio: ratioMatch && IMAGE_ASPECT_RATIOS.has(ratioMatch[1]) ? ratioMatch[1] : '16:9',
         imageStyle: imageStyle || 'storybook_watercolor',
     };
@@ -119,10 +122,12 @@ function assetTaskFromText(taskText: string): ScratchAiAssetTask {
     const spriteStyle = Object.entries(IMAGE_STYLE_NAMES).find(([, name]) => name === spriteStyleName)?.[0] || 'storybook_watercolor';
     const items = Array.from(itemsSection.matchAll(/^\d+\.\s+(.+)$/gm), (match) => {
         const item = match[1].trim();
-        const type = item.match(/\s*[（(]类型：(舞台背景|角色|道具|角色\/道具)[）)]$/)?.[1];
+        const type = item.match(/类型：(舞台背景|角色|道具|角色\/道具)/)?.[1];
+        const costume = item.match(/造型：([^，）)]+)/)?.[1]?.trim().slice(0, 20) || '';
         return {
-            name: item.replace(/\s*[（(]类型：(舞台背景|角色|道具|角色\/道具)[）)]$/, '').trim(),
+            name: item.replace(/\s*[（(]类型：[\s\S]*$/, '').trim(),
             type: type === '舞台背景' ? 'backdrop' as const : type === '道具' ? 'prop' as const : 'character' as const,
+            ...(costume ? { costume } : {}),
         };
     }).filter((item) => item.name);
     const settings = { promptMode, prompt, spriteStyle, items };
@@ -430,9 +435,12 @@ function taskText(
     const imageFiles = Array.from({ length: imageCount }, (_, index) => `${field}.image-${imageStartIndex + index}.png`);
     const assetFiles = assetTaskItems.map((_, index) => `${field}.asset-${index + 1}.png`);
     const files = kind === 'image' ? imageFiles : assetFiles;
+    const blocksImage = kind === 'image' && imageMode === 'blocks';
     const ask = kind === 'asset'
         ? '请按每项素材的类型要求，为 Scratch 项目生成清晰易辨认的舞台背景、角色或道具素材。'
-        : imageMode === 'steps_grid'
+        : blocksImage
+            ? '请只画 Scratch 积木，也就是这段课堂任务的代码。白底，积木按 Scratch 常见配色：运动蓝色、外观紫色、声音粉色、事件黄色、控制橙色。积木上下咬合。若正文有“积木图：”一行，只画这一行列出的积木，白框里的数字和文字与这一行一致。没有这一行时，白框与课时正文里的 1. 2. 3. 一致。不要多画正文没有的积木。不要画角色、舞台、故事场景，也不要画成水彩或卡通插画。'
+            : imageMode === 'steps_grid'
             ? '请把课时步骤设计成一张清晰的步骤方格图：用连续、易读的格子表现操作顺序，格内按从左到右、从上到下排列并标注阿拉伯数字；角色和画面风格保持一致。严格根据原文，不增加或遗漏步骤。可用简短中文说明辅助理解，确保文字准确清楚。'
             : '请生成适合儿童 Scratch 课堂的配图，画面清楚，突出课时中的关键人物、场景和动作，不要大段文字。';
     return [
@@ -450,11 +458,15 @@ function taskText(
         ask,
         ...(kind === 'image' ? [
             `生成数量：${imageCount} 张。每张单独生成一个 JPEG，不要透明背景，不要把多张合并成拼图。`,
-            `配图类型：${imageMode === 'steps_grid' ? '步骤方格图' : '普通配图'}。`,
+            `配图类型：${blocksImage ? '积木图' : imageMode === 'steps_grid' ? '步骤方格图' : '普通配图'}。`,
             `画幅比例：${aspectRatio}。`,
             ...(imageSize ? [`输出尺寸：${imageSize} 像素。按这个像素大小出 JPEG，不要另改分辨率。`] : []),
-            `配图风格：${IMAGE_STYLE_NAMES[imageStyle] || IMAGE_STYLE_NAMES.storybook_watercolor}。`,
-            '按结果文件名的序号分别保存图片；多张图的角色造型和整体风格保持一致。构图要适合课时页面展示，主要人物和关键物体不要贴近边缘。',
+            ...(blocksImage
+                ? ['配图风格：Scratch 积木。只画积木代码，不要套用水彩、卡通或故事画风。']
+                : [
+                    `配图风格：${IMAGE_STYLE_NAMES[imageStyle] || IMAGE_STYLE_NAMES.storybook_watercolor}。`,
+                    '按结果文件名的序号分别保存图片；多张图的角色造型和整体风格保持一致。构图要适合课时页面展示，主要人物和关键物体不要贴近边缘。',
+                ]),
         ] : []),
         ...(kind === 'asset' ? [
             '',
@@ -478,8 +490,12 @@ function taskText(
                         ? '输出尺寸最长边 97 像素，透明背景，保存为带透明的 256 色 PNG'
                         : '输出尺寸最长边 220 像素，透明背景，保存为带透明的 256 色 PNG';
                 const typeName = item.type === 'backdrop' ? '舞台背景' : item.type === 'prop' ? '道具' : '角色';
-                return `${index + 1}. ${item.name}（类型：${typeName}，${size}。按这个像素大小出图，不要另改分辨率。）`;
+                const costume = item.costume ? `造型：${item.costume}，` : '';
+                return `${index + 1}. ${item.name}（类型：${typeName}，${costume}${size}。按这个像素大小出图，不要另改分辨率。）`;
             }),
+            ...(assetTaskItems.length > 1 && assetTaskItems.every((item) => item.type === 'character' && item.costume && item.name === assetTaskItems[0].name)
+                ? [`以上 ${assetTaskItems.length} 张图是同一个角色「${assetTaskItems[0].name}」的不同造型。每张只画括号里的那一套造型，脸、体型和画风保持同一个人。按结果文件名分别保存，不要画成两个角色，也不要合成一张图。`]
+                : []),
             '',
             assetOwnerField
                 ? '当前独立任务卡只生成这一项，单独保存为一张 256 色 PNG，不要把多个素材合并。角色和道具保留透明背景；舞台背景不使用透明背景，按 480×360 完整绘制。'
@@ -564,7 +580,7 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
     if (!FIELDS.test(input.field)) throw new Error('这个栏位不能导出。');
     const imageCount = input.kind === 'image' ? Number(input.imageCount || 1) : 1;
     if (!Number.isInteger(imageCount) || imageCount < 1 || imageCount > 3) throw new Error('配图数量请选择 1 到 3 张。');
-    const imageMode = input.imageMode === 'steps_grid' ? 'steps_grid' : 'illustration';
+    const imageMode = input.imageMode === 'steps_grid' ? 'steps_grid' : input.imageMode === 'blocks' ? 'blocks' : 'illustration';
     const assetSettings: ScratchAiAssetSettings = {
         promptMode: input.assetPromptMode === 'custom' ? 'custom' : 'context',
         prompt: String(input.assetPrompt || '').trim(),
@@ -576,7 +592,12 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
     let assetTaskItems = assetSettings.items;
     let assetCompletedCount = 0;
     if (input.kind === 'asset' && !assetSettings.items.length) throw new Error('请填写要生成的素材。');
-    if (input.kind === 'asset' && input.assetOwnerField && assetSettings.items.length !== 1) throw new Error('每个新素材任务只能生成一项素材。');
+    const sameCharacter = assetSettings.items.length > 1
+        && assetSettings.items.length <= 6
+        && assetSettings.items.every((item) => item.type === 'character' && item.costume && item.name === assetSettings.items[0].name);
+    if (input.kind === 'asset' && input.assetOwnerField && assetSettings.items.length !== 1 && !sameCharacter) {
+        throw new Error('每个新素材任务只能生成一项素材。角色可以在同一张卡里填写多套造型。');
+    }
     if (input.kind === 'asset' && assetSettings.items.some((item) => item.name.length > 200)) throw new Error('素材描述不能超过 200 个字符。');
     if (assetSettings.promptMode === 'custom' && !assetSettings.prompt) throw new Error('请填写自定义素材提示词。');
     if (assetSettings.prompt.length > 4000) throw new Error('自定义素材提示词不能超过 4000 个字符。');
@@ -629,6 +650,7 @@ export async function writeScratchAiTask(input: ScratchAiTaskInput) {
         assetSettings, assetTaskItems, assetCompletedCount, input.assetOwnerField || '',
     );
     await fs.writeFile(path.join(dir, name), task, 'utf8');
+    scratchAiMarkCache.delete(input.lessonId);
     const resultFiles = input.kind === 'image'
         ? Array.from({ length: imageCount }, (_, index) => `${input.field}.image-${imageStartIndex + index}.png`)
         : assetTaskItems.map((_, index) => `${input.field}.asset-${index + 1}.png`);
@@ -869,6 +891,7 @@ export async function cancelScratchAiTask(lessonId: string, field: string, kind:
         await fs.rm(resultInTaskDir, { force: true });
         await fs.writeFile(path.join(dir, `.${field}.${kind}.cancelled`), 'cancelled', 'utf8');
     }
+    scratchAiMarkCache.delete(lessonId);
     const after = (await scratchAiMarks(lessonId))[field] || {};
     return { cancelled: true, ready: kind === 'image' ? !!after.imageReady : !!after.assetReady };
 }

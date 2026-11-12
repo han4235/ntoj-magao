@@ -59,8 +59,11 @@ function lines(text: string) {
     return String(text || '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
 }
 
-function many(value: string | string[] | undefined) {
+function many(value: string | string[] | Record<string, string> | undefined) {
     if (Array.isArray(value)) return value.map((item) => String(item ?? ''));
+    if (value && typeof value === 'object') {
+        return Object.keys(value).sort((a, b) => Number(a) - Number(b)).map((key) => String(value[key] ?? ''));
+    }
     if (value == null || value === '') return [];
     return [String(value)];
 }
@@ -100,7 +103,19 @@ async function aiFetch(path: string, skill: string, digest: string, init: Reques
     return body;
 }
 
-function briefOf(body: Record<string, string>, chapterCount: number) {
+function lessonRows(body: Record<string, any>) {
+    const titles = many(body.lessonTopic);
+    const skills = many(body.lessonSkill);
+    const facts = many(body.lessonFact);
+    const count = Math.max(titles.length, skills.length, facts.length);
+    return Array.from({ length: count }, (_, index) => ({
+        title: String(titles[index] || '').trim(),
+        skill: String(skills[index] || '').trim(),
+        knowledge: String(facts[index] || '').trim(),
+    })).filter((row) => row.title || row.skill || row.knowledge);
+}
+
+function briefOf(body: Record<string, any>, chapterCount: number) {
     return {
         scratchTask: normalizeScratchTask(body.scratchTask || ''),
         title: body.title.trim(),
@@ -110,6 +125,7 @@ function briefOf(body: Record<string, string>, chapterCount: number) {
         story: body.story.trim(),
         chapterCount,
         model: body.model.trim(),
+        lessons: lessonRows(body),
         objectives: {
             knowledge: lines(body.knowledge),
             methods: lines(body.methods),
@@ -142,7 +158,7 @@ function briefError(brief: ReturnType<typeof briefOf>) {
     if (!brief.title) return '先写课程标题。';
     if (!brief.audience) return '先写最佳人群。';
     if (!brief.duration) return '先写课程时长。';
-    if (brief.chapterCount < 1 || brief.chapterCount > 12) return '章节数要在 1 到 12 之间。';
+    if (brief.chapterCount < 1 || brief.chapterCount > 32) return '章节数要在 1 到 32 之间。';
     if (!MODELS.includes(brief.model)) return '请选择一个 AI 模型。';
     return '';
 }
@@ -172,19 +188,80 @@ function paragraphs(items: string[]) {
     return items.map((item) => item.trim()).filter(Boolean).join('\n\n');
 }
 
+function xml(text: string) {
+    return text.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char] || char));
+}
+
+function renderFlow(flow: any) {
+    const nodes = Array.isArray(flow?.nodes) ? flow.nodes : [];
+    const edges = Array.isArray(flow?.edges) ? flow.edges : [];
+    if (nodes.length < 2) return '';
+    const width = 168;
+    const placed: Array<{ id: string, shape: string, text: string, x: number, y: number, w: number, h: number, cx: number, cy: number }> = [];
+    let y = 16;
+    nodes.forEach((node) => {
+        const shape = node.shape === 'diamond' || node.shape === 'oval' ? node.shape : 'rect';
+        const h = shape === 'diamond' ? 78 : 46;
+        const x = 36;
+        placed.push({
+            id: String(node.id || ''), shape, text: String(node.text || '').slice(0, 24),
+            x, y, w: width, h, cx: x + width / 2, cy: y + h / 2,
+        });
+        y += h + 34;
+    });
+    const byId = new Map(placed.map((node) => [node.id, node]));
+    const parts: string[] = [];
+    let lane = 0;
+    edges.forEach((edge) => {
+        const from = byId.get(String(edge.from || ''));
+        const to = byId.get(String(edge.to || ''));
+        if (!from || !to) return;
+        const label = xml(String(edge.label || ''));
+        if (to.y >= from.y) {
+            parts.push(`<line x1="${from.cx}" y1="${from.y + from.h}" x2="${to.cx}" y2="${to.y}" fill="none" stroke="#24527f" stroke-width="1.6" marker-end="url(#flow-arrow)"/>`);
+            if (label) parts.push(`<text fill="#24527f" font-size="13" x="${from.cx + 8}" y="${(from.y + from.h + to.y) / 2}">${label}</text>`);
+            return;
+        }
+        const side = 250 + lane * 18;
+        lane += 1;
+        parts.push(`<polyline points="${from.cx + from.w / 2},${from.cy} ${side},${from.cy} ${side},${to.cy} ${to.cx + to.w / 2},${to.cy}" fill="none" stroke="#24527f" stroke-width="1.6" marker-end="url(#flow-arrow)"/>`);
+        if (label) parts.push(`<text fill="#24527f" font-size="13" x="${side - 16}" y="${(from.cy + to.cy) / 2}">${label}</text>`);
+    });
+    const shapes = placed.map((node) => {
+        const text = xml(node.text);
+        const label = `<text fill="#fff" font-size="15" text-anchor="middle" x="${node.cx}" y="${node.cy + 5}">${text}</text>`;
+        if (node.shape === 'oval') return `<ellipse cx="${node.cx}" cy="${node.cy}" rx="${node.w / 2}" ry="${node.h / 2}" fill="#3b82c4"/>${label}`;
+        if (node.shape === 'diamond') {
+            const points = `${node.cx},${node.y} ${node.x + node.w},${node.cy} ${node.cx},${node.y + node.h} ${node.x},${node.cy}`;
+            return `<polygon points="${points}" fill="#3b82c4"/>${label}`;
+        }
+        return `<rect x="${node.x}" y="${node.y}" width="${node.w}" height="${node.h}" rx="8" fill="#3b82c4"/>${label}`;
+    });
+    const canvasWidth = 250 + Math.max(0, lane - 1) * 18 + 24;
+    return `<svg class="sl-flow" viewBox="0 0 ${canvasWidth} ${y + 8}" role="img" aria-label="流程图"><defs><marker id="flow-arrow" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#24527f"/></marker></defs>${parts.join('')}${shapes.join('')}</svg>`;
+}
+
 function lessonBlocks(chapter: {
     lessonTitle: string, story: string, task: string, explanation?: string, knowledge: string[], materials: string[], steps: string[], practice: string,
     plan?: string, upgrade?: string, broaden?: string, wonder?: string, checks?: string,
+    goalContent?: string, goalMinutes?: string, goals?: string[], goalHard?: string, goalGear?: string, analysis?: string, flow?: any,
 }, teacher: { pending: string[], objectives: string[], methods: string[], values: string[], keyPoints: string[], difficulties: string[] }) {
     const steps = chapter.steps.map((item) => item.trim().replace(/^第\s*\d+\s*步\s*[：:、.]?\s*/, '').trim()).filter(Boolean);
     const rows: Array<[string, string, string, 'student' | 'teacher', string]> = [
         ['lessonTitle', chapter.lessonTitle, '', 'student', 'cover'],
+        ['goal', '课程目标', [
+            chapter.goalContent ? `课程内容：${chapter.goalContent}` : '',
+            chapter.goalMinutes ? `课程时间：${chapter.goalMinutes}` : '',
+            chapter.goals?.length ? `教学目标：\n${chapter.goals.map((item, index) => `${index + 1}. ${item}`).join('\n')}` : '',
+            chapter.goalHard ? `教学难点：${chapter.goalHard}` : '',
+            chapter.goalGear ? `设备要求：${chapter.goalGear}` : '',
+        ].filter(Boolean).join('\n\n'), 'student', 'markdown'],
         ['sourceSummary', '我们今天的故事', chapter.story, 'student', 'markdown'],
         ['outcomes', '我们最终的效果', chapter.task, 'student', 'markdown'],
-        ['knowledge', '今天新用的积木', chapter.knowledge.join('\n\n<!--item-->\n\n'), 'student', 'list'],
+        ['knowledge', '程序解析', `${chapter.analysis || chapter.knowledge.join('\n\n')}${renderFlow(chapter.flow) ? `\n\n<!--flow-->\n${renderFlow(chapter.flow)}` : ''}`, 'student', 'markdown'],
         ['materials', '这一课的素材', (chapter.materials || []).join('\n\n<!--item-->\n\n'), 'student', 'list'],
         ['plan', '先想清楚', chapter.plan || '', 'student', 'markdown'],
-        ['steps', '分步做', steps.join('\n\n<!--step-->\n\n'), 'student', 'steps'],
+        ['steps', '课堂任务', steps.join('\n\n<!--step-->\n\n'), 'student', 'steps'],
         ['extend', '学以致用', chapter.practice, 'student', 'markdown'],
         ['upgrade', '再改一改', chapter.upgrade || '', 'student', 'markdown'],
         ['broaden', '生活里的这件事', chapter.broaden || '', 'student', 'markdown'],
@@ -315,11 +392,15 @@ export class ScratchPlanHandler extends DtojDataHandler {
     @param('keyPointsChars', Types.String, true)
     @param('difficultiesChars', Types.String, true)
     @param('storyChars', Types.String, true)
+    @param('lessonTopic', Types.ArrayOf(Types.String), true)
+    @param('lessonSkill', Types.ArrayOf(Types.String), true)
+    @param('lessonFact', Types.ArrayOf(Types.String), true)
     async postGenerate(
         domainId: string, scratchTask = '', title = '', audience = '', duration = '', summary = '', story = '',
         knowledge = '', methods = '', values = '', keyPoints = '', difficulties = '', chapterCount = 4, model = '', scriptModel = '', tid = '',
         direction = '', kind = '', pin = '', content = '',
         summaryChars = '', knowledgeChars = '', methodsChars = '', valuesChars = '', keyPointsChars = '', difficultiesChars = '', storyChars = '',
+        lessonTopic: string[] = [], lessonSkill: string[] = [], lessonFact: string[] = [],
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         if (tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
@@ -330,6 +411,7 @@ export class ScratchPlanHandler extends DtojDataHandler {
         const chosen = (scriptModel || model).trim();
         const brief = briefOf({
             scratchTask, title, audience, duration, summary, story, knowledge, methods, values, keyPoints, difficulties, model: chosen,
+            lessonTopic, lessonSkill, lessonFact,
         }, Number(chapterCount) || 4);
         const error = briefError(brief);
         if (error) {
@@ -366,7 +448,7 @@ export class ScratchPlanHandler extends DtojDataHandler {
             ...emptyForm(), scratchTask: 'program', title: title.trim(), audience: audience.trim(),
             duration: duration.trim(), chapterCount: String(chapterCount || '').trim(),
         };
-        if (!form.title || !form.audience || !form.duration || count < 1 || count > 12) {
+        if (!form.title || !form.audience || !form.duration || count < 1 || count > 32) {
             renderPlan(this, form, '编程题先写课程标题、最佳人群、课程时长和章节数。');
             return;
         }
@@ -431,6 +513,7 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
                 storyChars: brief.charLimits?.story || 200,
                 chapterCount: brief.chapterCount || '', model: brief.model, scriptModel: brief.model,
                 tid: brief.tid || '',
+                lessons: Array.isArray(outline.lessons) ? outline.lessons : [],
             });
             return;
         }
@@ -473,12 +556,18 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         this.view('dtoj_scratch_plan', {
             pageName: 'dtoj_scratch_plan',
             models: MODELS,
-            job: job ? { id: jobId, status: job.status, errors: job.errors || [], createdAt: job.createdAt || 0 } : null,
+            job: job ? {
+                id: jobId, status: job.status, errors: job.errors || [], createdAt: job.createdAt || 0,
+                kept: Array.isArray(job.payload?.chapters) ? job.payload.chapters.length : 0,
+                canContinue: job.skill === SKILL && job.status === 'failed',
+            } : null,
             now: Math.floor(Date.now() / 1000),
             brief,
-            chapters,
+            chapters: chapters.map((chapter) => ({ ...chapter, flowSvg: renderFlow(chapter.flow) })),
             error,
             saveUrl: this.url('dtoj_scratch_plan_job', { jobId }),
+            continueUrl: this.url('dtoj_scratch_plan_continue', { jobId }),
+            cancelUrl: this.url('dtoj_scratch_plan_cancel', { jobId }),
         });
     }
 
@@ -496,11 +585,21 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
     @param('broaden', Types.ArrayOf(Types.String), true)
     @param('wonder', Types.ArrayOf(Types.String), true)
     @param('checks', Types.ArrayOf(Types.String), true)
+    @param('goalContent', Types.ArrayOf(Types.String), true)
+    @param('goalMinutes', Types.ArrayOf(Types.String), true)
+    @param('goals', Types.ArrayOf(Types.String), true)
+    @param('goalHard', Types.ArrayOf(Types.String), true)
+    @param('goalGear', Types.ArrayOf(Types.String), true)
+    @param('analysis', Types.ArrayOf(Types.String), true)
     @param('supplement', Types.ArrayOf(Types.String), true)
+    @param('chaptersJson', Types.String, true)
     async postSave(
         domainId: string, jobId: string, chapterTitle: string[] = [], lessonTitle: string[] = [],
         story: string[] = [], task: string[] = [], knowledge: string[] = [], materials: string[] = [], steps: string[] = [], tweak: string[] = [],
-        plan: string[] = [], upgrade: string[] = [], broaden: string[] = [], wonder: string[] = [], checks: string[] = [], supplement: string[] = [],
+        plan: string[] = [], upgrade: string[] = [], broaden: string[] = [], wonder: string[] = [], checks: string[] = [],
+        goalContent: string[] = [], goalMinutes: string[] = [], goals: string[] = [], goalHard: string[] = [], goalGear: string[] = [], analysis: string[] = [],
+        supplement: string[] = [],
+        chaptersJson = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const job = await aiFetch(`/internal/jobs/${jobId}`, 'get', jobId);
@@ -511,21 +610,40 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         if (brief.tid) throw new ValidationError('tid', null, '请从课程计划选择要修改的课时。');
         const invalid = briefError(brief);
         if (invalid) throw new ValidationError('brief', null, invalid);
-        const titles = many(chapterTitle);
-        const lessons = many(lessonTitle);
-        const stories = many(story);
-        const tasks = many(task);
-        const knowledges = many(knowledge);
-        const materialTexts = many(materials);
-        const stepTexts = many(steps);
-        const tweaks = many(tweak);
-        const plans = many(plan);
-        const upgrades = many(upgrade);
-        const broadens = many(broaden);
-        const wonders = many(wonder);
-        const checkTexts = many(checks);
-        const supplements = many(supplement);
-        if (!titles.length || titles.length !== brief.chapterCount) throw new ValidationError('chapters', null, '章节数量和生成时不一致。');
+        let packed: any[] | null = null;
+        if (chaptersJson.trim()) {
+            try {
+                const parsed = JSON.parse(chaptersJson);
+                if (!Array.isArray(parsed)) throw new Error('不是数组');
+                packed = parsed;
+            } catch {
+                throw new ValidationError('chapters', null, '章节数据没有提交完整，请再点一次确认。');
+            }
+        }
+        const cell = (rows: any[] | null, key: string, fallback: string | string[] | Record<string, string> | undefined) => (
+            rows ? rows.map((row) => String(row?.[key] ?? '')) : many(fallback)
+        );
+        const titles = cell(packed, 'title', chapterTitle);
+        const lessons = cell(packed, 'lessonTitle', lessonTitle);
+        const stories = cell(packed, 'story', story);
+        const tasks = cell(packed, 'task', task);
+        const knowledges = cell(packed, 'knowledge', knowledge);
+        const materialTexts = cell(packed, 'materials', materials);
+        const stepTexts = cell(packed, 'steps', steps);
+        const tweaks = cell(packed, 'tweak', tweak);
+        const plans = cell(packed, 'plan', plan);
+        const upgrades = cell(packed, 'upgrade', upgrade);
+        const broadens = cell(packed, 'broaden', broaden);
+        const wonders = cell(packed, 'wonder', wonder);
+        const checkTexts = cell(packed, 'checks', checks);
+        const goalContents = cell(packed, 'goalContent', goalContent);
+        const minuteTexts = cell(packed, 'goalMinutes', goalMinutes);
+        const goalLists = cell(packed, 'goals', goals);
+        const goalHards = cell(packed, 'goalHard', goalHard);
+        const goalGears = cell(packed, 'goalGear', goalGear);
+        const analyses = cell(packed, 'analysis', analysis);
+        const supplements = cell(packed, 'supplement', supplement);
+        if (!titles.length || titles.length !== Number(brief.chapterCount)) throw new ValidationError('chapters', null, '章节数量和生成时不一致。');
         const chapters = titles.map((title, index) => ({
             title: String(title || '').trim(),
             lessonTitle: String(lessons[index] || title || '').trim(),
@@ -541,9 +659,16 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             broaden: String(broadens[index] || '').trim(),
             wonder: String(wonders[index] || '').trim(),
             checks: String(checkTexts[index] || '').trim(),
+            goalContent: String(goalContents[index] || '').trim(),
+            goalMinutes: String(minuteTexts[index] || '').trim(),
+            goals: lines(goalLists[index] || ''),
+            goalHard: String(goalHards[index] || '').trim(),
+            goalGear: String(goalGears[index] || '').trim(),
+            analysis: String(analyses[index] || '').trim(),
+            flow: job.payload?.chapters?.[index]?.flow,
         }));
-        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || (isScratchWorkImport && !chapter.explanation) || chapter.steps.length < 3 || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
-            throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、至少三条步骤、积木、素材和学以致用。');
+        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || (isScratchWorkImport && !chapter.explanation) || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
+            throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、积木、素材和学以致用。课堂任务可以先留着，确认时再改。');
         }
         const imageRefs = chapters.map((chapter, index) => {
             const refs = isScratchWorkImport
@@ -964,10 +1089,34 @@ export class ScratchPlanPollHandler extends DtojDataHandler {
                 errors: job.errors || [],
                 logs: job.logs || [],
                 createdAt: job.createdAt || 0,
+                kept: Array.isArray(job.payload?.chapters) ? job.payload.chapters.length : 0,
+                canContinue: job.skill === SKILL && job.status === 'failed',
             };
         } catch (err: any) {
             this.response.body = { error: err.message || '没有找到这次生成。' };
         }
+    }
+}
+
+export class ScratchPlanCancelHandler extends DtojDataHandler {
+    @param('jobId', Types.String)
+    async post(domainId: string, jobId: string) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await aiFetch(`/internal/jobs/${jobId}/cancel`, 'cancel', jobId, { method: 'POST' });
+        this.response.redirect = this.url('dtoj_scratch_plan_job', { jobId });
+    }
+}
+
+export class ScratchPlanContinueHandler extends DtojDataHandler {
+    @param('jobId', Types.String)
+    async post(domainId: string, jobId: string) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const job = await aiFetch(`/internal/jobs/${jobId}`, 'get', jobId);
+        if (job.skill !== SKILL || job.status !== 'failed') {
+            throw new ValidationError('job', null, '这个任务不能继续。');
+        }
+        await aiFetch(`/internal/jobs/${jobId}/resume?model=__keep__`, 'resume', jobId, { method: 'POST' }, '', '__keep__');
+        this.response.redirect = this.url('dtoj_scratch_plan_job', { jobId });
     }
 }
 
@@ -1206,4 +1355,6 @@ export function registerScratchPlan(ctx: Context) {
     ctx.Route('dtoj_scratch_plan_edit', '/training/scratch/:tid/plan', ScratchPlanEditHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_poll', '/training/scratch/plan/:jobId/poll', ScratchPlanPollHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_plan_job', '/training/scratch/plan/:jobId', ScratchPlanJobHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_plan_continue', '/training/scratch/plan/:jobId/continue', ScratchPlanContinueHandler, PERM.PERM_EDIT_TRAINING);
+    ctx.Route('dtoj_scratch_plan_cancel', '/training/scratch/plan/:jobId/cancel', ScratchPlanCancelHandler, PERM.PERM_EDIT_TRAINING);
 }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { inflateRawSync } from 'node:zlib';
-import { addSpriteProject } from './scratchSb3';
+import { addSpriteCostume, addSpriteProject } from './scratchSb3';
 import { validateScratchProjectBuffer } from './scratchProject';
 
 function png(width: number, height: number) {
@@ -55,4 +55,12 @@ test('asset is added into an existing starting project', () => {
     const project = JSON.parse(unzip(second).get('project.json').toString());
     assert.equal(validateScratchProjectBuffer(second).targets, 3);
     assert.deepEqual(project.targets.map((item) => item.name), ['Stage', '角色1', '角色1-2']);
+});
+
+test('extra costume stays on the same sprite', () => {
+    const first = addSpriteProject(null, png(32, 32), '白骨精', 'character', '村姑');
+    const second = addSpriteCostume(first, png(32, 48), '白骨精', '骷髅');
+    const project = JSON.parse(unzip(second).get('project.json').toString());
+    assert.equal(project.targets.length, 2);
+    assert.deepEqual(project.targets[1].costumes.map((item) => item.name), ['村姑', '骷髅']);
 });

@@ -185,6 +185,7 @@
             <option value="prop"{% if assetTask.type == 'prop' %} selected{% endif %}>道具</option>
             <option value="backdrop"{% if assetTask.type == 'backdrop' %} selected{% endif %}>舞台背景</option>
           </select></label>
+          <label data-asset-costumes-label{% if assetTask.type != 'character' %} hidden{% endif %}>造型<input type="text" maxlength="200" data-asset-costumes value="{{ assetTask.costumes }}" placeholder="多套用顿号分开，例如：村姑、骷髅。留空只有一套"></label>
           <p data-asset-size>{% if assetTask.type == 'backdrop' %}生成尺寸 480×360，256 色 PNG{% elif assetTask.type == 'prop' %}生成尺寸最长边 97 像素，256 色透明 PNG{% else %}生成尺寸最长边 220 像素，256 色透明 PNG{% endif %}，会写入提示词。</p>
           <label class="se-asset-task-prompt"{% if assetTask.promptMode != 'custom' %} hidden{% endif %}>自定义提示词<textarea maxlength="4000" data-asset-prompt placeholder="描述素材的外观、画风或生成要求">{{ assetTask.prompt }}</textarea></label>
         </div>
@@ -194,7 +195,7 @@
           <button type="button" data-ai-task-cancel{% if assetTask.status != 'pending' %} hidden{% endif %}>取消任务</button>
           <button type="button" data-ai-task-remove{% if assetTask.status == 'pending' %} hidden{% endif %}>移除草稿</button>
         </div>
-        <p class="se-asset-task-note" data-asset-task-note>{% if assetTask.status == 'pending' %}任务已建立。PNG 到齐后会自动加入起始项目。{% else %}此卡只生成一种素材；完成后卡片自动收起，已生成素材继续保留。{% endif %}</p>
+        <p class="se-asset-task-note" data-asset-task-note>{% if assetTask.status == 'pending' %}任务已建立。PNG 到齐后会自动加入起始项目。{% else %}角色填了造型就生成多张图，放进同一个角色。{% endif %}</p>
       </article>
       {% endfor %}
       <button type="button" class="se-ai-asset-add" data-ai-add-task>＋ 新建素材任务</button>
@@ -207,6 +208,7 @@
           <label>角色/道具风格<select data-asset-style><option value="storybook_watercolor" selected>儿童绘本水彩</option><option value="flat_vector">扁平卡通矢量</option><option value="crayon">蜡笔彩铅</option><option value="comic">漫画分镜</option><option value="3d_cartoon">明亮 3D 卡通</option></select></label>
           <label>生成什么素材<input type="text" maxlength="200" data-asset-name placeholder="例如：背着行囊的小红军"></label>
           <label>素材类型<select data-asset-type><option value="character" selected>角色</option><option value="prop">道具</option><option value="backdrop">舞台背景</option></select></label>
+          <label data-asset-costumes-label>造型<input type="text" maxlength="200" data-asset-costumes placeholder="多套用顿号分开，例如：村姑、骷髅。留空只有一套"></label>
           <p data-asset-size>生成尺寸最长边 220 像素，256 色透明 PNG，会写入提示词。</p>
           <label class="se-asset-task-prompt" hidden>自定义提示词<textarea maxlength="4000" data-asset-prompt placeholder="描述素材的外观、画风或生成要求"></textarea></label>
         </div>
@@ -216,10 +218,10 @@
           <button type="button" data-ai-task-cancel hidden>取消任务</button>
           <button type="button" data-ai-task-remove>移除草稿</button>
         </div>
-        <p class="se-asset-task-note" data-asset-task-note>此卡只生成一种素材；完成后卡片自动收起，已生成素材继续保留。</p>
+        <p class="se-asset-task-note" data-asset-task-note>角色可以一次生成多套造型，会放进同一个角色。道具和背景仍是一张图。</p>
       </article>
     </template>
-    <small>每个任务单独生成一种素材并使用独立文件名；角色/道具使用透明背景，舞台背景使用 Scratch 4:3 画幅。任务完成后只收起任务卡，生成结果和起始项目素材会保留。</small>
+    <small>角色填了多套造型时，几张图会挂在同一个角色上，造型名用填写的字。道具和背景仍各生成一张。角色和道具使用透明背景，舞台背景使用 Scratch 4:3 画幅。</small>
   </div>
 </details>
 {% endmacro %}
@@ -228,6 +230,7 @@
 {% set mark = (aiMarks or {})[field_id] %}
 {% set imageIndexes = (mark and mark.imageIndexes) or [] %}
 {% set imageSettings = (mark and mark.imageSettings) or {} %}
+{% set default_blocks = field_format == 'steps' or field_id == 'steps' or field_label == '课堂任务' %}
 {% set assetSettings = (mark and mark.assetSettings) or {} %}
 {% set savedAssetTasks = saved_asset_tasks or [] %}
 {% set display_width = 1200 %}
@@ -273,12 +276,13 @@
         <option value="3"{% if imageSettings.imageCount == 3 %} selected{% endif %}>3 张</option>
       </select></label>
       <label>配图类型<select class="se-ai-image-mode">
-        <option value="illustration"{% if imageSettings.imageMode == 'illustration' %} selected{% endif %}>普通配图</option>
+        <option value="illustration"{% if imageSettings.imageMode == 'illustration' or (not default_blocks and not imageSettings.imageMode) %} selected{% endif %}>普通配图</option>
         <option value="steps_grid"{% if imageSettings.imageMode == 'steps_grid' %} selected{% endif %}>步骤方格图</option>
+        <option value="blocks"{% if imageSettings.imageMode == 'blocks' or (default_blocks and imageSettings.imageMode != 'illustration' and imageSettings.imageMode != 'steps_grid') %} selected{% endif %}>积木图</option>
       </select></label>
       <label>配图比例<select class="se-ai-aspect">
-        <option value="16:9"{% if imageSettings.aspectRatio == '16:9' %} selected{% endif %}>16:9 横向</option>
-        <option value="4:3"{% if imageSettings.aspectRatio == '4:3' %} selected{% endif %}>4:3 横向</option>
+        <option value="16:9"{% if imageSettings.aspectRatio == '16:9' or (not default_blocks and not imageSettings.aspectRatio) %} selected{% endif %}>16:9 横向</option>
+        <option value="4:3"{% if imageSettings.aspectRatio == '4:3' or (default_blocks and not imageSettings.aspectRatio) %} selected{% endif %}>4:3 横向</option>
         <option value="1:1"{% if imageSettings.aspectRatio == '1:1' %} selected{% endif %}>1:1 方形</option>
         <option value="3:4"{% if imageSettings.aspectRatio == '3:4' %} selected{% endif %}>3:4 竖向</option>
       </select></label>
@@ -348,6 +352,19 @@
         </div>
         <p class="se-steps-editor"{% if block.format != 'cover' %} hidden{% endif %} data-cover-note>这张图显示在课程章节标题下面，作为这节课的头图。用下面的配图生成或上传。</p>
         <div class="se-block-copy"{% if block.format != 'markdown' and block.format != 'cover' %} hidden{% endif %}><label>配文<textarea id="content-{{ block.id }}" data-block-text{% if block.format == 'markdown' or block.format == 'cover' %} data-markdown{% endif %}>{{ block.text }}</textarea></label></div>
+        {% if block.codeDemoEnabled %}
+        <div class="se-step-demos">
+          <p>先保存课时，再按这段拓展任务生成一个完整 Scratch 项目，也可以上传 .sb3 示例。</p>
+          <div class="se-step-demo" data-step-demo data-block-id="{{ block.id }}" data-step-index="1"{% if block.codeDemoPending %} data-step-pending="1"{% endif %}>
+            <p data-step-note>{% if block.codeDemoReady %}已有项目{% elif block.codeDemoPending %}正在等待这一步的 sb3，文件到齐后会自动保存。{% else %}还没有项目{% endif %}</p>
+            <div class="se-step-actions">
+              <button type="button" data-step-ai{% if block.codeDemoPending %} class="is-wait"{% endif %}>{% if block.codeDemoPending %}AI生成 · 待处理（再点取消）{% else %}AI生成这一步{% endif %}</button>
+              <input type="file" accept=".sb3,application/x.scratch.sb3,application/zip" data-step-file>
+              <button type="button" data-step-save>保存上传的项目</button>
+            </div>
+          </div>
+        </div>
+        {% endif %}
         <div class="se-steps-editor"{% if block.format != 'list' %} hidden{% endif %} data-list-editor>
           <p>一条写一项。学生页会显示成圆点列表。</p>
           {% for line in block.listLines %}
@@ -360,7 +377,7 @@
           <button class="se-step-add" type="button" data-add-list>添加一条</button>
         </div>
         <div class="se-steps-editor"{% if block.format != 'steps' %} hidden{% endif %} data-steps-editor>
-          <p>一步写一件事。改完先保存，AI 按已保存的文字写 .sb3，也可以自己上传。</p>
+          <p>一步写一件事。改完先保存，AI 按已保存的文字写 .sb3，也可以自己上传。带“积木图：”的那一步是第一次讲解，配图用积木图，只画这一行里的新积木。</p>
           {% for line in block.stepLines %}
           <div class="se-step-card" data-step-card data-step-saved="1" data-step-index="{{ loop.index }}">
             <p class="se-line-head">第 {{ loop.index }} 步</p><textarea data-step-line>{{ line }}</textarea>
@@ -503,6 +520,7 @@
       </select></label>
       <label>配图类型<select class="se-ai-image-mode">
         <option value="illustration">普通配图</option>
+        <option value="blocks">积木图</option>
         <option value="steps_grid">步骤方格图</option>
       </select></label>
       <label>配图比例<select class="se-ai-aspect">
@@ -1466,10 +1484,15 @@
     body.set('assetPromptMode', mode);
     body.set('assetPrompt', prompt);
     body.set('assetSpriteStyle', card.querySelector('[data-asset-style]').value);
-    body.set('assetItems', JSON.stringify([{
-      name: name,
-      type: card.querySelector('[data-asset-type]').value,
-    }]));
+    var assetType = card.querySelector('[data-asset-type]').value;
+    var costumeText = assetType === 'character' && card.querySelector('[data-asset-costumes]')
+      ? card.querySelector('[data-asset-costumes]').value
+      : '';
+    var costumeNames = costumeText.split(/[、,，\n]/).map(function (item) { return item.trim(); }).filter(Boolean).slice(0, 6);
+    var assetItems = costumeNames.length
+      ? costumeNames.map(function (costume) { return { name: name, type: 'character', costume: costume }; })
+      : [{ name: name, type: assetType }];
+    body.set('assetItems', JSON.stringify(assetItems));
     fetch(form.getAttribute('data-ai-url'), {
       method: 'POST',
       credentials: 'same-origin',
@@ -1549,6 +1572,9 @@
     }
     if (input && input.matches && input.matches('[data-asset-type]')) {
       var sizeNote = input.closest('[data-asset-task]').querySelector('[data-asset-size]');
+      var card = input.closest('[data-asset-task]');
+      var costumesLabel = card.querySelector('[data-asset-costumes-label]');
+      if (costumesLabel) costumesLabel.hidden = input.value !== 'character';
       if (sizeNote) {
         var sizeText = input.value === 'backdrop' ? '生成尺寸 480×360，256 色 PNG' : input.value === 'prop' ? '生成尺寸最长边 97 像素，256 色透明 PNG' : '生成尺寸最长边 220 像素，256 色透明 PNG';
         sizeNote.textContent = sizeText + '，会写入提示词。';
@@ -1916,6 +1942,7 @@
             spriteStyle: card.querySelector('[data-asset-style]').value,
             name: card.querySelector('[data-asset-name]').value.trim(),
             type: card.querySelector('[data-asset-type]').value,
+            costumes: (card.querySelector('[data-asset-costumes]') || {}).value ? card.querySelector('[data-asset-costumes]').value.trim() : '',
             status: card.getAttribute('data-task-status') || 'draft',
             stepIndex: Number((card.closest('[data-step-card]') || card.closest('[data-list-card]') || {}).getAttribute?.('data-step-index') || (card.closest('[data-list-card]') || {}).getAttribute?.('data-list-index')) || undefined,
           };

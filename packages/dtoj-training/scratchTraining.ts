@@ -24,12 +24,17 @@ import {
     SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
 import {
-    addBackdropProject, addSpriteProject, normalizeScratchProject,
+    addBackdropProject, addSpriteCostume, addSpriteProject, normalizeScratchProject,
     cleanUnreferencedScratchProjectFiles, removeScratchProjectBackdrop, removeScratchProjectSprite,
     scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
 
 const DISPLAY_WIDTHS = new Set([480, 680, 960, 1200]);
+const SCRATCH_CODE_DEMO_BLOCKS = new Set(['extend', 'upgrade']);
+
+function scratchCodeDemoBlock(block: Pick<ScratchContentBlock, 'id' | 'format'>) {
+    return block.format === 'markdown' && SCRATCH_CODE_DEMO_BLOCKS.has(block.id);
+}
 
 function scratchImagePixels(width: number, aspectRatio: string) {
     if (!DISPLAY_WIDTHS.has(width)) return '';
@@ -102,6 +107,7 @@ interface ScratchAssetTaskConfig {
     spriteStyle: string;
     name: string;
     type: 'backdrop' | 'character' | 'prop';
+    costumes?: string;
     status: 'draft' | 'pending';
     stepIndex?: number;
 }
@@ -634,6 +640,7 @@ async function completeScratchAsset(
 
         const existing = lesson.startingProjectPath ? await readStorage(lesson.startingProjectPath) : null;
         let sb3 = existing;
+        const costumeSprites = new Map<string, string>();
         const addedSprites: { spriteIndex?: number; spriteId?: string; spriteName: string; spriteType: 'character' | 'prop' }[] = [];
         const addedBackdrops: { backdropIndex?: number; backdropId?: string; backdropName: string }[] = [];
         const assetSources: ScratchStartAiAssetSource[] = [];
@@ -652,10 +659,13 @@ async function completeScratchAsset(
                     kind: 'backdrop', id: backdrop.backdropId, taskId: field,
                     resultIndex: outputIndexes[index] || index + 1,
                 });
+            } else if (item.costume && costumeSprites.get(itemName)) {
+                sb3 = addSpriteCostume(sb3, assets[index], costumeSprites.get(itemName) || itemName, item.costume);
             } else {
-                sb3 = addSpriteProject(sb3, assets[index], itemName, item.type === 'prop' ? 'prop' : 'character');
+                sb3 = addSpriteProject(sb3, assets[index], itemName, item.type === 'prop' ? 'prop' : 'character', item.costume || '造型1');
                 const projectSprites = scratchProjectSpriteImages(sb3);
                 const sprite = projectSprites[projectSprites.length - 1];
+                if (item.costume && sprite?.name) costumeSprites.set(itemName, sprite.name);
                 addedSprites.push({
                     spriteIndex: sprite?.index, spriteId: sprite?.targetId, spriteName: sprite?.name || itemName,
                     spriteType: item.type === 'prop' ? 'prop' as const : 'character' as const,
@@ -940,6 +950,7 @@ function parseScratchContentBlocks(raw: string): ScratchContentBlock[] {
             const prompt = String(task?.prompt || '');
             const spriteStyle = String(task?.spriteStyle || '');
             const name = String(task?.name || '').trim();
+            const costumes = String(task?.costumes || '').trim();
             const type = task?.type;
             const status = task?.status;
             if (!newAiAssetTaskId(taskId) || seenAssetTaskIds.has(taskId)
@@ -949,6 +960,7 @@ function parseScratchContentBlocks(raw: string): ScratchContentBlock[] {
                 || !['backdrop', 'character', 'prop'].includes(type)
                 || !['draft', 'pending'].includes(status)
                 || name.length > 200
+                || costumes.length > 200
                 || (status === 'pending' && !name)
                 || (promptMode === 'custom' && !prompt)) {
                 throw new ValidationError('contentBlocksJson', null, '请检查每张素材任务的提示词、类型和状态。');
@@ -960,6 +972,7 @@ function parseScratchContentBlocks(raw: string): ScratchContentBlock[] {
             seenAssetTaskIds.add(taskId);
             return {
                 id: taskId, promptMode, prompt, spriteStyle, name, type, status,
+                ...(costumes ? { costumes } : {}),
                 ...(Number.isInteger(stepIndex) && stepIndex >= 1 && stepIndex <= 30 ? { stepIndex } : {}),
             };
         });
@@ -1413,6 +1426,8 @@ class ScratchLessonHandler extends DtojDataHandler {
                         });
                     }),
                     stepProjects: (lesson.stepDemos || []).filter((demo) => demo.blockId === block.id).map((demo) => demo.index),
+                    codeDemoReady: scratchCodeDemoBlock(block)
+                        && (lesson.stepDemos || []).some((demo) => demo.blockId === block.id && demo.index === 1),
                     imageUrls: (aiMarks[block.id]?.imageIndexes || (aiMarks[block.id]?.imageReady ? [1] : []))
                         .map((imageIndex) => {
                             const imageUrl = this.url('dtoj_scratch_lesson_ai_file', {
@@ -1546,8 +1561,10 @@ class ScratchLessonEditHandler extends DtojDataHandler {
                 const owner = mark.assetOwnerField || '';
                 const stepOwner = scratchStepAiBlock([block], owner);
                 if (!mark.asset || taskIds.has(taskId) || (owner !== block.id && !stepOwner)) continue;
-                const item = mark.assetTaskItems?.[0] || mark.assetSettings?.items?.[0];
+                const taskItems = mark.assetTaskItems?.length ? mark.assetTaskItems : mark.assetSettings?.items || [];
+                const item = taskItems[0];
                 if (!item) continue;
+                const costumes = taskItems.map((entry) => entry.costume).filter(Boolean).join('、');
                 const ownerIndex = Number(owner.slice(block.id.length + 1));
                 assetTasks.push({
                     id: taskId,
@@ -1556,6 +1573,7 @@ class ScratchLessonEditHandler extends DtojDataHandler {
                     spriteStyle: mark.assetSettings?.spriteStyle || 'storybook_watercolor',
                     name: item.name,
                     type: item.type,
+                    ...(costumes ? { costumes } : {}),
                     status: 'pending',
                     ...(stepOwner && ownerIndex >= 1 ? { stepIndex: ownerIndex } : {}),
                 });
@@ -1565,9 +1583,13 @@ class ScratchLessonEditHandler extends DtojDataHandler {
             const stepAssetTasks = stepLines.map((_, index) => assetTasks.filter((task) => (task.stepIndex || 1) === index + 1));
             const listAssetTasks = listLines.map((_, index) => assetTasks.filter((task) => (task.stepIndex || 1) === index + 1));
             const readySteps = new Set((lesson.stepDemos || []).filter((demo) => demo.blockId === block.id).map((demo) => demo.index));
+            const codeDemoEnabled = scratchCodeDemoBlock(block);
             const stepPending = block.format === 'steps'
                 ? await Promise.all(stepLines.map((_, index) => scratchStepTaskPending(lessonId.toHexString(), block.id, index + 1)))
                 : [];
+            const codeDemoPending = codeDemoEnabled
+                ? await scratchStepTaskPending(lessonId.toHexString(), block.id, 1)
+                : false;
             return {
                 ...block,
                 assetTasks,
@@ -1577,6 +1599,9 @@ class ScratchLessonEditHandler extends DtojDataHandler {
                 listLines,
                 stepReady: stepLines.map((_, index) => readySteps.has(index + 1)),
                 stepPending,
+                codeDemoEnabled,
+                codeDemoReady: codeDemoEnabled && readySteps.has(1),
+                codeDemoPending,
             };
         }));
         if (!contentBlocks.some((block) => block.id === 'lessonTitle')) {
@@ -1746,15 +1771,18 @@ class ScratchStepDemoHandler extends DtojPageHandler {
         if (!lesson) throw new AccessDeniedError();
         if (!aiBlockId(blockId) && !newAiBlockId(blockId)) throw new ValidationError('blockId');
         const block = lessonContentBlocks(lesson).find((item) => item.id === blockId && item.format === 'steps');
-        const lines = scratchStepLines(block?.text || '');
-        if (!block || stepIndex < 1 || stepIndex > lines.length) throw new ValidationError('stepIndex', null, '这一步不存在，请先保存课时文字。');
+        const contentBlock = lessonContentBlocks(lesson).find((item) => item.id === blockId);
+        const codeDemo = !!contentBlock && scratchCodeDemoBlock(contentBlock);
+        const targetBlock = block || (codeDemo ? contentBlock : null);
+        const lines = block ? scratchStepLines(block.text) : (codeDemo && contentBlock?.text.trim() ? [contentBlock.text.trim()] : []);
+        if (!targetBlock || stepIndex < 1 || stepIndex > lines.length) throw new ValidationError('stepIndex', null, '这一步不存在，请先保存课时文字。');
         const lessonHex = lessonId.toHexString();
         if (action === 'ai') {
             const { course } = await getScratchTraining(domainId, tid);
             const project = lesson.startingProjectPath ? await readStorage(lesson.startingProjectPath) : null;
             await writeScratchStepTask({
                 lessonId: lessonHex, blockId, index: stepIndex,
-                course: course.title, lesson: lesson.title, title: block.title, lines,
+                course: course.title, lesson: lesson.title, title: targetBlock.title, lines,
                 sprites: project ? scratchProjectSpriteImages(project).map((sprite) => sprite.name) : [],
                 backdrops: project ? scratchProjectBackdropImages(project).map((backdrop) => backdrop.name) : [],
             });
@@ -1833,11 +1861,14 @@ class ScratchStepRunHandler extends DtojDataHandler {
         if (!lesson) throw new AccessDeniedError();
         const isEnrolled = await enrolled(domainId, tid, this.user._id);
         requireStudentOrTeacher(this, isEnrolled);
-        const block = lessonContentBlocks(lesson).find((item) => item.id === blockId && item.format === 'steps');
-        const lines = scratchStepLines(block?.text || '');
+        const block = lessonContentBlocks(lesson).find((item) => item.id === blockId);
+        const codeDemo = !!block && scratchCodeDemoBlock(block);
+        const lines = block?.format === 'steps'
+            ? scratchStepLines(block.text)
+            : (codeDemo && block?.text.trim() ? [block.text.trim()] : []);
         const demo = lesson.stepDemos?.find((item) => item.blockId === blockId && item.index === stepIndex);
-        if (!block || stepIndex < 1 || stepIndex > lines.length) throw new AccessDeniedError();
-        const canSaveStart = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+        if (!block || stepIndex < 1 || stepIndex > lines.length || (codeDemo && !demo)) throw new AccessDeniedError();
+        const canSaveStart = !codeDemo && this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
         if (canSaveStart && !lesson.startingProjectPath && !demo) throw new AccessDeniedError();
         this.view('dtoj_scratch_editor', {
             pageName: 'dtoj_training_scratch',
@@ -1847,13 +1878,13 @@ class ScratchStepRunHandler extends DtojDataHandler {
             saveUrl: canSaveStart
                 ? this.url('dtoj_scratch_step_start_save', { tid, lessonId, blockId, stepIndex })
                 : this.url('dtoj_scratch_save', { tid, lessonId }),
-            loadUrl: canSaveStart
+            loadUrl: codeDemo || canSaveStart
                 ? this.url('dtoj_scratch_step_file', { tid, lessonId, blockId, stepIndex })
                 : this.url('dtoj_scratch_project', { tid, lessonId }),
             assetBaseUrl: this.url('dtoj_scratch_asset', { tid, lessonId, assetId: 'ASSET_ID', format: 'FORMAT' }),
             backUrl: this.url('dtoj_scratch_lesson', { tid, lessonId }),
             startingProjectVersion: canSaveStart ? lesson.startingProjectUpdatedAt?.getTime() || 0 : 0,
-            demo: canSaveStart,
+            demo: codeDemo || canSaveStart,
             canSaveStart,
         });
     }
@@ -2155,7 +2186,7 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                 if (action === 'image' && (!Number.isInteger(requestedImageCount) || requestedImageCount < 1 || requestedImageCount > 3)) {
                     return fail('请选择 1 到 3 张配图。');
                 }
-                if (action === 'image' && imageMode !== 'illustration' && imageMode !== 'steps_grid') return fail('请选择配图类型。');
+                if (action === 'image' && imageMode !== 'illustration' && imageMode !== 'steps_grid' && imageMode !== 'blocks') return fail('请选择配图类型。');
                 let requestedAssetItems: ScratchAiAssetItem[] = [];
                 const customAssetPrompt = assetPrompt.trim();
                 if (action === 'asset') {
@@ -2182,9 +2213,13 @@ class ScratchLessonAiHandler extends DtojPageHandler {
                         : {
                             name: item.name.trim().replace(/\s+/g, ' '),
                             type: item.type === 'backdrop' ? 'backdrop' as const : item.type === 'prop' ? 'prop' as const : 'character' as const,
+                            ...(typeof item.costume === 'string' && item.costume.trim() ? { costume: item.costume.trim().slice(0, 20) } : {}),
                         }).filter((item) => item.name);
                     if (!requestedAssetItems.length) return fail('请填写要生成的素材。');
-                    if (assetOwnerField && requestedAssetItems.length !== 1) return fail('每个新素材任务只能生成一项素材。');
+                    const sameCharacter = requestedAssetItems.length > 1
+                        && requestedAssetItems.length <= 6
+                        && requestedAssetItems.every((item) => item.type === 'character' && item.costume && item.name === requestedAssetItems[0].name);
+                    if (assetOwnerField && requestedAssetItems.length !== 1 && !sameCharacter) return fail('每个新素材任务只能生成一项素材。角色可以在同一张卡里填写多套造型。');
                     if (requestedAssetItems.some((item) => item.name.length > 200)) return fail('素材描述不能超过 200 个字符。');
                 }
                 const { course } = await getScratchTraining(domainId, tid);

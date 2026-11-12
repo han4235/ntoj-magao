@@ -704,10 +704,10 @@ export function mergeScratchProjectSprites(existing: Buffer, startingProject: Bu
 }
 
 /** 把生成的 PNG 做成角色，放进新的或已有的 Scratch 项目。 */
-export function addSpriteProject(existing: Buffer | null, png: Buffer, spriteLabel: string, spriteType: 'character' | 'prop' = 'character') {
+export function addSpriteProject(existing: Buffer | null, png: Buffer, spriteLabel: string, spriteType: 'character' | 'prop' = 'character', costumeName = '造型1') {
     const visible = pngVisibleBounds(png);
     const picture = costume(
-        '造型1', png, 'png',
+        costumeName.trim().slice(0, 20) || '造型1', png, 'png',
         visible.left + visible.width / 2,
         visible.top + visible.height / 2,
     );
@@ -732,6 +732,25 @@ export function addSpriteProject(existing: Buffer | null, png: Buffer, spriteLab
         rotationStyle: 'all around',
         dtojAssetType: spriteType,
     }));
+    files.set('project.json', Buffer.from(JSON.stringify(project)));
+    files.set(picture.file.name, picture.file.data);
+    return projectBuffer(files);
+}
+
+/** 给已有角色再加一套造型，不新建角色。 */
+export function addSpriteCostume(existing: Buffer, png: Buffer, spriteName: string, costumeName: string) {
+    const visible = pngVisibleBounds(png);
+    const picture = costume(
+        costumeName.trim().slice(0, 20) || '造型', png, 'png',
+        visible.left + visible.width / 2,
+        visible.top + visible.height / 2,
+    );
+    const { files, project } = readOrCreateProject(existing);
+    const target = project.targets.find((item: any) => !item?.isStage && item?.name === spriteName);
+    if (!target || !Array.isArray(target.costumes)) throw new ScratchProjectValidationError('找不到要添加造型的角色。');
+    const used = new Set<string>(target.costumes.map((item: any) => String(item?.name || '')));
+    picture.costume.name = uniqueName(picture.costume.name, used);
+    target.costumes.push(picture.costume);
     files.set('project.json', Buffer.from(JSON.stringify(project)));
     files.set(picture.file.name, picture.file.data);
     return projectBuffer(files);

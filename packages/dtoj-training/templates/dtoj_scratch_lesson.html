@@ -31,6 +31,8 @@
   .dtoj-problem .typo { color: var(--ink); font-size: 16px; line-height: 1.85; }
   .dtoj-problem .typo.sl-body-copy { font-family: "SimSun", "Songti SC", serif; font-size: 20px; line-height: 1.8; }
   .dtoj-problem .typo li.sl-list-copy,.dtoj-problem .typo h3.sl-step-heading,.dtoj-problem .typo.sl-step-copy { color: #1a7f37; font-family: "Yuanti SC", sans-serif; font-size: 20px; line-height: 1.8; }
+  .sl-flow-wrap { max-width: 360px; margin: 8px 0 16px; padding: 12px; border: 1px solid #dbe4ef; border-radius: 12px; background: #fff; }
+  .sl-flow-wrap svg { display: block; width: 100%; height: auto; }
   .dtoj-problem .typo h2, .dtoj-problem .typo h3 {
     margin: 32px 0 8px; color: var(--ink);
     font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
@@ -158,8 +160,14 @@
                   {% if not canEdit or loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}" target="_blank" rel="noopener">{% if canEdit %}运行本步{% else %}开始本步{% endif %} · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
                   {% endfor %}
                   {% elif block.text %}
+                  {% if '<!--flow-->' in block.text %}
+                  <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text.split('<!--flow-->')[0]|markdown|safe }}</div>
+                  <div class="sl-flow-wrap">{{ block.text.split('<!--flow-->')[1]|safe }}</div>
+                  {% else %}
                   <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text|markdown|safe }}</div>
                   {% endif %}
+                  {% endif %}
+                  {% if block.codeDemoReady %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=1) }}" target="_blank" rel="noopener">运行积木示例</a></p>{% endif %}
                   {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery{% if block.format == 'list' %} sl-list-gallery{% endif %}">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
                 </section>
                 {% endif %}
@@ -196,8 +204,14 @@
                   {% if not canEdit or loop.index in block.stepProjects %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=loop.index) }}" target="_blank" rel="noopener">{% if canEdit %}运行本步{% else %}开始本步{% endif %} · 第 {{ loop.index }} 步</a></p>{% else %}<p>这一步还没有可运行的项目。</p>{% endif %}
                   {% endfor %}
                   {% elif block.text %}
+                  {% if '<!--flow-->' in block.text %}
+                  <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text.split('<!--flow-->')[0]|markdown|safe }}</div>
+                  <div class="sl-flow-wrap">{{ block.text.split('<!--flow-->')[1]|safe }}</div>
+                  {% else %}
                   <div class="typo richmedia{% if block.format == 'markdown' %} sl-body-copy{% endif %}">{{ block.text|markdown|safe }}</div>
                   {% endif %}
+                  {% endif %}
+                  {% if block.codeDemoReady %}<p><a class="sl-run-step" href="{{ url('dtoj_scratch_step_run', tid=course.id, lessonId=lesson.id, blockId=block.id, stepIndex=1) }}" target="_blank" rel="noopener">运行积木示例</a></p>{% endif %}
                   {% if block.format == 'cover' and block.imageUrls.length %}<div class="sl-story-gallery sl-cover-gallery">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}头图"></figure>{% endfor %}</div>{% elif block.imageUrls.length %}<div class="sl-story-gallery{% if block.format == 'list' %} sl-list-gallery{% endif %}">{% for imageUrl in block.imageUrls %}<figure class="sl-story-figure"><img class="sl-story-image" src="{{ imageUrl }}" alt="{{ block.title }}配图 {{ loop.index }}"></figure>{% endfor %}</div>{% endif %}
                 </section>
                 {% endif %}

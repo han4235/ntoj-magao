@@ -30,6 +30,18 @@
   .sp-actions button.is-quiet { background: #fff; color: #1e3a8a; }
   .sp-chapter { display: grid; gap: 10px; padding-top: 8px; border-top: 1px solid rgba(30, 41, 59, 0.09); }
   .sp-chapter h2 { margin: 0; font-size: 18px; }
+  .sp-lessons { display: grid; gap: 10px; }
+  .sp-lessons h2 { margin: 0; font-size: 18px; }
+  .sp-lessons p { margin: 0; color: #5f6b7a; font-size: 14px; font-weight: 600; line-height: 1.6; }
+  .sp-lesson-row { display: grid; grid-template-columns: 72px minmax(0, 0.8fr) minmax(0, 1.2fr) minmax(0, 1.2fr); gap: 10px; align-items: end; }
+  .sp-lesson-head { color: #64748b; font-size: 13px; font-weight: 750; }
+  .sp-lesson-row input[readonly] { background: #f8fafc; color: #334155; }
+  .sl-flow-wrap { max-width: 360px; padding: 12px; border: 1px solid #dbe4ef; border-radius: 12px; background: #fff; }
+  .sl-flow-wrap svg { display: block; width: 100%; height: auto; }
+  @media (max-width: 800px) {
+    .sp-lesson-row { grid-template-columns: 1fr; }
+    .sp-lesson-head { display: none; }
+  }
   .sp-source-images { display: flex; flex-wrap: wrap; gap: 12px; margin: 0; }
   .sp-source-images figure { width: min(240px, 100%); margin: 0; padding: 8px; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
   .sp-source-images img { display: block; width: 100%; max-height: 220px; object-fit: contain; }
@@ -45,7 +57,7 @@
       {% if not job or job.status == 'done' %}<header class="dtoj-train-head">
         <div>
           <h1>{% if brief and brief.sourceImport %}预览 Scratch 作品课{% elif plan.tid %}修改 Scratch 课程计划{% else %}添加 Scratch 课程计划{% endif %}</h1>
-          {% if brief and brief.sourceImport %}<p>核对每道原题、图片和 AI 教学补充；确认后将草稿保存为 Scratch 作品课时。</p>{% elif existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、先想清楚、分步做、学以致用、再改一改、生活里的这件事、想一想，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
+          {% if brief and brief.sourceImport %}<p>核对每道原题、图片和 AI 教学补充；确认后将草稿保存为 Scratch 作品课时。</p>{% elif existingLessons %}<p>选择要修改的课时，编辑并保存该课时的内容。</p>{% else %}<p>先选课程类型。教学题会按课时模板生成：我们今天的故事、我们最终的效果、课程目标、程序解析、这一课的素材、先想清楚、课堂任务、学以致用、再改一改、生活里的这件事、想一想，备课说明写进老师看的栏目。作品题也按课时生成，学生保存作品、不评测。编程题只建章节，再到编辑页填题号。</p>{% endif %}
         </div>
       </header>{% endif %}
       <div class="sp">
@@ -95,7 +107,14 @@
           </select>
         </label>
         </div>
-        <label>章节数<input name="chapterCount" type="number" min="1" max="12" value="{{ plan.chapterCount }}" placeholder="必填，1 到 12" required></label>
+        <label>章节数<input name="chapterCount" type="number" min="1" max="32" value="{{ plan.chapterCount }}" placeholder="必填，1 到 32" required></label>
+        <section class="sp-lessons" id="sp-lessons" hidden>
+          <h2>每一课</h2>
+          <p>按章节数填写。课题是这一课的名字，技能是要会的积木和动作，知识是顺带讲的生活或数学内容。总说明或某一课里写“重点”，或用「」标出的，生成时会多排一些，并先从其他内容过渡过去。</p>
+          <div class="sp-lesson-row sp-lesson-head" aria-hidden="true"><span>课次</span><span>课题</span><span>技能</span><span>知识</span></div>
+          <div id="sp-lesson-rows"></div>
+        </section>
+        <script type="application/json" id="sp-lesson-seed">{{ (plan.lessons or [])|json|safe }}</script>
         <p id="sp-hint" class="sp-error"></p>
         <div class="sp-actions">
           <button type="button" class="is-quiet" id="sp-fill">补充课程计划</button>
@@ -124,6 +143,47 @@
               return field && field.value.trim();
             });
           }
+          var lessonBox = document.getElementById('sp-lessons');
+          var lessonRows = document.getElementById('sp-lesson-rows');
+          var lessonSeed = [];
+          try { lessonSeed = JSON.parse(document.getElementById('sp-lesson-seed').textContent || '[]'); } catch (e) { lessonSeed = []; }
+          function lessonCount() {
+            var raw = Number(form.querySelector('[name=chapterCount]').value);
+            if (!Number.isInteger(raw) || raw < 1 || raw > 32) return 0;
+            return raw;
+          }
+          function readLessons() {
+            return Array.prototype.map.call(lessonRows.querySelectorAll('.sp-lesson-row'), function (row) {
+              return {
+                title: row.querySelector('[name=lessonTopic]').value,
+                skill: row.querySelector('[name=lessonSkill]').value,
+                knowledge: row.querySelector('[name=lessonFact]').value
+              };
+            });
+          }
+          function paintLessons() {
+            var count = lessonCount();
+            var program = isProgram();
+            lessonBox.hidden = program || !count;
+            if (program || !count) return;
+            var current = readLessons();
+            var saved = current.length ? current : lessonSeed;
+            lessonRows.innerHTML = '';
+            for (var i = 0; i < count; i += 1) {
+              var item = saved[i] || {};
+              var row = document.createElement('div');
+              row.className = 'sp-lesson-row';
+              row.innerHTML = '<label><input readonly tabindex="-1" aria-label="课次" value="第 ' + (i + 1) + ' 课"></label>'
+                + '<label><input name="lessonTopic" aria-label="课题" value=""></label>'
+                + '<label><input name="lessonSkill" aria-label="技能" value=""></label>'
+                + '<label><input name="lessonFact" aria-label="知识" value=""></label>';
+              row.querySelector('[name=lessonTopic]').value = item.title || '';
+              row.querySelector('[name=lessonSkill]').value = item.skill || '';
+              row.querySelector('[name=lessonFact]').value = item.knowledge || '';
+              lessonRows.appendChild(row);
+            }
+            lessonSeed = readLessons();
+          }
           function refresh() {
             var program = isProgram();
             lessonFields.hidden = program;
@@ -132,6 +192,8 @@
             taskNote.textContent = notes[task.value] || notes.teach;
             generate.disabled = !filled();
           }
+          form.querySelector('[name=chapterCount]').addEventListener('input', paintLessons);
+          task.addEventListener('change', paintLessons);
           form.addEventListener('input', refresh);
           form.addEventListener('change', refresh);
             var required = ['title', 'audience', 'duration', 'chapterCount', 'model'];
@@ -164,6 +226,7 @@
             form.submit();
           });
           refresh();
+          paintLessons();
         })();
       </script>
       {% elif job.status != 'done' %}
@@ -210,11 +273,15 @@
           </div>
           <div class="ai-jump" id="sp-jump" aria-live="polite" role="status"></div>
           <p class="ai-job-hint" id="sp-job-hint">页面会自动刷新进度，请勿关闭本页</p>
+          <form id="sp-stop" method="post" action="{{ cancelUrl }}" {% if job.status == 'failed' %}hidden{% endif %} onsubmit="return confirm('终止这次生成？这次的结果不会保存。');">
+            <button type="submit">终止任务</button>
+          </form>
           <div class="ai-job-bar" aria-hidden="true"><span></span></div>
         </div>
         <div class="ai-job-errors" id="sp-errors" hidden>
           <p class="ai-job-errors-title">任务失败</p>
           <p class="ai-job-errors-body" id="sp-errors-body"></p>
+          <form id="sp-continue" method="post" action="{{ continueUrl }}" hidden><button type="submit">继续任务</button></form>
         </div>
       </section>
       <style>
@@ -262,6 +329,10 @@
         .ai-jump.paused span { animation:none; }
         @keyframes ai-bounce { 0%,100%{transform:translateY(0)} 35%{transform:translateY(-10px)} }
         .ai-job-hint { margin:14px auto 0; max-width:42ch; color:#5f6b7a; line-height:1.7; }
+        #sp-stop { display:flex; justify-content:center; margin:16px 0 0; padding:0; border:0; background:transparent; box-shadow:none; }
+        #sp-stop button { width:auto; min-height:36px; padding:0 14px; border:1px solid #8a1f1f; border-radius:999px; background:transparent; color:#8a1f1f; font-size:14px; font-weight:700; cursor:pointer; }
+        #sp-continue button { width:auto; min-height:36px; padding:0 14px; border:0; border-radius:999px; background:#1e40af; color:#fff; font-size:14px; font-weight:700; cursor:pointer; }
+        #sp-continue { display:flex; justify-content:center; margin:12px 0 0; padding:0; border:0; background:transparent; box-shadow:none; }
         .ai-job-errors { margin-top:16px; padding:14px 16px; border-radius:12px; background:#f8e6e6; color:#8a1f1f; }
         .ai-job-errors[hidden] { display:none; }
         @media (max-width:700px){ .ai-job-meta{grid-template-columns:1fr} .ai-job-sheet{padding:20px 16px;border-radius:16px} }
@@ -305,8 +376,12 @@
             paint(failed ? '失败' : (labels[st] || '处理中'), failed);
             stage(failed ? 'running' : st);
             hint.textContent = failed
-              ? (isScratchImport ? '请返回任务列表，修正材料后重新提交。' : '请返回修改后重新生成。')
+              ? (isScratchImport ? '请返回任务列表，修正材料后重新提交。' : '继续任务会用原来的材料，一次写完全部章节。')
               : (st === 'queued' ? '等待 ai-server 接单…' : (isScratchImport ? '正在解析材料并调用模型…' : '正在调用模型，请勿关闭本页'));
+            var cont = document.getElementById('sp-continue');
+            if (cont) cont.hidden = !failed || isScratchImport;
+            var stop = document.getElementById('sp-stop');
+            if (stop) stop.hidden = failed || st === 'done';
             if (failed) {
               errBox.hidden = false;
               errBody.textContent = (job.errors && job.errors.length) ? job.errors.join('\n') : '生成没有完成。';
@@ -327,16 +402,17 @@
               if (job.status !== 'done' && job.status !== 'failed') setTimeout(poll, 2500);
             }).catch(function () { setTimeout(poll, 5000); });
           }
-          show({ status: '{{ job.status }}', errors: {{ job.errors|json|safe }}, createdAt: {{ job.createdAt or 0 }} });
+          show({ status: '{{ job.status }}', errors: {{ job.errors|json|safe }}, kept: {{ job.kept or 0 }}, createdAt: {{ job.createdAt or 0 }} });
           if ('{{ job.status }}' !== 'failed') poll();
         })();
       </script>
       {% else %}
-      <form method="post" action="{{ saveUrl }}">
+      <form method="post" action="{{ saveUrl }}" id="sp-save">
+        <input type="hidden" name="chaptersJson" value="">
         <section class="sp-card">
           <h2 style="margin:0">{{ brief.title }}</h2>
           <p>最佳人群：{{ brief.audience }}。课程时长：{{ brief.duration }}。{{ brief.summary }}</p>
-          <p>{% if brief.sourceImport %}原题要求保留在“原题题面”；讲解、步骤和拓展练习作为 AI 教学补充，可在下方核对修改。{% elif brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、今天新用的积木、这一课的素材、先想清楚、分步做、学以致用、再改一改、生活里的这件事、想一想，备课说明写进老师看的栏目。{% endif %}</p>
+          <p>{% if brief.sourceImport %}原题要求保留在“原题题面”；讲解、步骤和拓展练习作为 AI 教学补充，可在下方核对修改。{% elif brief.scratchTask == 'work' %}这是作品题。课程说明写进每一课的备课栏，下面每一章只写进对应的那一课。{% else %}这是教学题。确认后按课时模板写入：我们今天的故事、我们最终的效果、课程目标、程序解析、这一课的素材、先想清楚、课堂任务、学以致用、再改一改、生活里的这件事、想一想，备课说明写进老师看的栏目。{% endif %}</p>
         </section>
         {% for chapter in chapters %}
         <section class="sp-chapter">
@@ -349,10 +425,17 @@
           {% if chapter.sourceImages.length %}<div class="sp-source-images">{% for image in chapter.sourceImages %}<figure><img src="{{ image.src }}" alt="原卷题目插图"><figcaption>{{ image.name }}</figcaption></figure>{% endfor %}</div>{% endif %}
           <label>AI 教学补充<textarea name="supplement">{{ chapter.explanation }}</textarea></label>
           {% endif %}
-          <label>今天新用的积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
+          <label>课程内容<textarea name="goalContent">{{ chapter.goalContent }}</textarea></label>
+          <label>课程时间<input name="goalMinutes" value="{{ chapter.goalMinutes }}"></label>
+          <label>教学目标<textarea name="goals">{{ (chapter.goals or []).join('\n') }}</textarea></label>
+          <label>教学难点<textarea name="goalHard">{{ chapter.goalHard }}</textarea></label>
+          <label>设备要求<input name="goalGear" value="{{ chapter.goalGear }}"></label>
+          <label>程序解析<textarea name="analysis">{{ chapter.analysis }}</textarea></label>
+          {% if chapter.flowSvg %}<div class="sl-flow-wrap">{{ chapter.flowSvg|safe }}</div>{% endif %}
+          <label>用到的积木<textarea name="knowledge">{{ chapter.knowledge.join('\n') }}</textarea></label>
           <label>这一课的素材<textarea name="materials">{{ (chapter.materials or []).join('\n') }}</textarea></label>
           <label>先想清楚<textarea name="plan">{{ chapter.plan }}</textarea></label>
-          <label>分步做<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>
+          <label>课堂任务<textarea name="steps">{{ chapter.steps.join('\n') }}</textarea></label>
           <label>学以致用<textarea name="tweak">{{ chapter.practice or chapter.tweak }}</textarea></label>
           <label>再改一改<textarea name="upgrade">{{ chapter.upgrade }}</textarea></label>
           <label>生活里的这件事<textarea name="broaden">{{ chapter.broaden }}</textarea></label>
@@ -362,6 +445,22 @@
         {% endfor %}
         <button type="submit" name="operation" value="save">{% if brief.tid %}保存到这门课{% else %}确认加入课程{% endif %}</button>
       </form>
+      <script>
+        document.getElementById('sp-save').addEventListener('submit', function () {
+          var names = ['chapterTitle', 'lessonTitle', 'story', 'task', 'supplement', 'goalContent', 'goalMinutes', 'goals', 'goalHard', 'goalGear', 'analysis', 'knowledge', 'materials', 'plan', 'steps', 'tweak', 'upgrade', 'broaden', 'wonder', 'checks'];
+          var keys = ['title', 'lessonTitle', 'story', 'task', 'supplement', 'goalContent', 'goalMinutes', 'goals', 'goalHard', 'goalGear', 'analysis', 'knowledge', 'materials', 'plan', 'steps', 'tweak', 'upgrade', 'broaden', 'wonder', 'checks'];
+          var rows = Array.prototype.map.call(this.querySelectorAll('.sp-chapter'), function (section) {
+            var row = {};
+            names.forEach(function (name, index) {
+              var field = section.querySelector('[name="' + name + '"]');
+              row[keys[index]] = field ? field.value : '';
+              if (field) field.removeAttribute('name');
+            });
+            return row;
+          });
+          this.querySelector('[name="chaptersJson"]').value = JSON.stringify(rows);
+        });
+      </script>
       {% endif %}
       </div>
     </div>

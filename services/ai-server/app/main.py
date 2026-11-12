@@ -12,7 +12,7 @@ from app.cursor_agent import (
     enabled as cursor_agent_enabled,
     run_prompt as run_cursor_prompt,
 )
-from app.jobs import ROOT, can_resume_job, digest_of, enqueue, get_job, list_jobs, restart_job, resume_job
+from app.jobs import ROOT, can_resume_job, cancel_job, digest_of, enqueue, get_job, list_jobs, restart_job, resume_job
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.polish import polish_text
@@ -120,6 +120,24 @@ async def resume(
     try:
         resumed = await resume_job(job_id, model)
         return {**resumed, 'resumable': can_resume_job(resumed)}
+    except LookupError as e:
+        raise HTTPException(404, str(e)) from e
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from e
+
+
+@app.post('/internal/jobs/{job_id}/cancel')
+async def cancel(
+    job_id: str,
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    try:
+        check(x_ai_timestamp, 'cancel', job_id, x_ai_signature)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    try:
+        return cancel_job(job_id)
     except LookupError as e:
         raise HTTPException(404, str(e)) from e
     except ValueError as e:

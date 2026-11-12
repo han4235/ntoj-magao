@@ -141,22 +141,27 @@
             <div data-teach-plan hidden>
               <p class="dtoj-plan-note">生成后每一课都是教学模板：课时头图、我们今天的故事、我们最终的效果、课程目标、程序解析、这一课的素材、先想清楚、课堂任务、学以致用、再改一改、生活里的这件事、想一想。下面的知识与技能、怎么教、情感、重点、难点、做到哪一步算过关写进老师看的栏目。待补充留空，到课时里再写。一段故事只用来拆成各课的故事，不会整段复制到每一课。</p>
               <div class="sp-row" style="display:grid;grid-template-columns:1fr 220px;gap:12px;">
-                <label>最佳人群<input name="audience" placeholder="必填，如小学一年级学员"></label>
-                <label>课程时长（分钟）<input name="duration" type="number" min="1" max="300" placeholder="必填，只填数字，如 90"></label>
+                <label>最佳人群<input name="audience" value="{{ plan.audience }}" placeholder="必填，如小学一年级学员"></label>
+                <label>课程时长（分钟）<input name="duration" type="number" min="1" max="300" value="{{ plan.duration }}" placeholder="必填，只填数字，如 90"></label>
               </div>
-              <div class="sc-limit"><label>概要<textarea name="summary" placeholder="不填则按右侧字数生成。写在课程介绍里，不进每一课的故事。"></textarea></label><label>至少字数<input name="summaryChars" type="number" min="40" max="800" value="200"></label></div>
-              <div class="sc-limit"><label>知识与技能<textarea name="knowledge" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="knowledgeChars" type="number" min="20" max="400" value="80"></label></div>
-              <div class="sc-limit"><label>怎么教<textarea name="methods" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="methodsChars" type="number" min="20" max="400" value="80"></label></div>
-              <div class="sc-limit"><label>情感<textarea name="values" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="valuesChars" type="number" min="20" max="400" value="80"></label></div>
-              <div class="sc-limit"><label>重点<textarea name="keyPoints" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="keyPointsChars" type="number" min="20" max="400" value="60"></label></div>
-              <div class="sc-limit"><label>难点<textarea name="difficulties" placeholder="不填则按右侧字数生成，一行一条"></textarea></label><label>每条至少字数<input name="difficultiesChars" type="number" min="20" max="400" value="60"></label></div>
-              <div class="sc-limit"><label>一段故事<textarea name="story" placeholder="不填则按右侧字数生成。每一章会写成那一课的「我们今天的故事」。"></textarea></label><label>每章至少字数<input name="storyChars" type="number" min="40" max="800" value="200"></label></div>
+              <div class="sc-limit"><label>概要<textarea name="summary" placeholder="不填则按右侧字数生成。写在课程介绍里，不进每一课的故事。">{{ plan.summary }}</textarea></label><label>至少字数<input name="summaryChars" type="number" min="40" max="800" value="{{ plan.summaryChars }}"></label></div>
+              <div class="sc-limit"><label>知识与技能<textarea name="knowledge" placeholder="不填则按右侧字数生成，一行一条">{{ plan.knowledge }}</textarea></label><label>每条至少字数<input name="knowledgeChars" type="number" min="20" max="400" value="{{ plan.knowledgeChars }}"></label></div>
+              <div class="sc-limit"><label>怎么教<textarea name="methods" placeholder="不填则按右侧字数生成，一行一条">{{ plan.methods }}</textarea></label><label>每条至少字数<input name="methodsChars" type="number" min="20" max="400" value="{{ plan.methodsChars }}"></label></div>
+              <div class="sc-limit"><label>情感<textarea name="values" placeholder="不填则按右侧字数生成，一行一条">{{ plan.values }}</textarea></label><label>每条至少字数<input name="valuesChars" type="number" min="20" max="400" value="{{ plan.valuesChars }}"></label></div>
+              <div class="sc-limit"><label>重点<textarea name="keyPoints" placeholder="不填则按右侧字数生成，一行一条">{{ plan.keyPoints }}</textarea></label><label>每条至少字数<input name="keyPointsChars" type="number" min="20" max="400" value="{{ plan.keyPointsChars }}"></label></div>
+              <div class="sc-limit"><label>难点<textarea name="difficulties" placeholder="不填则按右侧字数生成，一行一条">{{ plan.difficulties }}</textarea></label><label>每条至少字数<input name="difficultiesChars" type="number" min="20" max="400" value="{{ plan.difficultiesChars }}"></label></div>
+              <div class="sc-limit"><label>一段故事<textarea name="story" placeholder="不填则按右侧字数生成。每一章会写成那一课的「我们今天的故事」。">{{ plan.story }}</textarea></label><label>每章至少字数<input name="storyChars" type="number" min="40" max="800" value="{{ plan.storyChars }}"></label></div>
               <label>AI 模型
                 <select name="model">
-                  {% for name in models %}<option value="{{ name }}"{% if name == 'gemini-flash' %} selected{% endif %}>{{ name }}</option>{% endfor %}
+                  {% for name in models %}<option value="{{ name }}"{% if plan.model == name %} selected{% endif %}>{{ name }}</option>{% endfor %}
                 </select>
               </label>
-              <label>章节数<input name="chapterCount" type="number" min="1" max="32" placeholder="必填，1 到 32"></label>
+              <label>章节数<input name="chapterCount" type="number" min="1" max="32" value="{{ plan.chapterCount }}" placeholder="必填，1 到 32"></label>
+              <label>课题要求<textarea name="topicNote" maxlength="500" placeholder="这一课的课题要做成什么样的小作品，例如角色之间怎么配合">{{ plan.topicNote }}</textarea></label>
+              <div class="sp-row" style="display:grid;grid-template-columns:1fr 220px;gap:12px;">
+                <label>技能个数<input name="skillCount" type="number" min="1" max="12" value="{{ plan.skillCount }}"></label>
+                <label>知识点要写到的字数<input name="factChars" type="number" min="8" max="120" value="{{ plan.factChars }}"></label>
+              </div>
               <p class="dtoj-plan-error" data-plan-hint hidden></p>
             </div>
             {% endif %}

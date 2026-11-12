@@ -249,6 +249,31 @@ async def enqueue(
     return job
 
 
+def update_outline_lesson(job_id: str, index: int, lesson: dict) -> dict:
+    job = get_job(job_id)
+    if not job:
+        raise LookupError('任务不存在或 ai-server 重启后任务记录已失效')
+    if job.get('status') != 'done':
+        raise ValueError('课题表还没生成完')
+    payload = job.get('payload') if isinstance(job.get('payload'), dict) else {}
+    outline = payload.get('outline') if isinstance(payload.get('outline'), dict) else {}
+    lessons = outline.get('lessons') if isinstance(outline.get('lessons'), list) else []
+    if index < 0 or index >= len(lessons) or not isinstance(lessons[index], dict):
+        raise ValueError('没有这一课')
+    current = lessons[index]
+    current['title'] = str(lesson.get('title') or '').strip()
+    current['skill'] = str(lesson.get('skill') or '').strip()
+    current['knowledge'] = str(lesson.get('knowledge') or '').strip()
+    current['skillCount'] = max(1, min(12, int(lesson.get('skillCount') or 3)))
+    current['factChars'] = max(8, min(120, int(lesson.get('factChars') or 40)))
+    current.pop('issue', None)
+    outline['lessons'] = lessons
+    payload['outline'] = outline
+    job['payload'] = payload
+    _persist_job(job)
+    return job
+
+
 def cancel_job(job_id: str) -> dict:
     job = get_job(job_id)
     if not job:

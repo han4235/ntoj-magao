@@ -2502,6 +2502,20 @@ function lessonTime(value: string, field: string) {
     return date;
 }
 
+const LESSON_WEEKDAY: Record<string, number> = {
+    一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 日: 7, 天: 7,
+};
+
+/** 小组名里的「周六13:00」：先按星期，再按钟点。没有时间的排在最后。 */
+function lessonGroupTimeKey(name: string): [number, number] {
+    const match = name.match(/周([一二三四五六日天])?\s*(\d{1,2})\s*[:：]\s*(\d{2})/);
+    if (!match) return [8, 24 * 60];
+    const hour = Number(match[2]);
+    const minute = Number(match[3]);
+    if (hour > 23 || minute > 59) return [8, 24 * 60];
+    return [match[1] ? LESSON_WEEKDAY[match[1]] : 0, hour * 60 + minute];
+}
+
 function lessonDate(value: string) {
     if (!/^\d{4}-\d\d-\d\d$/.test(value)) return null;
     const date = new Date(`${value}T00:00:00+08:00`);
@@ -2635,7 +2649,11 @@ class DtojLessonPrepHandler extends DtojDataHandler {
         const groupSections = visibleGroups.map((group) => ({
             name: group.name,
             lessons: lessons.filter((lesson) => lesson.group === group.name),
-        }));
+        })).sort((a, b) => {
+            const ka = lessonGroupTimeKey(a.name);
+            const kb = lessonGroupTimeKey(b.name);
+            return ka[0] - kb[0] || ka[1] - kb[1] || a.name.localeCompare(b.name, 'zh-Hans-CN');
+        });
         this.view('dtoj_lesson_prep', {
             groups: groupSections,
             from, to, invalidRange, isAdmin, teacher, teacherOptions, hasGroups: groups.length > 0,

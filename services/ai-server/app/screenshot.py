@@ -28,9 +28,9 @@ def image_data_url(path: Path) -> str:
 
 
 def screenshot_to_markdown(path: Path, llm) -> tuple[str, list[str]]:
-    if llm is None or not llm.configured():
+    if llm is None:
         raise ValueError('截图识别需要配置可用的视觉模型')
-    model = os.environ.get('LLM_VISION_MODEL', '').strip() or None
+    model = os.environ.get('LLM_VISION_MODEL', '').strip() or 'gpt-6-luna'
     messages = [
         {'role': 'system', 'content': '你是严谨的题目截图识别助手，只整理图片里可见的材料。'},
         {'role': 'user', 'content': [
@@ -39,7 +39,7 @@ def screenshot_to_markdown(path: Path, llm) -> tuple[str, list[str]]:
         ]},
     ]
     try:
-        text = llm.chat(messages, model=model).strip()
+        text = llm.chat_screenshot(messages, model=model).strip()
         if not text:
             raise RuntimeError('视觉模型返回空文本')
     except (OSError, RuntimeError):

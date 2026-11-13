@@ -92,7 +92,9 @@ def _job_llm(job: dict) -> LlmClient:
     def report_fallback(previous: str, following: str, reason: str) -> None:
         job['logs'].append(f'模型调用失败，降级尝试：{previous} → {following}（{reason}）')
 
-    return LlmClient(job.get('model', ''), on_fallback=report_fallback)
+    client = LlmClient(job.get('model', ''), on_fallback=report_fallback)
+    job['primaryModel'] = client.primary_model()
+    return client
 
 
 async def resume_job(job_id: str, model: str = '__keep__') -> dict:
@@ -134,6 +136,7 @@ async def resume_job(job_id: str, model: str = '__keep__') -> dict:
         job['logs'].append('上次失败原因：' + '；'.join(previous_errors))
     job['errors'] = []
     job['status'] = 'queued'
+    job['primaryModel'] = LlmClient(job.get('model', '')).primary_model()
     job.pop('progress', None)
     job['resumeRequested'] = True
     job['resumeAttempt'] = True
@@ -229,6 +232,7 @@ async def enqueue(
         'skill': skill,
         'kind': kind,
         'model': model,
+        'primaryModel': LlmClient(model).primary_model(),
         'source': source,
         'url': url if source == 'url' else '',
         'text': text if source == 'text' else '',

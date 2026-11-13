@@ -270,7 +270,7 @@
                         {% if submission.codeAvailable and not submission.isAccepted %}
                         <label class="dtoj-hg-model-select">AI 模型
                           <select name="model" aria-label="选择 AI 批改模型">
-                            <option value="">系统默认 (gemini)</option>
+                            <option value="" data-ai-default-model="homework">系统默认</option>
                             <option value="deepseek-flash">DeepSeek Flash</option>
                             <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
                             <option value="gemini-flash">Gemini Flash（免费）</option>
@@ -396,4 +396,5 @@
     list.hidden = !input.files?.length;
   });
 </script>
+{% include 'partials/dtoj_ai_default_model.html' %}
 {% endblock %}

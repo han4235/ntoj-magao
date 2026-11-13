@@ -4,7 +4,7 @@ import { DtojDataHandler } from 'dtoj-ui';
 import {
     Context, db, DomainModel, ObjectId, param, PERM, ProblemModel, StorageModel, TrainingModel, Types, ValidationError,
 } from 'hydrooj';
-import { removeScratchAiInboxes } from './scratchAiLocal';
+import { removeScratchAiInboxes, removeScratchStepTask, writeScratchStepTask } from './scratchAiLocal';
 
 const LESSON_COLL = 'dtoj_scratch_lesson';
 const COURSE_COLL = 'dtoj_scratch_course';
@@ -705,8 +705,8 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
             analysis: String(analyses[index] || '').trim(),
             flow: job.payload?.chapters?.[index]?.flow,
         }));
-        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || (isScratchWorkImport && !chapter.explanation) || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice)) {
-            throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、积木、素材和学以致用。课堂任务可以先留着，确认时再改。');
+        if (chapters.some((chapter) => !chapter.title || !chapter.lessonTitle || !chapter.story || !chapter.task || (isScratchWorkImport && !chapter.explanation) || !chapter.knowledge.length || !chapter.materials.length || !chapter.practice || (!isScratchWorkImport && !chapter.upgrade))) {
+            throw new ValidationError('chapters', null, '每一章都要有标题、故事、效果、积木、素材、学以致用和再改一改。课堂任务可以先留着，确认时再改。');
         }
         const imageRefs = chapters.map((chapter, index) => {
             const refs = isScratchWorkImport
@@ -800,6 +800,7 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
         });
         const now = new Date();
         const storedPaths: string[] = [];
+        const queuedStepDemos: { lessonId: string, blockId: string, index: number }[] = [];
         try {
             const lessonDocs = await Promise.all(chapters.map(async (chapter, index) => {
                 const lessonId = new ObjectId();
@@ -840,8 +841,22 @@ export class ScratchPlanJobHandler extends DtojDataHandler {
                     updatedAt: now,
                 };
             }));
+            for (const lesson of lessonDocs) {
+                for (const blockId of ['extend', 'upgrade']) {
+                    const block = lesson.contentBlocks.find((item) => item.id === blockId);
+                    if (!block?.text.trim()) continue;
+                    const lessonId = lesson._id.toHexString();
+                    await writeScratchStepTask({
+                        lessonId, blockId, index: 1,
+                        course: String(brief.title), lesson: lesson.title, title: block.title,
+                        lines: [block.text.trim()],
+                    });
+                    queuedStepDemos.push({ lessonId, blockId, index: 1 });
+                }
+            }
             await db.collection(LESSON_COLL).insertMany(lessonDocs);
         } catch (error) {
+            await Promise.all(queuedStepDemos.map((demo) => removeScratchStepTask(demo.lessonId, demo.blockId, demo.index).catch(() => {})));
             if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => {});
             throw error;
         }
@@ -1183,11 +1198,12 @@ export class ScratchPlanPolishHandler extends DtojDataHandler {
         const prompt = [
             '请润色这一课的课题、技能和知识，只返回一个 JSON：{"title":"课题","skill":"技能","knowledge":"知识"}。',
             '技能用中文分号连成一件作品里的交互：后一件接着前一件，发生在不同角色之间，或角色和克隆体之间。',
+            '多个角色或道具共同完成同一目标时，默认把相关操作按逻辑合成一至两条技能；不要按角色或道具数量分条。多出来的条数应对应独立的逻辑阶段或可观察成果。',
             `老师把技能条数设成了 ${count}。原文现在是 ${currentParts.length} 条。`,
             currentParts.length > count
                 ? `请合并相邻的交互，最后正好留下 ${count} 条，不能多也不能少。`
                 : currentParts.length < count
-                    ? `请把现有交互拆开，让角色和克隆体各自承担一步，最后正好写成 ${count} 条，不能多也不能少。`
+                    ? `请按独立的逻辑阶段或可观察成果拆分，不能按角色或道具拆分，最后正好写成 ${count} 条，不能多也不能少。`
                     : `条数已经是 ${count}，保持 ${count} 条，只把每条写清楚。`,
             `skill 字符串里用中文分号隔开，分号数量必须是 ${count - 1}。`,
             `知识写到大约 ${chars} 个字，可以略多，不要明显少。这是要达到的字数，不是上限。`,

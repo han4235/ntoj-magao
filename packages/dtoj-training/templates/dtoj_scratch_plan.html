@@ -383,7 +383,7 @@
           {% if brief and brief.sourceTag %}<div class="ai-job-meta-item"><dt>试卷来源</dt><dd>{{ brief.sourceTag }}</dd></div>{% endif %}
           {% if brief and brief.examPeriodTag %}<div class="ai-job-meta-item"><dt>考级年月</dt><dd>{{ brief.examPeriodTag }}</dd></div>{% endif %}
           <div class="ai-job-meta-item"><dt>来源</dt><dd>{% if job.source == 'url' %}链接{% elif job.source == 'screenshot' %}截图{% elif job.source == 'text' %}文本{% else %}文件{% endif %}</dd></div>
-          <div class="ai-job-meta-item"><dt>AI 模型</dt><dd>{% if job.model == 'deepseek-flash' %}DeepSeek Flash{% elif job.model == 'deepseek-v4-pro' %}DeepSeek V4 Pro{% elif job.model == 'gemini-flash' %}Gemini Flash{% elif job.model == 'chatgpt-plan' %}ChatGPT 订阅{% elif job.model == 'gpt-6-luna' %}gpt-6-luna{% else %}系统默认(gemini){% endif %}</dd></div>
+          <div class="ai-job-meta-item"><dt>AI 模型</dt><dd>{% if job.primaryModel %}{{ job.primaryModel }}{% elif job.model == 'deepseek-flash' %}DeepSeek Flash{% elif job.model == 'deepseek-v4-pro' %}DeepSeek V4 Pro{% elif job.model == 'gemini-flash' %}Gemini Flash{% elif job.model == 'chatgpt-plan' %}ChatGPT 订阅{% elif job.model == 'gpt-6-luna' %}gpt-6-luna{% else %}系统默认{% endif %}</dd></div>
           <div class="ai-job-meta-item is-file"><dt>材料</dt><dd>{% if job.source == 'url' and job.url %}<a class="ai-job-material-link" href="{{ job.url }}" target="_blank" rel="noopener noreferrer" title="{{ job.url }}">{{ job.url }}</a>{% elif job.source == 'text' %}粘贴的文本{% else %}{{ job.filename or '—' }}{% endif %}</dd></div>
         </dl>
         {% else %}

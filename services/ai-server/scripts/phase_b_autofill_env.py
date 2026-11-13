@@ -64,7 +64,7 @@ def main() -> int:
     model = prev.get('LLM_MODEL') or os.environ.get('LLM_MODEL') or 'gpt-6-luna'
     vision_model = prev.get('LLM_VISION_MODEL') or os.environ.get('LLM_VISION_MODEL') or 'deepseek-flash'
     gemini_key = prev.get('GEMINI_API_KEY') or os.environ.get('GEMINI_API_KEY', '')
-    gemini_flash = prev.get('GEMINI_FLASH_MODEL') or os.environ.get('GEMINI_FLASH_MODEL', 'gemini-3.8-flash')
+    gemini_flash = prev.get('GEMINI_FLASH_MODEL') or os.environ.get('GEMINI_FLASH_MODEL', 'gemini-4-hydrogen')
     gemini_lite = prev.get('GEMINI_FLASH_LITE_MODEL') or os.environ.get(
         'GEMINI_FLASH_LITE_MODEL', 'gemini-3.5-flash-lite'
     )

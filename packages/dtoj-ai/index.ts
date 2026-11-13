@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs-extra';
 import {
-    Context, ObjectId, PERM, ProblemModel, SolutionModel, TrainingModel, Types, param, query,
+    Context, ObjectId, PERM, PRIV, ProblemModel, SolutionModel, TrainingModel, Types, param, query,
 } from 'hydrooj';
 import { DtojPageHandler } from 'dtoj-ui';
 
@@ -750,7 +750,23 @@ class DtojAiJobsPollHandler extends DtojPageHandler {
     }
 }
 
+class DtojAiModelDefaultHandler extends DtojPageHandler {
+    async get() {
+        try {
+            const health = await aiFetch('/health', 'health', 'health', { signal: AbortSignal.timeout(4000) });
+            const model = health.llm?.primaryModel ?? health.llm?.model;
+            this.response.body = {
+                model: typeof model === 'string' ? model : '',
+                homeworkModel: typeof health.homeworkPrimaryModel === 'string' ? health.homeworkPrimaryModel : model,
+            };
+        } catch {
+            this.response.body = { model: '' };
+        }
+    }
+}
+
 export async function apply(ctx: Context) {
+    ctx.Route('dtoj_ai_model_default', '/ai-model-default', DtojAiModelDefaultHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_ai_jobs', '/ai/jobs', DtojAiJobsHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job', '/ai/jobs/:id', DtojAiJobHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_restart', '/ai/jobs/:id/restart', DtojAiJobRestartHandler, PERM.PERM_CREATE_PROBLEM);

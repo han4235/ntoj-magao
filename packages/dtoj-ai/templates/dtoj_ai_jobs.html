@@ -219,7 +219,7 @@
             </div>
             <label class="ai-model">AI 模型
               <select data-role="model" name="model">
-                <option value="">系统默认(gemini)</option>
+                <option value="" data-ai-default-model>系统默认</option>
                 <option value="deepseek-flash">DeepSeek Flash</option>
                 <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
                 <option value="gemini-flash">Gemini Flash（免费）</option>
@@ -618,7 +618,7 @@
               <form class="ai-row-action-form" method="post" action="{{ url('dtoj_ai_job_resume', id=job.id) }}" data-action-form{% if not job.resumable and not job.restartable %} hidden{% endif %}>
                 <select name="model" aria-label="续试或重新开始时使用的 AI 模型">
                   <option value="__keep__" selected>沿用原模型</option>
-                  <option value="">系统默认</option>
+                  <option value="" data-ai-default-model>系统默认</option>
                   <option value="deepseek-flash">DeepSeek Flash</option>
                   <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
                   <option value="gemini-flash">Gemini Flash</option>
@@ -712,4 +712,5 @@
     </div>
   </div>
 </div></div>
+{% include 'partials/dtoj_ai_default_model.html' %}
 {% endblock %}

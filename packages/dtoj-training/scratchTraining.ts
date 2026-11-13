@@ -152,13 +152,16 @@ function aiBlockId(value: string) {
     return /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(value);
 }
 
-function scratchStepAiBlock<T extends { id: string, format: string }>(blocks: T[], field: string): T | null {
+function scratchStepAiBlock<T extends { id: string, format: string, text?: string }>(blocks: T[], field: string): T | null {
     for (const block of blocks) {
         const marker = block.format === 'steps' ? 's' : block.format === 'list' ? 'l' : '';
         if (!marker || !field.startsWith(`${block.id}${marker}`)) continue;
         const indexText = field.slice(block.id.length + 1);
         const index = Number(indexText);
-        if (String(index) === indexText && index >= 1 && index <= 30) return block;
+        const maxIndex = typeof block.text === 'string'
+            ? (block.format === 'list' ? scratchListItems(block.text).length : scratchStepLines(block.text).length)
+            : 9999;
+        if (String(index) === indexText && index >= 1 && index <= maxIndex) return block;
     }
     return null;
 }

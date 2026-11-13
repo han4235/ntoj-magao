@@ -167,7 +167,7 @@ function scratchStepInbox(lessonId: string) {
 
 export function scratchStepTaskPaths(lessonId: string, blockId: string, index: number) {
     if ((!/^[A-Za-z][A-Za-z0-9]{0,40}$/.test(blockId) && !/^block[a-f0-9]{12}$/i.test(blockId))
-        || !Number.isInteger(index) || index < 1 || index > 30) return null;
+        || !Number.isInteger(index) || index < 1 || index > MAX_SCRATCH_AI_IMAGE_INDEX) return null;
     const dir = scratchStepInbox(lessonId);
     const base = `${blockId}.step-${index}`;
     return { dir, task: path.join(dir, `${base}.md`), result: path.join(dir, `${base}.sb3`) };
@@ -194,6 +194,9 @@ export async function writeScratchStepTask(input: {
         '',
         '请用 Codex 阅读本任务，按本课实际步骤生成一个 Scratch 3 的 .sb3，不要套用固定课例。',
         '只做到标了「本步要生成」的这一步，包含前面各步已经完成的效果，不要提前做后面的步骤。',
+        '把分步当作有意义的学习增量：本步代码应实现本步明确写出的新动作、交互或可验证成果。若本步只有概念说明、复习或提示，没有独立实验成果，不要伪造新代码；在任务记录中指出它应并入哪一个相邻步骤。',
+        '本步新增的积木必须与本步文字和积木图一致。先解释本步要学的新积木，再把它接入当前作品；连续构成同一事件或完整脚本的积木一起搭好。保留前序效果，只新增本步内容，不提前实现后续效果。',
+        '若本步涉及多个角色或道具，按本步交互逻辑一并搭建相关脚本，不按角色或道具拆分代码阶段。',
         '舞台、角色和积木都要能在 Scratch 里打开并运行。角色、道具、背景使用下面列出的已有素材名称；没有列出的就按课文新建。',
         '完成后把 .sb3 写到「结果路径」，文件名必须与「结果文件名」一致。不要只写说明。',
         '',

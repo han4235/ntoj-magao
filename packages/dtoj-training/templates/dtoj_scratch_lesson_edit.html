@@ -354,7 +354,7 @@
         <div class="se-block-copy"{% if block.format != 'markdown' and block.format != 'cover' %} hidden{% endif %}><label>配文<textarea id="content-{{ block.id }}" data-block-text{% if block.format == 'markdown' or block.format == 'cover' %} data-markdown{% endif %}>{{ block.text }}</textarea></label></div>
         {% if block.codeDemoEnabled %}
         <div class="se-step-demos">
-          <p>先保存课时，再按这段拓展任务生成一个完整 Scratch 项目，也可以上传 .sb3 示例。</p>
+          <p>课程模板会为「学以致用」和「再改一改」自动排队生成代码示例。打开本页后会自动检测并保存完成的 .sb3，也可以手动生成或上传。</p>
           <div class="se-step-demo" data-step-demo data-block-id="{{ block.id }}" data-step-index="1"{% if block.codeDemoPending %} data-step-pending="1"{% endif %}>
             <p data-step-note>{% if block.codeDemoReady %}已有项目{% elif block.codeDemoPending %}正在等待这一步的 sb3，文件到齐后会自动保存。{% else %}还没有项目{% endif %}</p>
             <div class="se-step-actions">

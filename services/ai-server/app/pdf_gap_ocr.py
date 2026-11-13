@@ -19,7 +19,7 @@ from app.pdf_text_ocr import (
 )
 
 
-VISION_MODEL = os.environ.get('LLM_VISION_MODEL', 'deepseek-flash').strip() or 'deepseek-flash'
+VISION_MODEL = os.environ.get('LLM_VISION_MODEL', '').strip() or 'gpt-6-luna'
 GLM_OCR_API_BASE_URL = os.environ.get(
     'GLM_OCR_API_BASE_URL', 'https://open.bigmodel.cn/api/paas/v4/layout_parsing',
 ).strip()

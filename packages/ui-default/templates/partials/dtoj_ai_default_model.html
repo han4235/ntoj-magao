@@ -1,0 +1,14 @@
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  if (!document.querySelector('[data-ai-default-model]')) return;
+  fetch({{ url('dtoj_ai_model_default')|json|safe }}, { credentials: 'same-origin' })
+    .then(function (response) { return response.ok ? response.json() : {}; })
+    .then(function (data) {
+      document.querySelectorAll('[data-ai-default-model]').forEach(function (option) {
+        const model = option.dataset.aiDefaultModel === 'homework' ? data.homeworkModel : data.model;
+        if (model) option.textContent = '系统默认（' + model + '）';
+      });
+    })
+    .catch(function () {});
+});
+</script>

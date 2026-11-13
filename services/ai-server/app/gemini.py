@@ -9,12 +9,14 @@ import urllib.request
 
 MODEL_ALIAS = 'gemini-flash'
 LITE_MODEL_ALIAS = 'gemini-flash-lite'
+SCREENSHOT_FALLBACK_MODEL = 'gemini-3.8-flash'
+HOMEWORK_MODEL_ALIAS = 'gemini-homework-review'
 GEMINI_MODELS = frozenset({MODEL_ALIAS, LITE_MODEL_ALIAS})
 DEFAULT_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai'
 
 # 主力阶梯：优先试最强的 3.8-flash → 失败切 3.6-flash → 429/503 再切 3-flash-preview 保底
-DEFAULT_FLASH_MODEL = 'gemini-3.8-flash'
-FALLBACK_FLASH_MODELS = ('gemini-3.6-flash', 'gemini-3-flash-preview')
+DEFAULT_FLASH_MODEL = 'gemini-4-hydrogen'
+FALLBACK_FLASH_MODELS = ('gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview')
 
 # 轻量润色池：默认 3.5-flash-lite，限流时 3.1-flash-lite 兜底
 DEFAULT_FLASH_LITE_MODEL = 'gemini-3.5-flash-lite'
@@ -29,7 +31,7 @@ NATIVE_BASE = 'https://generativelanguage.googleapis.com/v1beta'
 
 
 def is_gemini_model(model: str) -> bool:
-    return model in GEMINI_MODELS
+    return model in GEMINI_MODELS or model in (HOMEWORK_MODEL_ALIAS, SCREENSHOT_FALLBACK_MODEL)
 
 
 def gemini_api_key() -> str:
@@ -42,6 +44,8 @@ def gemini_base_url() -> str:
 
 
 def resolve_gemini_api_model(model: str) -> str:
+    if model == HOMEWORK_MODEL_ALIAS:
+        return FALLBACK_FLASH_MODELS[0]
     if model == MODEL_ALIAS:
         value = os.environ.get('GEMINI_FLASH_MODEL', DEFAULT_FLASH_MODEL).strip()
         return value or DEFAULT_FLASH_MODEL
@@ -55,7 +59,7 @@ def resolve_gemini_candidate_chain(model: str) -> list[str]:
     """返回按优先级排列的候选模型列表（去重且保持顺序）。"""
     primary = resolve_gemini_api_model(model)
     chain = [primary]
-    if model == MODEL_ALIAS:
+    if model in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS):
         for m in FALLBACK_FLASH_MODELS:
             if m not in chain:
                 chain.append(m)
@@ -110,17 +114,25 @@ class GeminiClient:
         candidates = resolve_gemini_candidate_chain(use)
         base = gemini_base_url().rstrip('/')
         last_err: Exception | None = None
-        payload: dict | None = None
         for idx, api_model in enumerate(candidates):
             has_next = idx + 1 < len(candidates)
             try:
                 payload = _post_chat(base, key, api_model, messages, None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS))
-                break
+                try:
+                    content = payload['choices'][0]['message']['content']
+                except (KeyError, IndexError, TypeError):
+                    content = None
+                if isinstance(content, str) and content.strip():
+                    return content
+                last_err = RuntimeError(f'Gemini ({api_model}) 返回里没有文本')
+                if use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) and has_next:
+                    continue
+                raise last_err
             except urllib.error.HTTPError as e:
                 detail = e.read().decode('utf-8', 'replace')[:300]
                 last_err = RuntimeError(f'Gemini ({api_model}) HTTP {e.code}: {detail}')
-                # 首选 gemini-3.8-flash 失败，或后续候选遇 429/503 等可重试状态码时，继续切下一级
-                if has_next and (idx == 0 or e.code in RETRYABLE_HTTP_CODES):
+                # Flash 按候选顺序尝试，Lite 保留原有重试条件。
+                if has_next and (use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) or idx == 0 or e.code in RETRYABLE_HTTP_CODES):
                     continue
                 raise last_err from e
             except (urllib.error.URLError, TimeoutError) as e:
@@ -129,12 +141,7 @@ class GeminiClient:
                 if has_next:
                     continue
                 raise last_err from e
-        if payload is None:
-            raise last_err or RuntimeError('Gemini 调用失败')
-        try:
-            return payload['choices'][0]['message']['content']
-        except (KeyError, IndexError, TypeError) as e:
-            raise RuntimeError('Gemini 返回里没有文本') from e
+        raise last_err or RuntimeError('Gemini 调用失败')
 
     def generate_image(self, prompt: str, background: str = 'auto', timeout: int | None = None) -> bytes:
         prompt = (prompt or '').strip()

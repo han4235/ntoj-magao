@@ -5,7 +5,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 
-from app.gemini import GeminiClient, is_gemini_model
+from app.gemini import SCREENSHOT_FALLBACK_MODEL, GeminiClient, is_gemini_model, resolve_gemini_api_model
 from app.siwc import ChatGPTPlanClient, MODEL_ALIAS as CHATGPT_ALIAS, is_chatgpt_model
 
 FALLBACK_MODELS = ('gpt-6-luna', 'deepseek-flash')
@@ -44,6 +44,13 @@ class LlmClient:
             fallbacks = tuple(candidate for candidate in fallbacks if candidate != 'gpt-6-luna')
         return list(dict.fromkeys((model, *fallbacks)))
 
+    def primary_model(self) -> str:
+        if self.gemini:
+            return resolve_gemini_api_model(self.model)
+        if self.chatgpt:
+            return self.chatgpt.model
+        return self.model
+
     def status(self) -> dict:
         if self.chatgpt:
             provider = 'chatgpt-plan'
@@ -55,6 +62,7 @@ class LlmClient:
             'configured': self.configured(),
             'reachable': self.reachable(),
             'model': self.model,
+            'primaryModel': self.primary_model(),
             'provider': provider,
         }
 
@@ -75,8 +83,14 @@ class LlmClient:
         except Exception:
             return False
 
+    def chat_screenshot(self, messages: list[dict], model: str) -> str:
+        candidates = list(dict.fromkeys((model, SCREENSHOT_FALLBACK_MODEL, 'deepseek-flash')))
+        return self._chat_candidates(messages, candidates)
+
     def chat(self, messages: list[dict], model: str | None = None, timeout: int | None = None) -> str:
-        candidates = self._candidate_models(model or self.model)
+        return self._chat_candidates(messages, self._candidate_models(model or self.model), timeout)
+
+    def _chat_candidates(self, messages: list[dict], candidates: list[str], timeout: int | None = None) -> str:
         errors: list[tuple[str, Exception]] = []
         for index, use in enumerate(candidates):
             try:

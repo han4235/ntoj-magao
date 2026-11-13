@@ -34,7 +34,7 @@ python3 scripts/phase_b_submit_theory.py
 - `LLM_BASE_URL`：one-api 的 OpenAI 兼容地址，容器网络里是 `http://one-api:3000/v1`
 - `LLM_API_KEY`：one-api 颁发的令牌，不是厂商密钥
 - `LLM_MODEL`：未指定任务模型时使用的默认生成模型，缺省为 `gpt-6-luna`；也可填 one-api 渠道或其他已接入模型名
-- `LLM_VISION_MODEL`：PDF 公式/图示局部核对模型，默认 `deepseek-flash`（需在 one-api 配置支持图片输入的渠道）
+- `LLM_VISION_MODEL`：PDF 公式/图示局部核对模型，默认 `gpt-6-luna`
 - `GLM_OCR_API_BASE_URL`、`GLM_OCR_API_KEY`、`GLM_OCR_MODEL`：矢量缺字识别的末级 OCR 引擎，默认智谱 `layout_parsing` / `glm-ocr`
 
 PDF 转题包先用 PyMuPDF 定位题干缺字和连续空选项。对这些 PDF 矢量/文字空洞，只发送局部裁剪图像，并按 `LLM_VISION_MODEL` → 容器内 Tesseract（中文简体 + 英文）→ GLM-OCR 的顺序识别；未配置、调用失败或结果置信度不足时自动进入下一级。三级都未能可靠识别时，会把对应位置标记为“待人工核对”，记录每级的识别结果/失败原因，并继续生成题包。结果写入 `pdf_gap_ocr_supplement.md`。随后由 `LLM_VISION_MODEL` 单独核对 PDF 实际嵌入的 PNG/JPG/GIF/WebP 位图；无法读取的图片也转为待人工核对警告，不阻断题包生成。普通页面文字、整页渲染图以及未定位到缺字的矢量绘图不会发送给视觉模型。最后由任务所选的 `LLM_MODEL` 综合正文和补充内容抽取题目及原卷答案表。理论卷只有在答案未能从原卷采集时，才由同一个任务所选模型补答；已采集到的答案直接沿用。模型调用失败时按全局顺序自动降级到 GPT-6 Luna，再降级到 DeepSeek Flash。
@@ -67,10 +67,10 @@ Skill 需要模型时调用 `ctx.llm.chat()`：默认及 DeepSeek 请求发到�
 
 可选模型 `gpt-6-luna` 使用服务端统一授权的 ChatGPT 账号，通过 Sign in with ChatGPT 调用 Responses API；它与 one-api 并存，不会影响现有 DeepSeek 模型。所有选择该模型的任务共用同一账号和用量，不按教师隔离。`chatgpt-plan` 仅作为旧任务的内部兼容别名保留。启用前请确认账号、组织和使用场景符合 OpenAI 当前 SIWC 条款及预览限制。
 
-可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini（默认优先尝试 `gemini-3.8-flash`，失败自动切到 `gemini-3.6-flash`，若遇 429/503 高峰限流再无缝回退到 `gemini-3-flash-preview`）。C++ 分档题解的通俗化润色优先走 `gemini-flash-lite`（即 `gemini-3.5-flash-lite`）；Python 简化题解不走该润色步骤。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
+可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini。默认按下列 Gemini 候选顺序尝试，全部失败后依次尝试 `gpt-6-luna` 和 `deepseek-flash`。C++ 分档题解的通俗化润色优先走 `gemini-flash-lite`（即 `gemini-3.5-flash-lite`）；Python 简化题解不走该润色步骤。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
 
 - `GEMINI_API_KEY`：AI Studio 创建的 Key（勿提交 git）
-- `GEMINI_FLASH_MODEL`：可选，默认 `gemini-3.8-flash`（自动降级链：`gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3-flash-preview`）
+- `GEMINI_FLASH_MODEL`：可选，默认 `gemini-4-hydrogen`（自动降级链：`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3-flash-preview`）
 - `GEMINI_FLASH_LITE_MODEL`：可选，默认 `gemini-3.5-flash-lite`
 - `GEMINI_API_BASE_URL`：可选，默认 `https://generativelanguage.googleapis.com/v1beta/openai`
 
@@ -125,4 +125,4 @@ Cursor Agent 接口独立于 `ctx.llm.chat()`，不会作为普通模型出现�
 
 `python_work_import`（kind=`python_work`）与 `python_turtle_import`（kind=`python_turtle`）分别读取同名目录的 FLOW.md、VERSION、prompts/import.md。两者支持已有文件/链接/文本提取能力，`.py` 文件直接读取源码。结果保存为任务 payload 与工作目录 manifest.json，生成后不自动入库。Hydro `/ai/jobs` 提供 Markdown 草稿预览、标题与题面编辑、教师参考代码查看和逐题确认导入。海龟题累计代码通过 AST 校验并与完整参考源码一致，作品题示例独立校验。静态语法校验不会执行模型代码；浏览器运行验收需要在导入后的题目编辑器完成。当前未实现素材图片生成、导入前画布运行或课程章节自动关联。
 
-截图材料：Hydro 增加截图来源，支持上传或粘贴单张 PNG/JPG/WebP（10MB以内），提交前展示预览。ai-server 将图片识别为 screenshot 来源，通过共享视觉识别提取 Markdown，四种导入类型共用该识别入口。识别模型优先使用 LLM_VISION_MODEL，未设置时沿用任务模型。视觉服务断开或返回空内容时，会尝试本机 tesseract（中英文）识别文字；仅在识别到足够文字时继续，任务中明确提示图示、公式和代码缩进待人工核对。
+截图材料：Hydro 增加截图来源，支持上传或粘贴单张 PNG/JPG/WebP（10MB以内），提交前展示预览。ai-server 将图片识别为 screenshot 来源，通过共享视觉识别提取 Markdown，四种导入类型共用该识别入口。截图识别优先使用 LLM_VISION_MODEL，未设置时用 gpt-6-luna。失败后依次尝试 gemini-3.8-flash 和 deepseek-flash。视觉服务断开或返回空内容时，会尝试本机 tesseract（中英文）识别文字；仅在识别到足够文字时继续，任务中明确提示图示、公式和代码缩进待人工核对。

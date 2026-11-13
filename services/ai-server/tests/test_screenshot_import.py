@@ -31,11 +31,11 @@ class ScreenshotTests(unittest.TestCase):
             path.write_bytes(PNG)
             llm = Mock()
             llm.configured.return_value = True
-            llm.chat.return_value = '```python\nfor i in range(4):\n    print(i)\n```'
+            llm.chat_screenshot.return_value = '```python\nfor i in range(4):\n    print(i)\n```'
             ctx = SkillContext('test', Path(tmp), {'source': 'screenshot'}, llm)
             text, logs = asyncio.run(_to_markdown(ctx, path, 'screenshot'))
             self.assertIn('    print(i)', text)
-            content = llm.chat.call_args.args[0][1]['content']
+            content = llm.chat_screenshot.call_args.args[0][1]['content']
             self.assertTrue(content[1]['image_url']['url'].startswith('data:image/png;base64,'))
             self.assertTrue(logs)
 
@@ -45,7 +45,7 @@ class ScreenshotTests(unittest.TestCase):
             path.write_bytes(PNG)
             llm = Mock()
             llm.configured.return_value = True
-            llm.chat.return_value = ''
+            llm.chat_screenshot.return_value = ''
             with patch('app.screenshot.subprocess.run', return_value=SimpleNamespace(stdout='')):
                 with self.assertRaises(ValueError):
                     screenshot_to_markdown(path, llm)
@@ -56,7 +56,7 @@ class ScreenshotTests(unittest.TestCase):
             path.write_bytes(PNG)
             llm = Mock()
             llm.configured.return_value = True
-            llm.chat.side_effect = ConnectionError('upstream disconnected')
+            llm.chat_screenshot.side_effect = ConnectionError('upstream disconnected')
             with patch('app.screenshot.subprocess.run', return_value=SimpleNamespace(stdout='import turtle\nturtle.forward(100)')):
                 text, logs = screenshot_to_markdown(path, llm)
             self.assertIn('待人工核对', text)

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-VISION_MODEL = os.environ.get('LLM_VISION_MODEL', 'deepseek-flash').strip() or 'deepseek-flash'
+VISION_MODEL = os.environ.get('LLM_VISION_MODEL', '').strip() or 'gpt-6-luna'
 VISION_BATCH_SIZE = 6
 VISION_MAX_CONCURRENT_BATCHES = 3
 MAX_REGIONS_PER_PDF = 96

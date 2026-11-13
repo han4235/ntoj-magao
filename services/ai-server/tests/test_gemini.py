@@ -29,12 +29,12 @@ class GeminiTests(unittest.TestCase):
             self.assertEqual(resolve_gemini_api_model('gemini-flash-lite'), DEFAULT_FLASH_LITE_MODEL)
             self.assertEqual(
                 resolve_gemini_candidate_chain('gemini-flash'),
-                ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'],
+                ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'],
             )
         with patch.dict(os.environ, {'GEMINI_FLASH_MODEL': 'gemini-3.6-flash'}):
             self.assertEqual(
                 resolve_gemini_candidate_chain('gemini-flash'),
-                ['gemini-3.6-flash', 'gemini-3-flash-preview'],
+                ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3-flash-preview'],
             )
 
     def test_chat_uses_gemini_endpoint(self):
@@ -58,9 +58,9 @@ class GeminiTests(unittest.TestCase):
             self.assertIn('generativelanguage.googleapis.com', req.full_url)
             self.assertEqual(req.get_header('Authorization'), 'Bearer g-test')
             body = json.loads(req.data)
-            self.assertEqual(body['model'], 'gemini-3.8-flash')
+            self.assertEqual(body['model'], 'gemini-4-hydrogen')
 
-    def test_fallback_chain_3_8_to_3_6_to_3_preview(self):
+    def test_flash_fallback_chain(self):
         class OkResponse:
             def __enter__(self):
                 return self
@@ -76,7 +76,7 @@ class GeminiTests(unittest.TestCase):
         def fake_urlopen(req, timeout=180):
             model = json.loads(req.data)['model']
             called_models.append(model)
-            if model == 'gemini-3.8-flash':
+            if model in ('gemini-4-hydrogen', 'gemini-3.8-flash'):
                 raise urllib.error.HTTPError(
                     req.full_url, 503, 'Service Unavailable', {}, io.BytesIO(b'high demand'),
                 )
@@ -92,7 +92,7 @@ class GeminiTests(unittest.TestCase):
             self.assertEqual(out, 'fallback-ok')
             self.assertEqual(
                 called_models,
-                ['gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'],
+                ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'],
             )
 
     def test_image_payload_reads_png(self):

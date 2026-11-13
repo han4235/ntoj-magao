@@ -638,7 +638,7 @@
         </div>
         <div class="ai-job-meta-item">
           <dt>AI 模型</dt>
-          <dd>{% if job.model == 'deepseek-flash' %}DeepSeek Flash{% elif job.model == 'deepseek-v4-pro' %}DeepSeek V4 Pro{% elif job.model == 'gemini-flash' %}Gemini Flash{% elif job.model == 'chatgpt-plan' %}ChatGPT 订阅{% elif job.model == 'gpt-6-luna' %}gpt-6-luna{% else %}系统默认(gemini){% endif %}</dd>
+          <dd data-ai-job-model>{% if job.primaryModel %}{{ job.primaryModel }}{% elif job.model == 'deepseek-flash' %}DeepSeek Flash{% elif job.model == 'deepseek-v4-pro' %}DeepSeek V4 Pro{% elif job.model == 'gemini-flash' %}Gemini Flash{% elif job.model == 'chatgpt-plan' %}ChatGPT 订阅{% elif job.model == 'gpt-6-luna' %}gpt-6-luna{% else %}系统默认{% endif %}</dd>
         </div>
         <div class="ai-job-meta-item is-file">
           <dt>材料</dt>
@@ -702,7 +702,7 @@
         <label>后续 AI 调用使用
           <select name="model">
             <option value="__keep__" selected>沿用原模型</option>
-            <option value="">系统默认</option>
+            <option value="" data-ai-default-model>系统默认</option>
             <option value="deepseek-flash">DeepSeek Flash</option>
             <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
             <option value="gemini-flash">Gemini Flash</option>
@@ -716,7 +716,7 @@
         <label>重新开始使用
           <select name="model">
             <option value="__keep__" selected>沿用原模型</option>
-            <option value="">系统默认</option>
+            <option value="" data-ai-default-model>系统默认</option>
             <option value="deepseek-flash">DeepSeek Flash</option>
             <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
             <option value="gemini-flash">Gemini Flash</option>
@@ -1114,6 +1114,8 @@
   }
 
   function render(job) {
+    const modelLabel = root.querySelector('[data-ai-job-model]');
+    if (modelLabel && job?.primaryModel) modelLabel.textContent = job.primaryModel;
     if (job) { renderTeaching(job); renderMixedSummary(job); renderPythonProgrammingCourse(job); }
     const st = resolveStatus(job);
     if (restartForm) restartForm.hidden = !(st === 'failed' && job.restartable);
@@ -1260,4 +1262,5 @@
   if (job && resolveStatus(job) !== 'done' && resolveStatus(job) !== 'failed') poll();
 })();
 </script>
+{% include 'partials/dtoj_ai_default_model.html' %}
 {% endblock %}

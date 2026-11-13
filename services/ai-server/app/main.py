@@ -17,7 +17,7 @@ from app.jobs import ROOT, can_resume_job, cancel_job, digest_of, enqueue, get_j
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.polish import polish_text
-from app.gemini import GEMINI_MODELS, is_gemini_model
+from app.gemini import GEMINI_MODELS, HOMEWORK_MODEL_ALIAS, is_gemini_model
 from app.siwc import CHATGPT_PLAN_MODELS, MODEL_ALIAS, SIWCError, is_chatgpt_model
 from app.ojimport_spec import bundle_missing, spec_version
 from app.skills.registry import SKILLS
@@ -69,6 +69,7 @@ def health():
         'ok': bundle_ok and solution_ok,
         'skills': list(SKILLS),
         'llm': LlmClient().status(),
+        'homeworkPrimaryModel': LlmClient(HOMEWORK_MODEL_ALIAS).primary_model(),
         'ojimport': {
             'version': spec_version(),
             'bundle_ok': bundle_ok,
@@ -253,7 +254,7 @@ def homework_review(
         check(x_ai_timestamp, 'homework_code_review', digest_of(prompt_bytes), x_ai_signature, model=model)
     except PermissionError as e:
         raise HTTPException(401, str(e)) from e
-    client = LlmClient(model)
+    client = LlmClient(model or HOMEWORK_MODEL_ALIAS)
     if not client.configured():
         raise HTTPException(503, 'AI 服务尚未配置可用模型')
     try:

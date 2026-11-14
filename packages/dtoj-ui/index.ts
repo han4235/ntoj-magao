@@ -544,7 +544,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             filter.$and = [...(filter.$and || []), range];
         }
 
-        const validHomeworkStatuses = ['in-progress'];
+        const validHomeworkStatuses = ['in-progress', 'finished', 'late', 'done', 'soon'];
         const homeworkStatus = homeworkStatusSetPick
             ? [...new Set(homeworkStatusPicked.filter((status) => validHomeworkStatuses.includes(status)))]
             : ['in-progress'];
@@ -560,10 +560,14 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                     ? await myCompletedHomeworks(domainId, this.user._id, candidates)
                     : new Set<string>();
             const statusIds = candidates.filter((tdoc) => {
-                const status = completed.has(String(tdoc.docId)) ? 'completed' : 'in-progress';
-                if (!homeworkStatus.includes(status)) return false;
-                return status !== 'in-progress'
-                    || (!ContestModel.isNotStarted(tdoc) && !ContestModel.isDone(tdoc));
+                const clock = ContestModel.isExtended(tdoc) ? 'late'
+                    : ContestModel.isDone(tdoc) ? 'done'
+                        : ContestModel.isNotStarted(tdoc) ? 'soon'
+                            : 'in-progress';
+                const status = clock === 'in-progress' && (tdoc.homeworkCompletedAt || completed.has(String(tdoc.docId)))
+                    ? 'finished'
+                    : clock;
+                return homeworkStatus.includes(status);
             }).map((tdoc) => tdoc.docId);
             filter._id = { $in: statusIds };
         }

@@ -114,7 +114,7 @@
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-hw-grade">
     <div class="dtoj-shell">
-      <p class="dtoj-hg-back"><a href="{{ url('homework_detail', tid=tdoc.docId) }}">← 返回作业</a></p>
+      <p class="dtoj-hg-back"><a href="{{ gradeBackUrl or url('homework_detail', tid=tdoc.docId) }}">← 返回{{ '课堂练习' if gradeBackUrl else '作业' }}</a></p>
       <header class="dtoj-hg-head">
         <div>
           <h1>批改作业</h1>
@@ -182,7 +182,7 @@
                 {% if problem.artwork.feedback %}<div class="dtoj-hg-saved"><strong>上次批改意见</strong><p>{{ problem.artwork.feedback }}</p></div>{% endif %}
               </div>
               {% if problem.canReviewArtwork %}
-              <form class="dtoj-hg-review" method="POST" action="{{ url('homework_artwork_review', tid=tdoc.docId) }}">
+              <form class="dtoj-hg-review" method="POST" action="{{ gradeArtworkUrl or url('homework_artwork_review', tid=tdoc.docId) }}">
                 <input type="hidden" name="sid" value="{{ problem.artwork.id }}">
                 <input type="hidden" name="uid" value="{{ selected.uid }}">
                 <input type="hidden" name="pid" value="{{ problem.pid }}">
@@ -244,14 +244,14 @@
                         <strong>已发送给学生的附件</strong>
                         <ul>
                           {% for attachment in submission.review.attachments %}
-                          <li><a href="{{ url('homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=submission.rid, aid=attachment.id) }}">{{ attachment.filename }}</a></li>
+                          <li><a href="{{ url(gradeAttachmentRoute or 'homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=submission.rid, aid=attachment.id) }}">{{ attachment.filename }}</a></li>
                           {% endfor %}
                         </ul>
                       </div>
                       {% endif %}
                     </div>
                     {% endif %}
-                    <form class="dtoj-hg-review" method="POST" enctype="multipart/form-data" action="{{ url('homework_grade_save', tid=tdoc.docId) }}" data-homework-review-form>
+                    <form class="dtoj-hg-review" method="POST" enctype="multipart/form-data" action="{{ gradeSaveUrl or url('homework_grade_save', tid=tdoc.docId) }}" data-homework-review-form>
                       <input type="hidden" name="uid" value="{{ selected.uid }}">
                       <input type="hidden" name="pid" value="{{ problem.pid }}">
                       <input type="hidden" name="rid" value="{{ submission.rid }}">
@@ -277,7 +277,7 @@
                             <option value="gpt-6-luna">gpt-6-luna</option>
                           </select>
                         </label>
-                        <button class="dtoj-hg-button" type="button" data-homework-ai-review data-url="{{ url('homework_grade_ai', tid=tdoc.docId) }}">生成 AI 批改建议</button>
+                        <button class="dtoj-hg-button" type="button" data-homework-ai-review data-url="{{ gradeAiUrl or url('homework_grade_ai', tid=tdoc.docId) }}">生成 AI 批改建议</button>
                         {% endif %}
                         <input type="file" name="attachments" multiple hidden data-homework-attachment-input>
                         <button class="dtoj-hg-button" type="button" data-homework-add-attachment>添加附件</button>
@@ -289,7 +289,7 @@
                           <ul>
                             {% for attachment in submission.review.attachments %}
                             <li>
-                              <a href="{{ url('homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=submission.rid, aid=attachment.id) }}">{{ attachment.filename }}</a>
+                              <a href="{{ url(gradeAttachmentRoute or 'homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=submission.rid, aid=attachment.id) }}">{{ attachment.filename }}</a>
                               <label><input type="checkbox" name="removeAttachments" value="{{ attachment.id }}"> 移除</label>
                             </li>
                             {% endfor %}

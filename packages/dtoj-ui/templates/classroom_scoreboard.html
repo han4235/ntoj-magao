@@ -73,7 +73,7 @@
             <h1 class="dtoj-classroom-sb-title">{{ title }}</h1>
             <span class="dtoj-classroom-sb-state" data-state="{{ stateKey }}">{{ state }}</span>
           </div>
-          <p class="dtoj-classroom-sb-sub">{{ start }} 至 {{ end }} · 每道题显示最近一次提交状态</p>
+          <p class="dtoj-classroom-sb-sub">{{ start }} 至 {{ end }} · 编程题显示最近状态，理论试卷显示分数</p>
         </div>
         <dl class="dtoj-classroom-sb-facts">
           <div><dt>组员</dt><dd>{{ memberCount }}</dd></div>
@@ -84,7 +84,7 @@
 
       <section class="dtoj-classroom-sb-card" aria-labelledby="dtoj-classroom-sb-title">
         <header class="dtoj-classroom-sb-card-head">
-          <div><h2 id="dtoj-classroom-sb-title">成绩表</h2><p>按通过题数排序；{% if canViewRecords %}点击状态可打开常规提交记录。{% else %}当前账号只查看判题状态。{% endif %}</p></div>
+          <div><h2 id="dtoj-classroom-sb-title">成绩表</h2><p>按通过题数排序；理论试卷格子里是分数。{% if canViewRecords %}点击可打开常规提交记录。{% endif %}</p></div>
           <div class="dtoj-classroom-sb-tools">
             <label class="dtoj-classroom-sb-filter"><span>筛选</span>
               <select class="select filter" name="list">

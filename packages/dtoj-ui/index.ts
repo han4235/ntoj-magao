@@ -797,8 +797,17 @@ async function classroomGroupProgress(domainId: string, uids: number[], pids: nu
     return { rows, byPid };
 }
 
-/** 课堂成绩表：每位组员、每道题显示当前最新提交状态。 */
-async function classroomScoreboardRows(domainId: string, uids: number[], pids: number[]) {
+function isTheoryPaper(pdoc: { tag?: string[], config?: any }) {
+    if ((pdoc.tag || []).some((tag) => String(tag).includes('理论'))) return true;
+    let config = pdoc.config;
+    if (typeof config === 'string') {
+        try { config = yaml.load(config); } catch { config = null; }
+    }
+    return config?.type === 'objective';
+}
+
+/** 课堂成绩表：编程题显示判题状态，理论试卷显示最近一次得分。 */
+async function classroomScoreboardRows(domainId: string, uids: number[], pids: number[], theoryPids: Set<number> = new Set()) {
     const statusRows = await Promise.all(uids.map(async (uid) => [
         uid,
         pids.length ? await ProblemModel.getListStatus(domainId, uid, pids) : {},
@@ -810,8 +819,8 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
         .map((status: any) => [status.rid.toHexString(), status.rid] as const))).values()];
     const records = recordIds.length ? await RecordModel.getMulti(domainId, {
         _id: { $in: recordIds }, uid: { $in: uids }, pid: { $in: pids },
-    }).project<{ _id: ObjectId, uid: number, pid: number, status: number, contest?: ObjectId }>({
-        _id: 1, uid: 1, pid: 1, status: 1, contest: 1,
+    }).project<{ _id: ObjectId, uid: number, pid: number, status: number, score?: number, contest?: ObjectId }>({
+        _id: 1, uid: 1, pid: 1, status: 1, score: 1, contest: 1,
     }).toArray() : [];
     const recordById = new Map(records.map((record) => [record._id.toHexString(), record]));
 
@@ -822,7 +831,8 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
         const statuses = statusByUid.get(uid) || {};
         const problems = pids.map((pid) => {
             const status = statuses[pid];
-            if (!status) return { pid, state: 'todo', statusText: '—', rid: null };
+            const scored = theoryPids.has(pid);
+            if (!status) return { pid, state: 'todo', statusText: '—', rid: null, scored };
             const record = status.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
             const statusCode = record?.status ?? status.status;
             const statusKey = statusCode as STATUS;
@@ -833,15 +843,17 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
             ].includes(statusKey);
             const at = record?._id.getTimestamp?.()
                 || (status.rid instanceof ObjectId ? status.rid.getTimestamp() : null);
+            const score = Number(record?.score ?? status.score);
             submitted += 1;
             if (isAccepted) done += 1;
             if (at && (!lastAt || at > lastAt)) lastAt = at;
             return {
                 pid,
+                scored,
                 state: isAccepted ? 'accepted' : isPending ? 'pending' : 'attempted',
-                statusText: isAccepted ? 'AC'
-                    : isPending ? '评测中' : STATUS_SHORT_TEXTS[statusKey] || '已提交',
-                // 竞赛中的提交仍受竞赛成绩表规则保护；课堂表只链接可直接访问的常规提交。
+                statusText: scored
+                    ? (isPending ? '评测中' : (Number.isFinite(score) ? String(score) : '—'))
+                    : (isAccepted ? 'AC' : isPending ? '评测中' : STATUS_SHORT_TEXTS[statusKey] || '已提交'),
                 rid: record && !record.contest ? record._id : null,
             };
         });
@@ -963,6 +975,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             } : null,
             trainingId: lesson.trainingId,
             scoreboardUrl: this.url('dtoj_classroom_scoreboard', { id }),
+            gradeUrl: this.url('dtoj_classroom_grade', { id }),
             canCreateHomeworkFromLesson: this.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)
                 && canManageGroups(this.user)
                 && (managesAllGroups(this.user) || lesson.owner === this.user._id),
@@ -995,14 +1008,19 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
             this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
             false,
         ) : {};
+        const configDocs = pids.length
+            ? await ProblemModel.getMulti(domainId, { docId: { $in: pids } }, ['docId', 'config', 'tag']).toArray()
+            : [];
+        const theoryPids = new Set(configDocs.filter((pdoc) => isTheoryPaper(pdoc)).map((pdoc) => pdoc.docId));
         const problems = pids.filter((pid) => pdict[pid]?.pid).map((pid) => ({
             pid,
             title: pdict[pid].title,
             url: this.url('problem_detail', { pid: pdict[pid].pid || pid }),
+            scored: theoryPids.has(pid),
         }));
         const visiblePids = problems.map((problem) => problem.pid);
         const [scoreRows, udict, studentNotes] = await Promise.all([
-            classroomScoreboardRows(domainId, rosterUids, visiblePids),
+            classroomScoreboardRows(domainId, rosterUids, visiblePids, theoryPids),
             UserModel.getListForRender(domainId, rosterUids, false),
             studentNotesForUsers(domainId, rosterUids),
         ]);
@@ -1032,6 +1050,276 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
                 beginAt: lesson.startAt, endAt: lesson.endAt,
             },
         };
+    }
+}
+
+async function classroomGradeLesson(handler: Handler, domainId: string, id: ObjectId) {
+    const lesson = await db.collection(LESSON_COLL).findOne({ _id: id, domainId });
+    if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
+    const managedGroups = await manageableGroups(domainId, handler.user);
+    const managedGroup = managedGroups.find((group) => group.name === lesson.group);
+    const canGrade = !!managedGroup || handler.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD);
+    if (!canGrade) throw new NotAssignedError('classroom practice grade', id);
+    const groupDoc = managedGroup
+        || (await UserModel.listGroup(domainId, undefined, [lesson.group])).find((group) => group.name === lesson.group);
+    const pids = [...new Set<number>(lesson.pids || [])];
+    const pdict = pids.length ? await ProblemModel.getList(domainId, pids, true, false) : {};
+    const visiblePids = pids.filter((pid) => pdict[pid]?.docId === pid);
+    return { lesson, groupDoc, pdict, visiblePids };
+}
+
+/** 课堂练习批改：页面和作业批改相同，批注按课时编号保存，不改自动评测结果。 */
+class DtojClassroomGradeHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    @param('uid', Types.PositiveInt, true)
+    async get(domainId: string, id: ObjectId, uid?: number) {
+        const { lesson, groupDoc, pdict, visiblePids } = await classroomGradeLesson(this, domainId, id);
+        const rosterUids = [...new Set<number>(groupDoc?.uids || [])];
+        const progress = await classroomGroupProgress(domainId, rosterUids, visiblePids);
+        const rows = progress.rows.map((row) => ({ ...row, attended: true }));
+        const selected = (uid ? rows.find((row) => row.uid === uid) : null)
+            || rows.find((row) => row.submitted > 0 && row.done < row.total)
+            || rows.find((row) => row.submitted > 0)
+            || rows[0]
+            || null;
+        if (uid && !selected) throw new NotAssignedError('classroom student', uid);
+        const udict = await UserModel.getListForRender(domainId, rows.map((row) => row.uid), false);
+        const students = rows.map((row) => ({
+            ...row,
+            user: udict[row.uid],
+            url: `${this.url('dtoj_classroom_grade', { id })}?uid=${row.uid}`,
+        }));
+        let problems: any[] = [];
+        if (selected) {
+            const records = visiblePids.length ? await RecordModel.getMulti(domainId, {
+                uid: selected.uid, pid: { $in: visiblePids },
+            }).project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, contest: 1 })
+                .sort({ _id: -1 }).limit(300).toArray() : [];
+            const plain = records.filter((record) => !record.contest);
+            const byPid = new Map<number, typeof plain>();
+            for (const record of plain) {
+                if (!byPid.has(record.pid)) byPid.set(record.pid, []);
+                byPid.get(record.pid)!.push(record);
+            }
+            const rids = plain.map((record) => record._id);
+            const reviewDocs = await listHomeworkReviews(domainId, id, selected.uid, rids);
+            const reviewByRid = new Map(reviewDocs.map((review) => [review.rid.toHexString(), review]));
+            problems = visiblePids.map((pid) => {
+                const pidRecords = byPid.get(pid) || [];
+                const submissions = pidRecords.map((record, index) => {
+                    const code = typeof record.code === 'string' ? record.code : '';
+                    const review = reviewByRid.get(record._id.toHexString()) || null;
+                    return {
+                        rid: record._id,
+                        number: pidRecords.length - index,
+                        recordUrl: this.url('record_detail', { rid: record._id }),
+                        statusText: STATUS_SHORT_TEXTS[record.status as STATUS] || '已提交',
+                        isAccepted: record.status === STATUS.STATUS_ACCEPTED,
+                        isPending: isHomeworkJudgePending(record.status),
+                        submittedAt: record._id.getTimestamp(),
+                        lang: record.lang || '',
+                        codeAvailable: !!code.trim(),
+                        code: code.slice(0, 12000),
+                        codeTruncated: code.length > 12000,
+                        review,
+                    };
+                });
+                const latest = submissions[0];
+                return {
+                    pid,
+                    title: pdict[pid]?.title || `P${pid}`,
+                    problemUrl: this.url('problem_detail', { pid }),
+                    rid: latest?.rid || null,
+                    recordUrl: latest?.recordUrl || '',
+                    statusText: latest?.statusText || '未提交',
+                    isAccepted: !!latest?.isAccepted,
+                    isPending: !!latest?.isPending,
+                    submittedAt: latest?.submittedAt || null,
+                    lang: latest?.lang || '',
+                    codeAvailable: !!latest?.codeAvailable,
+                    code: latest?.code || '',
+                    codeTruncated: !!latest?.codeTruncated,
+                    review: latest?.review || null,
+                    isTurtleArtwork: false,
+                    artwork: null,
+                    submissions,
+                    canReviewCode: true,
+                    canReviewArtwork: false,
+                };
+            });
+        }
+        const tdoc = { docId: id, title: lesson.title };
+        this.view('homework_grade', {
+            title: `批改作业 - ${lesson.title}`,
+            tdoc,
+            students,
+            selected,
+            student: selected ? udict[selected.uid] : null,
+            problems,
+            canReviewCode: true,
+            gradeBackUrl: this.url('dtoj_classroom_lesson', { id }),
+            gradeSaveUrl: this.url('dtoj_classroom_grade_save', { id }),
+            gradeAiUrl: this.url('dtoj_classroom_grade_ai', { id }),
+            gradeAttachmentRoute: 'dtoj_classroom_review_attachment',
+        });
+    }
+}
+
+class DtojClassroomGradeSaveHandler extends DtojDataHandler {
+    @param('id', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('rid', Types.ObjectId)
+    @param('outcome', Types.String)
+    @param('source', Types.String, true)
+    @param('feedback', Types.String)
+    @param('removeAttachments', Types.ArrayOf(Types.String), true)
+    async post(
+        domainId: string, id: ObjectId, uid: number, pid: number, rid: ObjectId,
+        outcome: string, source = 'manual', feedback = '', removeAttachments: string[] = [],
+    ) {
+        const { lesson, groupDoc, visiblePids } = await classroomGradeLesson(this, domainId, id);
+        if (!visiblePids.includes(pid)) throw new ValidationError('pid');
+        if (!(groupDoc?.uids || []).includes(uid)) throw new NotAssignedError('classroom student', uid);
+        const rdoc = await RecordModel.get(domainId, rid);
+        if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || rdoc.contest) throw new NotFoundError('classroom submission');
+        const value = outcome as HomeworkReviewOutcome;
+        if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
+        const text = feedback.trim();
+        if (!text || text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+            throw new ValidationError('feedback', null, `批改意见须填写且不超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
+        }
+        const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
+        const previousReview = (await listHomeworkReviews(domainId, id, uid, [rdoc._id]))
+            .find((review) => review.pid === pid);
+        const existingAttachments = previousReview?.attachments || [];
+        const removeIds = new Set(Array.isArray(removeAttachments) ? removeAttachments : [removeAttachments]);
+        const retainedAttachments = existingAttachments.filter((attachment) => !removeIds.has(attachment.id));
+        const rawUploads = this.request.files?.attachments;
+        const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
+            .filter((file) => !!file.originalFilename);
+        const attachmentLimitError = homeworkReviewAttachmentLimitError(retainedAttachments, uploadFiles);
+        if (attachmentLimitError === 'count') {
+            throw new ValidationError('attachments', null, `每道题最多保留 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
+        }
+        if (attachmentLimitError === 'file-size') {
+            throw new ValidationError('attachments', null, `单个附件不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB。`);
+        }
+        if (attachmentLimitError === 'total-size') {
+            throw new ValidationError('attachments', null, `每道题的附件总大小不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES / 1024 / 1024} MB。`);
+        }
+        const storedPaths: string[] = [];
+        const uploadedAttachments: HomeworkReviewAttachment[] = [];
+        try {
+            for (const file of uploadFiles) {
+                const filename = sanitizeHomeworkAttachmentFilename(file.originalFilename);
+                const aid = randomUUID();
+                const path = `classroom-review/${domainId}/${id}/${uid}/${pid}/${rdoc._id}/${aid}-${filename}`;
+                await StorageModel.put(path, file.filepath, this.user._id);
+                storedPaths.push(path);
+                if (!await StorageModel.getMeta(path)) throw new ValidationError('attachments', null, '附件保存失败，请重试。');
+                uploadedAttachments.push({ id: aid, path, filename, size: file.size });
+            }
+        } catch (error) {
+            if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
+            throw error;
+        }
+        const nextReview = {
+            outcome: value,
+            source: reviewSource,
+            feedback: text,
+            attachments: [...retainedAttachments, ...uploadedAttachments],
+        };
+        try {
+            await saveHomeworkReview({
+                domainId, tid: id, uid, pid, rid: rdoc._id,
+                ...nextReview,
+                reviewer: this.user._id,
+            });
+        } catch (error) {
+            if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
+            throw error;
+        }
+        if (homeworkReviewNeedsNotification(previousReview, nextReview)) {
+            await notifyHomeworkReviewed(
+                { title: lesson.title }, this.user._id, uid,
+                `${this.url('dtoj_classroom_lesson', { id })}#problem-${pid}`,
+            );
+            await markHomeworkReviewNotified(domainId, id, uid, pid, rdoc._id, homeworkReviewNoticeKey(nextReview));
+        }
+        this.response.redirect = `${this.url('dtoj_classroom_grade', { id })}?uid=${uid}#problem-${pid}`;
+    }
+}
+
+class DtojClassroomReviewAttachmentHandler extends DtojPageHandler {
+    @param('tid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('rid', Types.ObjectId)
+    @param('aid', Types.String)
+    async get(domainId: string, id: ObjectId, uid: number, pid: number, rid: ObjectId, aid: string) {
+        const lesson = await db.collection(LESSON_COLL).findOne({ _id: id, domainId });
+        if (!lesson) throw new NotFoundError('classroom attachment');
+        let allowed = false;
+        try {
+            const graded = await classroomGradeLesson(this, domainId, id);
+            allowed = (graded.groupDoc?.uids || []).includes(uid) && graded.visiblePids.includes(pid);
+        } catch {
+            const groups = await myHomeworkGroups(domainId, this.user._id);
+            allowed = this.user._id === uid && groups.includes(lesson.group) && (lesson.pids || []).includes(pid);
+        }
+        if (!allowed) throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
+        const reviews = await listHomeworkReviews(domainId, id, uid, [rid]);
+        const attachment = reviews.find((review) => review.pid === pid)?.attachments?.find((item) => item.id === aid);
+        if (!attachment || !await StorageModel.getMeta(attachment.path)) throw new NotFoundError('classroom attachment');
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.response.redirect = await StorageModel.signDownloadLink(attachment.path, attachment.filename, false, 'user');
+    }
+}
+
+class DtojClassroomGradeAiHandler extends DtojDataHandler {
+    @param('id', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('rid', Types.ObjectId)
+    @param('model', Types.String, true)
+    async post(domainId: string, id: ObjectId, uid: number, pid: number, rid: ObjectId, model = '') {
+        this.response.type = 'application/json';
+        try {
+            const { groupDoc, visiblePids } = await classroomGradeLesson(this, domainId, id);
+            if (!visiblePids.includes(pid) || !(groupDoc?.uids || []).includes(uid)) {
+                throw new NotAssignedError('classroom student', uid);
+            }
+            const rdoc = await RecordModel.get(domainId, rid);
+            if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || rdoc.contest) throw new NotFoundError('classroom submission');
+            if (rdoc.status === STATUS.STATUS_ACCEPTED) throw new ValidationError('rid', null, '已通过的提交不需要 AI 批改。');
+            if (typeof rdoc.code !== 'string' || !rdoc.code.trim()) throw new ValidationError('rid', null, '这条提交没有可供 AI 阅读的代码。');
+            const pdoc = await ProblemModel.get(domainId, pid, ProblemModel.PROJECTION_PUBLIC, true);
+            const statement = homeworkReviewStatement(pdoc?.content);
+            if (!statement.trim()) throw new ValidationError('pid', null, '未读取到题目题面，无法生成 AI 批改建议。');
+            const problemConfig = parseHomeworkReviewConfig(pdoc?.config);
+            const isObjective = problemConfig?.type === 'objective';
+            const expectedAnswer = isObjective ? normalizeHomeworkReviewAnswers(problemConfig?.answers) : null;
+            if (isObjective && !expectedAnswer) {
+                throw new ValidationError('pid', null, '未读取到客观题标准答案，请先检查题目评测配置。');
+            }
+            const feedback = await requestHomeworkAiFeedback(buildHomeworkReviewPrompt({
+                title: pdoc?.title || `P${pid}`,
+                judgeStatus: STATUS_SHORT_TEXTS[rdoc.status as STATUS] || String(rdoc.status),
+                statement: truncateUtf8(statement, 24 * 1024),
+                language: rdoc.lang || '未知',
+                isObjective,
+                expectedAnswers: expectedAnswer,
+                submission: truncateUtf8(rdoc.code, 30 * 1024),
+            }), model.trim());
+            this.response.body = { feedback };
+        } catch (error: any) {
+            this.response.status = error instanceof ForbiddenError || error instanceof NotAssignedError ? 403
+                : error instanceof ValidationError ? 400
+                    : error instanceof NotFoundError ? 404
+                        : 502;
+            this.response.body = { error: error?.message || 'AI 批改暂时不可用，请稍后再试。' };
+        }
     }
 }
 
@@ -3036,6 +3324,20 @@ export async function apply(ctx: Context) {
     ctx.Route(
         'dtoj_classroom_scoreboard', '/homework/classroom/:id/scoreboard',
         DtojClassroomScoreboardHandler, PRIV.PRIV_USER_PROFILE,
+    );
+    ctx.Route('dtoj_classroom_grade', '/homework/classroom/:id/grade', DtojClassroomGradeHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route(
+        'dtoj_classroom_grade_save', '/homework/classroom/:id/grade/save',
+        DtojClassroomGradeSaveHandler, PRIV.PRIV_USER_PROFILE,
+    );
+    ctx.Route(
+        'dtoj_classroom_grade_ai', '/homework/classroom/:id/grade/ai',
+        DtojClassroomGradeAiHandler, PRIV.PRIV_USER_PROFILE,
+    );
+    ctx.Route(
+        'dtoj_classroom_review_attachment',
+        '/homework/classroom/:tid/grade/attachment/:uid/:pid/:rid/:aid',
+        DtojClassroomReviewAttachmentHandler, PRIV.PRIV_USER_PROFILE,
     );
 
     // 撤销认领。core 没有这个接口，见 DtojHomeworkUnclaimHandler

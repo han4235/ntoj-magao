@@ -136,8 +136,9 @@
   .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-hw-page .dtoj-fields label.dtoj-hw-group-option[hidden] { display: none; }
   @media (max-width: 600px) { .dtoj-hw-group-panel { width: min(320px, calc(100vw - 24px)); } }
-  .dtoj-hw-page .dtoj-fields > .dtoj-hw-range-label { display: flex; flex-direction: row; flex-wrap: nowrap; align-items: center; gap: 16px; width: fit-content; max-width: 100%; }
-  .dtoj-hw-status-filter { display: flex; align-items: center; }
+  .dtoj-hw-page .dtoj-fields > .dtoj-hw-range-label { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 12px 16px; width: fit-content; max-width: 100%; }
+  .dtoj-hw-status-filter { flex: 0 0 auto; width: auto; }
+  .dtoj-hw-filter .dtoj-hw-status-filter > summary { width: auto; min-width: 0; min-height: 40px; padding: 0 12px; gap: 8px; justify-content: center; }
   .dtoj-hw-page .dtoj-fields .dtoj-hw-range-label .dtoj-hw-status-checkbox { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; width: auto; color: var(--ink); font-size: 14px; white-space: nowrap; }
   .dtoj-hw-status-checkbox input { flex: none; width: 15px; height: 15px; margin: 0; accent-color: var(--brand-deep); }
   .dtoj-hw-range {
@@ -580,7 +581,7 @@
       {% endif %}
 
       <section class="dtoj-hw-board">
-        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2><p>默认显示上周一至今天且进行中的作业，可调整时间范围或取消状态筛选查看全部。{% if hwSelfOnly %}老师另外布置给你的作业会列在这里。{% endif %}</p></div></header>
+        <header class="dtoj-hw-section-head"><div><h2>课后作业</h2><p>默认显示上周一至今天且进行中的作业。状态可以多选，全部取消则不限状态。{% if hwSelfOnly %}老师另外布置给你的作业会列在这里。{% endif %}</p></div></header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
           {% if classQ %}<input type="hidden" name="classQ" value="{{ classQ }}">{% endif %}
           {% for name in classGroup %}<input type="hidden" name="classGroup" value="{{ name }}">{% endfor %}
@@ -642,12 +643,20 @@
                 <span class="dtoj-hw-range-sep">—</span>
                 <input type="date" class="textbox" name="to" value="{{ to }}" aria-label="课后作业结束日期">
               </span>
-              <span class="dtoj-hw-status-filter">
-                <label class="dtoj-hw-status-checkbox">
-                  <input type="checkbox" name="homeworkStatus" value="in-progress"{% if homeworkStatus.includes('in-progress') %} checked{% endif %}>
-                  <span>进行中</span>
-                </label>
-              </span>
+              <details class="dtoj-hw-group-picker dtoj-hw-status-filter" data-status-picker>
+                <summary class="dtoj-hw-chip{% if homeworkStatus.length %} is-selected{% endif %}" data-status-trigger>
+                  <span data-status-summary>{% if homeworkStatus.length == 1 %}{{ {'in-progress':'进行中','finished':'已完成','late':'延期递交','done':'已结束','soon':'未开始'}[homeworkStatus[0]] }}{% elif homeworkStatus.length %}已选 {{ homeworkStatus.length }} 个状态{% else %}全部状态{% endif %}</span>
+                </summary>
+                <div class="dtoj-hw-group-panel" role="group" aria-label="按状态筛选">
+                  <div class="dtoj-hw-group-options">
+                    <label class="dtoj-hw-group-option"><input type="checkbox" name="homeworkStatus" value="in-progress" data-status-option data-status-label="进行中"{% if homeworkStatus.includes('in-progress') %} checked{% endif %}><span>进行中</span></label>
+                    <label class="dtoj-hw-group-option"><input type="checkbox" name="homeworkStatus" value="finished" data-status-option data-status-label="已完成"{% if homeworkStatus.includes('finished') %} checked{% endif %}><span>已完成</span></label>
+                    <label class="dtoj-hw-group-option"><input type="checkbox" name="homeworkStatus" value="late" data-status-option data-status-label="延期递交"{% if homeworkStatus.includes('late') %} checked{% endif %}><span>延期递交</span></label>
+                    <label class="dtoj-hw-group-option"><input type="checkbox" name="homeworkStatus" value="done" data-status-option data-status-label="已结束"{% if homeworkStatus.includes('done') %} checked{% endif %}><span>已结束</span></label>
+                    <label class="dtoj-hw-group-option"><input type="checkbox" name="homeworkStatus" value="soon" data-status-option data-status-label="未开始"{% if homeworkStatus.includes('soon') %} checked{% endif %}><span>未开始</span></label>
+                  </div>
+                </div>
+              </details>
               <button type="submit" class="dtoj-hw-chip is-selected dtoj-hw-filter-submit">筛选</button>
             </div>
           </div>
@@ -890,7 +899,7 @@
   (function () {
     var forms = document.querySelectorAll('[data-hw-filter]');
     document.addEventListener('click', function (event) {
-      document.querySelectorAll('[data-group-picker][open]').forEach(function (picker) {
+      document.querySelectorAll('[data-group-picker][open], [data-status-picker][open]').forEach(function (picker) {
         if (event.target === picker || !picker.contains(event.target)) picker.open = false;
       });
     });
@@ -913,6 +922,21 @@
         if (trigger) trigger.classList.toggle('is-selected', hasPicked);
         if (summary) summary.textContent = hasPicked ? '已选 ' + picked.length + ' 个小组' : '全部小组';
       }
+
+      var statusPicker = form.querySelector('[data-status-picker]');
+      function syncStatus() {
+        if (!statusPicker) return;
+        var picked = Array.prototype.slice.call(statusPicker.querySelectorAll('[data-status-option]')).filter(function (input) { return input.checked; });
+        var summary = statusPicker.querySelector('[data-status-summary]');
+        var trigger = statusPicker.querySelector('[data-status-trigger]');
+        if (trigger) trigger.classList.toggle('is-selected', picked.length > 0);
+        if (!summary) return;
+        if (!picked.length) summary.textContent = '全部状态';
+        else if (picked.length === 1) summary.textContent = picked[0].getAttribute('data-status-label');
+        else summary.textContent = '已选 ' + picked.length + ' 个状态';
+      }
+      if (statusPicker) statusPicker.addEventListener('change', syncStatus);
+      syncStatus();
 
       function applyTeacher() {
         var selected = form.querySelector('[data-filter-teacher]:checked');

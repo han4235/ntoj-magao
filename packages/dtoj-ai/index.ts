@@ -173,7 +173,7 @@ class DtojAiJobsHandler extends DtojPageHandler {
         let jobs = [];
         let error = '';
         try {
-            const data = await aiFetch('/internal/jobs', 'list', 'list');
+            const data = await aiFetch('/internal/jobs', 'list', 'list', { signal: AbortSignal.timeout(8000) });
             jobs = (data.jobs || []).map((job) => ({
                 ...job,
                 restartable: canRestartJob(job),

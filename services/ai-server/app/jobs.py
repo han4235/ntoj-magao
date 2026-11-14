@@ -24,7 +24,8 @@ QUEUE: asyncio.Queue | None = None
 
 def list_jobs() -> list[dict]:
     rows = sorted(JOBS.values(), key=lambda j: j['createdAt'], reverse=True)
-    return [{**job, 'resumable': can_resume_job(job)} for job in rows]
+    # 样例再生的 payload 能到几百 MB。列表页只用摘要，完整内容留在单条任务接口。
+    return [{k: v for k, v in job.items() if k != 'payload'} | {'resumable': can_resume_job(job)} for job in rows]
 
 
 def get_job(job_id: str) -> dict | None:

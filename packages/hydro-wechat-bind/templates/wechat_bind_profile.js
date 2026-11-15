@@ -7,7 +7,7 @@
 })(function () {
   var LABELS = {
     unbound: '未绑定',
-    waiting: '绑定码已生成。请用你自己的微信，把 12 位原文发给已关注的码高服务号。',
+    waiting: '请用微信扫描二维码。已关注码高服务号的，扫完即绑定。还没关注的，扫码后关注即可。',
     pending: '码高服务号已收到绑定码。确认是你本人发出的之后才会绑定。如果不是你发的，点取消。',
     bound: '已绑定',
     conflict: '这次没有绑定。该微信已经绑在别的 OJ 账号上，或当前账号已有绑定。',
@@ -21,17 +21,27 @@
     bridge: '绑定服务没有完成这次操作。',
   };
 
-  function viewModel(status, code) {
+  function safeQR(qr) {
+    return typeof qr === 'string' && qr.indexOf('https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=') === 0;
+  }
+
+  function viewModel(status, code, qr) {
     var known = { unbound: 1, waiting: 1, pending: 1, bound: 1, conflict: 1 };
     var st = known[status] ? status : 'unbound';
     var showCode = st === 'waiting' && typeof code === 'string' && /^[0-9]{12}$/.test(code);
+    var showQR = st === 'waiting' && safeQR(qr);
     return {
       status: st,
-      label: LABELS[st],
+      label: showCode && !showQR
+        ? '绑定码已生成。请用你自己的微信，把 12 位原文发给已关注的码高服务号。'
+        : LABELS[st],
       code: showCode ? code : '',
+      qr: showQR ? qr : '',
       showCode: showCode,
+      showQR: showQR,
       showMint: st !== 'bound' && st !== 'pending',
-      mintLabel: (st === 'waiting' || st === 'conflict') ? '重新生成' : '生成绑定码',
+      mintLabel: showCode ? '重新生成绑定码' : '改用绑定码',
+      showQRButton: st !== 'bound' && st !== 'pending',
       showConfirm: st === 'pending',
       showCancel: st === 'waiting' || st === 'pending',
       showUnbind: st === 'bound',
@@ -53,10 +63,15 @@
       els.error.hidden = !msg;
       els.error.textContent = msg;
     }
+    if (els.qr && !model.showQR && els.qr.parentNode) {
+      els.qr.parentNode.removeChild(els.qr);
+      els.qr = null;
+    }
     if (els.mint) {
       els.mint.hidden = !model.showMint;
       els.mint.textContent = model.mintLabel;
     }
+    if (els.qrButton) els.qrButton.hidden = !model.showQRButton;
     if (els.confirm) els.confirm.hidden = !model.showConfirm;
     if (els.cancel) els.cancel.hidden = !model.showCancel;
     if (els.unbind) els.unbind.hidden = !model.showUnbind;
@@ -92,8 +107,10 @@
     var els = {
       state: dialog.querySelector('#wechat-bind-state'),
       code: dialog.querySelector('#wechat-bind-code'),
+      qr: null,
       error: dialog.querySelector('#wechat-bind-error'),
       mint: dialog.querySelector('#wechat-bind-mint'),
+      qrButton: dialog.querySelector('#wechat-bind-qr-refresh'),
       confirm: dialog.querySelector('#wechat-bind-confirm'),
       cancel: dialog.querySelector('#wechat-bind-cancel'),
       unbind: dialog.querySelector('#wechat-bind-unbind'),
@@ -102,13 +119,27 @@
     var url = dialog.getAttribute('data-url') || '';
     var statusURL = dialog.getAttribute('data-status-url') || '';
     var heldCode = '';
+    var heldQR = '';
     var current = 'unbound';
     var timer = 0;
     var busy = false;
 
     function paint(status, error) {
       if (status) current = status;
-      applyView(els, viewModel(current, heldCode), error || '');
+      var model = viewModel(current, heldCode, heldQR);
+      if (model.showQR && doc.createElement) {
+        if (!els.qr || !els.qr.parentNode) {
+          els.qr = doc.createElement('img');
+          els.qr.id = 'wechat-bind-qr';
+          els.qr.alt = '微信绑定二维码';
+          els.qr.width = 240;
+          els.qr.height = 240;
+          var codeEl = dialog.querySelector('#wechat-bind-code');
+          if (codeEl && codeEl.parentNode) codeEl.parentNode.insertBefore(els.qr, codeEl);
+        }
+        els.qr.setAttribute('src', model.qr);
+      }
+      applyView(els, model, error || '');
     }
 
     function take(j) {
@@ -118,10 +149,20 @@
       }
       if (typeof j.csrf === 'string' && j.csrf) csrf = j.csrf;
       if (typeof j.status === 'string' && j.status) {
-        if (j.status !== 'waiting') heldCode = '';
+        if (j.status !== 'waiting') {
+          heldCode = '';
+          heldQR = '';
+        }
         current = j.status;
       }
-      if (current === 'waiting' && typeof j.code === 'string' && /^[0-9]{12}$/.test(j.code)) heldCode = j.code;
+      if (current === 'waiting' && typeof j.code === 'string' && /^[0-9]{12}$/.test(j.code)) {
+        heldCode = j.code;
+        heldQR = '';
+      }
+      if (current === 'waiting' && safeQR(j.qr)) {
+        heldQR = j.qr;
+        heldCode = '';
+      }
       paint(current, typeof j.error === 'string' ? j.error : '');
     }
 
@@ -165,11 +206,12 @@
         timer = 0;
       }
       if (open) {
-        refresh();
+        var needQR = current === 'unbound' || current === 'conflict' || (current === 'waiting' && !heldQR && !heldCode);
+        if (needQR) post('qr');
+        else refresh();
         timer = setInterval(function () {
           if (!dialog.hidden && (current === 'waiting' || current === 'pending')) refresh();
         }, 3000);
-        if (els.mint && !els.mint.hidden && els.mint.focus) els.mint.focus();
       }
     }
 
@@ -182,6 +224,7 @@
       if (ev && ev.key === 'Escape' && !dialog.hidden) setOpen(false);
     });
     if (els.mint) els.mint.addEventListener('click', function () { post('mint'); });
+    if (els.qrButton) els.qrButton.addEventListener('click', function () { post('qr'); });
     if (els.confirm) els.confirm.addEventListener('click', function () { post('confirm'); });
     if (els.cancel) els.cancel.addEventListener('click', function () { post('cancel'); });
     if (els.unbind) els.unbind.addEventListener('click', function () { post('unbind'); });

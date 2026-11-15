@@ -95,7 +95,12 @@ test('view shows the code once while waiting, then confirm, then unbind', () => 
   const waiting = profile.viewModel('waiting', '123456789012');
   assert.equal(waiting.showCode, true);
   assert.equal(waiting.showMint, true);
-  assert.equal(waiting.mintLabel, '重新生成');
+  assert.equal(waiting.showQR, false);
+  assert.equal(waiting.mintLabel, '重新生成绑定码');
+  const scanned = profile.viewModel('waiting', '', 'https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=abc');
+  assert.equal(scanned.showQR, true);
+  assert.equal(scanned.showCode, false);
+  assert.equal(profile.viewModel('waiting', '', 'https://evil.example/qr').showQR, false);
   assert.equal(waiting.showConfirm, false);
   assert.equal(waiting.label.includes('码高服务号'), true);
 

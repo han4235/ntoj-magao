@@ -127,6 +127,7 @@ function apply(ctx) {
     }
 
     async postMint() { await this.mutate('mint'); }
+    async postQr() { await this.mutate('qr'); }
     async postConfirm() { await this.mutate('confirm'); }
     async postCancel() { await this.mutate('cancel'); }
     async postUnbind() { await this.mutate('unbind'); }
@@ -143,7 +144,7 @@ function apply(ctx) {
       const csrf = ensureCsrf(this.session);
       try {
         const data = await bridgeCall(op, id);
-        writeJson(this, 200, clientBody(data, { includeCode: op === 'mint', csrf }));
+        writeJson(this, 200, clientBody(data, { includeCode: op === 'mint', includeQR: op === 'qr', csrf }));
       } catch (e) {
         writeJson(this, e.code === 'rate' ? 429 : 503, { error: e.code || 'bridge', csrf });
       }

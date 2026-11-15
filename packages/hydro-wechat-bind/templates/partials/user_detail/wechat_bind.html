@@ -9,16 +9,19 @@
     <p class="dtoj-group-dialog__hint" id="wechat-bind-state"></p>
     <p class="dtoj-group-dialog__hint" id="wechat-bind-error" hidden></p>
     <p class="dtoj-group-dialog__hint" id="wechat-bind-code" hidden></p>
-    <p class="dtoj-group-dialog__hint">绑定码 15 分钟内有效，只在生成时显示一次。用你自己的微信把 12 位原文发给已关注的码高服务号，不要转给别人。服务号不会回消息。状态变成「已绑定」才算成功。</p>
+    <p class="dtoj-group-dialog__hint">二维码大约 10 分钟内有效。用你自己的微信扫，不要转给别人。扫不了时再改用绑定码，把 12 位原文发给已关注的码高服务号，然后点确认绑定。</p>
     <div class="dtoj-group-dialog__foot">
-      <button type="button" class="dtoj-user-btn" id="wechat-bind-mint">生成绑定码</button>
+      <button type="button" class="dtoj-user-btn dtoj-user-btn--primary" id="wechat-bind-qr-refresh">重新生成二维码</button>
+      <button type="button" class="dtoj-user-btn" id="wechat-bind-mint">改用绑定码</button>
       <button type="button" class="dtoj-user-btn dtoj-user-btn--primary" id="wechat-bind-confirm" hidden>确认绑定</button>
       <button type="button" class="dtoj-user-btn" id="wechat-bind-cancel" hidden>取消</button>
       <button type="button" class="dtoj-user-btn" id="wechat-bind-unbind" hidden>解除绑定</button>
     </div>
   </div>
   <style>
+    #wechat-bind-dialog [hidden] { display: none !important; }
     #wechat-bind-code { font-size: 20px; font-weight: 800; letter-spacing: 0.08em; }
+    #wechat-bind-qr:not([hidden]) { display: block; margin: 8px auto; background: #fff; }
     #wechat-bind-dialog .dtoj-group-dialog__foot { flex-wrap: wrap; }
   </style>
 </div>

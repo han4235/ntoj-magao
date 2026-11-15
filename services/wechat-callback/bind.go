@@ -35,6 +35,7 @@ type bindReq struct {
 type bindResp struct {
 	Status string `json:"status"`
 	Code   string `json:"code,omitempty"`
+	QR     string `json:"qr,omitempty"`
 }
 
 type bindAPI struct {
@@ -316,7 +317,7 @@ func (b *bindAPI) receiveCode(openid, content string) {
 				break
 			}
 		}
-		if found == nil {
+		if found == nil || found.ExpiresAt < b.now().Unix() {
 			return nil
 		}
 		if findBinding(s, found.Domain, found.UID) != nil {
@@ -329,6 +330,39 @@ func (b *bindAPI) receiveCode(openid, content string) {
 		}
 		found.OpenID = openid
 		found.Status = "pending"
+		return nil
+	})
+}
+
+// receiveScene binds immediately when the scene is one of our temporary QR codes.
+func (b *bindAPI) receiveScene(openid, eventKey string) {
+	code := strings.TrimPrefix(strings.TrimSpace(eventKey), "qrscene_")
+	if !codeRe.MatchString(code) || openid == "" {
+		return
+	}
+	b.receiveCode(openid, code)
+	_ = b.store.do(func(s *snapshot) error {
+		var found *ticket
+		for i := range s.Tickets {
+			if s.Tickets[i].Code == code {
+				found = &s.Tickets[i]
+				break
+			}
+		}
+		if found == nil || found.Status != "pending" || found.OpenID == "" || found.ExpiresAt < b.now().Unix() {
+			return nil
+		}
+		if findBinding(s, found.Domain, found.UID) != nil || conflictOpenID(s, found.OpenID, found.Domain, found.UID) {
+			found.Status = "conflict"
+			return nil
+		}
+		s.Bindings = append(s.Bindings, binding{
+			Domain:  found.Domain,
+			UID:     found.UID,
+			OpenID:  found.OpenID,
+			BoundAt: b.now().Unix(),
+		})
+		removeTickets(s, found.Domain, found.UID)
 		return nil
 	})
 }

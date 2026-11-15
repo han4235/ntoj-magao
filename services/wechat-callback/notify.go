@@ -232,6 +232,85 @@ func (w *wxAPI) sendReview(appID, secret, openID string, req notifyReq) (int, st
 	return w.sendTemplate(appID, secret, msg)
 }
 
+func (w *wxAPI) createBindQR(appID, secret, scene string) (string, error) {
+	if !codeRe.MatchString(scene) {
+		return "", fmt.Errorf("scene")
+	}
+	payload, err := json.Marshal(map[string]any{
+		"expire_seconds": 600,
+		"action_name":    "QR_STR_SCENE",
+		"action_info": map[string]any{
+			"scene": map[string]string{"scene_str": scene},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	post := func(token string) (string, int, error) {
+		endpoint := w.base + "/cgi-bin/qrcode/create?access_token=" + url.QueryEscape(token)
+		req, err := http.NewRequest(http.MethodPost, endpoint, bytes.NewReader(payload))
+		if err != nil {
+			return "", 0, err
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := w.client.Do(req)
+		if err != nil {
+			log.Printf("wechat_qrcode_create error")
+			return "", 0, err
+		}
+		defer res.Body.Close()
+		raw, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+		if err != nil {
+			return "", 0, err
+		}
+		var body struct {
+			Ticket  string `json:"ticket"`
+			ErrCode int    `json:"errcode"`
+			ErrMsg  string `json:"errmsg"`
+		}
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return "", 0, err
+		}
+		if body.Ticket == "" {
+			log.Printf("wechat_qrcode_create errcode=%d errmsg=%s", body.ErrCode, clip(body.ErrMsg, 120))
+			return "", body.ErrCode, fmt.Errorf("qr")
+		}
+		return "https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=" + url.QueryEscape(body.Ticket), 0, nil
+	}
+	token, err := w.accessToken(appID, secret, false)
+	if err != nil {
+		return "", err
+	}
+	qr, code, err := post(token)
+	if err != nil && (code == 40001 || code == 42001) {
+		token, err = w.accessToken(appID, secret, true)
+		if err != nil {
+			return "", err
+		}
+		qr, _, err = post(token)
+	}
+	return qr, err
+}
+
+func (b *bindAPI) qr(req bindReq, appID, secret string, wx *wxAPI) (bindResp, int, error) {
+	if strings.TrimSpace(appID) == "" || strings.TrimSpace(secret) == "" || wx == nil {
+		return bindResp{Status: "unconfigured"}, http.StatusServiceUnavailable, errUnconfigured
+	}
+	resp, code, err := b.mint(req)
+	if err != nil || resp.Status != "waiting" {
+		resp.Code = ""
+		return resp, code, err
+	}
+	scene := resp.Code
+	resp.Code = ""
+	qr, err := wx.createBindQR(appID, secret, scene)
+	if err != nil {
+		return bindResp{}, 0, err
+	}
+	resp.QR = qr
+	return resp, http.StatusOK, nil
+}
+
 func (w *wxAPI) sendTemplate(appID, secret string, msg map[string]any) (int, string, error) {
 	token, err := w.accessToken(appID, secret, false)
 	if err != nil {

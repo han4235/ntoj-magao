@@ -213,6 +213,7 @@ type inboundXML struct {
 	Content      string   `xml:"Content"`
 	MsgID        string   `xml:"MsgId"`
 	Event        string   `xml:"Event"`
+	EventKey     string   `xml:"EventKey"`
 }
 
 func parseXML(body []byte) (*inboundXML, error) {
@@ -239,6 +240,7 @@ func parseEnvelope(body []byte) (*inboundXML, error) {
 			Encrypt      string `json:"Encrypt"`
 			MsgID        string `json:"MsgId"`
 			Event        string `json:"Event"`
+			EventKey     string `json:"EventKey"`
 		}
 		if err := json.Unmarshal(trim, &j); err != nil {
 			return nil, errBadRequest
@@ -252,6 +254,7 @@ func parseEnvelope(body []byte) (*inboundXML, error) {
 			Content:      j.Content,
 			MsgID:        j.MsgID,
 			Event:        j.Event,
+			EventKey:     j.EventKey,
 		}, nil
 	}
 	return parseXML(trim)

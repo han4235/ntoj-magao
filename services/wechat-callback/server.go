@@ -199,6 +199,12 @@ func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 		if strings.EqualFold(msg.MsgType, "text") && codeRe.MatchString(strings.TrimSpace(msg.Content)) {
 			s.bind.receiveCode(msg.FromUserName, msg.Content)
 		}
+		if strings.EqualFold(msg.MsgType, "event") {
+			ev := strings.ToLower(strings.TrimSpace(msg.Event))
+			if ev == "scan" || ev == "subscribe" {
+				s.bind.receiveScene(msg.FromUserName, msg.EventKey)
+			}
+		}
 		s.reply(w, r, http.StatusOK, "ok", "text/plain; charset=utf-8", []byte("success"))
 		return
 	default:
@@ -214,7 +220,7 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.URL.Path, "/internal/bind/")
 	op = strings.Trim(op, "/")
 	switch op {
-	case "mint", "status", "confirm", "cancel", "unbind", "notify":
+	case "mint", "qr", "status", "confirm", "cancel", "unbind", "notify":
 	default:
 		s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
 		return
@@ -244,7 +250,13 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 		s.reply(w, r, http.StatusBadRequest, "bad_request", "application/json; charset=utf-8", []byte(`{"status":"bad_request"}`))
 		return
 	}
-	resp, code, err := s.bind.handle(op, req)
+	var resp bindResp
+	var code int
+	if op == "qr" {
+		resp, code, err = s.bind.qr(req, s.cfg.AppID, s.cfg.AppSecret, s.wx)
+	} else {
+		resp, code, err = s.bind.handle(op, req)
+	}
 	if err == errRate {
 		s.reply(w, r, http.StatusTooManyRequests, "rate", "application/json; charset=utf-8", []byte(`{"status":"rate"}`))
 		return

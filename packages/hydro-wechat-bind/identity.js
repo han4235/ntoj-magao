@@ -36,6 +36,9 @@ function clientBody(data, opts) {
   const out = { status };
   const includeCode = opts && opts.includeCode;
   if (includeCode && data && typeof data.code === 'string' && /^[0-9]{12}$/.test(data.code)) out.code = data.code;
+  if (opts && opts.includeQR && data && typeof data.qr === 'string' && data.qr.startsWith('https://mp.weixin.qq.com/cgi-bin/showqrcode?ticket=')) {
+    out.qr = data.qr;
+  }
   if (opts && typeof opts.csrf === 'string' && opts.csrf) out.csrf = opts.csrf;
   if (opts && typeof opts.error === 'string' && opts.error) out.error = opts.error;
   return out;

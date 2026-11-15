@@ -15,7 +15,8 @@ import (
 )
 
 const (
-	homeworkReviewTemplateID = "kAqk9JX0uupKwvhkfI2ajCumRVztoAiwDyJjb_zsuTI"
+	homeworkReviewTemplateID = "kAqk9JX0uupKwvhkfl2ajCumRVztoAiwDyJjb_zsuTI"
+	homeworkSubmitTemplateID = "PNWOaPX8eYSX6b068rfRW2TdN0mkmA1EJdJwS38FFpY"
 	wechatAPIBase            = "https://api.weixin.qq.com"
 	thingLimit               = 20
 	tokenSkew                = 5 * time.Minute
@@ -24,11 +25,16 @@ const (
 type notifyReq struct {
 	Domain string `json:"domain"`
 	UID    int64  `json:"uid"`
+	Kind   string `json:"kind"`
+	Thing1 string `json:"thing1"`
+	Thing2 string `json:"thing2"`
 	Thing3 string `json:"thing3"`
 	Thing4 string `json:"thing4"`
 	Thing5 string `json:"thing5"`
 	Thing6 string `json:"thing6"`
 	Thing7 string `json:"thing7"`
+	Thing9 string `json:"thing9"`
+	Time4  string `json:"time4"`
 	URL    string `json:"url"`
 }
 
@@ -182,6 +188,34 @@ func (w *wxAPI) postTemplate(token string, msg map[string]any) (int, string, err
 	return out.ErrCode, out.ErrMsg, nil
 }
 
+func wechatTimeOK(value string) bool {
+	if len(value) != len("2006年01月02日 15:04") {
+		return false
+	}
+	_, err := time.Parse("2006年01月02日 15:04", value)
+	return err == nil
+}
+
+func (w *wxAPI) sendSubmit(appID, secret, openID string, req notifyReq) (int, string, error) {
+	when := strings.TrimSpace(req.Time4)
+	if !wechatTimeOK(when) {
+		return 0, "", fmt.Errorf("time")
+	}
+	msg := map[string]any{
+		"touser":      openID,
+		"template_id": homeworkSubmitTemplateID,
+		"url":         req.URL,
+		"data": map[string]any{
+			"thing5": map[string]string{"value": thingText(req.Thing5)},
+			"thing2": map[string]string{"value": thingText(req.Thing2)},
+			"thing1": map[string]string{"value": thingText(req.Thing1)},
+			"thing9": map[string]string{"value": thingText(req.Thing9)},
+			"time4":  map[string]string{"value": when},
+		},
+	}
+	return w.sendTemplate(appID, secret, msg)
+}
+
 func (w *wxAPI) sendReview(appID, secret, openID string, req notifyReq) (int, string, error) {
 	msg := map[string]any{
 		"touser":      openID,
@@ -195,6 +229,10 @@ func (w *wxAPI) sendReview(appID, secret, openID string, req notifyReq) (int, st
 			"thing7": map[string]string{"value": thingText(req.Thing7)},
 		},
 	}
+	return w.sendTemplate(appID, secret, msg)
+}
+
+func (w *wxAPI) sendTemplate(appID, secret string, msg map[string]any) (int, string, error) {
 	token, err := w.accessToken(appID, secret, false)
 	if err != nil {
 		return 0, "", err
@@ -251,7 +289,13 @@ func (s *server) handleTemplateNotify(w http.ResponseWriter, r *http.Request, bo
 		s.reply(w, r, http.StatusBadGateway, "bridge", "application/json; charset=utf-8", []byte(`{"status":"bridge"}`))
 		return
 	}
-	code, errmsg, err := s.wx.sendReview(s.cfg.AppID, s.cfg.AppSecret, openid, req)
+	var code int
+	var errmsg string
+	if req.Kind == "submit" {
+		code, errmsg, err = s.wx.sendSubmit(s.cfg.AppID, s.cfg.AppSecret, openid, req)
+	} else {
+		code, errmsg, err = s.wx.sendReview(s.cfg.AppID, s.cfg.AppSecret, openid, req)
+	}
 	if err != nil {
 		log.Printf("wechat_template_send_error")
 		s.reply(w, r, http.StatusBadGateway, "bridge", "application/json; charset=utf-8", []byte(`{"status":"bridge"}`))

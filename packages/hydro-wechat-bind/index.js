@@ -74,11 +74,16 @@ async function bridgeNotify(notice) {
   return bridgePost('notify', {
     domain: notice.domainId,
     uid: notice.uid,
+    kind: notice.kind || 'review',
+    thing1: notice.thing1,
+    thing2: notice.thing2,
     thing3: notice.thing3,
     thing4: notice.thing4,
     thing5: notice.thing5,
     thing6: notice.thing6,
     thing7: notice.thing7,
+    thing9: notice.thing9,
+    time4: notice.time4,
     url: notice.url,
   });
 }

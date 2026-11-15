@@ -1,0 +1,288 @@
+package main
+
+import (
+	"encoding/json"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+type config struct {
+	Token      string
+	AESKey     string
+	AppID      string
+	ListenAddr string
+	MaxBody    int64
+	Bridge     string
+	StorePath  string
+}
+
+
+func loadEnvFile(path string) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") || !strings.Contains(line, "=") {
+			continue
+		}
+		i := strings.Index(line, "=")
+		k := strings.TrimSpace(line[:i])
+		v := strings.TrimSpace(line[i+1:])
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		if k != "" && os.Getenv(k) == "" {
+			_ = os.Setenv(k, v)
+		}
+	}
+}
+
+func loadConfig() config {
+	if p := strings.TrimSpace(os.Getenv("WECHAT_CALLBACK_ENV")); p != "" {
+		loadEnvFile(p)
+	} else {
+		loadEnvFile("/etc/wechat-callback/wechat-callback.env")
+	}
+	max := int64(65536)
+	if v := strings.TrimSpace(os.Getenv("MAX_BODY_BYTES")); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n > 0 {
+			max = n
+		}
+	}
+	listen := strings.TrimSpace(os.Getenv("LISTEN_ADDR"))
+	if listen == "" {
+		listen = "127.0.0.1:19080"
+	}
+	store := strings.TrimSpace(os.Getenv("WECHAT_BIND_STORE"))
+	if store == "" {
+		store = "/var/lib/wechat-callback/bind.json"
+	}
+	return config{
+		Token:      strings.TrimSpace(os.Getenv("WECHAT_TOKEN")),
+		AESKey:     strings.TrimSpace(os.Getenv("WECHAT_ENCODING_AES_KEY")),
+		AppID:      strings.TrimSpace(os.Getenv("WECHAT_APP_ID")),
+		ListenAddr: listen,
+		MaxBody:    max,
+		Bridge:     strings.TrimSpace(os.Getenv("WECHAT_BIND_BRIDGE_TOKEN")),
+		StorePath:  store,
+	}
+}
+
+func (c config) wechatConfigured() bool {
+	return c.Token != "" && len(c.AESKey) == 43 && c.AppID != ""
+}
+
+type server struct {
+	cfg  config
+	bind *bindAPI
+	key  []byte
+}
+
+func newServer(cfg config, st *store) (*server, error) {
+	s := &server{cfg: cfg, bind: newBindAPI(st, cfg.Bridge)}
+	if cfg.AESKey != "" {
+		key, err := aesKeyFromEncoding(cfg.AESKey)
+		if err != nil {
+			return nil, err
+		}
+		s.key = key
+	}
+	return s, nil
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/health", s.handleHealth)
+	mux.HandleFunc("/wechat/callback", s.handleCallback)
+	mux.HandleFunc("/internal/bind/", s.handleBind)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" && r.URL.Path != "/wechat/callback" && !strings.HasPrefix(r.URL.Path, "/internal/bind/") {
+			s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
+			return
+		}
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) handleHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+		return
+	}
+	if !s.cfg.wechatConfigured() {
+		body, _ := json.Marshal(map[string]bool{"configured": false})
+		s.reply(w, r, http.StatusServiceUnavailable, "unconfigured", "application/json; charset=utf-8", append(body, '\n'))
+		return
+	}
+	body, _ := json.Marshal(map[string]bool{"configured": true})
+	s.reply(w, r, http.StatusOK, "ok", "application/json; charset=utf-8", append(body, '\n'))
+}
+
+func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.wechatConfigured() {
+		s.reply(w, r, http.StatusServiceUnavailable, "unconfigured", "text/plain; charset=utf-8", nil)
+		return
+	}
+	q := r.URL.Query()
+	signature := q.Get("signature")
+	timestamp := q.Get("timestamp")
+	nonce := q.Get("nonce")
+	msgSig := q.Get("msg_signature")
+	echostr := q.Get("echostr")
+
+	switch r.Method {
+	case http.MethodGet:
+		if timestamp == "" || nonce == "" || signature == "" || echostr == "" {
+			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			return
+		}
+		if !verifySignature(s.cfg.Token, timestamp, nonce, signature) {
+			s.reply(w, r, http.StatusUnauthorized, "bad_signature", "text/plain; charset=utf-8", nil)
+			return
+		}
+		s.reply(w, r, http.StatusOK, "ok", "text/plain; charset=utf-8", []byte(echostr))
+		return
+	case http.MethodPost:
+		body, err := io.ReadAll(io.LimitReader(r.Body, s.cfg.MaxBody+1))
+		if err != nil {
+			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			return
+		}
+		if int64(len(body)) > s.cfg.MaxBody {
+			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			return
+		}
+		msg, err := parseXML(body)
+		if err != nil {
+			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			return
+		}
+		plain := ""
+		if msg.Encrypt != "" {
+			if !verifyMsgSignature(s.cfg.Token, timestamp, nonce, msg.Encrypt, msgSig) {
+				s.reply(w, r, http.StatusUnauthorized, "bad_signature", "text/plain; charset=utf-8", nil)
+				return
+			}
+			plain, err = decryptWechat(msg.Encrypt, s.cfg.AppID, s.key)
+			if err != nil {
+				s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+				return
+			}
+			inner, err := parseXML([]byte(plain))
+			if err != nil {
+				s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+				return
+			}
+			msg = inner
+		} else {
+			// Safe mode is required in production; reject plaintext POST.
+			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			return
+		}
+		if strings.EqualFold(msg.MsgType, "text") && codeRe.MatchString(strings.TrimSpace(msg.Content)) {
+			s.bind.receiveCode(msg.FromUserName, msg.Content)
+		}
+		s.reply(w, r, http.StatusOK, "ok", "text/plain; charset=utf-8", []byte("success"))
+		return
+	default:
+		s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+	}
+}
+
+func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
+		return
+	}
+	op := strings.TrimPrefix(r.URL.Path, "/internal/bind/")
+	op = strings.Trim(op, "/")
+	switch op {
+	case "mint", "status", "confirm", "cancel", "unbind":
+	default:
+		s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, s.cfg.MaxBody+1))
+	if err != nil || int64(len(body)) > s.cfg.MaxBody {
+		s.reply(w, r, http.StatusBadRequest, "bad_request", "application/json; charset=utf-8", []byte(`{"status":"bad_request"}`))
+		return
+	}
+	if err := s.bind.authorize(r, body); err != nil {
+		switch err {
+		case errUnconfigured:
+			s.reply(w, r, http.StatusServiceUnavailable, "unconfigured", "application/json; charset=utf-8", []byte(`{"status":"unconfigured"}`))
+		case errAuth:
+			s.reply(w, r, http.StatusUnauthorized, "auth", "application/json; charset=utf-8", []byte(`{"status":"auth"}`))
+		default:
+			s.reply(w, r, http.StatusUnauthorized, "auth", "application/json; charset=utf-8", []byte(`{"status":"auth"}`))
+		}
+		return
+	}
+	req, err := parseBindReq(body)
+	if err != nil {
+		s.reply(w, r, http.StatusBadRequest, "bad_request", "application/json; charset=utf-8", []byte(`{"status":"bad_request"}`))
+		return
+	}
+	resp, code, err := s.bind.handle(op, req)
+	if err == errRate {
+		s.reply(w, r, http.StatusTooManyRequests, "rate", "application/json; charset=utf-8", []byte(`{"status":"rate"}`))
+		return
+	}
+	if err != nil && code == 0 {
+		s.reply(w, r, http.StatusInternalServerError, "bridge", "application/json; charset=utf-8", []byte(`{"status":"bridge"}`))
+		return
+	}
+	raw, _ := json.Marshal(resp)
+	result := resp.Status
+	if result == "" {
+		result = "ok"
+	}
+	s.reply(w, r, code, result, "application/json; charset=utf-8", raw)
+}
+
+func (s *server) reply(w http.ResponseWriter, r *http.Request, status int, result, ctype string, body []byte) {
+	if ctype != "" {
+		w.Header().Set("Content-Type", ctype)
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+	if body != nil {
+		_, _ = w.Write(body)
+	}
+	log.Printf("method=%s path=%s status=%d result=%s", r.Method, r.URL.Path, status, result)
+}
+
+func serve(cfg config) error {
+	st, err := openStore(cfg.StorePath)
+	if err != nil {
+		return err
+	}
+	s, err := newServer(cfg, st)
+	if err != nil {
+		return err
+	}
+	log.Printf("listen=%s configured=%t", cfg.ListenAddr, cfg.wechatConfigured())
+	hs := &http.Server{
+		Addr:              cfg.ListenAddr,
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		IdleTimeout:       30 * time.Second,
+		BaseContext:       nil,
+	}
+	ln, err := net.Listen("tcp", cfg.ListenAddr)
+	if err != nil {
+		return err
+	}
+	return hs.Serve(ln)
+}

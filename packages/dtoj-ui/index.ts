@@ -21,6 +21,7 @@ import {
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
+import { scheduleWechatHomeworkReview } from './wechatHomeworkNotice';
 import {
     homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
     HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -1245,11 +1246,21 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
             throw error;
         }
         if (homeworkReviewNeedsNotification(previousReview, nextReview)) {
+            const reviewUrl = `${this.url('dtoj_classroom_lesson', { id })}#problem-${pid}`;
             await notifyHomeworkReviewed(
-                { title: lesson.title }, this.user._id, uid,
-                `${this.url('dtoj_classroom_lesson', { id })}#problem-${pid}`,
+                { title: lesson.title }, this.user._id, uid, reviewUrl,
             );
             await markHomeworkReviewNotified(domainId, id, uid, pid, rdoc._id, homeworkReviewNoticeKey(nextReview));
+            scheduleWechatHomeworkReview(this, {
+                domainId,
+                uid,
+                outcome: value,
+                pid,
+                courseTitle: lesson.title || '',
+                courseIsLesson: true,
+                className: lesson.group || '',
+                pagePath: reviewUrl,
+            });
         }
         this.response.redirect = `${this.url('dtoj_classroom_grade', { id })}?uid=${uid}#problem-${pid}`;
     }
@@ -1926,6 +1937,15 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
             const reviewUrl = `${this.url('homework_detail', { tid })}#problem-${pid}`;
             await notifyHomeworkReviewed(tdoc, this.user._id, uid, reviewUrl);
             await markHomeworkReviewNotified(domainId, tid, uid, pid, rdoc._id, noticeKey);
+            scheduleWechatHomeworkReview(this, {
+                domainId,
+                uid,
+                outcome: value,
+                pid,
+                courseTitle: tdoc.title || '',
+                assign: tdoc.assign || [],
+                pagePath: reviewUrl,
+            });
         }
         if (removedAttachments.length) {
             await StorageModel.del(removedAttachments.map((attachment) => attachment.path), this.user._id);

@@ -40,9 +40,9 @@ function bridgeSettings() {
   return { token, connectHost, servername };
 }
 
-async function bridgeCall(op, payload) {
+async function bridgePost(op, payload) {
   const cfg = bridgeSettings();
-  const body = JSON.stringify({ domain: payload.domain, uid: payload.uid });
+  const body = JSON.stringify(payload);
   let res;
   try {
     res = await bridgeRequest({
@@ -59,9 +59,28 @@ async function bridgeCall(op, payload) {
   let data = {};
   try { data = JSON.parse(res.body); } catch (e) { data = {}; }
   if (res.status !== 200 && res.status !== 409) {
-    throw Object.assign(new Error('bridge'), { code: res.status === 429 ? 'rate' : (data.status || 'bridge') });
+    throw Object.assign(new Error('bridge'), {
+      code: res.status === 429 ? 'rate' : (data.errcode || data.status || 'bridge'),
+    });
   }
   return data;
+}
+
+async function bridgeCall(op, payload) {
+  return bridgePost(op, { domain: payload.domain, uid: payload.uid });
+}
+
+async function bridgeNotify(notice) {
+  return bridgePost('notify', {
+    domain: notice.domainId,
+    uid: notice.uid,
+    thing3: notice.thing3,
+    thing4: notice.thing4,
+    thing5: notice.thing5,
+    thing6: notice.thing6,
+    thing7: notice.thing7,
+    url: notice.url,
+  });
 }
 
 function writeJson(handler, statusCode, body) {
@@ -76,6 +95,10 @@ function writeJson(handler, statusCode, body) {
 
 function apply(ctx) {
   const { Handler, PRIV } = require('hydrooj');
+
+  ctx.on('wechat/homework-reviewed', (notice) => bridgeNotify(notice).catch((e) => {
+    console.error('wechat template notify failed', e && e.code ? e.code : 'bridge');
+  }));
 
   async function replyStatus(handler) {
     let id;

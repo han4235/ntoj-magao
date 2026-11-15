@@ -23,6 +23,7 @@ type config struct {
 	StorePath        string
 	DebugCapture     bool
 	DebugCapturePath string
+	AppSecret        string
 }
 
 func loadEnvFile(path string) {
@@ -78,6 +79,7 @@ func loadConfig() config {
 		StorePath:        store,
 		DebugCapture:     debug,
 		DebugCapturePath: "/var/lib/wechat-callback/debug-last-fail.txt",
+		AppSecret:        strings.TrimSpace(os.Getenv("WECHAT_APP_SECRET")),
 	}
 }
 
@@ -89,10 +91,11 @@ type server struct {
 	cfg  config
 	bind *bindAPI
 	key  []byte
+	wx   *wxAPI
 }
 
 func newServer(cfg config, st *store) (*server, error) {
-	s := &server{cfg: cfg, bind: newBindAPI(st, cfg.Bridge)}
+	s := &server{cfg: cfg, bind: newBindAPI(st, cfg.Bridge), wx: newWxAPI(wechatAPIBase)}
 	if cfg.AESKey != "" {
 		key, err := aesKeyFromEncoding(cfg.AESKey)
 		if err != nil {
@@ -211,7 +214,7 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.URL.Path, "/internal/bind/")
 	op = strings.Trim(op, "/")
 	switch op {
-	case "mint", "status", "confirm", "cancel", "unbind":
+	case "mint", "status", "confirm", "cancel", "unbind", "notify":
 	default:
 		s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
 		return
@@ -230,6 +233,10 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 		default:
 			s.reply(w, r, http.StatusUnauthorized, "auth", "application/json; charset=utf-8", []byte(`{"status":"auth"}`))
 		}
+		return
+	}
+	if op == "notify" {
+		s.handleTemplateNotify(w, r, body)
 		return
 	}
 	req, err := parseBindReq(body)

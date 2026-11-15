@@ -68,6 +68,15 @@ func (s *store) persist() error {
 	return os.Rename(tmp, s.path)
 }
 
+func (s *store) openID(domain string, uid int64) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if b := findBinding(&s.data, domain, uid); b != nil {
+		return b.OpenID
+	}
+	return ""
+}
+
 func (s *store) do(fn func(*snapshot) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

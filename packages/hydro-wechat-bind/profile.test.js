@@ -144,6 +144,8 @@ test('profile hook is only rendered for the signed-in user', () => {
   assert.equal(index.includes('text/html'), false);
   assert.equal(index.includes('renderPage'), false);
   assert.equal(index.includes("ctx.on('handler/after/UserDetail#get'"), true);
+  assert.equal(index.includes("ctx.on('wechat/homework-reviewed'"), true);
+  assert.equal(index.includes("/internal/bind/${op}"), true);
   assert.equal(index.includes('body.isSelfProfile !== true'), true);
   assert.equal(src.includes('{{'), false);
   assert.equal(src.includes('{%'), false);

@@ -20,6 +20,8 @@ Hydro 插件。已登录学生在**自己的个人主页**上绑定微信服务�
 
 身份取当前登录会话，不采用请求体里的 uid。插件把请求 HMAC 签好，经本机 HTTPS 转到 `127.0.0.1:19080` 的 `wechat-callback`（见 `services/wechat-callback`）。
 
+教师保存作业或课堂练习批改后，`dtoj-ui` 发出 `wechat/homework-reviewed`。本插件监听后 `POST /internal/bind/notify`。失败只打日志，不影响批改保存。学生没绑定就由接收端跳过。
+
 ## 挂到个人主页
 
 `templates/partials/user_detail/wechat_bind.html` 走个人主页模板里已有的 `partials/user_detail/` 钩子。脚本把按钮插进 `.dtoj-user-actions`，样式用现成的 `dtoj-user-btn` 和 `dtoj-group-dialog`。不改 `packages/hydrooj` 或 `packages/ui-default`。

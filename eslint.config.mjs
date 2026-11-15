@@ -14,6 +14,8 @@ const config = react({
         '**/.*.js',
         'packages/ui-default/public',
         'packages/hydrojudge/vendor',
+        'packages/hydro-wechat-bind/**',
+        'services/wechat-callback/**',
     ],
     stylistic: {
         indent: 4,

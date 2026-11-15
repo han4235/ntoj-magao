@@ -1,0 +1,18 @@
+[Unit]
+Description=WeChat official-account callback and OJ account bind
+After=network.target
+
+[Service]
+Type=simple
+User=wechatcb
+Group=wechatcb
+EnvironmentFile=/etc/wechat-callback/wechat-callback.env
+ExecStart=/opt/wechat-callback/wechat-callback
+Restart=on-failure
+RestartSec=2
+NoNewPrivileges=true
+PrivateTmp=true
+WorkingDirectory=/var/lib/wechat-callback
+
+[Install]
+WantedBy=multi-user.target

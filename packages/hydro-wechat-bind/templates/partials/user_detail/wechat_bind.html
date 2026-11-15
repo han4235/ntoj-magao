@@ -1,0 +1,29 @@
+{% if isSelfProfile and wechatBindURL and wechatBindStatusURL and wechatBindCsrf %}
+<div class="dtoj-group-dialog" id="wechat-bind-dialog" hidden data-self="1" data-url="{{ wechatBindURL }}" data-status-url="{{ wechatBindStatusURL }}" data-csrf="{{ wechatBindCsrf }}">
+  <div class="dtoj-group-dialog__mask" data-wechat-bind-close></div>
+  <div class="dtoj-group-dialog__panel" role="dialog" aria-modal="true" aria-labelledby="wechat-bind-title">
+    <div class="dtoj-group-dialog__head">
+      <h2 id="wechat-bind-title">绑定微信</h2>
+      <button type="button" class="dtoj-group-dialog__close" data-wechat-bind-close aria-label="关闭">&times;</button>
+    </div>
+    <p class="dtoj-group-dialog__hint" id="wechat-bind-state"></p>
+    <p class="dtoj-group-dialog__hint" id="wechat-bind-error" hidden></p>
+    <p class="dtoj-group-dialog__hint" id="wechat-bind-code" hidden></p>
+    <p class="dtoj-group-dialog__hint">绑定码 15 分钟内有效，只在生成时显示一次。用你自己的微信把 12 位原文发给已关注的码高服务号，不要转给别人。服务号不会回消息。状态变成「已绑定」才算成功。</p>
+    <div class="dtoj-group-dialog__foot">
+      <button type="button" class="dtoj-user-btn" id="wechat-bind-mint">生成绑定码</button>
+      <button type="button" class="dtoj-user-btn dtoj-user-btn--primary" id="wechat-bind-confirm" hidden>确认绑定</button>
+      <button type="button" class="dtoj-user-btn" id="wechat-bind-cancel" hidden>取消</button>
+      <button type="button" class="dtoj-user-btn" id="wechat-bind-unbind" hidden>解除绑定</button>
+    </div>
+  </div>
+  <style>
+    #wechat-bind-code { font-size: 20px; font-weight: 800; letter-spacing: 0.08em; }
+    #wechat-bind-dialog .dtoj-group-dialog__foot { flex-wrap: wrap; }
+  </style>
+</div>
+<script>
+{% include "wechat_bind_profile.js" %}
+WechatBindProfile.mount(document);
+</script>
+{% endif %}

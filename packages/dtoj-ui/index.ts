@@ -21,7 +21,7 @@ import {
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
-import { scheduleWechatHomeworkReview } from './wechatHomeworkNotice';
+import { scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 import {
     homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
     HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -1502,6 +1502,24 @@ class DtojHomeworkUnclaimHandler extends DtojDataHandler {
 }
 
 /** 这次作业算不算「我管得着」：作业归属（创建者/作业管理员）或有编辑任意作业的权限。 */
+/** 学生提交作业后，给已绑定服务号的老师发模板消息。没绑定的老师会被回调跳过。 */
+function notifyHomeworkTeachersWechat(handler: any, tdoc: any, pid: number, pagePath: string) {
+    const teachers = [...new Set<number>([tdoc?.owner, ...(tdoc?.maintainer || [])]
+        .filter((uid) => Number.isInteger(uid) && uid > 0))];
+    for (const teacherUid of teachers) {
+        if (teacherUid === handler.user?._id) continue;
+        scheduleWechatHomeworkSubmitted(handler, {
+            domainId: tdoc.domainId,
+            studentUid: handler.user._id,
+            teacherUid,
+            pid,
+            courseTitle: tdoc.title || '',
+            assign: tdoc.assign || [],
+            pagePath,
+        });
+    }
+}
+
 function canManageHomework(handler: Handler, tdoc: any) {
     return handler.user.own(tdoc) || handler.user.hasPerm(PERM.PERM_EDIT_HOMEWORK);
 }
@@ -1655,10 +1673,11 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
                 runError: runError.slice(0, 20_000),
             });
             if (contextType === 'homework') {
+                const pagePath = `${this.url('homework_grade', { tid: contextId })}?uid=${this.user._id}#problem-${pid}`;
                 await notifyHomeworkArtworkSubmitted(
-                    tdoc, this.user._id, pid, submission.version,
-                    `${this.url('homework_grade', { tid: contextId })}?uid=${this.user._id}#problem-${pid}`,
+                    tdoc, this.user._id, pid, submission.version, pagePath,
                 );
+                notifyHomeworkTeachersWechat(this, tdoc, pid, pagePath);
             }
             this.response.body = {
                 ok: true,
@@ -3650,8 +3669,15 @@ export async function apply(ctx: Context) {
     ctx.on('handler/after/ProblemSubmit#post', async (that) => {
         const tdoc = that.tdoc;
         if (!tdoc || tdoc.rule !== 'homework') return;
+        const pid = that.pdoc?.docId;
         const tsdoc = await ContestModel.getStatus(tdoc.domainId, tdoc.docId, that.user._id);
         const required = homeworkRequiredPids(tdoc, that.user._id);
+        if (Number.isInteger(pid) && required.includes(pid)) {
+            notifyHomeworkTeachersWechat(
+                that, tdoc, pid,
+                `${that.url('homework_grade', { tid: tdoc.docId })}?uid=${that.user._id}#problem-${pid}`,
+            );
+        }
         const done = new Set<number>((tsdoc?.journal || [])
             .map((entry: any) => entry.pid)
             .filter((pid: number) => required.includes(pid)));

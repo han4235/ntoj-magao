@@ -905,6 +905,25 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         }).project<{ _id: ObjectId, status: number }>({ _id: 1, status: 1 }).toArray() : [];
         const recordDict = Object.fromEntries(recordRows.map((record) => [record._id.toHexString(), record]));
 
+        const reviewDocs = visiblePids.length
+            ? await db.collection('dtoj_homework_review').find({
+                domainId, tid: id, uid: this.user._id, pid: { $in: visiblePids },
+            }).sort({ rid: 1 }).toArray()
+            : [];
+        const reviewsByPid = new Map<number, Array<{
+            attemptNumber: number, outcome: string, feedback: string, attachments: any[], rid: ObjectId,
+        }>>();
+        for (const review of reviewDocs) {
+            const list = reviewsByPid.get(review.pid) || [];
+            list.push({
+                attemptNumber: list.length + 1,
+                outcome: review.outcome,
+                feedback: review.feedback,
+                attachments: review.attachments || [],
+                rid: review.rid,
+            });
+            reviewsByPid.set(review.pid, list);
+        }
         const personalProblems = pids.map((pid) => {
             const pdoc = pdict[pid];
             const availableProblem = pdoc?.docId === pid ? pdoc : null;
@@ -926,6 +945,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                         : isPending ? '评测中' : `最近状态 ${STATUS_SHORT_TEXTS[statusKey] || '已提交'}`,
                 state: !status ? 'todo' : isAccepted ? 'accepted' : isPending ? 'pending' : 'attempted',
                 rid: record?._id,
+                reviews: reviewsByPid.get(pid) || [],
             };
         });
 
@@ -956,6 +976,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
 
         this.response.template = 'classroom_lesson_detail.html';
         this.response.body = {
+            lessonId: id,
             title: lesson.title,
             group: lesson.group,
             start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),

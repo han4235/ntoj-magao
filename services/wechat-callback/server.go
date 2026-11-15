@@ -7,21 +7,23 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type config struct {
-	Token      string
-	AESKey     string
-	AppID      string
-	ListenAddr string
-	MaxBody    int64
-	Bridge     string
-	StorePath  string
+	Token            string
+	AESKey           string
+	AppID            string
+	ListenAddr       string
+	MaxBody          int64
+	Bridge           string
+	StorePath        string
+	DebugCapture     bool
+	DebugCapturePath string
 }
-
 
 func loadEnvFile(path string) {
 	b, err := os.ReadFile(path)
@@ -65,14 +67,17 @@ func loadConfig() config {
 	if store == "" {
 		store = "/var/lib/wechat-callback/bind.json"
 	}
+	debug := strings.TrimSpace(os.Getenv("WECHAT_DEBUG_CAPTURE")) == "1"
 	return config{
-		Token:      strings.TrimSpace(os.Getenv("WECHAT_TOKEN")),
-		AESKey:     strings.TrimSpace(os.Getenv("WECHAT_ENCODING_AES_KEY")),
-		AppID:      strings.TrimSpace(os.Getenv("WECHAT_APP_ID")),
-		ListenAddr: listen,
-		MaxBody:    max,
-		Bridge:     strings.TrimSpace(os.Getenv("WECHAT_BIND_BRIDGE_TOKEN")),
-		StorePath:  store,
+		Token:            strings.TrimSpace(os.Getenv("WECHAT_TOKEN")),
+		AESKey:           strings.TrimSpace(os.Getenv("WECHAT_ENCODING_AES_KEY")),
+		AppID:            strings.TrimSpace(os.Getenv("WECHAT_APP_ID")),
+		ListenAddr:       listen,
+		MaxBody:          max,
+		Bridge:           strings.TrimSpace(os.Getenv("WECHAT_BIND_BRIDGE_TOKEN")),
+		StorePath:        store,
+		DebugCapture:     debug,
+		DebugCapturePath: "/var/lib/wechat-callback/debug-last-fail.txt",
 	}
 }
 
@@ -153,40 +158,41 @@ func (s *server) handleCallback(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		body, err := io.ReadAll(io.LimitReader(r.Body, s.cfg.MaxBody+1))
 		if err != nil {
-			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			s.callbackFail(w, r, http.StatusBadRequest, "bad_request", "body_read", nil)
 			return
 		}
 		if int64(len(body)) > s.cfg.MaxBody {
-			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			s.callbackFail(w, r, http.StatusBadRequest, "bad_request", "body_too_large", body)
 			return
 		}
-		msg, err := parseXML(body)
+		msg, err := parseEnvelope(body)
 		if err != nil {
-			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+			s.callbackFail(w, r, http.StatusBadRequest, "bad_request", "xml_parse", body)
 			return
 		}
-		plain := ""
-		if msg.Encrypt != "" {
-			if !verifyMsgSignature(s.cfg.Token, timestamp, nonce, msg.Encrypt, msgSig) {
-				s.reply(w, r, http.StatusUnauthorized, "bad_signature", "text/plain; charset=utf-8", nil)
-				return
-			}
-			plain, err = decryptWechat(msg.Encrypt, s.cfg.AppID, s.key)
-			if err != nil {
-				s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
-				return
-			}
-			inner, err := parseXML([]byte(plain))
-			if err != nil {
-				s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
-				return
-			}
-			msg = inner
-		} else {
-			// Safe mode is required in production; reject plaintext POST.
-			s.reply(w, r, http.StatusBadRequest, "bad_request", "text/plain; charset=utf-8", nil)
+		if strings.TrimSpace(msg.Encrypt) == "" {
+			s.callbackFail(w, r, http.StatusBadRequest, "bad_request", "missing_encrypt", body)
 			return
 		}
+		if !verifyMsgSignature(s.cfg.Token, timestamp, nonce, msg.Encrypt, msgSig) {
+			s.callbackFail(w, r, http.StatusUnauthorized, "bad_msg_signature", "bad_msg_signature", body)
+			return
+		}
+		plain, err := decryptWechat(msg.Encrypt, s.cfg.AppID, s.key)
+		if err != nil {
+			reason := "decrypt"
+			if err == errAppID {
+				reason = "appid_mismatch"
+			}
+			s.callbackFail(w, r, http.StatusBadRequest, "bad_request", reason, body)
+			return
+		}
+		inner, err := parseEnvelope([]byte(plain))
+		if err != nil {
+			s.callbackFail(w, r, http.StatusBadRequest, "bad_request", "inner_xml", body)
+			return
+		}
+		msg = inner
 		if strings.EqualFold(msg.MsgType, "text") && codeRe.MatchString(strings.TrimSpace(msg.Content)) {
 			s.bind.receiveCode(msg.FromUserName, msg.Content)
 		}
@@ -261,6 +267,62 @@ func (s *server) reply(w http.ResponseWriter, r *http.Request, status int, resul
 	log.Printf("method=%s path=%s status=%d result=%s", r.Method, r.URL.Path, status, result)
 }
 
+func queryParamNames(r *http.Request) string {
+	q := r.URL.Query()
+	names := make([]string, 0, len(q))
+	for k := range q {
+		names = append(names, k)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ",")
+}
+
+func (s *server) callbackFail(w http.ResponseWriter, r *http.Request, status int, result, reason string, reqBody []byte) {
+	ctype := r.Header.Get("Content-Type")
+	log.Printf("method=%s path=%s status=%d result=%s reason=%s query_params=%s body_len=%d content_type=%s",
+		r.Method, r.URL.Path, status, result, reason, queryParamNames(r), len(reqBody), ctype)
+	if r.Method == http.MethodPost && s.cfg.DebugCapture {
+		s.writeDebugCapture(r, reqBody)
+	}
+	if ctype == "" {
+		ctype = "text/plain; charset=utf-8"
+	}
+	// Reuse reply's headers/body, but skip its generic log line by writing here.
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.WriteHeader(status)
+}
+
+func (s *server) writeDebugCapture(r *http.Request, reqBody []byte) {
+	path := s.cfg.DebugCapturePath
+	if path == "" {
+		path = "/var/lib/wechat-callback/debug-last-fail.txt"
+	}
+	var b strings.Builder
+	b.WriteString("query=")
+	b.WriteString(r.URL.RawQuery)
+	b.WriteString("\ncontent-type=")
+	b.WriteString(r.Header.Get("Content-Type"))
+	b.WriteString("\nbody-len=")
+	b.WriteString(strconv.Itoa(len(reqBody)))
+	b.WriteString("\n--- body ---\n")
+	b.Write(reqBody)
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(b.String()), 0600); err != nil {
+		log.Printf("debug_capture_write_error")
+		return
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		log.Printf("debug_capture_write_error")
+		return
+	}
+	_ = os.Chmod(path, 0600)
+}
+
 func serve(cfg config) error {
 	st, err := openStore(cfg.StorePath)
 	if err != nil {
@@ -270,7 +332,7 @@ func serve(cfg config) error {
 	if err != nil {
 		return err
 	}
-	log.Printf("listen=%s configured=%t", cfg.ListenAddr, cfg.wechatConfigured())
+	log.Printf("listen=%s configured=%t debug_capture=%t", cfg.ListenAddr, cfg.wechatConfigured(), cfg.DebugCapture)
 	hs := &http.Server{
 		Addr:              cfg.ListenAddr,
 		Handler:           s.routes(),

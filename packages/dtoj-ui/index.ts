@@ -21,7 +21,7 @@ import {
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
-import { scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
+import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 import {
     homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
     HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -2350,6 +2350,7 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
                 '', this.user._id, 'homework', beginAt, penaltySince, homeworkPids, false,
                 { penaltySince, penaltyRules: HOMEWORK_PENALTY_RULES, assign: picked },
             );
+            scheduleWechatHomeworkAssigned(this, await ContestModel.get(domainId, tid));
             this.response.redirect = this.url('homework_detail', { tid });
         } catch (error) {
             await Promise.allSettled(createdQuestionDocIds.map((docId) => ProblemModel.del(domainId, docId)));
@@ -3652,6 +3653,19 @@ export async function apply(ctx: Context) {
             ...userUids.flatMap((uid) => body.udict?.[uid]?.teamMembers || []),
         ]));
         body.studentNotes = await studentNotesForUsers(tdoc.domainId, uids);
+    });
+
+    // 只有新建作业才通知。编辑页保存不再发，避免家长重复收到。
+    ctx.on('handler/after/HomeworkEditHandler#postUpdate', async (that) => {
+        if (that.args?.tid) return;
+        const tid = that.response?.body?.tid;
+        if (!tid) return;
+        try {
+            const tdoc = await ContestModel.get(that.domain._id, tid);
+            if (tdoc?.rule === 'homework') scheduleWechatHomeworkAssigned(that, tdoc);
+        } catch (err) {
+            // 作业已经保存。通知失败不能影响跳转。
+        }
     });
 
     // 认领后告诉老师。core 用 operation 字段派发 postAttend，钩子只报 #post，所以这里自己判

@@ -1,6 +1,6 @@
 import { ProblemModel, UserModel } from 'hydrooj';
 import { Logger } from 'hydrooj/src/logger';
-import { myHomeworkGroups } from './homeworkScope';
+import { homeworkRosterStats, myHomeworkGroups } from './homeworkScope';
 import {
     classFromAssign, classFromTitle, courseField, jumpURL, problemField, thingText, wechatTime,
 } from './wechatHomeworkFields';
@@ -10,7 +10,7 @@ const logger = new Logger('dtoj-wechat');
 export interface WechatHomeworkNotice {
     domainId: string;
     uid: number;
-    kind?: 'review' | 'submit';
+    kind?: 'review' | 'submit' | 'assigned';
     thing1?: string;
     thing2?: string;
     thing3?: string;
@@ -18,8 +18,10 @@ export interface WechatHomeworkNotice {
     thing5?: string;
     thing6?: string;
     thing7?: string;
+    thing8?: string;
     thing9?: string;
     time4?: string;
+    time5?: string;
     url: string;
 }
 
@@ -136,6 +138,49 @@ export function scheduleWechatHomeworkSubmitted(handler: NoticeHandler, input: {
             await handler.ctx?.parallel?.('wechat/homework-reviewed', payload);
         } catch (err) {
             logger.error('wechat homework submit notice failed: %s', err instanceof Error ? err.message : String(err));
+        }
+    })();
+}
+
+/** 老师布置作业后，给名单里已绑定服务号的学生各发一条。没绑定的由回调跳过。 */
+export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any) {
+    void (async () => {
+        try {
+            const domainId = tdoc?.domainId;
+            if (!domainId || !tdoc?.docId) return;
+            const stats = await homeworkRosterStats(domainId, [tdoc]);
+            const roster = stats.get(String(tdoc.docId))?.roster;
+            if (!roster || !roster.size) return;
+            const teacherUid = Number.isInteger(tdoc.owner) ? tdoc.owner : 0;
+            const studentUids = [...roster].filter((uid) => uid > 0 && uid !== teacherUid);
+            if (!studentUids.length) return;
+            const users = await UserModel.getListForRender(
+                domainId, [...studentUids, teacherUid].filter((uid) => uid > 0), ['displayName'],
+            );
+            const teacher = users[teacherUid];
+            const teacherName = thingText(teacher?.displayName || teacher?.uname || handler.user?.displayName || handler.user?.uname);
+            const homeworkName = courseField(tdoc.title || '', false);
+            const when = wechatTime();
+            const url = jumpURL(`/homework/${tdoc.docId}`);
+            for (const studentUid of studentUids) {
+                const groups = await myHomeworkGroups(domainId, studentUid);
+                const className = classFromAssign(tdoc.assign, groups) || classFromTitle(tdoc.title || '');
+                const student = users[studentUid];
+                const payload: WechatHomeworkNotice = {
+                    domainId,
+                    uid: studentUid,
+                    kind: 'assigned',
+                    thing2: teacherName,
+                    thing3: thingText(student?.displayName || student?.uname),
+                    thing4: homeworkName,
+                    thing8: thingText(className),
+                    time5: when,
+                    url,
+                };
+                await handler.ctx?.parallel?.('wechat/homework-reviewed', payload);
+            }
+        } catch (err) {
+            logger.error('wechat homework assign notice failed: %s', err instanceof Error ? err.message : String(err));
         }
     })();
 }

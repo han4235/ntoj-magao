@@ -142,8 +142,26 @@ export function scheduleWechatHomeworkSubmitted(handler: NoticeHandler, input: {
     })();
 }
 
-/** 老师布置作业后，给名单里已绑定服务号的学生各发一条。没绑定的由回调跳过。 */
-export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any) {
+/** 某题有完成名单时只通知这些人，否则通知作业里的全部学生。多题取并集，每人只发一条。 */
+function homeworkNoticeUids(tdoc: any, roster: Set<number>, pids: number[]) {
+    const assignees = tdoc.problemAssignees || {};
+    const out = new Set<number>();
+    for (const pid of pids) {
+        const picked = assignees[pid] ?? assignees[String(pid)];
+        if (!Array.isArray(picked) || !picked.length) {
+            for (const uid of roster) if (uid > 0) out.add(uid);
+            continue;
+        }
+        for (const uid of picked) {
+            if (Number.isInteger(uid) && uid > 0 && roster.has(uid)) out.add(uid);
+        }
+    }
+    return [...out];
+}
+
+/** 老师布置作业后，给名单里已绑定服务号的学生各发一条。没绑定的由回调跳过。
+ * pids 是这次要通知的题目。某题写了完成名单就只发给这些人；没写则发给作业里的全部学生。 */
+export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any, options?: { added?: boolean, pids?: number[] }) {
     void (async () => {
         try {
             const domainId = tdoc?.domainId;
@@ -152,14 +170,18 @@ export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any
             const roster = stats.get(String(tdoc.docId))?.roster;
             if (!roster || !roster.size) return;
             const teacherUid = Number.isInteger(tdoc.owner) ? tdoc.owner : 0;
-            const studentUids = [...roster].filter((uid) => uid > 0 && uid !== teacherUid);
+            const noticePids = options?.pids?.length ? options.pids : (tdoc.pids || []);
+            const studentUids = homeworkNoticeUids(tdoc, roster, noticePids)
+                .filter((uid) => uid !== teacherUid);
             if (!studentUids.length) return;
             const users = await UserModel.getListForRender(
                 domainId, [...studentUids, teacherUid].filter((uid) => uid > 0), ['displayName'],
             );
             const teacher = users[teacherUid];
             const teacherName = thingText(teacher?.displayName || teacher?.uname || handler.user?.displayName || handler.user?.uname);
-            const homeworkName = courseField(tdoc.title || '', false);
+            const homeworkName = options?.added
+                ? thingText(`【加题】${courseField(tdoc.title || '', false)}`)
+                : courseField(tdoc.title || '', false);
             const when = wechatTime();
             const url = jumpURL(`/homework/${tdoc.docId}`);
             for (const studentUid of studentUids) {

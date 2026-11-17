@@ -64,6 +64,17 @@ def health():
         }
     except Exception as e:
         python_solution = {'version': 'unknown', 'bundle_ok': False, 'missing': [f'加载失败 ({type(e).__name__})']}
+    try:
+        from app.solution_scratch_spec import bundle_missing as solution_scratch_bundle_missing
+        from app.solution_scratch_spec import spec_version as solution_scratch_spec_version
+
+        scratch_solution = {
+            'version': solution_scratch_spec_version(),
+            'bundle_ok': not solution_scratch_bundle_missing(),
+            'missing': solution_scratch_bundle_missing(),
+        }
+    except Exception as e:
+        scratch_solution = {'version': 'unknown', 'bundle_ok': False, 'missing': [f'加载失败 ({type(e).__name__})']}
     return {
         # Existing monitor fields retain their original meaning: C++-default bundles.
         'ok': bundle_ok and solution_ok,
@@ -82,6 +93,7 @@ def health():
             'missing': solution_missing,
         },
         'solution_python': python_solution,
+        'solution_scratch': scratch_solution,
     }
 
 
@@ -426,7 +438,7 @@ async def create(
         raise HTTPException(400, '未知 skill')
     language = (language or '').strip().lower()
     supported_languages = {'python'} if skill == 'pdf_to_problem_packs' else (
-        {'cpp', 'python'} if skill == 'problem_solution' else set()
+        {'cpp', 'python', 'scratch'} if skill == 'problem_solution' else set()
     )
     if language and language not in supported_languages:
         raise HTTPException(400, '不支持的语言分支')
@@ -459,6 +471,10 @@ async def create(
             from app.solution_python_spec import bundle_missing as solution_python_bundle_missing
 
             missing = solution_python_bundle_missing()
+        elif language == 'scratch':
+            from app.solution_scratch_spec import bundle_missing as solution_scratch_bundle_missing
+
+            missing = solution_scratch_bundle_missing()
         else:
             missing = solution_bundle_missing()
         if missing:

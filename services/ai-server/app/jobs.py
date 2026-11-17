@@ -357,10 +357,15 @@ async def _worker():
                 meta = job.get('meta') or {}
                 language = str(meta.get('language') or '').strip().lower()
                 is_python = language == 'python'
+                is_scratch = language == 'scratch'
                 if is_python:
                     from app.solution_python_spec import bundle_missing as solution_python_bundle_missing
 
                     miss = solution_python_bundle_missing()
+                elif is_scratch:
+                    from app.solution_scratch_spec import bundle_missing as solution_scratch_bundle_missing
+
+                    miss = solution_scratch_bundle_missing()
                 else:
                     miss = solution_bundle_missing()
                 if miss:
@@ -370,6 +375,9 @@ async def _worker():
                 if is_python:
                     from app.skills.python_problem_solution import PythonProblemSolutionSkill
                     skill = PythonProblemSolutionSkill()
+                elif is_scratch:
+                    from app.skills.scratch_problem_solution import ScratchProblemSolutionSkill
+                    skill = ScratchProblemSolutionSkill()
                 else:
                     skill = get_skill(job['skill'])
                 src = ROOT / job_id / job['filename']

@@ -646,7 +646,7 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
 
 class DtojAiSolutionHandler extends DtojPageHandler {
     @param('pid', Types.PositiveInt)
-    @param('language', Types.Range(['cpp', 'python']))
+    @param('language', Types.Range(['cpp', 'python', 'scratch']))
     @param('model', Types.String, true)
     @query('trid', Types.ObjectId, true)
     async post(domainId: string, pid: number, language: string, model = '', trid?: ObjectId) {
@@ -655,6 +655,9 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         this.checkPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new Error('题目不存在');
+        if (language === 'scratch' && (!(pdoc.tag || []).includes('Scratch') || (pdoc.tag || []).includes('Scratch作品题'))) {
+            throw new Error('Scratch 积木题解仅支持 Scratch 编程题');
+        }
         if (trid) {
             const tdoc = await TrainingModel.get(domainId, trid);
             if (!tdoc || !TrainingModel.getPids(tdoc.dag).includes(pid)) throw new Error('训练课程与题目不匹配');

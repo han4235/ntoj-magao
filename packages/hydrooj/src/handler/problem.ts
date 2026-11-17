@@ -315,6 +315,8 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
     pdoc: ProblemDoc;
     udoc: User;
     psdoc: ProblemStatusDoc;
+    trainingLanguage = '';
+    trainingPythonTask = '';
 
     /** 置顶题解按参考答案对待：学生要先满分 AC 本题。出题人、教师与管理员不受限。 */
     canViewPinned() {
@@ -414,6 +416,8 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
             const tdoc = await training.get(domainId, trid);
             const inPlan = training.getPids(tdoc.dag).includes(this.pdoc.docId);
             if (!inPlan) throw new TrainingNotFoundError(domainId, trid);
+            this.trainingLanguage = String(tdoc.dtoj?.language || '');
+            this.trainingPythonTask = String(tdoc.dtoj?.pythonTask || '');
             const canBypass = this.user.own(tdoc) || this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
             if (!canBypass) {
                 this.checkPriv(PRIV.PRIV_USER_PROFILE);
@@ -478,6 +482,9 @@ export class ProblemDetailHandler extends ContestDetailBaseHandler {
             hasTopSolution: canManageSolution ? topCnt > 0 : undefined,
             discussionCount: dcnt,
             tdoc: this.tdoc,
+            trainingLanguage: this.trainingLanguage,
+            trainingPythonTask: this.trainingPythonTask,
+            pythonCodeLang: pythonCodeLangOf(this.pdoc),
             owner_udoc: (tid && this.tdoc.owner !== this.pdoc.owner) ? await user.getById(domainId, this.tdoc.owner) : null,
             mode: !tid ? 'normal'
                 : !this.tsdoc?.attend ? 'view'
@@ -628,6 +635,8 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
             ? Object.fromEntries(this.pdoc.config.langs.map((i) => [i, setting.langs[i]?.display || i]))
             : setting.SETTINGS_BY_KEY.codeLang.range;
         this.response.body.langRange = langRange;
+        this.response.body.preferredCodeLang = this.trainingLanguage === 'python'
+            && this.trainingPythonTask === 'program' ? pythonCodeLangOf(this.pdoc) : '';
         this.response.body.page_name = this.tdoc
             ? this.tdoc.rule === 'homework'
                 ? 'homework_detail_problem_submit'
@@ -823,10 +832,19 @@ function supportsGuidedSolution(lang = '', pythonKind = '', scratchKind = '') {
         || (lang === 'scratch' && scratchKind === 'program');
 }
 
+function pythonCodeLangOf(pdoc: ProblemDoc) {
+    if (!pdoc.config || typeof pdoc.config !== 'object' || !Array.isArray(pdoc.config.langs)) return '';
+    return pdoc.config.langs.find((lang) => lang === 'py.py3')
+        || pdoc.config.langs.find((lang) => lang.startsWith('py.'))
+        || '';
+}
+
 export class ProblemEditHandler extends ProblemManageHandler {
     async get() {
         this.response.body.additional_file = sortFiles(this.pdoc.additional_file || []);
         this.response.body.statementLangs = this.ctx.i18n.langs(false);
+        this.response.body.trainingLanguage = this.trainingLanguage;
+        this.response.body.trainingPythonTask = this.trainingPythonTask;
         const [guideDoc, pinnedDocs] = await Promise.all([
             problem.get(this.pdoc.domainId, this.pdoc.docId, ['guidedSolution']),
             solution.getMulti(this.pdoc.domainId, this.pdoc.docId, { top: true }).toArray(),

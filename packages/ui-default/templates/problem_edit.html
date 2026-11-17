@@ -269,7 +269,8 @@
     <div class="qs-problem-sheet">
       {% set tags = pdoc['tag']|default([]) %}
       {% set displayTags = tags|join(', ')|replace('教学题', 'Python作品题') %}
-      {% set problemLang = 'scratch' if 'Scratch' in tags else ('python' if ('Python' in tags or 'Python作品题' in tags or '教学题' in tags or 'Turtle作品' in tags or '海龟绘图' in tags) else 'cpp') %}
+      {% set coursePython = trainingLanguage == 'python' and trainingPythonTask == 'program' %}
+      {% set problemLang = 'scratch' if 'Scratch' in tags else ('python' if (coursePython or 'Python' in tags or 'Python作品题' in tags or '教学题' in tags or 'Turtle作品' in tags or '海龟绘图' in tags) else 'cpp') %}
       {% set pythonKind = 'teach' if ('Python作品题' in tags or '教学题' in tags) else ('turtle' if ('Turtle作品' in tags or '海龟绘图' in tags or 'Turtle' in tags) else 'program') %}
       {% set scratchKind = 'work' if 'Scratch作品题' in tags else 'program' %}
       {% set guidedEnabled = problemLang == 'cpp' or (problemLang == 'python' and pythonKind == 'program') or (problemLang == 'scratch' and scratchKind == 'program') %}

@@ -228,7 +228,7 @@
       </li>
       {% endif %}
       {% endif %}
-      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_edit' %} active{% endif %}" href="{{ url('problem_edit', pid=pdoc.pid|default(pdoc.docId)) }}">
+      <li class="menu__item"><a class="menu__link{% if page_name == 'problem_edit' %} active{% endif %}" href="{{ url('problem_edit', pid=pdoc.pid|default(pdoc.docId), query={trid:handler.args.trid} if handler.args.trid else {}) }}">
         <span class="icon icon-edit"></span> {{ _('Edit') }}
       </a></li>
       {% if not pdoc.reference %}

@@ -210,6 +210,7 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
     const { Provider, store } = await loadReactRedux(ScratchpadReducer);
     let cacheKey = `${UserContext._id}/${UiContext.pdoc.domainId}/${UiContext.pdoc.docId}`;
     if (UiContext.tdoc?._id) cacheKey += `@${UiContext.tdoc._id}`;
+    if (UiContext.trainingId) cacheKey += `@training/${UiContext.trainingId}`;
     try {
       const draft = await (await openDB).get('scratchpad-drafts', cacheKey);
       if (draft) {

@@ -293,6 +293,26 @@
     .dtoj-bank-bar form { flex-wrap: wrap; }
     .dtoj-bank-toggle { margin-left: 0; }
   }
+  .dtoj-bank-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 1rem;
+    padding: 0 1.25rem;
+    border-bottom: 1px solid rgba(100, 116, 139, .2);
+  }
+  .dtoj-bank-tabs a {
+    padding: .7rem .3rem;
+    border-bottom: 2px solid transparent;
+    color: inherit;
+  }
+  .dtoj-bank-tabs a:hover,
+  .dtoj-bank-tabs a[aria-current="page"] {
+    color: #2451c6;
+  }
+  .dtoj-bank-tabs a[aria-current="page"] {
+    border-bottom-color: currentColor;
+    font-weight: 700;
+  }
 </style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
@@ -304,6 +324,7 @@
             <form method="get" action="{{ url('dtoj_problems') }}">
               <input type="hidden" name="q" value="{{ q }}">
               {% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
+              {% if activeKind %}<input type="hidden" name="kind" value="{{ activeKind }}">{% endif %}
               {% if not showTags %}<input type="hidden" name="tags" value="0">{% endif %}
               <select name="diff" aria-label="难度" onchange="this.form.submit()">
                 <option value="">全部难度</option>
@@ -321,6 +342,11 @@
             </form>
             <a class="dtoj-bank-toggle" href="{{ url('dtoj_problems') }}{% if toggleQs %}?{{ toggleQs }}{% endif %}">{% if showTags %}收起标签{% else %}展开标签{% endif %}</a>
           </div>
+          <nav class="dtoj-bank-tabs" aria-label="题型">
+            {% for tab in kindTabs %}
+            <a href="{{ url('dtoj_problems') }}{% if tab.qs %}?{{ tab.qs }}{% endif %}"{% if tab.id == activeKind %} aria-current="page"{% endif %}>{{ tab.label }}</a>
+            {% endfor %}
+          </nav>
           {% if problems.length %}
           <div class="dtoj-bank-scroll">
             <table class="dtoj-bank-table">
@@ -331,7 +357,7 @@
                   <th class="dtoj-bank-name">题目名称</th>
                   {% if showTags %}<th>标签</th>{% endif %}
                   <th class="dtoj-bank-diff"{% if sort == 'easy' %} aria-sort="ascending"{% elif sort == 'hard' %} aria-sort="descending"{% endif %}>
-                    <a href="{{ url('dtoj_problems') }}?q={{ q }}&diff={{ diff }}&sort={{ 'hard' if sort == 'easy' else 'easy' }}{% if tag %}&tag={{ tag }}{% endif %}{% if not showTags %}&tags=0{% endif %}">难度<span class="dtoj-bank-sort" aria-hidden="true"><i class="up{% if sort == 'easy' %} is-on{% endif %}"></i><i class="down{% if sort == 'hard' %} is-on{% endif %}"></i></span></a>
+                    <a href="{{ url('dtoj_problems') }}?q={{ q }}&diff={{ diff }}&sort={{ 'hard' if sort == 'easy' else 'easy' }}{% if tag %}&tag={{ tag }}{% endif %}{% if activeKind %}&kind={{ activeKind }}{% endif %}{% if not showTags %}&tags=0{% endif %}">难度<span class="dtoj-bank-sort" aria-hidden="true"><i class="up{% if sort == 'easy' %} is-on{% endif %}"></i><i class="down{% if sort == 'hard' %} is-on{% endif %}"></i></span></a>
                   </th>
                   <th>通过率</th>
                 </tr>
@@ -348,7 +374,7 @@
                     <span class="dtoj-bank-tags{% if p.tags.length > 1 %} has-two-tags{% endif %}">
                       {% for name in p.tags %}
                       {% if loop.index <= 2 %}
-                      <a class="dtoj-bank-tag" href="{{ url('dtoj_problems') }}?tag={{ name }}&diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if not showTags %}&tags=0{% endif %}" title="{{ name }}"><span>{{ name }}</span></a>
+                      <a class="dtoj-bank-tag" href="{{ url('dtoj_problems') }}?tag={{ name }}&diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if activeKind %}&kind={{ activeKind }}{% endif %}{% if not showTags %}&tags=0{% endif %}" title="{{ name }}"><span>{{ name }}</span></a>
                       {% endif %}
                       {% endfor %}
                     </span>
@@ -379,7 +405,8 @@
           <form class="dtoj-bank-search" method="get" action="{{ url('dtoj_problems') }}">
             <input type="hidden" name="diff" value="{{ diff }}">
             <input type="hidden" name="sort" value="{{ sort }}">
-            {% if not showTags %}<input type="hidden" name="tags" value="0">{% endif %}
+            {% if activeKind %}<input type="hidden" name="kind" value="{{ activeKind }}">{% endif %}
+              {% if not showTags %}<input type="hidden" name="tags" value="0">{% endif %}
             {% if tag %}<input type="hidden" name="tag" value="{{ tag }}">{% endif %}
             <input name="q" value="{{ q }}" placeholder="搜索题号、名称或标签" aria-label="搜索题号、名称或标签">
             <button type="submit" aria-label="搜索"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10.2 10.2L13 13" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></button>
@@ -420,16 +447,16 @@
         <section class="dtoj-panel">
           <div class="dtoj-bank-cathead">
             <h2>分类</h2>
-            <a href="{{ url('dtoj_problems') }}?diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if not showTags %}&tags=0{% endif %}">按主题筛选</a>
+            <a href="{{ url('dtoj_problems') }}?diff={{ diff }}&sort={{ sort }}&q={{ q }}{% if activeKind %}&kind={{ activeKind }}{% endif %}{% if not showTags %}&tags=0{% endif %}">按主题筛选</a>
           </div>
           <div class="dtoj-bank-cats">
             {% for cat in categories %}
             <div class="dtoj-bank-cat">
-              <a class="{% if cat.name in selectedCategories %}is-on{% endif %}" href="{{ url('dtoj_problems', query={q: 'category:' ~ cat.name ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, tags: '0'} if not showTags else {q: 'category:' ~ cat.name ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort}) }}">{{ cat.name }}</a>
+              <a class="{% if cat.name in selectedCategories %}is-on{% endif %}" href="{{ url('dtoj_problems', query={q: 'category:' ~ cat.name ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, kind: activeKind, tags: '0'} if not showTags else {q: 'category:' ~ cat.name ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, kind: activeKind}) }}">{{ cat.name }}</a>
               {% if cat.children.length %}
               <div class="dtoj-bank-sub">
                 {% for sub in cat.children %}
-                <a class="{% if sub in selectedCategories %}is-on{% endif %}" href="{{ url('dtoj_problems', query={q: 'category:' ~ sub ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, tags: '0'} if not showTags else {q: 'category:' ~ sub ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort}) }}">{{ sub }}</a>
+                <a class="{% if sub in selectedCategories %}is-on{% endif %}" href="{{ url('dtoj_problems', query={q: 'category:' ~ sub ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, kind: activeKind, tags: '0'} if not showTags else {q: 'category:' ~ sub ~ (' ' ~ searchText if searchText else ''), diff: diff, sort: sort, kind: activeKind}) }}">{{ sub }}</a>
                 {% endfor %}
               </div>
               {% endif %}

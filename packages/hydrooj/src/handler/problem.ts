@@ -833,7 +833,8 @@ function supportsGuidedSolution(lang = '', pythonKind = '', scratchKind = '') {
 }
 
 function pythonCodeLangOf(pdoc: ProblemDoc) {
-    if (!pdoc.config || typeof pdoc.config !== 'object' || !Array.isArray(pdoc.config.langs)) return '';
+    // A missing langs list means all languages are accepted; use Python as the course default.
+    if (!pdoc.config || typeof pdoc.config !== 'object' || !Array.isArray(pdoc.config.langs)) return 'py.py3';
     return pdoc.config.langs.find((lang) => lang === 'py.py3')
         || pdoc.config.langs.find((lang) => lang.startsWith('py.'))
         || '';

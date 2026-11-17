@@ -3,18 +3,29 @@
 {% endif %}
 {% set _isTeachProject = 'Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([])) %}
 {% set _isTurtleProject = 'Turtle作品' in (pdoc.tag|default([])) %}
-{% set _isScratchProblem = 'Scratch' in (pdoc.tag|default([])) %}
 {% set _isScratchWork = 'Scratch作品题' in (pdoc.tag|default([])) %}
+{% set _isScratchProgram = 'Scratch' in (pdoc.tag|default([])) and not _isScratchWork %}
+{% set _isScratchProblem = _isScratchWork or _isScratchProgram %}
 {% set _isProjectProblem = _isTurtleProject or _isTeachProject or _isScratchWork %}
-{% if page_name == 'problem_detail' and _isScratchProblem
+{% if page_name == 'problem_detail' and _isScratchWork
   and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
   and (not tdoc or (tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK))) %}
 <div class="dtoj-side-submit-card scratchpad--hide">
-  <a class="dtoj-side-submit" href="{{ url('dtoj_scratch_problem_editor', pid=pdoc.pid|default(pdoc.docId)) }}">
+  <a class="dtoj-side-submit" href="{{ url('dtoj_scratch_problem_editor', pid=pdoc.pid|default(pdoc.docId)) }}" target="_blank" rel="noopener">
+    <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg>
+    进入 Scratch 编辑器保存作品
+  </a>
+  <div class="dtoj-side-submit-hint">打开图形化编辑器创作并保存 Scratch 作品。</div>
+</div>
+{% elif page_name == 'problem_detail' and _isScratchProgram
+  and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
+  and (not tdoc or (tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK))) %}
+<div class="dtoj-side-submit-card scratchpad--hide">
+  <a class="dtoj-side-submit" href="{{ url('dtoj_scratch_problem_editor', pid=pdoc.pid|default(pdoc.docId)) }}" target="_blank" rel="noopener">
     <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true"><path d="M4 2.2l8 4.8-8 4.8V2.2z" fill="currentColor"/></svg>
     进入 Scratch 编辑器
   </a>
-  <div class="dtoj-side-submit-hint">{% if _isScratchWork %}打开图形化编辑器创作并保存 Scratch 作品。{% else %}打开图形化编辑器完成 Scratch 编程题。{% endif %}</div>
+  <div class="dtoj-side-submit-hint">打开图形化编辑器完成 Scratch 编程题。</div>
 </div>
 {% elif page_name == 'problem_detail' and (_isTurtleProject or _isTeachProject)
   and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM)
@@ -70,8 +81,8 @@
     {% endif %}
     {% if page_name == 'problem_detail' %}
     {% if _isScratchProblem and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) %}
-      <li class="menu__item scratchpad--hide"><a class="menu__link highlight" href="{{ url('dtoj_scratch_problem_editor', pid=pdoc.pid|default(pdoc.docId)) }}">
-        <span class="icon icon-enlarge"></span> 进入 Scratch 编辑器
+      <li class="menu__item scratchpad--hide"><a class="menu__link highlight" href="{{ url('dtoj_scratch_problem_editor', pid=pdoc.pid|default(pdoc.docId)) }}" target="_blank" rel="noopener">
+        <span class="icon icon-enlarge"></span> {% if _isScratchWork %}进入 Scratch 作品编辑器{% else %}进入 Scratch 编辑器{% endif %}
       </a></li>
     {% elif not _isScratchProblem and handler.user.hasPerm(perm.PERM_SUBMIT_PROBLEM) and handler.ctx.setting.get('ui-default.enableScratchpad') %}
       <li class="menu__item scratchpad--hide nojs--hide"><a class="menu__link highlight" name="problem-sidebar__open-scratchpad" href="javascript:;" data-global-hotkey="alt+e">
@@ -201,12 +212,12 @@
               onsubmit='return confirm("AI 将按你选择的题解规范生成题解，并自动作为置顶题解发布，过程需要几分钟，确定生成吗？");'>
           <input type="hidden" name="model" value="" data-dtoj-ai-model-value>
           <label for="dtoj-ai-solution-language" style="display:flex;align-items:center;gap:8px;padding:8px 12px;color:#526176;font-size:13px;">
-            {% if _isScratchProblem and not _isScratchWork %}题解形式{% else %}题解语言{% endif %}
+            {% if _isScratchProblem %}题解形式{% else %}题解语言{% endif %}
             <select id="dtoj-ai-solution-language" name="language" required style="min-width:0;flex:1;padding:7px;border:1px solid #dbe4ef;border-radius:8px;background:#fff;color:#26354b;">
               <option value="" selected disabled>请选择</option>
               <option value="cpp">C++ 分档题解</option>
               <option value="python">Python 完整题解</option>
-              {% if _isScratchProblem and not _isScratchWork %}<option value="scratch">Scratch 积木题解</option>{% endif %}
+              {% if _isScratchProblem %}<option value="scratch">Scratch 积木题解</option>{% endif %}
             </select>
           </label>
           <button type="submit" class="menu__link" name="problem-sidebar__ai-solution">

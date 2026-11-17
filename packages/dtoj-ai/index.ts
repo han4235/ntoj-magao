@@ -655,9 +655,8 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         this.checkPerm(PERM.PERM_EDIT_PROBLEM_SOLUTION);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new Error('题目不存在');
-        if (language === 'scratch' && (!(pdoc.tag || []).includes('Scratch') || (pdoc.tag || []).includes('Scratch作品题'))) {
-            throw new Error('Scratch 积木题解仅支持 Scratch 编程题');
-        }
+        const isScratchProblem = (pdoc.tag || []).some((tag) => ['Scratch', 'Scratch作品题'].includes(tag));
+        if (language === 'scratch' && !isScratchProblem) throw new Error('Scratch 积木题解仅支持 Scratch 题目');
         if (trid) {
             const tdoc = await TrainingModel.get(domainId, trid);
             if (!tdoc || !TrainingModel.getPids(tdoc.dag).includes(pid)) throw new Error('训练课程与题目不匹配');

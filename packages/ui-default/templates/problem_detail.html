@@ -1,11 +1,18 @@
 {% extends "layout/basic.html" %}
 {% block content %}
+{% set problemTags = pdoc.tag|default([]) %}
+{% set coursePython = trainingLanguage == 'python' and trainingPythonTask == 'program' %}
+{% set pythonProblem = coursePython or 'Python' in problemTags or 'Python作品题' in problemTags or '教学题' in problemTags or 'Turtle作品' in problemTags or '海龟绘图' in problemTags %}
+{% set pythonArtwork = 'Python作品题' in problemTags or '教学题' in problemTags %}
 <script>
 {{ set(UiContext, {
   problemId: pdoc.pid|default(pdoc.docId),
   problemNumId: pdoc.docId,
-  codeLang: 'py.py3' if ('Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) else handler.user.codeLang,
-  codeTemplate: '' if ('Python作品题' in (pdoc.tag|default([])) or '教学题' in (pdoc.tag|default([]))) else handler.user.codeTemplate,
+  codeLang: pythonCodeLang if (pythonProblem and pythonCodeLang) else ('py.py3' if pythonArtwork else handler.user.codeLang),
+  codeTemplate: '' if pythonProblem else handler.user.codeTemplate,
+  trainingId: handler.args.trid or '',
+  trainingLanguage: trainingLanguage,
+  trainingPythonTask: trainingPythonTask,
   pdoc: pdoc
 }) }}
 {% if tdoc %}
@@ -26,7 +33,7 @@
   {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId + "&tid=" + tdoc.docId) }}
 {% else %}
   {{ set(UiContext, 'canViewRecord', true) }}
-  {{ set(UiContext, 'postSubmitUrl', url('problem_submit', pid=pdoc.docId)) }}
+  {{ set(UiContext, 'postSubmitUrl', url('problem_submit', pid=pdoc.docId, query={trid:handler.args.trid} if handler.args.trid else {})) }}
   {{ set(UiContext, 'getSubmissionsUrl', url('record_main', query={fullStatus:'true', pid:pdoc.docId, trid:handler.args.trid} if handler.args.trid else {fullStatus:'true', pid:pdoc.docId})) }}
   {{ set(UiContext, 'getRecordDetailUrl', url('record_detail', rid='{rid}')) }}
   {{ set(UiContext, 'pretestConnUrl', "record-conn?pretest=1&uidOrName=" + handler.user._id + "&pid=" + pdoc.docId + "&domainId=" + handler.args.domainId) }}

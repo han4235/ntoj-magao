@@ -8,6 +8,7 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {{ set(UiContext, 'pdoc', pdoc) }}
+{{ set(UiContext, 'codeLang', preferredCodeLang or handler.user.codeLang) }}
 {% include "dtoj_style.html" %}
 <style>
   /* 语言选择。languageselect 会渲染两个下拉（语言 / 版本），各带一份「代码语言」标签，
@@ -236,7 +237,7 @@
                       label:'Code language',
                       options:langRange,
                       name:'lang',
-                      value:handler.user.codeLang
+                      value:preferredCodeLang or handler.user.codeLang
                     }) }}
                 </div>
                 <div class="nojs--hide" id="codelang-selector"></div>

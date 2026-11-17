@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DtojDataHandler, DtojPageHandler, queryString } from 'dtoj-ui';
 import {
     AccessDeniedError, Context, db, DomainModel, ObjectId, param,
-    PERM, PRIV, StorageModel,
+    PERM, PRIV, ProblemModel, SettingModel, StorageModel,
     TrainingModel, Types, UserModel, ValidationError } from 'hydrooj';
 import {
     canOpenScratchLesson, canReadScratchSubmission, canReviewScratchSubmission, scratchLessonCompletionState,
@@ -66,6 +66,7 @@ function scratchDisplayJpeg(source: Buffer, width: number): Promise<Buffer | nul
 const LESSON_COLL = 'dtoj_scratch_lesson';
 const COURSE_COLL = 'dtoj_scratch_course';
 const SUBMISSION_COLL = 'dtoj_scratch_submission';
+const PROBLEM_SUBMISSION_COLL = 'dtoj_scratch_problem_submission';
 const PROGRESS_COLL = 'dtoj_scratch_progress';
 const MAX_FEEDBACK_LENGTH = 12000;
 const MAX_PREVIEW_BYTES = 5 * 1024 * 1024;
@@ -273,6 +274,21 @@ interface ScratchSubmissionDoc {
     updatedAt: Date;
 }
 
+interface ScratchProblemSubmissionDoc {
+    _id: ObjectId;
+    domainId: string;
+    pid: number;
+    uid: number;
+    version: number;
+    requestId: string;
+    projectPath: string;
+    previewPath?: string;
+    projectSize: number;
+    status: 'draft' | 'submitted';
+    createdAt: Date;
+    updatedAt: Date;
+}
+
 interface ScratchProgressDoc {
     _id: ObjectId;
     domainId: string;
@@ -296,12 +312,37 @@ declare module 'hydrooj' {
         dtoj_scratch_course: ScratchCourseRegistryDoc;
         dtoj_scratch_lesson: ScratchLessonDoc;
         dtoj_scratch_submission: ScratchSubmissionDoc;
+        dtoj_scratch_problem_submission: ScratchProblemSubmissionDoc;
         dtoj_scratch_progress: ScratchProgressDoc;
     }
 }
 
 let indexPromise: Promise<void> | undefined;
+let problemSubmissionIndexPromise: Promise<void> | undefined;
 const seedByDomain = new Map<string, Promise<void>>();
+
+async function ensureProblemSubmissionIndexes() {
+    problemSubmissionIndexPromise ||= Promise.all([
+        db.collection(PROBLEM_SUBMISSION_COLL).createIndex(
+            { domainId: 1, pid: 1, uid: 1, version: 1 }, { unique: true },
+        ),
+        db.collection(PROBLEM_SUBMISSION_COLL).createIndex(
+            { domainId: 1, pid: 1, uid: 1, requestId: 1 }, { unique: true },
+        ),
+    ]).then(() => undefined);
+    return problemSubmissionIndexPromise;
+}
+
+async function getScratchProblem(domainId: string, pid: string | number, user: any) {
+    const pdoc = await ProblemModel.get(domainId, pid);
+    const tags = pdoc?.tag || [];
+    if (!pdoc || !tags.includes('Scratch')
+        || (pdoc.hidden && !user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN))
+        || !ProblemModel.canViewBy(pdoc, user)) {
+        throw new AccessDeniedError();
+    }
+    return pdoc;
+}
 
 async function ensureIndexes() {
     indexPromise ||= Promise.all([
@@ -1929,6 +1970,170 @@ class ScratchStepStartSaveHandler extends DtojPageHandler {
     }
 }
 
+class ScratchProblemEditorHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    async get(domainId: string, pid: string | number) {
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const isWork = (pdoc.tag || []).includes('Scratch作品题');
+        this.view(isWork ? 'dtoj_scratch_problem_work' : 'dtoj_scratch_problem_program', {
+            pageName: 'dtoj_training_scratch',
+            lesson: { title: pdoc.title },
+            editorType: 'problem',
+            judgeSubmitUrl: isWork ? '' : this.url('problem_submit', { pid: pdoc.docId }),
+            recordListUrl: this.url('record_main', { query: { pid: pdoc.docId, uidOrName: this.user._id } }),
+            saveUrl: this.url('dtoj_scratch_problem_save', { pid: pdoc.docId }),
+            loadUrl: this.url('dtoj_scratch_problem_project', { pid: pdoc.docId }),
+            assetBaseUrl: this.url('dtoj_scratch_problem_asset', {
+                pid: pdoc.docId, assetId: 'ASSET_ID', format: 'FORMAT',
+            }),
+            backUrl: this.url('problem_detail', { pid: pdoc.pid || pdoc.docId }),
+            startingProjectVersion: 0,
+            demo: false,
+            previewOnly: false,
+            canSaveStart: false,
+        });
+    }
+}
+
+class ScratchProblemProjectHandler extends DtojPageHandler {
+    @param('pid', Types.ProblemId)
+    async get(domainId: string, pid: string | number) {
+        this.response.template = null;
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const submission = await db.collection(PROBLEM_SUBMISSION_COLL).findOne(
+            { domainId, pid: pdoc.docId, uid: this.user._id }, { sort: { version: -1 } },
+        ) as ScratchProblemSubmissionDoc | null;
+        if (!submission?.projectPath) {
+            this.response.status = 204;
+            return;
+        }
+        this.response.type = 'application/octet-stream';
+        this.response.body = normalizeScratchProject(await readStorage(submission.projectPath));
+    }
+}
+
+class ScratchProblemSaveHandler extends DtojPageHandler {
+    @param('pid', Types.ProblemId)
+    @param('action', Types.Name)
+    @param('requestId', Types.String)
+    async post(domainId: string, pid: string | number, action: string, requestId: string) {
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        if (action !== 'draft' && action !== 'submit') throw new ValidationError('action');
+        if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new ValidationError('requestId');
+        await ensureProblemSubmissionIndexes();
+        const query = { domainId, pid: pdoc.docId, uid: this.user._id };
+        const prior = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({ ...query, requestId }) as ScratchProblemSubmissionDoc | null;
+        if (prior) {
+            this.response.body = { ok: true, id: prior._id.toHexString(), version: prior.version, duplicate: true };
+            return;
+        }
+        const project = this.request.files?.file;
+        if (!project || !/\.sb3$/i.test(String(project.originalFilename || ''))) {
+            throw new ValidationError('file', null, '请选择有效的 .sb3 Scratch 项目。');
+        }
+        if (project.size > SCRATCH_PROJECT_MAX_BYTES) throw new ValidationError('file', null, 'Scratch 项目不能超过 20 MB。');
+        await validateUploadedProject(project.filepath, project.size);
+        const rawPreview = this.request.files?.preview;
+        const preview = Array.isArray(rawPreview) ? rawPreview[0] : rawPreview;
+        if (action === 'submit' && !preview) throw new ValidationError('preview', null, '提交作品时请同时上传舞台预览图。');
+        if (preview && (preview.size > MAX_PREVIEW_BYTES || preview.size <= 0)) {
+            throw new ValidationError('preview', null, '预览图不能超过 5 MB。');
+        }
+        if (preview) {
+            const header = Buffer.alloc(8);
+            const fd = await fs.open(preview.filepath, 'r');
+            try {
+                await fd.read(header, 0, header.length, 0);
+            } finally {
+                await fd.close();
+            }
+            if (!header.equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))) {
+                throw new ValidationError('preview', null, '预览图必须是 PNG 文件。');
+            }
+        }
+        let submission: ScratchProblemSubmissionDoc | undefined;
+        /* eslint-disable no-await-in-loop */
+        for (let attempt = 0; attempt < 5; attempt++) {
+            const last = await db.collection(PROBLEM_SUBMISSION_COLL).findOne(query, { sort: { version: -1 } }) as ScratchProblemSubmissionDoc | null;
+            const version = (last?.version || 0) + 1;
+            const root = `scratch-problem/${domainId}/${pdoc.docId}/${this.user._id}/${randomUUID()}`;
+            const projectPath = `${root}/project.sb3`;
+            const previewPath = preview ? `${root}/preview.png` : undefined;
+            const now = new Date();
+            const candidate: ScratchProblemSubmissionDoc = {
+                _id: new ObjectId(), domainId, pid: pdoc.docId, uid: this.user._id,
+                version, requestId, projectPath, ...(previewPath ? { previewPath } : {}),
+                projectSize: project.size, status: action === 'submit' ? 'submitted' : 'draft',
+                createdAt: now, updatedAt: now,
+            };
+            try {
+                await StorageModel.put(projectPath, project.filepath, this.user._id);
+                if (preview && previewPath) await StorageModel.put(previewPath, preview.filepath, this.user._id);
+                await db.collection(PROBLEM_SUBMISSION_COLL).insertOne(candidate);
+                submission = candidate;
+                break;
+            } catch (error: any) {
+                await StorageModel.del([projectPath, ...(previewPath ? [previewPath] : [])], this.user._id).catch(() => {});
+                if (error?.code !== 11000) throw error;
+                const duplicate = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({ ...query, requestId }) as ScratchProblemSubmissionDoc | null;
+                if (duplicate) {
+                    this.response.body = { ok: true, id: duplicate._id.toHexString(), version: duplicate.version, duplicate: true };
+                    return;
+                }
+            }
+        }
+        /* eslint-enable no-await-in-loop */
+        if (!submission) throw new ValidationError('file', null, '作品保存冲突过多，请重新保存。');
+        this.response.body = { ok: true, id: submission._id.toHexString(), version: submission.version, status: submission.status };
+    }
+}
+
+class ScratchProblemAssetHandler extends DtojPageHandler {
+    @param('pid', Types.ProblemId)
+    @param('assetId', Types.String)
+    @param('format', Types.Name)
+    async prepare(domainId: string, pid: string | number, assetId: string, format: string) {
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        if (!/^[a-zA-Z0-9_-]{1,100}$/.test(assetId) || !/^(?:json|svg|png|wav|sb3)$/.test(format)) {
+            throw new ValidationError('assetId');
+        }
+        this.args.scratchProblemAssetPath = [
+            'scratch-problem', domainId, String(pdoc.docId), String(this.user._id),
+            'assets', `${assetId}.${format}`,
+        ].join('/');
+        this.args.scratchProblemAssetFormat = format;
+    }
+
+    async get() {
+        const pathValue = this.args.scratchProblemAssetPath;
+        if (!await StorageModel.getMeta(pathValue)) {
+            this.response.status = 404;
+            return;
+        }
+        this.response.body = await StorageModel.get(pathValue);
+        const typeByFormat: Record<string, string> = {
+            json: 'application/json', svg: 'image/svg+xml', png: 'image/png', wav: 'audio/wav', sb3: 'application/octet-stream',
+        };
+        this.response.type = typeByFormat[this.args.scratchProblemAssetFormat] || 'application/octet-stream';
+        this.response.addHeader('Cache-Control', 'private, max-age=3600');
+    }
+
+    async post() {
+        const file = this.request.files?.file;
+        if (!file || file.size > 10 * 1024 * 1024 || file.size <= 0) throw new ValidationError('file');
+        await StorageModel.put(this.args.scratchProblemAssetPath, file.filepath, this.user._id);
+        this.response.body = { status: 'ok' };
+    }
+}
+
 class ScratchEditorHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('lessonId', Types.ObjectId)
@@ -2954,6 +3159,13 @@ class ScratchReviewItemHandler extends DtojPageHandler {
 }
 
 export async function applyScratch(ctx: Context) {
+    SettingModel.langs.scratch ||= {
+        key: 'scratch', display: 'Scratch 3', code_file: 'project.sb3',
+        execute: '/usr/bin/node /usr/local/lib/hydro-scratch/judge.cjs project.sb3',
+        isBinary: true, highlight: 'plaintext', monaco: 'plaintext',
+        time_limit_rate: 3, memory_limit_rate: 2, process_limit: 64,
+        address_space_limit: false, hidden: false, remote: false,
+    };
     registerScratchPlan(ctx);
     ctx.Route('dtoj_scratch_training', '/training/scratch', ScratchTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_scratch_review', '/training/scratch/review', ScratchReviewHandler, PERM.PERM_EDIT_TRAINING);
@@ -2989,6 +3201,22 @@ export async function applyScratch(ctx: Context) {
     ctx.Route(
         'dtoj_scratch_step_start_save', '/training/scratch/:tid/lesson/:lessonId/step-start/:blockId/:stepIndex',
         ScratchStepStartSaveHandler, PERM.PERM_VIEW_TRAINING,
+    );
+    ctx.Route(
+        'dtoj_scratch_problem_editor', '/p/:pid/scratch-editor',
+        ScratchProblemEditorHandler, PERM.PERM_VIEW_PROBLEM,
+    );
+    ctx.Route(
+        'dtoj_scratch_problem_project', '/p/:pid/scratch-project',
+        ScratchProblemProjectHandler, PERM.PERM_VIEW_PROBLEM,
+    );
+    ctx.Route(
+        'dtoj_scratch_problem_save', '/p/:pid/scratch-save',
+        ScratchProblemSaveHandler, PERM.PERM_VIEW_PROBLEM,
+    );
+    ctx.Route(
+        'dtoj_scratch_problem_asset', '/p/:pid/scratch-asset/:assetId/:format',
+        ScratchProblemAssetHandler, PERM.PERM_VIEW_PROBLEM,
     );
     ctx.Route(
         'dtoj_scratch_editor', '/training/scratch/:tid/lesson/:lessonId/editor',

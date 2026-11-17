@@ -64,4 +64,8 @@ RUN corepack enable \
  && cp install/docker/judge/entrypoint.sh /root/entrypoint.sh \
  && chmod +x /root/entrypoint.sh
 
+RUN mkdir -p /usr/local/lib/hydro-scratch \
+ && npm install --prefix /usr/local/lib/hydro-scratch --omit=dev @scratch/scratch-vm@15.3.0 @scratch/scratch-storage@15.3.0 \
+ && cp packages/dtoj-scratch-editor-runtime/judge.cjs /usr/local/lib/hydro-scratch/judge.cjs
+
 ENTRYPOINT ["/root/entrypoint.sh"]

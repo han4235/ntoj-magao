@@ -15,6 +15,7 @@
     const demo = workspace.dataset.demo === '1';
     const previewOnly = workspace.dataset.previewOnly === '1';
     const saveStart = workspace.dataset.saveMode === 'start';
+    const problemEditor = workspace.dataset.editorType === 'problem';
     let editorState;
     let vm;
 
@@ -47,7 +48,7 @@
 
     function installMaHaoStorage(storage, readOnly = false) {
         const imageAndSound = [storage.AssetType.ImageBitmap, storage.AssetType.ImageVector, storage.AssetType.Sound];
-        storage.addWebStore(imageAndSound, asset => assetUrl(asset.assetId, asset.dataFormat));
+        if (assetPattern) storage.addWebStore(imageAndSound, asset => assetUrl(asset.assetId, asset.dataFormat));
         storage.addWebStore(imageAndSound, assetCdnUrl);
         const originalStore = storage.store.bind(storage);
         storage.store = async function (assetType, dataFormat, data, assetId) {
@@ -120,12 +121,14 @@
 
     async function saveWork(action, fromGui) {
         if (!vm) throw new Error('Scratch 编辑器还没有准备好。');
+        const judgeSubmitUrl = workspace.dataset.judgeSubmitUrl;
+        const judging = action === 'submit' && !!judgeSubmitUrl;
         const projectBlob = await vm.saveProjectSb3();
         if (projectBlob.size > 20 * 1024 * 1024) throw new Error('项目文件超过 20 MB，请压缩素材后再保存。');
         const preview = await previewBlob();
-        if (action === 'submit' && !preview) throw new Error('没有捕获到舞台预览图，请稍后重试。');
+        if (action === 'submit' && !judging && !preview) throw new Error('没有捕获到舞台预览图，请稍后重试。');
         const form = new FormData();
-        form.set('action', action);
+        form.set('action', judging ? 'draft' : action);
         form.set('requestId', newRequestId());
         form.set('startingProjectVersion', workspace.dataset.startProjectVersion || '0');
         form.set('file', new File([projectBlob], 'scratch-project.sb3', { type: 'application/x.scratch.sb3' }));
@@ -143,10 +146,28 @@
         let payload = {};
         try { payload = await response.json(); } catch { /* keep the HTTP error below */ }
         if (!response.ok || !payload.ok) throw new Error(payload.message || `保存失败（HTTP ${response.status}）`);
+        if (judging) {
+            const submission = new FormData();
+            submission.set('lang', 'scratch');
+            submission.set('file', new File([projectBlob], 'project.sb3', { type: 'application/x.scratch.sb3' }));
+            const judged = await fetch(judgeSubmitUrl, {
+                method: 'POST', body: submission, credentials: 'same-origin',
+                headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+            });
+            const result = await judged.json();
+            if (!judged.ok) throw new Error(result.message || '提交评测失败，请重试。');
+            if (result.url) window.location.assign(result.url);
+            else if (result.rid) window.location.assign(`/record/${result.rid}`);
+            else throw new Error('评测记录地址未返回，请查看提交记录。');
+            return result;
+        }
         if (!fromGui) {
-            setStatus(saveStart
+            const message = saveStart
                 ? '起始项目已更新。学生下次打开会看到这份。'
-                : (action === 'submit' ? `第 ${payload.version} 版已提交，等待教师审核。` : `草稿已保存（第 ${payload.version} 版）。`), 'success');
+                : problemEditor
+                    ? (action === 'submit' ? `第 ${payload.version} 版作品已提交。` : `第 ${payload.version} 版作品草稿已保存。`)
+                    : (action === 'submit' ? `第 ${payload.version} 版已提交，等待教师审核。` : `草稿已保存（第 ${payload.version} 版）。`);
+            setStatus(message, 'success');
         }
         return payload;
     }

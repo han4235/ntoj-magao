@@ -1,6 +1,51 @@
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="row">
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-config-page .dtoj-shell { max-width: 1280px; gap: 20px; }
+  .dtoj-config-back { margin: 0; }
+  .dtoj-config-back a { color: var(--muted); font-weight: 700; font-size: 14px; }
+  .dtoj-config-head h1 { margin: 0; color: var(--ink); font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: 30px; font-weight: 750; }
+  .dtoj-config-head p { margin: 8px 0 0; }
+  .dtoj-config-head a { color: var(--brand-deep); font-weight: 700; }
+  .dtoj-config-layout { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 20px; align-items: start; }
+  .dtoj-config-layout > .columns { width: auto; min-width: 0; float: none; padding: 0; }
+  .dtoj-config-page .section { margin: 0 0 18px; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: none; overflow: hidden; }
+  .dtoj-config-page .section__header { padding: 18px 20px; border-bottom: 1px solid var(--line); }
+  .dtoj-config-page .section__title { margin: 0; font-size: 18px; line-height: 1.4; font-weight: 700; color: var(--ink); }
+  .dtoj-config-page #ProblemConfig { padding: 20px; }
+  .dtoj-config-page .problem-config-allotment .split-view-view:first-child > div > .textbox { height: 100% !important; border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+  .dtoj-config-page .problem-config-form [class*="mantine-Text-root"],
+  .dtoj-config-page .problem-config-form [class*="mantine-SegmentedControl-label"],
+  .dtoj-config-page .problem-config-form [class*="mantine-Switch-label"] { font-size: 14px; }
+  .dtoj-config-page .side .problem-sidebar-testdata { height: auto; min-height: 0; max-height: 360px; overflow-y: auto; }
+  .dtoj-config-page .problem-config-form { font-family: inherit; color: var(--ink); font-size: 14px; }
+  .dtoj-config-page .problem-config-form .row { width: auto; margin-bottom: 12px; }
+  .dtoj-config-page .problem-config-form input { border-radius: 8px; font-family: inherit; font-size: 14px; }
+  .dtoj-config-page [class*="mantine-Button-root"] { min-height: 38px; padding: 0 16px; border-radius: 9px; background: var(--brand-deep); color: #fff; }
+  .dtoj-config-page [class*="mantine-Tabs-tab"] { font-size: 14px; font-weight: 600; }
+  .dtoj-config-page [class*="mantine-Tabs-tab"][data-active] { color: var(--brand-deep); border-color: var(--brand-deep); }
+  .dtoj-config-page .side .menu__link { color: var(--ink); padding: 11px 18px; font-size: 14px; }
+  .dtoj-config-page .side .menu__link:hover { color: var(--brand-deep); background: #eef3f8; }
+  .dtoj-config-page .side .menu__link.active { color: var(--brand-deep); background: #eaf0fb; border-color: transparent; }
+  .dtoj-config-page .nothing-placeholder { padding: 28px 18px; color: var(--muted); font-size: 14px; }
+  .dtoj-config-page .nothing-icon { display: none; }
+  .dtoj-config-page .files { overflow-x: auto; }
+  @media (max-width: 1100px) {
+    .dtoj-config-layout { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-config-sidebar { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  }
+  @media (max-width: 680px) {
+    .dtoj-config-page #ProblemConfig { padding: 12px; overflow-x: auto; }
+    .dtoj-config-page #ProblemConfig > div { min-width: 720px; }
+    .dtoj-config-sidebar { display: block; }
+    .dtoj-config-head h1 { font-size: 26px; }
+  }
+</style>
+<div class="row"><div class="medium-12 columns dtoj-page dtoj-home dtoj-config-page"><div class="dtoj-shell">
+<p class="dtoj-config-back"><a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">返回题目</a></p>
+<header class="dtoj-config-head"><h1>评测设置</h1><p><a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a></p></header>
+<div class="dtoj-config-layout">
   <div class="medium-9 columns">
     <div class="section">
       <div class="section__header">
@@ -12,7 +57,7 @@
       </div>
     </div>
   </div>
-  <div class="medium-3 columns">
+  <div class="medium-3 columns dtoj-config-sidebar">
     <div class="section side">
       <div class="section__header">
         <h1 class="section__title">{{ testdata.length|default(0) }} {{_('Testdata')}}</h1>
@@ -36,4 +81,5 @@
     {% include "partials/problem_sidebar.html" %}
   </div>
 </div>
+</div></div></div>
 {% endblock %}

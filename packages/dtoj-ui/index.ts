@@ -150,7 +150,7 @@ async function homeworkAssignOptions(domainId: string) {
     };
 }
 
-function parseObjectiveProblemConfig(value: any) {
+export function parseObjectiveProblemConfig(value: any) {
     try {
         const config = typeof value === 'string' ? yaml.load(value || '{}') : value;
         return config?.type === 'objective' && config.answers && typeof config.answers === 'object' ? config : null;

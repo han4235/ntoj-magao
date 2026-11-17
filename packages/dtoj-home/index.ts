@@ -2,7 +2,7 @@ import {
     Context, PERM, PRIV, ProblemModel, Types, ValidationError, moment, param,
 } from 'hydrooj';
 import {
-    DtojDataHandler, DtojPageHandler, dropEarlierRoutes, myPendingHomework, queryString,
+    DtojDataHandler, DtojPageHandler, dropEarlierRoutes, myPendingHomework, parseObjectiveProblemConfig, queryString,
 } from 'dtoj-ui';
 import { wikiGroups } from 'dtoj-wiki';
 import {
@@ -349,7 +349,8 @@ class DtojProblemHandler extends DtojDataHandler {
     @param('diff', Types.String, true)
     @param('sort', Types.String, true)
     @param('tags', Types.String, true)
-    async get(domainId: string, page = 1, q = '', tag = '', diff = '', sort = '', tags = '') {
+    @param('kind', Types.String, true)
+    async get(domainId: string, page = 1, q = '', tag = '', diff = '', sort = '', tags = '', kind = '') {
         const query: any = {};
         if (!this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
             query.$or = [
@@ -359,7 +360,7 @@ class DtojProblemHandler extends DtojDataHandler {
             ];
         }
         await this.ctx.parallel('problem/list', query, this, []);
-        const docs = await ProblemModel.getMulti(domainId, query).toArray();
+        const docs = await ProblemModel.getMulti(domainId, query, [...ProblemModel.PROJECTION_LIST, 'config']).toArray();
         const queryParts = q.trim().split(/\s+/).filter(Boolean);
         const selectedCategories = queryParts
             .filter((part) => part.startsWith('category:'))
@@ -368,6 +369,13 @@ class DtojProblemHandler extends DtojDataHandler {
         const keyword = searchText.toLowerCase();
         const wanted = levelNames.includes(diff) ? diff : '';
         const order = ['old', 'id', 'easy', 'hard'].includes(sort) ? sort : 'new';
+        const kinds = [
+            { id: '', label: '全部' },
+            { id: 'programming', label: '编程题' },
+            { id: 'theory', label: '理论题' },
+            { id: 'teaching', label: '教学与作品' },
+        ];
+        const activeKind = kinds.some((item) => item.id === kind) ? kind : '';
         const cards = docs.map((pdoc) => ({
             title: pdoc.title,
             hang: String(pdoc.title || '').startsWith('【'),
@@ -376,12 +384,17 @@ class DtojProblemHandler extends DtojDataHandler {
             docId: pdoc.docId,
             hidden: !!pdoc.hidden,
             tags: pdoc.tag || [],
+            objective: !!parseObjectiveProblemConfig(pdoc.config),
             level: problemLevel(pdoc),
             diff: Number.isInteger(Number(pdoc.difficulty)) ? Number(pdoc.difficulty) : 0,
             rank: Number(pdoc.difficulty) || 0,
             rate: passRate(pdoc.nSubmit, pdoc.nAccept),
         }));
         const matched = cards.filter((card) => {
+            const teaching = card.tags.some((name) => ['教学题', 'Python作品题', 'Turtle作品', 'Scratch作品题'].includes(name));
+            const theory = card.objective || card.tags.includes('理论') || card.tags.includes('理论专项');
+            const cardKind = theory ? 'theory' : teaching ? 'teaching' : 'programming';
+            if (activeKind && cardKind !== activeKind) return false;
             if (wanted && card.level !== wanted) return false;
             if (tag && !card.tags.includes(tag)) return false;
             if (selectedCategories.some((category) => !card.tags.includes(category))) return false;
@@ -406,10 +419,15 @@ class DtojProblemHandler extends DtojDataHandler {
         const safePage = Math.min(page, pages);
         const lucky = matched.length ? matched[Math.floor(Math.random() * matched.length)] : null;
         const collapsed = tags === '0';
-        const listQuery = { q, tag, diff: wanted, sort: order };
+        const listQuery = { q, tag, diff: wanted, sort: order, kind: activeKind };
         this.view('dtoj_problems', {
             problems: matched.slice((safePage - 1) * size, safePage * size),
             categories: bankCategories,
+            activeKind,
+            kindTabs: kinds.map((item) => ({
+                ...item,
+                qs: queryString({ ...listQuery, kind: item.id, tags: collapsed ? '0' : undefined }),
+            })),
             levels: levelNames,
             total: matched.length,
             q,

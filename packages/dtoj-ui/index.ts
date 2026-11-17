@@ -3679,8 +3679,8 @@ export async function apply(ctx: Context) {
             }
             const old = that.homeworkOldPids;
             if (!(old instanceof Set)) return;
-            const added = (tdoc.pids || []).some((pid: number) => !old.has(pid));
-            if (added) scheduleWechatHomeworkAssigned(that, tdoc, { added: true });
+            const addedPids = (tdoc.pids || []).filter((pid: number) => !old.has(pid));
+            if (addedPids.length) scheduleWechatHomeworkAssigned(that, tdoc, { added: true, pids: addedPids });
         } catch (err) {
             // 作业已经保存。通知失败不能影响跳转。
         }

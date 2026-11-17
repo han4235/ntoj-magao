@@ -1,7 +1,61 @@
 {% import "components/nothing.html" as nothing with context %}
 {% extends "layout/basic.html" %}
 {% block content %}
-<div class="row">
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-files-page .dtoj-shell { max-width: 1400px; gap: 20px; }
+  .dtoj-files-back { margin: 0; }
+  .dtoj-files-back a { color: var(--muted); font-size: 14px; font-weight: 700; }
+  .dtoj-files-head h1 { margin: 0; color: var(--ink); font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; font-size: 30px; font-weight: 750; }
+  .dtoj-files-head p { margin: 8px 0 0; color: var(--muted); }
+  .dtoj-files-head a { color: var(--brand-deep); font-weight: 700; }
+  .dtoj-files-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 270px; gap: 20px; align-items: start; }
+  .dtoj-files-layout > .columns { float: none; width: auto; min-width: 0; padding: 0; }
+  .dtoj-files-layout > [data-type="testdata"] { display: flex; flex-direction: column; gap: 20px; }
+  .dtoj-files-page .section { margin: 0; border: 1px solid var(--line); border-radius: 18px; background: #fff; box-shadow: none; overflow: hidden; }
+  .dtoj-files-page .section__header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 14px; padding: 20px; border-bottom: 1px solid var(--line); }
+  .dtoj-files-page .section__title { margin: 0; color: var(--ink); font-size: 19px; line-height: 1.4; }
+  .dtoj-files-page .section__tools { position: static; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .dtoj-files-page .section__body { padding: 18px 20px; }
+  .dtoj-files-page .section__body.files { padding: 0; overflow-x: auto; }
+  .dtoj-files-page .files + .section__body { display: flex; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); }
+  .dtoj-files-page .section .button { display: inline-flex; align-items: center; justify-content: center; box-sizing: border-box; height: 40px; min-height: 40px; margin: 0; padding: 0 16px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); font-family: inherit; font-size: 15px; font-weight: 600; line-height: 1; vertical-align: middle; box-shadow: none; }
+  .dtoj-files-page .button:hover { background: #eef3f8; border-color: #a7b7c9; }
+  .dtoj-files-page .section .button.primary { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+  .dtoj-files-page .button.primary:hover { background: #1e3a8a; }
+  .dtoj-files-page [name="remove_selected"] { color: #b42318; }
+  .dtoj-files-page .data-table th { background: #f3f6fa; color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-files-page .data-table td { border-color: var(--line); font-size: 14px; }
+  .dtoj-files-page .data-table .col--name { overflow-wrap: anywhere; }
+  .dtoj-files-page .nothing { padding: 32px 20px; color: var(--muted); }
+  .dtoj-files-page .nothing-placeholder { padding: 36px 20px; color: var(--muted); font-size: 14px; }
+  .dtoj-files-page .nothing-icon { display: none; }
+  .dtoj-files-page .generate .columns { float: none; width: 100%; padding: 0; }
+  .dtoj-files-page .generate label { font-size: 14px; font-weight: 700; color: var(--ink); }
+  .dtoj-files-page .generate .textbox { border: 1px solid #a7b7c9; border-radius: 9px; background: #f8fafc; }
+  .dtoj-files-page .generate .form__help { color: var(--muted); font-size: 13px; }
+  .dtoj-files-page .generate > .button { margin-top: 8px; }
+  .dtoj-files-page .side { margin-bottom: 16px; }
+  .dtoj-files-page .side .section__header { padding: 16px 18px; }
+  .dtoj-files-page .side .section__title { font-size: 17px; }
+  .dtoj-files-page .side .menu__link { padding: 11px 18px; font-size: 14px; color: var(--ink); }
+  .dtoj-files-page .side .menu__link:hover { color: var(--brand-deep); background: #eef3f8; }
+  @media (max-width: 1150px) {
+    .dtoj-files-layout { grid-template-columns: minmax(0, 1fr) 270px; }
+    .dtoj-files-layout > [data-type="additional_file"] { grid-column: 1; }
+    .dtoj-files-sidebar { grid-column: 2; grid-row: 1 / span 2; }
+  }
+  @media (max-width: 760px) {
+    .dtoj-files-layout { display: flex; flex-direction: column; }
+    .dtoj-files-layout > .columns { width: 100%; }
+    .dtoj-files-page .section__header { padding: 16px; }
+    .dtoj-files-head h1 { font-size: 26px; }
+  }
+</style>
+<div class="row"><div class="medium-12 columns dtoj-page dtoj-home dtoj-files-page"><div class="dtoj-shell">
+  <p class="dtoj-files-back"><a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">返回题目</a></p>
+  <header class="dtoj-files-head"><h1>题目文件</h1><p><a href="{{ url('problem_detail', pid=pdoc.pid|default(pdoc.docId)) }}">{{ pdoc.pid|default(pdoc.docId) }} · {{ pdoc.title }}</a></p></header>
+<div class="dtoj-files-layout">
   <div class="medium-5 columns" data-type="testdata">
     <div class="section">
       <div class="section__header">
@@ -84,8 +138,9 @@
       </div>
     </div>
   </div>
-  <div class="medium-3 columns">
+  <div class="medium-3 columns dtoj-files-sidebar">
     {% include "partials/problem_sidebar.html" %}
   </div>
 </div>
+</div></div></div>
 {% endblock %}

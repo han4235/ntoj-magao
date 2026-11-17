@@ -613,7 +613,9 @@ class DtojRecordDetailHandler extends RecordDetailHandler {
     @param('rid', Types.ObjectId)
     @param('download', Types.Boolean)
     @param('rev', Types.ObjectId, true)
-    async get(domainId: string, rid: ObjectId, download = false, rev?: ObjectId) {
+    @param('scratchView', Types.Boolean, true)
+    @param('scratchProject', Types.Boolean, true)
+    async get(domainId: string, rid: ObjectId, download = false, rev?: ObjectId, scratchView = false, scratchProject = false) {
         await super.get(domainId, rid, download, rev);
         if (download || !this.response.body?.rdoc) return;
         const body = this.response.body;
@@ -630,6 +632,28 @@ class DtojRecordDetailHandler extends RecordDetailHandler {
         body.problemLinkNoTid = !contextOk
             && !!body.pdoc && ProblemModel.canViewBy(body.pdoc, this.user);
         const allowCode = canViewRecordSourceCode(this.user, this.rdoc, psdoc, isOwnOrTeammate);
+        const isScratch = body.rdoc.lang === 'scratch' && !!body.rdoc.files?.code;
+        if (scratchView || scratchProject) {
+            if (!allowCode || !isScratch) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
+            if (scratchProject) {
+                const [fileId] = body.rdoc.files.code.split('#');
+                this.response.template = null;
+                this.response.type = 'application/octet-stream';
+                this.response.body = await StorageModel.get(`submission/${fileId}`);
+                return;
+            }
+            this.response.template = 'dtoj_scratch_editor.html';
+            this.response.body = {
+                pageName: 'record_detail', lesson: { title: body.pdoc?.title || 'Scratch 提交' },
+                previewOnly: true, demo: false, canSaveStart: false,
+                saveUrl: '', assetBaseUrl: '', startingProjectVersion: 0,
+                loadUrl: this.url('record_detail', { rid, query: { scratchProject: true, ...(rev ? { rev } : {}) } }),
+                backUrl: this.url('record_detail', { rid }), backLabel: '返回评测记录',
+            };
+            return;
+        }
+        body.scratchSource = allowCode && isScratch;
+        body.scratchSourceUrl = this.url('record_detail', { rid, query: { scratchView: true, ...(rev ? { rev } : {}) } });
         if (!allowCode) {
             body.rdoc = { ...body.rdoc, code: '', files: {}, compilerTexts: [] };
         } else if (!body.rdoc.code && this.rdoc.code) {

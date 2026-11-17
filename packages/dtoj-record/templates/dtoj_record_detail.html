@@ -63,12 +63,20 @@
             <div class="dtoj-record-code-head">
               <h2 class="dtoj-record-section-title">源代码</h2>
               <div class="dtoj-record-code-actions">
-                <a class="dtoj-btn dtoj-btn--ghost" href="?download=true">下载</a>
+                <a class="dtoj-btn dtoj-btn--ghost" href="?download=true">{{ '下载 .sb3 项目' if scratchSource else '下载' }}</a>
+                {% if scratchSource %}
+                <a class="dtoj-btn dtoj-btn--ghost" href="{{ scratchSourceUrl }}" target="_blank" rel="noopener">打开积木查看器</a>
+                {% else %}
                 <button type="button" class="dtoj-btn dtoj-btn--ghost" id="dtoj-record-copy-code">复制</button>
+                {% endif %}
               </div>
             </div>
             <div class="dtoj-record-code-wrap">
+              {% if scratchSource %}
+              <iframe title="Scratch 提交积木" src="{{ scratchSourceUrl }}" loading="lazy" style="width:100%;height:680px;border:0;display:block"></iframe>
+              {% else %}
               <pre class="dtoj-record-code line-numbers"><code class="language-{{ codeLang }}">{{ rdoc.code }}</code></pre>
+              {% endif %}
             </div>
           </section>
           {% endif %}

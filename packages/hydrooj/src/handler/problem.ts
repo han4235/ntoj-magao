@@ -666,7 +666,8 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
         if (!code) {
             const file = this.request.files?.file;
             if (!file || file.size === 0) throw new ValidationError('code');
-            const sizeLimit = config.type === 'submit_answer' ? 128 * 1024 * 1024 : lengthLimit;
+            const sizeLimit = config.type === 'submit_answer' ? 128 * 1024 * 1024
+                : lang === 'scratch' ? 20 * 1024 * 1024 : lengthLimit;
             if (file.size > sizeLimit) throw new FileTooLargeError('file');
             const shouldReadFile = () => {
                 if (config.type === 'objective') return true;
@@ -703,7 +704,7 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
         }
         const rid = await record.add(
             domainId, this.pdoc.docId, this.user._id, lang, code, true,
-            pretest ? { input, type: 'pretest' } : {
+            pretest ? { input, files, type: 'pretest' } : {
                 contest: submitTid, files, type: 'judge', submissionOrigin,
                 submissionTrainingId: submissionOrigin === 'training' ? this.args.trid : undefined,
             },
@@ -797,19 +798,29 @@ export class ProblemManageHandler extends ProblemDetailHandler {
 }
 
 const PROBLEM_KIND_TAGS = [
-    'C++', 'Python', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', '编程题', '教学题', 'Python作品题',
+    'C++', 'Python', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', '编程题', '教学题',
+    'Python作品题', 'Scratch作品题',
 ];
 
-function applyProblemKind(tag: string[] = [], lang = 'cpp', pythonKind = '') {
+function applyProblemKind(tag: string[] = [], lang = 'cpp', pythonKind = '', scratchKind = '') {
     const next = tag.filter((item) => !PROBLEM_KIND_TAGS.includes(item));
-    if (lang === 'scratch') next.push('Scratch');
-    else if (lang === 'python') {
+    if (lang === 'scratch') {
+        next.push('Scratch');
+        if (scratchKind === 'work') next.push('Scratch作品题');
+        else next.push('编程题');
+    } else if (lang === 'python') {
         next.push('Python');
         if (pythonKind === 'turtle') next.push('Turtle', '海龟绘图', 'Turtle作品');
         else if (pythonKind === 'teach') next.push('Python作品题');
         else next.push('编程题');
     } else next.push('C++');
     return next;
+}
+
+function supportsGuidedSolution(lang = '', pythonKind = '', scratchKind = '') {
+    return lang === 'cpp'
+        || (lang === 'python' && pythonKind === 'program')
+        || (lang === 'scratch' && scratchKind === 'program');
 }
 
 export class ProblemEditHandler extends ProblemManageHandler {
@@ -859,6 +870,7 @@ export class ProblemEditHandler extends ProblemManageHandler {
     @post('difficulty', Types.PositiveInt, (i) => +i <= 10, true)
     @post('problemLang', Types.String, true)
     @post('pythonKind', Types.String, true)
+    @post('scratchKind', Types.String, true)
     @post('guidedSourceSolution', Types.String, true)
     @post('guidedAnalysisSections', Types.String, true)
     @post('guidedStageTitle', Types.ArrayOf(Types.String), true)
@@ -867,15 +879,16 @@ export class ProblemEditHandler extends ProblemManageHandler {
     async post(
         domainId: string, pid: string | number, title: string, content: string,
         newPid: string | number = '', hidden = false, tag: string[] = [], difficulty = 0,
-        problemLang = '', pythonKind = '',
+        problemLang = '', pythonKind = '', scratchKind = '',
         guidedSourceSolution = '', guidedAnalysisSections = '[]', guidedStageTitle: string[] = [],
         guidedStageScore: string[] = [], guidedStageSections: string[] = [],
     ) {
         if (typeof newPid !== 'string') newPid = `P${newPid}`;
         if (newPid !== this.pdoc.pid && await problem.get(domainId, newPid)) throw new ProblemAlreadyExistError(newPid);
+        const guidedEnabled = supportsGuidedSolution(problemLang, pythonKind, scratchKind);
         let guidedSolution;
         try {
-            if (!guidedSourceSolution) {
+            if (!guidedEnabled || !guidedSourceSolution) {
                 // 题目还没有置顶题解时，允许老师照常修改题面；旧配置继续保留门槛，不再暴露重复录入的正文。
                 guidedSolution = (await problem.get(domainId, this.pdoc.docId, ['guidedSolution']))?.guidedSolution || null;
             } else {
@@ -916,7 +929,7 @@ export class ProblemEditHandler extends ProblemManageHandler {
                 title,
                 content,
                 hidden,
-                tag: tag ?? [],
+                tag: applyProblemKind(tag ?? [], problemLang, pythonKind, scratchKind),
                 difficulty,
             };
             this.response.body.guidedSolution = {
@@ -934,7 +947,10 @@ export class ProblemEditHandler extends ProblemManageHandler {
         if (problemLang === 'python' && !['turtle', 'program', 'teach'].includes(pythonKind)) {
             throw new ValidationError('pythonKind', null, '请选择 Python 题目类型。');
         }
-        const nextTag = problemLang ? applyProblemKind(tag ?? [], problemLang, pythonKind) : (tag ?? []);
+        if (problemLang === 'scratch' && !['program', 'work'].includes(scratchKind)) {
+            throw new ValidationError('scratchKind', null, '请选择 Scratch 题目类型。');
+        }
+        const nextTag = problemLang ? applyProblemKind(tag ?? [], problemLang, pythonKind, scratchKind) : (tag ?? []);
         const $update: Partial<ProblemDoc> = {
             title, content, pid: newPid, hidden, tag: nextTag, difficulty, html: false, guidedSolution,
         };
@@ -1380,6 +1396,7 @@ export class ProblemCreateHandler extends Handler {
     @post('tag', Types.Content, true, null, parseCategory)
     @post('problemLang', Types.String, true)
     @post('pythonKind', Types.String, true)
+    @post('scratchKind', Types.String, true)
     @post('guidedSourceSolution', Types.String, true)
     @post('guidedAnalysisSections', Types.String, true)
     @post('guidedStageTitle', Types.ArrayOf(Types.String), true)
@@ -1387,7 +1404,7 @@ export class ProblemCreateHandler extends Handler {
     @post('guidedStageSections', Types.ArrayOf(Types.String), true)
     async post(
         domainId: string, title: string, content: string, pid: string | number = '',
-        hidden = false, difficulty = 0, tag: string[] = [], problemLang = '', pythonKind = '',
+        hidden = false, difficulty = 0, tag: string[] = [], problemLang = '', pythonKind = '', scratchKind = '',
         guidedSourceSolution = '', guidedAnalysisSections = '[]', guidedStageTitle: string[] = [],
         guidedStageScore: string[] = [], guidedStageSections: string[] = [],
     ) {
@@ -1396,8 +1413,11 @@ export class ProblemCreateHandler extends Handler {
         if (problemLang === 'python' && !['turtle', 'program', 'teach'].includes(pythonKind)) {
             throw new ValidationError('pythonKind', null, '请选择 Python 题目类型。');
         }
-        const nextTag = problemLang ? applyProblemKind(tag ?? [], problemLang, pythonKind) : (tag ?? []);
-        const guidedSolution = problemLang === 'cpp'
+        if (problemLang === 'scratch' && !['program', 'work'].includes(scratchKind)) {
+            throw new ValidationError('scratchKind', null, '请选择 Scratch 题目类型。');
+        }
+        const nextTag = problemLang ? applyProblemKind(tag ?? [], problemLang, pythonKind, scratchKind) : (tag ?? []);
+        const guidedSolution = supportsGuidedSolution(problemLang, pythonKind, scratchKind)
             ? parseGuidedSolutionForm(guidedSourceSolution, guidedAnalysisSections, guidedStageTitle, guidedStageScore, guidedStageSections)
             : null;
         const docId = await problem.add(domainId, pid, title, content, this.user._id, nextTag, { hidden, difficulty });
@@ -1415,7 +1435,9 @@ export class ProblemCreateHandler extends Handler {
         }
         await Promise.all(tasks);
         this.response.body = { pid: pid || docId };
-        this.response.redirect = this.url('problem_files', { pid: pid || docId });
+        const isArtworkProblem = (problemLang === 'python' && ['turtle', 'teach'].includes(pythonKind))
+            || (problemLang === 'scratch' && scratchKind === 'work');
+        this.response.redirect = this.url(isArtworkProblem ? 'problem_detail' : 'problem_files', { pid: pid || docId });
     }
 }
 

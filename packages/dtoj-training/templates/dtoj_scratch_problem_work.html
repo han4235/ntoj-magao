@@ -1,0 +1,9 @@
+{% set scratchProblemKind = 'work' %}
+{% set editorSaveLabel = '保存作品' %}
+{% set editorSubmitLabel = '提交作品' %}
+{% set backLabel = '返回题目' %}
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_scratch_editor_workspace.html" %}
+{% endblock %}

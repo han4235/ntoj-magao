@@ -143,7 +143,7 @@ export function scheduleWechatHomeworkSubmitted(handler: NoticeHandler, input: {
 }
 
 /** 老师布置作业后，给名单里已绑定服务号的学生各发一条。没绑定的由回调跳过。 */
-export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any) {
+export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any, options?: { added?: boolean }) {
     void (async () => {
         try {
             const domainId = tdoc?.domainId;
@@ -159,7 +159,9 @@ export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any
             );
             const teacher = users[teacherUid];
             const teacherName = thingText(teacher?.displayName || teacher?.uname || handler.user?.displayName || handler.user?.uname);
-            const homeworkName = courseField(tdoc.title || '', false);
+            const homeworkName = options?.added
+                ? thingText(`【加题】${courseField(tdoc.title || '', false)}`)
+                : courseField(tdoc.title || '', false);
             const when = wechatTime();
             const url = jumpURL(`/homework/${tdoc.docId}`);
             for (const studentUid of studentUids) {

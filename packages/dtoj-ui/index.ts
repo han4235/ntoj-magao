@@ -3655,14 +3655,32 @@ export async function apply(ctx: Context) {
         body.studentNotes = await studentNotesForUsers(tdoc.domainId, uids);
     });
 
-    // 只有新建作业才通知。编辑页保存不再发，避免家长重复收到。
+    ctx.on('handler/before/HomeworkEditHandler#postUpdate', async (that) => {
+        const tid = that.args?.tid;
+        if (!tid) return;
+        try {
+            const tdoc = await ContestModel.get(that.domain._id, tid);
+            that.homeworkOldPids = new Set(tdoc?.pids || []);
+        } catch (err) {
+            that.homeworkOldPids = null;
+        }
+    });
+
+    // 新建作业一定通知。编辑时只有题目变多才通知，避免改时间或说明也打扰家长。
     ctx.on('handler/after/HomeworkEditHandler#postUpdate', async (that) => {
-        if (that.args?.tid) return;
         const tid = that.response?.body?.tid;
         if (!tid) return;
         try {
             const tdoc = await ContestModel.get(that.domain._id, tid);
-            if (tdoc?.rule === 'homework') scheduleWechatHomeworkAssigned(that, tdoc);
+            if (tdoc?.rule !== 'homework') return;
+            if (!that.args?.tid) {
+                scheduleWechatHomeworkAssigned(that, tdoc);
+                return;
+            }
+            const old = that.homeworkOldPids;
+            if (!(old instanceof Set)) return;
+            const added = (tdoc.pids || []).some((pid: number) => !old.has(pid));
+            if (added) scheduleWechatHomeworkAssigned(that, tdoc, { added: true });
         } catch (err) {
             // 作业已经保存。通知失败不能影响跳转。
         }

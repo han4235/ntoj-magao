@@ -11,7 +11,7 @@ python3 scripts/phase_b_autofill_env.py   # 自动填 LLM_API_KEY；HYDRO sid �
 ./scripts/phase_b_restart.sh
 ```
 
-`GET /health` 的 `ok` 和旧 `ojimport` / `solution` 字段表示 C++ 默认分支；Python 分支分别看 `ojimport_python.bundle_ok` 和 `solution_python.bundle_ok`。`HYDRO_BASE_URL` 默认本机即可；`HYDRO_IMPORT_TOKEN` 可留空（`HYDRO_AUTO_SID=1` 时走 oj-mongo 短时票据，同 upload-hydro-problems）。
+`GET /health` 的 `ok` 和旧 `ojimport` / `solution` 字段表示 C++ 默认分支；Python 分支分别看 `ojimport_python.bundle_ok` 和 `solution_python.bundle_ok`，Scratch 题解看 `solution_scratch.bundle_ok`。`HYDRO_BASE_URL` 默认本机即可；`HYDRO_IMPORT_TOKEN` 可留空（`HYDRO_AUTO_SID=1` 时走 oj-mongo 短时票据，同 upload-hydro-problems）。
 
 ### 阶段 B 冒烟（理论卷，curl）
 
@@ -49,15 +49,15 @@ C++ 搬题姬步骤与模板只在 `ojimport/`，沿用原有 GESP、CSP、C++ �
 
 ## 题解生成（skill=problem_solution）
 
-题目详情页的「AI 生成题解」由教师先选择 C++ 分档题解或 Python 完整题解，再将所选 `language` 签名传给 ai-server。从课程进入时，后端仍验证 `trid` 确实包含当前题目。Python 选择走独立 Python skill，在唯一的 `## 完整题解` 下按问题建模、解题思路、算法步骤、Python 实现、正确性与复杂度五块组织内容，方便配置分段解题引导；这些分块属于同一个解法，不按分数或测试点拆阶段。简单题不添加无必要的 `sys`、`main()` 和入口保护。
+题目详情页的「AI 生成题解」由教师先选择 C++ 分档题解、Python 完整题解或 Scratch 积木题解，再将所选 `language` 签名传给 ai-server。从课程进入时，后端仍验证 `trid` 确实包含当前题目。Python 选择走独立 Python skill，在唯一的 `## 完整题解` 下按问题建模、解题思路、算法步骤、Python 实现、正确性与复杂度五块组织内容。Scratch 选择走独立 Scratch skill，按问题建模、解题思路、算法步骤、积木实现四块组织内容，并校验积木实现区使用一份缩进文本积木清单。这些分块属于同一个解法，不按分数或测试点拆阶段。
 
-C++ 材料只在 `solution/`，Python 材料和 skill 分别在 `solution_python/` 与 `app/skills/python_problem_solution.py`。两个分支有独立的版本、提示词、结构校验和 health 状态；调整 Python 规范不会改变 C++ 文件清单或 C++ skill。
+C++ 材料只在 `solution/`，Python 材料和 skill 分别在 `solution_python/` 与 `app/skills/python_problem_solution.py`，Scratch 材料和 skill 分别在 `solution_scratch/` 与 `app/skills/scratch_problem_solution.py`。各分支有独立的版本、提示词、结构校验和 health 状态；调整 Python 或 Scratch 规范不会改变 C++ skill。
 
 - 入口：`POST /internal/jobs`，`skill=problem_solution`、`kind=solution`、`domain_id` + `doc_id`
 - 产出：`payload.content` 是整篇题解 Markdown，后端写为置顶题解
-- 自检：`app/skills/problem_solution.py` 的 C++ 校验和 `app/skills/python_problem_solution.py` 的 Python 校验相互独立；不合规时各自回抛模型补齐，最多 3 轮
-- skill 更新：`scripts/sync_solution_from_skill.sh` 只同步 C++ 的 `solution/` 材料；Python 规范只改 `solution_python/`
-- 发版前执行 `python -m app.solution_spec` 和 `python -m app.solution_python_spec`；分别检查 `/health.solution.bundle_ok` 与 `/health.solution_python.bundle_ok`
+- 自检：`app/skills/problem_solution.py`、`app/skills/python_problem_solution.py` 和 `app/skills/scratch_problem_solution.py` 分别校验各自语言与结构；不合规时回抛模型补齐，最多 3 轮
+- skill 更新：`scripts/sync_solution_from_skill.sh` 只同步 C++ 的 `solution/` 材料；Python 和 Scratch 规范分别更新 `solution_python/` 与 `solution_scratch/`
+- 发版前执行 `python -m app.solution_spec`、`python -m app.solution_python_spec` 和 `python -m app.solution_scratch_spec`；分别检查 `/health.solution.bundle_ok`、`/health.solution_python.bundle_ok` 与 `/health.solution_scratch.bundle_ok`
 
 ## 模型与 ChatGPT 订阅
 

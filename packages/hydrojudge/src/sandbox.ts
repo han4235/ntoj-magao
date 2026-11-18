@@ -9,7 +9,7 @@ import { FormatError, SystemError } from './error';
 import { Logger } from './log';
 import client from './sandbox/client';
 import {
-    Cmd, CopyIn, CopyInFile, PipeMap, SandboxResult, SandboxStatus,
+    Cmd, CopyIn, CopyInFile, FileErrorType, PipeMap, SandboxResult, SandboxStatus,
 } from './sandbox/interface';
 import { cmd, parseMemoryMB } from './utils';
 
@@ -21,7 +21,7 @@ let supportOptional = false;
 const statusMap: Map<SandboxStatus, number> = new Map([
     [SandboxStatus.TimeLimitExceeded, STATUS.STATUS_TIME_LIMIT_EXCEEDED],
     [SandboxStatus.MemoryLimitExceeded, STATUS.STATUS_MEMORY_LIMIT_EXCEEDED],
-    [SandboxStatus.OutputLimitExceeded, STATUS.STATUS_RUNTIME_ERROR],
+    [SandboxStatus.OutputLimitExceeded, STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED],
     [SandboxStatus.Accepted, STATUS.STATUS_ACCEPTED],
     [SandboxStatus.NonzeroExitStatus, STATUS.STATUS_RUNTIME_ERROR],
     [SandboxStatus.InternalError, STATUS.STATUS_SYSTEM_ERROR],
@@ -132,6 +132,13 @@ function adaptResult(result: SandboxResult, params: Parameter): SandboxAdaptedRe
         code: result.exitStatus,
         [Symbol.asyncDispose]: () => Promise.allSettled([...new Set(Object.values(result.fileIds || {}))].map(del)) as Promise<any>,
     };
+    const outputTooLarge = result.status === SandboxStatus.OutputLimitExceeded
+        || (result.fileError || []).some((file) => file.type === FileErrorType.CopyOutSizeExceeded
+            || file.type === FileErrorType.CollectSizeExceeded);
+    if (outputTooLarge) {
+        ret.status = STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED;
+        ret.error = '输出超过限制';
+    }
     if (ret.time > (params.time || 16000)) {
         ret.status = STATUS.STATUS_TIME_LIMIT_EXCEEDED;
     }

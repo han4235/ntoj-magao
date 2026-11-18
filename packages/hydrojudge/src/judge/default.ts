@@ -27,7 +27,7 @@ const judgeCase = (c: NormalizedCase) => async (ctx: Context, ctxSubtask: Contex
             `judgeCase[${c.id}${pass ? `#${pass}` : ''}]<${ctx.rid}>`,
         );
         const {
-            code, signalled, time, memory, fileIds,
+            code, signalled, time, memory, fileIds, error,
         } = res;
         let { status } = res;
         let message: any = '';
@@ -63,6 +63,8 @@ const judgeCase = (c: NormalizedCase) => async (ctx: Context, ctxSubtask: Contex
                     },
                 }));
             }
+        } else if (status === STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED) {
+            message = error || '输出超过限制';
         } else if (status === STATUS.STATUS_RUNTIME_ERROR && code && ctx.config.detail === 'full') {
             if (code < 32 && signalled) message = signals[code];
             else message = { message: 'Your program returned {0}.', params: [`${code}${pass ? ` [Pass ${pass}]` : ''}`] };

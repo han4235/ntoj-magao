@@ -1,0 +1,104 @@
+{% set page_name = "dtoj_community" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-new { max-width: 860px; }
+  .dtoj-topic-form { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  .dtoj-topic-form label { display: flex; flex-direction: column; gap: 7px; font-size: 14px; font-weight: 700; }
+  .dtoj-topic-form small { color: var(--muted); font-size: 12px; font-weight: 400; line-height: 1.6; }
+  .dtoj-topic-form select {
+    box-sizing: border-box; min-height: 44px; padding: 0 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); font-family: inherit; font-size: 14px;
+  }
+  .dtoj-topic-form .dtoj-actions { display: flex; align-items: center; gap: 16px; }
+  .dtoj-topic-form .dtoj-actions a { color: var(--accent); font-size: 14px; font-weight: 700; text-decoration: none; }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-new">
+      <header class="dtoj-page-head">
+        <h1>发帖</h1>
+        <p>发在对应版块里。问答可以绑定题目，问题解决后由你或老师采纳一条回复。</p>
+      </header>
+
+      {% if quote %}
+      <div class="dtoj-note">
+        将引用{% if quoteTitle %}《{{ quoteTitle }}》{% endif %}里的这段话：
+        <blockquote>{{ quote }}</blockquote>
+        正文已预填，可继续补充你的问题。
+      </div>
+      {% endif %}
+
+      <form class="dtoj-topic-form" method="post" action="{{ url('dtoj_community_new') }}">
+        <label>
+          版块
+          <select name="node" required>
+            {% for n in nodes %}
+            <option value="{{ n.id }}" {% if n.id == node %}selected{% endif %}>{{ n.title }} — {{ n.desc }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <label>
+          标题
+          <input name="title" maxlength="100" required placeholder="一句话说清楚问题或主题">
+        </label>
+        <label>
+          正文（支持 Markdown）
+          <textarea name="content" rows="12" required placeholder="题目背景、你已经试过什么、具体卡在哪一步…">{{ prefill }}</textarea>
+          <small>提示：在题解页选中一段文字可以直接带着引文跳到这一页。</small>
+        </label>
+        <label>
+          标签（可选，逗号分隔，最多 5 个）
+          <input name="tags" maxlength="120" placeholder="如：图论, 动态规划">
+        </label>
+        <label>
+          可见范围
+          <select name="visibility" id="dtoj-visibility">
+            {% for opt in visibilityOptions %}
+            <option value="{{ opt.value }}" {% if opt.value == visibility %}selected{% endif %}>{{ opt.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <div id="dtoj-scope" style="display:none">
+          <label>
+            班级
+            <select name="scopeId">
+              {% for c in courses %}
+              <option value="{{ c.id }}" {% if c.id == scopeId %}selected{% endif %}>{{ c.title }}</option>
+              {% endfor %}
+            </select>
+          </label>
+          {% if not courses %}<small>你还没有加入任何班级，暂时不能用「班级内可见」。可以联系老师把你加入课程。</small>{% endif %}
+        </div>
+        <input type="hidden" name="pid" value="{{ pid }}">
+        <input type="hidden" name="quote" value="{{ quote }}">
+        <input type="hidden" name="quoteText" value="{{ quote }}">
+        <input type="hidden" name="quoteSource" value="{{ quoteSource }}">
+        {% if pid %}<p class="dtoj-meta">关联题目：<b>{{ pid }}</b></p>{% endif %}
+        <div class="dtoj-actions">
+          <button class="dtoj-go" type="submit">发布</button>
+          <a href="{{ url('dtoj_community') }}">取消</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var vis = document.getElementById('dtoj-visibility');
+  var scope = document.getElementById('dtoj-scope');
+  var node = document.querySelector('select[name="node"]');
+  function sync() {
+    if (!vis || !scope) return;
+    scope.style.display = vis.value === '2' ? '' : 'none';
+  }
+  if (vis) vis.addEventListener('change', sync);
+  if (node) node.addEventListener('change', function () {
+    if (node.value === 'group' && vis) vis.value = '2';
+    sync();
+  });
+  sync();
+}());
+</script>
+{% endblock %}

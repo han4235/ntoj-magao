@@ -1,0 +1,103 @@
+{% set page_name = "dtoj_community" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-community-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .dtoj-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
+  .dtoj-stat {
+    display: flex; flex-direction: column; gap: 4px; padding: 16px 18px;
+    border: 1px solid var(--line); border-radius: 12px; background: #fff; color: inherit; text-decoration: none;
+  }
+  a.dtoj-stat:hover { border-color: var(--accent); }
+  .dtoj-stat-label { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-stat-value { font-size: 1.6rem; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; }
+  .dtoj-stat-hint { color: var(--muted); font-size: 12px; }
+  .dtoj-trend {
+    display: flex; flex-direction: column; gap: 10px; padding: 16px 18px;
+    border: 1px solid var(--line); border-radius: 12px; background: #fff;
+  }
+  .dtoj-trend-row { display: grid; grid-template-columns: 52px 1fr; gap: 10px; align-items: center; }
+  .dtoj-trend-day { color: var(--muted); font-size: 12px; font-weight: 700; }
+  .dtoj-trend-bars { display: flex; flex-direction: column; gap: 4px; }
+  .dtoj-trend-bar { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+  .dtoj-trend-bar i { display: inline-block; height: 8px; border-radius: 999px; background: var(--accent); min-width: 2px; }
+  .dtoj-trend-bar.reply i { background: #7fa3bd; }
+  .dtoj-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: var(--muted); }
+  .dtoj-legend b { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--accent); margin-right: 4px; }
+  .dtoj-legend .reply b { background: #7fa3bd; }
+  .dtoj-export { display: flex; flex-wrap: wrap; gap: 10px; }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head dtoj-community-head">
+        <div>
+          <h1>教师看板</h1>
+          <p>社区活跃度、问答解决情况与审核压力。统计口径与导出的 CSV 一致。</p>
+        </div>
+        <div class="dtoj-export">
+          <a class="dtoj-go" href="{{ url('dtoj_community') }}">回社区</a>
+          <a class="dtoj-chip" href="{{ url('dtoj_community_audit') }}">待审与举报{% if stats.pending %}（{{ stats.pending }}）{% endif %}</a>
+        </div>
+      </header>
+
+      <section class="dtoj-stat-grid">
+        {% for c in cards %}
+        {% if c.href %}<a class="dtoj-stat" href="{{ c.href }}">{% else %}<div class="dtoj-stat">{% endif %}
+          <span class="dtoj-stat-label">{{ c.label }}</span>
+          <span class="dtoj-stat-value">{{ c.value }}</span>
+          {% if c.hint %}<span class="dtoj-stat-hint">{{ c.hint }}</span>{% endif %}
+        {% if c.href %}</a>{% else %}</div>{% endif %}
+        {% endfor %}
+      </section>
+
+      <h2 class="dtoj-block">近 7 天趋势</h2>
+      <div class="dtoj-trend">
+        <div class="dtoj-legend"><span class="post"><b></b>发帖</span><span class="reply"><b></b>回复</span></div>
+        {% for item in stats.trend %}
+        <div class="dtoj-trend-row">
+          <span class="dtoj-trend-day">{{ item.label }}</span>
+          <div class="dtoj-trend-bars">
+            <div class="dtoj-trend-bar post"><i style="width: {{ item.postPct }}%"></i><span>{{ item.posts }}</span></div>
+            <div class="dtoj-trend-bar reply"><i style="width: {{ item.replyPct }}%"></i><span>{{ item.replies }}</span></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+
+      <h2 class="dtoj-block">版块分布</h2>
+      <div class="dtoj-sheet">
+        <table>
+          <thead><tr><th>版块</th><th>帖子数</th><th>待审数</th></tr></thead>
+          <tbody>
+            {% for item in stats.nodes %}
+            <tr><td>{{ item.title }}</td><td>{{ item.posts }}</td><td>{{ item.pending }}</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="dtoj-block">活跃班级</h2>
+      <div class="dtoj-sheet">
+        <table>
+          <thead><tr><th>班级</th><th>班级内帖子数</th></tr></thead>
+          <tbody>
+            {% for item in stats.courses %}
+            <tr><td>{{ item.title }}</td><td>{{ item.posts }}</td></tr>
+            {% else %}
+            <tr><td colspan="2">还没有班级可见的帖子。</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <h2 class="dtoj-block">导出</h2>
+      <div class="dtoj-export">
+        <a class="dtoj-chip" href="{{ url('dtoj_community_export', query={type: 'stats'}) }}">统计 CSV</a>
+        <a class="dtoj-chip" href="{{ url('dtoj_community_export', query={type: 'posts'}) }}">帖子清单 CSV</a>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

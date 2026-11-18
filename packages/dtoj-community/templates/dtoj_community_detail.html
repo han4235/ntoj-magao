@@ -1,0 +1,270 @@
+{% set page_name = "dtoj_community" %}
+{% extends "layout/basic.html" %}
+{% import "components/paginator.html" as paginator with context %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-topic { display: flex; flex-direction: column; gap: 20px; max-width: 980px; }
+  .dtoj-topic-head { display: flex; flex-direction: column; gap: 8px; }
+  .dtoj-topic-head h1 { margin: 0; font-size: clamp(24px, 3vw, 34px); font-weight: 800; letter-spacing: -0.03em; line-height: 1.25; }
+  .dtoj-topic-meta { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; color: var(--muted); font-size: 13px; }
+  .dtoj-topic-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-topic-body { padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: #fff; }
+  .dtoj-topic-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line); }
+  .dtoj-topic-actions a, .dtoj-topic-actions button { font-size: 13px; }
+  .dtoj-inline-form { display: inline-block; margin: 0; }
+  .dtoj-inline-form summary { list-style: none; cursor: pointer; }
+  .dtoj-inline-form summary::-webkit-details-marker { display: none; }
+  .dtoj-inline-form form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; max-width: 420px; }
+  .dtoj-inline-form textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 10px; font: inherit; font-size: 13px; resize: vertical;
+  }
+  .dtoj-react-form { display: inline-block; margin: 0; }
+  .dtoj-react {
+    display: inline-flex; align-items: center; gap: 4px;
+    min-height: 30px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px;
+    background: #fff; color: var(--ink); font-size: 13px; cursor: pointer;
+  }
+  .dtoj-react.on { border-color: var(--accent); background: var(--note); color: var(--note-ink); font-weight: 700; }
+  .dtoj-callout {
+    padding: 12px 14px; border: 1px solid #d9c48a; border-radius: 10px;
+    background: #fff8e6; color: #553c00; font-size: 13px; line-height: 1.6;
+  }
+  .dtoj-reply {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+  }
+  .dtoj-reply.is-accepted { border-color: #8fbf9f; box-shadow: 0 0 0 2px #e5f2ea inset; }
+  .dtoj-reply-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; color: var(--muted); }
+  .dtoj-reply-head b { color: var(--ink); font-size: 14px; }
+  .dtoj-reply-body { font-size: 14px; line-height: 1.7; }
+  .dtoj-reply-body p { margin: 0 0 8px; }
+  .dtoj-reply-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+  .dtoj-reply-form { display: flex; flex-direction: column; gap: 10px; }
+  .dtoj-reply-form textarea, .dtoj-topic-form textarea, .dtoj-topic-form input {
+    box-sizing: border-box; width: 100%; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fff;
+    color: var(--ink); font-family: inherit; font-size: 14px; line-height: 1.6;
+  }
+  .dtoj-reply-form textarea:focus-visible, .dtoj-topic-form textarea:focus-visible,
+  .dtoj-topic-form input:focus-visible { border-color: var(--accent); outline: 3px solid rgba(47, 93, 130, .18); }
+  .dtoj-quote-ask {
+    position: absolute; z-index: 1000; display: none;
+    padding: 6px 12px; border: 1px solid #2f5d82; border-radius: 8px;
+    background: #2f5d82; color: #fff; font-size: 13px; font-weight: 700; line-height: 1.4;
+    cursor: pointer; box-shadow: 0 6px 16px rgba(28, 39, 64, .18);
+  }
+  .dtoj-quote-ask.show { display: inline-block; }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <article class="dtoj-topic">
+        <div class="dtoj-topic-head">
+          <p class="dtoj-meta"><a href="{{ url('dtoj_community', query={node: nodeId}) }}">{{ node }}</a> · <a href="{{ url('dtoj_community') }}">社区</a></p>
+          <h1>{{ ddoc.title }}</h1>
+          <div class="dtoj-topic-meta">
+            <span>{{ udict[ddoc.owner].uname if udict[ddoc.owner] else '—' }}</span>
+            <span>·</span>
+            <span>{{ datetimeSpan(ddoc._id)|safe }}</span>
+            <span>·</span>
+            <span>{{ ddoc.views or 0 }} 次浏览</span>
+            {% if ddoc.pid %}<span>·</span><span>题目 <a href="{{ url('problem_detail', pid=ddoc.pid) }}">{{ ddoc.pid }}</a></span>{% endif %}
+            {% if ddoc.acceptedReplyId %}<span class="dtoj-status" data-status="pass">已解决</span>{% endif %}
+            {% if ddoc.lock %}<span class="dtoj-status" data-status="pending">已锁定</span>{% endif %}
+            {% if ddoc.hidden %}<span class="dtoj-status" data-status="fail">已隐藏</span>{% endif %}
+            {% if ddoc.pending %}<span class="dtoj-status" data-status="pending">待审核</span>{% endif %}
+            {% if reportCount %}<span class="dtoj-status" data-status="fail">被举报 {{ reportCount }} 次</span>{% endif %}
+            {% if visibilityLabel %}<span>·</span><span>{{ visibilityLabel }}{% if scopeTitle %}（{{ scopeTitle }}）{% endif %}</span>{% endif %}
+          </div>
+          {% if ddoc.tags and ddoc.tags.length %}
+          <div class="dtoj-topic-tags">{% for tag in ddoc.tags %}<span class="dtoj-tag">{{ tag }}</span>{% endfor %}</div>
+          {% endif %}
+        </div>
+
+        <div class="dtoj-topic-body">
+          {% if ddoc.pending %}
+          <div class="dtoj-callout">这篇帖子正在等待教师审核，目前只有你自己和教师可以看到。</div>
+          {% endif %}
+          {% if isOwner and ddoc.auditReason %}
+          <div class="dtoj-callout">审核未通过：{{ ddoc.auditReason }}</div>
+          {% endif %}
+          <div class="dtoj-prose typo">{{ ddoc.content|markdown|safe }}</div>
+
+          {% if ddoc.quoteText %}
+          <div class="dtoj-callout">这条提问引用了{{ ' ' }}{% if ddoc.quoteSource %}<a href="{{ ddoc.quoteSource }}">原文</a>{% else %}正文{% endif %}：“{{ ddoc.quoteText }}”</div>
+          {% endif %}
+
+          <div class="dtoj-topic-actions">
+            {% if canReact %}
+            {% for e in reactions %}
+            <form class="dtoj-react-form" method="post" action="{{ url('dtoj_community_react', did=ddoc.docId) }}">
+              <input type="hidden" name="target" value="post">
+              <input type="hidden" name="id" value="{{ ddoc._id }}">
+              <input type="hidden" name="emoji" value="{{ e }}">
+              <button class="dtoj-react{% if postReactions[e] %} on{% endif %}" type="submit">{{ e }} <span>{{ ddoc.react[e] or 0 }}</span></button>
+            </form>
+            {% endfor %}
+            {% else %}
+            {% for e in reactions %}{% if ddoc.react[e] %}<span class="dtoj-react">{{ e }} {{ ddoc.react[e] }}</span>{% endif %}{% endfor %}
+            {% endif %}
+            {% if canEdit %}<a class="dtoj-btn" href="{{ url('dtoj_community_edit', did=ddoc.docId) }}">编辑</a>{% endif %}
+            {% if canDelete %}
+            <form method="post" action="{{ url('dtoj_community_delete', did=ddoc.docId) }}" onsubmit="return confirm('确定删除这个帖子？回复也会一起删除。')">
+              <button class="dtoj-btn" type="submit">删除</button>
+            </form>
+            {% endif %}
+            {% if canPin %}
+            <form method="post" action="{{ url('dtoj_community_moderate', did=ddoc.docId) }}">
+              <input type="hidden" name="action" value="{{ 'unpin' if ddoc.pin else 'pin' }}">
+              <button class="dtoj-btn" type="submit">{{ '取消置顶' if ddoc.pin else '置顶' }}</button>
+            </form>
+            {% endif %}
+            {% if canHighlight %}
+            <form method="post" action="{{ url('dtoj_community_moderate', did=ddoc.docId) }}">
+              <input type="hidden" name="action" value="{{ 'unhighlight' if ddoc.highlight else 'highlight' }}">
+              <button class="dtoj-btn" type="submit">{{ '取消加精' if ddoc.highlight else '加精' }}</button>
+            </form>
+            {% endif %}
+            {% if canLock %}
+            <form method="post" action="{{ url('dtoj_community_moderate', did=ddoc.docId) }}">
+              <input type="hidden" name="action" value="{{ 'unlock' if ddoc.lock else 'lock' }}">
+              <button class="dtoj-btn" type="submit">{{ '解锁' if ddoc.lock else '锁定' }}</button>
+            </form>
+            {% endif %}
+            {% if canModerate %}
+            <form method="post" action="{{ url('dtoj_community_moderate', did=ddoc.docId) }}">
+              <input type="hidden" name="action" value="{{ 'show' if ddoc.hidden else 'hide' }}">
+              <button class="dtoj-btn" type="submit">{{ '恢复显示' if ddoc.hidden else '隐藏' }}</button>
+            </form>
+            {% endif %}
+            {% if canAudit %}
+            <form method="post" action="{{ url('dtoj_community_audit_action', did=ddoc.docId) }}">
+              <input type="hidden" name="action" value="approve">
+              <button class="dtoj-btn" type="submit">通过审核</button>
+            </form>
+            <details class="dtoj-inline-form">
+              <summary class="dtoj-btn">驳回</summary>
+              <form method="post" action="{{ url('dtoj_community_audit_action', did=ddoc.docId) }}">
+                <input type="hidden" name="action" value="reject">
+                <textarea name="reason" rows="2" maxlength="200" placeholder="驳回理由，会通过站内信告知作者"></textarea>
+                <button class="dtoj-btn" type="submit">确认驳回</button>
+              </form>
+            </details>
+            {% endif %}
+            {% if canReport %}
+            <details class="dtoj-inline-form">
+              <summary class="dtoj-btn">举报</summary>
+              <form method="post" action="{{ url('dtoj_community_report', did=ddoc.docId) }}">
+                <textarea name="reason" rows="2" maxlength="200" required placeholder="说明问题，例如广告、人身攻击、泄露答案…"></textarea>
+                <button class="dtoj-btn" type="submit">提交举报</button>
+              </form>
+            </details>
+            {% endif %}
+          </div>
+        </div>
+
+        <div id="replies" class="dtoj-feed">
+          <h2 class="dtoj-block">回复（{{ drcount }}）</h2>
+          {% for r in replies %}
+          <div class="dtoj-reply{% if r.accepted %} is-accepted{% endif %}">
+            <div class="dtoj-reply-head">
+              <b>{{ r.author }}</b>
+              <span>·</span>
+              <span>{{ datetimeSpan(r.time)|safe }}</span>
+              {% if r.edited %}<span>· 已编辑</span>{% endif %}
+              {% if r.accepted %}<span class="dtoj-status" data-status="pass">已采纳</span>{% endif %}
+            </div>
+            <div class="dtoj-reply-body dtoj-prose typo">{{ r.content|markdown|safe }}</div>
+            {% if r.tails and r.tails.length %}
+            <div class="dtoj-note">
+              {% for tail in r.tails %}<p><b>{{ tail.author }}</b>：{{ tail.content|markdown|safe }}</p>{% endfor %}
+            </div>
+            {% endif %}
+            <div class="dtoj-reply-actions">
+              {% if canReact %}
+              {% for e in reactions %}
+              <form class="dtoj-react-form" method="post" action="{{ url('dtoj_community_react', did=ddoc.docId) }}">
+                <input type="hidden" name="target" value="reply">
+                <input type="hidden" name="id" value="{{ r.id }}">
+                <input type="hidden" name="emoji" value="{{ e }}">
+                <button class="dtoj-react{% if r.myReactions[e] %} on{% endif %}" type="submit">{{ e }} <span>{{ r.react[e] or 0 }}</span></button>
+              </form>
+              {% endfor %}
+              {% endif %}
+              {% if r.canAccept %}
+              <form method="post" action="{{ url('dtoj_community_accept', did=ddoc.docId, drid=r.id) }}">
+                <button class="dtoj-btn" type="submit">采纳这条回答</button>
+              </form>
+              {% endif %}
+              {% if r.canEdit %}
+              <details>
+                <summary class="dtoj-btn">编辑</summary>
+                <form class="dtoj-reply-form" method="post" action="{{ url('dtoj_community_reply_edit', drid=r.id) }}">
+                  <textarea name="content" rows="4" required>{{ r.content }}</textarea>
+                  <button class="dtoj-btn" type="submit">保存修改</button>
+                </form>
+              </details>
+              {% endif %}
+              {% if r.canDelete %}
+              <form method="post" action="{{ url('dtoj_community_reply_delete', drid=r.id) }}" onsubmit="return confirm('确定删除这条回复？')">
+                <button class="dtoj-btn" type="submit">删除</button>
+              </form>
+              {% endif %}
+            </div>
+          </div>
+          {% else %}
+          <p class="dtoj-sheet dtoj-sheet-pad">还没有回复。{% if canReply %}在下面写第一条吧。{% endif %}</p>
+          {% endfor %}
+          {{ paginator.render(page, pages) }}
+        </div>
+
+        {% if canReply and not ddoc.lock %}
+        <form class="dtoj-reply-form dtoj-sheet dtoj-sheet-pad" method="post" action="{{ url('dtoj_community_reply', did=ddoc.docId) }}">
+          <label class="dtoj-label" for="dtoj-reply-content">回复（支持 Markdown）</label>
+          <textarea id="dtoj-reply-content" name="content" rows="5" required placeholder="写下你的思路、补充或疑问…"></textarea>
+          <div class="dtoj-actions"><button class="dtoj-go" type="submit">发布回复</button></div>
+        </form>
+        {% elif ddoc.lock %}
+        <p class="dtoj-note">这个帖子已锁定，不能再回复。</p>
+        {% endif %}
+      </article>
+    </div>
+  </div>
+</div>
+
+<button class="dtoj-quote-ask" type="button" id="dtoj-quote-ask">就这段提问</button>
+<script>
+(function () {
+  var askUrl = {{ askUrl|json|jsesc|safe }};
+  var prose = document.querySelector('.dtoj-prose');
+  var button = document.getElementById('dtoj-quote-ask');
+  if (!prose || !button) return;
+  var current = '';
+  function hide() { button.classList.remove('show'); }
+  function pick() {
+    var sel = window.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return hide();
+    if (!prose.contains(sel.anchorNode) || !prose.contains(sel.focusNode)) return hide();
+    var text = sel.toString().replace(/\s+/g, ' ').trim();
+    if (text.length < 4) return hide();
+    current = text.slice(0, 200);
+    var rect = sel.getRangeAt(0).getBoundingClientRect();
+    button.style.left = (rect.left + window.scrollX) + 'px';
+    button.style.top = (rect.top + window.scrollY - 42) + 'px';
+    button.classList.add('show');
+  }
+  prose.addEventListener('mouseup', function () { setTimeout(pick, 0); });
+  prose.addEventListener('touchend', function () { setTimeout(pick, 120); });
+  document.addEventListener('mousedown', function (ev) { if (ev.target !== button) hide(); });
+  button.addEventListener('click', function () {
+    if (!current) return;
+    var target = askUrl
+      ? askUrl + '&quote=' + encodeURIComponent(current)
+      : '/login?redirect=' + encodeURIComponent(askUrl || location.pathname);
+    location.href = target;
+  });
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,75 @@
+{% set page_name = "dtoj_community" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-edit { max-width: 860px; }
+  .dtoj-topic-form { display: flex; flex-direction: column; gap: 16px; padding: 22px 24px; border: 1px solid var(--line); border-radius: 16px; background: #fff; }
+  .dtoj-topic-form label { display: flex; flex-direction: column; gap: 7px; font-size: 14px; font-weight: 700; }
+  .dtoj-topic-form input, .dtoj-topic-form textarea {
+    box-sizing: border-box; width: 100%; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; background: #fff;
+    color: var(--ink); font-family: inherit; font-size: 14px; line-height: 1.6;
+  }
+  .dtoj-topic-form .dtoj-actions { display: flex; align-items: center; gap: 16px; }
+  .dtoj-topic-form .dtoj-actions a { color: var(--accent); font-size: 14px; font-weight: 700; text-decoration: none; }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell dtoj-edit">
+      <header class="dtoj-page-head">
+        <h1>编辑帖子</h1>
+        <p>改标题和正文。标签与版块保持不变；可见范围只有教师可以修改。</p>
+      </header>
+      <form class="dtoj-topic-form" method="post" action="{{ url('dtoj_community_edit', did=ddoc.docId) }}">
+        <label>
+          标题
+          <input name="title" maxlength="100" required value="{{ ddoc.title }}">
+        </label>
+        <label>
+          正文（支持 Markdown）
+          <textarea name="content" rows="14" required>{{ ddoc.content }}</textarea>
+        </label>
+        {% if canChangeScope %}
+        <label>
+          可见范围
+          <select name="visibility" id="dtoj-visibility">
+            {% for opt in visibilityOptions %}
+            <option value="{{ opt.value }}" {% if opt.value == visibility %}selected{% endif %}>{{ opt.label }}</option>
+            {% endfor %}
+          </select>
+        </label>
+        <div id="dtoj-scope" style="display:none">
+          <label>
+            班级
+            <select name="scopeId">
+              {% for c in courses %}
+              <option value="{{ c.id }}" {% if c.id == scopeId %}selected{% endif %}>{{ c.title }}</option>
+              {% endfor %}
+            </select>
+          </label>
+        </div>
+        {% endif %}
+        <div class="dtoj-actions">
+          <button class="dtoj-go" type="submit">保存</button>
+          <a href="{{ url('dtoj_community_detail', did=ddoc.docId) }}">取消</a>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% if canChangeScope %}
+<script>
+(function () {
+  var vis = document.getElementById('dtoj-visibility');
+  var scope = document.getElementById('dtoj-scope');
+  function sync() {
+    if (!vis || !scope) return;
+    scope.style.display = vis.value === '2' ? '' : 'none';
+  }
+  if (vis) vis.addEventListener('change', sync);
+  sync();
+}());
+</script>
+{% endif %}
+{% endblock %}

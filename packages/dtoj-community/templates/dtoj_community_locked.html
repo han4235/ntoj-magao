@@ -1,0 +1,22 @@
+{% set page_name = "dtoj_community" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head">
+        <h1>题解暂未解锁</h1>
+        <p>通过题目「{{ ddoc.pid }}」之后才能阅读这篇题解。</p>
+      </header>
+      <section class="dtoj-sheet dtoj-sheet-pad">
+        <p>先自己把这道题做出来，再回来看别人的思路，效果会更好。</p>
+        <p class="dtoj-back">
+          <a class="dtoj-btn" href="{{ url('problem_detail', pid=ddoc.pid) }}">去做题</a>
+          <a class="dtoj-btn" href="{{ url('dtoj_community') }}">回社区</a>
+        </p>
+      </section>
+    </div>
+  </div>
+</div>
+{% endblock %}

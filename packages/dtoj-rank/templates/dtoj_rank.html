@@ -100,6 +100,12 @@
     text-underline-offset: 3px;
   }
   .dtoj-rank__user .user-profile-name:hover { text-decoration: underline; }
+  .dtoj-rank__language {
+    flex-shrink: 0;
+    background: #e7eefb;
+    color: var(--brand-deep);
+    white-space: nowrap;
+  }
   .dtoj-rank__user .user-profile-name:focus-visible {
     border-radius: 3px;
     outline: 3px solid rgba(37, 99, 235, 0.28);
@@ -139,6 +145,7 @@
     .dtoj-rank__table tbody td { padding: 12px 9px; font-size: 14px; }
     .dtoj-rank__place { min-width: 30px; height: 30px; font-size: 14px; }
     .dtoj-rank__user .user-profile-link { gap: 9px; }
+    .dtoj-rank__user .user-profile-link { flex-wrap: wrap; }
     .dtoj-rank__user .user-profile-avatar { width: 34px; height: 34px; }
     .dtoj-rank__user .user-profile-name { font-size: 14px; }
     .dtoj-rank__score { font-size: 17px; }
@@ -182,7 +189,7 @@
                   <td class="col--rank">
                     <span class="dtoj-rank__place{% if row.rank <= 3 %} is-top{% endif %}">{{ row.rank }}</span>
                   </td>
-                  <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true) }}</td>
+                  <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}</td>
                   <td class="col--rp"><span class="dtoj-rank__score">{{ row.now }}</span></td>
                   <td class="col--best"><span class="dtoj-rank__best" title="当前系统尚未保存历史最高 RP">{{ row.best }}</span></td>
                 </tr>

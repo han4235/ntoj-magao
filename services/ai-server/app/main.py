@@ -448,6 +448,7 @@ async def create(
         'python_work_import': 'python_work',
         'python_turtle_import': 'python_turtle',
         'scratch_work_import': 'scratch_work',
+        'scratch_program_import': 'scratch_program',
     }
     if skill in teaching_kinds and kind != teaching_kinds[skill]:
         raise HTTPException(400, '教学导入流程与题型不匹配')

@@ -119,7 +119,7 @@ def _question_number(value: str | None) -> int | None:
 def extract_pdf_images(
     pdf_path: Path, default_type: str | None = None,
     question_sections: list[tuple[str, int]] | None = None,
-    *, discarded_frames: set[str] | None = None,
+    *, discarded_frames: set[str] | None = None, question_titles: list[str] | None = None,
 ) -> tuple[list[PdfImageAsset], list[str]]:
     """Extract visible embedded images, skipping page-sized scans."""
     try:
@@ -134,12 +134,18 @@ def extract_pdf_images(
 
     assets: list[PdfImageAsset] = []
     skipped_frames = 0
+    skipped_headers = 0
+    title_indexes = {
+        re.sub(r'\s+', '', title).strip('：:'): index
+        for index, title in enumerate(question_titles or [], 1)
+    }
     question_counts = {
         'choice': 0,
         'judge': 0,
         'python_work': 0,
         'python_turtle': 0,
         'scratch_work': 0,
+        'scratch_program': 0,
     }
     question_sections = [
         (kind, count) for kind, count in (question_sections or [])
@@ -149,6 +155,8 @@ def extract_pdf_images(
     section_question_count = 0
     last_question_number: int | None = None
     current_question_type: str | None = default_type if default_type in question_counts else None
+    if title_indexes:
+        current_question_type = None
     if question_sections:
         current_question_type = question_sections[0][0]
     current_question_index: int | None = None
@@ -158,33 +166,48 @@ def extract_pdf_images(
             page_area = float(page.rect.width) * float(page.rect.height)
             blocks = page.get_text('dict').get('blocks', [])
             image_blocks = [block for block in blocks if block.get('type') == 1]
-            text_blocks = [block for block in blocks if block.get('type') == 0]
+            text_lines = [line for block in blocks if block.get('type') == 0
+                          for line in block.get('lines', [])]
             page_images = page.get_image_info(xrefs=True)
             events = [(float(block.get('bbox', [0, 0, 0, 0])[1]), 'text', block)
-                      for block in text_blocks]
+                      for block in text_lines]
             events.extend((float(info.get('bbox', [0, 0, 0, 0])[1]), 'image', info)
                           for info in page_images if info.get('bbox'))
             events.sort(key=lambda event: event[0])
-            page_options: list[tuple[float, str]] = []
+            page_options: list[tuple[tuple, str, str | None, int | None]] = []
             image_context: dict[tuple[float, float, float, float], tuple[str | None, int | None]] = {}
             for _, event_type, event in events:
                 if event_type == 'text':
-                    text = '\n'.join(''.join(str(span.get('text') or '') for span in line.get('spans', []))
-                                     for line in event.get('lines', []))
+                    text = ''.join(str(span.get('text') or '') for span in event.get('spans', []))
                     compact = re.sub(r'\s+', '', text).lower()
                     heading = re.sub(r'^(?:[一二三四五六七八九十百零两\d]+[、.．])', '', compact)
+                    title = re.sub(r'^(?:第\d+题|\d+[、.．])', '', re.sub(r'\s+', '', text)).strip('：:')
+                    if title in title_indexes and current_question_type != default_type:
+                        current_question_type = default_type
+                        current_question_index = title_indexes[title]
+                        continue
+                    if title in title_indexes and title_indexes[title] > (current_question_index or 0):
+                        current_question_index = title_indexes[title]
+                        continue
+                    if title_indexes:
+                        continue
                     heading_type = None
                     if re.match(r'(?:单选题|单项选择题|选择题)', heading):
                         heading_type = 'choice'
                     elif re.match(r'判断题', heading):
                         heading_type = 'judge'
                     elif re.match(r'scratch.*(?:作品|编程|创作|实践)题', heading):
-                        heading_type = 'scratch_work'
+                        heading_type = ('scratch_program' if default_type in ('scratch_work', 'scratch_program')
+                                        and '编程题' in heading else 'scratch_work')
                     elif re.match(r'(?:python)?(?:海龟|turtle)(?:绘图)?(?:作品)?题', heading):
                         heading_type = 'python_turtle'
                     elif re.match(r'python(?:作品|创作|实践)题', heading):
                         heading_type = 'python_work'
+                    if question_sections and re.match(r'(?:编程题|程序设计题|(?:scratch)?(?:作品|实践|创作)题|python(?:作品|海龟)题)(?:$|[（(:：])', heading):
+                        current_question_type = 'other'
+                        current_question_index = None
                     if heading_type:
+                        current_question_index = None
                         if question_sections:
                             next_index = next((i for i in range(section_index, len(question_sections))
                                                if question_sections[i][0] == heading_type), None)
@@ -201,8 +224,17 @@ def extract_pdf_images(
                         r'(?:任务|题目|作品|项目)\s*([一二三四五六七八九十百零两\d]+)',
                         text,
                     )
-                    if question_marker:
-                        number = _question_number(question_marker.group(1) or question_marker.group(2))
+                    # PDF text lines retain numbered question starts even when
+                    # plain text extraction uses another layout for the same page.
+                    number_line = re.match(r'^\s*(\d{1,3})\s*(?:、|[．.](?!\d))\s*\S', text)
+                    if number_line and current_question_type not in ('choice', 'judge'):
+                        number_line = None
+                    if (question_marker or number_line) and current_question_type != 'other':
+                        number = int(number_line[1]) if number_line else _question_number(
+                            question_marker.group(1) or question_marker.group(2),
+                        )
+                        if number_line and number != (current_question_index or 0) + 1:
+                            continue
                         if question_sections:
                             if section_index + 1 < len(question_sections) and (
                                 section_question_count >= question_sections[section_index][1]
@@ -227,8 +259,8 @@ def extract_pdf_images(
                             question_counts[current_question_type] += 1
                             current_question_index = question_counts[current_question_type]
                     option = re.fullmatch(r'\s*([A-F])[.．、]?\s*', text)
-                    if option:
-                        page_options.append((float(event.get('bbox', [0, 0])[1]), option.group(1)))
+                    if option and current_question_index is not None:
+                        page_options.append((tuple(event['bbox']), option.group(1), current_question_type, current_question_index))
                 else:
                     bbox = event.get('bbox')
                     image_context[tuple(float(value) for value in bbox)] = (
@@ -281,6 +313,14 @@ def extract_pdf_images(
                 # Keep indices stable for existing Markdown and resumed jobs.
                 # Filter empty frames and solid rule strips based on their pixels,
                 # whether or not OCR text overlaps them.
+                first_text_y = min((line['bbox'][1] for line in text_lines), default=0)
+                width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+                if bbox[3] < first_text_y and bbox[1] < page.rect.height * 0.15 \
+                        and width >= page.rect.width * 0.55 and width >= 5 * height:
+                    skipped_headers += 1
+                    if discarded_frames is not None:
+                        discarded_frames.add(filename)
+                    continue
                 if _is_empty_frame(content, pymupdf) or _is_thin_rule(content, pymupdf):
                     skipped_frames += 1
                     if discarded_frames is not None:
@@ -292,9 +332,11 @@ def extract_pdf_images(
                 )
                 option_label = None
                 matching_options = [
-                    (abs(option_y - float(bbox[1])), label)
-                    for option_y, label in page_options
-                    if abs(option_y - float(bbox[1])) <= 24
+                    (abs((option_box[1] + option_box[3]) - (bbox[1] + bbox[3])), label)
+                    for option_box, label, kind, index in page_options
+                    if kind == question_type and index == question_index
+                    and float(bbox[0]) >= option_box[2] - 3
+                    and min(option_box[3], bbox[3]) >= max(option_box[1], bbox[1]) - 3
                 ]
                 if matching_options:
                     option_label = min(matching_options)[1]
@@ -309,5 +351,5 @@ def extract_pdf_images(
 
     return assets, [
         f'PDF原卷图片提取：找到 {len(assets)} 张独立内嵌图片'
-        f'（整页扫描图已跳过，过滤纯边框/分隔线 {skipped_frames} 张）',
+        f'（整页扫描图已跳过，过滤纯边框/分隔线 {skipped_frames} 张、页眉 {skipped_headers} 张）',
     ]

@@ -38,13 +38,11 @@ export async function saveScratchVocab(domainId: string, directions: string[], k
 }
 
 function scratchTaskOf(course: any) {
-    const value = course?.dtoj?.scratchTask;
-    if (value === 'program' || value === 'work') return value;
-    return 'teach';
+    return normalizeScratchTask(course?.dtoj?.scratchTask || '');
 }
 
 function normalizeScratchTask(value: string) {
-    if (value === 'program' || value === 'work') return value;
+    if (value === 'program' || value === 'work' || value === 'comprehensive') return value;
     return 'teach';
 }
 
@@ -868,7 +866,6 @@ export class ScratchPlanEditHandler extends DtojDataHandler {
     async show(domainId: string, tid: ObjectId, error = '', draft: Record<string, any> = {}) {
         const tdoc = await TrainingModel.get(domainId, tid);
         if (!tdoc || tdoc.dtoj?.language !== 'scratch') throw new ValidationError('tid', null, '没有找到这门 Scratch 课程。');
-        const lessons = await db.collection(LESSON_COLL).find({ domainId, tid }).sort({ stageIndex: 1, lessonIndex: 1 }).toArray();
         const vocab = draft.vocab || await scratchVocab(domainId);
         const task = draft.scratchTask || scratchTaskOf(tdoc);
         const savedDirection = String(tdoc.dtoj?.direction || '');
@@ -887,10 +884,6 @@ export class ScratchPlanEditHandler extends DtojDataHandler {
                 id: node._id,
                 title: node.title,
                 pids: (node.pids || []).join(','),
-                lessons: lessons.filter((lesson) => lesson.stageIndex === Number(node._id)).map((lesson) => ({
-                    title: lesson.title,
-                    editUrl: this.url('dtoj_scratch_lesson_edit', { tid, lessonId: lesson._id }),
-                })),
             })),
             backUrl: this.url('dtoj_scratch_course', { tid }),
         });
@@ -1092,6 +1085,11 @@ export class ScratchPlanEditHandler extends DtojDataHandler {
             for (const token of tokens) {
                 const pdoc = await ProblemModel.get(domainId, token);
                 if (!pdoc) missing.push(token);
+                else if (nextTask === 'work' && !pdoc.tag?.includes('Scratch作品题')) {
+                    const error = `题号 ${token} 不是 Scratch 作品题。`;
+                    await this.show(domainId, tid, error, { title, content, scratchTask: nextTask, direction, kind, pin });
+                    return;
+                }
                 else if (!pids.includes(pdoc.docId)) pids.push(pdoc.docId);
             }
             resolved.push(pids);
@@ -1532,6 +1530,11 @@ export class ScratchCourseCreateHandler extends DtojDataHandler {
             for (const token of tokens) {
                 const pdoc = await ProblemModel.get(domainId, token);
                 if (!pdoc) missing.push(token);
+                else if (nextTask === 'work' && !pdoc.tag?.includes('Scratch作品题')) {
+                    const error = `题号 ${token} 不是 Scratch 作品题。`;
+                    await this.show(domainId, error, draft);
+                    return;
+                }
                 else if (!pids.includes(pdoc.docId)) pids.push(pdoc.docId);
             }
             resolved.push(pids);
@@ -1564,7 +1567,7 @@ export class ScratchCourseCreateHandler extends DtojDataHandler {
             },
         } as any);
         await db.collection(COURSE_COLL).insertOne({ _id: new ObjectId(), domainId, courseKey, tid });
-        this.response.redirect = this.url(nextTask === 'program' ? 'dtoj_training_detail' : 'dtoj_scratch_course', { tid });
+        this.response.redirect = this.url(nextTask === 'teach' ? 'dtoj_scratch_course' : 'dtoj_training_detail', { tid });
     }
 }
 

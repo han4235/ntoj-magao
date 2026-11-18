@@ -10,8 +10,10 @@ const TEACHING_SKILLS = {
     python_work: 'python_work_import',
     python_turtle: 'python_turtle_import',
     scratch_work: 'scratch_work_import',
+    scratch_program: 'scratch_program_import',
 };
 const SAMPLE_SKILL = 'problem_sample_regen';
+const SCRATCH_SAMPLE_SKILL = 'scratch_sample_regen';
 const SOLUTION_SKILL = 'problem_solution';
 const MODELS = [
     'deepseek-flash',
@@ -71,6 +73,7 @@ const KINDS = [
     ['python_work', 'Python 作品题'],
     ['python_turtle', 'Python 海龟题'],
     ['scratch_work', 'Scratch 作品题'],
+    ['scratch_program', 'Scratch 编程题'],
 ];
 
 const IMAGE_EXT = ['.png', '.jpg', '.jpeg', '.webp'];
@@ -158,7 +161,7 @@ function jobMaterial(job: Record<string, unknown>) {
         const text = url.length > MATERIAL_MAX ? `${url.slice(0, MATERIAL_MAX - 1)}…` : url;
         return { text, url, title: url };
     }
-    if (job.skill === SAMPLE_SKILL || job.skill === SOLUTION_SKILL) {
+    if ([SAMPLE_SKILL, SCRATCH_SAMPLE_SKILL, SOLUTION_SKILL].includes(String(job.skill))) {
         const docId = (job.meta as { docId?: number } | undefined)?.docId;
         if (job.skill === SOLUTION_SKILL) return { text: docId ? `题目 P${docId} 题解` : '题目题解', url: '', title: '' };
         return { text: docId ? `题目 P${docId}` : '题目样例再生', url: '', title: '' };
@@ -182,7 +185,7 @@ class DtojAiJobsHandler extends DtojPageHandler {
                 createdAtText: job.createdAt
                     ? new Date(job.createdAt * 1000).toLocaleString('zh-CN', { hour12: false })
                     : '',
-                sourceLabel: job.skill === SAMPLE_SKILL || job.skill === SOLUTION_SKILL
+                sourceLabel: [SAMPLE_SKILL, SCRATCH_SAMPLE_SKILL, SOLUTION_SKILL].includes(String(job.skill))
                     ? '题面'
                     : job.source === 'url' ? '链接' : job.source === 'text' ? '文本' : job.source === 'screenshot' ? '截图' : '文件',
             }));
@@ -213,7 +216,6 @@ class DtojAiJobsHandler extends DtojPageHandler {
         model = checkedModel(model);
         kind = (kind || '').trim();
         if (!KINDS.some(([id]) => id === kind)) throw new Error('请求不合理：请选择有效的导入类型');
-        if (kind === 'scratch_work') this.checkPerm(PERM.PERM_EDIT_TRAINING);
         language = (language || '').trim().toLowerCase();
         if (language && (language !== 'python' || !['single', 'python_exam'].includes(kind))) {
             throw new Error('Python 规范只适用于编程题或 Python 试卷分类');
@@ -260,9 +262,7 @@ class DtojAiJobsHandler extends DtojPageHandler {
             form.append('file', new Blob([data]), filename || 'upload.bin');
         }
         const created = await aiFetch('/internal/jobs', importSkill, digest, { method: 'POST', body: form }, kind, model, language);
-        this.response.redirect = kind === 'scratch_work'
-            ? this.url('dtoj_scratch_plan_job', { jobId: created.id })
-            : this.url('dtoj_ai_job', { id: created.id });
+        this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }
 
@@ -273,10 +273,28 @@ class DtojAiJobHandler extends DtojPageHandler {
         let job = null;
         let error = '';
         let trainingCourses: any[] = [];
+        let scratchImages: Record<string, string> = {};
         try {
             const raw = await aiFetch(`/internal/jobs/${id}`, 'get', id);
+            if (raw?.skill === TEACHING_SKILLS.scratch_work && raw.payload?.brief && raw.payload?.chapters) {
+                this.response.redirect = this.url('dtoj_scratch_plan_job', { jobId: id });
+                return;
+            }
             job = jobForClient(raw);
             if (job) job.material = jobMaterial(raw);
+            if ([TEACHING_SKILLS.scratch_work, TEACHING_SKILLS.scratch_program].includes(raw?.skill) && raw.status === 'done') {
+                const names = [...new Set<string>(raw.payload?.problems?.flatMap((draft) => draft.attachmentNames || []) || [])];
+                if (names.length) {
+                    const { files } = await aiFetch(
+                        `/internal/jobs/${id}/attachments?names=${encodeURIComponent(names.join(','))}`, 'get', id,
+                    );
+                    const mime = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', webp: 'image/webp' };
+                    scratchImages = Object.fromEntries(files.flatMap(({ name, data }) => {
+                        const type = mime[name.split('.').pop()?.toLowerCase()];
+                        return type ? [[name, `data:${type};base64,${data}`]] : [];
+                    }));
+                }
+            }
         } catch (e) {
             error = e.message || String(e);
         }
@@ -295,7 +313,7 @@ class DtojAiJobHandler extends DtojPageHandler {
                 // 课程列表只是可选的归课入口，不阻止题目预览。
             }
         }
-        this.view('dtoj_ai_job', { job, error, trainingCourses });
+        this.view('dtoj_ai_job', { job, error, trainingCourses, scratchImages });
     }
 }
 
@@ -305,15 +323,11 @@ class DtojAiJobRestartHandler extends DtojPageHandler {
     async post(domainId: string, id: string, model = '__keep__') {
         this.checkPerm(PERM.PERM_CREATE_PROBLEM);
         model = checkedJobActionModel(model);
-        const oldJob = await aiFetch(`/internal/jobs/${id}`, 'get', id);
-        if (oldJob.kind === 'scratch_work') this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const created = await aiFetch(
             `/internal/jobs/${id}/restart?model=${encodeURIComponent(model)}`,
             'restart', id, { method: 'POST' }, '', model,
         );
-        this.response.redirect = created.kind === 'scratch_work'
-            ? this.url('dtoj_scratch_plan_job', { jobId: created.id })
-            : this.url('dtoj_ai_job', { id: created.id });
+        this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }
 
@@ -345,16 +359,23 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
         const job = await aiFetch(`/internal/jobs/${id}`, 'get', id);
         const draft = job.payload?.problems?.[index];
         const importKind = draft?.importKind || job.skill;
+        const scratchProgram = importKind === 'scratch_program';
+        const scratch = importKind === 'scratch_work' || scratchProgram;
         const turtle = importKind === 'python_turtle' || importKind === TEACHING_SKILLS.python_turtle;
-        const teachingSkill = turtle ? TEACHING_SKILLS.python_turtle : TEACHING_SKILLS.python_work;
-        const isMixedDraft = job.payload?.kind === 'mixed_exam' && ['python_turtle', 'python_work'].includes(importKind);
+        const teachingSkill = scratch ? TEACHING_SKILLS[importKind]
+            : turtle ? TEACHING_SKILLS.python_turtle : TEACHING_SKILLS.python_work;
+        const isMixedDraft = job.skill === SKILL && job.payload?.kind === 'mixed_exam'
+            && ['python_turtle', 'python_work', 'scratch_work', 'scratch_program'].includes(importKind);
         if ((!isMixedDraft && job.skill !== teachingSkill) || job.status !== 'done' || !draft) {
-            throw new Error('教学题草稿不存在或尚未生成完成');
+            throw new Error('题目草稿不存在或尚未生成完成');
         }
-        draft.pythonLevelTag = inferPythonLevelTag(
-            draft, `${job.filename || ''} ${job.material?.title || ''}`,
-        ) || draft.pythonLevelTag;
-        const isPythonExamDraft = ['CIE', 'GESP'].includes(draft.sourceTag)
+        if (scratch && (trainingId || nodeId)) throw new Error('Scratch 题目请直接导入题库');
+        if (!scratch) {
+            draft.pythonLevelTag = inferPythonLevelTag(
+                draft, `${job.filename || ''} ${job.material?.title || ''}`,
+            ) || draft.pythonLevelTag;
+        }
+        const isPythonExamDraft = !scratch && ['CIE', 'GESP'].includes(draft.sourceTag)
             && /^Python[一二三四五六七八]级$/.test(draft.pythonLevelTag || '')
             && /^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(draft.examPeriodTag || '');
         if (!title.trim() || !content.trim()) throw new Error('标题与题面不能为空');
@@ -431,13 +452,15 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
                 throw new Error('考级综合课程章节应与原卷考试年月一致');
             }
         }
-        const pid = `${turtle ? 'PYTURTLE' : 'PYWORK'}${id}${index + 1}`;
+        const prefix = scratchProgram ? 'SCPROG' : scratch ? 'SCWORK' : turtle ? 'PYTURTLE' : 'PYWORK';
+        const pid = `${prefix}${id}${index + 1}`;
         const existing = await ProblemModel.getMulti(domainId, { pid }).toArray();
         let docId = existing[0]?.docId;
         if (!docId) {
-            const knowledge = job.payload.problems[index].knowledge.filter((item) => typeof item === 'string'
+            const knowledge = (draft.knowledge || []).filter((item) => typeof item === 'string'
                 && !['Python', 'C++', 'Scratch', 'Turtle', '海龟绘图', 'Turtle作品', 'Python作品题', '教学题', '编程题'].includes(item));
-            const tags = turtle ? ['Python', 'Turtle', '海龟绘图', 'Turtle作品'] : ['Python', 'Python作品题'];
+            const tags = scratch ? ['Scratch', scratchProgram ? '编程题' : 'Scratch作品题']
+                : turtle ? ['Python', 'Turtle', '海龟绘图', 'Turtle作品'] : ['Python', 'Python作品题'];
             const sourceTag = ['CIE', 'GESP'].includes(draft.sourceTag) ? draft.sourceTag : '';
             const examPeriodTag = /^20\d{2}年(?:0[1-9]|1[0-2])月$/.test(draft.examPeriodTag || '') ? draft.examPeriodTag : '';
             const pythonLevelTag = /^Python[一二三四五六七八]级$/.test(draft.pythonLevelTag || '') ? draft.pythonLevelTag : '';
@@ -446,7 +469,7 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
                 [...new Set([...tags, sourceTag, examPeriodTag, pythonLevelTag, ...knowledge].filter(Boolean))],
             );
         }
-        if (!existing[0]?.config) {
+        if (!scratch && !existing[0]?.config) {
             const config = 'type: default\ntime: 1s\nmemory: 256m\n';
             await ProblemModel.addTestdata(domainId, docId, 'config.yaml', Buffer.from(config), this.user._id);
             await ProblemModel.edit(domainId, docId, { config });
@@ -511,6 +534,7 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
         this.response.body = {
             ok: true, docId, alreadyExisted: !!existing[0], url: this.url('problem_detail', { pid: docId }),
             courseUrl, courseWarning: autoCourseWarning,
+            ...(scratchProgram ? { filesUrl: this.url('problem_files', { pid: docId }) } : {}),
         };
     }
 }
@@ -582,17 +606,22 @@ class DtojAiProblemSampleHandler extends DtojPageHandler {
         if (!this.user.hasPerm(PERM.PERM_EDIT_PROBLEM) && !this.user.own(pdoc, PERM.PERM_EDIT_PROBLEM_SELF)) {
             this.checkPerm(PERM.PERM_EDIT_PROBLEM);
         }
+        if (pdoc.tag?.includes('Scratch作品题')) throw new Error('Scratch 作品题不支持样例再生');
+        const scratch = pdoc.tag?.includes('Scratch');
+        if (scratch && pdoc.reference) throw new Error('请在原题上生成 Scratch 样例');
+        if (scratch) this.checkPerm(PERM.PERM_EDIT_PROBLEM);
+        const skill = scratch ? SCRATCH_SAMPLE_SKILL : SAMPLE_SKILL;
         // 签名须覆盖 ai-server 实际收到的字节：text 源即该字符串本身
         const text = `regen:${domainId}:${pid}`;
         const digest = digestOf(Buffer.from(text, 'utf8'));
         const form = new FormData();
-        form.append('skill', SAMPLE_SKILL);
+        form.append('skill', skill);
         form.append('kind', 'sample_regen');
         if (model) form.append('model', model);
         form.append('domain_id', domainId);
         form.append('doc_id', String(pid));
         form.append('text', text);
-        const created = await aiFetch('/internal/jobs', SAMPLE_SKILL, digest, { method: 'POST', body: form }, 'sample_regen', model);
+        const created = await aiFetch('/internal/jobs', skill, digest, { method: 'POST', body: form }, 'sample_regen', model);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
 }
@@ -602,15 +631,39 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
     async post(domainId: string, id: string) {
         this.checkPerm(PERM.PERM_EDIT_PROBLEM);
         const job = await aiFetch(`/internal/jobs/${id}`, 'get', id);
-        if (job.skill !== SAMPLE_SKILL || !job.payload) {
+        if (![SAMPLE_SKILL, SCRATCH_SAMPLE_SKILL].includes(job.skill) || job.status !== 'done' || !job.payload) {
             throw new Error('该任务不支持写入题库');
         }
         const docId = Number(job.payload.docId || job.meta?.docId);
         if (!docId) throw new Error('任务缺少题号');
         const pdoc = await ProblemModel.get(domainId, docId);
         if (!pdoc) throw new Error('题目不存在');
+        const scratch = job.skill === SCRATCH_SAMPLE_SKILL;
+        const scratchProgram = pdoc.tag?.includes('Scratch') && !pdoc.tag.includes('Scratch作品题');
+        if (scratch ? !scratchProgram || pdoc.reference || job.payload.domainId !== domainId
+            : pdoc.tag?.some((tag) => ['Scratch', 'Scratch作品题'].includes(tag))) {
+            throw new Error('样例任务与当前题目不匹配');
+        }
         const contentZh = String(job.payload.contentZh || '');
         const samples = job.payload.samples || [];
+        if (scratch) {
+            if (!contentZh || !Array.isArray(samples) || !samples.length) throw new Error('样例不完整');
+            let translations: Record<string, string> = {};
+            try {
+                const parsed = JSON.parse(pdoc.content);
+                if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) translations = parsed;
+            } catch {
+                // 旧题可能使用纯 Markdown。
+            }
+            const current = translations.zh || translations.en || pdoc.content;
+            if (current !== contentZh) {
+                if (current !== job.payload.sourceZh) throw new Error('题面已修改，请根据最新题面重新生成样例');
+                await ProblemModel.edit(domainId, docId, { content: JSON.stringify({ ...translations, zh: contentZh }) });
+            }
+            this.response.type = 'application/json';
+            this.response.body = { ok: true, docId, url: this.url('problem_detail', { pid: docId }) };
+            return;
+        }
         const files = job.payload.testdataFiles as Record<string, string> | undefined;
         const hasFiles = files && typeof files === 'object' && Object.keys(files).length > 0;
         if (!contentZh || (!hasFiles && (!Array.isArray(samples) || !samples.length))) {

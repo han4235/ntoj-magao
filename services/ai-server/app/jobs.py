@@ -324,8 +324,8 @@ async def _worker():
                     continue
                 job['status'] = 'done'
                 continue
-            if job['skill'] == 'problem_sample_regen':
-                miss = bundle_missing()
+            if job['skill'] in ('problem_sample_regen', 'scratch_sample_regen'):
+                miss = bundle_missing() if job['skill'] == 'problem_sample_regen' else []
                 if miss:
                     job['status'] = 'failed'
                     job['errors'].append(f'搬题姬材料缺失: {", ".join(miss[:5])}')
@@ -448,7 +448,7 @@ async def _worker():
             ctx = SkillContext(job_id, ROOT / job_id, opts, _job_llm(job), report_progress)
             result = await skill.run(ctx, src)
             source_tag = exam_period_tag = python_level_tag = None
-            if job['skill'] in ('pdf_to_problem_packs', 'python_work_import', 'python_turtle_import', 'scratch_work_import'):
+            if job['skill'] in ('pdf_to_problem_packs', 'python_work_import', 'python_turtle_import', 'scratch_work_import', 'scratch_program_import'):
                 from app.exam_source import (
                     detect_exam_period_tag, detect_exam_source_tag, detect_python_level_tag,
                     tag_problem_yaml, tag_teaching_payload,
@@ -487,7 +487,7 @@ async def _worker():
             if result.payload:
                 job['payload'] = result.payload
                 job['pidsByType'] = result.payload.get('pidsByType') or {}
-            if job['skill'] in ('python_work_import', 'python_turtle_import', 'scratch_work_import'):
+            if job['skill'] in ('python_work_import', 'python_turtle_import', 'scratch_work_import', 'scratch_program_import'):
                 job['payload'] = result.payload
                 job['errors'].extend(result.errors)
                 job['status'] = 'done' if result.payload and not result.errors else 'failed'

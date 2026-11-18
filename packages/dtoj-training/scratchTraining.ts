@@ -1165,14 +1165,15 @@ class ScratchTrainingHandler extends DtojDataHandler {
         ]));
         const aiCards = await Promise.all(tdocs.filter((tdoc) => String(tdoc.dtoj?.scratch?.courseKey || '').startsWith('ai-')).map(async (tdoc) => {
             const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
-            const rows = await getLessons(domainId, tdoc.docId);
+            const usesProblems = ['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '');
+            const rows = usesProblems ? [] : await getLessons(domainId, tdoc.docId);
             const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
                 ? await progressMap(domainId, tdoc.docId, this.user._id) : new Map();
             const completed = rows.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
             const enrolled = !!status?.enroll;
             return {
                 id: tdoc.docId.toHexString(),
-                href: tdoc.dtoj?.scratchTask === 'program'
+                href: usesProblems
                     ? this.url('dtoj_training_detail', { tid: tdoc.docId })
                     : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
                 title: tdoc.title,
@@ -1182,7 +1183,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
                 brief: String(tdoc.content || ''),
                 chapters: (tdoc.dag || []).length,
                 lessons: rows.length,
-                problems: 0,
+                problems: usesProblems ? TrainingModel.getPids(tdoc.dag || []).length : 0,
                 learning: enrolled,
                 progress: rows.length ? Math.round(100 * completed / rows.length) : 0,
                 preview: (tdoc.dag || []).slice(0, 2).map((node, index) => ({
@@ -1196,14 +1197,15 @@ class ScratchTrainingHandler extends DtojDataHandler {
             const tdoc = trainingByKey.get(seed.key);
             if (!tdoc) return null;
             const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
-            const rows = await getLessons(domainId, tdoc.docId);
+            const usesProblems = ['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '');
+            const rows = usesProblems ? [] : await getLessons(domainId, tdoc.docId);
             const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
                 ? await progressMap(domainId, tdoc.docId, this.user._id) : new Map();
             const completed = rows.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
             const enrolled = !!status?.enroll;
             return {
                 id: tdoc.docId.toHexString(),
-                href: tdoc.dtoj?.scratchTask === 'program'
+                href: usesProblems
                     ? this.url('dtoj_training_detail', { tid: tdoc.docId })
                     : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
                 title: seed.title,
@@ -1213,7 +1215,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
                 brief: seed.description,
                 chapters: seed.stages.length,
                 lessons: rows.length,
-                problems: 0,
+                problems: usesProblems ? TrainingModel.getPids(tdoc.dag || []).length : 0,
                 learning: enrolled,
                 progress: rows.length ? Math.round(100 * completed / rows.length) : 0,
                 preview: seed.stages.slice(0, 2).map((stage, index) => ({
@@ -1305,7 +1307,7 @@ class ScratchCourseHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     async get(domainId: string, tid: ObjectId) {
         const opened = await TrainingModel.get(domainId, tid);
-        if (opened?.dtoj?.language === 'scratch' && opened.dtoj?.scratchTask === 'program') {
+        if (opened?.dtoj?.language === 'scratch' && ['program', 'work', 'comprehensive'].includes(opened.dtoj?.scratchTask || '')) {
             this.response.redirect = this.url('dtoj_training_detail', { tid });
             return;
         }

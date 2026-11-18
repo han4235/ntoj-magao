@@ -48,8 +48,8 @@
   .dtoj-chapter { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 16px; background: #eef0fb; }
   .dtoj-chapter-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .dtoj-chapter-title { margin: 0; font-size: 16px; font-weight: 800; }
-  .dtoj-chapter-actions, .dtoj-plan-actions, .dtoj-lesson-links { display: flex; flex-wrap: wrap; gap: 8px; }
-  .dtoj-plan button, .dtoj-lesson-links a {
+  .dtoj-chapter-actions, .dtoj-plan-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dtoj-plan button {
     display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px;
     border: 0; border-radius: 12px; background: #fff; color: #1e3a8a; font-size: 14px; font-weight: 800;
     text-decoration: none; box-shadow: inset 0 0 0 1px rgba(30, 41, 59, 0.14); cursor: pointer;
@@ -72,7 +72,6 @@
   .dtoj-plan-dialog::backdrop { background: rgba(15, 23, 42, 0.45); }
   .dtoj-plan-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
   .dtoj-plan-danger-fill { background: #8a1f1f; color: #fff; box-shadow: none; }
-  .dtoj-lesson-links a { background: #fff; }
   @media (max-width: 720px) { .dtoj-plan { padding: 20px; } .dtoj-chapter-head { align-items: flex-start; flex-direction: column; } }
 </style>
 <div class="row">
@@ -96,9 +95,10 @@
                 <option value="teach"{% if scratchTask == 'teach' %} selected{% endif %}>Scratch教学题</option>
                 <option value="work"{% if scratchTask == 'work' %} selected{% endif %}>Scratch作品题</option>
                 <option value="program"{% if scratchTask == 'program' %} selected{% endif %}>Scratch编程题</option>
+                <option value="comprehensive"{% if scratchTask == 'comprehensive' %} selected{% endif %}>Scratch综合题</option>
               </select>
             </label>
-            <p class="dtoj-plan-note" data-task-note>这里的年级和层次，就是 Scratch 训练列表上的筛选标签。教学题和作品题都进入课时页。作品题像 Python 海龟作品题：学生打开编辑器完成作品，不进入题目评测。编程题才按题号做评测。教学题一般放在年级「小学1年级」，层次用「入门」。</p>
+            <p class="dtoj-plan-note" data-task-note>这里的年级和层次，就是 Scratch 训练列表上的筛选标签。教学题进入课时页。其他类型按题号关联题库题目。综合题可在同一章节放入理论卷、Scratch 作品题和编程题，适合整理 GESP、CIE 等试卷。教学题一般放在年级「小学1年级」，层次用「入门」。</p>
             <div data-structure>
             <div class="dtoj-tag-field" data-field="direction">
               <span>年级</span>
@@ -108,13 +108,13 @@
                 <span class="dtoj-tag-chip{% if direction == d %} is-on{% endif %}">
                   <button type="button" data-pick="{{ d }}">{{ d }}</button>
                   <button type="button" data-rename="{{ d }}">改</button>
-                  <button type="button" data-op="dropDirection" data-drop="{{ d }}">×</button>
+                  <button type="submit" name="operation" value="dropDirection" formnovalidate data-drop="{{ d }}">×</button>
                 </span>
                 {% endfor %}
               </div>
               <div class="dtoj-tag-add">
                 <input name="newDirection" placeholder="新的年级">
-                <button class="dtoj-plan-quiet" type="button" data-op="addDirection">添加</button>
+                <button class="dtoj-plan-quiet" type="submit" name="operation" value="addDirection" formnovalidate>添加</button>
               </div>
             </div>
             <div class="dtoj-tag-field" data-field="kind">
@@ -125,13 +125,13 @@
                 <span class="dtoj-tag-chip{% if kind == k %} is-on{% endif %}">
                   <button type="button" data-pick="{{ k }}">{{ k }}</button>
                   <button type="button" data-rename="{{ k }}">改</button>
-                  <button type="button" data-op="dropKind" data-drop="{{ k }}">×</button>
+                  <button type="submit" name="operation" value="dropKind" formnovalidate data-drop="{{ k }}">×</button>
                 </span>
                 {% endfor %}
               </div>
               <div class="dtoj-tag-add">
                 <input name="newKind" placeholder="新的层次">
-                <button class="dtoj-plan-quiet" type="button" data-op="addKind">添加</button>
+                <button class="dtoj-plan-quiet" type="submit" name="operation" value="addKind" formnovalidate>添加</button>
               </div>
             </div>
             <label>置顶<input name="pin" value="{{ pin }}" inputmode="numeric"></label>
@@ -181,8 +181,8 @@
                   </div>
                 </div>
                 <label>标题<input data-title required maxlength="128" value=""></label>
-                <label data-program-pids{% if scratchTask != 'program' %} hidden{% endif %}>题号<input class="dtoj-pids" data-pids placeholder="输入题号或标题搜题" value=""></label>
-                <p class="dtoj-plan-note" data-teach-note{% if scratchTask == 'program' %} hidden{% endif %}>保存课程后再添加这一章的课时。</p>
+                <label data-chapter-pids{% if scratchTask == 'teach' %} hidden{% endif %}>题号<input class="dtoj-pids" data-pids placeholder="输入题号或标题搜题" value=""></label>
+                <p class="dtoj-plan-note" data-teach-note{% if scratchTask != 'teach' %} hidden{% endif %}>保存课程后再添加这一章的课时。</p>
               </div>
             </template>
             {% for chapter in chapters %}
@@ -196,14 +196,7 @@
                 </div>
               </div>
               <label>标题<input data-title required maxlength="128" value="{{ chapter.title }}"></label>
-              <label data-program-pids{% if scratchTask != 'program' %} hidden{% endif %}>题号<input class="dtoj-pids" data-pids placeholder="输入题号或标题搜题" value="{{ chapter.pids }}"></label>
-              <div class="dtoj-lesson-links"{% if scratchTask == 'program' %} hidden{% endif %}>
-                {% for lesson in chapter.lessons %}
-                <a href="{{ lesson.editUrl }}">编辑课时 · {{ lesson.title }}</a>
-                {% else %}
-                <p class="dtoj-plan-note">本章暂无课时。</p>
-                {% endfor %}
-              </div>
+              <label data-chapter-pids{% if scratchTask == 'teach' %} hidden{% endif %}>题号<input class="dtoj-pids" data-pids placeholder="输入题号或标题搜题" value="{{ chapter.pids }}"></label>
             </div>
             {% endfor %}
             <div>
@@ -238,10 +231,10 @@
   var dialog = document.getElementById('sc-dialog');
   var task = form.querySelector('[name="scratchTask"]');
   function syncTask() {
-    var program = task && task.value === 'program';
+    var usesProblems = task && task.value !== 'teach';
     var teachPlan = form.hasAttribute('data-creating') && task && task.value === 'teach';
-    form.querySelectorAll('[data-program-pids]').forEach(function (el) { el.hidden = !program || teachPlan; });
-    form.querySelectorAll('[data-teach-note], .dtoj-lesson-links').forEach(function (el) { el.hidden = program || teachPlan; });
+    form.querySelectorAll('[data-chapter-pids]').forEach(function (el) { el.hidden = !usesProblems || teachPlan; });
+    form.querySelectorAll('[data-teach-note]').forEach(function (el) { el.hidden = usesProblems || teachPlan; });
     form.querySelectorAll('[data-chapters], [data-save]').forEach(function (el) { el.hidden = teachPlan; });
     form.querySelectorAll('[data-teach-plan], [data-plan]').forEach(function (el) { el.hidden = !teachPlan; });
     var note = form.querySelector('[data-task-note]');
@@ -350,16 +343,10 @@
       });
     });
   });
-  form.querySelectorAll('[data-op]').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var op = document.createElement('input');
-      op.type = 'hidden';
-      op.name = 'operation';
-      op.value = btn.getAttribute('data-op');
-      form.appendChild(op);
-      if (btn.getAttribute('data-drop')) form.querySelector('[name="tagName"]').value = btn.getAttribute('data-drop');
-      form.requestSubmit();
-    });
+  form.addEventListener('submit', function (event) {
+    if (event.submitter?.hasAttribute('data-drop')) {
+      form.querySelector('[name="tagName"]').value = event.submitter.getAttribute('data-drop');
+    }
   });
   form.querySelectorAll('[data-rename]').forEach(function (btn) {
     btn.addEventListener('click', function () {

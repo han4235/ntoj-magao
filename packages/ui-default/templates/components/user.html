@@ -1,4 +1,4 @@
-{% macro render_inline(udoc, avatar=true, badge=true, modbadge=true, levelbadge=true) %}
+{% macro render_inline(udoc, avatar=true, badge=true, modbadge=true, levelbadge=true, languageBadge='') %}
 {% if udoc %}
 <span class="user-profile-link">
   {% if avatar %}
@@ -27,6 +27,9 @@
         <span class="user-profile-badge v-center badge--mod" data-tooltip="{{ _('Moderator') }}">MOD</span>
       {% endif %}
     {% endif %}
+  {% endif %}
+  {% if languageBadge %}
+    <span class="user-profile-badge v-center dtoj-rank__language" title="当前域提交次数最多的编程语言">{{ languageBadge }}</span>
   {% endif %}
 </span>
 {% else %}

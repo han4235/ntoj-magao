@@ -1153,17 +1153,15 @@ const scratchLevels: Record<string, string> = {
 };
 
 class ScratchTrainingHandler extends DtojDataHandler {
-    @param('q', Types.String, true)
-    @param('direction', Types.String, true)
-    @param('kind', Types.String, true)
-    @param('curriculum', Types.String, true)
-    async get(domainId: string, q = '', direction = '', kind = '', curriculum = '') {
+    private async courseCards(domainId: string) {
         await ensureScratchCourses(domainId);
         const tdocs = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).toArray() as any[];
         const trainingByKey = new Map<string, any>(tdocs.map((tdoc): [string, any] => [
             String(tdoc.dtoj?.scratch?.courseKey || ''), tdoc,
         ]));
-        const aiCards = await Promise.all(tdocs.filter((tdoc) => String(tdoc.dtoj?.scratch?.courseKey || '').startsWith('ai-')).map(async (tdoc) => {
+        const customCards = await Promise.all(tdocs.filter((tdoc) => /^(?:ai|scratch)-/.test(
+            String(tdoc.dtoj?.scratch?.courseKey || ''),
+        )).map(async (tdoc) => {
             const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
             const usesProblems = ['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '');
             const rows = usesProblems ? [] : await getLessons(domainId, tdoc.docId);
@@ -1224,9 +1222,27 @@ class ScratchTrainingHandler extends DtojDataHandler {
                     label: stage.title,
                 })),
             };
-        }))).filter((card) => card).concat(aiCards) as Array<{
-            title: string, brief: string, direction: string, kind: string, learning: boolean,
-        }>;
+        }))).filter((card) => card).concat(customCards);
+        const saved = ((await DomainModel.get(domainId)) as any)?.dtojTraining;
+        const order: string[] = Array.isArray(saved?.scratchOrder) ? saved.scratchOrder : [];
+        const rank = new Map(order.map((id, index) => [id, index]));
+        return cards.sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
+    }
+
+    private matchesCourse(card: { title: string, brief: string, direction: string, kind: string },
+        q: string, direction: string, kind: string) {
+        const needle = q.trim().toLowerCase();
+        return (!direction || card.direction === direction)
+            && (!kind || card.kind === kind)
+            && (!needle || `${card.title} ${card.brief || ''}`.toLowerCase().includes(needle));
+    }
+
+    @param('q', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    @param('curriculum', Types.String, true)
+    async get(domainId: string, q = '', direction = '', kind = '', curriculum = '') {
+        const cards = await this.courseCards(domainId);
         const vocab = await scratchVocab(domainId);
         const directions = vocab.directions.slice();
         const kinds = vocab.kinds.slice();
@@ -1242,10 +1258,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
             }
         }
         if (vocabDirty) await saveScratchVocab(domainId, directions, kinds);
-        const needle = q.trim().toLowerCase();
-        const shown = cards.filter((card) => (!direction || card.direction === direction)
-            && (!kind || card.kind === kind)
-            && (!needle || `${card.title} ${card.brief || ''}`.toLowerCase().includes(needle)));
+        const shown = cards.filter((card) => this.matchesCourse(card, q, direction, kind));
         const countOf = (list: string[], name: string) => list.filter((item) => item === name).length;
         this.view('dtoj_training', {
             pageName: 'dtoj_training_scratch',
@@ -1282,13 +1295,44 @@ class ScratchTrainingHandler extends DtojDataHandler {
             },
             shown: shown.length,
             canCreate: this.user.hasPerm(PERM.PERM_CREATE_TRAINING),
-            canSort: false,
+            canSort: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
             canSeedCurriculum: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
             pythonCurriculumUrl: this.url('dtoj_training_python'),
             curriculumNotice: curriculum === 'created'
                 ? 'Scratch 课程计划已补齐。'
                 : (curriculum === 'exists' ? 'Scratch 课程计划已存在，没有重复创建。' : ''),
         });
+    }
+
+    @param('ids', Types.ArrayOf(Types.String))
+    @param('q', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    async postReorder(domainId: string, ids: string[], q = '', direction = '', kind = '') {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const cards = await this.courseCards(domainId);
+        const visible = new Set(cards.filter((card) => this.matchesCourse(card, q, direction, kind)).map((card) => card.id));
+        if (visible.size !== ids.length || new Set(ids).size !== ids.length || ids.some((id) => !visible.has(id))) {
+            throw new ValidationError('ids');
+        }
+        let index = 0;
+        const scratchOrder = cards.map((card) => (visible.has(card.id) ? ids[index++] : card.id));
+        const saved = ((await DomainModel.get(domainId)) as any)?.dtojTraining || {};
+        await DomainModel.edit(domainId, { dtojTraining: { ...saved, scratchOrder } } as any);
+        this.response.body = { ok: true };
+    }
+
+    @param('names', Types.ArrayOf(Types.String))
+    @param('field', Types.String)
+    async postReorderTags(domainId: string, names: string[], field: string) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        if (field !== 'direction' && field !== 'kind') throw new ValidationError('field');
+        const { directions, kinds } = await scratchVocab(domainId);
+        const current = field === 'direction' ? directions : kinds;
+        if (names.length !== current.length || new Set(names).size !== names.length
+            || names.some((name) => !current.includes(name))) throw new ValidationError('names');
+        await saveScratchVocab(domainId, field === 'direction' ? names : directions, field === 'kind' ? names : kinds);
+        this.response.body = { ok: true };
     }
 
     async postCreateCurriculum() {

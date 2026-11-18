@@ -107,6 +107,7 @@ class ScratchProblemImport(Skill):
 
         assets, asset_logs = extract_pdf_images(
             pdf_path, self.kind, question_titles=[problem['title'] for problem in problems] if use_titles else None,
+            exclude_answer_images=True,
         )
         assets = [asset for asset in assets if asset.question_type == self.kind]
         logs.extend(asset_logs)
@@ -121,7 +122,7 @@ class ScratchProblemImport(Skill):
             if not 0 <= index < len(problems):
                 continue
             problem = problems[index]
-            reference = f'![原卷第 {asset.page} 页插图](file://{asset.filename})'
+            reference = f'![](file://{asset.filename})'
             source = problem['statement']
             if marker.search(source):
                 source = marker.sub(reference, source, count=1)
@@ -133,7 +134,7 @@ class ScratchProblemImport(Skill):
         unplaced = [asset for asset in assets if asset.filename not in assigned]
         if unplaced and problems:
             for asset in unplaced:
-                problems[0]['statement'] += f'\n\n![原卷第 {asset.page} 页插图](file://{asset.filename})'
+                problems[0]['statement'] += f'\n\n![](file://{asset.filename})'
                 problems[0]['attachmentNames'].append(asset.filename)
         for asset in assets:
             target = ctx.work_root / 'attachments' / asset.filename

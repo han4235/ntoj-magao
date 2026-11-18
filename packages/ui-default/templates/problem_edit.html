@@ -273,7 +273,7 @@
       {% set problemLang = 'scratch' if 'Scratch' in tags else ('python' if (coursePython or 'Python' in tags or 'Python作品题' in tags or '教学题' in tags or 'Turtle作品' in tags or '海龟绘图' in tags) else 'cpp') %}
       {% set pythonKind = 'teach' if ('Python作品题' in tags or '教学题' in tags) else ('turtle' if ('Turtle作品' in tags or '海龟绘图' in tags or 'Turtle' in tags) else 'program') %}
       {% set scratchKind = 'work' if 'Scratch作品题' in tags else 'program' %}
-      {% set guidedEnabled = problemLang == 'cpp' or (problemLang == 'python' and pythonKind == 'program') or (problemLang == 'scratch' and scratchKind == 'program') %}
+      {% set guidedEnabled = problemLang == 'cpp' or (problemLang == 'python' and pythonKind in ['program', 'teach']) or (problemLang == 'scratch' and scratchKind in ['program', 'work']) %}
       <header class="qs-problem-hero">
         <h1>{% if page_name == 'problem_create' %}创建题目{% else %}编辑题目{% endif %}</h1>
         <div class="qs-rule"></div>
@@ -498,8 +498,8 @@
     if (scratchKind) scratchKind.hidden = value !== 'scratch';
     if (guided) {
       guided.hidden = !(value === 'cpp'
-        || (value === 'python' && pythonType && pythonType.value === 'program')
-        || (value === 'scratch' && scratchType && scratchType.value === 'program'));
+        || (value === 'python' && pythonType && ['program', 'teach'].indexOf(pythonType.value) !== -1)
+        || (value === 'scratch' && scratchType && ['program', 'work'].indexOf(scratchType.value) !== -1));
     }
   }
   if (lang) lang.addEventListener('change', sync);

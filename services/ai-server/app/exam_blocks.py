@@ -19,6 +19,13 @@ _POINTS = re.compile(r'每(?:小)?题\s*(\d+)\s*分.*?共\s*(\d+)\s*分')
 _ANSWER_NUMBERS = re.compile(r'^ *题 *号 *[:：]? *((?:\d+ +)*\d+) *$', re.M)
 
 
+def declared_section_counts(body: str) -> list[int]:
+    """Read explicit counts from recognized section headings, independent of question numbering."""
+    headings = [line.strip() for line in body.splitlines() if _SECTION.fullmatch(line.strip())]
+    counts = [_DECLARED_COUNT.search(heading) for heading in headings]
+    return [int(match[1]) for match in counts] if counts and all(counts) else []
+
+
 def _objective_kind(label: str) -> str:
     if re.match(_CHOICE, label.strip()):
         return 'choice'

@@ -630,7 +630,7 @@
       <dl class="ai-job-meta">
         <div class="ai-job-meta-item">
           <dt>类型</dt>
-          <dd>{% if job.kind == 'single' %}编程题{% elif job.kind == 'python_exam' %}Python 试卷自动分类{% elif job.kind == 'python_work' %}Python 作品题{% elif job.kind == 'python_turtle' %}Python 海龟题{% elif job.kind == 'scratch_work' %}Scratch 作品题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}AI 样例再生{% elif job.kind == 'solution' %}AI 生成题解{% else %}{{ job.kind }}{% endif %}</dd>
+          <dd>{% if job.kind == 'single' %}编程题{% elif job.kind == 'python_exam' %}Python 试卷自动分类{% elif job.kind == 'python_work' %}Python 作品题{% elif job.kind == 'python_turtle' %}Python 海龟题{% elif job.kind == 'scratch_program' %}Scratch 编程题{% elif job.kind == 'scratch_work' %}Scratch 作品题{% elif job.kind == 'theory' %}理论试卷{% elif job.kind == 'sample_regen' %}AI 样例再生{% elif job.kind == 'solution' %}AI 生成题解{% else %}{{ job.kind }}{% endif %}</dd>
         </div>
         <div class="ai-job-meta-item">
           <dt>来源</dt>
@@ -646,12 +646,31 @@
         </div>
       </dl>
 
+      {% if job.skill == 'scratch_sample_regen' %}
+      <section id="ai-scratch-samples" hidden>
+        <h2>Scratch 评测样例</h2>
+        <p>请核对输入变量和预期输出。确认后更新题面中的 Scratch 评测样例，也可下载样例文件用于评测配置。</p>
+        <div data-scratch-pairs></div>
+        <button type="button" class="button" data-scratch-apply>将样例写入题面</button>
+      </section>
+      {% endif %}
       <section id="ai-teaching-preview" data-apply="{{ url('dtoj_ai_job_apply_teaching', id=job.id) }}" hidden>
-        <h2>{% if job.skill == 'python_turtle_import' %}Python 海龟题自动入库{% else %}教学题草稿{% endif %}</h2>
+        <h2>{% if job.skill == 'python_turtle_import' %}Python 海龟题自动入库{% elif job.skill == 'scratch_program_import' %}Scratch 编程题自动入库{% elif job.skill == 'scratch_work_import' %}Scratch 作品题自动入库{% else %}教学题草稿{% endif %}</h2>
+        {% if job.skill == 'scratch_work_import' or job.skill == 'scratch_program_import' %}
+        <p>题目会自动导入题库，入库后可在题目页编辑。{% if job.skill == 'scratch_program_import' %}入库后请配置评测数据。Scratch 评测以 JSON 对象给变量传值，并读取 result 变量作为输出。{% endif %}</p>
+        {% else %}
         <p>Python 海龟题会自动导入题库；Python 作品题仍需预览确认。参考代码保留在任务页供教师查看，代码目前仅经过语法检查。</p>
+        {% endif %}
         {% if job.payload and job.payload.problems %}
         {% for problem in job.payload.problems %}
-        {% if problem.importKind != 'python_turtle' and job.skill != 'python_turtle_import' %}<details><summary>Python 作品题草稿：{{ problem.title }}</summary><div class="typo">{{ problem.statement|markdown|safe }}</div></details>{% endif %}
+        {% if job.skill == 'scratch_work_import' or job.skill == 'scratch_program_import' %}
+        <details><summary>预览原题：{{ problem.title }}</summary>
+          <div class="typo">{{ problem.statement|replace(r/!\[[^\]]*\]\(file:\/\/[A-Za-z0-9_.-]+\)/g, '')|markdown|safe }}</div>
+          {% for name in problem.attachmentNames %}
+          {% if scratchImages[name] %}<img src="{{ scratchImages[name] }}" alt="原题插图 {{ name }}" loading="lazy">{% endif %}
+          {% endfor %}
+        </details>
+        {% elif problem.importKind not in ['python_turtle', 'scratch_work', 'scratch_program'] and job.skill != 'python_turtle_import' %}<details><summary>Python 作品题草稿：{{ problem.title }}</summary><div class="typo">{{ problem.statement|markdown|safe }}</div></details>{% endif %}
         {% endfor %}
         {% endif %}
         <div data-teaching-problems></div>
@@ -848,12 +867,46 @@
     return st;
   }
 
+  const scratchPreview = document.getElementById('ai-scratch-samples');
+  const scratchApply = scratchPreview?.querySelector('[data-scratch-apply]');
+  let scratchSamplesRendered = false;
+  function renderScratchSamples(job) {
+    if (!scratchPreview || resolveStatus(job) !== 'done') return;
+    const samples = job.payload?.samples;
+    if (!Array.isArray(samples) || !samples.length) return;
+    scratchPreview.hidden = false;
+    scratchApply.disabled = applyOnce || !!job.applied;
+    if (job.applied) scratchApply.textContent = '已写入题面';
+    if (scratchSamplesRendered) return;
+    scratchSamplesRendered = true;
+    const pairs = scratchPreview.querySelector('[data-scratch-pairs]');
+    samples.forEach(function (sample, index) {
+      const title = document.createElement('h3');
+      title.textContent = '样例 ' + (index + 1);
+      pairs.appendChild(title);
+      [['in', sample.input, '输入'], ['out', sample.output, '输出']].forEach(function ([extension, value, label]) {
+        const link = document.createElement('a');
+        link.download = (index + 1) + '.' + extension;
+        link.href = URL.createObjectURL(new Blob([value], { type: 'text/plain;charset=utf-8' }));
+        link.textContent = label + ' · 下载 ' + link.download;
+        const code = document.createElement('pre');
+        code.textContent = value;
+        pairs.append(link, code);
+      });
+    });
+  }
+  scratchApply?.addEventListener('click', async function () {
+    scratchApply.disabled = true;
+    await applyResult(true);
+    scratchApply.disabled = !!job.applied;
+  });
+
   let teachingRendered = false;
   function renderTeaching(job) {
     const preview = document.getElementById('ai-teaching-preview');
     if (teachingRendered || !preview || !job.payload || !Array.isArray(job.payload.problems)) return;
     if ((job.phase || job.status) !== 'done') return;
-    if (!['python_work_import', 'python_turtle_import'].includes(jobSkill) && job.payload.kind !== 'mixed_exam') return;
+    if (!['python_work_import', 'python_turtle_import', 'scratch_work_import', 'scratch_program_import'].includes(jobSkill) && job.payload.kind !== 'mixed_exam') return;
     teachingRendered = true;
     preview.hidden = false;
     const heading = preview.querySelector('h2');
@@ -866,23 +919,32 @@
       const kind = problem.importKind || jobSkill;
       return kind === 'python_work' || kind === 'python_work_import';
     });
-    if (hasTurtleDraft && heading && description) {
+    const hasScratch = job.payload.problems.some(function (problem) {
+      return ['scratch_work', 'scratch_program'].includes(problem.importKind);
+    });
+    if (hasScratch && job.payload.kind === 'mixed_exam') {
+      heading.textContent = hasWorkDraft ? '题目导入与预览' : '题目自动入库';
+      description.textContent = hasWorkDraft
+        ? 'Scratch 题和 Python 海龟题自动入库。Python 作品题预览后确认。'
+        : '题目生成后自动入库，可在下方查看各题结果。';
+    } else if (hasTurtleDraft && heading && description) {
       heading.textContent = hasWorkDraft ? 'Python 海龟题自动入库 · Python 作品题预览' : 'Python 海龟题自动入库';
       description.textContent = hasWorkDraft
         ? '海龟题将自动写入题库并尝试加入对应考级课程；Python 作品题仍由教师预览确认。'
         : '海龟题会自动写入题库，并按已识别的考级来源、级别和年月加入对应训练章节。';
     }
     const list = preview.querySelector('[data-teaching-problems]');
-    let turtleImportQueue = Promise.resolve();
+    let autoImportQueue = Promise.resolve();
     job.payload.problems.forEach(function (problem, index) {
       const importKind = problem.importKind || jobSkill;
+      const isScratch = ['scratch_work', 'scratch_program', 'scratch_work_import', 'scratch_program_import'].includes(importKind);
       const isTurtle = importKind === 'python_turtle' || importKind === 'python_turtle_import';
       const section = document.createElement('section');
       section.className = 'ai-teaching-problem';
       const type = document.createElement('p'); type.className = 'ai-teaching-type';
-      type.textContent = (isTurtle ? 'Python 海龟题' : 'Python 作品题')
+      type.textContent = (isScratch ? (importKind.startsWith('scratch_program') ? 'Scratch 编程题' : 'Scratch 作品题') : isTurtle ? 'Python 海龟题' : 'Python 作品题')
         + [problem.sourceTag, problem.examPeriodTag].filter(Boolean).map(function (tag) { return ' · ' + tag; }).join('');
-      if (isTurtle) {
+      if (isTurtle || isScratch) {
         const title = document.createElement('h3');
         title.textContent = problem.title;
         const reference = document.createElement('details');
@@ -897,10 +959,13 @@
         const retry = document.createElement('button');
         retry.type = 'button'; retry.className = 'button ai-teaching-import'; retry.textContent = '重试自动导入'; retry.hidden = true;
         actions.append(result, retry);
-        section.append(type, title, reference, actions);
+        section.append(type, title);
+        if (isTurtle) section.appendChild(reference);
+        section.appendChild(actions);
         list.appendChild(section);
-        async function importTurtle() {
-          retry.hidden = true; retry.disabled = true; result.textContent = '正在自动导入题库，并匹配考级训练课程…';
+        async function importProblem() {
+          retry.hidden = true; retry.disabled = true;
+          result.textContent = isTurtle ? '正在自动导入题库，并匹配考级训练课程…' : '正在自动导入题库…';
           try {
             const form = new FormData(); form.append('index', String(index));
             form.append('title', problem.title); form.append('content', problem.statement);
@@ -911,6 +976,11 @@
             if (data.courseUrl) result.append(' 已加入对应训练课程章节。');
             if (data.courseWarning) result.append(' ' + data.courseWarning);
             const link = document.createElement('a'); link.href = data.url; link.textContent = '打开题目'; result.append(' '); result.appendChild(link);
+            if (data.filesUrl) {
+              const filesLink = document.createElement('a');
+              filesLink.href = data.filesUrl; filesLink.textContent = '配置评测数据';
+              result.append(' · ', filesLink);
+            }
             if (data.courseUrl) {
               const courseLink = document.createElement('a'); courseLink.href = data.courseUrl; courseLink.textContent = '查看训练课程';
               result.append(' '); result.appendChild(courseLink);
@@ -921,9 +991,9 @@
           } finally { retry.disabled = false; }
         }
         retry.addEventListener('click', function () {
-          turtleImportQueue = turtleImportQueue.then(importTurtle);
+          autoImportQueue = autoImportQueue.then(importProblem);
         });
-        turtleImportQueue = turtleImportQueue.then(importTurtle);
+        autoImportQueue = autoImportQueue.then(importProblem);
         return;
       }
       const titleLabel = document.createElement('label');
@@ -1017,7 +1087,8 @@
       });
       section.append(type, titleLabel, bodyLabel);
       if (courseControls) section.appendChild(courseControls);
-      section.append(reference, actions); list.appendChild(section);
+      section.appendChild(reference);
+      section.appendChild(actions); list.appendChild(section);
     });
   }
 
@@ -1028,7 +1099,7 @@
     const rows = job.payload && job.payload.classification;
     if (mixedSummaryRendered || !section || !list || !Array.isArray(rows) || !rows.length) return;
     mixedSummaryRendered = true; section.hidden = false;
-    const labels = { theory: '理论客观题', cpp_programming: 'C++ 编程题', python_programming: 'Python 编程题', python_turtle: 'Python 海龟题', python_work: 'Python 作品题' };
+    const labels = { theory: '理论客观题', cpp_programming: 'C++ 编程题', python_programming: 'Python 编程题', python_turtle: 'Python 海龟题', python_work: 'Python 作品题', scratch_work: 'Scratch 作品题', scratch_program: 'Scratch 编程题' };
     rows.forEach(function (row) {
       const item = document.createElement('li');
       item.textContent = (labels[row.type] || row.type) + ' · ' + row.questionCount + ' 题' + (row.title ? ' · ' + row.title : '');
@@ -1116,7 +1187,7 @@
   function render(job) {
     const modelLabel = root.querySelector('[data-ai-job-model]');
     if (modelLabel && job?.primaryModel) modelLabel.textContent = job.primaryModel;
-    if (job) { renderTeaching(job); renderMixedSummary(job); renderPythonProgrammingCourse(job); }
+    if (job) { renderScratchSamples(job); renderTeaching(job); renderMixedSummary(job); renderPythonProgrammingCourse(job); }
     const st = resolveStatus(job);
     if (restartForm) restartForm.hidden = !(st === 'failed' && job.restartable);
     if (resumeForm) resumeForm.hidden = !(st === 'failed' && job.resumable);
@@ -1142,21 +1213,27 @@
       hint.textContent = '题包已生成；自动识别有未解决项，请按下方清单人工核对。';
     } else if (st === 'done' && jobSkill === 'problem_solution') {
       hint.textContent = job.applied ? '题解已生成并作为置顶题解发布' : '正在把题解写入本题…';
+    } else if (st === 'done' && jobSkill === 'scratch_sample_regen') {
+      hint.textContent = job.applied ? 'Scratch 评测样例已写入题面' : 'Scratch 评测样例已生成，请核对后确认';
     } else if (st === 'done' && jobSkill === 'problem_sample_regen') {
       hint.textContent = job.applied ? '题面样例与 25 组 testdata 已写入本题' : '正在写入题面与全部测试数据…';
     } else if (st === 'done' && job.payload && job.payload.kind === 'mixed_exam') {
       const problems = job.payload.problems || [];
       const hasTurtle = problems.some(function (problem) { return (problem.importKind || '') === 'python_turtle'; });
       const hasWork = problems.some(function (problem) { return (problem.importKind || '') === 'python_work'; });
-      hint.textContent = hasTurtle && hasWork
+      const hasScratch = problems.some(function (problem) { return ['scratch_work', 'scratch_program'].includes(problem.importKind); });
+      hint.textContent = hasScratch ? 'Scratch 题目将自动写入题库，下方显示导入结果' : hasTurtle && hasWork
         ? '海龟题正在自动导入题库；Python 作品题请预览后确认'
         : hasTurtle ? 'Python 海龟题正在自动导入题库并匹配训练课程' : '已按题型导入试卷题目';
     } else if (st === 'done' && jobSkill === 'python_turtle_import') hint.textContent = 'Python 海龟题正在自动导入题库并匹配训练课程';
+    else if (st === 'done' && jobSkill === 'scratch_program_import') hint.textContent = 'Scratch 编程题将自动写入题库，下方显示导入结果';
+    else if (st === 'done' && jobSkill === 'scratch_work_import') hint.textContent = 'Scratch 作品题将自动写入题库，下方显示导入结果';
     else if (st === 'done' && jobSkill === 'python_work_import') hint.textContent = 'Python 作品题草稿已生成，请预览并确认导入';
     else if (st === 'done') hint.textContent = '题目已生成，可到题库查看';
     else if (st === 'failed') hint.textContent = '请查看下方错误信息；可修复的 Python 样例校验会自动续试，也可重新开始任务';
     else if (st === 'importing') hint.textContent = '正在写入青石题库…';
     else if (st === 'queued') hint.textContent = '等待 ai-server 接单…';
+    else if (st === 'running' && jobSkill === 'scratch_sample_regen') hint.textContent = '正在按 Scratch 变量评测规则生成样例…';
     else if (st === 'running' && jobSkill === 'problem_sample_regen') hint.textContent = '搬题姬流程：模型生成标程与 mkin.h，随后 mkdata 编译生成 25 组数据…';
     else if (st === 'running' && jobSkill === 'pdf_to_problem_packs' && jobLanguage === 'python') hint.textContent = 'Python 搬题姬流程：生成 Python 标程与测试生成器，核对样例后打包…';
     else if (st === 'running' && jobSkill === 'problem_solution' && jobLanguage === 'scratch') hint.textContent = 'Scratch 题解流程：分析题意、梳理算法步骤并生成积木实现…';
@@ -1212,8 +1289,8 @@
     }
   }
 
-  async function applyResult() {
-    if (!applyUrl || applyOnce || !APPLY_SKILLS.includes(jobSkill)) return;
+  async function applyResult(manual = false) {
+    if (!applyUrl || applyOnce || (jobSkill === 'scratch_sample_regen' ? !manual : !APPLY_SKILLS.includes(jobSkill))) return;
     if (!job || !job.payload) return;
     applyOnce = true;
     try {
@@ -1247,7 +1324,7 @@
       render(job);
       const terminal = resolveStatus(job);
       if (terminal === 'done') {
-        if (['python_work_import', 'python_turtle_import'].includes(jobSkill)) { window.location.reload(); return; }
+        if (['python_work_import', 'python_turtle_import', 'scratch_work_import', 'scratch_program_import'].includes(jobSkill)) { window.location.reload(); return; }
         await applyResult();
         return;
       }

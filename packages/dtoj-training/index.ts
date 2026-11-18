@@ -717,7 +717,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     @param('stage', Types.String, true)
     async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '') {
         const tdoc = await TrainingModel.get(domainId, tid);
-        if (languageOf(tdoc) === 'scratch' && tdoc.dtoj?.scratchTask !== 'program') {
+        if (languageOf(tdoc) === 'scratch' && !['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '')) {
             this.response.redirect = this.url('dtoj_scratch_course', { tid });
             return;
         }

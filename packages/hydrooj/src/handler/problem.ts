@@ -828,8 +828,8 @@ function applyProblemKind(tag: string[] = [], lang = 'cpp', pythonKind = '', scr
 
 function supportsGuidedSolution(lang = '', pythonKind = '', scratchKind = '') {
     return lang === 'cpp'
-        || (lang === 'python' && pythonKind === 'program')
-        || (lang === 'scratch' && scratchKind === 'program');
+        || (lang === 'python' && ['program', 'teach'].includes(pythonKind))
+        || (lang === 'scratch' && ['program', 'work'].includes(scratchKind));
 }
 
 function pythonCodeLangOf(pdoc: ProblemDoc) {

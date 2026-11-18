@@ -20,8 +20,14 @@
         controls.pop();
       }
       line = line.replace(/^当绿旗被点击$/, '当 @greenFlag 被点击')
-        .replace(/\[([^\]]*)\](?= (?:背景|造型)$| 等待播完$)/g, '[$1 v]')
-        .replace(/^(播放声音) \[([^\]]*)\]$/, '$1 [$2 v]');
+        .replace(/\[([^\]]*)\](?= (?:背景|造型)$| 等待播完$)/g, function (match, value) {
+          return / v$/.test(value) ? match : '[' + value + ' v]';
+        })
+        .replace(/^(播放声音) \[([^\]]*)\]$/, function (match, label, value) {
+          return / v$/.test(value) ? match : label + ' [' + value + ' v]';
+        })
+        .replace(/^将 ([xy]) 坐标/, '将$1坐标')
+        .replace(/键？/g, '键?');
       result.push(line);
       if (/^(重复执行|如果 .* 那么$)/.test(line)) controls.push(indent);
     });
@@ -47,7 +53,7 @@
       try {
         var container = document.createElement('div');
         container.className = 'scratch-solution-blocks';
-        var sections = code.textContent.split(/(?=^\/\/ .+脚本\s*$)/m);
+        var sections = code.textContent.split(/(?=^\/\/ (?:舞台|角色)[^\n]*$)/m);
         sections.forEach(function (section) {
           if (!section.trim()) return;
           var title = section.match(/^\/\/ (.+)\n/);

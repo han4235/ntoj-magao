@@ -76,8 +76,5 @@
   </div>
 </div>
 {% include "partials/problem_solution_reading_controls.html" %}
-{% if pdoc.tag and 'Scratch' in pdoc.tag %}
-<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
-<script defer src="/static/scratchblocks/solution.js?v=1"></script>
-{% endif %}
+{% include "partials/problem_scratch_blocks.html" %}
 {% endblock %}

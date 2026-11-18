@@ -164,10 +164,15 @@ docker run -d --name oj-backend --restart always \
 
 ```bash
 docker run -d --name oj-judge --restart always --privileged --network host \
+  --shm-size=2g \
   -v /home/dev/oj-in/judge.yaml:/root/.hydro/judge.yaml \
   -v /home/dev/oj-in/mount.yaml:/root/.hydro/mount.yaml \
   docker-oj-judge
 ```
+
+重建评测容器必须带 `--shm-size=2g`，对应 `install/docker/docker-compose.yml` 的 `shm_size: 2gb`。内存盘大小写不进镜像，只拷源码或重启进程不会改变它；漏掉这个参数时 Docker 使用默认的 64MB。
+
+挂载的 `/home/dev/oj-in/judge.yaml` 不要覆盖。重建后确认里面仍有 `concurrency: 2` 和 `stdio_size: 64m`，这两项与 `install/docker/judge/judge.yaml` 一致。启动后用 `docker inspect oj-judge --format '{{.HostConfig.ShmSize}}'` 核对，结果应为 `2147483648`。
 
 不要把 OJ 绑到云主机的 80 或 8888。对外入口是 OpenResty 里的 `mahao.anosm.com`，反代到 `127.0.0.1:8899`。没有用户要求时不要改 nginx 和证书。
 

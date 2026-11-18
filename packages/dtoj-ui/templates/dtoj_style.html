@@ -593,6 +593,73 @@
   }
   .dtoj-home-admin a:hover { color: var(--brand); }
   .dtoj-home-admin span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  /* 首页推荐：锚定最近通过的题，难度、评分、通过率都摆在卡片上 */
+  .dtoj-reco {
+    margin-top: 22px;
+    padding: 22px 24px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: 0 28px 70px rgba(28, 39, 64, 0.1);
+  }
+  .dtoj-reco-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .dtoj-reco-head h2 {
+    margin: 0;
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 22px;
+    color: var(--ink);
+  }
+  .dtoj-reco-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .dtoj-reco-head > a {
+    flex: none;
+    align-self: center;
+    color: var(--brand-deep);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .dtoj-reco-head > a:hover { color: var(--brand); }
+  .dtoj-reco-group {
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .dtoj-reco-list {
+    display: grid;
+    /* auto-fill 而不是 auto-fit：某组只剩一道题时不会硬拉成整行宽 */
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .dtoj-reco-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--wash);
+    text-decoration: none;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .dtoj-reco-item:hover { border-color: var(--brand); transform: translateY(-2px); }
+  .dtoj-reco-item strong { color: var(--ink); font-size: 15px; line-height: 1.4; }
+  .dtoj-reco-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-reco-meta em {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(47, 93, 130, 0.08);
+    color: var(--ink-2);
+    font-size: 12px;
+    font-style: normal;
+  }
   .dtoj-board {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -971,6 +1038,7 @@
   .dtoj-home :focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   @media (max-width: 800px) {
     .dtoj-board, .dtoj-path, .dtoj-count-split { grid-template-columns: 1fr; }
+    .dtoj-reco-list { grid-template-columns: 1fr; }
     /* 桌面自定义布局写在卡片的 inline grid-area 上，窄屏需要恢复自然顺序。 */
     .dtoj-board > [data-card] { grid-area: auto !important; }
     .dtoj-board > .dtoj-size-narrow,
@@ -1832,16 +1900,33 @@
     place-items: center;
     overflow: hidden;
     pointer-events: none;
-    background: rgba(10, 21, 39, 0.48);
+    background: radial-gradient(120% 90% at 50% 40%, rgba(8, 22, 40, 0.42), rgba(6, 16, 30, 0.74));
     animation: dtoj-ac-fade 4.2s ease-out forwards;
   }
-  .dtoj-ac-celebration__scene {
+  /* 一张固定的结算卡：奖章先独享卡面，随后缩成卡首小徽记，推荐列表在它下面展开。
+     卡片是纵向流式布局，奖章和推荐永远不可能互相覆盖；舞台宽高同值，SVG 不会被拉长 */
+  .dtoj-ac-celebration__card {
     position: relative;
     z-index: 2;
-    width: min(1000px, 96vw);
-    aspect-ratio: 1.25;
-    max-height: 94vh;
-    animation: dtoj-ac-scene-arrive 0.72s cubic-bezier(0.16, 1, 0.3, 1) both;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    width: min(460px, 92vw);
+    max-height: 92vh;
+    --dtoj-ac-stage: min(280px, 62vw);
+    padding: clamp(20px, 3.4vw, 32px);
+    overflow: hidden;
+    border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 26px;
+    background: radial-gradient(120% 100% at 50% 0%, rgba(30, 66, 101, 0.94), rgba(8, 23, 40, 0.96));
+    box-shadow: 0 30px 80px rgba(2, 12, 26, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    animation: dtoj-ac-card-in 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+  }
+  .dtoj-ac-celebration__stage {
+    position: relative;
+    flex: none;
+    width: var(--dtoj-ac-stage);
+    height: var(--dtoj-ac-stage);
   }
   .dtoj-ac-celebration__ribbons {
     position: absolute;
@@ -1890,12 +1975,9 @@
   }
   .dtoj-ac-celebration__badge {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    width: min(440px, 70vw);
-    height: auto;
-    overflow: visible;
-    transform: translate(-50%, -50%);
+    inset: 0;
+    width: 100%;
+    height: 100%;
     filter: drop-shadow(0 18px 18px rgba(0, 34, 79, 0.34));
     animation: dtoj-ac-badge-arrive 0.76s cubic-bezier(0.16, 1, 0.3, 1) 0.1s both;
   }
@@ -1915,6 +1997,7 @@
     fill: #fff7c3;
     opacity: 0.86;
   }
+  /* 文案压在星形中央的白色内芯里，宽度按内芯直径收窄，字号也压到能整句放得下 */
   .dtoj-ac-celebration__message {
     position: absolute;
     top: 50%;
@@ -1923,25 +2006,100 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
-    width: min(300px, 59vw);
+    gap: 1px;
+    width: 58%;
     transform: translate(-50%, -50%);
     text-align: center;
-    text-shadow: 0 2px 0 rgba(255, 255, 255, 0.7);
     animation: dtoj-ac-message-arrive 0.56s cubic-bezier(0.16, 1, 0.3, 1) 0.42s both;
   }
   .dtoj-ac-celebration__message span {
-    color: #b87500;
-    font-size: clamp(22px, 4.3vw, 39px);
-    font-weight: 900;
-    line-height: 1.25;
+    color: #a86200;
+    font-size: clamp(11px, 2.1vw, 14px);
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    line-height: 1.35;
+    white-space: nowrap;
   }
   .dtoj-ac-celebration__message strong {
-    color: #e6532a;
-    font-size: clamp(30px, 5.4vw, 50px);
+    color: #d94f22;
+    font-size: clamp(21px, 3.8vw, 28px);
     font-weight: 900;
-    line-height: 1.15;
+    line-height: 1.1;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
   }
+  /* 推荐阶段：文案退场，奖章缩成卡首徽记，推荐列表在下面淡入，全程纵向流式排布 */
+  .dtoj-ac-celebration.has-recos { animation-duration: 11s; }
+  .dtoj-ac-celebration.has-recos .dtoj-ac-celebration__message {
+    animation: dtoj-ac-message-exit 0.42s ease 2.45s forwards;
+  }
+  .dtoj-ac-celebration.has-recos .dtoj-ac-celebration__stage {
+    animation: dtoj-ac-stage-exit 0.5s ease 2.6s forwards;
+  }
+  .dtoj-ac-celebration .dtoj-ac-recos {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    width: 100%;
+    min-height: 0;
+    margin-top: 4px;
+    /* 两组加起来超过卡片高度时自己滚，最后一条不会被裁掉 */
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    pointer-events: auto;
+    animation: dtoj-ac-recos-in 0.62s cubic-bezier(0.16, 1, 0.3, 1) 3.05s both;
+  }
+  .dtoj-ac-recos[hidden] { display: none; }
+  .dtoj-ac-recos__title {
+    margin: 0;
+    color: #fff;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+  }
+  .dtoj-ac-recos__sub {
+    margin: 0 0 4px;
+    color: rgba(255, 255, 255, 0.5);
+    font-size: 12px;
+  }
+  .dtoj-ac-recos__group {
+    margin: 6px 0 -2px;
+    color: rgba(255, 255, 255, 0.42);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+  }
+  .dtoj-ac-recos__item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 3px 12px;
+    padding: 12px 14px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.055);
+    text-decoration: none;
+    transition: background 0.18s ease, border-color 0.18s ease, transform 0.18s ease;
+  }
+  .dtoj-ac-recos__item::after {
+    content: '→';
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    color: rgba(255, 255, 255, 0.45);
+    font-size: 15px;
+    transition: color 0.18s ease, transform 0.18s ease;
+  }
+  .dtoj-ac-recos__item:hover {
+    background: rgba(255, 255, 255, 0.12);
+    border-color: rgba(255, 209, 102, 0.5);
+    transform: translateX(2px);
+  }
+  .dtoj-ac-recos__item:hover::after { color: #ffd166; transform: translateX(2px); }
+  .dtoj-ac-recos__item strong { color: #fff; font-size: 15px; line-height: 1.4; }
+  .dtoj-ac-recos__item span { color: rgba(255, 255, 255, 0.66); font-size: 12px; }
   .dtoj-ac-celebration__particle {
     position: absolute;
     z-index: 1;
@@ -1972,9 +2130,9 @@
     0%, 100% { opacity: 0; }
     7%, 82% { opacity: 1; }
   }
-  @keyframes dtoj-ac-scene-arrive {
-    from { opacity: 0; transform: scale(0.84); }
-    to { opacity: 1; transform: scale(1); }
+  @keyframes dtoj-ac-card-in {
+    from { opacity: 0; transform: scale(0.9) translateY(10px); }
+    to { opacity: 1; transform: none; }
   }
   @keyframes dtoj-ac-ribbon-draw {
     to { stroke-dashoffset: 0; }
@@ -1988,12 +2146,25 @@
     from { opacity: 0; transform: scale(0.45) rotate(-20deg); }
     to { opacity: 1; transform: scale(1) rotate(0); }
   }
+  @keyframes dtoj-ac-recos-in {
+    from { opacity: 0; max-height: 0; transform: translateY(16px); }
+    to { opacity: 1; max-height: 420px; transform: none; }
+  }
+  @keyframes dtoj-ac-stage-exit {
+    from { height: var(--dtoj-ac-stage); opacity: 1; }
+    to { height: 0; opacity: 0; }
+  }
+  @keyframes dtoj-ac-message-exit {
+    from { opacity: 1; }
+    to { opacity: 0; }
+  }
   @keyframes dtoj-ac-badge-arrive {
-    0% { opacity: 0; transform: translate(-50%, -50%) scale(0.56) rotate(-9deg); }
-    68% { opacity: 1; transform: translate(-50%, -50%) scale(1.045) rotate(2deg); }
-    100% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(0); }
+    0% { opacity: 0; transform: scale(0.56) rotate(-9deg); }
+    68% { opacity: 1; transform: scale(1.045) rotate(2deg); }
+    100% { opacity: 1; transform: scale(1) rotate(0); }
   }
   @keyframes dtoj-ac-message-arrive {
+    /* 关键帧要带上居中的位移，否则动画结束时 transform 被重置，文案会跑到星形的右下角 */
     from { opacity: 0; transform: translate(-50%, calc(-50% + 12px)); }
     to { opacity: 1; transform: translate(-50%, -50%); }
   }
@@ -2003,20 +2174,31 @@
     100% { opacity: 0; transform: translate3d(var(--dx), var(--dy), 0) rotate(var(--rotation)) scale(0.72); }
   }
   @media (prefers-reduced-motion: reduce) {
-    .dtoj-ac-celebration, .dtoj-ac-celebration__scene, .dtoj-ac-celebration__badge,
+    .dtoj-ac-celebration, .dtoj-ac-celebration__card, .dtoj-ac-celebration__stage,
+    .dtoj-ac-celebration__badge, .dtoj-ac-recos,
     .dtoj-ac-celebration__ribbon, .dtoj-ac-celebration__ribbon-glint,
     .dtoj-ac-celebration__fireworks, .dtoj-ac-celebration__sparkles,
     .dtoj-ac-celebration__message, .dtoj-ac-celebration__particle { animation: none; }
+    /* 关掉动画时奖章不会自己退场，这里直接让位给推荐，免得两段内容挤在一起 */
+    .dtoj-ac-celebration.has-recos .dtoj-ac-celebration__stage { height: 0; opacity: 0; overflow: hidden; }
     .dtoj-ac-celebration__ribbon, .dtoj-ac-celebration__ribbon-glint { stroke-dashoffset: 0; }
     .dtoj-ac-celebration__fireworks { opacity: 0.75; }
     .dtoj-ac-celebration__particle { display: none; }
   }
+  /* 窄屏：同一张卡，奖章与推荐仍按先后顺序纵向排布，只收窄尺寸 */
+  @media (max-width: 900px) {
+    .dtoj-ac-celebration__card { width: min(460px, 94vw); }
+  }
   @media (max-width: 560px) {
-    .dtoj-ac-celebration__scene { width: 100vw; aspect-ratio: 1.05; }
-    .dtoj-ac-celebration__badge { width: min(370px, 78vw); }
-    .dtoj-ac-celebration__message { width: min(250px, 64vw); }
-    .dtoj-ac-celebration__message span { font-size: clamp(20px, 5.2vw, 29px); }
-    .dtoj-ac-celebration__message strong { font-size: clamp(27px, 7vw, 38px); }
+    .dtoj-ac-celebration__card {
+      width: 92vw;
+      padding: 18px 16px;
+      border-radius: 22px;
+    }
+    .dtoj-ac-celebration__card { --dtoj-ac-stage: min(220px, 56vw); }
+    .dtoj-ac-celebration__stage { width: var(--dtoj-ac-stage); height: var(--dtoj-ac-stage); }
+    .dtoj-ac-celebration__message span { font-size: 12px; }
+    .dtoj-ac-celebration__message strong { font-size: 26px; }
   }
   .dtoj-record-head { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: var(--s4) var(--s5); }
   .dtoj-record-head h1 { margin: 0 0 var(--s4); font-size: 1.35rem; font-weight: 700; }

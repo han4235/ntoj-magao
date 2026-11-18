@@ -1,6 +1,6 @@
 import { ObjectId } from 'mongodb';
 import {
-    Context, ContestModel, db, ForbiddenError, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
+    Context, ContestModel, db, ForbiddenError, Handler, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
     STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, SettingModel, StorageModel, TrainingModel,
     Types, UserModel, canViewAllDomainRecords, param,
 } from 'hydrooj';
@@ -16,7 +16,7 @@ import {
 } from './recordAccess';
 import {
     DtojDataHandler, dropEarlierRoutes, getTurtleArtwork, isPythonArtworkProblem, listTurtleArtworksForProblem,
-    listTurtleArtworksForRecordList, queryString, studentNotesForUsers,
+    listTurtleArtworksForRecordList, logRecoClick, queryString, recommendProblems, studentNotesForUsers,
 } from 'dtoj-ui';
 import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
@@ -670,6 +670,29 @@ class DtojRecordDetailHandler extends RecordDetailHandler {
             udoc: body.udoc,
         }));
         body.codeLocked = !allowCode && !isOwnOrTeammate;
+        // 2026-11-18 暂停展示：AC 弹层的「接着练这几道」推荐面板已停用，代码保留以便恢复。
+        // 恢复时取消下面整段注释，并同步取消模板 dtoj_record_detail.html 里对应注释。
+        // AC 庆祝弹层旁边的推荐：提前算好，socket 推到 AC 时也能直接显示，不用等刷新。
+        // 分成两组：没做过的新题，以及该回头的考古题。
+        /*
+        if (body.pdoc && this.user._id && this.rdoc.uid === this.user._id) {
+            const recommends = await recommendProblems({
+                domainId,
+                uid: this.user._id,
+                anchor: body.pdoc,
+                // 弹窗空间小，两类各两条就够，多了要滚动
+                limit: 2,
+            });
+            const withUrl = (item) => ({
+                ...item,
+                url: this.url('problem_detail', { pid: item.slug || item.docId }),
+            });
+            body.acRecommend = {
+                fresh: recommends.fresh.map(withUrl),
+                review: recommends.review.map(withUrl),
+            };
+        }
+        */
         this.response.template = 'dtoj_record_detail.html';
     }
 }
@@ -716,8 +739,24 @@ function dropEarlierWs(ctx: Context, path: string) {
     }
 }
 
+/** 推荐点击埋点：beacon 请求，只记录不返回数据。 */
+class DtojRecoClickHandler extends Handler {
+    async get(domainId: any) {
+        const docId = Number(this.request.query.docId);
+        const domain = typeof domainId === 'string' ? domainId : domainId?.domainId;
+        this.response.type = 'application/json';
+        if (!this.user._id || !domain || !Number.isSafeInteger(docId) || docId <= 0) {
+            this.response.body = { ok: 0 };
+            return;
+        }
+        await logRecoClick(domain, this.user._id, docId);
+        this.response.body = { ok: 1 };
+    }
+}
+
 export async function apply(ctx: Context) {
     ctx.Route('record_main', '/record', DtojRecordHandler);
+    ctx.Route('dtoj_reco_click', '/dtoj-reco/click', DtojRecoClickHandler);
     // Handler performs owner, context-manager, and read-code permission checks itself.
     ctx.Route('turtle_artwork_record', '/p/:pid/artwork/record/:sid', DtojTurtleArtworkRecordHandler);
     ctx.Route('record_detail', '/record/:rid', DtojRecordDetailHandler);

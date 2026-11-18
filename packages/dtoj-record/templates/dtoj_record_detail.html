@@ -21,6 +21,35 @@
         </div>
       </header>
 
+      {#
+        2026-11-18 暂停展示：AC 庆祝弹层不再显示「接着练这几道」推荐面板。
+        代码保留，恢复时把下面整段注释去掉即可（服务端 acRecommend 也要同步恢复）。
+      {% if acRecommend and (acRecommend.fresh|length or acRecommend.review|length) %}
+      <aside class="dtoj-ac-recos" id="dtoj-ac-recos" aria-label="推荐题目" hidden>
+        <p class="dtoj-ac-recos__title">接着练这几道</p>
+        <p class="dtoj-ac-recos__sub">新题往前走，老题回头补</p>
+        {% if acRecommend.fresh|length %}
+        <p class="dtoj-ac-recos__group">推荐新题</p>
+        {% for item in acRecommend.fresh %}
+        <a class="dtoj-ac-recos__item" href="{{ item.url }}" data-doc-id="{{ item.docId }}">
+          <strong>{{ item.title }}</strong>
+          <span>{{ item.difficultyText }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+        {% if acRecommend.review|length %}
+        <p class="dtoj-ac-recos__group">考古老题</p>
+        {% for item in acRecommend.review %}
+        <a class="dtoj-ac-recos__item" href="{{ item.url }}" data-doc-id="{{ item.docId }}">
+          <strong>{{ item.title }}</strong>
+          <span>{{ item.difficultyText }}</span>
+        </a>
+        {% endfor %}
+        {% endif %}
+      </aside>
+      {% endif %}
+      #}
+
       <div class="dtoj-record-layout">
         <div class="dtoj-record-main">
           <div class="dtoj-record-tabs" role="tablist">
@@ -191,7 +220,8 @@
     overlay.className = 'dtoj-ac-celebration';
     overlay.setAttribute('role', 'status');
     overlay.setAttribute('aria-live', 'polite');
-    overlay.innerHTML = '<div class="dtoj-ac-celebration__scene">'
+    overlay.innerHTML = '<div class="dtoj-ac-celebration__card">'
+      + '<div class="dtoj-ac-celebration__stage">'
       + '<svg class="dtoj-ac-celebration__ribbons" viewBox="0 0 900 720" aria-hidden="true" focusable="false">'
       + '<defs>'
       + '<linearGradient id="dtoj-ac-blue" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#20d4ff"/><stop offset=".55" stop-color="#079de6"/><stop offset="1" stop-color="#0759d5"/></linearGradient>'
@@ -225,6 +255,7 @@
       + '<path class="dtoj-ac-celebration__badge-flash" d="m210 57 13 32 34-15-15 33 32 13-32 13 15 34-34-15-13 32-13-32-34 15 15-34-32-13 32-13-15-33 34 15Z"/>'
       + '</svg>'
       + '<div class="dtoj-ac-celebration__message"><span>你通过了此题</span><strong>恭喜！</strong></div>'
+      + '</div>'
       + '</div>';
     var colors = ['#08a8e8', '#ffd43b', '#ec4899', '#84cc16', '#fff', '#ff6b35'];
     var shapes = ['dtoj-ac-celebration__particle--shard', 'dtoj-ac-celebration__particle--diamond', 'dtoj-ac-celebration__particle--dot', 'dtoj-ac-celebration__particle--star'];
@@ -242,8 +273,21 @@
       particle.style.setProperty('--color', colors[Math.floor(Math.random() * colors.length)]);
       overlay.insertBefore(particle, overlay.firstChild);
     }
+    var recos = document.getElementById('dtoj-ac-recos');
+    if (recos) {
+      recos.removeAttribute('hidden');
+      overlay.classList.add('has-recos');
+      overlay.querySelector('.dtoj-ac-celebration__card').appendChild(recos);
+      // 点击埋点：用 beacon 上报，不阻塞跳转
+      recos.addEventListener('click', function (event) {
+        var link = event.target.closest('.dtoj-ac-recos__item');
+        if (!link || !navigator.sendBeacon) return;
+        var docId = link.getAttribute('data-doc-id');
+        if (docId) navigator.sendBeacon('/dtoj-reco/click?docId=' + encodeURIComponent(docId));
+      });
+    }
     document.body.appendChild(overlay);
-    window.setTimeout(function () { overlay.remove(); }, 4200);
+    window.setTimeout(function () { overlay.remove(); }, recos ? 11000 : 4200);
   }
   function checkAcTransition() {
     if (!statusRoot) return;

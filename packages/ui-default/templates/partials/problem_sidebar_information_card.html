@@ -45,6 +45,157 @@
     <span>历史记录 {% if psdoc and (psdoc.status or psdoc.status == 0) %}<a href="{{ url('record_detail', rid=psdoc.rid) }}">{{ _(model.builtin.STATUS_TEXTS[psdoc.status]) }}</a>{% else %}<b>暂无</b>{% endif %}</span>
   </div>
   {% endif %}
+  {% if problemRating %}
+  <div class="dtoj-side-rating" data-problem-rating data-can-rate="{{ '1' if problemRating.canRate else '0' }}" data-endpoint="{{ problemRating.endpoint }}">
+    <div class="dtoj-side-rating-head">
+      <span>题目评分<em data-rating-count>{% if problemRating.count %} {{ problemRating.count }} 人{% endif %}</em></span>
+      <b data-rating-overall>{{ problemRating.overallText }}</b>
+    </div>
+    {% for dim in problemRating.dims %}
+    <div class="dtoj-rate-row{% if problemRating.canRate %} is-votable{% endif %}" data-dim="{{ dim.key }}">
+      <span class="dtoj-rate-name" title="{{ dim.hint }}">{{ dim.label }}</span>
+      <span class="dtoj-rate-stars">
+        {% for star in dim.stars %}<i data-score="{{ star.score }}" class="{% if star.on %}is-on{% endif %}">★</i>{% endfor %}
+      </span>
+      <b class="dtoj-rate-num" data-dim-value>{{ dim.text }}</b>
+    </div>
+    {% endfor %}
+    <div class="dtoj-rate-ai" data-ai-row{% if not problemRating.ai %} hidden{% endif %}>AI 基准 <b data-ai-text>{{ problemRating.ai.text if problemRating.ai else '' }}</b>{% if problemRating.ai and problemRating.ai.reason %}<span class="dtoj-rate-reason" title="{{ problemRating.ai.reason }}">?</span>{% endif %}</div>
+    <div class="dtoj-rate-hint" data-ai-hint{% if problemRating.ai %} hidden{% endif %}>AI 基准暂不可用，暂按用户评分展示</div>
+    <div class="dtoj-rate-hint" data-ceiling-hint>{{ problemRating.ceilingText }}</div>
+    {% if problemRating.canRate %}
+    <div class="dtoj-rate-mine">我的评分 <b data-mine-text>{{ problemRating.mineText }}</b></div>
+    <div class="dtoj-rate-actions">
+      <button type="button" class="dtoj-rate-save" data-rate-save disabled>保存评分</button>
+      <span class="dtoj-rate-hint" data-weight-hint>{% if problemRating.mine %}权重 ×{{ problemRating.mine.weight }}（通过 {{ problemRating.mine.solved }} 题）{% else %}按通过题数与身份加权{% endif %}</span>
+    </div>
+    {% elif not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
+    <div class="dtoj-rate-hint">登录后可以评分</div>
+    {% else %}
+    <div class="dtoj-rate-hint">按做题者通过题数与身份加权</div>
+    {% endif %}
+  </div>
+  {% if problemRating.canRate %}
+  <script>
+  (function () {
+    var box = document.querySelector('[data-problem-rating]');
+    if (!box || box.getAttribute('data-can-rate') !== '1') return;
+    var endpoint = box.getAttribute('data-endpoint');
+    var labels = { thinking: '思维', coding: '代码', quality: '质量' };
+    var dims = ['thinking', 'coding', 'quality'];
+    var mine = { thinking: 0, coding: 0, quality: 0 };
+    {% if problemRating.mine %}
+    mine = {
+      thinking: {{ problemRating.mine.thinking }},
+      coding: {{ problemRating.mine.coding }},
+      quality: {{ problemRating.mine.quality }},
+    };
+    {% endif %}
+    var save = box.querySelector('[data-rate-save]');
+    var mineText = box.querySelector('[data-mine-text]');
+
+    function renderMine() {
+      var parts = [];
+      var ready = true;
+      dims.forEach(function (key) {
+        if (mine[key]) parts.push(labels[key] + ' ' + mine[key]);
+        else { parts.push(labels[key] + ' —'); ready = false; }
+      });
+      if (mineText) mineText.textContent = parts.join(' · ');
+      if (save) save.disabled = !ready;
+    }
+
+    function markMine(row, value) {
+      var stars = row.querySelectorAll('.dtoj-rate-stars i');
+      Array.prototype.forEach.call(stars, function (star) {
+        star.classList.toggle('is-mine', +star.getAttribute('data-score') === value);
+      });
+    }
+
+    function applyView(view, pending) {
+      if (!view) return;
+      var overall = box.querySelector('[data-rating-overall]');
+      var count = box.querySelector('[data-rating-count]');
+      if (overall) overall.textContent = view.overallText;
+      if (count) count.textContent = view.count ? ' ' + view.count + ' 人' : '';
+      (view.dims || []).forEach(function (dim) {
+        var row = box.querySelector('.dtoj-rate-row[data-dim="' + dim.key + '"]');
+        if (!row) return;
+        var stars = row.querySelectorAll('.dtoj-rate-stars i');
+        Array.prototype.forEach.call(stars, function (star) {
+          star.classList.toggle('is-on', +star.getAttribute('data-score') <= dim.value);
+        });
+        var num = row.querySelector('[data-dim-value]');
+        if (num) num.textContent = dim.text;
+      });
+      var aiRow = box.querySelector('[data-ai-row]');
+      var aiHint = box.querySelector('[data-ai-hint]');
+      if (view.ai && aiRow) {
+        var aiText = box.querySelector('[data-ai-text]');
+        if (aiText) aiText.textContent = view.ai.text;
+        aiRow.hidden = false;
+        if (aiHint) aiHint.hidden = true;
+      } else if (aiHint && pending) {
+        aiHint.textContent = 'AI 基准生成中，稍后刷新可见';
+      }
+    }
+
+    dims.forEach(function (key) {
+      var row = box.querySelector('.dtoj-rate-row[data-dim="' + key + '"]');
+      if (!row) return;
+      if (mine[key]) markMine(row, mine[key]);
+      Array.prototype.forEach.call(row.querySelectorAll('.dtoj-rate-stars i'), function (star) {
+        star.addEventListener('click', function () {
+          // 星标如实记录，超出上限的部分只在计入评分时被忽略
+          mine[key] = +star.getAttribute('data-score');
+          markMine(row, mine[key]);
+          renderMine();
+        });
+      });
+    });
+    renderMine();
+
+    if (save) save.addEventListener('click', function () {
+      save.disabled = true;
+      save.textContent = '保存中…';
+      var body = new URLSearchParams(mine);
+      fetch(endpoint, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: body.toString(),
+      }).then(function (response) {
+        return response.json().then(function (result) {
+          if (!response.ok || result.error || !result.ok) throw new Error(result.error || '评分没保存上，请稍后再试');
+          return result;
+        });
+      }).then(function (result) {
+        applyView(result.rating, result.aiPending);
+        if (result.mine) {
+          dims.forEach(function (key) {
+            if (result.mine[key]) mine[key] = result.mine[key];
+          });
+        }
+        dims.forEach(function (key) {
+          var row = box.querySelector('.dtoj-rate-row[data-dim="' + key + '"]');
+          if (row) markMine(row, mine[key]);
+        });
+        var weightHint = box.querySelector('[data-weight-hint]');
+        if (weightHint && result.mine) {
+          weightHint.textContent = '权重 ×' + Number(result.mine.weight).toFixed(1) + '（通过 ' + result.mine.solved + ' 题）';
+        }
+        save.textContent = '已保存';
+        setTimeout(function () { save.textContent = '保存评分'; }, 1500);
+      }).catch(function (error) {
+        save.disabled = false;
+        save.textContent = '保存评分';
+        window.alert(error.message || '评分没保存上，请稍后再试');
+      });
+    });
+  })();
+  </script>
+  {% endif %}
+  {% endif %}
   {% if udoc %}
   <div class="dtoj-side-owner">上传者 {{ user.render_inline(udoc, badge=false) }}</div>
   {% endif %}

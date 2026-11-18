@@ -57,6 +57,15 @@ description: Update and debug the local Hydro-magao instance, including source a
 5. 不点击会提交、删除或保存真实业务数据的按钮。若交互测试需要持久化操作，先选择可丢弃的测试数据；没有安全测试目标时只验证到页面加载和非破坏性交互。
 6. 页面仍报错时，重新读取最新日志和当前代码继续定位；未验证成功前，不宣称本机功能已正常。
 
+## 本项目前台功能现状（dtoj-*）
+
+- AC 通过弹层只保留奖章和「恭喜」，**不再显示「接着练这几道」推荐面板**（2026-11-18 起停用）。停用方式是按用户要求注释保留，不是删除：
+  - 模板 `packages/dtoj-record/templates/dtoj_record_detail.html`：`<aside id="dtoj-ac-recos">` 整段包在 Nunjucks 注释 `{# … #}` 里。
+  - 服务端 `packages/dtoj-record/index.ts`：`body.acRecommend` 的计算整段包在 `/* … */` 里。
+  - 恢复时把这两处注释同时去掉即可；样式（`dtoj-style` 里的 `.dtoj-ac-recos*`）和点击埋点路由 `/dtoj-reco/click` 都还在，不用改。
+  - 不要再往弹层里加推荐内容，除非用户明确要求恢复。
+- 首页「为你推荐」仍展示「推荐新题 / 考古老题」两组，和弹层是两回事，不要一起停掉。
+
 ## 完成边界
 
 - 明确报告改动是否只在工作区、是否加载到本机容器、进程和 HTTP 健康检查结果、目标页面是否通过验证。

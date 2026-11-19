@@ -613,14 +613,17 @@ class DtojAiProblemSampleHandler extends DtojPageHandler {
         const skill = scratch ? SCRATCH_SAMPLE_SKILL : SAMPLE_SKILL;
         // 签名覆盖实际发送的题目标识或附件包。
         const text = `regen:${domainId}:${pid}`;
-        const digest = digestOf(Buffer.from(text, 'utf8'));
+        const images = scratch ? [] : await readStatementImages(domainId, pid, pdoc);
+        const material = Buffer.from(images.length ? JSON.stringify(images) : text, 'utf8');
+        const digest = digestOf(material);
         const form = new FormData();
         form.append('skill', skill);
         form.append('kind', 'sample_regen');
         if (model) form.append('model', model);
         form.append('domain_id', domainId);
         form.append('doc_id', String(pid));
-        form.append('text', text);
+        if (images.length) form.append('file', new Blob([material]), 'sample-images.json');
+        else form.append('text', text);
         const created = await aiFetch('/internal/jobs', skill, digest, { method: 'POST', body: form }, 'sample_regen', model);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }
@@ -697,7 +700,7 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
     }
 }
 
-async function scratchSolutionImages(domainId: string, pid: number, pdoc: NonNullable<Awaited<ReturnType<typeof ProblemModel.get>>>) {
+async function readStatementImages(domainId: string, pid: number, pdoc: NonNullable<Awaited<ReturnType<typeof ProblemModel.get>>>) {
     let statement = pdoc.content;
     try {
         const translations = JSON.parse(statement);
@@ -745,7 +748,7 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         if (topCnt) throw new Error('本题已有置顶题解，先取消置顶再生成');
         // 签名覆盖实际发送的题目标识或附件包。
         const text = `solution:${domainId}:${pid}`;
-        const images = language === 'scratch' ? await scratchSolutionImages(domainId, pid, pdoc) : [];
+        const images = language === 'scratch' ? await readStatementImages(domainId, pid, pdoc) : [];
         const material = Buffer.from(images.length ? JSON.stringify(images) : text, 'utf8');
         const digest = digestOf(material);
         const form = new FormData();

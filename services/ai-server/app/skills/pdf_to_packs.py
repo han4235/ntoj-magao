@@ -1250,7 +1250,7 @@ def _latest_cached_response(work_root: Path, prefix: str) -> tuple[Path, str, in
 async def _chat_until_valid(
     ctx: SkillContext,
     system: str,
-    user_text: str,
+    user_text: str | list[dict],
     precheck,
     logs: list[str],
     repair_prompt: str = _REPAIR_PROMPT,

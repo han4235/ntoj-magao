@@ -220,7 +220,7 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.URL.Path, "/internal/bind/")
 	op = strings.Trim(op, "/")
 	switch op {
-	case "mint", "qr", "status", "confirm", "cancel", "unbind", "notify":
+	case "mint", "qr", "status", "confirm", "cancel", "unbind", "notify", "oauth":
 	default:
 		s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
 		return
@@ -243,6 +243,10 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "notify" {
 		s.handleTemplateNotify(w, r, body)
+		return
+	}
+	if op == "oauth" {
+		s.handleOAuth(w, r, body)
 		return
 	}
 	req, err := parseBindReq(body)
@@ -271,6 +275,48 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 		result = "ok"
 	}
 	s.reply(w, r, code, result, "application/json; charset=utf-8", raw)
+}
+
+func (s *server) handleOAuth(w http.ResponseWriter, r *http.Request, body []byte) {
+	if strings.TrimSpace(s.cfg.AppID) == "" || strings.TrimSpace(s.cfg.AppSecret) == "" || s.wx == nil || s.bind == nil || s.bind.store == nil {
+		s.reply(w, r, http.StatusServiceUnavailable, "unconfigured", "application/json; charset=utf-8", []byte(`{"status":"unconfigured"}`))
+		return
+	}
+	var req struct {
+		Code string `json:"code"`
+	}
+	if len(bytesTrim(body)) > 0 {
+		if err := json.Unmarshal(body, &req); err != nil {
+			s.reply(w, r, http.StatusBadRequest, "bad_request", "application/json; charset=utf-8", []byte(`{"status":"bad_request"}`))
+			return
+		}
+	}
+	code := strings.TrimSpace(req.Code)
+	if code == "" {
+		raw, _ := json.Marshal(map[string]string{"status": "appid", "appid": s.cfg.AppID})
+		s.reply(w, r, http.StatusOK, "appid", "application/json; charset=utf-8", raw)
+		return
+	}
+	if len(code) > 256 || strings.ContainsAny(code, " \r\n") {
+		s.reply(w, r, http.StatusBadRequest, "bad_request", "application/json; charset=utf-8", []byte(`{"status":"bad_request"}`))
+		return
+	}
+	openid, err := s.wx.oauthOpenID(s.cfg.AppID, s.cfg.AppSecret, code)
+	if err != nil {
+		s.reply(w, r, http.StatusBadGateway, "oauth", "application/json; charset=utf-8", []byte(`{"status":"oauth"}`))
+		return
+	}
+	domain, uid, ok := s.bind.store.bindingByOpenID(openid)
+	if !ok {
+		s.reply(w, r, http.StatusOK, "unbound", "application/json; charset=utf-8", []byte(`{"status":"unbound"}`))
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"status": "bound", "domain": domain, "uid": uid})
+	s.reply(w, r, http.StatusOK, "bound", "application/json; charset=utf-8", raw)
+}
+
+func bytesTrim(b []byte) []byte {
+	return []byte(strings.TrimSpace(string(b)))
 }
 
 func (s *server) reply(w http.ResponseWriter, r *http.Request, status int, result, ctype string, body []byte) {

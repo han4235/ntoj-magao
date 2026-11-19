@@ -162,6 +162,39 @@ func clip(s string, n int) string {
 	return string(r[:n])
 }
 
+func (w *wxAPI) oauthOpenID(appID, secret, code string) (string, error) {
+	endpoint := w.base + "/sns/oauth2/access_token?appid=" + url.QueryEscape(appID) +
+		"&secret=" + url.QueryEscape(secret) + "&code=" + url.QueryEscape(code) + "&grant_type=authorization_code"
+	req, err := http.NewRequest(http.MethodGet, endpoint, nil)
+	if err != nil {
+		return "", err
+	}
+	res, err := w.client.Do(req)
+	if err != nil {
+		log.Printf("wechat_oauth error")
+		return "", err
+	}
+	defer res.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	if err != nil {
+		return "", err
+	}
+	var out struct {
+		OpenID  string `json:"openid"`
+		ErrCode int    `json:"errcode"`
+		ErrMsg  string `json:"errmsg"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		log.Printf("wechat_oauth status=%d", res.StatusCode)
+		return "", err
+	}
+	if out.OpenID == "" {
+		log.Printf("wechat_oauth errcode=%d errmsg=%s", out.ErrCode, clip(out.ErrMsg, 120))
+		return "", fmt.Errorf("oauth")
+	}
+	return out.OpenID, nil
+}
+
 func (w *wxAPI) postTemplate(token string, msg map[string]any) (int, string, error) {
 	raw, err := json.Marshal(msg)
 	if err != nil {

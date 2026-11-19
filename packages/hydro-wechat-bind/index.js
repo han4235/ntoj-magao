@@ -102,8 +102,16 @@ function writeJson(handler, statusCode, body) {
   handler.response.body = body;
 }
 
+function safeNext(raw) {
+  const text = String(raw || '');
+  if (!text.startsWith('/') || text.startsWith('//') || text.includes('\\') || text.includes('://')) return '';
+  if (text.length > 512) return '';
+  return text;
+}
+
 function apply(ctx) {
-  const { Handler, PRIV } = require('hydrooj');
+  const { Handler, PRIV, PERM, UserModel } = require('hydrooj');
+  const crypto = require('crypto');
 
   ctx.on('wechat/homework-reviewed', (notice) => bridgeNotify(notice).catch((e) => {
     console.error('wechat template notify failed', e && e.code ? e.code : 'bridge');
@@ -161,6 +169,71 @@ function apply(ctx) {
     }
   }
 
+  class WechatEnterHandler extends Handler {
+    noCheckPermView = true;
+
+    async get() {
+      const query = (this.request && this.request.query) || {};
+      const next = safeNext(query.next) || '/';
+      if (this.user && this.user._id) {
+        this.response.redirect = next;
+        return;
+      }
+      const code = String(query.code || '');
+      const state = String(query.state || '');
+      if (!code) {
+        let data;
+        try {
+          data = await bridgePost('oauth', {});
+        } catch (e) {
+          this.response.redirect = this.url('user_login', { query: { redirect: next } });
+          return;
+        }
+        if (!data || !data.appid) {
+          this.response.redirect = this.url('user_login', { query: { redirect: next } });
+          return;
+        }
+        const nonce = crypto.randomBytes(16).toString('hex');
+        this.session.wechatEnter = nonce;
+        const back = 'https://mahao.anosm.com/wechat/enter?next=' + encodeURIComponent(next);
+        this.response.redirect = 'https://open.weixin.qq.com/connect/oauth2/authorize?appid='
+          + encodeURIComponent(data.appid)
+          + '&redirect_uri=' + encodeURIComponent(back)
+          + '&response_type=code&scope=snsapi_base&state=' + nonce
+          + '#wechat_redirect';
+        return;
+      }
+      if (!this.session || this.session.wechatEnter !== state) {
+        this.response.redirect = this.url('user_login', { query: { redirect: next } });
+        return;
+      }
+      this.session.wechatEnter = '';
+      let data;
+      try {
+        data = await bridgePost('oauth', { code });
+      } catch (e) {
+        this.response.redirect = this.url('user_login', { query: { redirect: next } });
+        return;
+      }
+      if (!data || data.status !== 'bound' || !data.uid) {
+        this.response.redirect = this.url('user_login', { query: { redirect: next } });
+        return;
+      }
+      const udoc = await UserModel.getById(data.domain || 'system', data.uid);
+      if (!udoc || !udoc._id) {
+        this.response.redirect = this.url('user_login', { query: { redirect: next } });
+        return;
+      }
+      this.session.uid = udoc._id;
+      this.session.sudo = null;
+      this.session.sudoUid = null;
+      this.session.scope = PERM.PERM_ALL.toString();
+      this.session.recreate = true;
+      this.response.redirect = next;
+    }
+  }
+
+  ctx.Route('wechat_enter', '/wechat/enter', WechatEnterHandler);
   ctx.Route('wechat_bind', '/wechat/bind', WechatBindHandler, PRIV.PRIV_USER_PROFILE);
   ctx.Route('wechat_bind_status', '/wechat/bind/status', WechatBindStatusHandler, PRIV.PRIV_USER_PROFILE);
 

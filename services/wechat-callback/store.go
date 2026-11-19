@@ -68,6 +68,17 @@ func (s *store) persist() error {
 	return os.Rename(tmp, s.path)
 }
 
+func (s *store) bindingByOpenID(openid string) (string, int64, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, b := range s.data.Bindings {
+		if b.OpenID == openid && b.UID > 0 && b.Domain != "" {
+			return b.Domain, b.UID, true
+		}
+	}
+	return "", 0, false
+}
+
 func (s *store) openID(domain string, uid int64) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

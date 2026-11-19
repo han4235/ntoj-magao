@@ -21,7 +21,7 @@ import {
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
-import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkPublic, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
+import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkMention, scheduleWechatHomeworkPublic, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 import {
     homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
     HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -2387,11 +2387,12 @@ class DtojHomeworkAskHandler extends DtojDataHandler {
             uploads, this.user._id,
             'homework-qa/' + domainId + '/' + tid + '/' + this.user._id + '/' + randomUUID(),
         );
-        await askHomeworkQuestion(
+        const mentioned = await askHomeworkQuestion(
             domainId, tdoc, this.user._id, content, !!isPublic, +subject || 0,
             this.request.ip, this.url('homework_detail', { tid }), attachments,
         );
         if (canManageHomework(this, tdoc) && isPublic) scheduleWechatHomeworkPublic(this, tdoc);
+        else if (canManageHomework(this, tdoc) && mentioned.length) scheduleWechatHomeworkMention(this, tdoc, mentioned);
         this.back();
     }
 }

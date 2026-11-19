@@ -113,6 +113,21 @@ function apply(ctx) {
   const { Handler, PRIV, PERM, UserModel } = require('hydrooj');
   const crypto = require('crypto');
 
+  ctx.on('wechat/bound-lookup', async (query) => {
+    query.bound = null;
+    const uids = Array.isArray(query.uids) ? query.uids.filter((uid) => Number.isInteger(uid) && uid > 0).slice(0, 500) : [];
+    if (!query.domain || !uids.length) {
+      query.bound = [];
+      return;
+    }
+    try {
+      const data = await bridgePost('bound', { domain: query.domain, uids });
+      query.bound = Array.isArray(data.uids) ? data.uids : [];
+    } catch (e) {
+      query.bound = null;
+    }
+  });
+
   ctx.on('wechat/homework-reviewed', (notice) => bridgeNotify(notice).catch((e) => {
     console.error('wechat template notify failed', e && e.code ? e.code : 'bridge');
   }));

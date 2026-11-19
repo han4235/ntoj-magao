@@ -1002,6 +1002,9 @@
                       {% if hwProgress.rosterSize is not none %}
                       <span class="dtoj-hw-rowstate {{ 'is-done' if row.attended else 'is-todo' }}">{{ '已认领' if row.attended else '待认领' }}</span>
                       {% endif %}
+                      {% if hwProgress.wechatBound is not none %}
+                      <span class="dtoj-hw-rowstate {{ 'is-done' if row.uid in hwProgress.wechatBound else 'is-todo' }}">{{ '微信已绑定' if row.uid in hwProgress.wechatBound else '微信未绑定' }}</span>
+                      {% endif %}
                     </td>
                     <td>
                       {% if row.total %}

@@ -526,7 +526,8 @@
   }
 
   /* 作业答疑：提问框与往返记录 */
-  .dtoj-hw-view #homework-questions { position: relative; }
+  .dtoj-hw-view { overflow-anchor: none; }
+  .dtoj-hw-view #homework-questions { position: relative; scroll-margin-top: 72px; }
   .dtoj-hw-view .dtoj-hw-mention {
     position: fixed;
     z-index: 30;
@@ -1183,6 +1184,20 @@
 
           {# 作业答疑。学生在这里问、老师在这里回，来往都发站内消息，见 homeworkQA #}
           <section class="dtoj-hw-card" id="homework-questions">
+            <script>
+            (function () {
+              if (location.hash !== '#homework-questions') return;
+              var box = document.getElementById('homework-questions');
+              if (!box) return;
+              if (history.scrollRestoration) history.scrollRestoration = 'manual';
+              function go() { box.scrollIntoView({ block: 'start' }); }
+              go();
+              window.addEventListener('load', go);
+              if (document.fonts && document.fonts.ready) document.fonts.ready.then(go);
+              setTimeout(go, 400);
+              setTimeout(go, 1200);
+            })();
+            </script>
             <div class="dtoj-hw-card-head">
               <h2>{{ '作业答疑' if hwCanManage else '我的提问' }}</h2>
               {% if hwQuestions.length %}

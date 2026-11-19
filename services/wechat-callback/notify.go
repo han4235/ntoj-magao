@@ -194,12 +194,22 @@ func (w *wxAPI) postTemplate(token string, msg map[string]any) (int, string, err
 	return out.ErrCode, out.ErrMsg, nil
 }
 
+const wechatTimeLayout = "2006年01月02日 15:04"
+
 func wechatTimeOK(value string) bool {
-	if len(value) != len("2006年01月02日 15:04") {
+	if len(value) != len(wechatTimeLayout) {
 		return false
 	}
-	_, err := time.Parse("2006年01月02日 15:04", value)
+	_, err := time.Parse(wechatTimeLayout, value)
 	return err == nil
+}
+
+func wechatNow() string {
+	loc, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		loc = time.FixedZone("CST", 8*3600)
+	}
+	return time.Now().In(loc).Format(wechatTimeLayout)
 }
 
 func (w *wxAPI) sendAssigned(appID, secret, openID string, req notifyReq) (int, string, error) {
@@ -225,7 +235,8 @@ func (w *wxAPI) sendAssigned(appID, secret, openID string, req notifyReq) (int, 
 func (w *wxAPI) sendQA(appID, secret, openID string, req notifyReq) (int, string, error) {
 	when := strings.TrimSpace(req.Time2)
 	if !wechatTimeOK(when) {
-		return 0, "", fmt.Errorf("time")
+		log.Printf("wechat_qa_time_reject bytes=%d", len(req.Time2))
+		when = wechatNow()
 	}
 	msg := map[string]any{
 		"touser":      openID,
@@ -426,7 +437,7 @@ func (s *server) handleTemplateNotify(w http.ResponseWriter, r *http.Request, bo
 		code, errmsg, err = s.wx.sendReview(s.cfg.AppID, s.cfg.AppSecret, openid, req)
 	}
 	if err != nil {
-		log.Printf("wechat_template_send_error")
+		log.Printf("wechat_template_send_error kind=%s err=%s", req.Kind, err.Error())
 		s.reply(w, r, http.StatusBadGateway, "bridge", "application/json; charset=utf-8", []byte(`{"status":"bridge"}`))
 		return
 	}

@@ -189,7 +189,8 @@ function apply(ctx) {
 
     async get() {
       const query = (this.request && this.request.query) || {};
-      const next = safeNext(query.next) || '/';
+      let next = safeNext(query.next) || '/';
+      if (/^\/homework\/[a-f0-9]{24}$/i.test(next)) next += '#homework-questions';
       if (this.user && this.user._id) {
         this.response.redirect = next;
         return;

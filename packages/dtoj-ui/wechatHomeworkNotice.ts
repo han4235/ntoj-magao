@@ -231,7 +231,7 @@ async function sendQATo(handler: NoticeHandler, tdoc: any, studentUids: number[]
         );
         const homeworkName = courseField(tdoc.title || '', false);
         const when = wechatTime();
-        const url = jumpURL(`/wechat/enter?next=${encodeURIComponent(`/homework/${tdoc.docId}`)}`);
+        const url = jumpURL(`/wechat/enter?next=${encodeURIComponent(`/homework/${tdoc.docId}#homework-questions`)}`);
         for (const studentUid of targets) {
             const student = users[studentUid];
             const payload: WechatHomeworkNotice = {

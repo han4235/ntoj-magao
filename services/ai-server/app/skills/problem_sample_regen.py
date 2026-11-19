@@ -5,6 +5,7 @@ from pathlib import Path
 
 from app.hydro_problem import content_zh, load_problem, replace_sample_blocks
 from app.ojimport_spec import regen_data_llm_system, spec_version
+from app.screenshot import with_statement_images
 from app.skills.base import Skill, SkillContext, SkillResult
 from app.skills.pdf_to_packs import _chat_until_valid, _missing_testpoints
 from app.testdata_run import (
@@ -113,7 +114,15 @@ class ProblemSampleRegenSkill(Skill):
         logs.append('step11→06→07: 调用模型生成 std.cpp 与 mkin.h（见 prompts/regen_data_preamble.md）')
         system = regen_data_llm_system()
         try:
-            data, error = await _chat_until_valid(ctx, system, zh[:60000], partial(_regen_issues, text=zh), logs)
+            content = with_statement_images(
+                zh[:60000], zh, input_path, bundle='sample-images.json', action=' AI 样例再生',
+            )
+            if isinstance(content, list):
+                logs.append(f'已随题面载入 {(len(content) - 1) // 2} 张图片附件')
+        except (OSError, ValueError, TypeError, KeyError) as e:
+            return SkillResult(errors=[str(e)], logs=logs)
+        try:
+            data, error = await _chat_until_valid(ctx, system, content, partial(_regen_issues, text=zh), logs)
         except Exception as e:
             return SkillResult(errors=[f'模型调用失败: {e}'], logs=logs)
         if error:

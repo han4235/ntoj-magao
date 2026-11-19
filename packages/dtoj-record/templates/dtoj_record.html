@@ -180,7 +180,7 @@
         </div>
         <div class="dtoj-turtle-record-table-wrap">
           <table>
-            <thead><tr><th>提交者</th><th>训练课程</th><th>课时</th><th>作品状态</th><th class="dtoj-record-source">来源</th><th>提交时间</th><th>作品</th></tr></thead>
+            <thead><tr><th>提交者</th><th>训练课程</th><th>题目 / 课时</th><th>作品状态</th><th class="dtoj-record-source">来源</th><th>提交时间</th><th>作品</th></tr></thead>
             <tbody>
               {% for row in scratchSubmissionRows %}
               <tr>
@@ -190,7 +190,7 @@
                 <td><span class="dtoj-turtle-state{% if row.status == '等待老师确认' %} is-waiting{% elif row.status == '老师已确认' %} is-accepted{% elif row.status == '需要修改' %} is-revise{% endif %}">{{ row.status }}</span></td>
                 <td class="dtoj-record-source"><a href="{{ row.sourceUrl }}">{{ row.source }}</a></td>
                 <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>
-                <td><div class="dtoj-scratch-record-actions">{% if row.previewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.previewUrl }}" target="_blank" rel="noopener">看预览</a>{% endif %}{% if row.projectUrl %}<a class="dtoj-turtle-record-link" href="{{ row.projectUrl }}">下载 .sb3</a>{% endif %}{% if row.reviewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.reviewUrl }}">批改作品</a>{% endif %}{% if not row.previewUrl and not row.projectUrl %}<span class="dtoj-turtle-record-no-access">无查看权限</span>{% endif %}</div></td>
+                <td><div class="dtoj-scratch-record-actions">{% if row.codeUrl %}<a class="dtoj-turtle-record-link" href="{{ row.codeUrl }}">查看积木代码</a>{% endif %}{% if row.previewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.previewUrl }}" target="_blank" rel="noopener">看预览</a>{% endif %}{% if row.projectUrl %}<a class="dtoj-turtle-record-link" href="{{ row.projectUrl }}">下载 .sb3</a>{% endif %}{% if row.reviewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.reviewUrl }}">批改作品</a>{% endif %}{% if not row.codeUrl and not row.previewUrl and not row.projectUrl %}<span class="dtoj-turtle-record-no-access">无查看权限</span>{% endif %}</div></td>
               </tr>
               {% else %}
               <tr><td class="dtoj-turtle-record-empty" colspan="7">暂时还没有提交 Scratch 作品，提交后会显示在这里。</td></tr>

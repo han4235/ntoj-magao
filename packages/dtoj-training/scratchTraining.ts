@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DtojDataHandler, DtojPageHandler, queryString } from 'dtoj-ui';
 import {
-    AccessDeniedError, Context, db, DomainModel, ObjectId, param,
+    AccessDeniedError, Context, db, DomainModel, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
     TrainingModel, Types, UserModel, ValidationError } from 'hydrooj';
 import {
@@ -2095,6 +2095,39 @@ class ScratchProblemSaveHandler extends DtojPageHandler {
             const header = Buffer.alloc(8);
             const fd = await fs.open(preview.filepath, 'r');
             try {
+class ScratchProblemSubmissionHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    @param('sid', Types.ObjectId)
+    @query('project', Types.Boolean, true)
+    async get(domainId: string, pid: string | number, sid: ObjectId, project = false) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        const submission = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({
+            domainId, pid: pdoc.docId, _id: sid, status: 'submitted',
+        });
+        if (!pdoc.tag.includes('Scratch作品题') || !submission?.projectPath
+            || !canReadScratchSubmission(this.user._id, submission.uid, this.user.hasPerm(PERM.PERM_EDIT_TRAINING))) {
+            throw new AccessDeniedError();
+        }
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        if (project) {
+            this.response.template = null;
+            this.response.type = 'application/octet-stream';
+            this.response.body = normalizeScratchProject(await readStorage(submission.projectPath));
+            return;
+        }
+        this.view('dtoj_scratch_editor', {
+            pageName: 'dtoj_training_scratch',
+            lesson: { title: `${pdoc.title} · 第 ${submission.version} 版` },
+            loadUrl: this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid, query: { project: true } }),
+            backUrl: this.url('record_main', { query: { pid: pdoc.docId, uidOrName: submission.uid } }),
+            backLabel: '返回评测记录',
+            saveUrl: '', assetBaseUrl: '', startingProjectVersion: 0,
+            demo: false, canSaveStart: false, previewOnly: true,
+        });
+    }
+}
+
                 await fd.read(header, 0, header.length, 0);
             } finally {
                 await fd.close();
@@ -3297,6 +3330,10 @@ export async function applyScratch(ctx: Context) {
         ScratchStartSpriteDeleteHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
+    ctx.Route(
+        'dtoj_scratch_problem_submission', '/p/:pid/scratch-submission/:sid',
+        ScratchProblemSubmissionHandler, PERM.PERM_VIEW_PROBLEM,
+    );
         'dtoj_scratch_start_backdrop', '/training/scratch/:tid/lesson/:lessonId/start-backdrop/:backdropIndex',
         ScratchStartBackdropHandler, PERM.PERM_VIEW_TRAINING,
     );

@@ -1,6 +1,7 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% set problemTags = pdoc.tag|default([]) %}
+{% include "partials/problem_scratch_blocks.html" %}
 {% set coursePython = trainingLanguage == 'python' and trainingPythonTask == 'program' %}
 {% set pythonProblem = coursePython or 'Python' in problemTags or 'Python作品题' in problemTags or '教学题' in problemTags or 'Turtle作品' in problemTags or '海龟绘图' in problemTags %}
 {% set pythonArtwork = 'Python作品题' in problemTags or '教学题' in problemTags %}
@@ -70,6 +71,21 @@
 {% endif %}
 {% include "dtoj_style.html" %}
 <style>
+  .dtoj-problem .problem-content .typo img[alt*="流程图"] {
+    display: block;
+    width: min(100%, 640px);
+    height: auto;
+  }
+  .dtoj-problem .problem-content .typo a.dtoj-flowchart-link {
+    display: block;
+    width: min(100%, 640px);
+    cursor: zoom-in;
+  }
+  .dtoj-problem .problem-content .typo a.dtoj-flowchart-link img {
+    width: 100%;
+    cursor: inherit;
+  }
+
   .dtoj-problem { display: flex; flex-direction: column; gap: 12px; }
   body.mode--turtle-project .dtoj-problem-modes { display: none; }
   body.mode--turtle-project .dtoj-turtle-workshop {
@@ -673,7 +689,7 @@
     outline-offset: 2px;
   }
   @media (max-width: 900px) {
-    .dtoj-problem-layout,
+    .dtoj-problem-layout { grid-template-columns: minmax(0, 1fr); }
     .dtoj-samples { grid-template-columns: 1fr; }
     .dtoj-problem-main { padding: 16px; }
     .dtoj-side-stats { grid-template-columns: 1fr 1fr; }
@@ -1221,6 +1237,18 @@
 (function () {
   var root = document.querySelector('.problem-content .typo');
   if (!root) return;
+  root.querySelectorAll('img[alt*="流程图"]').forEach(function (image) {
+    if (!image.src || image.closest('a')) return;
+    var link = document.createElement('a');
+    link.className = 'dtoj-flowchart-link';
+    link.href = image.src;
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.title = '在新标签页查看' + image.alt;
+    link.setAttribute('aria-label', link.title);
+    image.before(link);
+    link.appendChild(image);
+  });
   var pageTitle = document.querySelector('.dtoj-problem-main > .section__header .section__title');
   var first = root.firstElementChild;
   while (first && !/^H[1-6]$/.test(first.tagName)) first = first.nextElementSibling;

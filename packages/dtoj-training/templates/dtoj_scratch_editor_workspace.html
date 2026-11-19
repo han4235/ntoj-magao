@@ -45,6 +45,10 @@
   data-save-mode="{{ 'start' if canSaveStart else '' }}">
   <header class="scratch-toolbar">
     <div class="scratch-toolbar-title"><a href="{{ backUrl }}">{{ backLabel|default('返回作品记录' if previewOnly else '返回课时') }}</a><h1>{{ lesson.title }}</h1></div>
+    {% if viewReference %}<span>老师参考项目</span>{% endif %}
+    {% if referenceToggleUrl %}
+    <a class="scratch-reference-toggle" href="{{ referenceToggleUrl }}">{{ referenceToggleLabel }}</a>
+    {% endif %}
     {% if not demo and not previewOnly %}
     <label for="scratch-import">导入</label><input id="scratch-import" type="file" accept=".sb3,application/x.scratch.sb3,application/zip">
     <button id="scratch-export" type="button">导出</button>

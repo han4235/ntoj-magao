@@ -2016,13 +2016,23 @@ class ScratchStepStartSaveHandler extends DtojPageHandler {
     }
 }
 
+function scratchProblemReferencePath(domainId: string, docId: number) {
+    return `scratch-problem-reference/${domainId}/${docId}.sb3`;
+}
+
 class ScratchProblemEditorHandler extends DtojDataHandler {
     @param('pid', Types.ProblemId)
-    async get(domainId: string, pid: string | number) {
+    @query('personal', Types.Boolean, true)
+    async get(domainId: string, pid: string | number, personal = false) {
         const pdoc = await getScratchProblem(domainId, pid, this.user);
         this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
         const isWork = (pdoc.tag || []).includes('Scratch作品题');
+        const hasReference = isWork && this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
+            && await StorageModel.exists(scratchProblemReferencePath(domainId, pdoc.docId));
+        const viewReference = hasReference && !personal;
+        const editorPid = pdoc.pid || pdoc.docId;
+        if (hasReference) this.response.addHeader('Cache-Control', 'private, no-store');
         this.view(isWork ? 'dtoj_scratch_problem_work' : 'dtoj_scratch_problem_program', {
             pageName: 'dtoj_training_scratch',
             lesson: { title: pdoc.title },
@@ -2030,16 +2040,39 @@ class ScratchProblemEditorHandler extends DtojDataHandler {
             judgeSubmitUrl: isWork ? '' : this.url('problem_submit', { pid: pdoc.docId }),
             recordListUrl: this.url('record_main', { query: { pid: pdoc.docId, uidOrName: this.user._id } }),
             saveUrl: this.url('dtoj_scratch_problem_save', { pid: pdoc.docId }),
-            loadUrl: this.url('dtoj_scratch_problem_project', { pid: pdoc.docId }),
+            loadUrl: this.url(viewReference ? 'dtoj_scratch_problem_reference' : 'dtoj_scratch_problem_project', { pid: pdoc.docId }),
+            referenceToggleUrl: hasReference
+                ? this.url('dtoj_scratch_problem_editor', { pid: editorPid, ...(viewReference ? { query: { personal: true } } : {}) })
+                : '',
+            referenceToggleLabel: viewReference ? '我的作品' : '老师参考项目',
+            viewReference,
             assetBaseUrl: this.url('dtoj_scratch_problem_asset', {
                 pid: pdoc.docId, assetId: 'ASSET_ID', format: 'FORMAT',
             }),
             backUrl: this.url('problem_detail', { pid: pdoc.pid || pdoc.docId }),
             startingProjectVersion: 0,
             demo: false,
-            previewOnly: false,
+            previewOnly: viewReference,
             canSaveStart: false,
         });
+    }
+}
+
+class ScratchProblemReferenceHandler extends DtojPageHandler {
+    @param('pid', Types.ProblemId)
+    async get(domainId: string, pid: string | number) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        const storagePath = scratchProblemReferencePath(domainId, pdoc.docId);
+        this.response.template = null;
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        if (!pdoc.tag?.includes('Scratch作品题') || !await StorageModel.exists(storagePath)) {
+            this.response.status = 404;
+            return;
+        }
+        this.response.type = 'application/octet-stream';
+        this.response.body = normalizeScratchProject(await readStorage(storagePath));
     }
 }
 
@@ -3288,6 +3321,10 @@ export async function applyScratch(ctx: Context) {
     ctx.Route(
         'dtoj_scratch_problem_project', '/p/:pid/scratch-project',
         ScratchProblemProjectHandler, PERM.PERM_VIEW_PROBLEM,
+    );
+    ctx.Route(
+        'dtoj_scratch_problem_reference', '/p/:pid/scratch-reference',
+        ScratchProblemReferenceHandler, PERM.PERM_EDIT_TRAINING,
     );
     ctx.Route(
         'dtoj_scratch_problem_save', '/p/:pid/scratch-save',

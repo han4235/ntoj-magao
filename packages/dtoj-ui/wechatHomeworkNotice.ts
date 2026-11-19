@@ -230,7 +230,7 @@ export function scheduleWechatHomeworkPublic(handler: NoticeHandler, tdoc: any) 
             );
             const homeworkName = courseField(tdoc.title || '', false);
             const when = wechatTime();
-            const url = jumpURL(`/homework/${tdoc.docId}#homework-questions`);
+            const url = jumpURL(`/homework/${tdoc.docId}`);
             for (const studentUid of studentUids) {
                 const student = users[studentUid];
                 const payload: WechatHomeworkNotice = {

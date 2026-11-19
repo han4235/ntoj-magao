@@ -589,8 +589,8 @@
     font-family: inherit;
     font-size: 13px;
   }
-  .dtoj-hw-view .dtoj-hw-ask-row button {
-    margin-left: auto;
+  .dtoj-hw-view .dtoj-hw-ask-row .dtoj-hw-emoji-control { margin-left: auto; }
+  .dtoj-hw-view .dtoj-hw-ask-row > button[type="submit"] {
     height: 38px;
     padding: 0 20px;
     border: 0;
@@ -705,7 +705,8 @@
     gap: 8px;
   }
   .dtoj-hw-view .dtoj-hw-emoji-control { position: relative; }
-  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-toggle {
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-toggle,
+  .dtoj-hw-view .dtoj-hw-ask .dtoj-hw-emoji-toggle {
     width: 40px;
     height: 40px;
     padding: 0;
@@ -738,7 +739,8 @@
     color: var(--ink);
     font-size: 13px;
   }
-  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-picker-header button {
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-picker-header button,
+  .dtoj-hw-view .dtoj-hw-ask .dtoj-hw-emoji-picker-header button {
     width: 28px;
     height: 28px;
     padding: 0;
@@ -753,7 +755,8 @@
     grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 3px;
   }
-  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-grid button {
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-grid button,
+  .dtoj-hw-view .dtoj-hw-ask .dtoj-hw-emoji-grid button {
     width: 32px;
     height: 32px;
     padding: 0;
@@ -762,7 +765,8 @@
     font-size: 20px;
     line-height: 1;
   }
-  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-grid button:hover { background: #edf3ff; }
+  .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-emoji-grid button:hover,
+  .dtoj-hw-view .dtoj-hw-ask .dtoj-hw-emoji-grid button:hover { background: #edf3ff; }
   .dtoj-hw-view .dtoj-hw-qa-form .dtoj-hw-paste-preview-item button {
     position: absolute;
     top: -6px;
@@ -1232,6 +1236,19 @@
                     </select>
                   </label>
                   <label><input type="checkbox" name="isPublic"> 公开给全班</label>
+                  <div class="dtoj-hw-emoji-control">
+                    <button class="dtoj-hw-emoji-toggle" type="button" data-homework-emoji-toggle
+                            aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false"
+                            aria-controls="homework-emoji-picker-ask" title="表情">😊</button>
+                    <div class="dtoj-hw-emoji-picker" id="homework-emoji-picker-ask"
+                         data-homework-emoji-picker role="dialog" aria-label="选择表情" hidden>
+                      <div class="dtoj-hw-emoji-picker-header">
+                        <strong>选择表情</strong>
+                        <button type="button" data-homework-emoji-close aria-label="关闭表情选择器">×</button>
+                      </div>
+                      <div class="dtoj-hw-emoji-grid" data-homework-emoji-grid></div>
+                    </div>
+                  </div>
                   <button type="submit">{{ '发布' if hwCanManage else '提问' }}</button>
                 </div>
               </form>
@@ -1580,7 +1597,7 @@
       '👎', '🤝', '💪', '❤️', '💯', '✨', '🔥', '🎉',
       '🌹', '💐', '🙌', '🤩', '😇', '😋', '🤭', '🫡',
     ];
-    var forms = Array.from(document.querySelectorAll('.dtoj-hw-qa-form'));
+    var forms = Array.from(document.querySelectorAll('.dtoj-hw-qa-form, .dtoj-hw-ask'));
     if (!forms.length) return;
 
     function closeAll() {
@@ -1622,7 +1639,7 @@
       if (!target) return;
       var toggle = target.closest('[data-homework-emoji-toggle]');
       if (toggle) {
-        var form = toggle.closest('.dtoj-hw-qa-form');
+        var form = toggle.closest('.dtoj-hw-qa-form, .dtoj-hw-ask');
         var picker = form && form.querySelector('[data-homework-emoji-picker]');
         var shouldOpen = picker && picker.hidden;
         closeAll();
@@ -1640,7 +1657,7 @@
       }
       var option = target.closest('[data-homework-emoji-option]');
       if (option) {
-        var optionForm = option.closest('.dtoj-hw-qa-form');
+        var optionForm = option.closest('.dtoj-hw-qa-form, .dtoj-hw-ask');
         var textarea = optionForm && optionForm.querySelector('textarea[name="content"]');
         if (!textarea) return;
         var start = textarea.selectionStart;

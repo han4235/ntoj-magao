@@ -173,6 +173,7 @@ export async function askHomeworkQuestion(
         url: `${url}#homework-question-${did}`,
         did: String(did),
     });
+    return mentioned;
 }
 
 /** 老师回复一条提问，并通知提问的人。 */

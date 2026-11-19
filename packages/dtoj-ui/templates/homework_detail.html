@@ -526,6 +526,33 @@
   }
 
   /* 作业答疑：提问框与往返记录 */
+  .dtoj-hw-view #homework-questions { position: relative; }
+  .dtoj-hw-view .dtoj-hw-mention {
+    position: fixed;
+    z-index: 30;
+    margin: 0;
+    padding: 4px;
+    list-style: none;
+    min-width: 180px;
+    max-width: 280px;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  }
+  .dtoj-hw-view .dtoj-hw-mention button {
+    display: block;
+    width: 100%;
+    padding: 6px 8px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+  .dtoj-hw-view .dtoj-hw-mention button:hover { background: #f1f5f9; }
   .dtoj-hw-view .dtoj-hw-ask { display: flex; flex-direction: column; gap: 10px; }
   .dtoj-hw-view .dtoj-hw-ask textarea {
     box-sizing: border-box;
@@ -1171,7 +1198,7 @@
               {% if tsdoc.attend or hwCanManage %}
               <form class="dtoj-hw-ask" method="POST" enctype="multipart/form-data" action="{{ url('homework_ask', tid=tdoc.docId) }}">
                 <textarea name="content" rows="3"
-                          placeholder="{{ '补充说明或统一解答，勾上「公开」全班都能看到……' if hwCanManage else '把问题写清楚：哪道题、卡在哪一步、你试过什么……' }}；截图可直接粘贴到这里"></textarea>
+                          placeholder="{{ '补充说明或统一解答。用 @用户名 点名，对方会收到站内消息；勾上「公开」全班都能看到……' if hwCanManage else '把问题写清楚：哪道题、卡在哪一步、你试过什么……' }}；截图可直接粘贴到这里"></textarea>
                 <div class="dtoj-hw-ask-attachments">
                   <input class="dtoj-hw-attachment-input" type="file" name="attachments" accept="image/png,image/jpeg,image/webp" multiple>
                   <div class="dtoj-hw-paste-preview" data-attachment-preview aria-label="待发送截图"></div>
@@ -1278,6 +1305,110 @@
               <p class="dtoj-hw-blank">认领作业之后就能提问了。</p>
               {% else %}
               <p class="dtoj-hw-blank">还没有人提问。</p>
+              {% endif %}
+              {% if hwCanManage and hwMentionStudentsJson %}
+              <script type="application/json" id="dtoj-hw-mention-data">{{ hwMentionStudentsJson|safe }}</script>
+              <script>
+              (function () {
+                var dataEl = document.getElementById('dtoj-hw-mention-data');
+                var box = document.getElementById('homework-questions');
+                if (!dataEl || !box) return;
+                var students = JSON.parse(dataEl.textContent);
+                if (!students.length) return;
+                var menu = document.createElement('ul');
+                menu.className = 'dtoj-hw-mention';
+                menu.hidden = true;
+                box.appendChild(menu);
+                function tokenAt(el) {
+                  var text = el.value.slice(0, el.selectionStart);
+                  var matched = text.match(/@([A-Za-z0-9_\-\u4e00-\u9fff]*)$/);
+                  if (!matched) return null;
+                  return { query: matched[1], start: el.selectionStart - matched[0].length };
+                }
+                function hide() { menu.hidden = true; }
+                function show(el) {
+                  var token = tokenAt(el);
+                  if (!token) { hide(); return; }
+                  var query = token.query.toLowerCase();
+                  var matched = students.filter(function (student) {
+                    var uname = student.uname.toLowerCase();
+                    var label = String(student.label || '').toLowerCase();
+                    return !query || uname.indexOf(query) !== -1 || label.indexOf(query) !== -1;
+                  });
+                  var hits = (matched.length ? matched : students).slice(0, 12);
+                  var caret = caretAfterAt(el, token.start);
+                  menu.innerHTML = '';
+                  hits.forEach(function (student) {
+                    var item = document.createElement('li');
+                    var button = document.createElement('button');
+                    button.type = 'button';
+                    button.textContent = student.label || student.uname;
+                    button.addEventListener('mousedown', function (event) {
+                      event.preventDefault();
+                      var end = el.selectionStart;
+                      el.value = el.value.slice(0, token.start) + '@' + student.uname + ' ' + el.value.slice(end);
+                      var caret = token.start + student.uname.length + 2;
+                      el.focus();
+                      el.setSelectionRange(caret, caret);
+                      hide();
+                    });
+                    item.appendChild(button);
+                    menu.appendChild(item);
+                  });
+                  var left = Math.min(caret.left, window.innerWidth - 200);
+                  menu.style.left = Math.max(8, left) + 'px';
+                  menu.style.top = Math.min(caret.top, window.innerHeight - 40) + 'px';
+                  menu.hidden = false;
+                }
+                function caretAfterAt(el, atIndex) {
+                  var style = window.getComputedStyle(el);
+                  var mirror = document.createElement('div');
+                  mirror.style.position = 'fixed';
+                  mirror.style.left = '-9999px';
+                  mirror.style.top = '0';
+                  mirror.style.visibility = 'hidden';
+                  mirror.style.whiteSpace = 'pre-wrap';
+                  mirror.style.overflowWrap = 'break-word';
+                  mirror.style.boxSizing = 'border-box';
+                  mirror.style.width = el.clientWidth + 'px';
+                  mirror.style.padding = style.padding;
+                  mirror.style.border = '0';
+                  mirror.style.font = style.font;
+                  mirror.style.lineHeight = style.lineHeight;
+                  mirror.style.letterSpacing = style.letterSpacing;
+                  mirror.textContent = el.value.slice(0, atIndex + 1);
+                  var mark = document.createElement('span');
+                  mark.textContent = '\u200b';
+                  mirror.appendChild(mark);
+                  document.body.appendChild(mirror);
+                  var field = el.getBoundingClientRect();
+                  var mirrorBox = mirror.getBoundingClientRect();
+                  var markBox = mark.getBoundingClientRect();
+                  mirror.remove();
+                  var line = parseFloat(style.lineHeight) || 22;
+                  return {
+                    left: field.left + (markBox.left - mirrorBox.left) - el.scrollLeft,
+                    top: field.top + (markBox.top - mirrorBox.top) - el.scrollTop + line
+                  };
+                }
+                box.addEventListener('input', function (event) {
+                  if (event.target && event.target.tagName === 'TEXTAREA') show(event.target);
+                });
+                box.addEventListener('keyup', function (event) {
+                  if (event.target && event.target.tagName === 'TEXTAREA') show(event.target);
+                });
+                box.addEventListener('keydown', function (event) {
+                  if (menu.hidden || event.key !== 'Enter' || !event.target || event.target.tagName !== 'TEXTAREA') return;
+                  var first = menu.querySelector('button');
+                  if (!first) return;
+                  event.preventDefault();
+                  first.dispatchEvent(new MouseEvent('mousedown', { bubbles: true }));
+                });
+                document.addEventListener('mousedown', function (event) {
+                  if (!menu.contains(event.target)) hide();
+                });
+              }());
+              </script>
               {% endif %}
             </div>
           </section>

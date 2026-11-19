@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import {
     ContestModel, ContestNotFoundError, deleteImageAttachments, DocumentModel, MessageModel, ObjectId,
-    STATUS, StorageModel, db,
+    STATUS, StorageModel, UserModel, db,
 } from 'hydrooj';
 import type { ImageAttachment } from 'hydrooj';
 import { Logger } from 'hydrooj/src/logger';
 import { homeworkRequiredPids } from './homeworkAssignments';
+import { homeworkRosterStats } from './homeworkScope';
 import { listLatestTurtleArtworks } from './turtleArtwork';
 
 const logger = new Logger('dtoj-homework');
@@ -57,6 +58,30 @@ interface Notice {
     did?: string;
 }
 
+/** 正文里的 @用户名。只认这次作业名单上的学生，老师自己发的才通知。 */
+function mentionTokens(content: string) {
+    return [...new Set(
+        [...content.matchAll(/@([A-Za-z0-9_\-\u4e00-\u9fff]{1,32})(?![A-Za-z0-9_\-\u4e00-\u9fff])/g)].map((item) => item[1]),
+    )];
+}
+
+async function mentionedStudents(domainId: string, tdoc: any, fromUid: number, content: string) {
+    const tokens = mentionTokens(content);
+    if (!tokens.length || !teacherIds(tdoc).includes(fromUid)) return [];
+    const stats = await homeworkRosterStats(domainId, [tdoc]);
+    const roster = stats.get(String(tdoc.docId))?.roster;
+    if (!roster?.size) return [];
+    const users = await UserModel.getListForRender(domainId, [...roster], ['uname']);
+    const wanted = new Set(tokens.map((token) => token.toLowerCase()));
+    const uids = new Set<number>();
+    for (const uid of roster) {
+        if (uid === fromUid) continue;
+        const uname = users[uid]?.uname?.toLowerCase();
+        if (uname && wanted.has(uname)) uids.add(uid);
+    }
+    return [...uids];
+}
+
 /** 这次作业的老师：创建者与名单上的作业管理员。 */
 function teacherIds(tdoc: any): number[] {
     return Array.from(new Set<number>(
@@ -102,7 +127,7 @@ export async function listHomeworkQuestions(
 ): Promise<HomeworkQuestion[]> {
     const scope = viewer.canManage
         ? {}
-        : { $or: [{ owner: viewer.uid }, { isPublic: true }] };
+        : { $or: [{ owner: viewer.uid }, { isPublic: true }, { mentioned: viewer.uid }] };
     const docs = await DocumentModel.getMulti(domainId, DOC_TYPE, {
         parentType: PARENT_TYPE, parentId: tdoc.docId, ...scope,
     }).sort({ _id: -1 }).limit(200).toArray();
@@ -127,6 +152,19 @@ export async function askHomeworkQuestion(
         domainId, content, uid, DOC_TYPE, null, PARENT_TYPE, tdoc.docId,
         { ip, subject, isPublic, ...(attachments.length ? { attachments } : {}) } as any,
     );
+    const mentioned = await mentionedStudents(domainId, tdoc, uid, content);
+    if (mentioned.length) {
+        await db.collection('document').updateOne(
+            { _id: did },
+            { $addToSet: { mentioned: { $each: mentioned } } },
+        );
+        await sendTo(uid, mentioned, {
+            message: '在作业 {0} 里提到了你，点进来看看。',
+            params: [tdoc.title],
+            url: `${url}#homework-question-${did}`,
+            did: String(did),
+        });
+    }
     const idx = (tdoc.pids || []).indexOf(subject);
     const about = idx >= 0 ? `第 ${idx + 1} 题` : '整份作业';
     await notifyTeachers(tdoc, uid, {
@@ -148,6 +186,20 @@ export async function replyHomeworkQuestion(
     );
     const qdoc = await DocumentModel.get(domainId, DOC_TYPE, did) as unknown as HomeworkQuestion | null;
     if (!qdoc?.owner) return;
+    const mentioned = (await mentionedStudents(domainId, tdoc, uid, content))
+        .filter((studentUid) => studentUid !== qdoc.owner);
+    if (mentioned.length) {
+        await db.collection('document').updateOne(
+            { _id: did },
+            { $addToSet: { mentioned: { $each: mentioned } } },
+        );
+        await sendTo(uid, mentioned, {
+            message: '在作业 {0} 里提到了你，点进来看看。',
+            params: [tdoc.title],
+            url: `${url}#homework-question-${did}`,
+            did: String(did),
+        });
+    }
     // 以回复的老师为发件人，学生那边落成「和这位老师的会话」；
     // 老师回自己提的广播问题时 sendTo 会把收件人剔空，不再重复判一次
     await sendTo(uid, [qdoc.owner], {

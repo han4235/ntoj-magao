@@ -18,6 +18,7 @@ const (
 	homeworkReviewTemplateID = "kAqk9JX0uupKwvhkfl2ajCumRVztoAiwDyJjb_zsuTI"
 	homeworkSubmitTemplateID = "PNWOaPX8eYSX6b068rfRW2TdN0mkmA1EJdJwS38FFpY"
 	homeworkAssignTemplateID = "Vtj_3a-KxsOUpF-K3XekPeKMk9PO6sQeJi4L77RBuNY"
+	homeworkQATemplateID     = "5NMsu6wgspCb8yHiDiP4WDzKVfDZkAnSoHBf6_Ednhc"
 	wechatAPIBase            = "https://api.weixin.qq.com"
 	thingLimit               = 20
 	tokenSkew                = 5 * time.Minute
@@ -35,8 +36,10 @@ type notifyReq struct {
 	Thing6 string `json:"thing6"`
 	Thing7 string `json:"thing7"`
 	Thing8 string `json:"thing8"`
-	Thing9 string `json:"thing9"`
-	Time4  string `json:"time4"`
+	Thing9  string `json:"thing9"`
+	Thing12 string `json:"thing12"`
+	Time2   string `json:"time2"`
+	Time4   string `json:"time4"`
 	Time5  string `json:"time5"`
 	URL    string `json:"url"`
 }
@@ -219,6 +222,26 @@ func (w *wxAPI) sendAssigned(appID, secret, openID string, req notifyReq) (int, 
 	return w.sendTemplate(appID, secret, msg)
 }
 
+func (w *wxAPI) sendQA(appID, secret, openID string, req notifyReq) (int, string, error) {
+	when := strings.TrimSpace(req.Time2)
+	if !wechatTimeOK(when) {
+		return 0, "", fmt.Errorf("time")
+	}
+	msg := map[string]any{
+		"touser":      openID,
+		"template_id": homeworkQATemplateID,
+		"url":         req.URL,
+		"data": map[string]any{
+			"thing1":  map[string]string{"value": thingText(req.Thing1)},
+			"time2":   map[string]string{"value": when},
+			"thing5":  map[string]string{"value": thingText(req.Thing5)},
+			"thing6":  map[string]string{"value": thingText(req.Thing6)},
+			"thing12": map[string]string{"value": thingText(req.Thing12)},
+		},
+	}
+	return w.sendTemplate(appID, secret, msg)
+}
+
 func (w *wxAPI) sendSubmit(appID, secret, openID string, req notifyReq) (int, string, error) {
 	when := strings.TrimSpace(req.Time4)
 	if !wechatTimeOK(when) {
@@ -395,6 +418,8 @@ func (s *server) handleTemplateNotify(w http.ResponseWriter, r *http.Request, bo
 	var errmsg string
 	if req.Kind == "submit" {
 		code, errmsg, err = s.wx.sendSubmit(s.cfg.AppID, s.cfg.AppSecret, openid, req)
+	} else if req.Kind == "qa" {
+		code, errmsg, err = s.wx.sendQA(s.cfg.AppID, s.cfg.AppSecret, openid, req)
 	} else if req.Kind == "assigned" {
 		code, errmsg, err = s.wx.sendAssigned(s.cfg.AppID, s.cfg.AppSecret, openid, req)
 	} else {

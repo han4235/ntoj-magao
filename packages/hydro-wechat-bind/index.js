@@ -86,6 +86,8 @@ async function bridgeNotify(notice) {
     time4: notice.time4,
     time5: notice.time5,
     thing8: notice.thing8,
+    thing12: notice.thing12,
+    time2: notice.time2,
     url: notice.url,
   });
 }

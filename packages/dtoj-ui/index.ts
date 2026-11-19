@@ -21,7 +21,7 @@ import {
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
-import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
+import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkPublic, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 import {
     homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
     HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
@@ -2391,6 +2391,7 @@ class DtojHomeworkAskHandler extends DtojDataHandler {
             domainId, tdoc, this.user._id, content, !!isPublic, +subject || 0,
             this.request.ip, this.url('homework_detail', { tid }), attachments,
         );
+        if (canManageHomework(this, tdoc) && isPublic) scheduleWechatHomeworkPublic(this, tdoc);
         this.back();
     }
 }
@@ -2474,7 +2475,8 @@ class DtojHomeworkQAImageHandler extends DtojPageHandler {
         }
 
         const canManage = canManageHomework(this, tdoc);
-        if (!canManage && qdoc.owner !== this.user._id && !qdoc.isPublic) {
+        const mentioned = Array.isArray(qdoc.mentioned) && qdoc.mentioned.includes(this.user._id);
+        if (!canManage && qdoc.owner !== this.user._id && !qdoc.isPublic && !mentioned) {
             throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
         }
         if (
@@ -3597,6 +3599,23 @@ export async function apply(ctx: Context) {
         const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));
         body.hwClaimed = stat?.claimed.size ?? (tdoc.attend || 0);
         body.hwUnclaimed = stat?.roster ? Math.max(0, stat.roster.size - stat.claimed.size) : null;
+        if (canManage && stat?.roster?.size) {
+            const studentUids = [...stat.roster].filter((uid) => uid > 0);
+            const mentionUsers = studentUids.length
+                ? await UserModel.getListForRender(tdoc.domainId, studentUids, ['uname', 'displayName'])
+                : {};
+            const mentionStudents = studentUids.flatMap((uid) => {
+                const user = mentionUsers[uid];
+                const uname = String(user?.uname || '').trim();
+                if (!uname) return [];
+                const displayName = String(user?.displayName || '').trim();
+                return [{
+                    uname,
+                    label: displayName && displayName !== uname ? `${displayName}（${uname}）` : uname,
+                }];
+            });
+            if (mentionStudents.length) body.hwMentionStudentsJson = JSON.stringify(mentionStudents).replace(/</g, '\\u003c');
+        }
         body.hwProblemAssignees = tdoc.problemAssignees || {};
         const myRequiredPids = canManage ? [...tdoc.pids] : homeworkRequiredPids(tdoc, that.user._id);
         body.hwRequiredPids = myRequiredPids;

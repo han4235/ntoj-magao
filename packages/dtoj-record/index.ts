@@ -466,6 +466,48 @@ class DtojRecordHandler extends DtojDataHandler {
                 }
             }
         }
+        if (!fullStatus && !invalid && !tid && !trid && src !== 'contest'
+            && this.user.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
+            && (!pdocForView || pdocForView.tag?.includes('Scratch作品题'))) {
+            const canManage = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+            if (canManage || q.uid === undefined || q.uid === this.user._id) {
+                const workProblems = pdocForView ? [pdocForView] : await ProblemModel.getMulti(domainId, {
+                    tag: 'Scratch作品题',
+                }).toArray();
+                const visibleWorks = new Map(workProblems.filter((doc) => doc.tag?.includes('Scratch')
+                    && (!doc.hidden || this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN))
+                    && ProblemModel.canViewBy(doc, this.user)).map((doc) => [doc.docId, doc]));
+                if (visibleWorks.size) {
+                    const submissions = db.collection('dtoj_scratch_problem_submission');
+                    const filter = {
+                        domainId, pid: { $in: [...visibleWorks.keys()] }, status: 'submitted' as const,
+                        ...(!canManage ? { uid: this.user._id } : typeof q.uid === 'number' ? { uid: q.uid } : {}),
+                    };
+                    const [rows, total] = await Promise.all([
+                        submissions.find(filter).sort({ createdAt: -1, _id: -1 }).limit(100).toArray(),
+                        submissions.countDocuments(filter),
+                    ]);
+                    const users = await UserModel.getList(domainId, [...new Set(rows.map((row) => row.uid))]);
+                    scratchSubmissionRows.push(...rows.map((row) => ({
+                        user: users[row.uid]?.uname || '—',
+                        course: '—',
+                        lesson: visibleWorks.get(row.pid)?.title || 'Scratch作品题',
+                        status: '已提交',
+                        source: submissionSourceLabels.problem,
+                        sourceUrl: this.url('problem_detail', { pid: row.pid }),
+                        submittedAt: row.createdAt || row._id,
+                        codeUrl: this.url('dtoj_scratch_problem_submission', { pid: row.pid, sid: row._id }),
+                    })));
+                    scratchSubmissionRows.sort((a, b) => {
+                        const date = (value: Date | ObjectId) => value instanceof Date ? value : value.getTimestamp();
+                        return +date(b.submittedAt) - +date(a.submittedAt);
+                    });
+                    scratchSubmissionRows = scratchSubmissionRows.slice(0, 100);
+                    scratchSubmissionTotal += total;
+                    showScratchSubmissionList = true;
+                }
+            }
+        }
         if (fullStatus) {
             // Scratchpad 的“评测记录”面板使用 rdocs JSON 结构；作品是自定义记录，
             // 用独立 kind 标识，由面板行组件跳转到经过权限校验的作品详情。

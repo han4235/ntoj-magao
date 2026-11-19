@@ -15,8 +15,8 @@
   .scratch-toolbar-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; flex: 1; }
   .scratch-toolbar-title a { flex: none; color: #fff; font-size: 13px; font-weight: 750; text-decoration: none; }
   .scratch-toolbar-title h1 { margin: 0; overflow: hidden; color: #fff; font-size: 15px; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
-  .scratch-toolbar button,.scratch-toolbar label { display: inline-flex; min-height: 32px; align-items: center; justify-content: center; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(0,0,0,.16); color: #fff; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
-  .scratch-toolbar button:hover,.scratch-toolbar label:hover { background: rgba(0,0,0,.24); }
+  .scratch-toolbar button,.scratch-toolbar label,.scratch-toolbar .scratch-reference-toggle { display: inline-flex; min-height: 32px; align-items: center; justify-content: center; padding: 0 12px; border: 0; border-radius: 8px; background: rgba(0,0,0,.16); color: #fff; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer; }
+  .scratch-toolbar button:hover,.scratch-toolbar label:hover,.scratch-toolbar .scratch-reference-toggle:hover { background: rgba(0,0,0,.24); }
   .scratch-toolbar button.is-primary { background: #fff; color: #2d6fbf; }
   .scratch-toolbar button.is-submit { background: #08723f; color: #fff; }
   .scratch-toolbar button:disabled { opacity: .58; cursor: wait; }
@@ -32,7 +32,7 @@
   @media (max-width: 700px) {
     .scratch-toolbar { gap: 6px; padding: 0 8px; }
     .scratch-toolbar-title h1 { font-size: 13px; }
-    .scratch-toolbar button,.scratch-toolbar label { padding: 0 8px; }
+    .scratch-toolbar button,.scratch-toolbar label,.scratch-toolbar .scratch-reference-toggle { padding: 0 8px; }
     .scratch-status { display: none; }
   }
 </style>
@@ -54,6 +54,9 @@
     <button id="scratch-save" class="is-primary" type="button">保存起始项目</button>
     {% endif %}
     <span id="scratch-status" class="scratch-status" role="status" aria-live="polite">正在载入 Scratch 编辑器…</span>
+    {% if editorType == 'problem' and recordListUrl %}
+    <a class="scratch-reference-toggle" href="{{ recordListUrl }}" target="_blank" rel="noopener">评测记录</a>
+    {% endif %}
   </header>
   <div id="scratch-editor-root" aria-label="Scratch 图形化编程编辑器"></div>
   <p class="scratch-license">编辑器使用 Scratch Foundation 发布的 Scratch GUI 15.3.0（AGPL-3.0-only）。作品保存在当前 MaHao 账号下。</p>

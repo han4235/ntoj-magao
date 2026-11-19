@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import fs from 'fs-extra';
 import {
-    Context, ObjectId, PERM, PRIV, ProblemModel, SolutionModel, TrainingModel, Types, param, query,
+    Context, ObjectId, PERM, PRIV, ProblemModel, SolutionModel, StorageModel, TrainingModel, Types, param, query,
 } from 'hydrooj';
 import { DtojPageHandler } from 'dtoj-ui';
 
@@ -611,7 +611,7 @@ class DtojAiProblemSampleHandler extends DtojPageHandler {
         if (scratch && pdoc.reference) throw new Error('请在原题上生成 Scratch 样例');
         if (scratch) this.checkPerm(PERM.PERM_EDIT_PROBLEM);
         const skill = scratch ? SCRATCH_SAMPLE_SKILL : SAMPLE_SKILL;
-        // 签名须覆盖 ai-server 实际收到的字节：text 源即该字符串本身
+        // 签名覆盖实际发送的题目标识或附件包。
         const text = `regen:${domainId}:${pid}`;
         const digest = digestOf(Buffer.from(text, 'utf8'));
         const form = new FormData();
@@ -697,6 +697,32 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
     }
 }
 
+async function scratchSolutionImages(domainId: string, pid: number, pdoc: NonNullable<Awaited<ReturnType<typeof ProblemModel.get>>>) {
+    let statement = pdoc.content;
+    try {
+        const translations = JSON.parse(statement);
+        statement = translations?.zh || translations?.en || statement;
+    } catch { /* Plain Markdown. */ }
+    const names = [...new Set(Array.from(statement.matchAll(/!\[[^\]\n]*\]\(file:\/\/([^\s)]+)/g),
+        (match) => decodeURIComponent(match[1].split('?')[0])))];
+    const images: { name: string, data: string }[] = [];
+    let total = 0;
+    for (const name of names) {
+        const file = pdoc.additional_file?.find((item) => item.name === name);
+        if (!file || /[\\/]/.test(name)) throw new Error(`找不到题面图片附件：${name}`);
+        const stream = await StorageModel.get(`problem/${domainId}/${pid}/additional_file/${name}`);
+        const chunks: Buffer[] = [];
+        for await (const chunk of stream) {
+            const bytes = Buffer.from(chunk);
+            total += bytes.length;
+            if (total > 20 * 1024 * 1024) throw new Error('题面图片合计超过 20MB，请压缩后重试');
+            chunks.push(bytes);
+        }
+        images.push({ name, data: Buffer.concat(chunks).toString('base64') });
+    }
+    return images;
+}
+
 class DtojAiSolutionHandler extends DtojPageHandler {
     @param('pid', Types.PositiveInt)
     @param('language', Types.Range(['cpp', 'python', 'scratch']))
@@ -717,9 +743,11 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         // 与侧栏入口同一条件：已经有置顶题解就不再生成，避免多份都挂着置顶
         const topCnt = await SolutionModel.count(domainId, { parentId: pid, top: true });
         if (topCnt) throw new Error('本题已有置顶题解，先取消置顶再生成');
-        // 签名须覆盖 ai-server 实际收到的字节：text 源即该字符串本身
+        // 签名覆盖实际发送的题目标识或附件包。
         const text = `solution:${domainId}:${pid}`;
-        const digest = digestOf(Buffer.from(text, 'utf8'));
+        const images = language === 'scratch' ? await scratchSolutionImages(domainId, pid, pdoc) : [];
+        const material = Buffer.from(images.length ? JSON.stringify(images) : text, 'utf8');
+        const digest = digestOf(material);
         const form = new FormData();
         form.append('skill', SOLUTION_SKILL);
         form.append('kind', 'solution');
@@ -727,7 +755,8 @@ class DtojAiSolutionHandler extends DtojPageHandler {
         if (language) form.append('language', language);
         form.append('domain_id', domainId);
         form.append('doc_id', String(pid));
-        form.append('text', text);
+        if (images.length) form.append('file', new Blob([material]), 'solution-images.json');
+        else form.append('text', text);
         const created = await aiFetch('/internal/jobs', SOLUTION_SKILL, digest, { method: 'POST', body: form }, 'solution', model, language);
         this.response.redirect = this.url('dtoj_ai_job', { id: created.id });
     }

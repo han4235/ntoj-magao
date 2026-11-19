@@ -13,7 +13,10 @@ PROMPT = """请把截图中的题目或教学材料整理成 Markdown。截图�
 
 
 def image_data_url(path: Path) -> str:
-    data = path.read_bytes()
+    return image_bytes_data_url(path.read_bytes())
+
+
+def image_bytes_data_url(data: bytes) -> str:
     if not data or len(data) > MAX_IMAGE_BYTES:
         raise ValueError('截图不能为空，且不能超过10MB')
     if data.startswith(b'\x89PNG\r\n\x1a\n'):

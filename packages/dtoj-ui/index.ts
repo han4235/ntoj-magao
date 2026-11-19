@@ -3648,10 +3648,17 @@ export async function apply(ctx: Context) {
             UserModel.getListForRender(tdoc.domainId, progressUids, false),
             canManage ? studentNotesForUsers(tdoc.domainId, progressUids) : Promise.resolve({}),
         ]);
+        let wechatBound = null;
+        if (canManage && progressUids.length) {
+            const lookup = { domain: tdoc.domainId, uids: progressUids, bound: null as number[] | null };
+            await that.ctx?.parallel?.('wechat/bound-lookup', lookup);
+            wechatBound = lookup.bound;
+        }
         body.hwProgress = {
             ...progress,
             udict,
             studentNotes,
+            wechatBound,
         };
         body.hwReviewAvailable = Object.values(progress.byPid).some((problem: any) => problem.submitted > 0);
     });

@@ -79,6 +79,33 @@ func (s *store) bindingByOpenID(openid string) (string, int64, bool) {
 	return "", 0, false
 }
 
+func (s *store) boundUIDs(domain string, uids []int64) []int64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	want := map[int64]struct{}{}
+	for _, uid := range uids {
+		if uid > 0 {
+			want[uid] = struct{}{}
+		}
+	}
+	out := make([]int64, 0)
+	seen := map[int64]struct{}{}
+	for _, b := range s.data.Bindings {
+		if b.Domain != domain || b.UID <= 0 {
+			continue
+		}
+		if _, ok := want[b.UID]; !ok {
+			continue
+		}
+		if _, ok := seen[b.UID]; ok {
+			continue
+		}
+		seen[b.UID] = struct{}{}
+		out = append(out, b.UID)
+	}
+	return out
+}
+
 func (s *store) openID(domain string, uid int64) string {
 	s.mu.Lock()
 	defer s.mu.Unlock()

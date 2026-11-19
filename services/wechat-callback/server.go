@@ -220,7 +220,7 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 	op := strings.TrimPrefix(r.URL.Path, "/internal/bind/")
 	op = strings.Trim(op, "/")
 	switch op {
-	case "mint", "qr", "status", "confirm", "cancel", "unbind", "notify", "oauth":
+	case "mint", "qr", "status", "confirm", "cancel", "unbind", "notify", "oauth", "bound":
 	default:
 		s.reply(w, r, http.StatusNotFound, "not_found", "text/plain; charset=utf-8", nil)
 		return
@@ -247,6 +247,10 @@ func (s *server) handleBind(w http.ResponseWriter, r *http.Request) {
 	}
 	if op == "oauth" {
 		s.handleOAuth(w, r, body)
+		return
+	}
+	if op == "bound" {
+		s.handleBound(w, r, body)
 		return
 	}
 	req, err := parseBindReq(body)
@@ -313,6 +317,23 @@ func (s *server) handleOAuth(w http.ResponseWriter, r *http.Request, body []byte
 	}
 	raw, _ := json.Marshal(map[string]any{"status": "bound", "domain": domain, "uid": uid})
 	s.reply(w, r, http.StatusOK, "bound", "application/json; charset=utf-8", raw)
+}
+
+func (s *server) handleBound(w http.ResponseWriter, r *http.Request, body []byte) {
+	if s.bind == nil || s.bind.store == nil {
+		s.reply(w, r, http.StatusServiceUnavailable, "unconfigured", "application/json; charset=utf-8", []byte(`{"status":"unconfigured"}`))
+		return
+	}
+	var req struct {
+		Domain string  `json:"domain"`
+		UIDs   []int64 `json:"uids"`
+	}
+	if err := json.Unmarshal(body, &req); err != nil || !domainRe.MatchString(req.Domain) || len(req.UIDs) > 500 {
+		s.reply(w, r, http.StatusBadRequest, "bad_request", "application/json; charset=utf-8", []byte(`{"status":"bad_request"}`))
+		return
+	}
+	raw, _ := json.Marshal(map[string]any{"status": "ok", "uids": s.bind.store.boundUIDs(req.Domain, req.UIDs)})
+	s.reply(w, r, http.StatusOK, "ok", "application/json; charset=utf-8", raw)
 }
 
 func bytesTrim(b []byte) []byte {

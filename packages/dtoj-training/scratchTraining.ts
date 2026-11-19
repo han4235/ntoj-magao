@@ -2062,39 +2062,6 @@ class ScratchProblemProjectHandler extends DtojPageHandler {
     }
 }
 
-class ScratchProblemSaveHandler extends DtojPageHandler {
-    @param('pid', Types.ProblemId)
-    @param('action', Types.Name)
-    @param('requestId', Types.String)
-    async post(domainId: string, pid: string | number, action: string, requestId: string) {
-        const pdoc = await getScratchProblem(domainId, pid, this.user);
-        this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
-        this.checkPriv(PRIV.PRIV_USER_PROFILE);
-        if (action !== 'draft' && action !== 'submit') throw new ValidationError('action');
-        if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new ValidationError('requestId');
-        await ensureProblemSubmissionIndexes();
-        const query = { domainId, pid: pdoc.docId, uid: this.user._id };
-        const prior = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({ ...query, requestId }) as ScratchProblemSubmissionDoc | null;
-        if (prior) {
-            this.response.body = { ok: true, id: prior._id.toHexString(), version: prior.version, duplicate: true };
-            return;
-        }
-        const project = this.request.files?.file;
-        if (!project || !/\.sb3$/i.test(String(project.originalFilename || ''))) {
-            throw new ValidationError('file', null, '请选择有效的 .sb3 Scratch 项目。');
-        }
-        if (project.size > SCRATCH_PROJECT_MAX_BYTES) throw new ValidationError('file', null, 'Scratch 项目不能超过 20 MB。');
-        await validateUploadedProject(project.filepath, project.size);
-        const rawPreview = this.request.files?.preview;
-        const preview = Array.isArray(rawPreview) ? rawPreview[0] : rawPreview;
-        if (action === 'submit' && !preview) throw new ValidationError('preview', null, '提交作品时请同时上传舞台预览图。');
-        if (preview && (preview.size > MAX_PREVIEW_BYTES || preview.size <= 0)) {
-            throw new ValidationError('preview', null, '预览图不能超过 5 MB。');
-        }
-        if (preview) {
-            const header = Buffer.alloc(8);
-            const fd = await fs.open(preview.filepath, 'r');
-            try {
 class ScratchProblemSubmissionHandler extends DtojDataHandler {
     @param('pid', Types.ProblemId)
     @param('sid', Types.ObjectId)
@@ -2128,6 +2095,39 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
     }
 }
 
+class ScratchProblemSaveHandler extends DtojPageHandler {
+    @param('pid', Types.ProblemId)
+    @param('action', Types.Name)
+    @param('requestId', Types.String)
+    async post(domainId: string, pid: string | number, action: string, requestId: string) {
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        this.checkPerm(PERM.PERM_SUBMIT_PROBLEM);
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        if (action !== 'draft' && action !== 'submit') throw new ValidationError('action');
+        if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestId)) throw new ValidationError('requestId');
+        await ensureProblemSubmissionIndexes();
+        const query = { domainId, pid: pdoc.docId, uid: this.user._id };
+        const prior = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({ ...query, requestId }) as ScratchProblemSubmissionDoc | null;
+        if (prior) {
+            this.response.body = { ok: true, id: prior._id.toHexString(), version: prior.version, duplicate: true };
+            return;
+        }
+        const project = this.request.files?.file;
+        if (!project || !/\.sb3$/i.test(String(project.originalFilename || ''))) {
+            throw new ValidationError('file', null, '请选择有效的 .sb3 Scratch 项目。');
+        }
+        if (project.size > SCRATCH_PROJECT_MAX_BYTES) throw new ValidationError('file', null, 'Scratch 项目不能超过 20 MB。');
+        await validateUploadedProject(project.filepath, project.size);
+        const rawPreview = this.request.files?.preview;
+        const preview = Array.isArray(rawPreview) ? rawPreview[0] : rawPreview;
+        if (action === 'submit' && !preview) throw new ValidationError('preview', null, '提交作品时请同时上传舞台预览图。');
+        if (preview && (preview.size > MAX_PREVIEW_BYTES || preview.size <= 0)) {
+            throw new ValidationError('preview', null, '预览图不能超过 5 MB。');
+        }
+        if (preview) {
+            const header = Buffer.alloc(8);
+            const fd = await fs.open(preview.filepath, 'r');
+            try {
                 await fd.read(header, 0, header.length, 0);
             } finally {
                 await fd.close();
@@ -3294,6 +3294,10 @@ export async function applyScratch(ctx: Context) {
         ScratchProblemSaveHandler, PERM.PERM_VIEW_PROBLEM,
     );
     ctx.Route(
+        'dtoj_scratch_problem_submission', '/p/:pid/scratch-submission/:sid',
+        ScratchProblemSubmissionHandler, PERM.PERM_VIEW_PROBLEM,
+    );
+    ctx.Route(
         'dtoj_scratch_problem_asset', '/p/:pid/scratch-asset/:assetId/:format',
         ScratchProblemAssetHandler, PERM.PERM_VIEW_PROBLEM,
     );
@@ -3330,10 +3334,6 @@ export async function applyScratch(ctx: Context) {
         ScratchStartSpriteDeleteHandler, PERM.PERM_VIEW_TRAINING,
     );
     ctx.Route(
-    ctx.Route(
-        'dtoj_scratch_problem_submission', '/p/:pid/scratch-submission/:sid',
-        ScratchProblemSubmissionHandler, PERM.PERM_VIEW_PROBLEM,
-    );
         'dtoj_scratch_start_backdrop', '/training/scratch/:tid/lesson/:lessonId/start-backdrop/:backdropIndex',
         ScratchStartBackdropHandler, PERM.PERM_VIEW_TRAINING,
     );

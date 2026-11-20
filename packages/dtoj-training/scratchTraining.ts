@@ -1152,6 +1152,15 @@ const scratchLevels: Record<string, string> = {
     'creative-park': '进阶',
 };
 
+export function scratchCourseClassification(tdoc: any) {
+    const key = String(tdoc.dtoj?.scratch?.courseKey || '');
+    const seed = scratchCourses.find((course) => course.key === key);
+    return {
+        direction: String(tdoc.dtoj?.direction || seed?.grade || tdoc.dtoj?.scratch?.grade || '剧本课'),
+        kind: String(tdoc.dtoj?.kind || (seed ? scratchLevels[key] || '图形化' : '剧本课')),
+    };
+}
+
 class ScratchTrainingHandler extends DtojDataHandler {
     private async courseCards(domainId: string) {
         await ensureScratchCourses(domainId);
@@ -1176,8 +1185,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
                     : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
                 title: tdoc.title,
                 language: 'scratch',
-                direction: String(tdoc.dtoj?.direction || tdoc.dtoj?.scratch?.grade || '剧本课'),
-                kind: String(tdoc.dtoj?.kind || '剧本课'),
+                ...scratchCourseClassification(tdoc),
                 brief: String(tdoc.content || ''),
                 chapters: (tdoc.dag || []).length,
                 lessons: rows.length,
@@ -1208,8 +1216,7 @@ class ScratchTrainingHandler extends DtojDataHandler {
                     : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
                 title: seed.title,
                 language: 'scratch',
-                direction: String(tdoc.dtoj?.direction || seed.grade),
-                kind: String(tdoc.dtoj?.kind || scratchLevels[seed.key] || '图形化'),
+                ...scratchCourseClassification(tdoc),
                 brief: seed.description,
                 chapters: seed.stages.length,
                 lessons: rows.length,

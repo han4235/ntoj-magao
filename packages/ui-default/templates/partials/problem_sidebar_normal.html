@@ -741,8 +741,7 @@
 #}
 {% if page_name == 'problem_detail' and courseAdd and courseAdd.courses.length %}
 <style>
-  /* 方向 / 类型两行胶囊，照 /training 列表页那套做（同一个词表、同样的选中配色），
-     只是尺寸收小：弹层可用宽只有 480px，34px 的胶囊会把列表挤没。 */
+  /* 使用紧凑的筛选按钮，为章节列表留出空间。 */
   .dtoj-course-add__facets { flex: none; margin: 10px 20px 0; }
   .dtoj-course-add__facet { display: flex; align-items: flex-start; gap: 8px; }
   .dtoj-course-add__facet + .dtoj-course-add__facet { margin-top: 6px; }
@@ -764,6 +763,7 @@
     font-weight: 700;
     cursor: pointer;
   }
+  .dtoj-course-add__tag[hidden] { display: none; }
   .dtoj-course-add__tag b { color: var(--muted); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .dtoj-course-add__tag:hover { background: #e7eefb; }
   .dtoj-course-add__tag.is-on,
@@ -818,8 +818,15 @@
       <p class="dtoj-group-dialog__hint">勾上要去的位置，可跨课程多选；已经收过这题的章节会标出来。</p>
       <input type="search" class="dtoj-group-dialog__search" id="dtoj-course-add-search" placeholder="搜课程或章节">
       <div class="dtoj-course-add__facets">
-        {# 词表与顺序都取自 /training 那套（body.courseAdd.directions / kinds），
-           计数由脚本按当前搜索词现算，所以这里先摆 0。 #}
+        <div class="dtoj-course-add__facet" data-course-add-facet="language">
+          <span class="dtoj-course-add__facet-name">语言</span>
+          <div class="dtoj-course-add__tags">
+            <button type="button" class="dtoj-course-add__tag is-on" data-tag-language="">全部<b>0</b></button>
+            <button type="button" class="dtoj-course-add__tag" data-tag-language="cpp">C++<b>0</b></button>
+            <button type="button" class="dtoj-course-add__tag" data-tag-language="python">Python<b>0</b></button>
+            <button type="button" class="dtoj-course-add__tag" data-tag-language="scratch">Scratch<b>0</b></button>
+          </div>
+        </div>
         <div class="dtoj-course-add__facet" data-course-add-facet="direction">
           <span class="dtoj-course-add__facet-name">方向</span>
           <div class="dtoj-course-add__tags">
@@ -845,7 +852,7 @@
       </p>
       <div class="dtoj-group-dialog__list" id="dtoj-course-add-list">
         {% for c in courseAdd.courses %}
-        <div class="dtoj-course-add__group" data-course-add-group data-course-add-dir="{{ c.direction }}" data-course-add-kind="{{ c.kind }}">
+        <div class="dtoj-course-add__group" data-course-add-group data-course-add-language="{{ c.language }}" data-course-add-dir="{{ c.direction }}" data-course-add-kind="{{ c.kind }}">
           <p class="dtoj-course-add__course">
             <span>{{ c.title }}</span>
             <b>{{ c.chapters.length }} 章</b>
@@ -879,9 +886,9 @@
   var totalEl = document.getElementById('dtoj-course-add-total');
   var submitBtn = document.getElementById('dtoj-course-add-submit');
   var groups = Array.prototype.slice.call(list.querySelectorAll('[data-course-add-group]'));
-  var tags = Array.prototype.slice.call(dialog.querySelectorAll('[data-tag-dir], [data-tag-kind]'));
-  // 选了哪个方向、哪个类型。空串就是「全部」，两组各管各的。
-  var pick = { direction: '', kind: '' };
+  var tagSelector = '[data-tag-language], [data-tag-dir], [data-tag-kind]';
+  var tags = Array.prototype.slice.call(dialog.querySelectorAll(tagSelector));
+  var pick = { language: '', direction: '', kind: '' };
 
   function rows() {
     return Array.prototype.slice.call(list.querySelectorAll('[data-course-add-row]'));
@@ -894,6 +901,7 @@
   /* 标签按钮的属性名故意跟课程块上的 data-course-add-dir / -kind 分开：
      混用的话 querySelectorAll 会连课程块一起选中，往它们的 <b>N 章</b> 里写计数。 */
   function markOfTag(btn) {
+    if (btn.hasAttribute('data-tag-language')) return { field: 'language', key: 'data-tag-language' };
     var isDir = btn.hasAttribute('data-tag-dir');
     return { field: isDir ? 'direction' : 'kind', key: isDir ? 'data-tag-dir' : 'data-tag-kind' };
   }
@@ -934,24 +942,32 @@
    * 否则点一下方向，另一行的数字跟着变，反而看不清每类到底有多少。
    */
   function paintTags(q) {
-    var byDir = {};
-    var byKind = {};
+    dialog.querySelector('[data-course-add-facet="direction"] .dtoj-course-add__facet-name').textContent =
+      pick.language === 'scratch' ? '年级' : '方向';
+    dialog.querySelector('[data-course-add-facet="kind"] .dtoj-course-add__facet-name').textContent =
+      pick.language === 'scratch' ? '层次' : '类型';
+    var counts = { language: Object.create(null), direction: Object.create(null), kind: Object.create(null) };
     var total = 0;
+    var languageTotal = 0;
     groups.forEach(function (group) {
+      var language = group.getAttribute('data-course-add-language');
       var dir = group.getAttribute('data-course-add-dir') || '';
       var kind = group.getAttribute('data-course-add-kind') || '';
       rowsOf(group).forEach(function (row) {
         if (q && textOfRow(row).indexOf(q) === -1) return;
+        languageTotal += 1;
+        counts.language[language] = (counts.language[language] || 0) + 1;
+        if (pick.language && language !== pick.language) return;
         total += 1;
-        byDir[dir] = (byDir[dir] || 0) + 1;
-        if (kind) byKind[kind] = (byKind[kind] || 0) + 1;
+        counts.direction[dir] = (counts.direction[dir] || 0) + 1;
+        if (kind) counts.kind[kind] = (counts.kind[kind] || 0) + 1;
       });
     });
     for (var i = 0; i < tags.length; i++) {
       var btn = tags[i];
       var meta = markOfTag(btn);
       var value = btn.getAttribute(meta.key);
-      var n = value ? ((meta.field === 'direction' ? byDir : byKind)[value] || 0) : total;
+      var n = value ? (counts[meta.field][value] || 0) : (meta.field === 'language' ? languageTotal : total);
       var on = pick[meta.field] === value;
       btn.querySelector('b').textContent = String(n);
       btn.classList.toggle('is-on', on);
@@ -959,6 +975,7 @@
       var dead = !n && !on;
       btn.classList.toggle('is-empty', dead);
       btn.disabled = dead;
+      btn.hidden = meta.field !== 'language' && !!value && dead;
     }
     // 一组里除了「全部」没有别的可选项时（域里只有一种方向/类型），那一行没有筛选价值
     ['direction', 'kind'].forEach(function (field) {
@@ -974,7 +991,8 @@
   function filter() {
     var q = search ? search.value.trim().toLowerCase() : '';
     groups.forEach(function (group) {
-      var byTag = (!pick.direction || group.getAttribute('data-course-add-dir') === pick.direction)
+      var byTag = (!pick.language || group.getAttribute('data-course-add-language') === pick.language)
+        && (!pick.direction || group.getAttribute('data-course-add-dir') === pick.direction)
         && (!pick.kind || group.getAttribute('data-course-add-kind') === pick.kind);
       var shown = 0;
       rowsOf(group).forEach(function (row) {
@@ -1003,12 +1021,16 @@
   trigger.addEventListener('click', function () { open(true); });
   dialog.addEventListener('click', function (e) {
     if (e.target.closest('[data-course-add-close]')) { open(false); return; }
-    var btn = e.target.closest('[data-tag-dir], [data-tag-kind]');
+    var btn = e.target.closest(tagSelector);
     if (!btn || btn.disabled) return;
     var meta = markOfTag(btn);
     var value = btn.getAttribute(meta.key);
     // 再点一下已选中的那个就回到「全部」
     pick[meta.field] = pick[meta.field] === value ? '' : value;
+    if (meta.field === 'language') {
+      pick.direction = '';
+      pick.kind = '';
+    }
     filter();
   });
   document.addEventListener('keydown', function (e) {

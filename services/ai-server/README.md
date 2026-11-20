@@ -49,7 +49,7 @@ C++ 搬题姬步骤与模板只在 `ojimport/`，沿用原有 GESP、CSP、C++ �
 
 ## 题解生成（skill=problem_solution）
 
-题目详情页的「AI 生成题解」由教师先选择 C++ 分档题解、Python 完整题解或 Scratch 积木题解，再将所选 `language` 签名传给 ai-server。从课程进入时，后端仍验证 `trid` 确实包含当前题目。Python 选择走独立 Python skill，在唯一的 `## 完整题解` 下按问题建模、解题思路、算法步骤、Python 实现、正确性与复杂度五块组织内容。Scratch 选择走独立 Scratch skill，按问题建模、解题思路、算法步骤、积木实现四块组织内容，并校验积木实现区使用一份缩进文本积木清单。这些分块属于同一个解法，不按分数或测试点拆阶段。
+题目详情页的「AI 生成题解」由教师先选择 C++ 题解、Python 完整题解或 Scratch 积木题解，再将所选 `language` 签名传给 ai-server。从课程进入时，后端仍验证 `trid` 确实包含当前题目。Python 选择走独立 Python skill，在唯一的 `## 完整题解` 下按问题建模、解题思路、算法步骤、Python 实现、正确性与复杂度五块组织内容。Scratch 选择走独立 Scratch skill，按问题建模、解题思路、算法步骤、积木实现四块组织内容，并校验积木实现区使用一份缩进文本积木清单。这些分块属于同一个解法，不按分数或测试点拆阶段。
 
 C++ 材料只在 `solution/`，Python 材料和 skill 分别在 `solution_python/` 与 `app/skills/python_problem_solution.py`，Scratch 材料和 skill 分别在 `solution_scratch/` 与 `app/skills/scratch_problem_solution.py`。各分支有独立的版本、提示词、结构校验和 health 状态；调整 Python 或 Scratch 规范不会改变 C++ skill。
 
@@ -67,7 +67,7 @@ Skill 需要模型时调用 `ctx.llm.chat()`：默认及 DeepSeek 请求发到�
 
 可选模型 `gpt-6-luna` 使用服务端统一授权的 ChatGPT 账号，通过 Sign in with ChatGPT 调用 Responses API；它与 one-api 并存，不会影响现有 DeepSeek 模型。所有选择该模型的任务共用同一账号和用量，不按教师隔离。`chatgpt-plan` 仅作为旧任务的内部兼容别名保留。启用前请确认账号、组织和使用场景符合 OpenAI 当前 SIWC 条款及预览限制。
 
-可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini。默认按下列 Gemini 候选顺序尝试，全部失败后依次尝试 `gpt-6-luna` 和 `deepseek-flash`。C++ 分档题解的通俗化润色优先走 `gemini-flash-lite`（即 `gemini-3.5-flash-lite`）；Python 简化题解不走该润色步骤。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
+可选模型 `gemini-flash` 使用 [Google AI Studio](https://aistudio.google.com/apikey) 的 API Key，经 OpenAI 兼容端点直连 Gemini。默认按下列 Gemini 候选顺序尝试，全部失败后依次尝试 `gpt-6-luna` 和 `deepseek-flash`。C++ 题解的通俗化润色优先走 `gemini-flash-lite`（即 `gemini-3.5-flash-lite`）；Python 简化题解不走该润色步骤。与 DeepSeek、ChatGPT 订阅并行；免费档有速率限制，且按 Google 政策可能用于改进产品。环境变量：
 
 - `GEMINI_API_KEY`：AI Studio 创建的 Key（勿提交 git）
 - `GEMINI_FLASH_MODEL`：可选，默认 `gemini-4-hydrogen`（自动降级链：`gemini-4-hydrogen` → `gemini-3.8-flash` → `gemini-3.6-flash` → `gemini-3-flash-preview`）

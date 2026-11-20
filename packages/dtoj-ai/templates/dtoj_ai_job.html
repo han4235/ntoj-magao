@@ -649,9 +649,7 @@
       {% if job.skill == 'scratch_sample_regen' %}
       <section id="ai-scratch-samples" hidden>
         <h2>Scratch 评测样例</h2>
-        <p>请核对输入变量和预期输出。确认后更新题面中的 Scratch 评测样例，也可下载样例文件用于评测配置。</p>
         <div data-scratch-pairs></div>
-        <button type="button" class="button" data-scratch-apply>将样例写入题面</button>
       </section>
       {% endif %}
       <section id="ai-teaching-preview" data-apply="{{ url('dtoj_ai_job_apply_teaching', id=job.id) }}" hidden>
@@ -844,14 +842,16 @@
     }
   }
 
-  function updateStage(st) {
+  function updateStage(st, applied) {
     if (!stageRoot) return;
     const idx = order.indexOf(st);
     stageRoot.querySelectorAll('[data-step]').forEach(function (el) {
       const step = el.getAttribute('data-step');
       const si = order.indexOf(step);
       el.classList.remove('is-active', 'is-done');
-      if (st === 'done') el.classList.add('is-done');
+      if (st === 'done') {
+        if (jobSkill !== 'scratch_sample_regen' || step !== 'importing' || applied) el.classList.add('is-done');
+      }
       else if (st === 'failed' && si <= Math.max(idx, 0)) el.classList.add(si === idx ? 'is-active' : 'is-done');
       else if (si < idx) el.classList.add('is-done');
       else if (si === idx) el.classList.add('is-active');
@@ -868,15 +868,12 @@
   }
 
   const scratchPreview = document.getElementById('ai-scratch-samples');
-  const scratchApply = scratchPreview?.querySelector('[data-scratch-apply]');
   let scratchSamplesRendered = false;
   function renderScratchSamples(job) {
     if (!scratchPreview || resolveStatus(job) !== 'done') return;
     const samples = job.payload?.samples;
     if (!Array.isArray(samples) || !samples.length) return;
     scratchPreview.hidden = false;
-    scratchApply.disabled = applyOnce || !!job.applied;
-    if (job.applied) scratchApply.textContent = '已写入题面';
     if (scratchSamplesRendered) return;
     scratchSamplesRendered = true;
     const pairs = scratchPreview.querySelector('[data-scratch-pairs]');
@@ -895,12 +892,6 @@
       });
     });
   }
-  scratchApply?.addEventListener('click', async function () {
-    scratchApply.disabled = true;
-    await applyResult(true);
-    scratchApply.disabled = !!job.applied;
-  });
-
   let teachingRendered = false;
   function renderTeaching(job) {
     const preview = document.getElementById('ai-teaching-preview');
@@ -1189,9 +1180,10 @@
     if (modelLabel && job?.primaryModel) modelLabel.textContent = job.primaryModel;
     if (job) { renderScratchSamples(job); renderTeaching(job); renderMixedSummary(job); renderPythonProgrammingCourse(job); }
     const st = resolveStatus(job);
+    const scratchPreviewOnly = st === 'done' && jobSkill === 'scratch_sample_regen' && !job.applied;
     if (restartForm) restartForm.hidden = !(st === 'failed' && job.restartable);
     if (resumeForm) resumeForm.hidden = !(st === 'failed' && job.resumable);
-    const label = labels[st] || st;
+    const label = scratchPreviewOnly ? '已生成样例' : labels[st] || st;
     const active = st === 'queued' || st === 'running' || st === 'importing';
     const wrapClass =
       st === 'done' ? ' is-done' :
@@ -1201,20 +1193,21 @@
     const tone = st === 'done' ? 'is-done' : st === 'failed' ? 'is-fail' : '';
     setJumpText(label, active ? tone : (tone ? tone + ' paused' : 'paused'));
 
-    pill.textContent = pillText[st] || st;
+    pill.textContent = scratchPreviewOnly ? '已生成' : pillText[st] || st;
     pill.className = 'ai-pill ' + (
       st === 'done' ? 'ai-pill-pass' :
       st === 'failed' ? 'ai-pill-fail' :
       st === 'queued' ? 'ai-pill-wait' : 'ai-pill-run'
     );
-    updateStage(st);
+    updateStage(st, job.applied);
 
-    if (st === 'done' && job.warnings && job.warnings.length) {
+    if (st === 'done' && jobSkill === 'scratch_sample_regen') {
+      hint.textContent = job.applied ? 'Scratch 评测样例和配置已更新'
+        : '此任务仅生成了样例，重新生成即可自动写入';
+    } else if (st === 'done' && job.warnings && job.warnings.length) {
       hint.textContent = '题包已生成；自动识别有未解决项，请按下方清单人工核对。';
     } else if (st === 'done' && jobSkill === 'problem_solution') {
       hint.textContent = job.applied ? '题解已生成并作为置顶题解发布' : '正在把题解写入本题…';
-    } else if (st === 'done' && jobSkill === 'scratch_sample_regen') {
-      hint.textContent = job.applied ? 'Scratch 评测样例已写入题面' : 'Scratch 评测样例已生成，请核对后确认';
     } else if (st === 'done' && jobSkill === 'problem_sample_regen') {
       hint.textContent = job.applied ? '题面样例与 25 组 testdata 已写入本题' : '正在写入题面与全部测试数据…';
     } else if (st === 'done' && job.payload && job.payload.kind === 'mixed_exam') {
@@ -1289,8 +1282,8 @@
     }
   }
 
-  async function applyResult(manual = false) {
-    if (!applyUrl || applyOnce || (jobSkill === 'scratch_sample_regen' ? !manual : !APPLY_SKILLS.includes(jobSkill))) return;
+  async function applyResult() {
+    if (!applyUrl || applyOnce || !APPLY_SKILLS.includes(jobSkill)) return;
     if (!job || !job.payload) return;
     applyOnce = true;
     try {

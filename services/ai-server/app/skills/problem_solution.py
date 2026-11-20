@@ -12,8 +12,8 @@ from app.solution_spec import solution_llm_system, spec_version
 MAX_FIX_ROUNDS = 3
 # 题面过长时截断，题解本身不截
 TEXT_LIMIT = 60000
-# step 07 的「正文不少于 200 行」
-MIN_LINES = 200
+# step 07 对分档题解的最低行数
+MIN_STAGED_LINES = 200
 
 H2_REQUIRED = [
     '题目描述', '输入格式', '输出格式', '输入输出样例', '数据范围',
@@ -32,7 +32,7 @@ _REPAIR_PROMPT = """你上一版题解没有通过结构或口吻校验，问题
 {issues}
 
 请只输出修正后的完整题解 Markdown（首行 `# 题号 题名`），不要任何解释文字，也不要用代码围栏把整篇包起来。
-已经写对的部分保留，只补缺的章节、把版本与档位编号对齐、把禁用黑话替换成五六年级和初中生能懂的生活化大白话、把正文补足到 200 行以上。"""
+以原题为准判断是否分档。无分档时给一份覆盖全部数据的完整程序，有分档时按原题对齐各档和代码版本。保留已经写对的部分，用五六年级和初中生能懂的话修正其余内容。"""
 
 _HUMANIZE_SYSTEM = """你是信息学奥赛一线教练兼文字编辑，正在把一篇已经写好算法与代码的题解，润色成适合【小学高年级（五六年级）和初中生】阅读的课堂讲义。
 
@@ -41,7 +41,7 @@ _HUMANIZE_SYSTEM = """你是信息学奥赛一线教练兼文字编辑，正在�
    - 首行 `# 题号 题名`、所有 `## ` / `### ` / `#### ` 标题文字与层级（尤其是 `#### 档位 k` 和 `### 版本 k｜档位 k`）一个字都不许改！
    - 所有 Markdown 表格的行数、列数与数字不许改！
    - 所有 ```cpp 代码块的内容（代码、注释、空白和缩进）必须原样照抄，不得修改任何字符；所有 ```text 样例块也必须原样照抄！
-   - 所有 LaTeX 公式 `$...$` 与 `$$...$$` 里的数学符号保持正确，正文总行数不少于 200 行。
+   - 所有 LaTeX 公式 `$...$` 与 `$$...$$` 里的数学符号保持正确。有分档的题解至少 200 行，无分档的题解无需凑行数。
 2. 【必须改写的部分（文字叙述段落）】：
    - 把生硬的书面语、大学教材腔、AI 味套话，全部改写成老师在黑板前给十二三岁学生面对面讲课的大白话。
    - 问题建模：先用日常场景打比方（如分苹果、放盘子、排队、走格子、凑零钱），让学生秒懂题目在干嘛，再引出式子。
@@ -118,16 +118,22 @@ def issues_of(md: str, pid: str) -> list[str]:
     if lost:
         issues.append('缺少三级标题: ' + '、'.join(f'### {t}' for t in lost))
 
-    versions = sum(1 for line in lines if line.startswith('### 版本 '))
-    stages = sum(1 for line in lines if line.startswith('#### 档位 '))
-    if versions < 2:
-        issues.append(f'`### 版本 k｜档位 k` 只有 {versions} 个，至少要 2 档')
-    if versions != stages:
-        issues.append(f'`### 版本 ` 有 {versions} 个、`#### 档位 ` 有 {stages} 个，两者须一一对应')
-
     blocks = _code_blocks(md)
-    if len(blocks) < 2:
-        issues.append(f'完整 cpp 代码只有 {len(blocks)} 段，至少要有暴力参照版与满分解')
+    versions = [line for line in lines if line.startswith('### 版本 ')]
+    stages = [line for line in lines if line.startswith('#### 档位 ')]
+    if stages or versions:
+        stage_ids = [re.match(r'#### 档位 (\d+)\b', line) for line in stages]
+        version_ids = [re.match(r'### 版本 (\d+)｜档位 \1\b', line) for line in versions]
+        expected = list(range(1, len(stages) + 1))
+        if not expected or any(
+            [int(match[1]) if match else 0 for match in matches] != expected
+            for matches in (stage_ids, version_ids)
+        ):
+            issues.append('各级档位与代码版本须从 1 开始依次编号，并一一对应')
+        if len(blocks) < len(stages):
+            issues.append('每个原题档位都须给出对应的完整 cpp 程序')
+    elif len(blocks) != 1 or '暴力参照版' in h3:
+        issues.append('无官方分档时只给一份覆盖全部数据的完整 cpp 程序')
     for i, block in enumerate(blocks, 1):
         if '#include' not in block:
             issues.append(f'第 {i} 段 cpp 缺 #include，不是完整程序')
@@ -143,8 +149,8 @@ def issues_of(md: str, pid: str) -> list[str]:
             + '），请改成五六年级和初中生能听懂的生活化大白话'
         )
 
-    if len(lines) < MIN_LINES:
-        issues.append(f'正文 {len(lines)} 行，少于规范的 {MIN_LINES} 行')
+    if stages and len(lines) < MIN_STAGED_LINES:
+        issues.append(f'正文 {len(lines)} 行，少于规范的 {MIN_STAGED_LINES} 行')
     return issues
 
 
@@ -160,6 +166,8 @@ def _user_prompt(pid: str, title: str, statement: str) -> str:
         f'题目名称：{title}\n'
         f'以下是本题题面（含输入输出格式、样例、数据范围），请据此写题解：\n\n'
         f'{statement[:TEXT_LIMIT]}\n\n'
+        '只有原题明确给出分组的数据限制、子任务或部分分条件时才分档。'
+        '全局约束、样例和全体数据共有的性质不构成档位。无分档时直接讲清一个完整解法，并只给一份可提交的 C++ 程序。\n\n'
         '【特别提醒】读者是 11~14 岁的小学高年级和初中生。讲解时先打生活比方（如分苹果、放盘子、排队、走格子）再给公式，'
         '用具体小数字演示为什么对；严禁出现「双射、同构、多重集、不妨设、至关重要、值得注意的是、综上所述」等学术词与 AI 套话。'
     )
@@ -244,6 +252,10 @@ async def _humanize_pass(
         if _code_blocks(polished) != _code_blocks(draft_md):
             logs.append(f'step08: 润色模型 {model} 改动了代码块，拒绝该稿')
             continue
+        heading_pattern = r'^#{1,4} .+$'
+        if re.findall(heading_pattern, polished, re.M) != re.findall(heading_pattern, draft_md, re.M):
+            logs.append(f'step08: 润色模型 {model} 改动了标题，拒绝该稿')
+            continue
         logs.append(f'step08: 润色模型 {model} 通过校验，采用润色稿')
         return polished
 
@@ -281,7 +293,7 @@ class ProblemSolutionSkill(Skill):
         if not llm or not llm.configured():
             return SkillResult(errors=['未配置 LLM，无法按题解流程生成'], logs=logs)
 
-        logs.append('step03~07: 调用模型按分档阶梯写题解初稿（题面 / 分析 / 代码 / 复杂度）')
+        logs.append('step03~07: 按题面的数据范围与实际子任务写题解初稿')
         try:
             md, error = await _chat_until_valid(
                 ctx, solution_llm_system(), _user_prompt(pid, title, statement), pid, logs,

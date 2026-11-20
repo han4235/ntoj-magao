@@ -71,6 +71,23 @@ class ProblemSolutionHumanizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn('双射', issues[0])
         self.assertIn('至关重要', issues[0])
 
+    def test_ungraded_solution_accepts_one_short_complete_program(self):
+        draft = _build_valid_solution().split('补充说明行。', 1)[0]
+        start = draft.index('#### 档位 1')
+        end = draft.index('### 算法步骤', start)
+        draft = draft[:start] + '逐个处理数据即可。\n' + draft[end:]
+        start = draft.index('### 版本 1')
+        end = draft.index('## 复杂度分析', start)
+        program = '```cpp\n#include <bits/stdc++.h>\nint main() { return 0; }\n```\n'
+        draft = draft[:start] + program + draft[end:]
+        self.assertEqual(issues_of(draft, 'P1303'), [])
+        self.assertTrue(issues_of(draft.replace(program, program * 2), 'P1303'))
+        self.assertTrue(issues_of(draft.replace(program, ''), 'P1303'))
+
+    def test_graded_solution_checks_stage_numbers(self):
+        draft = _build_valid_solution().replace('版本 2｜档位 2', '版本 2｜档位 1')
+        self.assertTrue(any('一一对应' in issue for issue in issues_of(draft, 'P1303')))
+
     async def test_plan_c_humanize_pass_adopts_valid_and_falls_back_on_broken(self):
         draft = _build_valid_solution('初稿说明。')
         polished = _build_valid_solution('润色后的五六年级课堂大白话。')

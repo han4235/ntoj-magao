@@ -8,7 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
-from app.hydro_import import make_zip, post_zip
+from app.hydro_import import make_zip, post_scratch_samples, post_zip
 from app.hydro_session import mint_import_sid, revoke_import_sid
 from app.llm import LlmClient
 from app.ojimport_spec import bundle_missing
@@ -350,7 +350,33 @@ async def _worker():
                     job['status'] = 'failed'
                     job['errors'].append('未生成样例 payload')
                     continue
+                if job.get('cancel'):
+                    continue
                 job['payload'] = result.payload
+                if job['skill'] == 'scratch_sample_regen':
+                    job['status'] = 'importing'
+                    job['logs'].append('正在上传 Scratch 样例并更新评测配置')
+                    _persist_job(job)
+                    base = os.environ.get('HYDRO_BASE_URL', '').strip()
+                    if not base:
+                        raise RuntimeError('未配置 HYDRO_BASE_URL，无法自动写入 Scratch 样例')
+                    sid = os.environ.get('HYDRO_IMPORT_TOKEN', '').strip()
+                    auto_sid = not sid and os.environ.get('HYDRO_AUTO_SID', '1') == '1'
+                    if auto_sid:
+                        sid = await asyncio.to_thread(mint_import_sid)
+                    if not sid:
+                        raise RuntimeError('未配置 Hydro 导入登录凭据，无法自动写入 Scratch 样例')
+                    try:
+                        applied = await asyncio.to_thread(post_scratch_samples, base, sid, opts['domain_id'], job_id)
+                    finally:
+                        if auto_sid:
+                            try:
+                                await asyncio.to_thread(revoke_import_sid, sid)
+                            except Exception:
+                                job['warnings'].append('自动导入会话清理失败')
+                    job['applied'] = True
+                    job['appliedUrl'] = applied.get('url', '')
+                    job['logs'].append('已更新 Scratch 评测样例和配置')
                 job['status'] = 'done'
                 continue
             if job['skill'] == 'problem_solution':

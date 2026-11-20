@@ -9,10 +9,10 @@
 | 01 | `01-init.md` | `problems/<pid>_problem.md`：题面直接从 Mongo 读出落盘（`app/hydro_problem.py`） |
 | 02 | `02-fetch-problem.md` | 由 `load_problem` + `content_zh` 代替网页抓取，日志 `step02` |
 | 03 | `03-statement.md` | 模型写题面段（题目描述 → 数据范围），样例逐字复制 |
-| 04 | `04-analysis.md` | 模型写 `## 算法分析`（问题建模 / 算法演进分档 / 状态定义 / 算法步骤） |
-| 05 | `05-code.md` | 模型逐档给完整 C++11 程序（暴力参照版 + 版本 k｜档位 k + 满分解） |
+| 04 | `04-analysis.md` | 模型写 `## 算法分析`（问题建模 / 完整解法推导，按原题选择是否分档 / 状态定义 / 算法步骤） |
+| 05 | `05-code.md` | 有分档时给对应的 C++11 程序，无分档时给一份完整解法 |
 | 06 | `06-complexity.md` | 模型写复杂度汇总表、空间复杂度、边界与易错点、总结 |
-| 07 | `07-format-check.md` | `problem_solution._issues()` 逐项核对标题层级、版本/档位计数、代码完整性、正文行数 |
+| 07 | `07-format-check.md` | `problem_solution.issues_of()` 逐项核对标题层级、版本/档位计数、代码完整性、正文行数 |
 | 08 | `08-humanize.md` | 由 preamble 的去 AI 味清单约束（镜像内没有 humanizer-zh skill 文件） |
 | 09 | `09-save.md` | 不落盘到技能目录：写 `{题目编号}_{题目名称}.md`，payload 交后端入库为置顶题解 |
 | 10 | `10-batch.md` | 不做：一个任务一篇题解 |

@@ -81,17 +81,7 @@ class ScratchSampleRegenSkill(Skill):
             'input': json.dumps(sample['input'], ensure_ascii=False, allow_nan=False) + '\n',
             'output': sample['output'] + '\n',
         } for sample in data['samples']]
-        blocks = [
-            BEGIN, '## Scratch 评测样例',
-            '评测器把 JSON 中的值写入同名普通变量，运行绿旗脚本，结束后读取唯一的 `result` 变量。',
-        ]
-        for index, sample in enumerate(samples, 1):
-            blocks.append(
-                f"### 样例 {index}\n\n输入\n\n```json\n{sample['input']}```\n\n输出\n\n```text\n{sample['output']}```",
-            )
-        blocks.append(END)
         return SkillResult(logs=logs, payload={
             'domainId': domain_id, 'docId': doc_id, 'sourceZh': original,
-            'contentZh': statement + '\n\n' + '\n\n'.join(blocks) + '\n',
             'samples': samples,
         })

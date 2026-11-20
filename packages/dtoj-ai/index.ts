@@ -634,23 +634,25 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
     async post(domainId: string, id: string) {
         this.checkPerm(PERM.PERM_EDIT_PROBLEM);
         const job = await aiFetch(`/internal/jobs/${id}`, 'get', id);
-        if (![SAMPLE_SKILL, SCRATCH_SAMPLE_SKILL].includes(job.skill) || job.status !== 'done' || !job.payload) {
+        const scratch = job.skill === SCRATCH_SAMPLE_SKILL;
+        if (!job.payload || (scratch ? job.status !== 'importing' : job.skill !== SAMPLE_SKILL || job.status !== 'done')) {
             throw new Error('该任务不支持写入题库');
         }
         const docId = Number(job.payload.docId || job.meta?.docId);
         if (!docId) throw new Error('任务缺少题号');
-        const pdoc = await ProblemModel.get(domainId, docId);
+        const pdoc = await ProblemModel.get(domainId, docId, ProblemModel.PROJECTION_PUBLIC, scratch);
         if (!pdoc) throw new Error('题目不存在');
-        const scratch = job.skill === SCRATCH_SAMPLE_SKILL;
         const scratchProgram = pdoc.tag?.includes('Scratch') && !pdoc.tag.includes('Scratch作品题');
         if (scratch ? !scratchProgram || pdoc.reference || job.payload.domainId !== domainId
             : pdoc.tag?.some((tag) => ['Scratch', 'Scratch作品题'].includes(tag))) {
             throw new Error('样例任务与当前题目不匹配');
         }
-        const contentZh = String(job.payload.contentZh || '');
-        const samples = job.payload.samples || [];
+        const samples: { input: string; output: string }[] = job.payload.samples || [];
         if (scratch) {
-            if (!contentZh || !Array.isArray(samples) || !samples.length) throw new Error('样例不完整');
+            if (!Array.isArray(samples) || !samples.length) throw new Error('样例不完整');
+            if (samples.some((sample) => typeof sample?.input !== 'string' || typeof sample?.output !== 'string')) {
+                throw new Error('样例文件格式错误');
+            }
             let translations: Record<string, string> = {};
             try {
                 const parsed = JSON.parse(pdoc.content);
@@ -659,14 +661,37 @@ class DtojAiJobApplyHandler extends DtojPageHandler {
                 // 旧题可能使用纯 Markdown。
             }
             const current = translations.zh || translations.en || pdoc.content;
-            if (current !== contentZh) {
-                if (current !== job.payload.sourceZh) throw new Error('题面已修改，请根据最新题面重新生成样例');
-                await ProblemModel.edit(domainId, docId, { content: JSON.stringify({ ...translations, zh: contentZh }) });
+            if (current !== job.payload.sourceZh) {
+                throw new Error('题面已修改，请根据最新题面重新生成样例');
             }
+            const prefix = `scratch-sample-${digestOf(Buffer.from(id)).slice(0, 16)}`;
+            const cases = samples.map((_, index) => ({
+                input: `${prefix}-${index + 1}.in`, output: `${prefix}-${index + 1}.out`,
+            }));
+            const config = [
+                'type: default', 'time: 1s', 'memory: 256m', 'langs: [scratch]', 'cases:',
+                ...cases.flatMap(({ input, output }) => [`  - input: ${input}`, `    output: ${output}`]), '',
+            ].join('\n');
+            const sampleNames = new Set(cases.flatMap(({ input, output }) => [input, output]));
+            const files = pdoc.data || [];
+            const existingNames = new Set(files.map((file) => file.name));
+            const alreadyUploaded = pdoc.config === config && existingNames.has('config.yaml')
+                && [...sampleNames].every((name) => existingNames.has(name));
+            if (!alreadyUploaded) {
+                // Upload the new set before pointing the judge config at it.
+                for (const [index, { input, output }] of cases.entries()) {
+                    await ProblemModel.addTestdata(domainId, docId, input, Buffer.from(samples[index].input), this.user._id);
+                    await ProblemModel.addTestdata(domainId, docId, output, Buffer.from(samples[index].output), this.user._id);
+                }
+                await ProblemModel.addTestdata(domainId, docId, 'config.yaml', Buffer.from(config), this.user._id);
+            }
+            const obsoleteFiles = [...existingNames].filter((name) => name !== 'config.yaml' && !sampleNames.has(name));
+            if (obsoleteFiles.length) await ProblemModel.delTestdata(domainId, docId, obsoleteFiles, this.user._id);
             this.response.type = 'application/json';
             this.response.body = { ok: true, docId, url: this.url('problem_detail', { pid: docId }) };
             return;
         }
+        const contentZh = String(job.payload.contentZh || '');
         const files = job.payload.testdataFiles as Record<string, string> | undefined;
         const hasFiles = files && typeof files === 'object' && Object.keys(files).length > 0;
         if (!contentZh || (!hasFiles && (!Array.isArray(samples) || !samples.length))) {

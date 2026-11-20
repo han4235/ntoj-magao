@@ -190,6 +190,7 @@ declare module './model/problem' {
         stats?: any;
         difficulty?: number;
         sort?: string;
+        scratchReferencePath?: string;
         reference?: {
             domainId: string;
             pid: number;

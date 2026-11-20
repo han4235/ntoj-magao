@@ -334,7 +334,7 @@ async function ensureProblemSubmissionIndexes() {
 }
 
 async function getScratchProblem(domainId: string, pid: string | number, user: any) {
-    const pdoc = await ProblemModel.get(domainId, pid);
+    const pdoc = await ProblemModel.get(domainId, pid, [...ProblemModel.PROJECTION_PUBLIC, 'scratchReferencePath']);
     const tags = pdoc?.tag || [];
     if (!pdoc || !tags.includes('Scratch')
         || (pdoc.hidden && !user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN))
@@ -2036,7 +2036,7 @@ class ScratchProblemEditorHandler extends DtojDataHandler {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
         const isWork = (pdoc.tag || []).includes('Scratch作品题');
         const hasReference = isWork && this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
-            && await StorageModel.exists(scratchProblemReferencePath(domainId, pdoc.docId));
+            && await StorageModel.exists(pdoc.scratchReferencePath || scratchProblemReferencePath(domainId, pdoc.docId));
         const viewReference = hasReference && !personal;
         const editorPid = pdoc.pid || pdoc.docId;
         if (hasReference) this.response.addHeader('Cache-Control', 'private, no-store');
@@ -2046,7 +2046,7 @@ class ScratchProblemEditorHandler extends DtojDataHandler {
             editorType: 'problem',
             judgeSubmitUrl: isWork ? '' : this.url('problem_submit', { pid: pdoc.docId }),
             recordListUrl: this.url('record_main', { query: { pid: pdoc.docId, uidOrName: this.user._id } }),
-            saveUrl: this.url('dtoj_scratch_problem_save', { pid: pdoc.docId }),
+            saveUrl: this.url(viewReference ? 'dtoj_scratch_problem_reference' : 'dtoj_scratch_problem_save', { pid: pdoc.docId }),
             loadUrl: this.url(viewReference ? 'dtoj_scratch_problem_reference' : 'dtoj_scratch_problem_project', { pid: pdoc.docId }),
             referenceToggleUrl: hasReference
                 ? this.url('dtoj_scratch_problem_editor', { pid: editorPid, ...(viewReference ? { query: { personal: true } } : {}) })
@@ -2059,7 +2059,6 @@ class ScratchProblemEditorHandler extends DtojDataHandler {
             backUrl: this.url('problem_detail', { pid: pdoc.pid || pdoc.docId }),
             startingProjectVersion: 0,
             demo: false,
-            previewOnly: viewReference,
             canSaveStart: false,
         });
     }
@@ -2071,7 +2070,7 @@ class ScratchProblemReferenceHandler extends DtojPageHandler {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const pdoc = await getScratchProblem(domainId, pid, this.user);
-        const storagePath = scratchProblemReferencePath(domainId, pdoc.docId);
+        const storagePath = pdoc.scratchReferencePath || scratchProblemReferencePath(domainId, pdoc.docId);
         this.response.template = null;
         this.response.addHeader('Cache-Control', 'private, no-store');
         if (!pdoc.tag?.includes('Scratch作品题') || !await StorageModel.exists(storagePath)) {
@@ -2080,6 +2079,26 @@ class ScratchProblemReferenceHandler extends DtojPageHandler {
         }
         this.response.type = 'application/octet-stream';
         this.response.body = normalizeScratchProject(await readStorage(storagePath));
+    }
+
+    @param('pid', Types.ProblemId)
+    async post(domainId: string, pid: string | number) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        const storagePath = pdoc.scratchReferencePath || scratchProblemReferencePath(domainId, pdoc.docId);
+        if (!pdoc.tag?.includes('Scratch作品题') || !await StorageModel.exists(storagePath)) throw new AccessDeniedError();
+        const file = this.request.files?.file;
+        if (!file || !/\.sb3$/i.test(String(file.originalFilename || ''))) {
+            throw new ValidationError('file', null, '请选择有效的 .sb3 Scratch 参考项目。');
+        }
+        await validateUploadedProject(file.filepath, file.size);
+        const nextPath = `problem/${domainId}/${pdoc.docId}/scratch-reference/${randomUUID()}.sb3`;
+        await StorageModel.put(nextPath, file.filepath, this.user._id);
+        await ProblemModel.edit(domainId, pdoc.docId, { scratchReferencePath: nextPath });
+        if (pdoc.scratchReferencePath) await StorageModel.del([storagePath], this.user._id).catch(() => {});
+        this.response.template = null;
+        this.response.body = { ok: true };
     }
 }
 

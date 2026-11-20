@@ -15,6 +15,7 @@
     const demo = workspace.dataset.demo === '1';
     const previewOnly = workspace.dataset.previewOnly === '1';
     const saveStart = workspace.dataset.saveMode === 'start';
+    const saveReference = workspace.dataset.saveMode === 'reference';
     const problemEditor = workspace.dataset.editorType === 'problem';
     let editorState;
     let vm;
@@ -125,7 +126,7 @@
         const judging = action === 'submit' && !!judgeSubmitUrl;
         const projectBlob = await vm.saveProjectSb3();
         if (projectBlob.size > 20 * 1024 * 1024) throw new Error('项目文件超过 20 MB，请压缩素材后再保存。');
-        const preview = await previewBlob();
+        const preview = saveReference ? null : await previewBlob();
         if (action === 'submit' && !judging && !preview) throw new Error('没有捕获到舞台预览图，请稍后重试。');
         const form = new FormData();
         form.set('action', judging ? 'draft' : action);
@@ -136,7 +137,9 @@
         let response;
         for (let attempt = 0; attempt < 3; attempt++) {
             try {
-                response = await fetch(saveUrl, { method: 'POST', body: form, credentials: 'same-origin' });
+                response = await fetch(saveUrl, {
+                    method: 'POST', body: form, credentials: 'same-origin', headers: { Accept: 'application/json' },
+                });
                 if (response.status < 500 || attempt === 2) break;
             } catch (error) {
                 if (attempt === 2) throw error;
@@ -145,7 +148,7 @@
         }
         let payload = {};
         try { payload = await response.json(); } catch { /* keep the HTTP error below */ }
-        if (!response.ok || !payload.ok) throw new Error(payload.message || `保存失败（HTTP ${response.status}）`);
+        if (!response.ok || !payload.ok) throw new Error(payload.message || payload.error?.message || `保存失败（HTTP ${response.status}）`);
         if (judging) {
             const submission = new FormData();
             submission.set('lang', 'scratch');
@@ -162,7 +165,7 @@
             return result;
         }
         if (!fromGui) {
-            const message = saveStart
+            const message = saveReference ? '老师参考项目已保存。' : saveStart
                 ? '起始项目已更新。学生下次打开会看到这份。'
                 : problemEditor
                     ? (action === 'submit' ? `第 ${payload.version} 版作品已提交。` : `第 ${payload.version} 版作品草稿已保存。`)
@@ -216,6 +219,7 @@
 
     async function loadLatestProject() {
         const response = await fetch(loadUrl, { credentials: 'same-origin' });
+        if (saveReference && (!response.ok || response.status === 204)) throw new Error('无法载入老师参考项目。');
         const startingProjectVersion = response.headers.get('X-Scratch-Starting-Project-Version');
         if (/^\d+$/.test(startingProjectVersion || '')) workspace.dataset.startProjectVersion = startingProjectVersion;
         const mergedStartingProject = response.headers.get('X-Scratch-Starting-Project-Merged') === '1';
@@ -227,6 +231,11 @@
         if (!response.ok) throw new Error(`载入草稿失败（HTTP ${response.status}）`);
         const bytes = new Uint8Array(await response.arrayBuffer());
         await vm.loadProject(bytes);
+        if (saveReference) {
+            saveButton.disabled = false;
+            setStatus('已载入老师参考项目。');
+            return;
+        }
         if (previewOnly) {
             setStatus('只读作品查看，可以切换代码、造型和声音。');
             return;
@@ -268,7 +277,7 @@
         const gui = window.GUI;
         const scratchStorage = new gui.ScratchStorage();
         addDefaultAssets(scratchStorage, gui);
-        const storageConfig = installMaHaoStorage(scratchStorage, previewOnly);
+        const storageConfig = installMaHaoStorage(scratchStorage, previewOnly || saveReference);
         // isEmbedded 会把界面锁成全屏播放，积木区不会出现。
         editorState = new gui.EditorState({ locale: 'zh-cn' }, () => ({ storage: storageConfig }));
         gui.setAppElement(editorNode);
@@ -277,7 +286,7 @@
             isEmbedded: false,
             isPlayerOnly: false,
             isFullScreen: false,
-            canSave: !previewOnly,
+            canSave: !previewOnly && !saveReference,
             canCreateNew: false,
             canCreateCopy: false,
             canRemix: false,

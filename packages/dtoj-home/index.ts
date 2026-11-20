@@ -342,6 +342,15 @@ const bankCategories = [
     { name: '其他', children: ['二分查找', '三分查找', '双指针扫描', '分治', '分块', 'RMQ', '快速幂', '数学', '排序', '构造', '打表', '位运算', '离散化', '莫队'] },
 ];
 
+const bankSources = [
+    { id: 'cf', label: 'Codeforces', tags: /^(?:codeforces|cf)$/i, pid: /^cf[-_]?\d/i },
+    { id: 'at', label: 'AtCoder', tags: /^(?:atcoder|at)$/i, pid: /^(?:at[-_]|atcoder[-_]|(?:abc|arc|agc|ahc)\d+(?:[-_]|[a-z]))/i },
+    { id: 'dtoj', label: 'DTOJ', tags: /^dtoj$/i, pid: /^dtoj[-_]?\d/i },
+    { id: 'luogu', label: '洛谷', tags: /^(?:洛谷|luogu)$/i, pid: /^(?:lg|luogu)[-_]?p?\d/i },
+    { id: 'leetcode', label: 'LeetCode', tags: /^(?:力扣|leetcode)$/i, pid: /^lc[-_]?\d/i },
+];
+const bankAlgorithms = new Set(bankCategories.flatMap(({ name, children }) => [name, ...children]));
+
 class DtojProblemHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
@@ -350,7 +359,9 @@ class DtojProblemHandler extends DtojDataHandler {
     @param('sort', Types.String, true)
     @param('tags', Types.String, true)
     @param('kind', Types.String, true)
-    async get(domainId: string, page = 1, q = '', tag = '', diff = '', sort = '', tags = '', kind = '') {
+    @param('source', Types.String, true)
+    @param('algorithm', Types.String, true)
+    async get(domainId: string, page = 1, q = '', tag = '', diff = '', sort = '', tags = '', kind = '', source = '', algorithm = '') {
         const query: any = {};
         if (!this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
             query.$or = [
@@ -376,6 +387,9 @@ class DtojProblemHandler extends DtojDataHandler {
             { id: 'teaching', label: '教学与作品' },
         ];
         const activeKind = kinds.some((item) => item.id === kind) ? kind : '';
+        const sources = [...bankSources.map(({ id, label }) => ({ id, label })), { id: 'other', label: '其他 / 未标注' }];
+        const activeSource = activeKind === 'programming' && sources.some((item) => item.id === source) ? source : '';
+        const activeAlgorithm = activeKind === 'programming' && bankAlgorithms.has(algorithm) ? algorithm : '';
         const cards = docs.map((pdoc) => ({
             title: pdoc.title,
             hang: String(pdoc.title || '').startsWith('【'),
@@ -397,6 +411,12 @@ class DtojProblemHandler extends DtojDataHandler {
             if (activeKind && cardKind !== activeKind) return false;
             if (wanted && card.level !== wanted) return false;
             if (tag && !card.tags.includes(tag)) return false;
+            if (activeAlgorithm && !card.tags.includes(activeAlgorithm)) return false;
+            if (activeSource) {
+                const origin = bankSources.find((item) => card.tags.some((name) => item.tags.test(name.trim())))
+                    || bankSources.find((item) => item.pid.test(card.pid));
+                if ((origin?.id || 'other') !== activeSource) return false;
+            }
             if (selectedCategories.some((category) => !card.tags.includes(category))) return false;
             if (!keyword) return true;
             const blob = `${card.pid} ${card.title} ${card.tags.join(' ')}`.toLowerCase();
@@ -419,15 +439,27 @@ class DtojProblemHandler extends DtojDataHandler {
         const safePage = Math.min(page, pages);
         const lucky = matched.length ? matched[Math.floor(Math.random() * matched.length)] : null;
         const collapsed = tags === '0';
-        const listQuery = { q, tag, diff: wanted, sort: order, kind: activeKind };
+        const listQuery = {
+            q, tag, diff: wanted, sort: order, kind: activeKind,
+            source: activeSource, algorithm: activeAlgorithm, tags: collapsed ? '0' : undefined,
+        };
         this.view('dtoj_problems', {
             problems: matched.slice((safePage - 1) * size, safePage * size),
             categories: bankCategories,
             activeKind,
             kindTabs: kinds.map((item) => ({
                 ...item,
-                qs: queryString({ ...listQuery, kind: item.id, tags: collapsed ? '0' : undefined }),
+                qs: queryString({
+                    ...listQuery, kind: item.id,
+                    source: item.id === 'programming' ? activeSource : '',
+                    algorithm: item.id === 'programming' ? activeAlgorithm : '',
+                }),
             })),
+            sources,
+            source: activeSource,
+            algorithm: activeAlgorithm,
+            clearFilterQs: queryString({ ...listQuery, q: searchText, tag: '', diff: '', source: '', algorithm: '' }),
+            difficultySortQs: queryString({ ...listQuery, sort: order === 'easy' ? 'hard' : 'easy' }),
             levels: levelNames,
             total: matched.length,
             q,
@@ -440,7 +472,7 @@ class DtojProblemHandler extends DtojDataHandler {
             lucky: lucky ? lucky.link : '',
             page: safePage,
             pages,
-            qs: queryString({ ...listQuery, tags: collapsed ? '0' : undefined }),
+            qs: queryString(listQuery),
             toggleQs: queryString({ ...listQuery, tags: collapsed ? undefined : '0' }),
             canCreate: this.user.hasPerm(PERM.PERM_CREATE_PROBLEM),
             canDelete: this.user.hasPerm(PERM.PERM_EDIT_PROBLEM),

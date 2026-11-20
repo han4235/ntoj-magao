@@ -42,6 +42,10 @@
   .dtoj-classroom-aside { display: flex; min-width: 0; flex-direction: column; gap: 18px; }
   .dtoj-classroom-aside { position: sticky; top: 16px; }
   .dtoj-classroom-card-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; padding: 18px 22px 14px; border-bottom: 1px solid var(--line); }
+  .dtoj-classroom-paper-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dtoj-classroom-paper-actions button { padding: 8px 14px; border: 1px solid #c5d2ef; border-radius: 10px; color: #1e40af; background: #fff; font-weight: 700; cursor: pointer; }
+  .dtoj-classroom-paper-actions button:hover { background: #eef3ff; }
+  .dtoj-classroom-paper-notice { margin: 12px 22px; }
   .dtoj-classroom-card-head h2 { margin: 0; color: var(--ink); font: 800 19px/1.4 "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; }
   .dtoj-classroom-count { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; color: var(--brand-deep); background: #e7eefb; font-size: 12px; font-weight: 800; }
   .dtoj-classroom-card-body { padding: 18px 22px 22px; }
@@ -159,7 +163,19 @@
           </section>
 
           <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-problems-title">
-            <header class="dtoj-classroom-card-head"><h2 id="dtoj-classroom-problems-title">题目</h2><span class="dtoj-classroom-count">{{ total }} 道</span></header>
+            <header class="dtoj-classroom-card-head">
+              <h2 id="dtoj-classroom-problems-title">题目</h2>
+              <div class="dtoj-classroom-paper-actions">
+                <span class="dtoj-classroom-count">{{ total }} 道</span>
+                {% if objectivePaperAvailable %}
+                <form method="post" action="{{ url('dtoj_classroom_objective_paper', id=lessonId) }}"
+                      onsubmit="return confirm('将题单中的单道理论题合成一份试卷。整卷和其他题目会保留。确认继续？');">
+                  <button type="submit">合并理论题成试卷</button>
+                </form>
+                {% endif %}
+              </div>
+            </header>
+            {% if objectivePaperMerged %}<p class="dtoj-classroom-paper-notice" role="status">单道理论题已合并成一份试卷。</p>{% endif %}
             {% if problems.length %}
             <div class="dtoj-classroom-card-body is-flush">
               <table class="dtoj-classroom-table">

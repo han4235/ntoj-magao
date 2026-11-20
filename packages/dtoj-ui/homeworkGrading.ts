@@ -6,6 +6,15 @@ import type { HomeworkReviewAttachment } from './homeworkReviewAttachment';
 export type HomeworkReviewOutcome = 'accepted' | 'revise';
 export type HomeworkReviewSource = 'manual' | 'ai';
 
+export interface HomeworkReviewEntry {
+    outcome: HomeworkReviewOutcome;
+    source: HomeworkReviewSource;
+    feedback: string;
+    attachments?: HomeworkReviewAttachment[];
+    reviewer: number;
+    sentAt: Date;
+}
+
 export interface HomeworkReviewDoc {
     _id: ObjectId;
     domainId: string;
@@ -18,6 +27,7 @@ export interface HomeworkReviewDoc {
     feedback: string;
     attachments?: HomeworkReviewAttachment[];
     reviewer: number;
+    history?: HomeworkReviewEntry[];
     notifiedAt?: Date;
     notifiedKey?: string;
     createdAt: Date;
@@ -54,25 +64,45 @@ export async function listHomeworkReviews(
     return await collection().find({ domainId, tid, uid, rid: { $in: rids } }).toArray() as HomeworkReviewDoc[];
 }
 
+export function homeworkReviewEntries(review: HomeworkReviewDoc): HomeworkReviewEntry[] {
+    return review.history || [{
+        outcome: review.outcome, source: review.source, feedback: review.feedback,
+        attachments: review.attachments, reviewer: review.reviewer, sentAt: review.updatedAt,
+    }];
+}
+
 export async function saveHomeworkReview(
-    data: Omit<HomeworkReviewDoc, '_id' | 'createdAt' | 'updatedAt'>,
+    data: Omit<HomeworkReviewDoc, '_id' | 'createdAt' | 'updatedAt' | 'history'>,
 ) {
     await ensureReviewIndex();
     const now = new Date();
-    await collection().updateOne(
-        {
-            domainId: data.domainId,
-            tid: data.tid,
-            uid: data.uid,
-            pid: data.pid,
-            rid: data.rid,
+    const { domainId, tid, uid, pid, rid, outcome, source, feedback, attachments, reviewer } = data;
+    const entry = { outcome, source, feedback, attachments, reviewer, sentAt: now };
+    // Keep the current conclusion at the document root and append to the history atomically.
+    await collection().updateOne({ domainId, tid, uid, pid, rid }, [{
+        $set: {
+            history: {
+                $concatArrays: [
+                    { $ifNull: ['$history', { $cond: [
+                        { $eq: [{ $type: '$feedback' }, 'string'] },
+                        [{
+                            outcome: '$outcome', source: '$source', feedback: '$feedback',
+                            attachments: { $ifNull: ['$attachments', []] }, reviewer: '$reviewer', sentAt: '$updatedAt',
+                        }],
+                        [],
+                    ] }] },
+                    { $literal: [entry] },
+                ],
+            },
+            outcome: { $literal: outcome },
+            source: { $literal: source },
+            feedback: { $literal: feedback },
+            attachments: { $literal: attachments || [] },
+            reviewer: { $literal: reviewer },
+            updatedAt: now,
+            createdAt: { $ifNull: ['$createdAt', now] },
         },
-        {
-            $set: { ...data, updatedAt: now },
-            $setOnInsert: { _id: new ObjectId(), createdAt: now },
-        },
-        { upsert: true },
-    );
+    }], { upsert: true });
 }
 
 export async function markHomeworkReviewNotified(

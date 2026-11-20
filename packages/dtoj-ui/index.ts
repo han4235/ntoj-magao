@@ -17,10 +17,10 @@ import {
     replyHomeworkQuestion,
 } from './homeworkQA';
 import {
-    HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, listHomeworkReviews, markHomeworkReviewNotified,
+    HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, homeworkReviewEntries, listHomeworkReviews, markHomeworkReviewNotified,
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
-import { homeworkReviewNeedsNotification, homeworkReviewNoticeKey } from './homeworkReviewChanged';
+import { homeworkReviewNoticeKey } from './homeworkReviewChanged';
 import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkMention, scheduleWechatHomeworkPublic, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 import {
     homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
@@ -949,15 +949,14 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         const reviewsByPid = new Map<number, Array<{
             attemptNumber: number, outcome: string, feedback: string, attachments: any[], rid: ObjectId,
         }>>();
+        const attemptsByPid = new Map<number, number>();
         for (const review of reviewDocs) {
             const list = reviewsByPid.get(review.pid) || [];
-            list.push({
-                attemptNumber: list.length + 1,
-                outcome: review.outcome,
-                feedback: review.feedback,
-                attachments: review.attachments || [],
-                rid: review.rid,
-            });
+            const attemptNumber = (attemptsByPid.get(review.pid) || 0) + 1;
+            attemptsByPid.set(review.pid, attemptNumber);
+            list.push(...homeworkReviewEntries(review).map((entry) => ({
+                ...entry, attemptNumber, attachments: entry.attachments || [], rid: review.rid,
+            })));
             reviewsByPid.set(review.pid, list);
         }
         const personalProblems = pids.map((pid) => {
@@ -1188,6 +1187,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
                         code: code.slice(0, 12000),
                         codeTruncated: code.length > 12000,
                         review,
+                        reviewEntries: review ? homeworkReviewEntries(review) : [],
                     };
                 });
                 const latest = submissions[0];
@@ -1239,10 +1239,9 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
     @param('outcome', Types.String)
     @param('source', Types.String, true)
     @param('feedback', Types.String)
-    @param('removeAttachments', Types.ArrayOf(Types.String), true)
     async post(
         domainId: string, id: ObjectId, uid: number, pid: number, rid: ObjectId,
-        outcome: string, source = 'manual', feedback = '', removeAttachments: string[] = [],
+        outcome: string, source = 'manual', feedback = '',
     ) {
         const { lesson, groupDoc, visiblePids } = await classroomGradeLesson(this, domainId, id);
         if (!visiblePids.includes(pid)) throw new ValidationError('pid');
@@ -1256,17 +1255,12 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
             throw new ValidationError('feedback', null, `批改意见须填写且不超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
         }
         const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
-        const previousReview = (await listHomeworkReviews(domainId, id, uid, [rdoc._id]))
-            .find((review) => review.pid === pid);
-        const existingAttachments = previousReview?.attachments || [];
-        const removeIds = new Set(Array.isArray(removeAttachments) ? removeAttachments : [removeAttachments]);
-        const retainedAttachments = existingAttachments.filter((attachment) => !removeIds.has(attachment.id));
         const rawUploads = this.request.files?.attachments;
         const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
             .filter((file) => !!file.originalFilename);
-        const attachmentLimitError = homeworkReviewAttachmentLimitError(retainedAttachments, uploadFiles);
+        const attachmentLimitError = homeworkReviewAttachmentLimitError([], uploadFiles);
         if (attachmentLimitError === 'count') {
-            throw new ValidationError('attachments', null, `每道题最多保留 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
+            throw new ValidationError('attachments', null, `每条批注最多添加 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
         }
         if (attachmentLimitError === 'file-size') {
             throw new ValidationError('attachments', null, `单个附件不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB。`);
@@ -1294,7 +1288,7 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
             outcome: value,
             source: reviewSource,
             feedback: text,
-            attachments: [...retainedAttachments, ...uploadedAttachments],
+            attachments: uploadedAttachments,
         };
         try {
             await saveHomeworkReview({
@@ -1306,23 +1300,21 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
             if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
             throw error;
         }
-        if (homeworkReviewNeedsNotification(previousReview, nextReview)) {
-            const reviewUrl = `${this.url('dtoj_classroom_lesson', { id })}#problem-${pid}`;
-            await notifyHomeworkReviewed(
-                { title: lesson.title }, this.user._id, uid, reviewUrl,
-            );
-            await markHomeworkReviewNotified(domainId, id, uid, pid, rdoc._id, homeworkReviewNoticeKey(nextReview));
-            scheduleWechatHomeworkReview(this, {
-                domainId,
-                uid,
-                outcome: value,
-                pid,
-                courseTitle: lesson.title || '',
-                courseIsLesson: true,
-                className: lesson.group || '',
-                pagePath: reviewUrl,
-            });
-        }
+        const reviewUrl = `${this.url('dtoj_classroom_lesson', { id })}#problem-${pid}`;
+        await notifyHomeworkReviewed(
+            { title: lesson.title }, this.user._id, uid, reviewUrl,
+        );
+        await markHomeworkReviewNotified(domainId, id, uid, pid, rdoc._id, homeworkReviewNoticeKey(nextReview));
+        scheduleWechatHomeworkReview(this, {
+            domainId,
+            uid,
+            outcome: value,
+            pid,
+            courseTitle: lesson.title || '',
+            courseIsLesson: true,
+            className: lesson.group || '',
+            pagePath: reviewUrl,
+        });
         this.response.redirect = `${this.url('dtoj_classroom_grade', { id })}?uid=${uid}#problem-${pid}`;
     }
 }
@@ -1346,7 +1338,8 @@ class DtojClassroomReviewAttachmentHandler extends DtojPageHandler {
         }
         if (!allowed) throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
         const reviews = await listHomeworkReviews(domainId, id, uid, [rid]);
-        const attachment = reviews.find((review) => review.pid === pid)?.attachments?.find((item) => item.id === aid);
+        const attachment = reviews.filter((review) => review.pid === pid).flatMap(homeworkReviewEntries)
+            .flatMap((entry) => entry.attachments || []).find((item) => item.id === aid);
         if (!attachment || !await StorageModel.getMeta(attachment.path)) throw new NotFoundError('classroom attachment');
         this.response.addHeader('Cache-Control', 'private, no-store');
         this.response.redirect = await StorageModel.signDownloadLink(attachment.path, attachment.filename, false, 'user');
@@ -1875,6 +1868,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                         code: canReviewCode ? code.slice(0, 12000) : '',
                         codeTruncated: canReviewCode && code.length > 12000,
                         review,
+                        reviewEntries: review ? homeworkReviewEntries(review) : [],
                     };
                 });
                 const latest = submissions[0];
@@ -1943,10 +1937,9 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
     @param('outcome', Types.String)
     @param('source', Types.String, true)
     @param('feedback', Types.String)
-    @param('removeAttachments', Types.ArrayOf(Types.String), true)
     async post(
         domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
-        outcome: string, source = 'manual', feedback = '', removeAttachments: string[] = [],
+        outcome: string, source = 'manual', feedback = '',
     ) {
         const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid);
         const value = outcome as HomeworkReviewOutcome;
@@ -1958,18 +1951,12 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
             );
         }
         const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
-        const previousReview = (await listHomeworkReviews(domainId, tid, uid, [rdoc._id]))
-            .find((review) => review.pid === pid);
-        const existingAttachments = previousReview?.attachments || [];
-        const removeIds = new Set(Array.isArray(removeAttachments) ? removeAttachments : [removeAttachments]);
-        const removedAttachments = existingAttachments.filter((attachment) => removeIds.has(attachment.id));
-        const retainedAttachments = existingAttachments.filter((attachment) => !removeIds.has(attachment.id));
         const rawUploads = this.request.files?.attachments;
         const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
             .filter((file) => !!file.originalFilename);
-        const attachmentLimitError = homeworkReviewAttachmentLimitError(retainedAttachments, uploadFiles);
+        const attachmentLimitError = homeworkReviewAttachmentLimitError([], uploadFiles);
         if (attachmentLimitError === 'count') {
-            throw new ValidationError('attachments', null, `每道题最多保留 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
+            throw new ValidationError('attachments', null, `每条批注最多添加 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
         }
         if (attachmentLimitError === 'file-size') {
             throw new ValidationError('attachments', null, `单个附件不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB。`);
@@ -1999,9 +1986,8 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
             outcome: value,
             source: reviewSource,
             feedback: text,
-            attachments: [...retainedAttachments, ...uploadedAttachments],
+            attachments: uploadedAttachments,
         };
-        const shouldNotify = homeworkReviewNeedsNotification(previousReview, nextReview);
         const noticeKey = homeworkReviewNoticeKey(nextReview);
         try {
             await saveHomeworkReview({
@@ -2013,23 +1999,18 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
             if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
             throw error;
         }
-        if (shouldNotify) {
-            const reviewUrl = `${this.url('homework_detail', { tid })}#problem-${pid}`;
-            await notifyHomeworkReviewed(tdoc, this.user._id, uid, reviewUrl);
-            await markHomeworkReviewNotified(domainId, tid, uid, pid, rdoc._id, noticeKey);
-            scheduleWechatHomeworkReview(this, {
-                domainId,
-                uid,
-                outcome: value,
-                pid,
-                courseTitle: tdoc.title || '',
-                assign: tdoc.assign || [],
-                pagePath: reviewUrl,
-            });
-        }
-        if (removedAttachments.length) {
-            await StorageModel.del(removedAttachments.map((attachment) => attachment.path), this.user._id);
-        }
+        const reviewUrl = `${this.url('homework_detail', { tid })}#problem-${pid}`;
+        await notifyHomeworkReviewed(tdoc, this.user._id, uid, reviewUrl);
+        await markHomeworkReviewNotified(domainId, tid, uid, pid, rdoc._id, noticeKey);
+        scheduleWechatHomeworkReview(this, {
+            domainId,
+            uid,
+            outcome: value,
+            pid,
+            courseTitle: tdoc.title || '',
+            assign: tdoc.assign || [],
+            pagePath: reviewUrl,
+        });
         this.response.redirect = `${this.url('homework_grade', { tid })}?uid=${uid}#problem-${pid}`;
     }
 }
@@ -2052,7 +2033,8 @@ class DtojHomeworkReviewAttachmentHandler extends DtojPageHandler {
             throw new NotFoundError('homework attachment');
         }
         const reviews = await listHomeworkReviews(domainId, tid, uid, [rdoc._id]);
-        const attachment = reviews.find((review) => review.pid === pid)?.attachments?.find((item) => item.id === aid);
+        const attachment = reviews.filter((review) => review.pid === pid).flatMap(homeworkReviewEntries)
+            .flatMap((entry) => entry.attachments || []).find((item) => item.id === aid);
         if (!attachment || !await StorageModel.getMeta(attachment.path)) throw new NotFoundError('homework attachment');
         this.response.addHeader('Cache-Control', 'private, no-store');
         this.response.redirect = await StorageModel.signDownloadLink(attachment.path, attachment.filename, false, 'user');
@@ -3708,7 +3690,9 @@ export async function apply(ctx: Context) {
                 pid,
                 entries.flatMap((entry, index) => {
                     const review = reviewByRid.get(entry.rid.toHexString());
-                    return review ? [{ ...review, attemptNumber: index + 1 }] : [];
+                    return review ? homeworkReviewEntries(review).map((item) => ({
+                        ...item, rid: review.rid, attemptNumber: index + 1,
+                    })) : [];
                 }),
             ]));
         }

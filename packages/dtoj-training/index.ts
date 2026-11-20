@@ -11,7 +11,7 @@ import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pytho
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
 import { removeScratchAiInboxes } from './scratchAiLocal';
 import { scratchLessonIdsForCourse } from './scratchPlan';
-import { applyScratch } from './scratchTraining';
+import { applyScratch, scratchCourseClassification } from './scratchTraining';
 
 const blankChapter = { title: '', note: '', pids: '' };
 type TrainingLanguage = 'cpp' | 'python' | 'scratch';
@@ -1083,8 +1083,7 @@ class DtojTrainingLessonProgressHandler extends DtojDataHandler {
  * 这样老师在哪见过的课程，在弹层里还是同一批顺序。
  * 一章都没有的课程不列 —— 放不进去，摆在那儿只会让人以为能选。
  *
- * direction 走 directionBucket、kind 过一遍词表，都跟 /training 的 tally 同一套规则：
- * 不这么归一的话，弹层里的标签计数会和列表页上的数字对不上。
+ * C++ 和 Python 的方向、类型沿用各自的词表，Scratch 使用课程自身的分类。
  *
  * pids 用 + 转数字再比：TrainingModel.getMulti 拿到的 dag 里 pids 可能是字符串，
  * 只有 get() 会把它转成数字，这里走的是前者。
@@ -1107,8 +1106,10 @@ async function courseAddOptions(domainId: string, pid: number) {
             id: courseId(tdoc),
             title: tdoc.title,
             language,
-            direction: directionBucket(mark.direction, vocab.directions, language === 'python' ? '未分类' : '其他'),
-            kind: vocab.kinds.includes(mark.kind) ? mark.kind : '',
+            ...(language === 'scratch' ? scratchCourseClassification(tdoc) : {
+                direction: directionBucket(mark.direction, vocab.directions, language === 'python' ? '未分类' : '其他'),
+                kind: vocab.kinds.includes(mark.kind) ? mark.kind : '',
+            }),
             chapters: dag.map((node, index) => {
                 const pids = (node.pids || []).map((item) => +item);
                 return {
@@ -1120,8 +1121,12 @@ async function courseAddOptions(domainId: string, pid: number) {
             }),
         });
     }
-    // 词表也一并给模板：标签要按 /training 的那套名字和顺序渲染
-    return { courses, total, directions: cppVocab.directions, kinds: cppVocab.kinds };
+    return {
+        courses,
+        total,
+        directions: [...new Set([...cppVocab.directions, ...pythonVocab.directions, ...courses.map((course) => course.direction)])].filter(Boolean),
+        kinds: [...new Set([...cppVocab.kinds, ...pythonVocab.kinds, ...courses.map((course) => course.kind)])].filter(Boolean),
+    };
 }
 
 /**

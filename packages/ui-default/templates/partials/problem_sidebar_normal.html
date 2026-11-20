@@ -268,6 +268,48 @@
 </div>
 {% endif %}
 {% include "partials/problem_sidebar_related.html" %}
+{% macro objectiveQuestionPicker(picker, countId) %}
+        <div class="dtoj-hw-add-questions">
+          <div class="dtoj-hw-add-question-head">
+            <span>布置题目</span>
+            <span class="dtoj-hw-add-question-count" id="{{ countId }}">已选 0 / {{ picker.questions.length }}</span>
+            {% if picker.questions.length %}
+            <span class="dtoj-hw-add-question-actions">
+              <button type="button" data-hw-add-question-all>全选</button>
+              <button type="button" data-hw-add-question-none>清空</button>
+            </span>
+            {% endif %}
+          </div>
+          {% if picker.questionError %}
+          <p class="dtoj-hw-add-question-error">{{ picker.questionError }}</p>
+          {% else %}
+          <div class="dtoj-hw-add-question-list">
+            {% for question in picker.questions %}
+            <label class="dtoj-hw-add-question-item">
+              <input type="checkbox" data-hw-add-question value="{{ question.number }}">
+              <span><b>第{{ question.number }}题</b>{% if question.preview %}<small>{{ question.preview }}</small>{% endif %}</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+{% endmacro %}
+{% if page_name == 'problem_detail' and objectivePicker %}
+<style>
+  .dtoj-hw-add-question-head { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; font-weight: 700; }
+  .dtoj-hw-add-question-count { color: var(--muted); font-size: 12px; font-weight: 600; }
+  .dtoj-hw-add-question-actions { display: flex; gap: 6px; margin-left: auto; }
+  .dtoj-hw-add-question-actions button { padding: 3px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 12px; cursor: pointer; }
+  .dtoj-hw-add-question-list { max-height: 150px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+  .dtoj-hw-add-question-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; color: var(--ink); font-size: 12px; line-height: 1.55; cursor: pointer; }
+  .dtoj-hw-add-question-item + .dtoj-hw-add-question-item { border-top: 1px solid var(--line); }
+  .dtoj-hw-add-question-item input { flex: none; margin: 3px 0 0; accent-color: var(--brand-deep); }
+  .dtoj-hw-add-question-item span { min-width: 0; }
+  .dtoj-hw-add-question-item small { display: block; color: var(--muted); font-size: 12px; }
+  .dtoj-hw-add-question-error { margin: 8px 0 0; color: #b91c1c; font-size: 12px; line-height: 1.6; }
+</style>
+{% endif %}
+
 {#
   「添加作业」弹层：给这道题现建一份作业，分给勾中的分组或同学。
   清单由 dtoj-ui 在 ProblemDetail#get 之后挂到 body.hwAdd 上（只给建得了作业的人算），
@@ -302,17 +344,6 @@
   .dtoj-hw-add-when { flex: none; margin: 10px 0 0; color: var(--muted); font-size: 12px; line-height: 1.7; }
   .dtoj-hw-add-when b { color: var(--ink); font-weight: 700; }
   .dtoj-hw-add-questions { flex: none; margin-top: 12px; }
-  .dtoj-hw-add-question-head { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; font-weight: 700; }
-  .dtoj-hw-add-question-count { color: var(--muted); font-size: 12px; font-weight: 600; }
-  .dtoj-hw-add-question-actions { display: flex; gap: 6px; margin-left: auto; }
-  .dtoj-hw-add-question-actions button { padding: 3px 8px; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 12px; cursor: pointer; }
-  .dtoj-hw-add-question-list { max-height: 150px; overflow: auto; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
-  .dtoj-hw-add-question-item { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; color: var(--ink); font-size: 12px; line-height: 1.55; cursor: pointer; }
-  .dtoj-hw-add-question-item + .dtoj-hw-add-question-item { border-top: 1px solid var(--line); }
-  .dtoj-hw-add-question-item input { flex: none; margin: 3px 0 0; accent-color: var(--brand-deep); }
-  .dtoj-hw-add-question-item span { min-width: 0; }
-  .dtoj-hw-add-question-item small { display: block; color: var(--muted); font-size: 12px; }
-  .dtoj-hw-add-question-error { margin: 8px 0 0; color: #b91c1c; font-size: 12px; line-height: 1.6; }
   .dtoj-hw-add-tabs { display: flex; flex: none; gap: 8px; margin: 14px 0 0; }
   .dtoj-hw-add-tab {
     display: inline-flex;
@@ -373,30 +404,7 @@
         </label>
         <p class="dtoj-hw-add-when">开始 <b>{{ hwAdd.beginText }}</b>（现在）· 截止 <b>{{ hwAdd.endText }}</b>（一个月后）</p>
         {% if hwAdd.objective %}
-        <div class="dtoj-hw-add-questions">
-          <div class="dtoj-hw-add-question-head">
-            <span>布置题目</span>
-            <span class="dtoj-hw-add-question-count" id="dtoj-hw-add-question-count">已选 0 / {{ hwAdd.questions.length }}</span>
-            {% if hwAdd.questions.length %}
-            <span class="dtoj-hw-add-question-actions">
-              <button type="button" data-hw-add-question-all>全选</button>
-              <button type="button" data-hw-add-question-none>清空</button>
-            </span>
-            {% endif %}
-          </div>
-          {% if hwAdd.questionError %}
-          <p class="dtoj-hw-add-question-error">{{ hwAdd.questionError }}</p>
-          {% else %}
-          <div class="dtoj-hw-add-question-list">
-            {% for question in hwAdd.questions %}
-            <label class="dtoj-hw-add-question-item">
-              <input type="checkbox" data-hw-add-question value="{{ question.number }}">
-              <span><b>第{{ question.number }}题</b>{% if question.preview %}<small>{{ question.preview }}</small>{% endif %}</span>
-            </label>
-            {% endfor %}
-          </div>
-          {% endif %}
-        </div>
+        {{ objectiveQuestionPicker(hwAdd, 'dtoj-hw-add-question-count') }}
         {% endif %}
         <div class="dtoj-hw-add-tabs">
           <button type="button" class="dtoj-hw-add-tab is-on" data-hw-add-tab="group">
@@ -576,6 +584,9 @@
 {% if page_name == 'problem_detail' and lessonAdd %}
 <style>
   .dtoj-classroom-add .dtoj-group-dialog__panel { width: min(560px, calc(100vw - 32px)); max-height: min(620px, calc(100vh - 32px)); }
+  #dtoj-classroom-add-form { min-height: 0; }
+  .dtoj-classroom-add__body { min-height: 0; overflow: auto; }
+  .dtoj-classroom-add__body > .dtoj-hw-add-questions { margin: 12px 20px; }
   .dtoj-classroom-add__filters { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 12px 20px 0; }
   .dtoj-classroom-add__date-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 700; }
   .dtoj-classroom-add__date-field input {
@@ -628,7 +639,12 @@
     </div>
     {% if lessonAdd.lessons.length %}
     <form method="post" action="{{ url('dtoj_problem_add_classroom', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-classroom-add-form">
-      <p class="dtoj-group-dialog__hint">选择起止日期，查看这段时间内的课堂练习；选中课时后，当前题目会追加到它的题单。</p>
+      <div class="dtoj-classroom-add__body">
+      <p class="dtoj-group-dialog__hint">{% if objectivePicker %}勾选要布置的理论小题，再选择一个课时。{% else %}选择起止日期，查看这段时间内的课堂练习；选中课时后，当前题目会追加到它的题单。{% endif %}</p>
+      {% if objectivePicker %}
+      {{ objectiveQuestionPicker(objectivePicker, 'dtoj-classroom-add-question-count') }}
+      <input type="hidden" name="questions" value="">
+      {% endif %}
       <div class="dtoj-classroom-add__filters" aria-label="课堂练习日期筛选">
         <label class="dtoj-classroom-add__date-field">开始日期
           <input type="date" id="dtoj-classroom-add-from" value="{{ lessonAdd.dateFrom }}">
@@ -652,6 +668,7 @@
         {% endfor %}
       </div>
       <p class="dtoj-classroom-add__empty" id="dtoj-classroom-add-range-empty" hidden>这个日期范围内没有课堂练习，请调整起止日期。</p>
+      </div>
       <input type="hidden" name="trid" value="{{ handler.args.trid if handler.args.trid else '' }}">
       <p class="dtoj-classroom-add__note" id="dtoj-classroom-add-note">请选择一个课时后添加。</p>
       <div class="dtoj-group-dialog__foot">
@@ -679,6 +696,9 @@
   var empty = document.getElementById('dtoj-classroom-add-range-empty');
   var rows = Array.prototype.slice.call(dialog.querySelectorAll('[data-classroom-add-row]'));
 
+  var questionField = form && form.querySelector('[name="questions"]');
+  var questionCount = document.getElementById('dtoj-classroom-add-question-count');
+  var questions = Array.from(dialog.querySelectorAll('[data-hw-add-question]'));
   function refresh() {
     var startDate = from ? from.value : '';
     var endDate = to ? to.value : '';
@@ -701,7 +721,10 @@
       else empty.textContent = '这个日期范围内没有课堂练习，请调整起止日期。';
     }
     var selected = dialog.querySelector('input[name="lessonId"]:checked');
-    if (submit) submit.disabled = !selected;
+    var picked = questions.filter(function (input) { return input.checked; });
+    if (questionField) questionField.value = picked.map(function (input) { return input.value; }).join(',');
+    if (questionCount) questionCount.textContent = '已选 ' + picked.length + ' / ' + questions.length;
+    if (submit) submit.disabled = !selected || (questionField && !picked.length);
     if (note) note.textContent = selected ? '添加后会保留原课时和其他题目。' : '请选择一个课时后添加。';
   }
 
@@ -716,16 +739,21 @@
   trigger.addEventListener('click', function () { open(true); });
   dialog.addEventListener('click', function (event) {
     if (event.target.closest('[data-classroom-add-close]')) open(false);
+    var bulk = event.target.closest('[data-hw-add-question-all], [data-hw-add-question-none]');
+    if (bulk) {
+      questions.forEach(function (input) { input.checked = bulk.hasAttribute('data-hw-add-question-all'); });
+      refresh();
+    }
   });
   dialog.addEventListener('change', function (event) {
-    if (event.target.matches('input[name="lessonId"]')) refresh();
+    if (event.target.matches('input[name="lessonId"], [data-hw-add-question]')) refresh();
   });
   if (filterButton) filterButton.addEventListener('click', refresh);
   document.addEventListener('keydown', function (event) {
     if (event.key === 'Escape' && !dialog.hidden) open(false);
   });
   if (form) form.addEventListener('submit', function (event) {
-    if (!dialog.querySelector('input[name="lessonId"]:checked')) event.preventDefault();
+    if (submit.disabled) event.preventDefault();
   });
   refresh();
 })();

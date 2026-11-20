@@ -92,6 +92,7 @@ interface LessonPrepDoc {
 declare module 'hydrooj' {
     interface Collections {
         dtoj_lesson_prep: LessonPrepDoc;
+        dtoj_homework_preferences: { _id: string; defaultTeacher?: number; classroomDefaultTeacher?: number };
     }
 }
 
@@ -347,16 +348,36 @@ export class DtojDataHandler extends DtojPageHandler {
  * 另外给每行补 hwAssigned / hwAttended，让页面能标出「待认领 / 已认领」。
  */
 class DtojHomeworkMainHandler extends DtojPageHandler {
+    @param('defaultTeacher', Types.UnsignedInt)
+    @param('teacherSection', Types.String)
+    async post(domainId: string, defaultTeacher: number, teacherSection: string) {
+        if (!managesAllGroups(this.user)) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+        if (teacherSection !== 'classroom' && teacherSection !== 'homework') throw new ValidationError('teacherSection');
+        if (defaultTeacher) {
+            const users = await UserModel.getList(domainId, [defaultTeacher]);
+            if (HIDDEN_DOMAIN_USER_IDS.has(defaultTeacher) || !users[defaultTeacher]?.hasPerm(PERM.PERM_CREATE_HOMEWORK)) {
+                throw new ValidationError('defaultTeacher');
+            }
+        }
+        await db.collection('dtoj_homework_preferences').updateOne(
+            { _id: `${domainId}:${this.user._id}` },
+            { $set: teacherSection === 'classroom' ? { classroomDefaultTeacher: defaultTeacher } : { defaultTeacher } },
+            { upsert: true },
+        );
+        this.response.body = { defaultTeacher, teacherSection };
+        this.response.redirect = this.url('homework_main');
+    }
+
     // 小组是多选，重复的 group 参数由 ArrayOf 收成数组；空值在这里先过一遍再按库里真实组名核验
     @param('group', Types.ArrayOf(Types.String, true), true)
-    @param('teacher', Types.PositiveInt, true)
+    @param('teacher', Types.UnsignedInt, true)
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
     @param('from', Types.Date, true)
     @param('to', Types.Date, true)
     @param('classQ', Types.String, true)
     @param('classGroup', Types.ArrayOf(Types.String, true), true)
-    @param('classTeacher', Types.PositiveInt, true)
+    @param('classTeacher', Types.UnsignedInt, true)
     @param('classFrom', Types.Date, true)
     @param('classTo', Types.Date, true)
     @param('homeworkStatus', Types.ArrayOf(Types.String, true), true)
@@ -373,10 +394,6 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         // 管理员 = 能管全部分组（域主与 root 有这一位，教师只有 MANAGE_GROUP）；教师 = 其余能看全部作业的人
         const isAdmin = managesAllGroups(this.user);
         const isTeacher = !isAdmin && canViewAll;
-        // 管理员按教师筛；教师、学生一律看自己的口径，传进来的 teacher 直接忽略
-        const teacher = isAdmin && teacherPick ? teacherPick : null;
-        const classTeacher = isAdmin && classTeacherPick ? classTeacherPick : null;
-
         // 能看到的小组：管理员全部、教师只有自己名下的、学生只有自己加入的
         const groups = await UserModel.listGroup(domainId, canViewAll ? undefined : this.user._id);
         const ownedGroups = groups.filter((gdoc) => groupOwnedBy(gdoc, this.user._id));
@@ -384,6 +401,40 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         // 没有 owner 的老组算在管理员头上，选教师的时候才有人能认领它们
         const adminUids = isAdmin ? await groupAdminUids(domainId) : new Set<number>();
         const ownerUidsOf = (gdoc: { owner?: number, maintainers?: number[] }) => groupOwnerUids(gdoc, adminUids);
+        // 「教师」下拉只给管理员：候选 = 名下有组的 + 发过作业的 + 管理员自己，再要求这个人建得了作业
+        let teacherOptions: { uid: number, name: string }[] = [];
+        if (isAdmin) {
+            const candidates = new Set<number>(adminUids);
+            for (const gdoc of groups) {
+                if (typeof gdoc.owner === 'number') candidates.add(gdoc.owner);
+                for (const uid of gdoc.maintainers || []) candidates.add(uid);
+            }
+            const owners = await ContestModel.getMulti(domainId, { rule: 'homework' })
+                .project<{ owner?: number }>({ owner: 1 })
+                .toArray();
+            for (const tdoc of owners) if (typeof tdoc.owner === 'number') candidates.add(tdoc.owner);
+            if (teacherPick) candidates.add(teacherPick);
+            if (classTeacherPick) candidates.add(classTeacherPick);
+            // 用 getList 而不是 getListForRender：要按权限位筛掉「能出现但建不了作业」的人
+            const dict = candidates.size ? await UserModel.getList(domainId, [...candidates]) : {};
+            teacherOptions = [...candidates]
+                .filter((uid) => !HIDDEN_DOMAIN_USER_IDS.has(uid))
+                .filter((uid) => dict[uid]?.hasPerm(PERM.PERM_CREATE_HOMEWORK))
+                .map((uid) => ({ uid, name: dict[uid].displayName || dict[uid].uname || `#${uid}` }))
+                .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+        }
+
+        const preference = isAdmin
+            ? await db.collection('dtoj_homework_preferences').findOne({ _id: `${domainId}:${this.user._id}` })
+            : null;
+        const validDefault = (savedTeacher = 0) => (
+            teacherOptions.some(({ uid }) => uid === savedTeacher) ? savedTeacher : 0
+        );
+        const defaultTeacher = validDefault(preference?.defaultTeacher);
+        const classroomDefaultTeacher = validDefault(preference?.classroomDefaultTeacher);
+        // 省略筛选参数时应用偏好；显式传 0 表示临时查看全部。
+        const teacher = isAdmin ? (teacherPick ?? defaultTeacher) : null;
+        const classTeacher = isAdmin ? (classTeacherPick ?? classroomDefaultTeacher) : null;
         // 组名里可能有中文和空格，所以不用 Types.Name 做 saslprep 归一化，直接跟库里的名字比
         const groupNames = visibleGroups.map((gdoc) => gdoc.name);
         const picked = [...new Set(groupPicked.map((name) => (name || '').trim()).filter(Boolean))];
@@ -688,31 +739,9 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             })
             .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
 
-        // 「教师」下拉只给管理员：候选 = 名下有组的 + 发过作业的 + 管理员自己，再要求这个人建得了作业
-        let teacherOptions: { uid: number, name: string }[] = [];
-        if (isAdmin) {
-            const candidates = new Set<number>(adminUids);
-            for (const gdoc of groups) {
-                if (typeof gdoc.owner === 'number') candidates.add(gdoc.owner);
-                for (const uid of gdoc.maintainers || []) candidates.add(uid);
-            }
-            const owners = await ContestModel.getMulti(domainId, { rule: 'homework' })
-                .project<{ owner?: number }>({ owner: 1 })
-                .toArray();
-            for (const tdoc of owners) if (typeof tdoc.owner === 'number') candidates.add(tdoc.owner);
-            if (teacher) candidates.add(teacher);
-            // 用 getList 而不是 getListForRender：要按权限位筛掉「能出现但建不了作业」的人
-            const dict = candidates.size ? await UserModel.getList(domainId, [...candidates]) : {};
-            teacherOptions = [...candidates]
-                .filter((uid) => !HIDDEN_DOMAIN_USER_IDS.has(uid))
-                .filter((uid) => dict[uid]?.hasPerm(PERM.PERM_CREATE_HOMEWORK))
-                .map((uid) => ({ uid, name: dict[uid].displayName || dict[uid].uname || `#${uid}` }))
-                .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
-        }
-
         const params = new URLSearchParams();
         if (q) params.set('q', q);
-        if (teacher) params.set('teacher', String(teacher));
+        if (isAdmin) params.set('teacher', String(teacher || 0));
         for (const name of picked) params.append('group', name);
         if (from) params.set('from', from);
         else if (hasHomeworkDateRange) params.set('from', '');
@@ -720,7 +749,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         else if (hasHomeworkDateRange) params.set('to', '');
         if (classQ) params.set('classQ', classQ);
         for (const name of pickedClassGroups) params.append('classGroup', name);
-        if (classTeacher) params.set('classTeacher', String(classTeacher));
+        if (isAdmin) params.set('classTeacher', String(classTeacher || 0));
         if (classFrom) params.set('classFrom', classFrom);
         if (classTo) params.set('classTo', classTo);
         params.set('homeworkStatusSet', '1');
@@ -737,6 +766,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             isAdmin,
             teacher,
             teacherOptions,
+            defaultTeacher,
+            classroomDefaultTeacher,
             groupOptions,
             group: picked,
             classGroup: pickedClassGroups,

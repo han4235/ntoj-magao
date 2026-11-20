@@ -191,12 +191,18 @@ function apply(ctx) {
       const query = (this.request && this.request.query) || {};
       let next = safeNext(query.next) || '/';
       if (/^\/homework\/[a-f0-9]{24}$/i.test(next)) next += '#homework-questions';
-      if (this.user && this.user._id) {
+      const code = String(query.code || '');
+      const state = String(query.state || '');
+      const inWechat = /MicroMessenger/i.test(String(this.request.headers['user-agent'] || ''));
+      // In WeChat, resolve the bound account even if the browser has an existing OJ session.
+      if (!inWechat && !code && this.user && this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
         this.response.redirect = next;
         return;
       }
-      const code = String(query.code || '');
-      const state = String(query.state || '');
+      if (!inWechat && !code) {
+        this.response.redirect = this.url('user_login', { query: { redirect: next } });
+        return;
+      }
       if (!code) {
         let data;
         try {
@@ -210,7 +216,7 @@ function apply(ctx) {
           return;
         }
         const nonce = crypto.randomBytes(16).toString('hex');
-        this.session.wechatEnter = nonce;
+        this.session.wechatEnter = { nonce, next };
         const back = 'https://mahao.anosm.com/wechat/enter?next=' + encodeURIComponent(next);
         this.response.redirect = 'https://open.weixin.qq.com/connect/oauth2/authorize?appid='
           + encodeURIComponent(data.appid)
@@ -219,7 +225,8 @@ function apply(ctx) {
           + '#wechat_redirect';
         return;
       }
-      if (!this.session || this.session.wechatEnter !== state) {
+      const pending = this.session && this.session.wechatEnter;
+      if (!state || !pending || pending.nonce !== state || pending.next !== next) {
         this.response.redirect = this.url('user_login', { query: { redirect: next } });
         return;
       }

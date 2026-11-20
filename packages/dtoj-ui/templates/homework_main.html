@@ -448,7 +448,7 @@
       {% if showClassroom %}
       <section class="dtoj-classroom" aria-labelledby="dtoj-classroom-title">
         <header class="dtoj-classroom-head">
-          <div><h2 id="dtoj-classroom-title">课堂练习</h2><p>{% if isAdmin %}默认显示今天已开始的课堂练习；可按教师、小组和日期筛选。{% else %}默认显示今天已开始的课堂练习；可按小组和日期筛选。{% endif %}</p></div>
+          <div><h2 id="dtoj-classroom-title">课堂练习</h2><p>默认范围为本周一至周日。{% if canPreviewClassroom %}备课保存后即可查看，未开课的练习会标为「未开始」。{% else %}课堂练习在课时开始后显示。{% endif %}</p></div>
           {% if classroomLessons.length %}<span class="dtoj-classroom-count">共 {{ classroomLessons.length }} 节</span>{% endif %}
         </header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
@@ -524,7 +524,7 @@
             <div class="dtoj-classroom-card-head">
               <svg class="dtoj-classroom-lines" viewBox="0 0 320 180" aria-hidden="true"><path d="M-10 40c70 36 120 8 190-28s90-20 150 8"/><path d="M40 -20c30 70 20 110-10 170"/><path d="M210 8c48 42 70 30 120-16"/><path d="M250 50c36 48 28 90 8 140"/></svg>
               <span class="dtoj-classroom-label">{{ lesson.group }}</span>
-              <span class="dtoj-classroom-card-count">{{ lesson.problems.length }} 道题</span>
+              <span class="dtoj-classroom-card-count">{% if lesson.upcoming %}未开始 · {% endif %}{{ lesson.problems.length }} 道题</span>
               <h3 class="dtoj-classroom-title">{{ lesson.title }}</h3>
             </div>
             <div class="dtoj-classroom-card-body">
@@ -551,10 +551,10 @@
           {% endfor %}
         </ol>
         {% else %}
-        {% if not classTodayDefault or classQ or classGroup.length or classTeacher %}
+        {% if not classWeekDefault or classQ or classGroup.length or classTeacher %}
         <p class="dtoj-classroom-empty">没有符合条件的课堂练习。请调整教师、小组或日期范围后再试。</p>
         {% else %}
-        <p class="dtoj-classroom-empty">今天还没有符合条件的课堂练习。课时开始后会自动显示；你也可以调整日期范围查看其他日期。</p>
+        <p class="dtoj-classroom-empty">{% if canPreviewClassroom %}本周没有课堂练习。{% else %}本周还没有已开始的课堂练习。课时开始后会自动显示。{% endif %}你也可以调整日期范围查看其他日期。</p>
         {% endif %}
         {% endif %}
       </section>

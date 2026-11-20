@@ -42,6 +42,11 @@ interface NoticeHandler {
     ctx?: { parallel?: (event: 'wechat/homework-reviewed', payload: WechatHomeworkNotice) => Promise<unknown> };
 }
 
+function wechatDetailURL(pagePath: string) {
+    const destination = new URL(jumpURL(pagePath));
+    return jumpURL(`/wechat/enter?next=${encodeURIComponent(destination.pathname + destination.search + destination.hash)}`);
+}
+
 /**
  * Tell the WeChat addon after a review is saved. Errors are logged and never thrown:
  * a failed template send must not undo the grade.
@@ -84,7 +89,7 @@ export function scheduleWechatHomeworkReview(handler: NoticeHandler, input: {
                 thing5: courseField(input.courseTitle, !!input.courseIsLesson),
                 thing3: thingText(className),
                 thing7: problemField(problemTitle, input.outcome),
-                url: jumpURL(input.pagePath),
+                url: wechatDetailURL(input.pagePath),
             };
             await handler.ctx?.parallel?.('wechat/homework-reviewed', payload);
         } catch (err) {
@@ -135,7 +140,7 @@ export function scheduleWechatHomeworkSubmitted(handler: NoticeHandler, input: {
                 thing1: courseField(input.courseTitle, !!input.courseIsLesson),
                 thing9: thingText(className),
                 time4: wechatTime(),
-                url: jumpURL(input.pagePath),
+                url: wechatDetailURL(input.pagePath),
             };
             await handler.ctx?.parallel?.('wechat/homework-reviewed', payload);
         } catch (err) {
@@ -185,7 +190,7 @@ export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any
                 ? thingText(`【加题】${courseField(tdoc.title || '', false)}`)
                 : courseField(tdoc.title || '', false);
             const when = wechatTime();
-            const url = jumpURL(`/homework/${tdoc.docId}`);
+            const url = wechatDetailURL(`/homework/${tdoc.docId}#homework-problems`);
             for (const studentUid of studentUids) {
                 const groups = await myHomeworkGroups(domainId, studentUid);
                 const className = classFromAssign(tdoc.assign, groups) || classFromTitle(tdoc.title || '');
@@ -231,7 +236,7 @@ async function sendQATo(handler: NoticeHandler, tdoc: any, studentUids: number[]
         );
         const homeworkName = courseField(tdoc.title || '', false);
         const when = wechatTime();
-        const url = jumpURL(`/wechat/enter?next=${encodeURIComponent(`/homework/${tdoc.docId}#homework-questions`)}`);
+        const url = wechatDetailURL(`/homework/${tdoc.docId}#homework-questions`);
         for (const studentUid of targets) {
             const student = users[studentUid];
             const payload: WechatHomeworkNotice = {

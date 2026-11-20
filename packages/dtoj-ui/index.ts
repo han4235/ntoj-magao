@@ -1238,7 +1238,7 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
     @param('rid', Types.ObjectId)
     @param('outcome', Types.String)
     @param('source', Types.String, true)
-    @param('feedback', Types.String)
+    @param('feedback', Types.String, true)
     async post(
         domainId: string, id: ObjectId, uid: number, pid: number, rid: ObjectId,
         outcome: string, source = 'manual', feedback = '',
@@ -1251,13 +1251,16 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
         const value = outcome as HomeworkReviewOutcome;
         if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
         const text = feedback.trim();
-        if (!text || text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
-            throw new ValidationError('feedback', null, `批改意见须填写且不超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
+        if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+            throw new ValidationError('feedback', null, `批改意见不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
         }
         const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
         const rawUploads = this.request.files?.attachments;
         const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
             .filter((file) => !!file.originalFilename);
+        if (!text && !uploadFiles.length) {
+            throw new ValidationError('feedback', null, '请填写批改意见或添加截图。');
+        }
         const attachmentLimitError = homeworkReviewAttachmentLimitError([], uploadFiles);
         if (attachmentLimitError === 'count') {
             throw new ValidationError('attachments', null, `每条批注最多添加 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
@@ -1936,7 +1939,7 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
     @param('rid', Types.ObjectId)
     @param('outcome', Types.String)
     @param('source', Types.String, true)
-    @param('feedback', Types.String)
+    @param('feedback', Types.String, true)
     async post(
         domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
         outcome: string, source = 'manual', feedback = '',
@@ -1945,15 +1948,18 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
         const value = outcome as HomeworkReviewOutcome;
         if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
         const text = feedback.trim();
-        if (!text || text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+        if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
             throw new ValidationError(
-                'feedback', null, `批改意见须填写且不超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`,
+                'feedback', null, `批改意见不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`,
             );
         }
         const reviewSource = (source === 'ai' ? 'ai' : 'manual') as HomeworkReviewSource;
         const rawUploads = this.request.files?.attachments;
         const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
             .filter((file) => !!file.originalFilename);
+        if (!text && !uploadFiles.length) {
+            throw new ValidationError('feedback', null, '请填写批改意见或添加截图。');
+        }
         const attachmentLimitError = homeworkReviewAttachmentLimitError([], uploadFiles);
         if (attachmentLimitError === 'count') {
             throw new ValidationError('attachments', null, `每条批注最多添加 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);

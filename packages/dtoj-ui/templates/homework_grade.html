@@ -264,7 +264,7 @@
                         </select>
                       </label>
                       <label class="dtoj-hg-review-feedback">批改意见
-                        <textarea name="feedback" maxlength="20000" required placeholder="写清楚错误位置、原因或下一步提示……"></textarea>
+                        <textarea name="feedback" maxlength="20000" placeholder="输入批改意见，或直接粘贴截图…"></textarea>
                       </label>
                       <div class="dtoj-hg-review-actions">
                         {% if submission.codeAvailable and not submission.isAccepted %}
@@ -364,22 +364,89 @@
     }
   });
 
+  const screenshotTypes = ['image/png', 'image/jpeg', 'image/webp'];
+
+  function syncReviewAttachments(input) {
+    const form = input.form;
+    const list = form.querySelector('[data-homework-pending-files]');
+    const feedback = form.querySelector('[name="feedback"]');
+    feedback.setCustomValidity('');
+    feedback.required = !input.files.length;
+    list.replaceChildren();
+    Array.from(input.files).forEach(function (file, index) {
+      const item = document.createElement('li');
+      if (screenshotTypes.includes(file.type)) {
+        const preview = document.createElement('img');
+        const url = URL.createObjectURL(file);
+        preview.onload = preview.onerror = function () { URL.revokeObjectURL(url); };
+        preview.src = url;
+        preview.alt = file.name;
+        preview.style.maxWidth = '120px';
+        preview.style.maxHeight = '80px';
+        item.append(preview, ' ');
+      }
+      item.append(file.name + ' ');
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除 ' + file.name);
+      remove.onclick = function () {
+        const selection = new DataTransfer();
+        Array.from(input.files).forEach(function (entry, i) {
+          if (i !== index) selection.items.add(entry);
+        });
+        input.files = selection.files;
+        syncReviewAttachments(input);
+      };
+      item.append(remove);
+      list.append(item);
+    });
+    list.hidden = !input.files.length;
+  }
+
+  document.addEventListener('paste', function (event) {
+    if (!event.target.matches('[data-homework-review-form] textarea[name="feedback"]')) return;
+    const images = Array.from(event.clipboardData?.items || [])
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'));
+    if (!images.length) return;
+    event.preventDefault();
+    const form = event.target.form;
+    const input = form.querySelector('[data-homework-attachment-input]');
+    const state = form.querySelector('[data-ai-state]');
+    const pasted = images.map((item) => item.getAsFile()).filter(Boolean);
+    const files = [...input.files, ...pasted];
+    let error = '';
+    if (!pasted.length || images.some((item) => !screenshotTypes.includes(item.type))) error = '请粘贴 PNG、JPG 或 WebP 截图。';
+    else if (files.length > 5) error = '每条批注最多添加 5 个附件。';
+    else if (files.some((file) => file.size > 20 * 1024 * 1024)) error = '每个附件不能超过 20 MB。';
+    else if (files.reduce((total, file) => total + file.size, 0) > 50 * 1024 * 1024) error = '附件合计不能超过 50 MB。';
+    state.classList.toggle('is-error', Boolean(error));
+    state.textContent = error || '截图已添加，可继续输入文字。';
+    if (error) return;
+    const selection = new DataTransfer();
+    files.forEach((file) => selection.items.add(file));
+    input.files = selection.files;
+    syncReviewAttachments(input);
+  });
+
   document.addEventListener('change', function (event) {
     const input = event.target.closest('[data-homework-attachment-input]');
-    if (!input) return;
-    const form = input.closest('[data-homework-review-form]');
-    const list = form && form.querySelector('[data-homework-pending-files]');
-    if (!list) return;
-    list.replaceChildren();
-    for (const file of Array.from(input.files || [])) {
-      const item = document.createElement('li');
-      const size = file.size >= 1024 * 1024
-        ? `${(file.size / (1024 * 1024)).toFixed(1)} MB`
-        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
-      item.textContent = `${file.name} · ${size}`;
-      list.append(item);
+    if (input) syncReviewAttachments(input);
+  });
+  document.addEventListener('submit', function (event) {
+    const form = event.target;
+    if (!form.matches('[data-homework-review-form]')) return;
+    const feedback = form.querySelector('[name="feedback"]');
+    const input = form.querySelector('[data-homework-attachment-input]');
+    if (feedback.value.trim() || input.files.length) return;
+    event.preventDefault();
+    feedback.setCustomValidity('请输入文字或粘贴截图。');
+    feedback.reportValidity();
+  });
+  document.addEventListener('input', function (event) {
+    if (event.target.matches('[data-homework-review-form] textarea[name="feedback"]')) {
+      event.target.setCustomValidity('');
     }
-    list.hidden = !input.files?.length;
   });
 </script>
 {% include 'partials/dtoj_ai_default_model.html' %}

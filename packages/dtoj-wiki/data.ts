@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 type WikiArticle = {
     id: string;
     title: string;
@@ -20,6 +23,13 @@ export const wikiGroups: WikiGroup[] = [
         id: 'programming-environment',
         title: '编程环境',
         cells: [
+            {
+                id: 'scratchblocks-writing-guide',
+                title: 'Scratch 积木渲染编写规范',
+                summary: '在题面、题解和分步引导中正确编写积木代码，附单块展示、完整脚本和常见错误示例。',
+                source: '',
+                content: readFileSync(join(__dirname, 'scratchblocks-writing-guide.md'), 'utf8'),
+            },
             {
                 id: 'noi-linux-install',
                 title: 'NOI Linux 2.0 安装说明',

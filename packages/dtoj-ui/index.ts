@@ -2287,6 +2287,80 @@ class DtojHomeworkObjectivePaperHandler extends DtojDataHandler {
     }
 }
 
+/** Reuse the same hidden single-question documents for homework and classroom practice. */
+async function selectedObjectiveProblemIds(
+    domainId: string, pdoc: NonNullable<Awaited<ReturnType<typeof ProblemModel.get>>>,
+    questions: string[], uid: number, createdQuestionDocIds: number[],
+) {
+    let pids = [pdoc.docId];
+    if (typeof pdoc.config === 'object' && pdoc.config?.type === 'objective') {
+        const requested = questions.map((value) => value.trim()).filter(Boolean).map(Number);
+        if (!requested.length || requested.some((value) => !Number.isSafeInteger(value) || value < 1)) {
+            throw new ValidationError('questions');
+        }
+        const source = await ProblemModel.get(domainId, pdoc.docId, ProblemModel.PROJECTION_PUBLIC, true);
+        if (!source || source.html) throw new ValidationError('questions');
+        let sourceConfig: any;
+        let objectiveQuestions: ReturnType<typeof splitObjectiveQuestions>;
+        try {
+            sourceConfig = typeof source.config === 'string' ? yaml.load(source.config || '{}') : source.config;
+            if (sourceConfig?.type !== 'objective' || !sourceConfig.answers) throw new Error('invalid objective config');
+            objectiveQuestions = splitObjectiveQuestions(source.content, sourceConfig.answers);
+        } catch {
+            throw new ValidationError('questions');
+        }
+        const selected = [...new Set(requested)].sort((a, b) => a - b);
+        if (selected.some((number) => number > objectiveQuestions.length)) throw new ValidationError('questions');
+
+        pids = [];
+        for (const number of selected) {
+            const question = objectiveQuestions[number - 1];
+            const questionPid = `hwq${source.docId}q${number}`;
+            const questionTitle = `${source.title}（第${number}题）`;
+            const questionContent = JSON.stringify(question.content);
+            const questionConfig = yaml.dump({
+                ...sourceConfig,
+                answers: { 1: sourceConfig.answers[question.answerKey] },
+            }, { noRefs: true, lineWidth: -1 });
+            let questionDoc = await ProblemModel.get(domainId, questionPid, ProblemModel.PROJECTION_PUBLIC, true);
+            if (questionDoc) {
+                if (!questionDoc.hidden || questionDoc.title !== questionTitle
+                    || questionDoc.content !== questionContent || questionDoc.config !== questionConfig) {
+                    throw new ValidationError('questions');
+                }
+            } else {
+                const meta: { hidden: boolean, difficulty?: number } = { hidden: true };
+                if (typeof source.difficulty === 'number') meta.difficulty = source.difficulty;
+                const questionDocId = await ProblemModel.add(
+                    domainId, questionPid, questionTitle, questionContent, uid,
+                    source.tag || [], meta,
+                );
+                createdQuestionDocIds.push(questionDocId);
+                questionDoc = await ProblemModel.get(domainId, questionDocId, ProblemModel.PROJECTION_PUBLIC, true);
+            }
+            if (!questionDoc) throw new ProblemNotFoundError(domainId, questionPid);
+            const hasConfig = (questionDoc.data || []).some((file: any) => ['config.yaml', 'config.yml'].includes(String(file.name).toLowerCase()));
+            if (!hasConfig) {
+                await ProblemModel.addTestdata(domainId, questionDoc.docId, 'config.yaml', Buffer.from(questionConfig), uid);
+            }
+            const sourceFiles = new Set((source.additional_file || []).map((file: any) => file.name));
+            const refs = [...questionContent.matchAll(/file:\/\/([^\s)\\"]+)/g)];
+            const filenames = [...new Set(refs.map((match) => {
+                try { return decodeURIComponent(match[1].split(/[?#]/, 1)[0]).replace(/^\/+/, ''); } catch { return ''; }
+            }).filter((filename) => filename && sourceFiles.has(filename)))];
+            for (const filename of filenames) {
+                if ((questionDoc.additional_file || []).some((file: any) => file.name === filename)) continue;
+                const sourcePath = `problem/${domainId}/${source.docId}/additional_file/${filename}`;
+                const targetPath = `problem/${domainId}/${questionDoc.docId}/additional_file/${filename}`;
+                if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
+                await ProblemModel.addAdditionalFile(domainId, questionDoc.docId, filename, '', uid, true);
+            }
+            pids.push(questionDoc.docId);
+        }
+    }
+    return pids;
+}
+
 /**
  * 题目页侧栏的「添加作业」：给这道题现建一份作业，分给勾中的分组或同学。
  *
@@ -2314,72 +2388,7 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
         const penaltySince = addOneMonth(beginAt);
         const createdQuestionDocIds: number[] = [];
         try {
-            let homeworkPids = [pdoc.docId];
-            if (typeof pdoc.config === 'object' && pdoc.config?.type === 'objective') {
-                const requested = questions.map((value) => value.trim()).filter(Boolean).map(Number);
-                if (!requested.length || requested.some((value) => !Number.isSafeInteger(value) || value < 1)) {
-                    throw new ValidationError('questions');
-                }
-                const source = await ProblemModel.get(domainId, pdoc.docId, ProblemModel.PROJECTION_PUBLIC, true);
-                if (!source || source.html) throw new ValidationError('questions');
-                let sourceConfig: any;
-                let objectiveQuestions: ReturnType<typeof splitObjectiveQuestions>;
-                try {
-                    sourceConfig = typeof source.config === 'string' ? yaml.load(source.config || '{}') : source.config;
-                    if (sourceConfig?.type !== 'objective' || !sourceConfig.answers) throw new Error('invalid objective config');
-                    objectiveQuestions = splitObjectiveQuestions(source.content, sourceConfig.answers);
-                } catch {
-                    throw new ValidationError('questions');
-                }
-                const selected = [...new Set(requested)].sort((a, b) => a - b);
-                if (selected.some((number) => number > objectiveQuestions.length)) throw new ValidationError('questions');
-
-                homeworkPids = [];
-                for (const number of selected) {
-                    const question = objectiveQuestions[number - 1];
-                    const questionPid = `hwq${source.docId}q${number}`;
-                    const questionTitle = `${source.title}（第${number}题）`;
-                    const questionContent = JSON.stringify(question.content);
-                    const questionConfig = yaml.dump({
-                        ...sourceConfig,
-                        answers: { 1: sourceConfig.answers[question.answerKey] },
-                    }, { noRefs: true, lineWidth: -1 });
-                    let questionDoc = await ProblemModel.get(domainId, questionPid, ProblemModel.PROJECTION_PUBLIC, true);
-                    if (questionDoc) {
-                        if (!questionDoc.hidden || questionDoc.title !== questionTitle
-                            || questionDoc.content !== questionContent || questionDoc.config !== questionConfig) {
-                            throw new ValidationError('questions');
-                        }
-                    } else {
-                        const meta: { hidden: boolean, difficulty?: number } = { hidden: true };
-                        if (typeof source.difficulty === 'number') meta.difficulty = source.difficulty;
-                        const questionDocId = await ProblemModel.add(
-                            domainId, questionPid, questionTitle, questionContent, this.user._id,
-                            source.tag || [], meta,
-                        );
-                        createdQuestionDocIds.push(questionDocId);
-                        questionDoc = await ProblemModel.get(domainId, questionDocId, ProblemModel.PROJECTION_PUBLIC, true);
-                    }
-                    if (!questionDoc) throw new ProblemNotFoundError(domainId, questionPid);
-                    const hasConfig = (questionDoc.data || []).some((file: any) => ['config.yaml', 'config.yml'].includes(String(file.name).toLowerCase()));
-                    if (!hasConfig) {
-                        await ProblemModel.addTestdata(domainId, questionDoc.docId, 'config.yaml', Buffer.from(questionConfig), this.user._id);
-                    }
-                    const sourceFiles = new Set((source.additional_file || []).map((file: any) => file.name));
-                    const refs = [...questionContent.matchAll(/file:\/\/([^\s)\\"]+)/g)];
-                    const filenames = [...new Set(refs.map((match) => {
-                        try { return decodeURIComponent(match[1].split(/[?#]/, 1)[0]).replace(/^\/+/, ''); } catch { return ''; }
-                    }).filter((filename) => filename && sourceFiles.has(filename)))];
-                    for (const filename of filenames) {
-                        if ((questionDoc.additional_file || []).some((file: any) => file.name === filename)) continue;
-                        const sourcePath = `problem/${domainId}/${source.docId}/additional_file/${filename}`;
-                        const targetPath = `problem/${domainId}/${questionDoc.docId}/additional_file/${filename}`;
-                        if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
-                        await ProblemModel.addAdditionalFile(domainId, questionDoc.docId, filename, '', this.user._id, true);
-                    }
-                    homeworkPids.push(questionDoc.docId);
-                }
-            }
+            const homeworkPids = await selectedObjectiveProblemIds(domainId, pdoc, questions, this.user._id, createdQuestionDocIds);
             const tid = await ContestModel.add(
                 domainId,
                 await formatHomeworkTitle(domainId, title, this.user.displayName || this.user.uname, picked),
@@ -3132,7 +3141,8 @@ class DtojProblemAddClassroomHandler extends DtojDataHandler {
     @param('pid', Types.ProblemId)
     @param('lessonId', Types.ObjectId)
     @param('trid', Types.String, true)
-    async post(domainId: string, pid: string | number, lessonId: ObjectId, trid = '') {
+    @param('questions', Types.CommaSeperatedArray, true)
+    async post(domainId: string, pid: string | number, lessonId: ObjectId, trid = '', questions: string[] = []) {
         requireLessonTeacher(this);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new ProblemNotFoundError(domainId, pid);
@@ -3149,32 +3159,29 @@ class DtojProblemAddClassroomHandler extends DtojDataHandler {
         if (lesson.endAt <= now) {
             throw new ValidationError('lessonId', null, '这节课堂练习已结束，不能再添加题目。');
         }
-        const currentPids = [...new Set((lesson.pids || []).map(Number))];
-        if (!currentPids.includes(pdoc.docId) && currentPids.length >= 50) {
-            throw new ValidationError('lessonId', null, '这节课堂练习已达到 50 道题上限。');
-        }
-
-        if (!currentPids.includes(pdoc.docId)) {
+        const createdQuestionDocIds: number[] = [];
+        try {
+            const pids = await selectedObjectiveProblemIds(domainId, pdoc, questions, this.user._id, createdQuestionDocIds);
             const result = await db.collection(LESSON_COLL).updateOne({
                 _id: lessonId,
                 domainId,
-                endAt: { $gt: now },
-                pids: { $ne: pdoc.docId },
-                $expr: { $lt: [{ $size: { $ifNull: ['$pids', []] } }, 50] },
+                endAt: { $gt: new Date() },
+                $expr: { $lte: [{ $size: { $setUnion: [{ $ifNull: ['$pids', []] }, pids] } }, 50] },
             }, {
-                $addToSet: { pids: pdoc.docId },
-                $set: { updatedAt: now },
+                $addToSet: { pids: { $each: pids } },
+                $set: { updatedAt: new Date() },
             });
             if (!result.matchedCount) {
                 const latest = await db.collection(LESSON_COLL).findOne({ _id: lessonId, domainId });
                 if (!latest) throw new NotFoundError('classroom practice');
-                if (latest.endAt <= now) {
+                if (latest.endAt <= new Date()) {
                     throw new ValidationError('lessonId', null, '这节课堂练习已结束，不能再添加题目。');
                 }
-                if (!(latest.pids || []).includes(pdoc.docId) && (latest.pids || []).length >= 50) {
-                    throw new ValidationError('lessonId', null, '这节课堂练习已达到 50 道题上限。');
-                }
+                throw new ValidationError('questions', null, '添加后会超过课时 50 道题上限，请减少选题数量。');
             }
+        } catch (error) {
+            await Promise.allSettled(createdQuestionDocIds.map((docId) => ProblemModel.del(domainId, docId)));
+            throw error;
         }
 
         const query = /^[a-f\d]{24}$/i.test(trid) ? { trid } : {};
@@ -3504,27 +3511,29 @@ export async function apply(ctx: Context) {
     ctx.on('handler/after/ProblemDetail#get', async (that) => {
         const body = that.response.body as Record<string, any> | undefined;
         if (!body?.pdoc) return;
-        if (!that.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)) return;
+        const canCreateHomework = that.user.hasPerm(PERM.PERM_CREATE_HOMEWORK);
+        if (!canCreateHomework && !canManageGroups(that.user)) return;
         const beginAt = new Date();
-        body.hwAdd = {
+        if (canCreateHomework) body.hwAdd = {
             ...await homeworkAssignOptions(that.args.domainId),
             beginText: timeText(beginAt, that.user.timeZone),
             endText: timeText(addOneMonth(beginAt), that.user.timeZone),
         };
         if (body.pdoc.config?.type === 'objective') {
-            body.hwAdd.objective = true;
-            body.hwAdd.questions = [];
+            const picker = { objective: true, questions: [] as { number: number; preview: string }[], questionError: '' };
+            body.objectivePicker = picker;
             try {
                 const source = await ProblemModel.get(
                     that.args.domainId, body.pdoc.docId, ProblemModel.PROJECTION_PUBLIC, true,
                 );
                 if (!source || source.html) throw new Error('objective content cannot be split');
                 const config = typeof source.config === 'string' ? yaml.load(source.config || '{}') as any : source.config as any;
-                body.hwAdd.questions = splitObjectiveQuestions(source.content, config?.answers || {})
+                picker.questions = splitObjectiveQuestions(source.content, config?.answers || {})
                     .map(({ number, preview }) => ({ number, preview }));
             } catch {
-                body.hwAdd.questionError = '这份客观题的题号、题面或答案配置无法自动拆分，请先检查题目内容和评测设置。';
+                picker.questionError = '这份客观题的题号、题面或答案配置无法自动拆分，请先检查题目内容和评测设置。';
             }
+            if (body.hwAdd) Object.assign(body.hwAdd, picker);
         }
     });
 

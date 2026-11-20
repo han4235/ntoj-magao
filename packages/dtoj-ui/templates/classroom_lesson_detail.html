@@ -104,8 +104,8 @@
           <div class="dtoj-classroom-eyebrow"><span class="dtoj-classroom-group">{{ group }}</span><span class="dtoj-classroom-kind">课堂练习</span><span class="dtoj-classroom-state" data-state="{{ stateKey }}">{{ state }}</span></div>
           <div class="dtoj-classroom-title-row">
             <h1 id="dtoj-classroom-title">{{ title }}</h1>
-            {% if canViewGroupProgress %}<a class="dtoj-classroom-score-link" href="{{ gradeUrl }}">批改作业</a>{% endif %}
-            {% if canViewGroupProgress %}<a class="dtoj-classroom-score-link" href="{{ scoreboardUrl }}">成绩查询 <span aria-hidden="true">→</span></a>{% endif %}
+            {% if canViewGroupProgress and stateKey != "soon" %}<a class="dtoj-classroom-score-link" href="{{ gradeUrl }}">批改作业</a>{% endif %}
+            {% if canViewGroupProgress and stateKey != "soon" %}<a class="dtoj-classroom-score-link" href="{{ scoreboardUrl }}">成绩查询 <span aria-hidden="true">→</span></a>{% endif %}
             {% if canCreateHomeworkFromLesson %}<a class="dtoj-classroom-convert-link" href="{{ homeworkCreateUrl }}">转为作业</a>{% endif %}
           </div>
           <p class="dtoj-classroom-dates"><span><b>开始</b> {{ start }}</span><span><b>结束</b> {{ end }}</span></p>

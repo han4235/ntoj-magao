@@ -398,6 +398,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (unknownClassGroup) throw new NotAssignedError(unknownClassGroup);
         const attended = loggedIn ? await myAttendedHomeworkIds(domainId, this.user._id) : new Set<string>();
         const tz = this.user.timeZone || 'Asia/Shanghai';
+        const canPreviewClassroom = (isAdmin || isTeacher) && canManageGroups(this.user);
 
         // 学生看所属小组，教师看自己管理的小组，管理员看全部小组；开课后持续可见。
         // 学生的训练章节课时一开放就自动加入课程；TrainingModel.enroll 对重复参加有幂等保护。
@@ -405,10 +406,11 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         let classroomRefreshAt: number | null = null;
         let classFrom = classFromDate;
         let classTo = classToDate;
-        const classTodayDefault = !classFrom && !classTo;
-        if (classTodayDefault) {
-            classFrom = moment().tz(tz).format('YYYY-MM-DD');
-            classTo = classFrom;
+        const classWeekDefault = !classFrom && !classTo;
+        if (classWeekDefault) {
+            const week = moment().tz(tz);
+            classFrom = week.clone().startOf('isoWeek').format('YYYY-MM-DD');
+            classTo = week.endOf('isoWeek').format('YYYY-MM-DD');
         }
         if (classFrom && classTo && classFrom > classTo) [classFrom, classTo] = [classTo, classFrom];
         if (loggedIn && classroomGroups.length) {
@@ -423,7 +425,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             const classroomFilter: Record<string, any> = {
                 domainId,
                 group: { $in: selectedClassGroups },
-                startAt: { $lte: now },
+                ...(!canPreviewClassroom ? { startAt: { $lte: now } } : {}),
             };
             const classFromAt = classFrom ? moment.tz(classFrom, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
             const classToAt = classTo ? moment.tz(classTo, 'YYYY-MM-DD', tz).endOf('day').toDate() : null;
@@ -437,7 +439,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             }
             const activeDocs = await db.collection(LESSON_COLL).find(classroomFilter)
                 .sort({ startAt: -1 }).toArray();
-            const upcoming = await db.collection(LESSON_COLL).find({
+            const upcoming = canPreviewClassroom ? [] : await db.collection(LESSON_COLL).find({
                 domainId,
                 group: { $in: selectedClassGroups },
                 startAt: { $gt: now },
@@ -470,6 +472,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                     id: lesson._id,
                     title: lesson.title,
                     group: lesson.group,
+                    upcoming: lesson.startAt > now,
                     start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
                     end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
                     trainingId: training?.docId,
@@ -746,7 +749,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             classTeacher,
             homeworkStatus,
             homeworkScroll: homeworkScrollPick,
-            classTodayDefault,
+            classWeekDefault,
+            canPreviewClassroom,
             classroomGroups,
             showClassroom: loggedIn,
             hwSelfOnly: !canViewAll && loggedIn,
@@ -866,16 +870,17 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
     }).sort((a, b) => (b.done - a.done) || (b.submitted - a.submitted) || (a.uid - b.uid));
 }
 
-/** 学生查看已开放课时的个人练习进度；仅返回当前登录者自己的题目状态。 */
+/** 学生查看已开放课时；管理该组的教师可以提前查看题单。 */
 class DtojClassroomLessonHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
     async get(domainId: string, id: ObjectId) {
         const lesson = await db.collection(LESSON_COLL).findOne({ _id: id, domainId });
-        if (!lesson || lesson.startAt > new Date()) throw new NotAssignedError('classroom practice', id);
+        if (!lesson) throw new NotAssignedError('classroom practice', id);
 
         const groups = await myHomeworkGroups(domainId, this.user._id);
         const managedGroups = await manageableGroups(domainId, this.user);
         const managedGroup = managedGroups.find((group) => group.name === lesson.group);
+        if (lesson.startAt > new Date() && !managedGroup) throw new NotAssignedError('classroom practice', id);
         const canViewGroupProgress = !!managedGroup
             || this.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD);
         if (!groups.includes(lesson.group) && !canViewGroupProgress) {

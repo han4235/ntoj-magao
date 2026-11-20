@@ -235,27 +235,27 @@
                     {% else %}
                     <p class="dtoj-hg-code-note">此提交未内嵌代码或附件，请打开评测记录查看。</p>
                     {% endif %}
-                    {% if submission.review %}
+                    {% for reviewEntry in submission.reviewEntries %}
                     <div class="dtoj-hg-saved">
-                      <strong>{{ '教师确认通过' if submission.review.outcome == 'accepted' else '教师要求订正' }} · 此次提交的批注</strong>
-                      <div class="typo richmedia dtoj-hg-saved-content">{{ submission.review.feedback|markdown|safe }}</div>
-                      {% if submission.review.attachments and submission.review.attachments.length %}
+                      <strong>{{ '教师确认通过' if reviewEntry.outcome == 'accepted' else '教师要求订正' }} · 第 {{ loop.index }} 条批注</strong>
+                      <div class="typo richmedia dtoj-hg-saved-content">{{ reviewEntry.feedback|markdown|safe }}</div>
+                      {% if reviewEntry.attachments and reviewEntry.attachments.length %}
                       <div class="dtoj-hg-existing-attachments">
                         <strong>已发送给学生的附件</strong>
                         <ul>
-                          {% for attachment in submission.review.attachments %}
+                          {% for attachment in reviewEntry.attachments %}
                           <li><a href="{{ url(gradeAttachmentRoute or 'homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=submission.rid, aid=attachment.id) }}">{{ attachment.filename }}</a></li>
                           {% endfor %}
                         </ul>
                       </div>
                       {% endif %}
                     </div>
-                    {% endif %}
+                    {% endfor %}
                     <form class="dtoj-hg-review" method="POST" enctype="multipart/form-data" action="{{ gradeSaveUrl or url('homework_grade_save', tid=tdoc.docId) }}" data-homework-review-form>
                       <input type="hidden" name="uid" value="{{ selected.uid }}">
                       <input type="hidden" name="pid" value="{{ problem.pid }}">
                       <input type="hidden" name="rid" value="{{ submission.rid }}">
-                      <input type="hidden" name="source" value="{{ submission.review.source if submission.review else 'manual' }}" data-review-source>
+                      <input type="hidden" name="source" value="manual" data-review-source>
                       <label class="dtoj-hg-review-outcome">教师结论
                         <select name="outcome" required>
                           <option value="" disabled{% if not submission.review %} selected{% endif %}>选择教师结论</option>
@@ -264,7 +264,7 @@
                         </select>
                       </label>
                       <label class="dtoj-hg-review-feedback">批改意见
-                        <textarea name="feedback" maxlength="20000" required placeholder="写清楚错误位置、原因或下一步提示……">{{ submission.review.feedback if submission.review else '' }}</textarea>
+                        <textarea name="feedback" maxlength="20000" required placeholder="写清楚错误位置、原因或下一步提示……"></textarea>
                       </label>
                       <div class="dtoj-hg-review-actions">
                         {% if submission.codeAvailable and not submission.isAccepted %}
@@ -283,22 +283,9 @@
                         <button class="dtoj-hg-button" type="button" data-homework-add-attachment>添加附件</button>
                       </div>
                       <div class="dtoj-hg-review-footer">
-                        {% if submission.review and submission.review.attachments and submission.review.attachments.length %}
-                        <div class="dtoj-hg-existing-attachments">
-                          <strong>已发送给学生的附件（勾选后随本次保存移除）</strong>
-                          <ul>
-                            {% for attachment in submission.review.attachments %}
-                            <li>
-                              <a href="{{ url(gradeAttachmentRoute or 'homework_review_attachment', tid=tdoc.docId, uid=selected.uid, pid=problem.pid, rid=submission.rid, aid=attachment.id) }}">{{ attachment.filename }}</a>
-                              <label><input type="checkbox" name="removeAttachments" value="{{ attachment.id }}"> 移除</label>
-                            </li>
-                            {% endfor %}
-                          </ul>
-                        </div>
-                        {% endif %}
-                        <p class="dtoj-hg-add-attachment-hint">保存批改后发送给这位同学；最多 5 个附件，每个不超过 20 MB。</p>
+                        <p class="dtoj-hg-add-attachment-hint">每次发送会新增一条批注；每条最多 5 个附件，每个不超过 20 MB。</p>
                         <ul class="dtoj-hg-pending-attachments" data-homework-pending-files aria-live="polite" hidden></ul>
-                        <button class="dtoj-hg-button is-primary" type="submit">保存本次批改</button>
+                        <button class="dtoj-hg-button is-primary" type="submit">发送批注</button>
                         <span class="dtoj-hg-ai-state" aria-live="polite" data-ai-state></span>
                       </div>
                     </form>
@@ -357,7 +344,6 @@
         body: (() => {
           const data = new FormData(form);
           data.delete('attachments');
-          data.delete('removeAttachments');
           return data;
         })(),
       });

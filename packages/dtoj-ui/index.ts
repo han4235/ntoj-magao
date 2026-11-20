@@ -1024,6 +1024,10 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             attemptedCount,
             total: problems.length,
             progress: problems.length ? Math.round(acceptedCount * 100 / problems.length) : 0,
+            objectivePaperAvailable: !!managedGroup
+                && (managesAllGroups(this.user) || lesson.owner === this.user._id)
+                && (await classroomSingleObjectiveProblems(domainId, pids)).length >= 2,
+            objectivePaperMerged: !!managedGroup && this.request.query.objectivePaper === 'merged',
             canViewGroupProgress,
             groupMemberCount: rosterUids.length,
             groupProgress: groupProgress ? {
@@ -2152,6 +2156,131 @@ class DtojHomeworkProblemAssigneesHandler extends DtojDataHandler {
     }
 }
 
+async function saveObjectivePaper(
+    domainId: string, paperPid: string, title: string,
+    groupedProblems: Awaited<ReturnType<typeof homeworkObjectiveProblems>>,
+    objectiveProblems: Awaited<ReturnType<typeof homeworkObjectiveProblems>>,
+    paperTag: string, uid: number, createdPaperIds: number[],
+) {
+    const sources: { title: string, content: string, answers: Record<string, unknown> }[] = [];
+    const fileCopies: { sourceDocId: number, sourceName: string, targetName: string }[] = [];
+    try {
+        for (const pdoc of groupedProblems) {
+            if (pdoc.html) throw new Error(`${pdoc.title}: HTML 题面不能自动合并`);
+            const sourceIndex = objectiveProblems.findIndex((item: any) => item.docId === pdoc.docId);
+            const rewritten = rewriteObjectiveFileRefs(pdoc.content, pdoc, sourceIndex);
+            fileCopies.push(...rewritten.copies.map((file) => ({ sourceDocId: pdoc.docId, ...file })));
+            sources.push({ title: pdoc.title, content: rewritten.content, answers: pdoc.objectiveConfig.answers });
+        }
+    } catch (error: any) {
+        throw new ValidationError('pid', null, `理论题准备失败：${error?.message || '题面或评测配置无法读取'}`);
+    }
+    let combined: ReturnType<typeof combineObjectiveProblems>;
+    try {
+        combined = combineObjectiveProblems(sources);
+    } catch (error: any) {
+        throw new ValidationError('pid', null, `理论题无法自动合并：${error?.message || '题号、题面或答案配置不匹配'}`);
+    }
+
+    const content = combined.content;
+    const config = yaml.dump({ type: 'objective', answers: combined.answers }, { noRefs: true, lineWidth: -1 });
+    const tags = [...new Set(groupedProblems.flatMap((pdoc: any) => pdoc.tag || [])
+        .concat(['理论试卷', paperTag]))];
+    const existingPaper = await ProblemModel.get(domainId, paperPid, ProblemModel.PROJECTION_PUBLIC, true);
+    let paperDocId = existingPaper?.docId || 0;
+    if (existingPaper) {
+        if (!existingPaper.hidden || existingPaper.content !== content
+            || (existingPaper.config && existingPaper.config !== config)) {
+            throw new ValidationError('pid', null, '试卷编号已被其他题目占用，请联系管理员处理。');
+        }
+        if (existingPaper.title !== title
+            || JSON.stringify(existingPaper.tag || []) !== JSON.stringify(tags)) {
+            await ProblemModel.edit(domainId, existingPaper.docId, { title, tag: tags });
+        }
+    } else {
+        const difficulty = groupedProblems.find((pdoc: any) => Number.isSafeInteger(pdoc.difficulty))?.difficulty;
+        paperDocId = await ProblemModel.add(
+            domainId, paperPid, title, content, uid, tags,
+            { hidden: true, ...(difficulty ? { difficulty } : {}) },
+        );
+        createdPaperIds.push(paperDocId);
+    }
+
+    const paperDoc = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
+    if (!paperDoc) throw new ProblemNotFoundError(domainId, paperPid);
+    // addTestdata's config sync runs through an event listener; explicitly update the
+    // document here so the verification below never races that asynchronous write.
+    await ProblemModel.addTestdata(domainId, paperDocId, 'config.yaml', Buffer.from(config), uid);
+    await ProblemModel.edit(domainId, paperDocId, { config });
+    for (const file of fileCopies) {
+        const sourcePath = `problem/${domainId}/${file.sourceDocId}/additional_file/${file.sourceName}`;
+        const targetPath = `problem/${domainId}/${paperDocId}/additional_file/${file.targetName}`;
+        if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
+        if (!(paperDoc.additional_file || []).some((item: any) => item.name === file.targetName)) {
+            await ProblemModel.addAdditionalFile(domainId, paperDocId, file.targetName, '', uid, true);
+        }
+    }
+    const verifiedPaper = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
+    if (!verifiedPaper || !verifiedPaper.hidden || verifiedPaper.title !== title
+        || verifiedPaper.content !== content || verifiedPaper.config !== config) {
+        throw new ValidationError('pid', null, '合成试卷保存后校验失败，请稍后重试。');
+    }
+    return paperDocId;
+}
+
+async function classroomSingleObjectiveProblems(domainId: string, pids: number[]) {
+    return (await homeworkObjectiveProblems(domainId, { pids })).filter((problem) => (
+        !problem.html && Object.keys(problem.objectiveConfig.answers).length === 1
+        && !(problem.tag || []).includes('理论试卷')
+    ));
+}
+
+class DtojClassroomObjectivePaperHandler extends DtojDataHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const lesson = await lessonEditDoc(domainId, this, id);
+        const group = (await manageableGroups(domainId, this.user)).find((item) => item.name === lesson.group);
+        if (!group) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+        const problems = await classroomSingleObjectiveProblems(domainId, lesson.pids);
+        if (problems.length < 2) throw new ValidationError('pid', null, '至少需要两道单独的理论题才能合并。');
+        const pids = problems.map((problem) => problem.docId);
+        const selected = new Set(pids);
+        const hasProgress = async () => {
+            const records = await RecordModel.getMulti(domainId, {
+                uid: { $in: group.uids || [] }, pid: { $in: pids },
+            }, { projection: { _id: 1 } }).limit(1).toArray();
+            return records.length > 0 || !!await db.collection('dtoj_homework_review').findOne({
+                domainId, tid: id, pid: { $in: pids },
+            }, { projection: { _id: 1 } });
+        };
+        const checkProgress = async () => {
+            if (await hasProgress()) throw new ValidationError('pid', null, '这些理论题已有学生提交或批注，不能直接合并。');
+        };
+        await checkProgress();
+
+        const createdPaperIds: number[] = [];
+        try {
+            const paperId = await saveObjectivePaper(
+                domainId, `clpaper${new ObjectId().toHexString()}`,
+                truncateUtf8(`${lesson.title}（理论试卷）`, 240), problems, problems,
+                '课堂理论试卷', this.user._id, createdPaperIds,
+            );
+            const updated = lesson.pids.filter((pid) => !selected.has(pid));
+            updated.splice(lesson.pids.findIndex((pid) => selected.has(pid)), 0, paperId);
+            await checkProgress();
+            const result = await db.collection(LESSON_COLL).updateOne(
+                { _id: id, domainId, pids: lesson.pids, owner: lesson.owner, group: lesson.group },
+                { $set: { pids: updated, updatedAt: new Date() } },
+            );
+            if (!result.matchedCount) throw new ValidationError('pid', null, '课堂练习刚刚发生变化，请刷新后重试。');
+        } catch (error) {
+            await Promise.allSettled(createdPaperIds.map((paperId) => ProblemModel.del(domainId, paperId)));
+            throw error;
+        }
+        this.response.redirect = this.url('dtoj_classroom_lesson', { id, query: { objectivePaper: 'merged' } });
+    }
+}
+
 /** 把作业里的客观理论题按完成名单合成客观题试卷，老师批改和学生提交都按试卷版本记录。 */
 class DtojHomeworkObjectivePaperHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
@@ -2182,72 +2311,12 @@ class DtojHomeworkObjectivePaperHandler extends DtojDataHandler {
             const paperDocIds: number[] = [];
             for (const [groupIndex, group] of groups.entries()) {
                 const groupedProblems = objectiveProblems.filter((pdoc: any) => group.pids.includes(pdoc.docId));
-                const sources: { title: string, content: string, answers: Record<string, unknown> }[] = [];
-                const fileCopies: { sourceDocId: number, sourceName: string, targetName: string }[] = [];
-                try {
-                    for (const pdoc of groupedProblems) {
-                        if (pdoc.html) throw new Error(`${pdoc.title}: HTML 题面不能自动合并`);
-                        const sourceIndex = objectiveProblems.findIndex((item: any) => item.docId === pdoc.docId);
-                        const rewritten = rewriteObjectiveFileRefs(pdoc.content, pdoc, sourceIndex);
-                        fileCopies.push(...rewritten.copies.map((file) => ({ sourceDocId: pdoc.docId, ...file })));
-                        sources.push({ title: pdoc.title, content: rewritten.content, answers: pdoc.objectiveConfig.answers });
-                    }
-                } catch (error: any) {
-                    throw new ValidationError('pid', null, `理论题准备失败：${error?.message || '题面或评测配置无法读取'}`);
-                }
-                let combined: ReturnType<typeof combineObjectiveProblems>;
-                try {
-                    combined = combineObjectiveProblems(sources);
-                } catch (error: any) {
-                    throw new ValidationError('pid', null, `理论题无法自动合并：${error?.message || '题号、题面或答案配置不匹配'}`);
-                }
-
-                const paperPid = objectivePaperPid(tid, group.pids);
-                const existingPaper = await ProblemModel.get(domainId, paperPid, ProblemModel.PROJECTION_PUBLIC, true);
                 const titleSuffix = groups.length > 1 ? `（理论试卷·版本${groupIndex + 1}）` : '（理论试卷）';
                 const title = truncateUtf8(`${tdoc.title}${titleSuffix}`, 240);
-                const content = combined.content;
-                const config = yaml.dump({ type: 'objective', answers: combined.answers }, { noRefs: true, lineWidth: -1 });
-                const tags = [...new Set(groupedProblems.flatMap((pdoc: any) => pdoc.tag || [])
-                    .concat(['理论试卷', '作业理论试卷']))];
-                let paperDocId = existingPaper?.docId || 0;
-                if (existingPaper) {
-                    if (!existingPaper.hidden || existingPaper.content !== content
-                        || (existingPaper.config && existingPaper.config !== config)) {
-                        throw new ValidationError('pid', null, '试卷编号已被其他题目占用，请联系管理员处理。');
-                    }
-                    if (existingPaper.title !== title
-                        || JSON.stringify(existingPaper.tag || []) !== JSON.stringify(tags)) {
-                        await ProblemModel.edit(domainId, existingPaper.docId, { title, tag: tags });
-                    }
-                } else {
-                    const difficulty = groupedProblems.find((pdoc: any) => Number.isSafeInteger(pdoc.difficulty))?.difficulty;
-                    paperDocId = await ProblemModel.add(
-                        domainId, paperPid, title, content, this.user._id, tags,
-                        { hidden: true, ...(difficulty ? { difficulty } : {}) },
-                    );
-                    createdPaperIds.push(paperDocId);
-                }
-
-                const paperDoc = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
-                if (!paperDoc) throw new ProblemNotFoundError(domainId, paperPid);
-                // addTestdata's config sync runs through an event listener; explicitly update the
-                // document here so the verification below never races that asynchronous write.
-                await ProblemModel.addTestdata(domainId, paperDocId, 'config.yaml', Buffer.from(config), this.user._id);
-                await ProblemModel.edit(domainId, paperDocId, { config });
-                for (const file of fileCopies) {
-                    const sourcePath = `problem/${domainId}/${file.sourceDocId}/additional_file/${file.sourceName}`;
-                    const targetPath = `problem/${domainId}/${paperDocId}/additional_file/${file.targetName}`;
-                    if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
-                    if (!(paperDoc.additional_file || []).some((item: any) => item.name === file.targetName)) {
-                        await ProblemModel.addAdditionalFile(domainId, paperDocId, file.targetName, '', this.user._id, true);
-                    }
-                }
-                const verifiedPaper = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
-                if (!verifiedPaper || !verifiedPaper.hidden || verifiedPaper.title !== title
-                    || verifiedPaper.content !== content || verifiedPaper.config !== config) {
-                    throw new ValidationError('pid', null, '合成试卷保存后校验失败，请稍后重试。');
-                }
+                const paperDocId = await saveObjectivePaper(
+                    domainId, objectivePaperPid(tid, group.pids), title, groupedProblems,
+                    objectiveProblems, '作业理论试卷', this.user._id, createdPaperIds,
+                );
                 paperDocIds.push(paperDocId);
             }
 
@@ -3431,6 +3500,8 @@ export async function apply(ctx: Context) {
     // 作业列表按「只看自己的作业」重写过滤条件，见 DtojHomeworkMainHandler
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
     dropEarlierRoutes(ctx, ['/homework']);
+    ctx.Route('dtoj_classroom_objective_paper', '/homework/classroom/:id/objective-paper',
+        DtojClassroomObjectivePaperHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_classroom_lesson', '/homework/classroom/:id', DtojClassroomLessonHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route(
         'dtoj_classroom_scoreboard', '/homework/classroom/:id/scoreboard',

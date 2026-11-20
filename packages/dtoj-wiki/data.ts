@@ -7,6 +7,7 @@ type WikiArticle = {
     summary: string;
     source: string;
     content: string;
+    scratchPreview?: boolean;
 };
 
 type WikiGroup = {
@@ -18,6 +19,14 @@ type WikiGroup = {
 const articleImage = (problemId: number, file: string, alt: string) =>
     `![${alt}](https://hydro.ac/d/magaont/p/${problemId}/file/${file})`;
 
+function scratchGuide() {
+    const source = readFileSync(join(__dirname, 'scratchblocks-writing-guide.md'), 'utf8');
+    // Keep the examples copyable beside the SVG preview. Ignore fences inside Markdown examples.
+    return source.replace(/^````markdown\n[\s\S]*?^````$|^```scratchblocks\n[\s\S]*?^```$/gm, (example) => (
+        example.startsWith('````') ? example : ['````markdown', example, '````', '', example].join('\n')
+    ));
+}
+
 export const wikiGroups: WikiGroup[] = [
     {
         id: 'programming-environment',
@@ -26,9 +35,10 @@ export const wikiGroups: WikiGroup[] = [
             {
                 id: 'scratchblocks-writing-guide',
                 title: 'Scratch 积木渲染编写规范',
-                summary: '在题面、题解和分步引导中正确编写积木代码，附单块展示、完整脚本和常见错误示例。',
+                summary: 'Scratchblocks 中文语法、可复制源码、渲染预览和按类别排列的积木速查表。',
                 source: '',
-                content: readFileSync(join(__dirname, 'scratchblocks-writing-guide.md'), 'utf8'),
+                scratchPreview: true,
+                content: scratchGuide(),
             },
             {
                 id: 'noi-linux-install',

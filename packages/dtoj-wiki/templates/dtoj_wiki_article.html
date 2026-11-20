@@ -2,6 +2,10 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_style.html" %}
+{% if scratchPreview %}
+<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
+<script defer src="/static/scratchblocks/solution.js?v=4"></script>
+{% endif %}
 <style>
   .dtoj-wiki-article-shell { max-width: 1100px; margin: 0 auto; }
   .dtoj-wiki-crumb { display: flex; align-items: center; gap: 9px; margin: 0 0 14px; color: var(--muted); font-size: 14px; font-weight: 700; }
@@ -12,6 +16,21 @@
   .dtoj-wiki-article-head h1 { margin: 8px 0 10px; font-size: clamp(25px, 3vw, 36px); font-weight: 800; letter-spacing: -.035em; line-height: 1.25; }
   .dtoj-wiki-article-head p { max-width: 75ch; margin: 0; color: var(--muted); line-height: 1.7; }
   .dtoj-wiki-article-body { padding: clamp(22px, 3.5vw, 42px); }
+  .dtoj-wiki-article-body.has-toc { display: grid; grid-template-columns: minmax(180px, 220px) minmax(0, 1fr); gap: clamp(20px, 3vw, 36px); align-items: start; }
+  .dtoj-wiki-toc { position: sticky; top: 80px; max-height: calc(100vh - 100px); overflow: auto; padding: 0 12px 0 0; border-right: 1px solid var(--line); }
+  .dtoj-wiki-toc summary { color: var(--ink-2); font-weight: 800; cursor: pointer; }
+  .dtoj-wiki-toc ul { margin: 10px 0 0; padding: 0; list-style: none; }
+  .dtoj-wiki-toc a { display: block; padding: 4px 6px; border-radius: 5px; color: var(--ink-2); font-size: 13px; line-height: 1.5; }
+  .dtoj-wiki-toc a:hover, .dtoj-wiki-toc a:focus-visible, .dtoj-wiki-toc a[aria-current] { color: var(--accent); background: var(--wash, #f1f6fa); }
+  .dtoj-wiki-toc .toc-sub a { padding-left: 18px; }
+  .dtoj-wiki-content :is(h2, h3, h4)[id] { scroll-margin-top: 88px; }
+  @media (prefers-reduced-motion: no-preference) {
+    html:has(.dtoj-wiki-article-body.has-toc) { scroll-behavior: smooth; }
+  }
+  @media (max-width: 760px) {
+    .dtoj-wiki-article-body.has-toc { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-wiki-toc { position: static; max-height: 40vh; padding: 0 0 12px; border-right: 0; border-bottom: 1px solid var(--line); }
+  }
   .dtoj-wiki-content { max-width: 82ch; margin: 0 auto; font-size: 16px; line-height: 1.85; overflow-wrap: anywhere; }
   .dtoj-wiki-content h2 { margin: 34px 0 14px; padding-bottom: 9px; border-bottom: 1px solid var(--line); font-size: 22px; line-height: 1.35; }
   .dtoj-wiki-content h2:first-child { margin-top: 0; }
@@ -37,6 +56,13 @@
           </div>
         </header>
         <div class="dtoj-wiki-article-body">
+          <nav class="dtoj-wiki-toc" aria-label="文章目录" hidden>
+            <details open>
+              <summary>本文目录</summary>
+              <ul></ul>
+            </details>
+          </nav>
+          <div>
           <div class="dtoj-wiki-content typo">{{ content | markdown | safe }}</div>
           {% if source %}
           <footer class="dtoj-wiki-source">
@@ -44,10 +70,40 @@
             <a href="{{ source }}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a>
           </footer>
           {% endif %}
+          </div>
         </div>
       </article>
       <p class="dtoj-back"><a href="{{ url('wiki_main') }}" data-dtoj-back-fallback="{{ url('wiki_main') }}">返回 Wiki 索引</a></p>
     </div>
   </div>
 </div>
+<script>
+  (() => {
+    const toc = document.querySelector('.dtoj-wiki-toc');
+    const headings = toc.parentElement.querySelectorAll('.dtoj-wiki-content :is(h2, h3, h4)[id]');
+    if (!headings.length) return;
+    const list = toc.querySelector('ul');
+    headings.forEach((heading) => {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      item.classList.toggle('toc-sub', heading.tagName !== 'H2');
+      link.href = '#' + heading.id;
+      link.textContent = heading.textContent.trim();
+      item.appendChild(link);
+      list.appendChild(item);
+    });
+    const updateCurrent = () => {
+      const hash = location.hash;
+      list.querySelectorAll('a').forEach((link) => {
+        if (hash && link.hash === hash) link.setAttribute('aria-current', 'location');
+        else link.removeAttribute('aria-current');
+      });
+    };
+    if (matchMedia('(max-width: 760px)').matches) toc.querySelector('details').open = false;
+    toc.hidden = false;
+    toc.parentElement.classList.add('has-toc');
+    window.addEventListener('hashchange', updateCurrent);
+    updateCurrent();
+  })();
+</script>
 {% endblock %}

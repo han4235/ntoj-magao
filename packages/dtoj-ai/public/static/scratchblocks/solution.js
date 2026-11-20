@@ -39,7 +39,7 @@
   }
 
   async function render() {
-    var blocks = Array.from(document.querySelectorAll('.dtoj-solution-body pre > code, .problem-content pre > code.language-scratchblocks'))
+    var blocks = Array.from(document.querySelectorAll('.dtoj-solution-body pre > code, .problem-content pre > code.language-scratchblocks, .dtoj-wiki-content pre > code.language-scratchblocks'))
       .filter(function (code) {
         return code.classList.contains('language-scratchblocks')
           || (code.classList.contains('language-text') && /当绿旗被点击/.test(code.textContent));

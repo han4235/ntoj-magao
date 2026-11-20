@@ -445,6 +445,15 @@
         {% endif %}
       </header>
 
+      {% if isAdmin %}
+      <form id="dtoj-default-teacher-form" method="post" action="{{ url('homework_main') }}" hidden>
+        <input type="hidden" name="teacherSection" value="homework">
+      </form>
+      <form id="dtoj-classroom-default-teacher-form" method="post" action="{{ url('homework_main') }}" hidden>
+        <input type="hidden" name="teacherSection" value="classroom">
+      </form>
+      {% endif %}
+
       {% if showClassroom %}
       <section class="dtoj-classroom" aria-labelledby="dtoj-classroom-title">
         <header class="dtoj-classroom-head">
@@ -453,7 +462,7 @@
         </header>
         <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
           {% if q %}<input type="hidden" name="q" value="{{ q }}">{% endif %}
-          {% if teacher %}<input type="hidden" name="teacher" value="{{ teacher }}">{% endif %}
+          {% if isAdmin %}<input type="hidden" name="teacher" value="{{ teacher or 0 }}">{% endif %}
           {% for name in group %}<input type="hidden" name="group" value="{{ name }}">{% endfor %}
           {% if from %}<input type="hidden" name="from" value="{{ from }}">{% endif %}
           {% if to %}<input type="hidden" name="to" value="{{ to }}">{% endif %}
@@ -464,8 +473,12 @@
               <div class="dtoj-hw-tag-row">
                 <span class="dtoj-hw-tag-label">教师</span>
                 <div class="dtoj-hw-tag-options" role="group" aria-label="按教师筛选课堂练习">
+                  <button type="submit" form="dtoj-classroom-default-teacher-form" name="defaultTeacher"
+                    value="{{ classTeacher or 0 }}" class="dtoj-hw-chip dtoj-hw-filter-submit{% if classroomDefaultTeacher %} is-selected{% endif %}"
+                    data-default-teacher="classroom" title="{% if classroomDefaultTeacher %}已设置默认教师；点击保存当前选择{% else %}将当前选择保存为默认教师{% endif %}" aria-label="将当前选择保存为默认教师">默认</button>
+                  <span data-default-teacher-status role="status" hidden></span>
                   <label class="dtoj-hw-chip{% if not classTeacher %} is-selected{% endif %}">
-                    <input type="radio" name="classTeacher" value="" data-filter-teacher{% if not classTeacher %} checked{% endif %}>
+                    <input type="radio" name="classTeacher" value="0" data-filter-teacher{% if not classTeacher %} checked{% endif %}>
                     <span>全部</span>
                   </label>
                   {% for t in teacherOptions %}
@@ -587,7 +600,7 @@
           {% for name in classGroup %}<input type="hidden" name="classGroup" value="{{ name }}">{% endfor %}
           {% if classFrom %}<input type="hidden" name="classFrom" value="{{ classFrom }}">{% endif %}
           {% if classTo %}<input type="hidden" name="classTo" value="{{ classTo }}">{% endif %}
-          {% if classTeacher %}<input type="hidden" name="classTeacher" value="{{ classTeacher }}">{% endif %}
+          {% if isAdmin %}<input type="hidden" name="classTeacher" value="{{ classTeacher or 0 }}">{% endif %}
           <input type="hidden" name="homeworkScroll" value="{{ homeworkScroll }}" data-homework-scroll>
           <input type="hidden" name="homeworkStatusSet" value="1">
           <div class="dtoj-fields">
@@ -596,8 +609,12 @@
               <div class="dtoj-hw-tag-row">
                 <span class="dtoj-hw-tag-label">教师</span>
                 <div class="dtoj-hw-tag-options" role="group" aria-label="按教师筛选">
+                  <button type="submit" form="dtoj-default-teacher-form" name="defaultTeacher"
+                    value="{{ teacher or 0 }}" class="dtoj-hw-chip dtoj-hw-filter-submit{% if defaultTeacher %} is-selected{% endif %}"
+                    data-default-teacher="homework" title="{% if defaultTeacher %}已设置默认教师；点击保存当前选择{% else %}将当前选择保存为默认教师{% endif %}" aria-label="将当前选择保存为默认教师">默认</button>
+                  <span data-default-teacher-status role="status" hidden></span>
                   <label class="dtoj-hw-chip{% if not teacher %} is-selected{% endif %}">
-                    <input type="radio" name="teacher" value="" data-filter-teacher{% if not teacher %} checked{% endif %}>
+                    <input type="radio" name="teacher" value="0" data-filter-teacher{% if not teacher %} checked{% endif %}>
                     <span>全部</span>
                   </label>
                   {% for t in teacherOptions %}
@@ -898,6 +915,36 @@
   // 管理员切换教师时，只显示该教师的小组，并取消隐藏小组的勾选。
   (function () {
     var forms = document.querySelectorAll('[data-hw-filter]');
+    document.querySelectorAll('#dtoj-default-teacher-form, #dtoj-classroom-default-teacher-form').forEach(function (preferenceForm) {
+      preferenceForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        var button = event.submitter;
+        if (!button || button.hasAttribute('aria-disabled')) return;
+        var section = button.getAttribute('data-default-teacher');
+        var value = button.value;
+        var status = button.nextElementSibling;
+        button.setAttribute('aria-disabled', 'true');
+        status.hidden = false;
+        status.textContent = '保存中…';
+        try {
+          var response = await fetch(preferenceForm.action, {
+            method: 'POST',
+            headers: { Accept: 'application/json' },
+            body: new URLSearchParams({ defaultTeacher: value, teacherSection: section }),
+          });
+          if (!response.ok) throw new Error('save failed');
+          var result = await response.json();
+          if (result.defaultTeacher !== Number(value) || result.teacherSection !== section) throw new Error('unexpected response');
+          button.classList.toggle('is-selected', Boolean(result.defaultTeacher));
+          button.title = result.defaultTeacher ? '已设置默认教师；点击保存当前选择' : '将当前选择保存为默认教师';
+          status.textContent = '已保存';
+        } catch (error) {
+          status.textContent = '保存失败，请重试';
+        } finally {
+          button.removeAttribute('aria-disabled');
+        }
+      });
+    });
     document.addEventListener('click', function (event) {
       document.querySelectorAll('[data-group-picker][open], [data-status-picker][open]').forEach(function (picker) {
         if (event.target === picker || !picker.contains(event.target)) picker.open = false;
@@ -906,6 +953,7 @@
     forms.forEach(function (form) {
       var groups = Array.prototype.slice.call(form.querySelectorAll('[data-hw-tag-group]'));
       var teacherInputs = form.querySelectorAll('[data-filter-teacher]');
+      var defaultButton = form.querySelector('[data-default-teacher]');
 
       function syncGroup(group) {
         var all = group.querySelector('[data-filter-all]');
@@ -940,7 +988,8 @@
 
       function applyTeacher() {
         var selected = form.querySelector('[data-filter-teacher]:checked');
-        var uid = selected ? selected.value : '';
+        if (defaultButton && selected) defaultButton.value = selected.value;
+        var uid = selected && selected.value !== '0' ? selected.value : '';
         groups.forEach(function (group) {
           var items = Array.prototype.slice.call(group.querySelectorAll('[data-filter-group]'));
           var empty = group.querySelector('[data-filter-empty]');

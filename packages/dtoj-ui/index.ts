@@ -1133,6 +1133,77 @@ async function classroomGradeLesson(handler: Handler, domainId: string, id: Obje
     return { lesson, groupDoc, pdict, visiblePids };
 }
 
+/** Show earlier notes without copying them or changing the current conclusion. */
+async function gradeReviewHistory(handler: Handler, domainId: string, tid: ObjectId, uid: number, pids: number[]) {
+    if (!pids.length) return {};
+    const reviews = await db.collection('dtoj_homework_review').find({
+        domainId, uid, pid: { $in: pids }, tid: { $ne: tid },
+    }).toArray();
+    if (!reviews.length) return {};
+    const ids = [...new Map(reviews.map((review) => [String(review.tid), review.tid])).values()];
+    const [homeworks, lessons, managed, records] = await Promise.all([
+        ContestModel.getMulti(domainId, { docId: { $in: ids }, rule: 'homework' }).toArray(),
+        db.collection(LESSON_COLL).find({ domainId, _id: { $in: ids }, startAt: { $lte: new Date() } }).toArray(),
+        manageableGroups(domainId, handler.user),
+        RecordModel.getMulti(domainId, { _id: { $in: reviews.map((review) => review.rid) }, uid, pid: { $in: pids } })
+            .project({ _id: 1, pid: 1, contest: 1 }).toArray(),
+    ]);
+    const sources = new Map<string, {
+        title: string; classroom: boolean; pids: number[]; attempts?: Map<string, number>;
+    }>();
+    for (const homework of homeworks) {
+        if (!canManageHomework(handler, homework) || !canReviewHomeworkCode(handler, homework)) continue;
+        const roster = (await homeworkRosterStats(domainId, [homework])).get(String(homework.docId))?.roster;
+        if (roster && !roster.has(uid)) continue;
+        const status = await ContestModel.getStatus(domainId, homework.docId, uid);
+        const attempts = new Map<string, number>();
+        const counts = new Map<number, number>();
+        const entries = [...(status?.journal || [])].sort((a, b) => String(a.rid).localeCompare(String(b.rid)));
+        for (const entry of entries) {
+            if (!entry.rid || attempts.has(String(entry.rid))) continue;
+            const number = (counts.get(entry.pid) || 0) + 1;
+            counts.set(entry.pid, number);
+            attempts.set(String(entry.rid), number);
+        }
+        sources.set(String(homework.docId), {
+            title: homework.title, classroom: false, pids: homeworkRequiredPids(homework, uid), attempts,
+        });
+    }
+    const canViewScoreboard = handler.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD);
+    const groups = canViewScoreboard ? await UserModel.listGroup(domainId) : managed;
+    for (const lesson of lessons) {
+        if (!groups.some((group) => group.name === lesson.group && group.uids?.includes(uid))) continue;
+        sources.set(String(lesson._id), { title: lesson.title, classroom: true, pids: lesson.pids });
+    }
+    const byRid = new Map(records.map((record) => [String(record._id), record]));
+    const entries = reviews.flatMap((review) => {
+        const source = sources.get(String(review.tid));
+        const record = byRid.get(String(review.rid));
+        if (!source?.pids.includes(review.pid) || !record || record.pid !== review.pid) return [];
+        const attemptNumber = source.attempts?.get(String(review.rid));
+        if (source.classroom ? !!record.contest : (!attemptNumber || !record.contest?.equals(review.tid))) return [];
+        const query = { uid };
+        return homeworkReviewEntries(review).map((entry) => ({
+            pid: review.pid, feedback: entry.feedback, sentAt: entry.sentAt, outcome: entry.outcome,
+            sourceTitle: source.title, sourceKind: source.classroom ? '课堂练习' : '课后作业',
+            sourceUrl: source.classroom
+                ? handler.url('dtoj_classroom_grade', { id: review.tid, query })
+                : handler.url('homework_grade', { tid: review.tid, query }),
+            recordUrl: handler.url('record_detail', { rid: review.rid, query: record.contest ? { tid: record.contest } : {} }),
+            submittedAt: review.rid.getTimestamp(), attemptNumber,
+            attachments: (entry.attachments || []).map((attachment) => ({
+                filename: attachment.filename,
+                url: handler.url(source.classroom ? 'dtoj_classroom_review_attachment' : 'homework_review_attachment', {
+                    tid: review.tid, uid, pid: review.pid, rid: review.rid, aid: attachment.id,
+                }),
+            })),
+        }));
+    }).sort((a, b) => +b.sentAt - +a.sentAt);
+    const byPid: Record<number, typeof entries> = {};
+    for (const entry of entries) (byPid[entry.pid] ||= []).push(entry);
+    return byPid;
+}
+
 /** 课堂练习批改：页面和作业批改相同，批注按课时编号保存，不改自动评测结果。 */
 class DtojClassroomGradeHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
@@ -1242,6 +1313,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             selected,
             student: selected ? udict[selected.uid] : null,
             problems,
+            reviewHistory: selected ? await gradeReviewHistory(this, domainId, id, selected.uid, visiblePids) : {},
             canReviewCode: true,
             gradeBackUrl: this.url('dtoj_classroom_lesson', { id }),
             gradeSaveUrl: this.url('dtoj_classroom_grade_save', { id }),
@@ -1947,6 +2019,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             selected,
             student,
             problems,
+            reviewHistory: selected ? await gradeReviewHistory(this, domainId, tdoc.docId, selected.uid, problems.map((problem) => problem.pid)) : {},
             canReviewCode: canReviewHomeworkCode(this, tdoc),
         });
     }

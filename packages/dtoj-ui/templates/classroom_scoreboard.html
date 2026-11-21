@@ -30,25 +30,41 @@
   .dtoj-classroom-sb-tools { display: flex; align-items: center; gap: 10px; }
   .dtoj-classroom-sb-filter { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; font-weight: 700; }
   .dtoj-classroom-sb-filter select { min-width: 145px; }
+  .dtoj-classroom-sb .dtoj-shell { max-width: 1480px; }
   .dtoj-classroom-sb-table-wrap { overflow: auto; }
-  .dtoj-classroom-sb-table { width: max-content; min-width: 100%; border-collapse: separate; border-spacing: 0; }
+  .dtoj-classroom-sb-table-wrap:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: -2px; }
+  .dtoj-classroom-sb .data-table.dtoj-classroom-sb-table {
+    width: max-content; min-width: 100%; table-layout: auto; border-collapse: separate; border-spacing: 0;
+  }
   .dtoj-classroom-sb-table th,
-  .dtoj-classroom-sb-table td { padding: 13px 15px; border-bottom: 1px solid var(--line); color: var(--ink); text-align: center; white-space: nowrap; }
+  .dtoj-classroom-sb-table td { padding: 12px; border-bottom: 1px solid var(--line); color: var(--ink); text-align: center; white-space: nowrap; overflow: visible; text-overflow: clip; }
   .dtoj-classroom-sb-table th { position: sticky; top: 0; z-index: 1; background: #f6f8fb; color: var(--muted); font-size: 12px; font-weight: 800; }
-  .dtoj-classroom-sb-table th:nth-child(2),
-  .dtoj-classroom-sb-table td:nth-child(2) { min-width: 150px; text-align: left; }
+  .dtoj-classroom-sb-table .dtoj-classroom-sb-member {
+    position: sticky; left: 0; z-index: 2; min-width: 152px;
+    text-align: left;
+    border-right: 1px solid var(--line);
+  }
+  .dtoj-classroom-sb-table td.dtoj-classroom-sb-member { background: #fff; }
+  .dtoj-classroom-sb-table tr:nth-child(even) td.dtoj-classroom-sb-member { background: #f4f6f8; }
+  .dtoj-classroom-sb-table th.dtoj-classroom-sb-member { z-index: 3; }
   .dtoj-classroom-sb-table tbody tr:last-child td { border-bottom: 0; }
   .dtoj-classroom-sb-table tbody tr:hover td { background: #f8fafc; }
   .dtoj-classroom-sb-rank { color: var(--muted); font-variant-numeric: tabular-nums; font-weight: 800; }
-  .dtoj-classroom-sb-user { display: inline-flex; align-items: center; gap: 7px; }
+  .dtoj-classroom-sb-user { display: inline-flex; align-items: flex-start; gap: 7px; }
+  .dtoj-classroom-sb-user .star { flex: none; }
+  .dtoj-classroom-sb-user .user-profile-link { white-space: nowrap; }
   .dtoj-classroom-sb-count { font-variant-numeric: tabular-nums; font-weight: 800; }
   .dtoj-classroom-sb-count.is-full { color: #166534; }
-  .dtoj-classroom-sb-status { display: inline-flex; align-items: center; justify-content: center; min-width: 54px; min-height: 28px; padding: 2px 9px; border-radius: 999px; background: #eef1f5; color: #64748b; font-size: 12px; font-weight: 800; text-decoration: none; }
+  .dtoj-classroom-sb-status { display: inline-flex; align-items: center; justify-content: center; min-width: 54px; min-height: 28px; padding: 2px 9px; border-radius: 999px; background: #eef1f5; color: #526176; font-size: 12px; font-weight: 800; text-decoration: none; }
   .dtoj-classroom-sb-status.is-accepted { background: #e4f3ea; color: #166534; }
   .dtoj-classroom-sb-status.is-pending { background: #e7eefb; color: #1d4ed8; }
   .dtoj-classroom-sb-status.is-attempted { background: #fff0e5; color: #9a3412; }
   .dtoj-classroom-sb-status:hover { filter: brightness(.97); }
-  .dtoj-classroom-sb-problem a { display: block; max-width: 180px; overflow: hidden; color: var(--ink); font-weight: 800; text-decoration: none; text-overflow: ellipsis; }
+  .dtoj-classroom-sb-problem a {
+    display: block; min-width: 86px; margin-inline: auto;
+    color: var(--ink); font-size: 13px; line-height: 1.45; font-weight: 800;
+    white-space: nowrap; text-decoration: none;
+  }
   .dtoj-classroom-sb-problem a:hover { color: var(--brand-deep); }
   .dtoj-classroom-sb-last { color: var(--muted) !important; font-size: 13px; }
   .dtoj-classroom-sb-empty { padding: 32px 22px; color: var(--muted); text-align: center; }
@@ -59,6 +75,7 @@
     .dtoj-classroom-sb-facts > div { flex: 1; }
     .dtoj-classroom-sb-card-head { padding: 16px; }
     .dtoj-classroom-sb-table th, .dtoj-classroom-sb-table td { padding: 11px 12px; }
+    .dtoj-classroom-sb-table .dtoj-classroom-sb-member { min-width: 120px; }
     .dtoj-classroom-sb-foot { padding: 12px 16px 16px; }
   }
 </style>
@@ -97,11 +114,11 @@
         </header>
         <div data-fragment-id="scoreboard">
         {% if problems.length and rows.length %}
-        <div class="dtoj-classroom-sb-table-wrap">
+        <div class="dtoj-classroom-sb-table-wrap" tabindex="0" role="region" aria-labelledby="dtoj-classroom-sb-title">
           <table class="data-table dtoj-classroom-sb-table">
             <thead>
               <tr>
-                <th scope="col">排名</th><th scope="col">组员</th><th scope="col">通过</th>
+                <th scope="col">排名</th><th scope="col" class="dtoj-classroom-sb-member">组员</th><th scope="col">通过</th>
                 {% for problem in problems %}<th scope="col" class="dtoj-classroom-sb-problem"><a href="{{ problem.url }}" title="{{ problem.title }}">{{ problem.title }}</a></th>{% endfor %}
                 <th scope="col">最后提交</th>
               </tr>
@@ -110,10 +127,10 @@
               {% for row in rows %}
               <tr>
                 <td><span class="{{ 'rank--unrank' if row.rank == 0 }} dtoj-classroom-sb-rank">{{ '*' if row.rank == 0 else row.rank }}</span></td>
-                <td><span class="dtoj-classroom-sb-user">
+                <td class="dtoj-classroom-sb-member"><span class="dtoj-classroom-sb-user">
                   <button class="star user--{{ row.uid }}" data-uid="{{ row.uid }}"><span class="starred--hide"><span class="icon icon-star--outline" data-tooltip="星标"></span></span><span class="starred--show"><span class="icon icon-star" data-tooltip="取消星标"></span></span></button>
                   {% if udict[row.uid] %}{{ user.render_inline(udict[row.uid], badge=false) }}{% else %}#{{ row.uid }}{% endif %}
-                </span>{% if studentNotes[row.uid] %}<br><span class="dtoj-classroom-note">（{{ studentNotes[row.uid] }}）</span>{% endif %}</td>
+                </span>{% if studentNotes[row.uid] %} <span class="dtoj-classroom-note">（{{ studentNotes[row.uid] }}）</span>{% endif %}</td>
                 <td><span class="dtoj-classroom-sb-count{{ ' is-full' if row.total and row.done >= row.total }}">{{ row.done }} / {{ row.total }}</span></td>
                 {% for cell in row.problems %}
                 <td>

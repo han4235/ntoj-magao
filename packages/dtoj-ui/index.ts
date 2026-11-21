@@ -1093,7 +1093,7 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
             ? await ProblemModel.getMulti(domainId, { docId: { $in: pids } }, ['docId', 'config', 'tag']).toArray()
             : [];
         const theoryPids = new Set(configDocs.filter((pdoc) => isTheoryPaper(pdoc)).map((pdoc) => pdoc.docId));
-        const problems = pids.filter((pid) => pdict[pid]?.pid).map((pid) => ({
+        const problems = pids.filter((pid) => pdict[pid]?.docId === pid).map((pid) => ({
             pid,
             title: pdict[pid].title,
             url: this.url('problem_detail', { pid: pdict[pid].pid || pid }),

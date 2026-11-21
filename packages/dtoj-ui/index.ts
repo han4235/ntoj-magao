@@ -2688,7 +2688,11 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
     @param('title', Types.Title)
     @param('assign', Types.CommaSeperatedArray, true)
     @param('questions', Types.CommaSeperatedArray, true)
-    async post(domainId: string, pid: string | number, title: string, assign: string[] = [], questions: string[] = []) {
+    @param('paperMode', Types.String, true)
+    async post(
+        domainId: string, pid: string | number, title: string,
+        assign: string[] = [], questions: string[] = [], paperMode = '',
+    ) {
         // 校验器按逗号切但不裁空白，空值也照收，所以这里自己清一遍
         const picked = [...new Set(assign.map((i) => i.trim()).filter((i) => i))];
         if (!picked.length) throw new ValidationError('assign');
@@ -2702,7 +2706,9 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
         const penaltySince = addOneMonth(beginAt);
         const createdQuestionDocIds: number[] = [];
         try {
-            const homeworkPids = await selectedObjectiveProblemIds(domainId, pdoc, questions, this.user._id, createdQuestionDocIds);
+            const homeworkPids = paperMode === 'whole'
+                ? [pdoc.docId]
+                : await selectedObjectiveProblemIds(domainId, pdoc, questions, this.user._id, createdQuestionDocIds);
             const tid = await ContestModel.add(
                 domainId,
                 await formatHomeworkTitle(domainId, title, this.user.displayName || this.user.uname, picked),

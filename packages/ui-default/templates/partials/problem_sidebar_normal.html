@@ -268,6 +268,14 @@
 </div>
 {% endif %}
 {% include "partials/problem_sidebar_related.html" %}
+{% macro objectivePaperMode() %}
+      <fieldset class="dtoj-paper-mode">
+        <legend>添加方式</legend>
+        <label><input type="radio" name="paperMode" value="whole" checked>整卷</label>
+        <label><input type="radio" name="paperMode" value="questions">按小题</label>
+      </fieldset>
+{% endmacro %}
+
 {% macro objectiveQuestionPicker(picker, countId) %}
         <div class="dtoj-hw-add-questions">
           <div class="dtoj-hw-add-question-head">
@@ -296,6 +304,10 @@
 {% endmacro %}
 {% if page_name == 'problem_detail' and objectivePicker %}
 <style>
+  .dtoj-paper-mode { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0; padding: 0; border: 0; }
+  .dtoj-paper-mode legend { padding: 0; font-weight: 700; }
+  .dtoj-paper-mode label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; cursor: pointer; }
+  .dtoj-paper-mode input { accent-color: var(--brand); }
   .dtoj-hw-add-question-head { display: flex; align-items: center; gap: 8px; color: var(--ink); font-size: 13px; font-weight: 700; }
   .dtoj-hw-add-question-count { color: var(--muted); font-size: 12px; font-weight: 600; }
   .dtoj-hw-add-question-actions { display: flex; gap: 6px; margin-left: auto; }
@@ -396,15 +408,18 @@
       <h2 id="dtoj-hw-add-title">添加作业</h2>
       <button type="button" class="dtoj-group-dialog__close" data-hw-add-close aria-label="{{ _('Close') }}">&times;</button>
     </div>
-    <form method="post" action="{{ url('dtoj_problem_add_homework', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-hw-add-form" data-objective="{{ 'true' if hwAdd.objective else 'false' }}">
-      <p class="dtoj-group-dialog__hint">{% if hwAdd.objective %}客观题可逐题选择；再勾选要分给的分组或同学，提交后只布置选中的题目。{% else %}把这道题布置下去：勾选要分给的分组或同学。{% endif %} 创建后会自动整理为「老师名 · 标题简写 · 接收人/小组简称」。</p>
+    <form method="post" action="{{ url('dtoj_problem_add_homework', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-hw-add-form">
+      <p class="dtoj-group-dialog__hint">勾选要分给的分组或同学。 创建后会自动整理为「老师名 · 标题简写 · 接收人/小组简称」。</p>
       <div class="dtoj-hw-add-body">
         <label class="dtoj-hw-add-field">作业标题
           <input type="text" name="title" value="{{ pdoc['title'] }}" maxlength="64" required>
         </label>
         <p class="dtoj-hw-add-when">开始 <b>{{ hwAdd.beginText }}</b>（现在）· 截止 <b>{{ hwAdd.endText }}</b>（一个月后）</p>
         {% if hwAdd.objective %}
-        {{ objectiveQuestionPicker(hwAdd, 'dtoj-hw-add-question-count') }}
+        {{ objectivePaperMode() }}
+        <div data-hw-add-question-panel hidden>
+          {{ objectiveQuestionPicker(hwAdd, 'dtoj-hw-add-question-count') }}
+        </div>
         {% endif %}
         <div class="dtoj-hw-add-tabs">
           <button type="button" class="dtoj-hw-add-tab is-on" data-hw-add-tab="group">
@@ -446,7 +461,7 @@
           {% endif %}
         </div>
         <input type="hidden" name="assign" id="dtoj-hw-add-assign">
-        <input type="hidden" name="questions" id="dtoj-hw-add-questions">
+        <input type="hidden" name="questions" id="dtoj-hw-add-questions" disabled>
         <p class="dtoj-hw-add-note" id="dtoj-hw-add-note">先勾上分组或同学，「创建作业」就能点了。</p>
       </div>
       <div class="dtoj-group-dialog__foot">
@@ -468,7 +483,7 @@
   var note = document.getElementById('dtoj-hw-add-note');
   var submitBtn = document.getElementById('dtoj-hw-add-submit');
   var search = dialog.querySelector('[data-hw-add-search]');
-  var objective = form.getAttribute('data-objective') === 'true';
+  var questionPanel = form.querySelector('[data-hw-add-question-panel]');
 
   function picks() {
     return Array.prototype.slice.call(dialog.querySelectorAll('[data-hw-add-pick]'));
@@ -484,6 +499,9 @@
    * 就不用靠 preventDefault 拦提交 —— 那会撞上全局的防连点保护，五秒内点不动。
    */
   function refresh() {
+    var pickQuestions = !!form.querySelector('input[name="paperMode"][value="questions"]:checked');
+    if (questionPanel) questionPanel.hidden = !pickQuestions;
+    questionsInput.disabled = !pickQuestions;
     var n = { group: 0, student: 0 };
     var total = 0;
     var selectedQuestions = questionPicks().filter(function (el) { return el.checked; }).length;
@@ -498,8 +516,8 @@
       el.textContent = n[el.getAttribute('data-hw-add-count')];
     });
     if (questionCount) questionCount.textContent = '已选 ' + selectedQuestions + ' / ' + questionTotal;
-    submitBtn.disabled = !total || (objective && !selectedQuestions);
-    if (objective && !selectedQuestions) {
+    submitBtn.disabled = !total || (pickQuestions && !selectedQuestions);
+    if (pickQuestions && !selectedQuestions) {
       note.textContent = '先选择要布置的题目，再勾选分组或同学。';
       note.hidden = false;
     } else if (!total) {
@@ -523,7 +541,7 @@
   });
 
   dialog.addEventListener('change', function (e) {
-    if (e.target.closest('[data-hw-add-pick], [data-hw-add-question]')) refresh();
+    if (e.target.closest('[data-hw-add-pick], [data-hw-add-question], input[name="paperMode"]')) refresh();
   });
 
   var selectAllQuestions = dialog.querySelector('[data-hw-add-question-all]');
@@ -586,10 +604,7 @@
   .dtoj-classroom-add .dtoj-group-dialog__panel { width: min(560px, calc(100vw - 32px)); max-height: min(620px, calc(100vh - 32px)); }
   #dtoj-classroom-add-form { min-height: 0; }
   .dtoj-classroom-add__body { min-height: 0; overflow: auto; }
-.dtoj-classroom-add__paper-mode { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 20px; padding: 0; border: 0; }
-.dtoj-classroom-add__paper-mode legend { padding: 0; font-weight: 700; }
-.dtoj-classroom-add__paper-mode label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; cursor: pointer; }
-.dtoj-classroom-add__paper-mode input { accent-color: var(--brand); }
+.dtoj-classroom-add__body > .dtoj-paper-mode { margin-inline: 20px; }
 .dtoj-classroom-add__questions { margin: 12px 20px; }
 .dtoj-classroom-add__questions[hidden] { display: none; }
   .dtoj-classroom-add__filters { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 12px 20px 0; }
@@ -646,11 +661,7 @@
     <form method="post" action="{{ url('dtoj_problem_add_classroom', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-classroom-add-form">
       <div class="dtoj-classroom-add__body">
       {% if objectivePicker %}
-      <fieldset class="dtoj-classroom-add__paper-mode">
-        <legend>添加方式</legend>
-        <label><input type="radio" name="paperMode" value="whole" checked>整卷</label>
-        <label><input type="radio" name="paperMode" value="questions">按小题</label>
-      </fieldset>
+      {{ objectivePaperMode() }}
       <div class="dtoj-classroom-add__questions" data-classroom-add-questions hidden>
         {{ objectiveQuestionPicker(objectivePicker, 'dtoj-classroom-add-question-count') }}
         <input type="hidden" name="questions" value="" disabled>

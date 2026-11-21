@@ -528,7 +528,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                     end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
                     trainingId: training?.docId,
                     trainingTitle: training?.title,
-                    problems: (lesson.pids || []).map((pid: number) => {
+                    problems: (lesson.pids || []).filter((pid: number) => canPreviewClassroom
+                        || classroomRequiresProblem(lesson, pid, this.user._id)).map((pid: number) => {
                         const pdoc = classroomPdict[pid];
                         return {
                             pid,
@@ -791,7 +792,16 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
 }
 
 /** 教师查看课堂练习时，按组员的每题最新记录汇总进度。 */
-async function classroomGroupProgress(domainId: string, uids: number[], pids: number[]) {
+interface ClassroomProblemScope extends Record<string, unknown> {
+    problemAssignees?: Record<number, number[]>;
+}
+
+function classroomRequiresProblem(lesson: ClassroomProblemScope, pid: number, uid: number) {
+    const assignees = lesson.problemAssignees?.[pid];
+    return !assignees?.length || assignees.includes(uid);
+}
+
+async function classroomGroupProgress(domainId: string, uids: number[], pids: number[], lesson: ClassroomProblemScope) {
     const statusRows = await Promise.all(uids.map(async (uid) => [
         uid,
         pids.length ? await ProblemModel.getListStatus(domainId, uid, pids) : {},
@@ -808,14 +818,15 @@ async function classroomGroupProgress(domainId: string, uids: number[], pids: nu
     }).toArray() : [];
     const recordById = new Map(records.map((record) => [record._id.toHexString(), record]));
     const byPid: Record<number, { ac: number, submitted: number, total: number, lastAt: Date | null }> = {};
-    for (const pid of pids) byPid[pid] = { ac: 0, submitted: 0, total: uids.length, lastAt: null };
+    for (const pid of pids) byPid[pid] = { ac: 0, submitted: 0, total: uids.filter((uid) => classroomRequiresProblem(lesson, pid, uid)).length, lastAt: null };
 
     const rows = uids.map((uid) => {
         let done = 0;
         let submitted = 0;
         let lastAt: Date | null = null;
         const statuses = statusByUid.get(uid) || {};
-        for (const pid of pids) {
+        const required = pids.filter((pid) => classroomRequiresProblem(lesson, pid, uid));
+        for (const pid of required) {
             const status = statuses[pid];
             if (!status) continue;
             const record = status.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
@@ -831,7 +842,7 @@ async function classroomGroupProgress(domainId: string, uids: number[], pids: nu
             if (at && (!lastAt || at > lastAt)) lastAt = at;
             if (at && (!cell.lastAt || at > cell.lastAt)) cell.lastAt = at;
         }
-        return { uid, done, submitted, total: pids.length, lastAt };
+        return { uid, done, submitted, total: required.length, lastAt };
     }).sort((a, b) => (a.done - b.done) || (a.uid - b.uid));
 
     return { rows, byPid };
@@ -847,7 +858,7 @@ function isTheoryPaper(pdoc: { tag?: string[], config?: any }) {
 }
 
 /** 课堂成绩表：编程题显示判题状态，理论试卷显示最近一次得分。 */
-async function classroomScoreboardRows(domainId: string, uids: number[], pids: number[], theoryPids: Set<number> = new Set()) {
+async function classroomScoreboardRows(domainId: string, uids: number[], pids: number[], theoryPids: Set<number>, lesson: ClassroomProblemScope) {
     const statusRows = await Promise.all(uids.map(async (uid) => [
         uid,
         pids.length ? await ProblemModel.getListStatus(domainId, uid, pids) : {},
@@ -872,6 +883,7 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
         const problems = pids.map((pid) => {
             const status = statuses[pid];
             const scored = theoryPids.has(pid);
+            if (!classroomRequiresProblem(lesson, pid, uid)) return { pid, state: 'unassigned', statusText: '无需完成', rid: null, scored };
             if (!status) return { pid, state: 'todo', statusText: '—', rid: null, scored };
             const record = status.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
             const statusCode = record?.status ?? status.status;
@@ -897,7 +909,7 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
                 rid: record && !record.contest ? record._id : null,
             };
         });
-        return { uid, done, submitted, total: pids.length, lastAt, problems };
+        return { uid, done, submitted, total: pids.filter((pid) => classroomRequiresProblem(lesson, pid, uid)).length, lastAt, problems };
     }).sort((a, b) => (b.done - a.done) || (b.submitted - a.submitted) || (a.uid - b.uid));
 }
 
@@ -923,7 +935,8 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             ? (await UserModel.listGroup(domainId, undefined, [lesson.group])).find((group) => group.name === lesson.group)
             : null);
 
-        const pids = [...new Set(lesson.pids || [])];
+        const pids = [...new Set<number>(lesson.pids || [])]
+            .filter((pid) => canViewGroupProgress || classroomRequiresProblem(lesson, pid, this.user._id));
         const pdict = pids.length ? await ProblemModel.getList(domainId, pids, true, false) : {};
         // Numeric document IDs are valid problem routes even when a problem has no textual pid/slug.
         // getList returns a default document (docId 0) for problems the viewer cannot access.
@@ -992,7 +1005,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         let studentNotes: Record<number, string> = {};
         if (canViewGroupProgress) {
             [groupProgress, progressUsers, studentNotes] = await Promise.all([
-                classroomGroupProgress(domainId, rosterUids, visiblePids),
+                classroomGroupProgress(domainId, rosterUids, visiblePids, lesson),
                 UserModel.getListForRender(domainId, rosterUids, false),
                 studentNotesForUsers(domainId, rosterUids),
             ]);
@@ -1000,6 +1013,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         const problems = personalProblems.map((problem) => ({
             ...problem,
             group: groupProgress?.byPid[problem.pid] || null,
+            assignees: lesson.problemAssignees?.[problem.pid] || [],
         }));
         const acceptedCount = personalProblems.filter((problem) => problem.state === 'accepted').length;
         const attemptedCount = personalProblems.filter((problem) => problem.state !== 'todo').length;
@@ -1029,6 +1043,8 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             objectivePaperMerged: !!managedGroup && this.request.query.objectivePaper === 'merged',
             canViewGroupProgress,
             groupMemberCount: rosterUids.length,
+            canAssignProblems: !!managedGroup && (managesAllGroups(this.user) || lesson.owner === this.user._id),
+            problemMembers: rosterUids.map((uid) => ({ uid, name: progressUsers[uid]?.uname || String(uid) })),
             groupProgress: groupProgress ? {
                 ...groupProgress,
                 udict: progressUsers,
@@ -1085,7 +1101,7 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
         }));
         const visiblePids = problems.map((problem) => problem.pid);
         const [scoreRows, udict, studentNotes] = await Promise.all([
-            classroomScoreboardRows(domainId, rosterUids, visiblePids, theoryPids),
+            classroomScoreboardRows(domainId, rosterUids, visiblePids, theoryPids, lesson),
             UserModel.getListForRender(domainId, rosterUids, false),
             studentNotesForUsers(domainId, rosterUids),
         ]);
@@ -1284,7 +1300,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
     async get(domainId: string, id: ObjectId, uid?: number) {
         const { lesson, groupDoc, pdict, visiblePids } = await classroomGradeLesson(this, domainId, id);
         const rosterUids = [...new Set<number>(groupDoc?.uids || [])];
-        const progress = await classroomGroupProgress(domainId, rosterUids, visiblePids);
+        const progress = await classroomGroupProgress(domainId, rosterUids, visiblePids, lesson);
         const rows = progress.rows.map((row) => ({ ...row, attended: true }));
         const selected = (uid ? rows.find((row) => row.uid === uid) : null)
             || rows.find((row) => row.submitted > 0 && row.done < row.total)
@@ -1299,11 +1315,12 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             url: `${this.url('dtoj_classroom_grade', { id })}?uid=${row.uid}`,
         }));
         let problems: any[] = [];
+        const required = selected ? visiblePids.filter((pid) => classroomRequiresProblem(lesson, pid, selected.uid)) : [];
         if (selected) {
-            const statuses = await ProblemModel.getListStatus(domainId, selected.uid, visiblePids);
+            const statuses = await ProblemModel.getListStatus(domainId, selected.uid, required);
             const referencedIds = Object.values(statuses).flatMap((status) => status.rid instanceof ObjectId ? [status.rid] : []);
-            const scope = { uid: selected.uid, pid: { $in: visiblePids } };
-            const [plain, referenced] = visiblePids.length ? await Promise.all([
+            const scope = { uid: selected.uid, pid: { $in: required } };
+            const [plain, referenced] = required.length ? await Promise.all([
                 RecordModel.getMulti(domainId, { ...scope, contest: null })
                     .project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, submissionOrigin: 1 })
                     .sort({ _id: -1 }).limit(300).toArray(),
@@ -1325,7 +1342,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             const rids = plain.map((record) => record._id);
             const reviewDocs = await listHomeworkReviews(domainId, id, selected.uid, rids);
             const reviewByRid = new Map(reviewDocs.map((review) => [review.rid.toHexString(), review]));
-            problems = visiblePids.map((pid) => {
+            problems = required.map((pid) => {
                 const pidRecords = byPid.get(pid) || [];
                 const submissions = pidRecords.map((record, index) => {
                     const code = !record.contest && typeof record.code === 'string' ? record.code : '';
@@ -1387,7 +1404,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             student: selected ? udict[selected.uid] : null,
             problems,
             submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems) : {},
-            reviewHistory: selected ? await gradeReviewHistory(this, domainId, id, selected.uid, visiblePids) : {},
+            reviewHistory: selected ? await gradeReviewHistory(this, domainId, id, selected.uid, required) : {},
             canReviewCode: true,
             gradeBackUrl: this.url('dtoj_classroom_lesson', { id }),
             gradeSaveUrl: this.url('dtoj_classroom_grade_save', { id }),
@@ -1411,7 +1428,9 @@ class DtojClassroomGradeSaveHandler extends DtojDataHandler {
     ) {
         const { lesson, groupDoc, visiblePids } = await classroomGradeLesson(this, domainId, id);
         if (!visiblePids.includes(pid)) throw new ValidationError('pid');
-        if (!(groupDoc?.uids || []).includes(uid)) throw new NotAssignedError('classroom student', uid);
+        if (!(groupDoc?.uids || []).includes(uid) || !classroomRequiresProblem(lesson, pid, uid)) {
+            throw new NotAssignedError('classroom student', uid);
+        }
         const rdoc = await RecordModel.get(domainId, rid);
         if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || rdoc.contest) throw new NotFoundError('classroom submission');
         const value = outcome as HomeworkReviewOutcome;
@@ -1524,8 +1543,9 @@ class DtojClassroomGradeAiHandler extends DtojDataHandler {
     async post(domainId: string, id: ObjectId, uid: number, pid: number, rid: ObjectId, model = '') {
         this.response.type = 'application/json';
         try {
-            const { groupDoc, visiblePids } = await classroomGradeLesson(this, domainId, id);
-            if (!visiblePids.includes(pid) || !(groupDoc?.uids || []).includes(uid)) {
+            const { lesson, groupDoc, visiblePids } = await classroomGradeLesson(this, domainId, id);
+            if (!visiblePids.includes(pid) || !(groupDoc?.uids || []).includes(uid)
+                || !classroomRequiresProblem(lesson, pid, uid)) {
                 throw new NotAssignedError('classroom student', uid);
             }
             const rdoc = await RecordModel.get(domainId, rid);
@@ -2400,6 +2420,27 @@ async function classroomSingleObjectiveProblems(domainId: string, pids: number[]
     ));
 }
 
+class DtojClassroomProblemAssigneesHandler extends DtojDataHandler {
+    @param('id', Types.ObjectId)
+    @param('pid', Types.PositiveInt)
+    @param('assignees', Types.ArrayOf(Types.PositiveInt), true)
+    async post(domainId: string, id: ObjectId, pid: number, assignees: number[] = []) {
+        const lesson = await lessonEditDoc(domainId, this, id);
+        const group = (await manageableGroups(domainId, this.user)).find((item) => item.name === lesson.group);
+        if (!group) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+        const picked = [...new Set(assignees.map(Number))];
+        if (picked.some((uid) => !group.uids?.includes(uid))) throw new ValidationError('assignees');
+
+        const field = `problemAssignees.${pid}`;
+        const filter = { _id: id, domainId, group: lesson.group, owner: lesson.owner, pids: pid };
+        const result = await db.collection(LESSON_COLL).updateOne(filter, picked.length
+            ? { $set: { [field]: picked, updatedAt: new Date() } }
+            : { $unset: { [field]: '' }, $set: { updatedAt: new Date() } });
+        if (!result.matchedCount) throw new ValidationError('pid');
+        this.response.redirect = `${this.url('dtoj_classroom_lesson', { id })}#problem-${pid}`;
+    }
+}
+
 class DtojClassroomObjectivePaperHandler extends DtojDataHandler {
     @param('id', Types.ObjectId)
     async post(domainId: string, id: ObjectId) {
@@ -2409,6 +2450,10 @@ class DtojClassroomObjectivePaperHandler extends DtojDataHandler {
         const problems = await classroomSingleObjectiveProblems(domainId, lesson.pids);
         if (problems.length < 2) throw new ValidationError('pid', null, '至少需要两道单独的理论题才能合并。');
         const pids = problems.map((problem) => problem.docId);
+        const scopes = pids.map((pid) => objectiveProblemAssignees(lesson, pid));
+        if (new Set(scopes.map((scope) => JSON.stringify(scope))).size > 1) {
+            throw new ValidationError('pid', null, '这些理论题的完成名单不同，请统一名单后再合并。');
+        }
         const selected = new Set(pids);
         const hasProgress = async () => {
             const records = await RecordModel.getMulti(domainId, {
@@ -2432,10 +2477,14 @@ class DtojClassroomObjectivePaperHandler extends DtojDataHandler {
             );
             const updated = lesson.pids.filter((pid) => !selected.has(pid));
             updated.splice(lesson.pids.findIndex((pid) => selected.has(pid)), 0, paperId);
+            const problemAssignees = { ...lesson.problemAssignees };
+            for (const pid of pids) delete problemAssignees[pid];
+            if (scopes[0]) problemAssignees[paperId] = scopes[0];
             await checkProgress();
             const result = await db.collection(LESSON_COLL).updateOne(
-                { _id: id, domainId, pids: lesson.pids, owner: lesson.owner, group: lesson.group },
-                { $set: { pids: updated, updatedAt: new Date() } },
+                { _id: id, domainId, pids: lesson.pids, owner: lesson.owner, group: lesson.group,
+                    updatedAt: lesson.updatedAt ?? { $exists: false } },
+                { $set: { pids: updated, problemAssignees, updatedAt: new Date() } },
             );
             if (!result.matchedCount) throw new ValidationError('pid', null, '课堂练习刚刚发生变化，请刷新后重试。');
         } catch (error) {
@@ -3453,7 +3502,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('pids', Types.String, true)
     @param('trainingChapter', Types.String, true)
     async post(domainId: string, id: ObjectId, title: string, group: string, startAt: string, endAt: string, pids = '', trainingChapter = '') {
-        await lessonEditDoc(domainId, this, id);
+        const lesson = await lessonEditDoc(domainId, this, id);
         const groups = await lessonGroups(domainId, this);
         if (!groups.some((item) => item.name === group)) throw new ValidationError('group');
         const name = title.trim();
@@ -3462,12 +3511,18 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
         const end = lessonTime(endAt, 'endAt');
         if (end <= start) throw new ValidationError('endAt');
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids);
-        await db.collection(LESSON_COLL).updateOne({ _id: id, domainId }, {
+        const problemAssignees = group === lesson.group
+            ? Object.fromEntries(Object.entries(lesson.problemAssignees || {}).filter(([pid]) => source.pids.includes(Number(pid))))
+            : {};
+        const result = await db.collection(LESSON_COLL).updateOne({
+            _id: id, domainId, updatedAt: lesson.updatedAt ?? { $exists: false },
+        }, {
             $set: {
-                title: name, group, startAt: start, endAt: end, pids: source.pids,
+                title: name, group, startAt: start, endAt: end, pids: source.pids, problemAssignees,
                 trainingId: source.trainingId, trainingNodeId: source.trainingNodeId, updatedAt: new Date(),
             },
         });
+        if (!result.matchedCount) throw new ValidationError('pids', null, '课堂练习刚刚发生变化，请刷新后重试。');
         this.response.redirect = this.url('dtoj_lesson_prep');
     }
 }
@@ -3503,7 +3558,7 @@ export async function apply(ctx: Context) {
         });
         if (!lesson) return;
         const groups = await myHomeworkGroups(handler.args.domainId, handler.user._id);
-        access.allowed = groups.includes(lesson.group)
+        access.allowed = (groups.includes(lesson.group) && classroomRequiresProblem(lesson, pdoc.docId, handler.user._id))
             || (await manageableGroups(handler.args.domainId, handler.user)).some((group) => group.name === lesson.group);
     });
     ctx.on('problem/hidden-access', async (pdoc, handler, access) => {
@@ -3678,6 +3733,8 @@ export async function apply(ctx: Context) {
     // 作业列表按「只看自己的作业」重写过滤条件，见 DtojHomeworkMainHandler
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
     dropEarlierRoutes(ctx, ['/homework']);
+    ctx.Route('dtoj_classroom_problem_assignees', '/homework/classroom/:id/problem/:pid/assignees',
+        DtojClassroomProblemAssigneesHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_classroom_objective_paper', '/homework/classroom/:id/objective-paper',
         DtojClassroomObjectivePaperHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_classroom_lesson', '/homework/classroom/:id', DtojClassroomLessonHandler, PRIV.PRIV_USER_PROFILE);

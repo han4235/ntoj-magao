@@ -1153,7 +1153,7 @@ async function classroomGradeLesson(handler: Handler, domainId: string, id: Obje
 async function gradeSubmissionTimeline(
     handler: Handler, domainId: string, uid: number, problems: {
         pid: number; submissions: any[];
-    }[], options: { reviewTid?: ObjectId; rid?: ObjectId } = {},
+    }[], options: { reviewTid?: ObjectId; showCode?: boolean; rid?: ObjectId } = {},
 ) {
     if (!problems.length) return {};
     const rows = await RecordModel.getMulti(domainId, {
@@ -1218,9 +1218,23 @@ async function gradeSubmissionTimeline(
     }
     if (options.reviewTid) {
         const historical = Object.values(timelines).flat().filter((submission) => submission.historical);
-        const reviews = await listHomeworkReviews(domainId, options.reviewTid, uid, historical.map((submission) => submission.rid));
+        const rids = historical.map((submission) => submission.rid);
+        const codeRids = historical.filter((submission) => !submission.readOnly && !submission.isPending)
+            .map((submission) => submission.rid);
+        const [reviews, records] = await Promise.all([
+            listHomeworkReviews(domainId, options.reviewTid, uid, rids),
+            options.showCode && codeRids.length ? RecordModel.getMulti(domainId, { uid, _id: { $in: codeRids } })
+                .project({ _id: 1, code: 1 }).toArray() : [],
+        ]);
         const byRid = new Map(reviews.map((review) => [String(review.rid), review]));
+        const codeByRid = new Map(records.map((record) => [String(record._id), record.code]));
         for (const submission of historical) {
+            const code = codeByRid.get(String(submission.rid));
+            if (typeof code === 'string' && code.trim()) {
+                submission.codeAvailable = true;
+                submission.code = code.slice(0, 12000);
+                submission.codeTruncated = code.length > 12000;
+            }
             submission.review = byRid.get(String(submission.rid));
             submission.reviewEntries = submission.review ? homeworkReviewEntries(submission.review) : [];
         }
@@ -1780,8 +1794,8 @@ async function assertHomeworkGradeAccess(handler: Handler, tdoc: any, uid: numbe
     if (!progress.rows.some((row) => row.uid === uid)) throw new NotAssignedError('homework student', uid);
 }
 
-async function currentHomeworkSubmission(
-    handler: Handler, domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId, allowHistorical = false,
+async function reviewableHomeworkSubmission(
+    handler: Handler, domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
 ) {
     const tdoc = await ContestModel.get(domainId, tid);
     if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
@@ -1795,7 +1809,7 @@ async function currentHomeworkSubmission(
         throw new NotAssignedError('homework submission', rid);
     }
     if (!belongsToHomework || !rdoc.contest?.equals?.(tid)) {
-        const history = allowHistorical && !rdoc.contest?.equals?.(tid)
+        const history = !rdoc.contest?.equals?.(tid)
             ? await gradeSubmissionTimeline(handler, domainId, uid, [{ pid, submissions: [] }], { rid })
             : {};
         if (!history[pid]?.length) throw new NotAssignedError('homework submission', rid);
@@ -2137,7 +2151,9 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             selected,
             student,
             problems,
-            submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems, { reviewTid: tdoc.docId }) : {},
+            submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems, {
+                reviewTid: tdoc.docId, showCode: canReviewHomeworkCode(this, tdoc),
+            }) : {},
             reviewHistory: selected ? await gradeReviewHistory(this, domainId, tdoc.docId, selected.uid, problems.map((problem) => problem.pid)) : {},
             canReviewCode: canReviewHomeworkCode(this, tdoc),
         });
@@ -2156,7 +2172,7 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
         domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
         outcome: string, source = 'manual', feedback = '',
     ) {
-        const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid, source !== 'ai');
+        const { tdoc, rdoc } = await reviewableHomeworkSubmission(this, domainId, tid, uid, pid, rid);
         const value = outcome as HomeworkReviewOutcome;
         if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
         const text = feedback.trim();
@@ -2268,7 +2284,7 @@ class DtojHomeworkGradeAiHandler extends DtojDataHandler {
     async post(domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId, model = '') {
         this.response.type = 'application/json';
         try {
-            const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid);
+            const { tdoc, rdoc } = await reviewableHomeworkSubmission(this, domainId, tid, uid, pid, rid);
             if (!canReviewHomeworkCode(this, tdoc)) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
             if (rdoc.status === STATUS.STATUS_ACCEPTED) throw new ValidationError('rid', null, '已通过的提交不需要 AI 批改。');
             if (typeof rdoc.code !== 'string' || !rdoc.code.trim()) throw new ValidationError('rid', null, '这条提交没有可供 AI 阅读的代码。');

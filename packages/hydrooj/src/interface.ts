@@ -547,6 +547,7 @@ export interface ScoreboardConfig {
     isExport: boolean;
     showDisplayName: boolean;
     lockAt?: Date;
+    homeworkRoster?: ReadonlySet<number>;
 }
 
 export type Feature = 'scoreboard' | 'download';

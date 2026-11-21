@@ -3967,6 +3967,11 @@ export async function apply(ctx: Context) {
         body.hwReviewAvailable = Object.values(progress.byPid).some((problem: any) => problem.submitted > 0);
     });
 
+    ctx.on('homework/scoreboard-config', async (tdoc, config) => {
+        const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));
+        config.homeworkRoster = stat?.roster ?? undefined;
+    });
+
     // 成绩表复用 core 的 ContestScoreboard；给作业成绩表补上老师备注，权限与作业详情保持一致。
     ctx.on('handler/after/ContestScoreboard#get', async (that) => {
         const body = that.response.body as Record<string, any> | undefined;

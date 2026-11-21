@@ -489,7 +489,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 classroomFilter.$or = [{ title: pattern }, { group: pattern }];
             }
             const activeDocs = await db.collection(LESSON_COLL).find(classroomFilter)
-                .sort({ startAt: -1 }).toArray();
+                .sort({ startAt: 1, _id: 1 }).toArray();
             const upcoming = canPreviewClassroom ? [] : await db.collection(LESSON_COLL).find({
                 domainId,
                 group: { $in: selectedClassGroups },
@@ -629,7 +629,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         }
 
         const cursor = ContestModel.getMulti(domainId, filter)
-            .sort({ penaltySince: -1, endAt: -1, beginAt: -1, _id: -1 });
+            .sort({ beginAt: 1, _id: 1 });
         const [tdocs, tpcount] = await this.paginate(cursor, page, 'contest');
 
         // 月历只画当前页：未开始/进行中的作业只占截止那天，结束的才画真实区间

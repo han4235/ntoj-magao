@@ -162,6 +162,25 @@
                 <span class="dtoj-hg-status{{ ' is-pass' if problem.review.outcome == 'accepted' else '' }}">{{ '教师确认通过' if problem.review.outcome == 'accepted' else '教师要求订正' }}</span>
                 {% endif %}
               </div>
+              {% if reviewHistory and reviewHistory[problem.pid] %}
+              <details class="dtoj-hg-code">
+                <summary>查看历史批注（{{ reviewHistory[problem.pid].length }} 条）</summary>
+                {% for note in reviewHistory[problem.pid] %}
+                <div class="dtoj-hg-saved">
+                  <div class="dtoj-hg-meta">
+                    <a href="{{ note.sourceUrl }}">{{ note.sourceKind }}：{{ note.sourceTitle }}</a>
+                    <a href="{{ note.recordUrl }}">{% if note.attemptNumber %}第 {{ note.attemptNumber }} 次提交{% else %}对应提交 · {{ datetimeSpan(note.submittedAt)|safe }}{% endif %}</a>
+                    <span>批注：{{ datetimeSpan(note.sentAt)|safe }}</span>
+                  </div>
+                  <strong>历史结论：{{ '确认通过' if note.outcome == 'accepted' else '需要订正' }}</strong>
+                  <div class="typo richmedia dtoj-hg-saved-content">{{ note.feedback|markdown|safe }}</div>
+                  {% if note.attachments.length %}
+                  <ul>{% for attachment in note.attachments %}<li><a href="{{ attachment.url }}">{{ attachment.filename }}</a></li>{% endfor %}</ul>
+                  {% endif %}
+                </div>
+                {% endfor %}
+              </details>
+              {% endif %}
               {% if problem.artwork %}
               <div class="dtoj-hg-artwork">
                 <div class="dtoj-hg-meta"><span>作品版本：第 {{ problem.artwork.version }} 版</span>{% if problem.submittedAt %}<span>{{ datetimeSpan(problem.submittedAt)|safe }}</span>{% endif %}</div>

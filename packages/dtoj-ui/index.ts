@@ -1133,6 +1133,79 @@ async function classroomGradeLesson(handler: Handler, domainId: string, id: Obje
     return { lesson, groupDoc, pdict, visiblePids };
 }
 
+/** Merge visible submissions for display only; current assignment progress stays separate. */
+async function gradeSubmissionTimeline(
+    handler: Handler, domainId: string, uid: number, problems: {
+        pid: number; submissions: any[];
+    }[],
+) {
+    if (!problems.length) return {};
+    const rows = await RecordModel.getMulti(domainId, {
+        uid, pid: { $in: problems.map((problem) => problem.pid) },
+        contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+        hackTarget: { $exists: false },
+    }).project({
+        _id: 1, pid: 1, contest: 1, lang: 1, status: 1, submissionOrigin: 1, submissionClassroomId: 1,
+    }).sort({ _id: -1 }).toArray();
+    const ids = (values: (ObjectId | undefined)[]) => [...new Map(values
+        .filter((value): value is ObjectId => value instanceof ObjectId)
+        .map((value) => [String(value), value])).values()];
+    const homeworkIds = ids(rows.map((row) => row.contest));
+    const classroomIds = ids(rows.map((row) => row.submissionClassroomId));
+    const [homeworks, lessons, groups] = await Promise.all([
+        homeworkIds.length ? ContestModel.getMulti(domainId, {
+            docId: { $in: homeworkIds }, rule: 'homework',
+        }).toArray() : [],
+        classroomIds.length ? db.collection(LESSON_COLL).find({
+            domainId, _id: { $in: classroomIds }, startAt: { $lte: new Date() },
+        }).toArray() : [],
+        classroomIds.length ? (handler.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD)
+            ? UserModel.listGroup(domainId) : manageableGroups(domainId, handler.user)) : [],
+    ]);
+    const allowedHomework = homeworks.filter((homework) => canManageHomework(handler, homework));
+    const rosters = await homeworkRosterStats(domainId, allowedHomework);
+    const homeworkById = new Map(allowedHomework.filter((homework) => {
+        const roster = rosters.get(String(homework.docId))?.roster;
+        return !roster || roster.has(uid);
+    }).map((homework) => [String(homework.docId), homework]));
+    const lessonById = new Map(lessons.filter((lesson) => groups.some((group) => (
+        group.name === lesson.group && group.uids?.includes(uid)
+    ))).map((lesson) => [String(lesson._id), lesson]));
+
+    const timelines: Record<number, any[]> = {};
+    const currentByPid = new Map(problems.map((problem) => {
+        const current = new Map(problem.submissions.map((submission) => [String(submission.rid), submission]));
+        timelines[problem.pid] = [...current.values()];
+        return [problem.pid, current] as const;
+    }));
+    for (const row of rows) {
+        const current = currentByPid.get(row.pid)?.get(String(row._id));
+        const homework = row.contest && homeworkById.get(String(row.contest));
+        const lesson = row.submissionClassroomId && lessonById.get(String(row.submissionClassroomId));
+        const sourceLabel = row.contest ? (homework ? `作业：${homework.title}` : '作业或比赛')
+            : row.submissionClassroomId ? (lesson ? `课堂练习：${lesson.title}` : '课堂练习')
+                : row.submissionOrigin === 'training' ? '训练课程' : '题库';
+        if (current) {
+            current.sourceLabel = sourceLabel;
+            continue;
+        }
+        if (row.contest && (!homework || !homeworkRequiredPids(homework, uid).includes(row.pid))) continue;
+        if (row.submissionClassroomId && !lesson?.pids.includes(row.pid)) continue;
+        timelines[row.pid].push({
+            rid: row._id, submittedAt: row._id.getTimestamp(), lang: row.lang,
+            recordUrl: handler.url('record_detail', { rid: row._id, query: row.contest ? { tid: row.contest } : {} }),
+            statusText: STATUS_SHORT_TEXTS[row.status as STATUS] || '已提交',
+            isAccepted: row.status === STATUS.STATUS_ACCEPTED, isPending: isHomeworkJudgePending(row.status),
+            readOnly: true, historical: true, sourceLabel,
+        });
+    }
+    for (const timeline of Object.values(timelines)) {
+        timeline.sort((a, b) => String(b.rid).localeCompare(String(a.rid)));
+        timeline.forEach((submission, index) => { submission.number = timeline.length - index; });
+    }
+    return timelines;
+}
+
 /** Show earlier notes without copying them or changing the current conclusion. */
 async function gradeReviewHistory(handler: Handler, domainId: string, tid: ObjectId, uid: number, pids: number[]) {
     if (!pids.length) return {};
@@ -1313,6 +1386,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             selected,
             student: selected ? udict[selected.uid] : null,
             problems,
+            submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems) : {},
             reviewHistory: selected ? await gradeReviewHistory(this, domainId, id, selected.uid, visiblePids) : {},
             canReviewCode: true,
             gradeBackUrl: this.url('dtoj_classroom_lesson', { id }),
@@ -1955,6 +2029,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                         number: pidEntries.length - index,
                         recordUrl: this.url('record_detail', { rid }),
                         statusText: status === undefined ? '已提交' : (STATUS_SHORT_TEXTS[status as STATUS] || '已提交'),
+                        score: entry.score,
                         isAccepted: status === STATUS.STATUS_ACCEPTED,
                         isPending: status !== undefined && isHomeworkJudgePending(status),
                         submittedAt: rdoc?._id?.getTimestamp?.() || rid.getTimestamp(),
@@ -2012,6 +2087,14 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             });
         }
 
+        const credits = selected ? (await ContestModel.homeworkHistoricalCredits(tdoc, [selected.uid])).get(selected.uid) : undefined;
+        for (const item of problems) {
+            const credit = credits?.get(item.pid);
+            if (!credit || item.artwork) continue;
+            const latest = item.submissions[0];
+            if (latest?.isAccepted && (latest.score ?? 100) >= credit.score) continue;
+            item.historicalCredit = credit;
+        }
         this.view('homework_grade', {
             title: `批改作业 - ${tdoc.title}`,
             tdoc,
@@ -2019,6 +2102,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             selected,
             student,
             problems,
+            submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems) : {},
             reviewHistory: selected ? await gradeReviewHistory(this, domainId, tdoc.docId, selected.uid, problems.map((problem) => problem.pid)) : {},
             canReviewCode: canReviewHomeworkCode(this, tdoc),
         });
@@ -3831,11 +3915,18 @@ export async function apply(ctx: Context) {
         body.hwRequiredPids = myRequiredPids;
         body.hwVisiblePids = canManage ? [...tdoc.pids] : tdoc.pids.filter((pid: number) =>
             !objectivePaperPids.has(pid) || myRequiredPids.includes(pid));
+        const inherited = !canManage && body.tsdoc?.attend && body.pdict
+            ? (await ContestModel.homeworkHistoricalCredits(tdoc, [that.user._id])).get(that.user._id) : undefined;
+        const effectiveJournal = ContestModel.homeworkCreditJournal(body.tsdoc?.journal || [], inherited);
+        body.hwHistoricalCredits = {};
+        for (const entry of effectiveJournal) {
+            if (entry.historicalCredit) body.hwHistoricalCredits[entry.pid] = entry;
+        }
         const myArtworkRows = canManage || !body.tsdoc?.attend
             ? [] : await listLatestTurtleArtworks(tdoc.domainId, tdoc.docId, [that.user._id], myRequiredPids);
         const myArtworkByPid = new Map(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
         body.hwArtwork = Object.fromEntries(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
-        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid || myArtworkByPid.has(pid)).length;
+        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid || body.hwHistoricalCredits[pid] || myArtworkByPid.has(pid)).length;
         if (canManage) {
             const students = await homeworkAssignOptions(tdoc.domainId);
             const members = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
@@ -3847,7 +3938,7 @@ export async function apply(ctx: Context) {
         body.hwSelfDone = !!body.tsdoc?.attend && tdoc.pids.length > 0
             && homeworkHasAcceptedPids(
                 myRequiredPids,
-                body.tsdoc?.journal || [],
+                effectiveJournal,
                 new Map<number, string>(myArtworkRows.map((artwork) => [artwork.pid, artwork.outcome] as const)),
             );
         // 老师/管理员还要看得到全班每道题的通过情况，不只是自己的

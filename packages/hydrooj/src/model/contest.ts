@@ -691,6 +691,44 @@ const ledo = buildContestRule({
     },
 }, oi);
 
+/** Reuse an accepted submission from before this assignment, without modifying its record. */
+export async function homeworkHistoricalCredits(tdoc: Tdoc, uids: number[]) {
+    const credits = new Map<number, Map<number, ContestJournalEntry>>();
+    if (!uids.length || !tdoc.pids.length) return credits;
+    const rows = await RecordModel.getMulti(tdoc.domainId, {
+        uid: { $in: uids }, pid: { $in: tdoc.pids }, status: STATUS.STATUS_ACCEPTED,
+        _id: { $lt: ObjectId.createFromTime(Math.ceil(tdoc.beginAt.getTime() / 1000)) },
+        contest: { $nin: [tdoc.docId, RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+        hackTarget: { $exists: false },
+    }).project({ _id: 1, pid: 1, uid: 1, score: 1, contest: 1 }).sort({ score: -1, _id: -1 }).toArray();
+    const sourceIds = [...new Map(rows.filter((row) => row.contest)
+        .map((row) => [String(row.contest), row.contest])).values()];
+    const sources = sourceIds.length ? await getMulti(tdoc.domainId, {
+        docId: { $in: sourceIds }, rule: 'homework',
+    }).project({ docId: 1 }).toArray() : [];
+    const allowed = new Set(sources.map((source) => String(source.docId)));
+    for (const row of rows) {
+        if (row._id.getTimestamp() >= tdoc.beginAt || (row.contest && !allowed.has(String(row.contest)))) continue;
+        const assignees = tdoc.problemAssignees?.[row.pid];
+        if (assignees?.length && !assignees.includes(row.uid)) continue;
+        if (!credits.has(row.uid)) credits.set(row.uid, new Map());
+        const byPid = credits.get(row.uid)!;
+        if (!byPid.has(row.pid)) byPid.set(row.pid, {
+            rid: row._id, pid: row.pid, score: row.score, status: STATUS.STATUS_ACCEPTED, historicalCredit: true,
+        });
+    }
+    return credits;
+}
+
+export function homeworkCreditJournal(journal: ContestJournalEntry[], credits?: Map<number, ContestJournalEntry>) {
+    if (!credits?.size) return journal;
+    const latest = new Map(journal.map((entry) => [entry.pid, entry]));
+    return [...journal, ...[...credits.values()].filter((entry) => {
+        const current = latest.get(entry.pid);
+        return !current || current.status !== STATUS.STATUS_ACCEPTED || current.score < entry.score;
+    })];
+}
+
 const homework = buildContestRule({
     TEXT: 'Assignment',
     hidden: true,
@@ -704,12 +742,14 @@ const homework = buildContestRule({
             if (tdoc.pids.includes(j.pid)) effective[j.pid] = j;
         }
         function time(jdoc) {
+            if (jdoc.historicalCredit) return 0;
             const real = (jdoc.rid.getTimestamp().getTime() - tdoc.beginAt.getTime()) / 1000;
             return Math.floor(real);
         }
 
         function penaltyScore(jdoc) {
             const rate = (tdoc.score?.[jdoc.pid] || 100) / 100;
+            if (jdoc.historicalCredit) return rate * jdoc.score;
             const exceedSeconds = Math.floor(
                 (jdoc.rid.getTimestamp().getTime() - tdoc.penaltySince.getTime()) / 1000,
             );
@@ -838,7 +878,15 @@ const homework = buildContestRule({
         return row;
     },
     async scoreboard(config, _, tdoc, pdict, cursor) {
-        const rankedTsdocs = await db.ranked(cursor, (a, b) => a.score === b.score);
+        const statuses = await cursor.toArray();
+        const credits = await homeworkHistoricalCredits(tdoc, statuses.filter((doc) => doc.attend).map((doc) => doc.uid));
+        const effective = statuses.map((doc) => {
+            const journal = homeworkCreditJournal(doc.journal || [], credits.get(doc.uid));
+            return journal === doc.journal || !credits.has(doc.uid) ? doc : {
+                ...doc, journal, ...this.stat(tdoc, journal.map((entry) => ({ ...entry }))),
+            };
+        }).sort((left, right) => (right.penaltyScore || 0) - (left.penaltyScore || 0) || (left.time || 0) - (right.time || 0));
+        const rankedTsdocs = await db.ranked(effective, (a, b) => a.score === b.score);
         const uids = rankedTsdocs.map(([, tsdoc]) => tsdoc.uid);
         const udict = await getScoreboardUdict(tdoc, rankedTsdocs, uids, config.showDisplayName);
         const columns = await this.scoreboardHeader(config, _, tdoc, pdict);
@@ -1278,6 +1326,8 @@ global.Hydro.model.contest = {
     add,
     getListStatus,
     getMultiStatus,
+    homeworkHistoricalCredits,
+    homeworkCreditJournal,
     getTeamVid,
     isSameTeam,
     isOwnOrTeammateRecord,

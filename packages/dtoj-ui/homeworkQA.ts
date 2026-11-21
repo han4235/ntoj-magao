@@ -429,6 +429,12 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
         done.add(tsdoc.uid);
         effectiveByUid.set(tsdoc.uid, effective);
     }
+    const credits = await ContestModel.homeworkHistoricalCredits(tdoc, [...new Set([...done, ...(roster || [])])]);
+    for (const [uid, inherited] of credits) {
+        const journal = [...(effectiveByUid.get(uid)?.values() || [])];
+        effectiveByUid.set(uid, new Map(ContestModel.homeworkCreditJournal(journal, inherited)
+            .map((entry) => [entry.pid, entry])));
+    }
     const artworkRows = await listLatestTurtleArtworks(
         domainId, tdoc.docId, [...new Set([...done, ...(roster || [])])], tdoc.pids || [],
     );

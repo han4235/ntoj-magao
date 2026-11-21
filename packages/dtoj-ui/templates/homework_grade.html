@@ -37,6 +37,7 @@
   .dtoj-hw-grade .dtoj-hg-status { display: inline-flex; align-items: center; min-height: 22px; padding: 0 9px; border-radius: 999px; background: #f8e6e6; color: #8a1f1f; font-size: 12px; font-weight: 800; }
   .dtoj-hw-grade .dtoj-hg-status.is-pass { background: #e5f2ea; color: #145c32; }
   .dtoj-hw-grade .dtoj-hg-status.is-wait { background: #f8f1dc; color: #6a4b00; }
+  .dtoj-hw-grade .dtoj-hg-status.is-history { background: #e7eefb; color: #1e40af; }
   .dtoj-hw-grade .dtoj-hg-meta { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 8px 0 0; color: var(--grade-muted); font-size: 12px; }
   .dtoj-hw-grade .dtoj-hg-meta a { color: var(--grade-blue); font-weight: 700; text-decoration: none; }
   .dtoj-hw-grade .dtoj-hg-code { margin-top: 12px; }
@@ -154,10 +155,13 @@
             </div>
             {% if problems.length %}
             {% for problem in problems %}
+            {% set timeline = submissionTimeline[problem.pid] if submissionTimeline else problem.submissions %}
+            {% set priorSubmission = timeline and timeline.length and not problem.submissions.length and not problem.artwork %}
             <article class="dtoj-hg-problem" id="problem-{{ problem.pid }}">
               <div class="dtoj-hg-problem-head">
                 <a href="{{ problem.problemUrl }}">{{ loop.index }}. {{ problem.title }}</a>
-                <span class="dtoj-hg-status{{ ' is-pass' if problem.isAccepted else (' is-wait' if problem.isPending else '') }}">{{ problem.statusText }}</span>
+                <span class="dtoj-hg-status{{ ' is-history' if priorSubmission else (' is-pass' if problem.isAccepted else (' is-wait' if problem.isPending else '')) }}">{{ '历史已提交' if priorSubmission else problem.statusText }}</span>
+                {% if problem.historicalCredit %}<span class="dtoj-hg-status is-pass">历史通过 · 已计入成绩</span>{% endif %}
                 {% if problem.review %}
                 <span class="dtoj-hg-status{{ ' is-pass' if problem.review.outcome == 'accepted' else '' }}">{{ '教师确认通过' if problem.review.outcome == 'accepted' else '教师要求订正' }}</span>
                 {% endif %}
@@ -221,17 +225,19 @@
               </form>
               {% endif %}
               {% endif %}
-              {% if problem.submissions.length %}
+              {% if timeline.length %}
               <section class="dtoj-hg-submissions" aria-label="历次评测结果">
                 <div class="dtoj-hg-submissions-head">
                   <strong>提交记录</strong>
-                  <span>共 {{ problem.submissions.length }} 次，按时间倒序</span>
+                  <span>共 {{ timeline.length }} 次，按时间倒序</span>
                 </div>
-                {% for submission in problem.submissions %}
+                {% for submission in timeline %}
                 <details class="dtoj-hg-submission"{% if loop.first %} open{% endif %}>
                   <summary>
                     <span class="dtoj-hg-submission-number">第 {{ submission.number }} 次提交</span>
                     <span class="dtoj-hg-status{{ ' is-pass' if submission.isAccepted else (' is-wait' if submission.isPending else '') }}">{{ submission.statusText }}</span>
+                    {% if submission.sourceLabel %}<span>{{ submission.sourceLabel }}</span>{% endif %}
+                    {% if submission.historical %}<span>历史提交</span>{% endif %}
                     {% if submission.review %}<span class="dtoj-hg-submission-reviewed">已有批注</span>{% endif %}
                     {% if submission.submittedAt %}<span class="dtoj-hg-submission-time">{{ datetimeSpan(submission.submittedAt)|safe }}</span>{% endif %}
                   </summary>
@@ -243,7 +249,7 @@
                     {% if submission.isPending %}
                     <p class="dtoj-hg-empty">本次评测进行中，完成后再批改。</p>
                     {% elif submission.readOnly %}
-                    <p class="dtoj-hg-code-note">{{ submission.sourceLabel }}记录计入课堂进度。请打开评测记录查看详情。</p>
+                    <p class="dtoj-hg-code-note">此记录仅供查看。请打开评测记录查看详情。</p>
                     {% elif not problem.canReviewCode %}
                     <p class="dtoj-hg-empty">当前账号没有查看提交代码和批改的权限。</p>
                     {% else %}

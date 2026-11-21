@@ -1126,7 +1126,15 @@
                     </td>
                     <td class="col--submit-at">{% if cell and cell.lastAt %}{{ datetimeSpan(cell.lastAt)|safe }}{% else %}-{% endif %}</td>
                   {% elif handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
-                    {% if psdict[pid] and psdict[pid].rid %}
+                    {% if hwHistoricalCredits and hwHistoricalCredits[pid] %}
+                      <td class="col--status">历史通过</td>
+                      <td class="col--problem col--problem-name">
+                        {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
+                        <span class="dtoj-hw-required-note">历史成绩已计入，无需重做</span>
+                        {{ render_homework_review(pid, hwReviews) }}
+                      </td>
+                      <td class="col--submit-at">{{ datetimeSpan(hwHistoricalCredits[pid].rid)|safe }}</td>
+                    {% elif psdict[pid] and psdict[pid].rid %}
                       {% set rdoc = rdict[psdict[pid].rid] %}
                       {% if model.contest.canShowSelfRecord.call(handler, tdoc) %}
                         {{ record.render_status_td(rdoc) }}

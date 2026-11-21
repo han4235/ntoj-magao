@@ -691,13 +691,12 @@ const ledo = buildContestRule({
     },
 }, oi);
 
-/** Reuse an accepted submission from before this assignment, without modifying its record. */
+/** Credit accepted submissions from outside this assignment without modifying their records. */
 export async function homeworkHistoricalCredits(tdoc: Tdoc, uids: number[]) {
     const credits = new Map<number, Map<number, ContestJournalEntry>>();
     if (!uids.length || !tdoc.pids.length) return credits;
     const rows = await RecordModel.getMulti(tdoc.domainId, {
         uid: { $in: uids }, pid: { $in: tdoc.pids }, status: STATUS.STATUS_ACCEPTED,
-        _id: { $lt: ObjectId.createFromTime(Math.ceil(tdoc.beginAt.getTime() / 1000)) },
         contest: { $nin: [tdoc.docId, RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
         hackTarget: { $exists: false },
     }).project({ _id: 1, pid: 1, uid: 1, score: 1, contest: 1 }).sort({ score: -1, _id: -1 }).toArray();
@@ -708,7 +707,7 @@ export async function homeworkHistoricalCredits(tdoc: Tdoc, uids: number[]) {
     }).project({ docId: 1 }).toArray() : [];
     const allowed = new Set(sources.map((source) => String(source.docId)));
     for (const row of rows) {
-        if (row._id.getTimestamp() >= tdoc.beginAt || (row.contest && !allowed.has(String(row.contest)))) continue;
+        if (row.contest && !allowed.has(String(row.contest))) continue;
         const assignees = tdoc.problemAssignees?.[row.pid];
         if (assignees?.length && !assignees.includes(row.uid)) continue;
         if (!credits.has(row.uid)) credits.set(row.uid, new Map());

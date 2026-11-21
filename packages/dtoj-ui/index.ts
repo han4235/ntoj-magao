@@ -3883,7 +3883,7 @@ export async function apply(ctx: Context) {
     ctx.Route('homework_ask_reply', '/homework/:tid/ask/:did/reply', DtojHomeworkReplyHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_qa_attachment', '/homework/:tid/ask/:did/attachment/:aid', DtojHomeworkQAImageHandler, PERM.PERM_VIEW_HOMEWORK);
-    ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PRIV.PRIV_USER_PROFILE, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade_save', '/homework/:tid/grade/save', DtojHomeworkGradeSaveHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route(
         'homework_artwork_review', '/homework/:tid/artwork/review',

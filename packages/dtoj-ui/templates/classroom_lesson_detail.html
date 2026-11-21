@@ -65,6 +65,17 @@
   .dtoj-classroom-problem a { color: var(--ink); font-weight: 700; text-decoration: none; }
   .dtoj-classroom-problem a:hover { color: var(--brand-deep); }
   .dtoj-classroom-problem small { display: block; margin-top: 3px; color: var(--muted); font-size: 11px; }
+  .dtoj-classroom-assignees { margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
+  .dtoj-classroom-assignees summary { width: fit-content; cursor: pointer; color: var(--brand-deep); font-weight: 700; }
+  .dtoj-classroom-assignees summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .dtoj-classroom-assignees-form { width: min(100%, 380px); margin-top: 9px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: #fff; }
+  .dtoj-classroom-assignees-hint { margin: 0 0 8px; line-height: 1.6; }
+  .dtoj-classroom-assignees-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px 10px; max-height: 168px; overflow: auto; padding: 2px; }
+  .dtoj-classroom-assignees-list label { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--ink); line-height: 1.5; cursor: pointer; }
+  .dtoj-classroom-assignees-list input { flex: 0 0 auto; width: auto; margin: 0; accent-color: var(--brand); }
+  .dtoj-classroom-assignees-actions { display: flex; justify-content: flex-end; margin-top: 10px; }
+  .dtoj-classroom-assignees-actions button { padding: 6px 12px; border: 0; border-radius: 9px; background: var(--brand); color: #fff; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; }
+  .dtoj-classroom-assignees-actions button:hover { background: var(--brand-deep); }
   .dtoj-classroom-review { margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: #f8fafc; }
   .dtoj-classroom-review.is-pass { background: #eef7f0; }
   .dtoj-classroom-review.is-revise { background: #fbf3e5; }
@@ -194,6 +205,25 @@
                     <td class="dtoj-classroom-problem">
                       {% if problem.url %}<a href="{{ problem.url }}">{{ problem.title }}</a>{% else %}{{ problem.title }}{% endif %}
                       <small>题目编号 {{ problem.pid }}</small>
+                      {% if canAssignProblems and problem.url %}
+                      <details class="dtoj-classroom-assignees">
+                        <summary>{% if problem.assignees.length %}指定 {{ problem.group.total }} 人{% else %}全组完成{% endif %}</summary>
+                        <form class="dtoj-classroom-assignees-form" method="post" action="{{ url('dtoj_classroom_problem_assignees', id=lessonId, pid=problem.pid) }}">
+                          <p class="dtoj-classroom-assignees-hint">勾选需要完成此题的组员。清空后保存即恢复全组完成。</p>
+                          <div class="dtoj-classroom-assignees-list">
+                            {% for member in problemMembers %}
+                            <label>
+                              <input type="checkbox" name="assignees" value="{{ member.uid }}"{% if problem.assignees.includes(member.uid) %} checked{% endif %}>
+                              <span>{{ member.name }}{% if groupProgress.studentNotes[member.uid] %}（{{ groupProgress.studentNotes[member.uid] }}）{% endif %}</span>
+                            </label>
+                            {% else %}
+                            <span>当前小组没有成员。</span>
+                            {% endfor %}
+                          </div>
+                          <div class="dtoj-classroom-assignees-actions"><button type="submit">保存名单</button></div>
+                        </form>
+                      </details>
+                      {% endif %}
                       {% if problem.reviews and problem.reviews.length %}
                       {% for review in problem.reviews %}
                       <div class="dtoj-classroom-review {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">

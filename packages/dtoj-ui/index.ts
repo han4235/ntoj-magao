@@ -1156,13 +1156,25 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
         }));
         let problems: any[] = [];
         if (selected) {
-            const records = visiblePids.length ? await RecordModel.getMulti(domainId, {
-                uid: selected.uid, pid: { $in: visiblePids },
-            }).project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, contest: 1 })
-                .sort({ _id: -1 }).limit(300).toArray() : [];
-            const plain = records.filter((record) => !record.contest);
-            const byPid = new Map<number, typeof plain>();
-            for (const record of plain) {
+            const statuses = await ProblemModel.getListStatus(domainId, selected.uid, visiblePids);
+            const referencedIds = Object.values(statuses).flatMap((status) => status.rid instanceof ObjectId ? [status.rid] : []);
+            const scope = { uid: selected.uid, pid: { $in: visiblePids } };
+            const [plain, referenced] = visiblePids.length ? await Promise.all([
+                RecordModel.getMulti(domainId, { ...scope, contest: null })
+                    .project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, submissionOrigin: 1 })
+                    .sort({ _id: -1 }).limit(300).toArray(),
+                RecordModel.getMulti(domainId, { ...scope, _id: { $in: referencedIds } })
+                    .project({ _id: 1, pid: 1, status: 1, lang: 1, contest: 1, submissionOrigin: 1 }).toArray(),
+            ]) : [[], []];
+            const contexts = [...new Map(referenced.filter((record) => record.contest)
+                .map((record) => [String(record.contest), record.contest!])).values()];
+            const contextRules = new Map((contexts.length ? await ContestModel.getMulti(domainId, {
+                docId: { $in: contexts },
+            }).project({ docId: 1, rule: 1 }).toArray() : []).map((doc) => [String(doc.docId), doc.rule]));
+            const records = [...new Map([...referenced, ...plain].map((record) => [String(record._id), record])).values()]
+                .sort((left, right) => String(right._id).localeCompare(String(left._id)));
+            const byPid = new Map<number, typeof records>();
+            for (const record of records) {
                 if (!byPid.has(record.pid)) byPid.set(record.pid, []);
                 byPid.get(record.pid)!.push(record);
             }
@@ -1172,12 +1184,19 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             problems = visiblePids.map((pid) => {
                 const pidRecords = byPid.get(pid) || [];
                 const submissions = pidRecords.map((record, index) => {
-                    const code = typeof record.code === 'string' ? record.code : '';
+                    const code = !record.contest && typeof record.code === 'string' ? record.code : '';
                     const review = reviewByRid.get(record._id.toHexString()) || null;
                     return {
                         rid: record._id,
                         number: pidRecords.length - index,
-                        recordUrl: this.url('record_detail', { rid: record._id }),
+                        recordUrl: this.url('record_detail', {
+                            rid: record._id, query: record.contest ? { tid: record.contest } : {},
+                        }),
+                        readOnly: !!record.contest,
+                        sourceLabel: record.contest
+                            ? (contextRules.get(String(record.contest)) === 'homework' ? '作业' : '比赛')
+                            : record.submissionOrigin === 'classroom' ? '课堂练习'
+                                : record.submissionOrigin === 'training' ? '训练课程' : '题库',
                         statusText: STATUS_SHORT_TEXTS[record.status as STATUS] || '已提交',
                         isAccepted: record.status === STATUS.STATUS_ACCEPTED,
                         isPending: isHomeworkJudgePending(record.status),
@@ -1197,7 +1216,8 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
                     problemUrl: this.url('problem_detail', { pid }),
                     rid: latest?.rid || null,
                     recordUrl: latest?.recordUrl || '',
-                    statusText: latest?.statusText || '未提交',
+                    statusText: latest?.statusText || (statuses[pid] ? '有题目状态' : '未提交'),
+                    hasProblemStatus: !!statuses[pid],
                     isAccepted: !!latest?.isAccepted,
                     isPending: !!latest?.isPending,
                     submittedAt: latest?.submittedAt || null,

@@ -223,6 +223,8 @@
                     </div>
                     {% if submission.isPending %}
                     <p class="dtoj-hg-empty">本次评测进行中，完成后再批改。</p>
+                    {% elif submission.readOnly %}
+                    <p class="dtoj-hg-code-note">{{ submission.sourceLabel }}记录计入课堂进度。请打开评测记录查看详情。</p>
                     {% elif not problem.canReviewCode %}
                     <p class="dtoj-hg-empty">当前账号没有查看提交代码和批改的权限。</p>
                     {% else %}
@@ -296,7 +298,7 @@
               </section>
               {% else %}
               {% if not problem.artwork %}
-              <p class="dtoj-hg-empty">这道题还没有提交记录。</p>
+              <p class="dtoj-hg-empty">{{ '已有题目进度，但没有找到对应的评测记录。' if problem.hasProblemStatus else '这道题还没有提交记录。' }}</p>
               {% endif %}
               {% endif %}
             </article>

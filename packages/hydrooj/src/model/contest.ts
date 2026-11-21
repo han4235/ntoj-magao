@@ -878,7 +878,20 @@ const homework = buildContestRule({
     },
     async scoreboard(config, _, tdoc, pdict, cursor) {
         const statuses = await cursor.toArray();
-        const credits = await homeworkHistoricalCredits(tdoc, statuses.filter((doc) => doc.attend).map((doc) => doc.uid));
+        const creditUids = new Set(config.homeworkRoster ?? [
+            ...statuses.filter((doc) => doc.attend).map((doc) => doc.uid),
+            ...Object.values(tdoc.problemAssignees || {}).flat(),
+        ]);
+        const credits = await homeworkHistoricalCredits(tdoc, [...creditUids]);
+        const existingUids = new Set(statuses.map((doc) => doc.uid));
+        // Rows derived from history are for display and export only.
+        for (const uid of credits.keys()) {
+            if (existingUids.has(uid)) continue;
+            statuses.push({
+                _id: new ObjectId(), domainId: tdoc.domainId, docId: tdoc.docId,
+                docType: document.TYPE_CONTEST, uid, journal: [],
+            });
+        }
         const effective = statuses.map((doc) => {
             const journal = homeworkCreditJournal(doc.journal || [], credits.get(doc.uid));
             return journal === doc.journal || !credits.has(doc.uid) ? doc : {
@@ -1201,6 +1214,7 @@ export async function getScoreboard(
 ): Promise<[Tdoc, ScoreboardRow[], BaseUserDict, ProblemDict]> {
     const tdoc = await get(domainId, tid);
     if (!canShowScoreboard.call(this, tdoc)) throw new ContestScoreboardHiddenError(tid);
+    if (tdoc.rule === 'homework') await bus.parallel('homework/scoreboard-config', tdoc, config);
     const tsdocsCursor = getMultiStatus(domainId, { docId: tid }).sort(RULES[tdoc.rule].statusSort);
     const pdict = await problem.getList(domainId, tdoc.pids, true, true, problem.PROJECTION_CONTEST_DETAIL);
     const [rows, udict] = await RULES[tdoc.rule].scoreboard(

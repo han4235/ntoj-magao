@@ -58,10 +58,10 @@ async function ensureReviewIndex() {
 }
 
 export async function listHomeworkReviews(
-    domainId: string, tid: ObjectId, uid: number, rids: ObjectId[],
+    domainId: string, tid: ObjectId, uid: number, rids?: ObjectId[],
 ) {
-    if (!rids.length) return [] as HomeworkReviewDoc[];
-    return await collection().find({ domainId, tid, uid, rid: { $in: rids } }).toArray() as HomeworkReviewDoc[];
+    if (rids && !rids.length) return [] as HomeworkReviewDoc[];
+    return await collection().find({ domainId, tid, uid, ...(rids ? { rid: { $in: rids } } : {}) }).toArray() as HomeworkReviewDoc[];
 }
 
 export function homeworkReviewEntries(review: HomeworkReviewDoc): HomeworkReviewEntry[] {

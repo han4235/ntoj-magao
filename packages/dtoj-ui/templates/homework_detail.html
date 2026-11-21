@@ -49,7 +49,7 @@
   {% for review in reviews[pid] %}
   <div class="dtoj-hw-review-note {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
     <div class="dtoj-hw-review-meta">
-      <strong>第 {{ review.attemptNumber }} 次提交 · {{ '教师确认通过' if review.outcome == 'accepted' else '教师要求订正' }}</strong>
+      <strong>{% if review.historical %}历史提交{% else %}第 {{ review.attemptNumber }} 次提交{% endif %} · {{ '教师确认通过' if review.outcome == 'accepted' else '教师要求订正' }}</strong>
     </div>
     <div class="typo richmedia dtoj-hw-review-content">{{ review.feedback|markdown|safe }}</div>
     {% if review.attachments and review.attachments.length %}

@@ -1149,15 +1149,16 @@ async function classroomGradeLesson(handler: Handler, domainId: string, id: Obje
     return { lesson, groupDoc, pdict, visiblePids };
 }
 
-/** Merge visible submissions for display only; current assignment progress stays separate. */
+/** Merge visible submissions without changing current assignment progress. */
 async function gradeSubmissionTimeline(
     handler: Handler, domainId: string, uid: number, problems: {
         pid: number; submissions: any[];
-    }[],
+    }[], options: { reviewTid?: ObjectId; rid?: ObjectId } = {},
 ) {
     if (!problems.length) return {};
     const rows = await RecordModel.getMulti(domainId, {
         uid, pid: { $in: problems.map((problem) => problem.pid) },
+        ...(options.rid ? { _id: options.rid } : {}),
         contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
         hackTarget: { $exists: false },
     }).project({
@@ -1212,8 +1213,17 @@ async function gradeSubmissionTimeline(
             recordUrl: handler.url('record_detail', { rid: row._id, query: row.contest ? { tid: row.contest } : {} }),
             statusText: STATUS_SHORT_TEXTS[row.status as STATUS] || '已提交',
             isAccepted: row.status === STATUS.STATUS_ACCEPTED, isPending: isHomeworkJudgePending(row.status),
-            readOnly: true, historical: true, sourceLabel,
+            readOnly: !options.reviewTid || row.contest?.equals?.(options.reviewTid), historical: true, sourceLabel,
         });
+    }
+    if (options.reviewTid) {
+        const historical = Object.values(timelines).flat().filter((submission) => submission.historical);
+        const reviews = await listHomeworkReviews(domainId, options.reviewTid, uid, historical.map((submission) => submission.rid));
+        const byRid = new Map(reviews.map((review) => [String(review.rid), review]));
+        for (const submission of historical) {
+            submission.review = byRid.get(String(submission.rid));
+            submission.reviewEntries = submission.review ? homeworkReviewEntries(submission.review) : [];
+        }
     }
     for (const timeline of Object.values(timelines)) {
         timeline.sort((a, b) => String(b.rid).localeCompare(String(a.rid)));
@@ -1771,7 +1781,7 @@ async function assertHomeworkGradeAccess(handler: Handler, tdoc: any, uid: numbe
 }
 
 async function currentHomeworkSubmission(
-    handler: Handler, domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
+    handler: Handler, domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId, allowHistorical = false,
 ) {
     const tdoc = await ContestModel.get(domainId, tid);
     if (tdoc.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
@@ -1780,10 +1790,15 @@ async function currentHomeworkSubmission(
     if (!homeworkRequiredPids(tdoc, uid).includes(pid)) throw new NotAssignedError('homework problem', pid);
     const tsdoc = await ContestModel.getStatus(domainId, tid, uid);
     const belongsToHomework = (tsdoc?.journal || []).some((entry) => entry.pid === pid && entry.rid?.equals?.(rid));
-    if (!belongsToHomework) throw new NotAssignedError('homework submission', rid);
     const rdoc = await RecordModel.get(domainId, rid);
-    if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || !rdoc.contest?.equals?.(tid)) {
+    if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid) {
         throw new NotAssignedError('homework submission', rid);
+    }
+    if (!belongsToHomework || !rdoc.contest?.equals?.(tid)) {
+        const history = allowHistorical && !rdoc.contest?.equals?.(tid)
+            ? await gradeSubmissionTimeline(handler, domainId, uid, [{ pid, submissions: [] }], { rid })
+            : {};
+        if (!history[pid]?.length) throw new NotAssignedError('homework submission', rid);
     }
     if (isHomeworkJudgePending(rdoc.status)) throw new ValidationError('rid', null, '评测尚未完成，稍后再批改。');
     return { tdoc, rdoc };
@@ -2122,7 +2137,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             selected,
             student,
             problems,
-            submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems) : {},
+            submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems, { reviewTid: tdoc.docId }) : {},
             reviewHistory: selected ? await gradeReviewHistory(this, domainId, tdoc.docId, selected.uid, problems.map((problem) => problem.pid)) : {},
             canReviewCode: canReviewHomeworkCode(this, tdoc),
         });
@@ -2141,7 +2156,7 @@ class DtojHomeworkGradeSaveHandler extends DtojDataHandler {
         domainId: string, tid: ObjectId, uid: number, pid: number, rid: ObjectId,
         outcome: string, source = 'manual', feedback = '',
     ) {
-        const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid);
+        const { tdoc, rdoc } = await currentHomeworkSubmission(this, domainId, tid, uid, pid, rid, source !== 'ai');
         const value = outcome as HomeworkReviewOutcome;
         if (!['accepted', 'revise'].includes(value)) throw new ValidationError('outcome');
         const text = feedback.trim();
@@ -2232,7 +2247,7 @@ class DtojHomeworkReviewAttachmentHandler extends DtojPageHandler {
             throw new ForbiddenError(PERM.PERM_VIEW_HOMEWORK);
         }
         const rdoc = await RecordModel.get(domainId, rid);
-        if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || !rdoc.contest?.equals?.(tid)) {
+        if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid) {
             throw new NotFoundError('homework attachment');
         }
         const reviews = await listHomeworkReviews(domainId, tid, uid, [rdoc._id]);
@@ -3935,19 +3950,17 @@ export async function apply(ctx: Context) {
             for (const entries of entriesByPid.values()) {
                 entries.sort((a, b) => a.rid.toHexString().localeCompare(b.rid.toHexString()));
             }
-            const reviewRids = [...new Map([...entriesByPid.values()].flat()
-                .map((entry) => [entry.rid.toHexString(), entry.rid] as const)).values()];
-            const ownReviews = await listHomeworkReviews(tdoc.domainId, tdoc.docId, that.user._id, reviewRids);
-            const reviewByRid = new Map(ownReviews.map((review) => [review.rid.toHexString(), review]));
-            body.hwReviews = Object.fromEntries([...entriesByPid].map(([pid, entries]) => [
-                pid,
-                entries.flatMap((entry, index) => {
-                    const review = reviewByRid.get(entry.rid.toHexString());
-                    return review ? homeworkReviewEntries(review).map((item) => ({
-                        ...item, rid: review.rid, attemptNumber: index + 1,
-                    })) : [];
-                }),
-            ]));
+            const ownReviews = await listHomeworkReviews(tdoc.domainId, tdoc.docId, that.user._id);
+            const required = new Set(homeworkRequiredPids(tdoc, that.user._id));
+            body.hwReviews = {};
+            for (const review of ownReviews.sort((left, right) => String(left.rid).localeCompare(String(right.rid)))) {
+                if (!required.has(review.pid)) continue;
+                const index = entriesByPid.get(review.pid)?.findIndex((entry) => entry.rid.equals(review.rid)) ?? -1;
+                body.hwReviews[review.pid] ??= [];
+                body.hwReviews[review.pid].push(...homeworkReviewEntries(review).map((item) => ({
+                    ...item, rid: review.rid, attemptNumber: index + 1, historical: index < 0,
+                })));
+            }
         }
         // 「作业概况」里的 已认领 / 未认领，同样按名单算，口径和列表页一致
         const stat = (await homeworkRosterStats(tdoc.domainId, [tdoc])).get(String(tdoc.docId));

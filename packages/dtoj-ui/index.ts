@@ -533,7 +533,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                         return {
                             pid,
                             title: pdoc?.title || '题目当前不可见',
-                            url: pdoc ? this.url('problem_detail', { pid: pdoc.pid || pid }) : '',
+                            url: pdoc ? this.url('problem_detail', { pid: pdoc.pid || pid, query: { clid: lesson._id } }) : '',
                         };
                     }),
                 };
@@ -974,7 +974,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             return {
                 pid,
                 title: availableProblem ? availableProblem.title : '题目当前不可见',
-                url: availableProblem ? this.url('problem_detail', { pid: availableProblem.pid || pid }) : '',
+                url: availableProblem ? this.url('problem_detail', { pid: availableProblem.pid || pid, query: { clid: id } }) : '',
                 statusText: !status ? '未提交'
                     : isAccepted ? '已通过'
                         : isPending ? '评测中' : `最近状态 ${STATUS_SHORT_TEXTS[statusKey] || '已提交'}`,
@@ -3316,6 +3316,16 @@ const nav: [string, string, string][] = [
 
 export async function apply(ctx: Context) {
     // 隐藏题只对已开课、且明确列入学生所属小组题单的学生开放。
+    ctx.on('problem/classroom-source', async (pdoc, handler, id, access) => {
+        if (!handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)) return;
+        const lesson = await db.collection(LESSON_COLL).findOne({
+            _id: id, domainId: handler.args.domainId, pids: pdoc.docId, startAt: { $lte: new Date() },
+        });
+        if (!lesson) return;
+        const groups = await myHomeworkGroups(handler.args.domainId, handler.user._id);
+        access.allowed = groups.includes(lesson.group)
+            || (await manageableGroups(handler.args.domainId, handler.user)).some((group) => group.name === lesson.group);
+    });
     ctx.on('problem/hidden-access', async (pdoc, handler, access) => {
         const uid = handler.user?._id;
         if (typeof uid !== 'number' || !Number.isSafeInteger(uid) || uid <= 0) return;

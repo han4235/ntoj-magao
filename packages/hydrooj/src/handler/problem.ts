@@ -697,9 +697,14 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
         // 否则记录里没有 contest，作业详情只认 journal，会一直显示「没有递交」。
         // 判定规则见 contest.getHomeworkCandidatesForSubmission。
         let submitTid = tid;
+        const clid = this.request.query.clid;
+        const classroomId = !pretest && !tid && !this.args.trid && typeof clid === 'string' && /^[a-f0-9]{24}$/i.test(clid)
+            ? new ObjectId(clid) : undefined;
+        const classroomAccess = { allowed: false };
+        if (classroomId) await this.ctx.parallel('problem/classroom-source', this.pdoc, this, classroomId, classroomAccess);
         const submissionOrigin = tid ? (this.tdoc?.rule === 'homework' ? 'homework' : 'contest')
-            : this.args.trid ? 'training' : 'problem';
-        if (!pretest && !tid) {
+            : classroomAccess.allowed ? 'classroom' : this.args.trid ? 'training' : 'problem';
+        if (!pretest && !tid && !classroomAccess.allowed) {
             const hits = await contest.getHomeworkCandidatesForSubmission(domainId, this.pdoc.docId, this.user._id);
             // 老师在题库里试交自己管的作业不算：不能在题目页悄悄改掉学生成绩
             const usable = hits.filter(({ tdoc }) => !this.user.own(tdoc) && !this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK));
@@ -715,6 +720,7 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
             domainId, this.pdoc.docId, this.user._id, lang, code, true,
             pretest ? { input, files, type: 'pretest' } : {
                 contest: submitTid, files, type: 'judge', submissionOrigin,
+                submissionClassroomId: classroomAccess.allowed ? classroomId : undefined,
                 submissionTrainingId: submissionOrigin === 'training' ? this.args.trid : undefined,
             },
         );

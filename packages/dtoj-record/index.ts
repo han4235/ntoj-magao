@@ -87,6 +87,7 @@ const submissionSourceLabels = {
     homework: '作业',
     contest: '比赛',
     training: '训练课程',
+    classroom: '课堂练习',
 };
 
 const submissionSourceLists = {
@@ -94,6 +95,7 @@ const submissionSourceLists = {
     homework: 'homework_main',
     contest: 'contest_main',
     training: 'training_main',
+    classroom: 'homework_main',
 } as const;
 
 async function teachPretestStatus(domainId: string, rows: { _id: any, uid: number, pid: number, code?: string }[]) {
@@ -237,6 +239,8 @@ class DtojRecordHandler extends DtojDataHandler {
             let sourceUrl = origin ? this.url(submissionSourceLists[origin]) : '';
             if (origin === 'problem' && visible) {
                 sourceUrl = this.url('problem_detail', { pid: pdoc.pid || pdoc.docId });
+            } else if (origin === 'classroom' && rdoc.submissionClassroomId) {
+                sourceUrl = this.url('dtoj_classroom_lesson', { id: rdoc.submissionClassroomId });
             } else if (origin === 'training' && rdoc.submissionTrainingId) {
                 sourceUrl = this.url('dtoj_training_detail', { tid: rdoc.submissionTrainingId });
             } else if (rule && rdoc.contest && origin === (rule === 'homework' ? 'homework' : 'contest')) {

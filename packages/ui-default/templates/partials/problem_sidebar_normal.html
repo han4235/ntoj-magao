@@ -586,7 +586,12 @@
   .dtoj-classroom-add .dtoj-group-dialog__panel { width: min(560px, calc(100vw - 32px)); max-height: min(620px, calc(100vh - 32px)); }
   #dtoj-classroom-add-form { min-height: 0; }
   .dtoj-classroom-add__body { min-height: 0; overflow: auto; }
-  .dtoj-classroom-add__body > .dtoj-hw-add-questions { margin: 12px 20px; }
+.dtoj-classroom-add__paper-mode { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 20px; padding: 0; border: 0; }
+.dtoj-classroom-add__paper-mode legend { padding: 0; font-weight: 700; }
+.dtoj-classroom-add__paper-mode label { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; margin: 0; cursor: pointer; }
+.dtoj-classroom-add__paper-mode input { accent-color: var(--brand); }
+.dtoj-classroom-add__questions { margin: 12px 20px; }
+.dtoj-classroom-add__questions[hidden] { display: none; }
   .dtoj-classroom-add__filters { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto; align-items: end; gap: 8px; margin: 12px 20px 0; }
   .dtoj-classroom-add__date-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; color: var(--muted); font-size: 11px; font-weight: 700; }
   .dtoj-classroom-add__date-field input {
@@ -640,10 +645,18 @@
     {% if lessonAdd.lessons.length %}
     <form method="post" action="{{ url('dtoj_problem_add_classroom', pid=pdoc.pid|default(pdoc.docId)) }}" id="dtoj-classroom-add-form">
       <div class="dtoj-classroom-add__body">
-      <p class="dtoj-group-dialog__hint">{% if objectivePicker %}勾选要布置的理论小题，再选择一个课时。{% else %}选择起止日期，查看这段时间内的课堂练习；选中课时后，当前题目会追加到它的题单。{% endif %}</p>
       {% if objectivePicker %}
-      {{ objectiveQuestionPicker(objectivePicker, 'dtoj-classroom-add-question-count') }}
-      <input type="hidden" name="questions" value="">
+      <fieldset class="dtoj-classroom-add__paper-mode">
+        <legend>添加方式</legend>
+        <label><input type="radio" name="paperMode" value="whole" checked>整卷</label>
+        <label><input type="radio" name="paperMode" value="questions">按小题</label>
+      </fieldset>
+      <div class="dtoj-classroom-add__questions" data-classroom-add-questions hidden>
+        {{ objectiveQuestionPicker(objectivePicker, 'dtoj-classroom-add-question-count') }}
+        <input type="hidden" name="questions" value="" disabled>
+      </div>
+      {% else %}
+      <p class="dtoj-group-dialog__hint">选择起止日期，查看这段时间内的课堂练习；选中课时后，当前题目会追加到它的题单。</p>
       {% endif %}
       <div class="dtoj-classroom-add__filters" aria-label="课堂练习日期筛选">
         <label class="dtoj-classroom-add__date-field">开始日期
@@ -657,13 +670,13 @@
       </div>
       <div class="dtoj-group-dialog__list dtoj-classroom-add__list" id="dtoj-classroom-add-list">
         {% for lesson in lessonAdd.lessons %}
-        <label class="dtoj-group-dialog__item dtoj-classroom-add__row" data-classroom-add-row data-start-date="{{ lesson.startDate }}" data-end-date="{{ lesson.endDate }}">
+        <label class="dtoj-group-dialog__item dtoj-classroom-add__row" data-classroom-add-row data-start-date="{{ lesson.startDate }}" data-end-date="{{ lesson.endDate }}"{% if lesson.hasProblem %} data-has-problem{% endif %}>
           <input type="radio" name="lessonId" value="{{ lesson.id }}"{% if lesson.hasProblem %} disabled{% endif %}>
           <span class="dtoj-classroom-add__main">
             <b class="dtoj-classroom-add__title">{{ lesson.title }}</b>
             <span class="dtoj-classroom-add__meta">{{ lesson.group }} · {{ lesson.start }} 至 {{ lesson.end }}{% if lessonAdd.isAdmin %} · {{ lesson.teacher }}{% endif %}</span>
           </span>
-          <em class="dtoj-classroom-add__badge">{% if lesson.hasProblem %}已在题单{% else %}{{ lesson.count }} 道题{% endif %}</em>
+          <em class="dtoj-classroom-add__badge" data-problem-count="{{ lesson.count }}">{% if lesson.hasProblem %}已在题单{% else %}{{ lesson.count }} 道题{% endif %}</em>
         </label>
         {% endfor %}
       </div>
@@ -697,9 +710,14 @@
   var rows = Array.prototype.slice.call(dialog.querySelectorAll('[data-classroom-add-row]'));
 
   var questionField = form && form.querySelector('[name="questions"]');
+  var questionPanel = dialog.querySelector('[data-classroom-add-questions]');
   var questionCount = document.getElementById('dtoj-classroom-add-question-count');
   var questions = Array.from(dialog.querySelectorAll('[data-hw-add-question]'));
   function refresh() {
+    var mode = dialog.querySelector('input[name="paperMode"]:checked');
+    var pickQuestions = mode && mode.value === 'questions';
+    if (questionPanel) questionPanel.hidden = !pickQuestions;
+    if (questionField) questionField.disabled = !pickQuestions;
     var startDate = from ? from.value : '';
     var endDate = to ? to.value : '';
     var invalidRange = !startDate || !endDate || startDate > endDate;
@@ -710,10 +728,11 @@
         && row.getAttribute('data-end-date') >= startDate;
       row.hidden = !visible;
       if (visible) visibleCount += 1;
-      else {
-        var radio = row.querySelector('input[name="lessonId"]');
-        if (radio) radio.checked = false;
-      }
+      var radio = row.querySelector('input[name="lessonId"]');
+      var badge = row.querySelector('[data-problem-count]');
+      radio.disabled = !pickQuestions && row.hasAttribute('data-has-problem');
+      if (!visible || radio.disabled) radio.checked = false;
+      badge.textContent = radio.disabled ? (mode ? '整卷已在题单' : '已在题单') : badge.dataset.problemCount + ' 道题';
     });
     if (empty) {
       empty.hidden = visibleCount > 0;
@@ -724,8 +743,9 @@
     var picked = questions.filter(function (input) { return input.checked; });
     if (questionField) questionField.value = picked.map(function (input) { return input.value; }).join(',');
     if (questionCount) questionCount.textContent = '已选 ' + picked.length + ' / ' + questions.length;
-    if (submit) submit.disabled = !selected || (questionField && !picked.length);
-    if (note) note.textContent = selected ? '添加后会保留原课时和其他题目。' : '请选择一个课时后添加。';
+    if (submit) submit.disabled = !selected || (pickQuestions && !picked.length);
+    if (note) note.textContent = !selected ? '请选择一个课时后添加。'
+      : pickQuestions && !picked.length ? '请至少勾选一道小题。' : '';
   }
 
   function open(on) {
@@ -746,7 +766,7 @@
     }
   });
   dialog.addEventListener('change', function (event) {
-    if (event.target.matches('input[name="lessonId"], [data-hw-add-question]')) refresh();
+    if (event.target.matches('input[name="lessonId"], input[name="paperMode"], [data-hw-add-question]')) refresh();
   });
   if (filterButton) filterButton.addEventListener('click', refresh);
   document.addEventListener('keydown', function (event) {

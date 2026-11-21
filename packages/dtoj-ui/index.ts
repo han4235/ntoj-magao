@@ -3376,7 +3376,8 @@ class DtojProblemAddClassroomHandler extends DtojDataHandler {
     @param('lessonId', Types.ObjectId)
     @param('trid', Types.String, true)
     @param('questions', Types.CommaSeperatedArray, true)
-    async post(domainId: string, pid: string | number, lessonId: ObjectId, trid = '', questions: string[] = []) {
+    @param('paperMode', Types.String, true)
+    async post(domainId: string, pid: string | number, lessonId: ObjectId, trid = '', questions: string[] = [], paperMode = '') {
         requireLessonTeacher(this);
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc) throw new ProblemNotFoundError(domainId, pid);
@@ -3395,7 +3396,9 @@ class DtojProblemAddClassroomHandler extends DtojDataHandler {
         }
         const createdQuestionDocIds: number[] = [];
         try {
-            const pids = await selectedObjectiveProblemIds(domainId, pdoc, questions, this.user._id, createdQuestionDocIds);
+            const pids = paperMode === 'whole'
+                ? [pdoc.docId]
+                : await selectedObjectiveProblemIds(domainId, pdoc, questions, this.user._id, createdQuestionDocIds);
             const result = await db.collection(LESSON_COLL).updateOne({
                 _id: lessonId,
                 domainId,

@@ -214,7 +214,7 @@
       padding: 4px 0 0 18px;
     }
     .dtoj-jc-level-item {
-      padding: 5px 8px;
+      padding: 7px 10px;
       border: 1px solid #e7edf5;
       border-radius: 8px;
       background: #fafcff;
@@ -226,7 +226,7 @@
     .dtoj-jc-picker label.dtoj-jc-level-label {
       display: flex;
       flex-direction: row;
-      align-items: flex-start;
+      align-items: center;
       gap: 7px;
       margin: 0;
       font-size: 12px;
@@ -234,7 +234,6 @@
       line-height: 1.45;
       cursor: pointer;
     }
-    .dtoj-jc-picker label.dtoj-jc-level-label input[type="checkbox"] { margin-top: 2px; }
     .dtoj-jc-level-sub {
       display: block;
       margin-top: 2px;
@@ -283,7 +282,6 @@
       const configured = root.getAttribute('data-configured') === '1';
       const catalogUrl = root.getAttribute('data-catalog-url') || '';
 
-      const LANG_NAMES = { scratch: '图形化', python: 'Python', cpp: 'C++' };
       const initialIds = String(input.value || '').split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
       const selected = new Set(initialIds);
       let catalog = null;
@@ -465,12 +463,13 @@
               const txtWrap = document.createElement('span');
               const mainTitle = document.createElement('span');
               mainTitle.textContent = (lv.order ? lv.order + '. ' : '') + (lv.title || lv.levelId);
-              const sub = document.createElement('span');
-              sub.className = 'dtoj-jc-level-sub';
-              const langNames = (lv.languages || []).map((l) => LANG_NAMES[l] || l).join(' / ');
-              sub.textContent = langNames + (lv.minStarsToPass > 1 ? ' · ≥' + lv.minStarsToPass + '★' : '');
               txtWrap.appendChild(mainTitle);
-              txtWrap.appendChild(sub);
+              if (lv.minStarsToPass > 1) {
+                const sub = document.createElement('span');
+                sub.className = 'dtoj-jc-level-sub';
+                sub.textContent = '≥' + lv.minStarsToPass + '★';
+                txtWrap.appendChild(sub);
+              }
               lbl.appendChild(box);
               lbl.appendChild(txtWrap);
               card.appendChild(lbl);

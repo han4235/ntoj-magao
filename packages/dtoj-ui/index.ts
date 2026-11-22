@@ -2565,7 +2565,7 @@ class DtojHomeworkProblemOrderHandler extends DtojDataHandler {
             rule: tdoc.rule, owner: tdoc.owner, pids: tdoc.pids,
         }, { $set: { pids } });
         if (!result.matchedCount) throw new ValidationError('order', null, '题目顺序已更新，请刷新后重试。');
-        this.response.redirect = this.url('homework_detail', { tid }) + '#homework-problems';
+        this.response.body = { ok: true };
     }
 }
 
@@ -2582,7 +2582,7 @@ class DtojClassroomProblemOrderHandler extends DtojDataHandler {
             _id: id, domainId, group: lesson.group, owner: lesson.owner, pids: lesson.pids,
         }, { $set: { pids, updatedAt: new Date() } });
         if (!result.matchedCount) throw new ValidationError('order', null, '题目顺序已更新，请刷新后重试。');
-        this.response.redirect = this.url('dtoj_classroom_lesson', { id }) + '#dtoj-classroom-problems-title';
+        this.response.body = { ok: true };
     }
 }
 

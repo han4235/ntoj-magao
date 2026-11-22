@@ -4,14 +4,9 @@
     padding-inline: 6px;
     text-align: center;
   }
-  [data-order-status] {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
+  #dtoj-problem-order { color: var(--muted); font-size: 12px; }
+  #dtoj-problem-order:empty { position: absolute; }
+  #dtoj-problem-order[data-failed] { color: #8a1f1f; }
   .dtoj-problem-order-handle {
     display: inline-grid;
     place-items: center;
@@ -37,33 +32,61 @@
     color: #1e40af;
   }
   .dtoj-problem-order-handle:active { cursor: grabbing; }
-  .dtoj-problem-order-handle:focus-visible, .dtoj-problem-order-save:focus-visible {
+  .dtoj-problem-order-handle:focus-visible {
     outline: 2px solid #2563eb;
     outline-offset: 2px;
   }
   [data-order-list] tr[data-order-drop="before"] > td { box-shadow: inset 0 2px #2563eb; }
   [data-order-list] tr[data-order-drop="after"] > td { box-shadow: inset 0 -2px #2563eb; }
-  #dtoj-problem-order .dtoj-problem-order-save:disabled { opacity: .6; cursor: default; }
 </style>
 <script>
 (function () {
-  const form = document.getElementById('dtoj-problem-order');
+  const status = document.getElementById('dtoj-problem-order');
   const list = document.querySelector('[data-order-list]');
-  if (!form || !list) return;
+  if (!status || !list) return;
 
-  const serialize = () => Array.from(list.rows, row => row.dataset.orderPid).join(',');
-  const original = serialize();
-  const button = form.querySelector('button');
-  const status = form.querySelector('[data-order-status]');
-  form.elements.original.value = original;
+  const serialize = rows => rows.map(row => row.dataset.orderPid).join(',');
+  let savedRows = Array.from(list.rows);
+  let savedOrder = serialize(savedRows);
+  let saving = false;
+
+  async function saveOrder() {
+    if (saving) return;
+    saving = true;
+    try {
+      // Keep one request in flight and save the latest order once it completes.
+      while (true) {
+        const rows = Array.from(list.rows);
+        const order = serialize(rows);
+        if (order === savedOrder) break;
+        delete status.dataset.failed;
+        status.textContent = '正在保存题序…';
+        const response = await fetch(status.dataset.orderUrl, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new URLSearchParams({ original: savedOrder, order }),
+        });
+        if (!response.ok || (await response.json()).ok !== true) throw new Error('Save failed');
+        savedRows = rows;
+        savedOrder = order;
+        status.textContent = '题序已保存';
+      }
+    } catch {
+      const focused = document.activeElement;
+      list.append(...savedRows);
+      if (focused && list.contains(focused)) focused.focus({ preventScroll: true });
+      status.dataset.failed = '';
+      status.textContent = '无法确认题序已保存，请刷新后重试。';
+    } finally {
+      saving = false;
+    }
+  }
 
   function move(row, target, side, handle) {
+    if (side === 'before' ? row.nextElementSibling === target : row.previousElementSibling === target) return;
     target.insertAdjacentElement(side === 'before' ? 'beforebegin' : 'afterend', row);
     handle.focus({ preventScroll: true });
-    const order = serialize();
-    form.elements.order.value = order;
-    button.disabled = order === original;
-    status.textContent = '已移动到第 ' + (row.sectionRowIndex + 1) + ' 题';
+    void saveOrder();
   }
 
   list.addEventListener('keydown', event => {

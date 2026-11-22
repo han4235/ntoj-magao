@@ -94,14 +94,14 @@
         </div>
         <dl class="dtoj-classroom-sb-facts">
           <div><dt>组员</dt><dd>{{ memberCount }}</dd></div>
-          <div><dt>题目</dt><dd>{{ problems.length }}</dd></div>
+          <div><dt>任务</dt><dd>{{ problems.length + (joycodeColumns|length if joycodeColumns else 0) }}</dd></div>
           <div><dt>有提交</dt><dd>{{ boardCount }}</dd></div>
         </dl>
       </header>
 
       <section class="dtoj-classroom-sb-card" aria-labelledby="dtoj-classroom-sb-title">
         <header class="dtoj-classroom-sb-card-head">
-          <div><h2 id="dtoj-classroom-sb-title">成绩表</h2><p>按通过题数排序；理论试卷格子里是分数。{% if canViewRecords %}点击可打开常规提交记录。{% endif %}</p></div>
+          <div><h2 id="dtoj-classroom-sb-title">成绩表</h2><p>按通过数量排序；理论试卷格子里是分数，乐叮岛格子里是星级（★ 为已达标）。{% if canViewRecords %}点击可打开常规提交记录。{% endif %}</p></div>
           <div class="dtoj-classroom-sb-tools">
             <label class="dtoj-classroom-sb-filter"><span>筛选</span>
               <select class="select filter" name="list">
@@ -113,13 +113,17 @@
           </div>
         </header>
         <div data-fragment-id="scoreboard">
-        {% if problems.length and rows.length %}
+        {% if joycodeColumns and joycodeColumns.length and not joycodeAvailable %}
+        <p class="dtoj-classroom-sb-foot">乐叮岛进度服务暂不可用，乐叮岛关卡状态暂显示为 —。</p>
+        {% endif %}
+        {% if (problems.length or (joycodeColumns and joycodeColumns.length)) and rows.length %}
         <div class="dtoj-classroom-sb-table-wrap" tabindex="0" role="region" aria-labelledby="dtoj-classroom-sb-title">
           <table class="data-table dtoj-classroom-sb-table">
             <thead>
               <tr>
                 <th scope="col">排名</th><th scope="col" class="dtoj-classroom-sb-member">组员</th><th scope="col">通过</th>
                 {% for problem in problems %}<th scope="col" class="dtoj-classroom-sb-problem"><a href="{{ problem.url }}" title="{{ problem.title }}">{{ problem.title }}</a></th>{% endfor %}
+                {% for jc in joycodeColumns %}<th scope="col" class="dtoj-classroom-sb-problem"><a href="{{ jc.url }}" target="_blank" rel="noopener" title="{% if jc.chapterTitle %}{{ jc.chapterTitle }} / {{ jc.sectionTitle }} · {% endif %}{{ jc.title }}">🏝️ {{ jc.title }}</a></th>{% endfor %}
                 <th scope="col">最后提交</th>
               </tr>
             </thead>
@@ -130,7 +134,7 @@
                 <td class="dtoj-classroom-sb-member"><span class="dtoj-classroom-sb-user">
                   <button class="star user--{{ row.uid }}" data-uid="{{ row.uid }}"><span class="starred--hide"><span class="icon icon-star--outline" data-tooltip="星标"></span></span><span class="starred--show"><span class="icon icon-star" data-tooltip="取消星标"></span></span></button>
                   {% if udict[row.uid] %}{{ user.render_inline(udict[row.uid], badge=false) }}{% else %}#{{ row.uid }}{% endif %}
-                </span>{% if studentNotes[row.uid] %} <span class="dtoj-classroom-note">（{{ studentNotes[row.uid] }}）</span>{% endif %}</td>
+                </span>{% if studentNotes[row.uid] %} <span class="dtoj-classroom-note">（{{ studentNotes[row.uid] }}）</span>{% endif %}{% if row.joycodeLinked === false %} <span class="dtoj-classroom-note">（未关联乐叮岛）</span>{% endif %}</td>
                 <td><span class="dtoj-classroom-sb-count{{ ' is-full' if row.total and row.done >= row.total }}">{{ row.done }} / {{ row.total }}</span></td>
                 {% for cell in row.problems %}
                 <td>
@@ -138,15 +142,18 @@
                   {% else %}<span class="dtoj-classroom-sb-status is-{{ cell.state }}" title="{{ '未提交' if cell.state == 'todo' else cell.statusText }}">{{ cell.statusText }}</span>{% endif %}
                 </td>
                 {% endfor %}
+                {% for cell in row.joycodeCells %}
+                <td><span class="dtoj-classroom-sb-status is-{{ cell.state }}" title="{{ '未尝试' if cell.state == 'todo' else cell.statusText }}">{{ cell.statusText }}</span></td>
+                {% endfor %}
                 <td class="dtoj-classroom-sb-last">{% if row.lastAt %}{{ datetimeSpan(row.lastAt)|safe }}{% else %}-{% endif %}</td>
               </tr>
               {% endfor %}
             </tbody>
           </table>
         </div>
-        <p class="dtoj-classroom-sb-foot">统计当前组员在本节题目上的最近提交，包含课堂开始前的记录。{% if canViewRecords %}代码是否可见仍按账号权限控制。{% endif %}</p>
-        {% elif not problems.length %}
-        <div class="dtoj-classroom-sb-empty">目前没有可显示的题目。</div>
+        <p class="dtoj-classroom-sb-foot">统计当前组员在本节题目和乐叮岛关卡上的完成情况，包含课堂开始前的记录。{% if canViewRecords %}代码是否可见仍按账号权限控制。{% endif %}</p>
+        {% elif not (problems.length or (joycodeColumns and joycodeColumns.length)) %}
+        <div class="dtoj-classroom-sb-empty">目前没有可显示的题目或乐叮岛关卡。</div>
         {% else %}
         <div class="dtoj-classroom-sb-empty">这个小组还没有成员。</div>
         {% endif %}

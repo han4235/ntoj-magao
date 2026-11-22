@@ -37,10 +37,12 @@
 {% set tSpan = tEnd - tBegin %}
 {% set pctDead = 100 if tSpan <= 0 else (((tDead - tBegin) * 100 / tSpan)|round(2)) %}
 
-{# 学生只按分配给自己的题目计算进度；教师仍看完整作业。 #}
+{# 学生只按分配给自己的题目 + 乐叮岛关卡计算进度；教师仍看完整作业。 #}
+{% set hwJoycodeTotal = hwJoycodeCount|default(0) %}
 {% set hwSubmitted = hwMySubmitted %}
 {% set hwPids = hwRequiredPids|length %}
-{% set pctSubmit = 0 if hwPids <= 0 else ((hwSubmitted * 100 / hwPids)|round(1)) %}
+{% set hwTotalItems = hwPids + hwJoycodeTotal %}
+{% set pctSubmit = 0 if hwTotalItems <= 0 else ((hwSubmitted * 100 / hwTotalItems)|round(1)) %}
 {% set isAdmin = handler.user.own(tdoc) or handler.user.hasPerm(perm.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD) %}
 {% set ntdoc = hwDone or (tsdoc.attend and not hwSoon) %}
 
@@ -881,13 +883,13 @@
               老师已将这份作业设为完成，当前已停止接收提交。
               {%- elif hwDone -%}
               这次作业已经结束，题目和提交记录还能翻出来复习。
-              {%- elif hwFinished and hwPids == 0 -%}
+              {%- elif hwFinished and hwTotalItems == 0 -%}
               这次作业没有分配给你需要完成的题目。
               {%- elif hwFinished -%}
               {%- if hwProgress -%}
               名单上的同学都做完了，等截止时间到了这份作业就自动结束。
               {%- else -%}
-              题目都通过了，等截止时间到了这份作业就自动结束。
+              题目{% if hwJoycodeTotal %}和闯关{% endif %}都通过了，等截止时间到了这份作业就自动结束。
               {%- endif -%}
               {%- else -%}
               在截止时间之前交，交完记得回来看一眼状态。
@@ -1011,6 +1013,9 @@
                       {% if hwProgress.wechatBound is not none %}
                       <span class="dtoj-hw-rowstate {{ 'is-done' if row.uid in hwProgress.wechatBound else 'is-todo' }}">{{ '微信已绑定' if row.uid in hwProgress.wechatBound else '微信未绑定' }}</span>
                       {% endif %}
+                      {% if row.joycodeLinked === false %}
+                      <span class="dtoj-hw-rowstate is-todo">未关联乐叮岛</span>
+                      {% endif %}
                     </td>
                     <td>
                       {% if row.total %}
@@ -1042,6 +1047,7 @@
             </div>
           </section>
 
+          {% if (tdoc.pids and tdoc.pids.length) or (hwVisiblePids and hwVisiblePids.length) or not hwJoycodeTotal %}
           <section class="dtoj-hw-card">
             <div class="dtoj-hw-card-head">
               <h2 id="homework-problems">题目</h2>
@@ -1200,6 +1206,93 @@
             </div>
             {% endif %}
           </section>
+          {% endif %}
+
+          {% if hwJoycodeTotal %}
+          <section class="dtoj-hw-card" id="homework-joycode">
+            <div class="dtoj-hw-card-head">
+              <h2>乐叮岛闯关</h2>
+              <div class="dtoj-hw-paper-actions">
+                {% if hwJoycodeLangLabel %}<span class="dtoj-hw-count-pill">{{ hwJoycodeLangLabel }}</span>{% endif %}
+                <span class="dtoj-hw-count-pill">{{ hwJoycodeTotal }} 关</span>
+              </div>
+            </div>
+            {% if hwJoycodeLevels and hwJoycodeLevels.length %}
+              {% if not hwJoycodeAvailable %}
+              <p class="dtoj-hw-blank" style="padding:12px 22px;border-bottom:1px solid var(--line);margin:0;">乐叮岛闯关状态暂时无法同步，请稍后刷新查看；{% if not hwCanManage %}点击下方关卡仍可直接进入闯关。{% endif %}</p>
+              {% elif not hwCanManage and not hwJoycodeLinked %}
+              <p class="dtoj-hw-blank" style="padding:12px 22px;border-bottom:1px solid var(--line);margin:0;">首次点击任意关卡的「前往闯关」，即可自动关联你的乐叮岛账号并回传通关进度。</p>
+              {% endif %}
+            <div class="dtoj-hw-card-body is-flush">
+              <table class="dtoj-hw-table">
+                <colgroup>
+                  <col class="is-state">
+                  <col>
+                  <col class="is-at">
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>状态</th>
+                    <th>关卡</th>
+                    <th>{% if hwCanManage %}最后尝试{% else %}操作{% endif %}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                {% for lv in hwJoycodeLevels %}
+                  {% set jcGroup = hwProgress.byJoycodeLevel[lv.levelId] if hwProgress and hwProgress.byJoycodeLevel else null %}
+                  <tr id="joycode-{{ lv.levelId }}">
+                    <td>
+                      {% if hwCanManage and jcGroup %}
+                        {% if jcGroup.denom and jcGroup.ac %}
+                        <span class="dtoj-hw-done is-full"><b>{{ jcGroup.ac }}</b> / {{ jcGroup.denom }} 通过</span>
+                        {% elif jcGroup.denom and jcGroup.submitted %}
+                        <span class="dtoj-hw-done"><b>{{ jcGroup.submitted }}</b> / {{ jcGroup.denom }} 已尝试</span>
+                        {% elif not hwJoycodeAvailable %}
+                        <span class="dtoj-hw-required-note">暂未同步</span>
+                        {% elif not jcGroup.denom %}
+                        <span class="dtoj-hw-required-note">暂无成员</span>
+                        {% else %}
+                        <span class="dtoj-hw-required-note">暂无人尝试</span>
+                        {% endif %}
+                      {% elif hwCanManage %}
+                        <span class="dtoj-hw-required-note">关卡预览</span>
+                      {% else %}
+                        <span class="dtoj-hw-rowstate {{ 'is-done' if lv.state == 'accepted' else 'is-todo' }}"{% if lv.state == 'accepted' %} style="background:#eef7f0;color:#145c32"{% elif lv.state == 'attempted' %} style="background:#fbf3e5;color:#6a4b00"{% endif %}>{{ lv.statusText }}{% if lv.stars %} · {{ lv.stars }}★{% endif %}</span>
+                      {% endif %}
+                    </td>
+                    <td class="col--problem-name">
+                      <a href="{{ lv.url }}" target="_blank" rel="noopener">{{ lv.title }}</a>
+                      <div style="margin-top:2px;color:var(--muted);font-size:12px;font-weight:500;">
+                        {% if lv.chapterTitle %}{{ lv.chapterTitle }} · {% endif %}{% if lv.sectionTitle %}{{ lv.sectionTitle }}{% else %}{{ lv.levelId }}{% endif %} · {{ lv.langLabel }}
+                      </div>
+                    </td>
+                    <td class="col--submit-at">
+                      {% if hwCanManage %}
+                        {% if jcGroup and jcGroup.lastAt %}{{ datetimeSpan(jcGroup.lastAt)|safe }}{% else %}-{% endif %}
+                        <div><a href="{{ lv.url }}" target="_blank" rel="noopener" style="font-size:12px;font-weight:700;color:var(--brand-deep);text-decoration:none;">预览关卡 ↗</a></div>
+                      {% else %}
+                        <a href="{{ lv.url }}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;min-height:30px;padding:0 12px;border-radius:9px;background:var(--brand);color:#fff;font-size:12px;font-weight:700;text-decoration:none;">前往闯关 →</a>
+                        {% if lv.lastPlayedAt %}<div style="margin-top:4px;font-size:12px;">{{ datetimeSpan(lv.lastPlayedAt)|safe }}</div>{% endif %}
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}
+            <div class="dtoj-hw-card-body">
+              {% if tdoc.pids and tdoc.pids.length %}
+              <p class="dtoj-hw-blank">认领作业并在开始时间之后，即可从这里直接进入乐叮岛闯关。</p>
+              {% elif tsdoc.attend %}
+              <p class="dtoj-hw-blank">作业还没开始，关卡要等 {{ datetimeSpan(tdoc['beginAt'], false, 'M-D H:mm')|safe }} 才放出来。</p>
+              {% else %}
+              <p class="dtoj-hw-blank">先点上面的「认领作业」，认领之后关卡才会出现在这里。</p>
+              {% endif %}
+            </div>
+            {% endif %}
+          </section>
+          {% endif %}
 
           {# 作业答疑。学生在这里问、老师在这里回，来往都发站内消息，见 homeworkQA #}
           <section class="dtoj-hw-card" id="homework-questions">
@@ -1469,7 +1562,8 @@
             <div class="dtoj-hw-card-head"><h2>作业概况</h2></div>
             <div class="dtoj-hw-card-body">
               <dl class="dtoj-hw-facts">
-                <div><dt>题目</dt><dd>{{ hwPids }} 道</dd></div>
+                {% if hwPids or not hwJoycodeTotal %}<div><dt>题目</dt><dd>{{ hwPids }} 道</dd></div>{% endif %}
+                {% if hwJoycodeTotal %}<div><dt>乐叮岛</dt><dd>{{ hwJoycodeTotal }} 关{% if hwJoycodeLangLabel and hwJoycodeLangLabel != '任意语言' %}（{{ hwJoycodeLangLabel }}）{% endif %}</dd></div>{% endif %}
                 <div><dt>已认领</dt><dd>{{ hwClaimed|default(0) }} 人</dd></div>
                 {% if hwUnclaimed is not none %}
                 <div><dt>未认领</dt><dd>{{ hwUnclaimed }} 人</dd></div>
@@ -1478,11 +1572,11 @@
                 <div><dt>可延期</dt><dd>{{ homework.render_extension(tdoc) }} 小时</dd></div>
                 {% endif %}
               </dl>
-              {% if psdict and hwPids %}
+              {% if (psdict or (not hwCanManage and hwJoycodeLevels.length)) and hwTotalItems %}
               <div class="dtoj-hw-progress">
-                <div class="dtoj-hw-progress-head"><span>我的提交</span><b>{{ hwSubmitted }} / {{ hwPids }}</b></div>
+                <div class="dtoj-hw-progress-head"><span>{% if hwJoycodeTotal %}我的进度{% else %}我的提交{% endif %}</span><b>{{ hwSubmitted }} / {{ hwTotalItems }}</b></div>
                 <div class="dtoj-hw-progress-bar"><i style="width: {{ pctSubmit }}%"></i></div>
-                <p>只算交过的题，对错去成绩表里看。</p>
+                <p>{% if hwJoycodeTotal and not hwPids %}统计已尝试或通关的关卡；通关情况见左侧列表。{% elif hwJoycodeTotal %}包含已交编程题与已尝试关卡；详情见左侧列表。{% else %}只算交过的题，对错去成绩表里看。{% endif %}</p>
               </div>
               {% endif %}
             </div>

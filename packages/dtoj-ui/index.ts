@@ -44,8 +44,15 @@ import {
 } from './turtleArtwork';
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
 import {
-    assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedPids, mergedWindow, pickMergeTarget,
+    assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedJoycodeLang, mergedJoycodeLevels,
+    mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
+import {
+    DtojJoycodeCatalogHandler, DtojJoycodeUnlocksHandler, evaluateJoycodeLevel,
+    fetchJoycodeCatalog, fetchJoycodeProgress, hasPassedAllJoycodeLevels, joycodeIntegrationConfigured,
+    joycodeLangLabel, joycodeLevelLaunchUrl, normalizeJoycodeLang, parseJoycodeLevelIds,
+    resolveJoycodeLevels,
+} from './joycodeCourse';
 import {
     emptyHomeworks, hasHomeworkSubmission, homeworkRosterStats, homeworkHasAcceptedPids,
     myAttendedHomeworkIds, myCompletedHomeworks, classCompletedHomeworks, myHomeworkGroups,
@@ -83,6 +90,8 @@ interface LessonPrepDoc {
     startAt: Date;
     endAt: Date;
     pids: number[];
+    joycodeLevels?: string[];
+    joycodeLang?: '' | 'scratch' | 'python' | 'cpp';
     trainingId?: ObjectId | null;
     trainingNodeId?: number | null;
     createdAt: Date;
@@ -455,6 +464,10 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         // 学生的训练章节课时一开放就自动加入课程；TrainingModel.enroll 对重复参加有幂等保护。
         const classroomLessons: any[] = [];
         let classroomRefreshAt: number | null = null;
+        let jcCatalogCache: Awaited<ReturnType<typeof fetchJoycodeCatalog>> | undefined;
+        const getJcCatalog = async () => (
+            jcCatalogCache === undefined ? (jcCatalogCache = await fetchJoycodeCatalog()) : jcCatalogCache
+        );
         let classFrom = classFromDate;
         let classTo = classToDate;
         const classWeekDefault = !classFrom && !classTo;
@@ -516,9 +529,28 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 }
             }
             const classroomPids = [...new Set(activeDocs.flatMap((lesson) => lesson.pids || []))];
-            const classroomPdict = await ProblemModel.getList(domainId, classroomPids, true, false);
+            const classroomNeedsJc = activeDocs.some((lesson) => parseJoycodeLevelIds(lesson.joycodeLevels).length > 0);
+            const [classroomPdict, classroomCatalog] = await Promise.all([
+                ProblemModel.getList(domainId, classroomPids, true, false),
+                classroomNeedsJc ? getJcCatalog() : Promise.resolve(null),
+            ]);
             classroomLessons.push(...activeDocs.map((lesson) => {
                 const training = lesson.trainingId ? trainingById.get(lesson.trainingId.toHexString()) : null;
+                const problems = (lesson.pids || []).filter((pid: number) => canPreviewClassroom
+                    || classroomRequiresProblem(lesson, pid, this.user._id)).map((pid: number) => {
+                    const pdoc = classroomPdict[pid];
+                    return {
+                        pid,
+                        title: pdoc?.title || '题目当前不可见',
+                        url: pdoc ? this.url('problem_detail', { pid: pdoc.pid || pid, query: { clid: lesson._id } }) : '',
+                    };
+                });
+                const jcIds = parseJoycodeLevelIds(lesson.joycodeLevels);
+                const jcLang = normalizeJoycodeLang(lesson.joycodeLang);
+                const joycodeLevels = jcIds.length ? resolveJoycodeLevels(jcIds, classroomCatalog).map((lv) => ({
+                    ...lv,
+                    url: joycodeLevelLaunchUrl(lv.levelId, jcLang),
+                })) : [];
                 return {
                     id: lesson._id,
                     title: lesson.title,
@@ -528,15 +560,11 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                     end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
                     trainingId: training?.docId,
                     trainingTitle: training?.title,
-                    problems: (lesson.pids || []).filter((pid: number) => canPreviewClassroom
-                        || classroomRequiresProblem(lesson, pid, this.user._id)).map((pid: number) => {
-                        const pdoc = classroomPdict[pid];
-                        return {
-                            pid,
-                            title: pdoc?.title || '题目当前不可见',
-                            url: pdoc ? this.url('problem_detail', { pid: pdoc.pid || pid, query: { clid: lesson._id } }) : '',
-                        };
-                    }),
+                    problems,
+                    joycodeLevels,
+                    joycodeLang: jcLang,
+                    joycodeLangLabel: joycodeLangLabel(jcLang),
+                    totalCount: problems.length + joycodeLevels.length,
                 };
             }));
             const nextTransition = upcoming[0]?.startAt.getTime();
@@ -655,16 +683,29 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         const myDone = loggedIn ? await myCompletedHomeworks(domainId, this.user._id, tdocs) : new Set<string>();
         const classDone = canViewAll ? await classCompletedHomeworks(domainId, tdocs, stats) : new Set<string>();
         const homeworkPids = [...new Set(tdocs.flatMap((tdoc) => tdoc.pids || []))];
-        const homeworkPdict = await ProblemModel.getList(
-            domainId, homeworkPids, true, false, ProblemModel.PROJECTION_CONTEST_LIST,
-        );
+        const homeworkNeedsJc = tdocs.some((tdoc) => parseJoycodeLevelIds(tdoc.joycodeLevels).length > 0);
+        const [homeworkPdict, homeworkCatalog] = await Promise.all([
+            ProblemModel.getList(
+                domainId, homeworkPids, true, false, ProblemModel.PROJECTION_CONTEST_LIST,
+            ),
+            homeworkNeedsJc ? getJcCatalog() : Promise.resolve(null),
+        ]);
         const rows = tdocs.map((tdoc) => {
             const stat = stats.get(String(tdoc.docId));
+            const jcIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
+            const jcLang = normalizeJoycodeLang(tdoc.joycodeLang);
+            const hwJoycodeLevels = jcIds.length ? resolveJoycodeLevels(jcIds, homeworkCatalog).map((lv) => ({
+                ...lv,
+                url: joycodeLevelLaunchUrl(lv.levelId, jcLang),
+            })) : [];
             return {
                 ...tdoc,
                 hwProblems: (tdoc.pids || []).slice(0, 2)
                     .map((pid) => homeworkPdict[pid]?.title)
                     .filter((title): title is string => Boolean(title)),
+                hwJoycodeLevels,
+                hwJoycodeLang: jcLang,
+                hwJoycodeLangLabel: joycodeLangLabel(jcLang),
                 hwAssigned: (tdoc.assign || []).some((name) => groupSet.has(name)),
                 hwAttended: attended.has(String(tdoc.docId)),
                 hwCompleted: (canViewAll ? classDone : myDone).has(String(tdoc.docId)),
@@ -700,16 +741,21 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             const when = (date: Date) => moment(date).tz(this.user.timeZone || 'Asia/Shanghai').format('M-D H:mm');
             for (const merge of mergeGroupsRaw) {
                 const target = pickMergeTarget(merge.tdocs);
+                const pidCount = mergedPids(merge.tdocs).length;
+                const jcCount = mergedJoycodeLevels(merge.tdocs).length;
                 mergeGroups.push({
                     key: merge.key,
                     label: mergeAssignLabel(merge.assign, nameOf),
-                    pids: mergedPids(merge.tdocs).length,
+                    pids: pidCount,
+                    joycodeLevels: jcCount,
+                    totalItems: pidCount + jcCount,
                     targetTid: String(target.docId),
                     targetTitle: target.title,
                     tdocs: merge.tdocs.map((tdoc) => ({
                         tid: String(tdoc.docId),
                         title: tdoc.title,
                         pids: (tdoc.pids || []).length,
+                        joycodeLevels: parseJoycodeLevelIds(tdoc.joycodeLevels).length,
                         done: ContestModel.isDone(tdoc),
                         beginText: when(tdoc.beginAt),
                         penaltyText: when(tdoc.penaltySince),
@@ -1000,26 +1046,108 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         const rosterUids = canViewGroupProgress
             ? [...new Set((groupDoc?.uids || []).filter((uid) => Number.isSafeInteger(uid) && uid > 0))]
             : [];
+        const jcLevelIds = parseJoycodeLevelIds(lesson.joycodeLevels);
+        const jcLang = normalizeJoycodeLang(lesson.joycodeLang);
+        const jcQueryUids = jcLevelIds.length
+            ? (canViewGroupProgress ? [...new Set([this.user._id, ...rosterUids])] : [this.user._id])
+            : [];
         let groupProgress: Awaited<ReturnType<typeof classroomGroupProgress>> | null = null;
         let progressUsers: Record<number, any> = {};
         let studentNotes: Record<number, string> = {};
-        if (canViewGroupProgress) {
-            [groupProgress, progressUsers, studentNotes] = await Promise.all([
-                classroomGroupProgress(domainId, rosterUids, visiblePids, lesson),
-                UserModel.getListForRender(domainId, rosterUids, false),
-                studentNotesForUsers(domainId, rosterUids),
-            ]);
+        const [gpTuple, jcCatalog, jcProgress] = await Promise.all([
+            canViewGroupProgress
+                ? Promise.all([
+                    classroomGroupProgress(domainId, rosterUids, visiblePids, lesson),
+                    UserModel.getListForRender(domainId, rosterUids, false),
+                    studentNotesForUsers(domainId, rosterUids),
+                ])
+                : Promise.resolve(null),
+            jcLevelIds.length ? fetchJoycodeCatalog() : Promise.resolve(null),
+            jcLevelIds.length ? fetchJoycodeProgress(jcQueryUids, jcLevelIds) : Promise.resolve(null),
+        ]);
+        if (gpTuple) [groupProgress, progressUsers, studentNotes] = gpTuple;
+
+        const joycodeAvailable = !jcLevelIds.length || jcProgress !== null;
+        const resolvedJc = jcLevelIds.length ? resolveJoycodeLevels(jcLevelIds, jcCatalog) : [];
+        const byJoycodeLevel: Record<string, { ac: number, submitted: number, total: number, lastAt: Date | null }> = {};
+        if (canViewGroupProgress && resolvedJc.length) {
+            for (const lv of resolvedJc) {
+                const cell = { ac: 0, submitted: 0, total: rosterUids.length, lastAt: null as Date | null };
+                for (const uid of rosterUids) {
+                    const ev = evaluateJoycodeLevel(
+                        jcProgress?.students?.[String(uid)], lv.levelId, jcLang,
+                        jcProgress?.thresholds?.[lv.levelId] ?? lv.minStarsToPass,
+                    );
+                    if (ev.attempted) cell.submitted += 1;
+                    if (ev.passed) cell.ac += 1;
+                    if (ev.lastPlayedAt && (!cell.lastAt || ev.lastPlayedAt > cell.lastAt)) cell.lastAt = ev.lastPlayedAt;
+                }
+                byJoycodeLevel[lv.levelId] = cell;
+            }
         }
+        const ownJcStudent = jcProgress?.students?.[String(this.user._id)];
+        const joycodeLevels = resolvedJc.map((lv) => {
+            const ev = evaluateJoycodeLevel(
+                ownJcStudent, lv.levelId, jcLang, jcProgress?.thresholds?.[lv.levelId] ?? lv.minStarsToPass,
+            );
+            return {
+                ...lv,
+                url: joycodeLevelLaunchUrl(lv.levelId, jcLang),
+                requiredLang: jcLang,
+                langLabel: joycodeLangLabel(jcLang),
+                stars: ev.stars,
+                passed: ev.passed,
+                attempted: ev.attempted,
+                linked: ev.linked,
+                lastPlayedAt: ev.lastPlayedAt,
+                clearedLanguages: ev.clearedLanguages,
+                state: !joycodeAvailable ? 'unavailable'
+                    : ev.passed ? 'accepted'
+                        : ev.attempted ? 'attempted' : 'todo',
+                statusText: !joycodeAvailable ? '暂时不可用'
+                    : ev.passed ? '已通关'
+                        : ev.attempted ? '已尝试' : '未开始',
+                group: canViewGroupProgress ? (byJoycodeLevel[lv.levelId] || null) : null,
+            };
+        });
+        const mergedGroupRows = groupProgress
+            ? groupProgress.rows.map((row) => {
+                if (!resolvedJc.length) return { ...row, joycodeLinked: null as boolean | null };
+                let done = row.done;
+                let submitted = row.submitted;
+                let lastAt = row.lastAt;
+                const jcStudent = jcProgress?.students?.[String(row.uid)];
+                for (const lv of resolvedJc) {
+                    const ev = evaluateJoycodeLevel(
+                        jcStudent, lv.levelId, jcLang, jcProgress?.thresholds?.[lv.levelId] ?? lv.minStarsToPass,
+                    );
+                    if (ev.passed) done += 1;
+                    if (ev.attempted) submitted += 1;
+                    if (ev.lastPlayedAt && (!lastAt || ev.lastPlayedAt > lastAt)) lastAt = ev.lastPlayedAt;
+                }
+                return {
+                    ...row,
+                    done,
+                    submitted,
+                    total: row.total + resolvedJc.length,
+                    lastAt,
+                    joycodeLinked: jcProgress ? !!jcStudent?.linked : null,
+                };
+            }).sort((a, b) => (a.done - b.done) || (a.uid - b.uid))
+            : null;
         const problems = personalProblems.map((problem) => ({
             ...problem,
             group: groupProgress?.byPid[problem.pid] || null,
             assignees: lesson.problemAssignees?.[problem.pid] || [],
         }));
-        const acceptedCount = personalProblems.filter((problem) => problem.state === 'accepted').length;
-        const attemptedCount = personalProblems.filter((problem) => problem.state !== 'todo').length;
-        const groupAcceptedCount = groupProgress?.rows.reduce((sum, row) => sum + row.done, 0) || 0;
-        const groupAttemptedCount = groupProgress?.rows.reduce((sum, row) => sum + row.submitted, 0) || 0;
-        const groupTotalCount = groupProgress?.rows.reduce((sum, row) => sum + row.total, 0) || 0;
+        const acceptedCount = personalProblems.filter((problem) => problem.state === 'accepted').length
+            + joycodeLevels.filter((lv) => lv.passed).length;
+        const attemptedCount = personalProblems.filter((problem) => problem.state !== 'todo').length
+            + joycodeLevels.filter((lv) => lv.attempted).length;
+        const total = problems.length + joycodeLevels.length;
+        const groupAcceptedCount = mergedGroupRows?.reduce((sum, row) => sum + row.done, 0) || 0;
+        const groupAttemptedCount = mergedGroupRows?.reduce((sum, row) => sum + row.submitted, 0) || 0;
+        const groupTotalCount = mergedGroupRows?.reduce((sum, row) => sum + row.total, 0) || 0;
         const tz = this.user.timeZone || 'Asia/Shanghai';
         const now = new Date();
 
@@ -1033,10 +1161,17 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             state: now < lesson.startAt ? '未开始' : now < lesson.endAt ? '进行中' : '已结束',
             stateKey: now < lesson.startAt ? 'soon' : now < lesson.endAt ? 'live' : 'done',
             problems,
+            ojTotal: problems.length,
+            joycodeLevels,
+            joycodeCount: joycodeLevels.length,
+            joycodeLang: jcLang,
+            joycodeLangLabel: joycodeLangLabel(jcLang),
+            joycodeAvailable,
+            joycodeLinked: !jcLevelIds.length || !jcProgress ? true : !!ownJcStudent?.linked,
             acceptedCount,
             attemptedCount,
-            total: problems.length,
-            progress: problems.length ? Math.round(acceptedCount * 100 / problems.length) : 0,
+            total,
+            progress: total ? Math.round(acceptedCount * 100 / total) : 0,
             objectivePaperAvailable: !!managedGroup
                 && (managesAllGroups(this.user) || lesson.owner === this.user._id)
                 && (await classroomSingleObjectiveProblems(domainId, pids)).length >= 2,
@@ -1045,8 +1180,10 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             groupMemberCount: rosterUids.length,
             canAssignProblems: !!managedGroup && (managesAllGroups(this.user) || lesson.owner === this.user._id),
             problemMembers: rosterUids.map((uid) => ({ uid, name: progressUsers[uid]?.uname || String(uid) })),
-            groupProgress: groupProgress ? {
+            groupProgress: groupProgress && mergedGroupRows ? {
                 ...groupProgress,
+                rows: mergedGroupRows,
+                byJoycodeLevel,
                 udict: progressUsers,
                 studentNotes,
                 acceptedCount: groupAcceptedCount,
@@ -1084,6 +1221,8 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
         const rosterUids = [...new Set((groupDoc.uids || [])
             .filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
         const pids = [...new Set(lesson.pids || [])];
+        const jcLevelIds = parseJoycodeLevelIds(lesson.joycodeLevels);
+        const jcLang = normalizeJoycodeLang(lesson.joycodeLang);
         const pdict = pids.length ? await ProblemModel.getList(
             domainId, pids,
             this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
@@ -1100,11 +1239,57 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
             scored: theoryPids.has(pid),
         }));
         const visiblePids = problems.map((problem) => problem.pid);
-        const [scoreRows, udict, studentNotes] = await Promise.all([
+        const [scoreRowsRaw, udict, studentNotes, jcCatalog, jcProgress] = await Promise.all([
             classroomScoreboardRows(domainId, rosterUids, visiblePids, theoryPids, lesson),
             UserModel.getListForRender(domainId, rosterUids, false),
             studentNotesForUsers(domainId, rosterUids),
+            jcLevelIds.length ? fetchJoycodeCatalog() : Promise.resolve(null),
+            jcLevelIds.length ? fetchJoycodeProgress(rosterUids, jcLevelIds) : Promise.resolve(null),
         ]);
+        const joycodeAvailable = !jcLevelIds.length || jcProgress !== null;
+        const resolvedJc = jcLevelIds.length ? resolveJoycodeLevels(jcLevelIds, jcCatalog) : [];
+        const joycodeColumns = resolvedJc.map((lv) => ({
+            ...lv,
+            url: joycodeLevelLaunchUrl(lv.levelId, jcLang),
+        }));
+        const scoreRows = scoreRowsRaw.map((row) => {
+            if (!joycodeColumns.length) {
+                return { ...row, joycodeLinked: null as boolean | null, joycodeCells: [] as any[] };
+            }
+            let done = row.done;
+            let submitted = row.submitted;
+            let lastAt = row.lastAt;
+            const jcStudent = jcProgress?.students?.[String(row.uid)];
+            const joycodeCells = joycodeColumns.map((col) => {
+                const ev = evaluateJoycodeLevel(
+                    jcStudent, col.levelId, jcLang, jcProgress?.thresholds?.[col.levelId] ?? col.minStarsToPass,
+                );
+                if (ev.passed) done += 1;
+                if (ev.attempted) submitted += 1;
+                if (ev.lastPlayedAt && (!lastAt || ev.lastPlayedAt > lastAt)) lastAt = ev.lastPlayedAt;
+                const state = !jcProgress ? 'todo' : ev.passed ? 'accepted' : ev.attempted ? 'attempted' : 'todo';
+                const statusText = !jcProgress ? '—'
+                    : ev.passed ? '★'.repeat(Math.max(1, Math.min(3, ev.stars)))
+                        : ev.attempted ? `${ev.stars}★` : '—';
+                return {
+                    levelId: col.levelId,
+                    state,
+                    statusText,
+                    stars: ev.stars,
+                    passed: ev.passed,
+                    attempted: ev.attempted,
+                };
+            });
+            return {
+                ...row,
+                done,
+                submitted,
+                total: row.total + joycodeColumns.length,
+                lastAt,
+                joycodeLinked: jcProgress ? !!jcStudent?.linked : null,
+                joycodeCells,
+            };
+        }).sort((a, b) => (b.done - a.done) || (b.submitted - a.submitted) || (a.uid - b.uid));
         const rows = scoreRows.map((row, index) => ({ ...row, rank: row.submitted ? index + 1 : 0 }));
         const tz = this.user.timeZone || 'Asia/Shanghai';
         const now = new Date();
@@ -1119,6 +1304,11 @@ class DtojClassroomScoreboardHandler extends DtojPageHandler {
             stateKey: now < lesson.endAt ? 'live' : 'done',
             lessonId: id,
             problems,
+            ojTotal: problems.length,
+            joycodeColumns,
+            joycodeLang: jcLang,
+            joycodeLangLabel: joycodeLangLabel(jcLang),
+            joycodeAvailable,
             rows,
             udict,
             studentNotes,
@@ -1660,6 +1850,8 @@ class DtojHomeworkMergeHandler extends DtojDataHandler {
         const target = pickMergeTarget(tdocs);
         const rest = tdocs.filter((tdoc) => String(tdoc.docId) !== String(target.docId));
         const pids = mergedPids([target, ...rest]);
+        const joycodeLevels = mergedJoycodeLevels([target, ...rest]);
+        const joycodeLang = mergedJoycodeLang([target, ...rest]);
         const { beginAt, penaltySince, endAt } = mergedWindow(tdocs);
 
         // 先搬提交：按记录的顺序写回 journal，成绩表重算出来才和原来一致
@@ -1688,6 +1880,8 @@ class DtojHomeworkMergeHandler extends DtojDataHandler {
         await ContestModel.edit(domainId, target.docId, {
             title,
             pids,
+            joycodeLevels,
+            joycodeLang,
             beginAt,
             penaltySince,
             endAt,
@@ -3308,9 +3502,13 @@ async function lessonTrainingOptions(domainId: string, handler: Handler) {
         .sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'));
 }
 
-async function lessonProblems(domainId: string, handler: Handler, raw: string) {
+async function lessonProblems(domainId: string, handler: Handler, raw: string, allowEmpty = false) {
     const tokens = raw.split(/[\s,，]+/).filter(Boolean);
-    if (!tokens.length || tokens.length > 50) throw new ValidationError('pids');
+    if (!tokens.length) {
+        if (allowEmpty) return [];
+        throw new ValidationError('pids');
+    }
+    if (tokens.length > 50) throw new ValidationError('pids');
     const pids: number[] = [];
     for (const token of tokens) {
         // eslint-disable-next-line no-await-in-loop
@@ -3322,9 +3520,15 @@ async function lessonProblems(domainId: string, handler: Handler, raw: string) {
     return pids;
 }
 
-async function lessonProblemSource(domainId: string, handler: Handler, trainingChapter: string, rawPids: string) {
+async function lessonProblemSource(
+    domainId: string, handler: Handler, trainingChapter: string, rawPids: string, allowEmpty = false,
+) {
     if (!trainingChapter) {
-        return { pids: await lessonProblems(domainId, handler, rawPids), trainingId: null, trainingNodeId: null };
+        return {
+            pids: await lessonProblems(domainId, handler, rawPids, allowEmpty),
+            trainingId: null,
+            trainingNodeId: null,
+        };
     }
     if (!handler.user.hasPerm(PERM.PERM_VIEW_TRAINING)) throw new PermissionError(PERM.PERM_VIEW_TRAINING);
     const match = trainingChapter.match(/^([a-f\d]{24}):(\d+)$/i);
@@ -3407,13 +3611,26 @@ class DtojLessonPrepHandler extends DtojDataHandler {
             ? await db.collection(LESSON_COLL).find(filter).sort({ startAt: 1 }).limit(200).toArray()
             : [];
         const pids = [...new Set(docs.flatMap((doc) => doc.pids))];
-        const pdict = await ProblemModel.getList(domainId, pids, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id, false);
-        const lessons = docs.map((doc) => ({
-            id: doc._id.toHexString(), title: doc.title, group: doc.group,
-            start: lessonTimeText(doc.startAt).replace('T', ' '),
-            end: lessonTimeText(doc.endAt).replace('T', ' '), count: doc.pids.length,
-            preview: doc.pids.slice(0, 3).map((pid) => ({ pid, title: pdict[pid]?.title || `题目 #${pid}` })),
-        }));
+        const hasJoycode = docs.some((doc) => parseJoycodeLevelIds(doc.joycodeLevels).length > 0);
+        const [pdict, catalog] = await Promise.all([
+            ProblemModel.getList(domainId, pids, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id, false),
+            hasJoycode ? fetchJoycodeCatalog() : Promise.resolve(null),
+        ]);
+        const lessons = docs.map((doc) => {
+            const jcIds = parseJoycodeLevelIds(doc.joycodeLevels);
+            const jcLang = normalizeJoycodeLang(doc.joycodeLang);
+            const jcResolved = jcIds.length ? resolveJoycodeLevels(jcIds, catalog) : [];
+            return {
+                id: doc._id.toHexString(), title: doc.title, group: doc.group,
+                start: lessonTimeText(doc.startAt).replace('T', ' '),
+                end: lessonTimeText(doc.endAt).replace('T', ' '), count: doc.pids.length,
+                joycodeCount: jcResolved.length,
+                totalCount: doc.pids.length + jcResolved.length,
+                joycodeLangLabel: joycodeLangLabel(jcLang),
+                preview: doc.pids.slice(0, 3).map((pid) => ({ pid, title: pdict[pid]?.title || `题目 #${pid}` })),
+                joycodePreview: jcResolved.slice(0, 3).map((lv) => ({ levelId: lv.levelId, title: lv.title })),
+            };
+        });
         const groupSections = visibleGroups.map((group) => ({
             name: group.name,
             lessons: lessons.filter((lesson) => lesson.group === group.name),
@@ -3450,10 +3667,17 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
                 endAt: lessonTimeText(homework.endAt),
                 pids: (homework.pids || []).join(','),
                 tooManyProblems: (homework.pids || []).length > 50,
+                joycodeLevels: parseJoycodeLevelIds(homework.joycodeLevels).join(','),
+                joycodeLang: normalizeJoycodeLang(homework.joycodeLang),
             };
         }
         this.view('dtoj_lesson_prep_edit', {
-            groups: groups.map((group) => group.name), trainingOptions, lesson: null, prefill,
+            groups: groups.map((group) => group.name),
+            trainingOptions,
+            lesson: null,
+            prefill,
+            joycodeConfigured: joycodeIntegrationConfigured(),
+            joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
         });
     }
 
@@ -3463,7 +3687,12 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
     @param('endAt', Types.String)
     @param('pids', Types.String, true)
     @param('trainingChapter', Types.String, true)
-    async post(domainId: string, title: string, group: string, startAt: string, endAt: string, pids = '', trainingChapter = '') {
+    @param('joycodeLevels', Types.String, true)
+    @param('joycodeLang', Types.String, true)
+    async post(
+        domainId: string, title: string, group: string, startAt: string, endAt: string,
+        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '',
+    ) {
         const groups = await lessonGroups(domainId, this);
         if (!groups.some((item) => item.name === group)) throw new ValidationError('group');
         const name = title.trim();
@@ -3471,7 +3700,9 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         const start = lessonTime(startAt, 'startAt');
         const end = lessonTime(endAt, 'endAt');
         if (end <= start) throw new ValidationError('endAt');
-        const source = await lessonProblemSource(domainId, this, trainingChapter, pids);
+        const parsedJoycodeLevels = parseJoycodeLevelIds(joycodeLevels);
+        const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
+        const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
         const now = new Date();
         const mergeFilter: Record<string, any> = {
             domainId, group, startAt: start, endAt: end,
@@ -3484,9 +3715,11 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             if (mergedPids.length > 50) {
                 throw new ValidationError('pids', null, '合并后的课堂题单超过 50 道上限，请先整理已有题单。');
             }
+            const mergedJcLevels = mergedJoycodeLevels([mergeTarget, { joycodeLevels: parsedJoycodeLevels }]);
+            const mergedJcLang = mergedJoycodeLang([mergeTarget, { joycodeLang: cleanJoycodeLang }]);
             await db.collection(LESSON_COLL).updateOne({ _id: mergeTarget._id, domainId }, {
                 $addToSet: { pids: { $each: source.pids } },
-                $set: { updatedAt: now },
+                $set: { updatedAt: now, joycodeLevels: mergedJcLevels, joycodeLang: mergedJcLang },
             });
             this.response.redirect = this.url('dtoj_lesson_prep_edit', {
                 id: mergeTarget._id, query: { merged: '1' },
@@ -3496,6 +3729,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         await db.collection(LESSON_COLL).insertOne({
             _id: new ObjectId(), domainId, owner: this.user._id, title: name, group,
             startAt: start, endAt: end, pids: source.pids,
+            joycodeLevels: parsedJoycodeLevels, joycodeLang: cleanJoycodeLang,
             trainingId: source.trainingId, trainingNodeId: source.trainingNodeId,
             createdAt: now, updatedAt: now,
         });
@@ -3570,9 +3804,13 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
             groups: groups.map((group) => group.name),
             trainingOptions,
             merged: merged === '1',
+            joycodeConfigured: joycodeIntegrationConfigured(),
+            joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
             lesson: {
                 id: doc._id.toHexString(), title: doc.title, group: doc.group,
                 startAt: lessonTimeText(doc.startAt), endAt: lessonTimeText(doc.endAt), pids: doc.pids.join(','),
+                joycodeLevels: parseJoycodeLevelIds(doc.joycodeLevels).join(','),
+                joycodeLang: normalizeJoycodeLang(doc.joycodeLang),
                 trainingChapter: doc.trainingId && doc.trainingNodeId ? `${doc.trainingId.toHexString()}:${doc.trainingNodeId}` : '',
             },
         });
@@ -3585,7 +3823,12 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('endAt', Types.String)
     @param('pids', Types.String, true)
     @param('trainingChapter', Types.String, true)
-    async post(domainId: string, id: ObjectId, title: string, group: string, startAt: string, endAt: string, pids = '', trainingChapter = '') {
+    @param('joycodeLevels', Types.String, true)
+    @param('joycodeLang', Types.String, true)
+    async post(
+        domainId: string, id: ObjectId, title: string, group: string, startAt: string, endAt: string,
+        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '',
+    ) {
         const lesson = await lessonEditDoc(domainId, this, id);
         const groups = await lessonGroups(domainId, this);
         if (!groups.some((item) => item.name === group)) throw new ValidationError('group');
@@ -3594,7 +3837,9 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
         const start = lessonTime(startAt, 'startAt');
         const end = lessonTime(endAt, 'endAt');
         if (end <= start) throw new ValidationError('endAt');
-        const source = await lessonProblemSource(domainId, this, trainingChapter, pids);
+        const parsedJoycodeLevels = parseJoycodeLevelIds(joycodeLevels);
+        const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
+        const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
         const problemAssignees = group === lesson.group
             ? Object.fromEntries(Object.entries(lesson.problemAssignees || {}).filter(([pid]) => source.pids.includes(Number(pid))))
             : {};
@@ -3603,6 +3848,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
         }, {
             $set: {
                 title: name, group, startAt: start, endAt: end, pids: source.pids, problemAssignees,
+                joycodeLevels: parsedJoycodeLevels, joycodeLang: cleanJoycodeLang,
                 trainingId: source.trainingId, trainingNodeId: source.trainingNodeId, updatedAt: new Date(),
             },
         });
@@ -3796,6 +4042,8 @@ export async function apply(ctx: Context) {
 
     // 导航重建后再注入 Joycode，避免被前面的 Nav 清空逻辑移除。
     applyJoycodeSso(ctx);
+    ctx.Route('dtoj_joycode_catalog', '/dtoj/joycode/catalog', DtojJoycodeCatalogHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_joycode_unlocks', '/joycode-sso/unlocks', DtojJoycodeUnlocksHandler);
 
     // 课件系统据此确认来访者身份，见 DtojOjSessionHandler
     ctx.Route('dtoj_oj_session', '/oj-session', DtojOjSessionHandler);
@@ -3876,10 +4124,17 @@ export async function apply(ctx: Context) {
         DtojProblemAddHomeworkHandler, PERM.PERM_CREATE_HOMEWORK,
     );
 
-    // 从课堂练习创建作业：只预填表单，新建作业，不修改原课堂练习。
+    // 从课堂练习创建作业：只预填表单，新建作业，不修改原课堂练习；同时下发乐叮岛目录选择器参数。
     ctx.on('handler/after/HomeworkEdit#get', async (that) => {
         const body = that.response.body as Record<string, any> | undefined;
-        if (body?.page_name !== 'homework_create') return;
+        if (!body || !['homework_create', 'homework_edit'].includes(body.page_name)) return;
+        body.joycodeConfigured = joycodeIntegrationConfigured();
+        body.joycodeCatalogUrl = that.url('dtoj_joycode_catalog');
+        if (body.tdoc) {
+            body.joycodeLevels = parseJoycodeLevelIds(body.tdoc.joycodeLevels).join(',');
+            body.joycodeLang = normalizeJoycodeLang(body.tdoc.joycodeLang);
+        }
+        if (body.page_name !== 'homework_create') return;
         const rawId = that.request.query.fromLesson;
         const idText = Array.isArray(rawId) ? String(rawId[0] || '') : String(rawId || '');
         if (!idText) return;
@@ -3891,6 +4146,8 @@ export async function apply(ctx: Context) {
             title: String(lesson.title || '').slice(0, 100),
             assign: lesson.group,
             pids: (lesson.pids || []).join(','),
+            joycodeLevels: parseJoycodeLevelIds(lesson.joycodeLevels).join(','),
+            joycodeLang: normalizeJoycodeLang(lesson.joycodeLang),
             dateBeginText: beginAt.format('YYYY-M-D'),
             timeBeginText: beginAt.format('H:mm'),
             datePenaltyText: endAt.format('YYYY-M-D'),
@@ -4070,24 +4327,92 @@ export async function apply(ctx: Context) {
             ? [] : await listLatestTurtleArtworks(tdoc.domainId, tdoc.docId, [that.user._id], myRequiredPids);
         const myArtworkByPid = new Map(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
         body.hwArtwork = Object.fromEntries(myArtworkRows.map((artwork) => [artwork.pid, artwork]));
-        body.hwMySubmitted = myRequiredPids.filter((pid: number) => body.psdict?.[pid]?.rid || body.hwHistoricalCredits[pid] || myArtworkByPid.has(pid)).length;
+        const jcLevelIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
+        const jcLang = normalizeJoycodeLang(tdoc.joycodeLang);
+        const canViewScoreboard = that.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD);
+        const canViewTasks = canManage || canViewScoreboard
+            || (!ContestModel.isNotStarted(tdoc) && (!!body.tsdoc?.attend || ContestModel.isDone(tdoc)));
+        const fetchOwnJc = jcLevelIds.length > 0 && !canManage && that.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+            && !ContestModel.isNotStarted(tdoc);
+        const [jcCatalog, ownJcProgress] = await Promise.all([
+            jcLevelIds.length && canViewTasks ? fetchJoycodeCatalog() : Promise.resolve(null),
+            fetchOwnJc ? fetchJoycodeProgress([that.user._id], jcLevelIds) : Promise.resolve(null),
+        ]);
+        const ownJcStudent = ownJcProgress?.students?.[String(that.user._id)];
+        const hwJoycodeLevels = jcLevelIds.length && canViewTasks
+            ? resolveJoycodeLevels(jcLevelIds, jcCatalog).map((lv) => {
+                const ev = evaluateJoycodeLevel(
+                    ownJcStudent, lv.levelId, jcLang,
+                    ownJcProgress?.thresholds?.[lv.levelId] ?? lv.minStarsToPass,
+                );
+                return {
+                    ...lv,
+                    url: joycodeLevelLaunchUrl(lv.levelId, jcLang),
+                    requiredLang: jcLang,
+                    langLabel: joycodeLangLabel(jcLang),
+                    stars: ev.stars,
+                    passed: ev.passed,
+                    attempted: ev.attempted,
+                    linked: ev.linked,
+                    lastPlayedAt: ev.lastPlayedAt,
+                    clearedLanguages: ev.clearedLanguages,
+                    state: !ownJcProgress ? 'unavailable'
+                        : ev.passed ? 'accepted'
+                            : ev.attempted ? 'attempted' : 'todo',
+                    statusText: !ownJcProgress ? '暂时不可用'
+                        : ev.passed ? '已通关'
+                            : ev.attempted ? '已尝试' : '未开始',
+                };
+            })
+            : [];
+        const hwJoycodeDone = jcLevelIds.length && ownJcProgress
+            ? jcLevelIds.filter((lid) => evaluateJoycodeLevel(
+                ownJcStudent, lid, jcLang, ownJcProgress.thresholds?.[lid] ?? 1,
+            ).passed).length
+            : 0;
+        const hwJoycodeAttempted = jcLevelIds.length && ownJcProgress
+            ? jcLevelIds.filter((lid) => evaluateJoycodeLevel(
+                ownJcStudent, lid, jcLang, ownJcProgress.thresholds?.[lid] ?? 1,
+            ).attempted).length
+            : 0;
+        body.hwJoycodeLevels = hwJoycodeLevels;
+        body.hwJoycodeCount = jcLevelIds.length;
+        body.hwJoycodeLang = jcLang;
+        body.hwJoycodeLangLabel = joycodeLangLabel(jcLang);
+        body.hwJoycodeAvailable = !jcLevelIds.length || (fetchOwnJc ? ownJcProgress !== null : true);
+        body.hwJoycodeLinked = !jcLevelIds.length || !ownJcProgress ? true : !!ownJcStudent?.linked;
+        body.hwJoycodeDone = hwJoycodeDone;
+        body.hwJoycodeAttempted = hwJoycodeAttempted;
+        const ojSubmitted = myRequiredPids.filter((pid: number) => (
+            body.psdict?.[pid]?.rid || body.hwHistoricalCredits[pid] || myArtworkByPid.has(pid)
+        )).length;
+        body.hwMySubmitted = ojSubmitted + hwJoycodeAttempted;
         if (canManage) {
             const students = await homeworkAssignOptions(tdoc.domainId);
             const members = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
             const studentNotes = await studentNotesForUsers(tdoc.domainId, members.map((member) => member.uid));
             body.hwProblemMembers = members.map((member) => ({ ...member, note: studentNotes[member.uid] || '' }));
         }
-        // 自己的完成度：每道题都 AC 才算做完。core 的 psdict 按查看者自己算，
+        // 自己的完成度：每道题与乐叮岛关卡都通过才算做完。core 的 psdict 按查看者自己算，
         // 所以老师看这页时它永远是空的，不能拿它判断学生做没做完。
-        body.hwSelfDone = !!body.tsdoc?.attend && tdoc.pids.length > 0
+        const hasTasks = myRequiredPids.length > 0 || jcLevelIds.length > 0;
+        const ojSelfDone = !myRequiredPids.length || (
+            !!body.tsdoc?.attend
             && homeworkHasAcceptedPids(
                 myRequiredPids,
                 effectiveJournal,
                 new Map<number, string>(myArtworkRows.map((artwork) => [artwork.pid, artwork.outcome] as const)),
-            );
+            )
+        );
+        const jcSelfDone = !jcLevelIds.length || (
+            ownJcProgress !== null
+            && hasPassedAllJoycodeLevels(ownJcStudent, jcLevelIds, jcLang, ownJcProgress.thresholds)
+        );
+        body.hwSelfDone = hasTasks && ojSelfDone && jcSelfDone;
         // 老师/管理员还要看得到全班每道题的通过情况，不只是自己的
-        if (!canManage && !that.user.hasPerm(PERM.PERM_VIEW_HOMEWORK_HIDDEN_SCOREBOARD)) return;
+        if (!canManage && !canViewScoreboard) return;
         const progress = await listHomeworkProgress(tdoc.domainId, tdoc, stat?.roster);
+        body.hwJoycodeAvailable = progress.joycodeAvailable;
         const progressUids = progress.rows.map((row) => row.uid);
         const [udict, studentNotes] = await Promise.all([
             UserModel.getListForRender(tdoc.domainId, progressUids, false),
@@ -4131,19 +4456,26 @@ export async function apply(ctx: Context) {
         body.studentNotes = await studentNotesForUsers(tdoc.domainId, uids);
     });
 
-    ctx.on('handler/before/HomeworkEditHandler#postUpdate', async (that) => {
+    ctx.on('handler/before/HomeworkEdit#post', async (that) => {
+        if (that.request.body?.operation !== 'update') return;
+        const jcLevels = parseJoycodeLevelIds(that.request.body?.joycodeLevels);
+        const jcLang = normalizeJoycodeLang(that.request.body?.joycodeLang);
+        (that as any).homeworkExtraPatch = { joycodeLevels: jcLevels, joycodeLang: jcLang };
         const tid = that.args?.tid;
         if (!tid) return;
         try {
             const tdoc = await ContestModel.get(that.domain._id, tid);
             that.homeworkOldPids = new Set(tdoc?.pids || []);
+            (that as any).homeworkOldJoycodeLevels = new Set(parseJoycodeLevelIds(tdoc?.joycodeLevels));
         } catch (err) {
             that.homeworkOldPids = null;
+            (that as any).homeworkOldJoycodeLevels = null;
         }
     });
 
-    // 新建作业一定通知。编辑时只有题目变多才通知，避免改时间或说明也打扰家长。
-    ctx.on('handler/after/HomeworkEditHandler#postUpdate', async (that) => {
+    // 新建作业一定通知。编辑时只有题目或乐叮岛关卡变多才通知，避免改时间或说明也打扰家长。
+    ctx.on('handler/after/HomeworkEdit#post', async (that) => {
+        if (that.request.body?.operation !== 'update') return;
         const tid = that.response?.body?.tid;
         if (!tid) return;
         try {
@@ -4154,9 +4486,20 @@ export async function apply(ctx: Context) {
                 return;
             }
             const old = that.homeworkOldPids;
-            if (!(old instanceof Set)) return;
-            const addedPids = (tdoc.pids || []).filter((pid: number) => !old.has(pid));
-            if (addedPids.length) scheduleWechatHomeworkAssigned(that, tdoc, { added: true, pids: addedPids });
+            const oldJc = (that as any).homeworkOldJoycodeLevels;
+            const addedPids = old instanceof Set
+                ? (tdoc.pids || []).filter((pid: number) => !old.has(pid))
+                : [];
+            const addedJoycode = oldJc instanceof Set
+                ? parseJoycodeLevelIds(tdoc.joycodeLevels).filter((lid) => !oldJc.has(lid))
+                : [];
+            if (addedPids.length || addedJoycode.length) {
+                scheduleWechatHomeworkAssigned(that, tdoc, {
+                    added: true,
+                    pids: addedPids,
+                    joycodeAdded: addedJoycode.length > 0,
+                });
+            }
         } catch (err) {
             // 作业已经保存。通知失败不能影响跳转。
         }

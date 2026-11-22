@@ -1,4 +1,5 @@
 import { ContestModel } from 'hydrooj';
+export { mergedJoycodeLang, mergedJoycodeLevels } from './joycodeCoursePure';
 
 /**
  * 作业合并：分给同一批人的几份作业并成一份。

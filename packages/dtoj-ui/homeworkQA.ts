@@ -7,6 +7,10 @@ import type { ImageAttachment } from 'hydrooj';
 import { Logger } from 'hydrooj/src/logger';
 import { homeworkRequiredPids } from './homeworkAssignments';
 import { homeworkRosterStats } from './homeworkScope';
+import {
+    evaluateJoycodeLevel, fetchJoycodeProgress, hasPassedAllJoycodeLevels,
+    normalizeJoycodeLang, parseJoycodeLevelIds,
+} from './joycodeCourse';
 import { listLatestTurtleArtworks } from './turtleArtwork';
 
 const logger = new Logger('dtoj-homework');
@@ -378,12 +382,13 @@ export interface HomeworkProgressRow {
     uid: number;
     /** 名单里但还没认领，进度表照样列出来，标「待认领」 */
     attended: boolean;
-    /** 已通过的应做题目数 */
+    /** 已通过的应做题目数（含 Joycode 关卡） */
     done: number;
-    /** 至少提交过一次的应做题目数 */
+    /** 至少提交或尝试过一次的应做题目数（含 Joycode 关卡） */
     submitted: number;
     total: number;
     lastAt: Date | null;
+    joycodeLinked?: boolean | null;
 }
 
 /** 一道题在整个班里的情况，给老师看的题目表用。 */
@@ -409,7 +414,9 @@ export interface HomeworkProblemStat {
  * 可能残留旧 pid）。按「通过题最少」排前面，方便老师先看到该催的人。
  */
 export async function listHomeworkProgress(domainId: string, tdoc: any, roster?: Set<number> | null) {
-    const total = (tdoc.pids || []).length;
+    const jcLevels = parseJoycodeLevelIds(tdoc.joycodeLevels);
+    const jcLang = normalizeJoycodeLang(tdoc.joycodeLang);
+    const total = (tdoc.pids || []).length + jcLevels.length;
     const tsdocs = await ContestModel.getMultiStatus(
         domainId, { docId: tdoc.docId, attend: { $gte: 1 } },
     ).toArray();
@@ -468,6 +475,24 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
             for (const uid of assigned || []) uids.add(uid);
         }
     }
+    const jcProgress = jcLevels.length ? await fetchJoycodeProgress([...uids], jcLevels) : null;
+    const joycodeAvailable = !jcLevels.length || jcProgress !== null;
+    const byJoycodeLevel: Record<string, HomeworkProblemStat> = {};
+    const jcEligible = roster ? [...roster] : [...uids];
+    for (const lid of jcLevels) {
+        const cell: HomeworkProblemStat = { ac: 0, submitted: 0, denom: jcEligible.length, lastAt: null };
+        for (const uid of jcEligible) {
+            const ev = evaluateJoycodeLevel(
+                jcProgress?.students?.[String(uid)], lid, jcLang, jcProgress?.thresholds?.[lid] ?? 1,
+            );
+            if (ev.attempted) cell.submitted += 1;
+            if (ev.passed) cell.ac += 1;
+            if (ev.lastPlayedAt && (!cell.lastAt || ev.lastPlayedAt > cell.lastAt)) cell.lastAt = ev.lastPlayedAt;
+        }
+        byJoycodeLevel[lid] = cell;
+    }
+
+    let joycodeUnlinkedCount = 0;
     const rows: HomeworkProgressRow[] = [...uids].map((uid) => {
         const required = homeworkRequiredPids(tdoc, uid);
         const submitted = effectiveByUid.get(uid);
@@ -477,17 +502,32 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
             const at = artwork?.createdAt || submitted?.get(pid)?.rid?.getTimestamp?.();
             if (at && (!lastAt || at > lastAt)) lastAt = at;
         }
+        const ojDone = required.filter((pid) => {
+            const artwork = artworkByUid.get(uid)?.get(pid);
+            return artwork ? artwork.outcome === 'accepted'
+                : submitted?.get(pid)?.status === STATUS.STATUS_ACCEPTED;
+        }).length;
+        const ojSubmitted = required.filter((pid) => artworkByUid.get(uid)?.has(pid) || submitted?.has(pid)).length;
+
+        let jcDone = 0;
+        let jcSubmitted = 0;
+        const jcStudent = jcProgress?.students?.[String(uid)];
+        const joycodeLinked = jcLevels.length && jcProgress ? !!jcStudent?.linked : null;
+        if (joycodeLinked === false) joycodeUnlinkedCount += 1;
+        for (const lid of jcLevels) {
+            const ev = evaluateJoycodeLevel(jcStudent, lid, jcLang, jcProgress?.thresholds?.[lid] ?? 1);
+            if (ev.attempted) jcSubmitted += 1;
+            if (ev.passed) jcDone += 1;
+            if (ev.lastPlayedAt && (!lastAt || ev.lastPlayedAt > lastAt)) lastAt = ev.lastPlayedAt;
+        }
         return {
             uid,
             attended: done.has(uid),
-            done: required.filter((pid) => {
-                const artwork = artworkByUid.get(uid)?.get(pid);
-                return artwork ? artwork.outcome === 'accepted'
-                    : submitted?.get(pid)?.status === STATUS.STATUS_ACCEPTED;
-            }).length,
-            submitted: required.filter((pid) => artworkByUid.get(uid)?.has(pid) || submitted?.has(pid)).length,
-            total: required.length,
+            done: ojDone + jcDone,
+            submitted: ojSubmitted + jcSubmitted,
+            total: required.length + jcLevels.length,
             lastAt,
+            joycodeLinked,
         };
     });
     rows.sort((a, b) => (a.done - b.done) || (a.uid - b.uid));
@@ -496,18 +536,31 @@ export async function listHomeworkProgress(domainId: string, tdoc: any, roster?:
         : done.size;
     // 名单已知才谈「全班都做完了」：对全站可见的作业，谁也不知道还会有谁来认领
     const allDone = !!roster?.size && total > 0
-        && [...roster].every((uid) => done.has(uid)
-            && homeworkRequiredPids(tdoc, uid).every((pid) => {
-                const artwork = artworkByUid.get(uid)?.get(pid);
-                return artwork ? artwork.outcome === 'accepted'
-                    : effectiveByUid.get(uid)?.get(pid)?.status === STATUS.STATUS_ACCEPTED;
-            }));
+        && (!jcLevels.length || jcProgress !== null)
+        && [...roster].every((uid) => {
+            const required = homeworkRequiredPids(tdoc, uid);
+            const ojOk = !required.length || (
+                done.has(uid)
+                && required.every((pid) => {
+                    const artwork = artworkByUid.get(uid)?.get(pid);
+                    return artwork ? artwork.outcome === 'accepted'
+                        : effectiveByUid.get(uid)?.get(pid)?.status === STATUS.STATUS_ACCEPTED;
+                })
+            );
+            const jcOk = !jcLevels.length || hasPassedAllJoycodeLevels(
+                jcProgress!.students?.[String(uid)], jcLevels, jcLang, jcProgress!.thresholds,
+            );
+            return (required.length + jcLevels.length > 0) && ojOk && jcOk;
+        });
     return {
         rows,
         total,
         attended,
         rosterSize: roster?.size ?? null,
         byPid,
+        byJoycodeLevel,
+        joycodeAvailable,
+        joycodeUnlinkedCount,
         denom: roster ? roster.size : done.size,
         allDone,
     };

@@ -331,6 +331,8 @@ export interface Tdoc extends Document {
     penaltyRules?: PenaltyRules;
     homeworkCompletedAt?: Date | null;
     homeworkCompletedBy?: number | null;
+    joycodeLevels?: string[];
+    joycodeLang?: '' | 'scratch' | 'python' | 'cpp';
 
     // For training
     description?: string;

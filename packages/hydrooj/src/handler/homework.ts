@@ -31,6 +31,27 @@ const validatePenaltyRules = (input: string) => {
 };
 const convertPenaltyRules = (input: string) => yaml.load(input);
 
+const HOMEWORK_JOYCODE_LEVEL_RE = /^[a-zA-Z0-9_-]{1,64}$/;
+const HOMEWORK_JOYCODE_LANGS = new Set(['scratch', 'python', 'cpp']);
+
+function parseHomeworkJoycodeLevels(raw: unknown): string[] {
+    const items = Array.isArray(raw) ? raw : String(raw || '').split(/[\s,，]+/);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of items) {
+        const lid = String(item || '').trim();
+        if (!HOMEWORK_JOYCODE_LEVEL_RE.test(lid) || seen.has(lid)) continue;
+        seen.add(lid);
+        out.push(lid);
+    }
+    return out;
+}
+
+function parseHomeworkJoycodeLang(raw: unknown): '' | 'scratch' | 'python' | 'cpp' {
+    const lang = String(raw || '').trim().toLowerCase();
+    return HOMEWORK_JOYCODE_LANGS.has(lang) ? (lang as 'scratch' | 'python' | 'cpp') : '';
+}
+
 async function normalizeProblemAssignees(
     domainId: string, tdoc: Tdoc, pids: number[], assign: string[],
 ) {
@@ -211,7 +232,7 @@ class HomeworkEditHandler extends Handler {
     // 正文可以为空：作业只发题不写说明是正常用法（题目页侧栏的「添加作业」建出来就是这样）。
     // 不给 true 的话，改个结束时间也会被这条判成「字段 content 验证失败」。
     @param('content', Types.Content, true)
-    @param('pids', Types.Content)
+    @param('pids', Types.Content, true)
     @param('rated', Types.Boolean)
     @param('maintainer', Types.NumericArray, true)
     @param('assign', Types.CommaSeperatedArray, true)
@@ -219,14 +240,29 @@ class HomeworkEditHandler extends Handler {
     async postUpdate(
         domainId: string, tid: ObjectId, beginAtDate: string, beginAtTime: string,
         penaltySinceDate: string, penaltySinceTime: string, extensionDays: number,
-        penaltyRules: PenaltyRules, title: string, content = '', _pids: string, rated = false,
+        penaltyRules: PenaltyRules, title: string, content = '', _pids = '', rated = false,
         maintainer: number[] = [], assign: string[] = [], langs: string[] = [],
     ) {
-        const pids = _pids.replace(/，/g, ',').split(',').map((i) => +i).filter((i) => i);
         const tdoc = tid ? await contest.get(domainId, tid) : null;
         if (!tid) this.checkPerm(PERM.PERM_CREATE_HOMEWORK);
         else if (!this.user.own(tdoc)) this.checkPerm(PERM.PERM_EDIT_HOMEWORK);
         else this.checkPerm(PERM.PERM_EDIT_HOMEWORK_SELF);
+        const extra = (this as any).homeworkExtraPatch || {};
+        const reqBody = this.request.body || {};
+        const hasJoycodeLevels = Array.isArray(extra.joycodeLevels)
+            || Object.hasOwn(reqBody, 'joycodeLevels');
+        const joycodeLevels = hasJoycodeLevels
+            ? parseHomeworkJoycodeLevels(Array.isArray(extra.joycodeLevels) ? extra.joycodeLevels : reqBody.joycodeLevels)
+            : (tdoc ? parseHomeworkJoycodeLevels(tdoc.joycodeLevels) : []);
+        const hasJoycodeLang = typeof extra.joycodeLang === 'string'
+            || Object.hasOwn(reqBody, 'joycodeLang');
+        const joycodeLang = hasJoycodeLang
+            ? parseHomeworkJoycodeLang(typeof extra.joycodeLang === 'string' ? extra.joycodeLang : reqBody.joycodeLang)
+            : (tdoc ? parseHomeworkJoycodeLang(tdoc.joycodeLang) : '');
+        const pids = String(_pids || '').replace(/，/g, ',').split(',').map((i) => +i).filter((i) => i);
+        if (!pids.length && !joycodeLevels.length) {
+            throw new ValidationError('pids');
+        }
         const beginAt = moment.tz(`${beginAtDate} ${beginAtTime}`, this.user.timeZone);
         if (!beginAt.isValid()) throw new ValidationError('beginAtDate', 'beginAtTime');
         const penaltySince = moment.tz(`${penaltySinceDate} ${penaltySinceTime}`, this.user.timeZone);
@@ -234,14 +270,16 @@ class HomeworkEditHandler extends Handler {
         const endAt = penaltySince.clone().add(extensionDays, 'days');
         if (beginAt.isSameOrAfter(penaltySince)) throw new ValidationError('endAtDate', 'endAtTime');
         if (penaltySince.isAfter(endAt)) throw new ValidationError('extensionDays');
-        await problem.getList(domainId, pids, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id, true);
+        if (pids.length) {
+            await problem.getList(domainId, pids, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id, true);
+        }
         if (!tid) {
             const homeworkTitle = await formatHomeworkTitle(
                 domainId, title, this.user.displayName || this.user.uname, assign,
             );
             tid = await contest.add(domainId, homeworkTitle, content, this.user._id,
                 'homework', beginAt.toDate(), endAt.toDate(), pids, rated,
-                { penaltySince: penaltySince.toDate(), penaltyRules, assign });
+                { penaltySince: penaltySince.toDate(), penaltyRules, assign, ...extra, joycodeLevels, joycodeLang });
         } else {
             const problemAssignees = await normalizeProblemAssignees(domainId, tdoc, pids, assign);
             const reopen = !!tdoc.homeworkCompletedAt && endAt.isAfter(moment());
@@ -258,6 +296,9 @@ class HomeworkEditHandler extends Handler {
                 assign,
                 langs,
                 problemAssignees,
+                ...extra,
+                joycodeLevels,
+                joycodeLang,
                 ...(reopen ? { homeworkCompletedAt: null, homeworkCompletedBy: null } : {}),
             });
             if (tdoc.beginAt !== beginAt.toDate()

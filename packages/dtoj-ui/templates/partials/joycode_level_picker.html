@@ -1,0 +1,503 @@
+<div class="dtoj-jc-picker" data-jc-picker
+     data-configured="{{ '1' if joycodeConfigured else '0' }}"
+     data-catalog-url="{{ joycodeCatalogUrl|default('') }}">
+  <style>
+    .dtoj-jc-picker {
+      margin: 14px 0 18px;
+      padding: 16px;
+      border: 1px solid var(--line, #dbe4f0);
+      border-radius: 14px;
+      background: #f8fafd;
+    }
+    .dtoj-jc-picker-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      margin-bottom: 10px;
+    }
+    .dtoj-jc-picker-title {
+      margin: 0;
+      color: var(--ink, #1c2740);
+      font-size: 14px;
+      font-weight: 800;
+    }
+    .dtoj-jc-picker-count {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 10px;
+      border-radius: 999px;
+      background: #e7eefb;
+      color: var(--brand-deep, #1e40af);
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .dtoj-jc-picker-desc {
+      margin: 0 0 12px;
+      color: var(--muted, #5c6b82);
+      font-size: 12px;
+      line-height: 1.65;
+    }
+    .dtoj-jc-picker-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px 10px;
+      margin-bottom: 10px;
+    }
+    .dtoj-jc-picker .dtoj-jc-lang-wrap {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      color: var(--ink, #1c2740);
+      font-size: 13px;
+      font-weight: 700;
+      flex: 0 0 auto;
+    }
+    .dtoj-jc-picker select.dtoj-jc-lang-select {
+      width: auto;
+      min-width: 170px;
+      min-height: 36px;
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid var(--line, #cbd5e1);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink, #1c2740);
+      font-size: 13px;
+      font-weight: 500;
+    }
+    .dtoj-jc-picker input[type="search"].dtoj-jc-search {
+      flex: 1 1 200px;
+      width: auto;
+      min-width: 160px;
+      min-height: 36px;
+      height: 36px;
+      padding: 0 12px;
+      border: 1px solid var(--line, #cbd5e1);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink, #1c2740);
+      font-size: 13px;
+    }
+    .dtoj-jc-btn {
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid var(--line, #cbd5e1);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--ink, #1c2740);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .dtoj-jc-btn:hover { background: #eef3fb; }
+    .dtoj-jc-status {
+      margin: 6px 0 0;
+      color: var(--muted, #5c6b82);
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .dtoj-jc-tree {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      margin-top: 10px;
+      max-height: 380px;
+      overflow-y: auto;
+      padding-right: 4px;
+    }
+    .dtoj-jc-chapter {
+      border: 1px solid var(--line, #dce5f2);
+      border-radius: 11px;
+      background: #fff;
+      overflow: hidden;
+    }
+    .dtoj-jc-chapter > summary {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: #f3f7fd;
+      cursor: pointer;
+      list-style: none;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--ink, #1c2740);
+    }
+    .dtoj-jc-chapter > summary::-webkit-details-marker { display: none; }
+    .dtoj-jc-picker label.dtoj-jc-check-row {
+      display: inline-flex;
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+      margin: 0;
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink, #1c2740);
+    }
+    .dtoj-jc-picker input[type="checkbox"] {
+      flex: none;
+      width: 16px;
+      min-width: 16px;
+      height: 16px;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      accent-color: var(--brand, #2563eb);
+      cursor: pointer;
+    }
+    .dtoj-jc-ch-meta, .dtoj-jc-sec-meta {
+      color: var(--muted, #5c6b82);
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .dtoj-jc-sections {
+      padding: 8px 12px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .dtoj-jc-section-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 5px;
+      border-bottom: 1px dashed var(--line, #e2e8f0);
+      font-size: 12px;
+    }
+    .dtoj-jc-levels {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+      gap: 6px 10px;
+      padding: 4px 0 0 18px;
+    }
+    .dtoj-jc-level-item {
+      padding: 5px 8px;
+      border: 1px solid #e7edf5;
+      border-radius: 8px;
+      background: #fafcff;
+    }
+    .dtoj-jc-level-item.is-checked {
+      border-color: #93b4f5;
+      background: #eef4ff;
+    }
+    .dtoj-jc-picker label.dtoj-jc-level-label {
+      display: flex;
+      flex-direction: row;
+      align-items: flex-start;
+      gap: 7px;
+      margin: 0;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.45;
+      cursor: pointer;
+    }
+    .dtoj-jc-picker label.dtoj-jc-level-label input[type="checkbox"] { margin-top: 2px; }
+    .dtoj-jc-level-sub {
+      display: block;
+      margin-top: 2px;
+      color: var(--muted, #64748b);
+      font-size: 11px;
+      font-weight: 500;
+    }
+  </style>
+
+  <input type="hidden" name="joycodeLevels" value="{{ jcPickerLevels|default('') }}" data-jc-levels-input>
+  <div class="dtoj-jc-picker-head">
+    <h3 class="dtoj-jc-picker-title">乐叮岛主线关卡（可选）</h3>
+    <span class="dtoj-jc-picker-count">已选 <b data-jc-count>0</b> 关</span>
+  </div>
+  <p class="dtoj-jc-picker-desc">可与 Hydro 题库/训练课程单选或混排；选中的关卡会在开始时间到后自动为学生直接解锁。</p>
+
+  <div class="dtoj-jc-picker-controls">
+    <label class="dtoj-jc-lang-wrap">
+      <span>通关语言</span>
+      <select name="joycodeLang" class="dtoj-jc-lang-select" data-jc-lang-select>
+        <option value=""{% if not jcPickerLang %} selected{% endif %}>不限语言（任意通关）</option>
+        <option value="scratch"{% if jcPickerLang == 'scratch' %} selected{% endif %}>图形化（Scratch）</option>
+        <option value="python"{% if jcPickerLang == 'python' %} selected{% endif %}>Python</option>
+        <option value="cpp"{% if jcPickerLang == 'cpp' %} selected{% endif %}>C++</option>
+      </select>
+    </label>
+    <input type="search" class="dtoj-jc-search" data-jc-search placeholder="搜索章节、小节或关卡标题" aria-label="搜索乐叮岛关卡">
+    <button type="button" class="dtoj-jc-btn" data-jc-clear>清空已选</button>
+    <button type="button" class="dtoj-jc-btn" data-jc-refresh>刷新目录</button>
+  </div>
+
+  <p class="dtoj-jc-status" data-jc-status></p>
+  <div class="dtoj-jc-tree" data-jc-tree hidden></div>
+
+  <script>
+    (() => {
+      const root = document.currentScript && document.currentScript.closest('[data-jc-picker]');
+      if (!root) return;
+      const input = root.querySelector('[data-jc-levels-input]');
+      const countEl = root.querySelector('[data-jc-count]');
+      const statusEl = root.querySelector('[data-jc-status]');
+      const treeEl = root.querySelector('[data-jc-tree]');
+      const searchEl = root.querySelector('[data-jc-search]');
+      const clearBtn = root.querySelector('[data-jc-clear]');
+      const refreshBtn = root.querySelector('[data-jc-refresh]');
+      const configured = root.getAttribute('data-configured') === '1';
+      const catalogUrl = root.getAttribute('data-catalog-url') || '';
+
+      const LANG_NAMES = { scratch: '图形化', python: 'Python', cpp: 'C++' };
+      const initialIds = String(input.value || '').split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+      const selected = new Set(initialIds);
+      let catalog = null;
+      let orderedCatalogIds = [];
+
+      function syncHiddenInput() {
+        const ordered = [];
+        const seen = new Set();
+        for (const id of orderedCatalogIds) {
+          if (selected.has(id) && !seen.has(id)) {
+            seen.add(id);
+            ordered.push(id);
+          }
+        }
+        for (const id of selected) {
+          if (!seen.has(id)) {
+            seen.add(id);
+            ordered.push(id);
+          }
+        }
+        input.value = ordered.join(',');
+        countEl.textContent = String(ordered.length);
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+
+      function syncCheckStates() {
+        if (!treeEl) return;
+        treeEl.querySelectorAll('.dtoj-jc-chapter').forEach((chEl) => {
+          let chTotal = 0;
+          let chSelected = 0;
+          chEl.querySelectorAll('.dtoj-jc-section').forEach((secEl) => {
+            const boxes = Array.from(secEl.querySelectorAll('[data-jc-lv-check]'));
+            const secChecked = boxes.filter((b) => b.checked).length;
+            const secBox = secEl.querySelector('[data-jc-sec-check]');
+            const secMeta = secEl.querySelector('.dtoj-jc-sec-meta');
+            if (secBox) {
+              secBox.checked = boxes.length > 0 && secChecked === boxes.length;
+              secBox.indeterminate = secChecked > 0 && secChecked < boxes.length;
+            }
+            if (secMeta) secMeta.textContent = secChecked + ' / ' + boxes.length;
+            chTotal += boxes.length;
+            chSelected += secChecked;
+          });
+          const chBox = chEl.querySelector('[data-jc-ch-check]');
+          const chMeta = chEl.querySelector('.dtoj-jc-ch-meta');
+          if (chBox) {
+            chBox.checked = chTotal > 0 && chSelected === chTotal;
+            chBox.indeterminate = chSelected > 0 && chSelected < chTotal;
+          }
+          if (chMeta) chMeta.textContent = chSelected + ' / ' + chTotal;
+        });
+      }
+
+      function renderTree() {
+        if (!catalog || !Array.isArray(catalog.chapters) || !catalog.chapters.length) {
+          treeEl.hidden = true;
+          treeEl.textContent = '';
+          return;
+        }
+        const q = String(searchEl.value || '').trim().toLowerCase();
+        orderedCatalogIds = [];
+        const frag = document.createDocumentFragment();
+
+        catalog.chapters.forEach((ch, chIdx) => {
+          const chMatch = !q || String(ch.title || '').toLowerCase().includes(q);
+          const sectionsHtml = [];
+          let chHasSelected = false;
+
+          (ch.sections || []).forEach((sec) => {
+            const secMatch = chMatch || String(sec.title || '').toLowerCase().includes(q);
+            const matchedLevels = (sec.levels || []).filter((lv) => {
+              orderedCatalogIds.push(lv.levelId);
+              if (selected.has(lv.levelId)) chHasSelected = true;
+              return secMatch
+                || String(lv.title || '').toLowerCase().includes(q)
+                || String(lv.levelId || '').toLowerCase().includes(q);
+            });
+            if (matchedLevels.length) {
+              sectionsHtml.push({ sec, levels: matchedLevels });
+            }
+          });
+
+          if (!sectionsHtml.length) return;
+
+          const details = document.createElement('details');
+          details.className = 'dtoj-jc-chapter';
+          if (q || chHasSelected || chIdx === 0) details.open = true;
+
+          const summary = document.createElement('summary');
+          const chLabel = document.createElement('label');
+          chLabel.className = 'dtoj-jc-check-row';
+          const chCheck = document.createElement('input');
+          chCheck.type = 'checkbox';
+          chCheck.setAttribute('data-jc-ch-check', '1');
+          chCheck.addEventListener('click', (e) => e.stopPropagation());
+          chCheck.addEventListener('change', () => {
+            details.querySelectorAll('[data-jc-lv-check]').forEach((box) => {
+              box.checked = chCheck.checked;
+              const item = box.closest('.dtoj-jc-level-item');
+              if (item) item.classList.toggle('is-checked', box.checked);
+              if (chCheck.checked) selected.add(box.value);
+              else selected.delete(box.value);
+            });
+            syncCheckStates();
+            syncHiddenInput();
+          });
+          const chName = document.createElement('span');
+          chName.textContent = '第 ' + (ch.order || (chIdx + 1)) + ' 章 · ' + (ch.title || ch.chapterId);
+          chLabel.appendChild(chCheck);
+          chLabel.appendChild(chName);
+          const chMeta = document.createElement('span');
+          chMeta.className = 'dtoj-jc-ch-meta';
+          summary.appendChild(chLabel);
+          summary.appendChild(chMeta);
+          details.appendChild(summary);
+
+          const secWrap = document.createElement('div');
+          secWrap.className = 'dtoj-jc-sections';
+          sectionsHtml.forEach(({ sec, levels }) => {
+            const secEl = document.createElement('div');
+            secEl.className = 'dtoj-jc-section';
+
+            const secHead = document.createElement('div');
+            secHead.className = 'dtoj-jc-section-head';
+            const secLabel = document.createElement('label');
+            secLabel.className = 'dtoj-jc-check-row';
+            const secCheck = document.createElement('input');
+            secCheck.type = 'checkbox';
+            secCheck.setAttribute('data-jc-sec-check', '1');
+            secCheck.addEventListener('change', () => {
+              secEl.querySelectorAll('[data-jc-lv-check]').forEach((box) => {
+                box.checked = secCheck.checked;
+                const item = box.closest('.dtoj-jc-level-item');
+                if (item) item.classList.toggle('is-checked', box.checked);
+                if (secCheck.checked) selected.add(box.value);
+                else selected.delete(box.value);
+              });
+              syncCheckStates();
+              syncHiddenInput();
+            });
+            const secName = document.createElement('span');
+            secName.textContent = sec.title || sec.sectionId;
+            secLabel.appendChild(secCheck);
+            secLabel.appendChild(secName);
+            const secMeta = document.createElement('span');
+            secMeta.className = 'dtoj-jc-sec-meta';
+            secHead.appendChild(secLabel);
+            secHead.appendChild(secMeta);
+            secEl.appendChild(secHead);
+
+            const grid = document.createElement('div');
+            grid.className = 'dtoj-jc-levels';
+            levels.forEach((lv) => {
+              const card = document.createElement('div');
+              card.className = 'dtoj-jc-level-item' + (selected.has(lv.levelId) ? ' is-checked' : '');
+              const lbl = document.createElement('label');
+              lbl.className = 'dtoj-jc-level-label';
+              const box = document.createElement('input');
+              box.type = 'checkbox';
+              box.value = lv.levelId;
+              box.checked = selected.has(lv.levelId);
+              box.setAttribute('data-jc-lv-check', '1');
+              box.addEventListener('change', () => {
+                card.classList.toggle('is-checked', box.checked);
+                if (box.checked) selected.add(lv.levelId);
+                else selected.delete(lv.levelId);
+                syncCheckStates();
+                syncHiddenInput();
+              });
+              const txtWrap = document.createElement('span');
+              const mainTitle = document.createElement('span');
+              mainTitle.textContent = (lv.order ? lv.order + '. ' : '') + (lv.title || lv.levelId);
+              const sub = document.createElement('span');
+              sub.className = 'dtoj-jc-level-sub';
+              const langNames = (lv.languages || []).map((l) => LANG_NAMES[l] || l).join(' / ');
+              sub.textContent = langNames + (lv.minStarsToPass > 1 ? ' · ≥' + lv.minStarsToPass + '★' : '');
+              txtWrap.appendChild(mainTitle);
+              txtWrap.appendChild(sub);
+              lbl.appendChild(box);
+              lbl.appendChild(txtWrap);
+              card.appendChild(lbl);
+              grid.appendChild(card);
+            });
+            secEl.appendChild(grid);
+            secWrap.appendChild(secEl);
+          });
+
+          details.appendChild(secWrap);
+          frag.appendChild(details);
+        });
+
+        treeEl.textContent = '';
+        treeEl.appendChild(frag);
+        treeEl.hidden = !treeEl.children.length;
+        if (!treeEl.children.length) statusEl.textContent = '没有匹配该关键词的关卡。';
+        syncCheckStates();
+      }
+
+      async function loadCatalog(refresh) {
+        if (!configured || !catalogUrl) {
+          statusEl.textContent = '乐叮岛集成尚未配置；已保存的关卡配置会继续保留。';
+          syncHiddenInput();
+          return;
+        }
+        statusEl.textContent = '正在加载乐叮岛主线课程目录…';
+        refreshBtn.disabled = true;
+        try {
+          const url = refresh ? (catalogUrl + (catalogUrl.includes('?') ? '&' : '?') + 'refresh=1') : catalogUrl;
+          const res = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const payload = await res.json();
+          if (!payload || !payload.ok || !payload.catalog || !Array.isArray(payload.catalog.chapters)) {
+            throw new Error('目录数据暂不可用');
+          }
+          catalog = payload.catalog;
+          statusEl.textContent = catalog.chapters.length
+            ? '已加载 ' + catalog.chapters.length + ' 章主线课程，可按章节、小节或单关勾选。'
+            : '当前还没有已发布的主线课程。';
+          renderTree();
+          syncHiddenInput();
+        } catch (err) {
+          statusEl.textContent = '乐叮岛目录暂时加载失败（不影响已有选题保存），可稍后点击「刷新目录」。';
+          syncHiddenInput();
+        } finally {
+          refreshBtn.disabled = false;
+        }
+      }
+
+      searchEl.addEventListener('input', () => {
+        if (catalog) renderTree();
+      });
+      clearBtn.addEventListener('click', () => {
+        selected.clear();
+        if (treeEl) {
+          treeEl.querySelectorAll('[data-jc-lv-check]').forEach((box) => {
+            box.checked = false;
+            const item = box.closest('.dtoj-jc-level-item');
+            if (item) item.classList.remove('is-checked');
+          });
+          syncCheckStates();
+        }
+        syncHiddenInput();
+      });
+      refreshBtn.addEventListener('click', () => loadCatalog(true));
+
+      syncHiddenInput();
+      loadCatalog(false);
+    })();
+  </script>
+</div>

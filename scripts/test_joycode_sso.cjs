@@ -108,7 +108,267 @@ async function main() {
     assert.equal(fallback.navigation[0][2].href, 'https://joycode.anosm.com/');
     assert.equal((await authorize()).status, 503);
     console.log('Hydro SSO checks passed');
+
+    await runCourseTests();
+    console.log('Hydro Joycode course checks passed');
+}
+
+function matchMongoExpr(doc, query) {
+    for (const [key, cond] of Object.entries(query || {})) {
+        if (key === '$or') {
+            if (!Array.isArray(cond) || !cond.some((sub) => matchMongoExpr(doc, sub))) return false;
+            continue;
+        }
+        if (key === 'joycodeLevels.0') {
+            const exists = Array.isArray(doc.joycodeLevels) && doc.joycodeLevels.length > 0;
+            if (cond?.$exists !== exists) return false;
+            continue;
+        }
+        const val = doc[key];
+        if (cond && typeof cond === 'object' && !(cond instanceof Date) && !Array.isArray(cond)) {
+            if ('$lte' in cond && !(val instanceof Date && val.getTime() <= cond.$lte.getTime())) return false;
+            if ('$in' in cond) {
+                const ok = Array.isArray(val) ? val.some((v) => cond.$in.includes(v)) : cond.$in.includes(val);
+                if (!ok) return false;
+            }
+            if ('$exists' in cond && (val !== undefined) !== cond.$exists) return false;
+            if ('$size' in cond && (!Array.isArray(val) || val.length !== cond.$size)) return false;
+        } else if (val !== cond) {
+            return false;
+        }
+    }
+    return true;
+}
+
+function loadCoursePlugin() {
+    const lessons = [];
+    const contests = [];
+    let groupsByUid = { 101: ['ClassA', '101'] };
+    let canManage = false;
+    let hasHwPerm = false;
+    let fetchCalls = [];
+    let fetchCatalogPayload = {
+        ok: true,
+        data: {
+            chapters: [{
+                chapterId: 'ch1',
+                title: '第一章',
+                order: 1,
+                sections: [{
+                    sectionId: 'sec1',
+                    title: '第一节',
+                    order: 1,
+                    levels: [{ levelId: 'ch1_l1', title: '第一关', order: 1, languages: ['python'], minStarsToPass: 2 }],
+                }],
+            }],
+        },
+    };
+    let fetchProgressPayload = {
+        ok: true,
+        data: {
+            thresholds: { ch1_l1: 2 },
+            students: {
+                101: {
+                    linked: true,
+                    nickname: '小林',
+                    levels: {
+                        ch1_l1: {
+                            bestStars: 2,
+                            passed: true,
+                            attempts: 1,
+                            lastPlayedAt: '2026-11-22T02:00:00Z',
+                            byLang: { python: { bestStars: 2, passed: true, attempts: 1 } },
+                        },
+                    },
+                },
+            },
+        },
+    };
+
+    class Handler {}
+    class PermissionError extends Error {
+        constructor(perm) { super(`PermissionError:${perm}`); this.perm = perm; }
+    }
+    const hydro = {
+        Handler,
+        PermissionError,
+        PERM: { PERM_CREATE_HOMEWORK: 16, PERM_EDIT_HOMEWORK: 32 },
+        db: {
+            collection(name) {
+                if (name !== 'dtoj_lesson_prep') throw new Error(`Unexpected collection: ${name}`);
+                return {
+                    find(query) {
+                        const filtered = lessons.filter((doc) => matchMongoExpr(doc, query));
+                        return {
+                            project: () => ({ toArray: async () => filtered }),
+                            toArray: async () => filtered,
+                        };
+                    },
+                };
+            },
+        },
+        ContestModel: {
+            getMulti(domainId, query) {
+                const filtered = contests.filter((doc) => doc.domainId === domainId && matchMongoExpr(doc, query));
+                return { toArray: async () => filtered };
+            },
+        },
+    };
+    const loggerStub = { Logger: class { info() {} warn() {} error() {} } };
+    const scopeStub = { myHomeworkGroups: async (_domainId, uid) => groupsByUid[uid] || [String(uid)] };
+    const groupsStub = { canManageGroups: () => canManage };
+
+    const compile = (file) => {
+        const src = fs.readFileSync(path.join(__dirname, '../packages/dtoj-ui', file), 'utf8');
+        const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }, reportDiagnostics: true });
+        assert.equal(out.diagnostics.length, 0);
+        return out.outputText;
+    };
+
+    const pureMod = { exports: {} };
+    vm.runInNewContext(compile('joycodeCoursePure.ts'), {
+        module: pureMod, exports: pureMod.exports, require, process, URLSearchParams, URL, Date, Map, Set, Array, Number, String, Object,
+    });
+
+    const courseMod = { exports: {} };
+    vm.runInNewContext(compile('joycodeCourse.ts'), {
+        module: courseMod,
+        exports: courseMod.exports,
+        require: (name) => {
+            if (name === 'hydrooj') return hydro;
+            if (name === 'hydrooj/src/logger') return loggerStub;
+            if (name === './homeworkScope') return scopeStub;
+            if (name === './userGroups') return groupsStub;
+            if (name === './joycodeCoursePure') return pureMod.exports;
+            return require(name);
+        },
+        fetch: async (url, init = {}) => {
+            fetchCalls.push({ url, init });
+            const payload = String(url).endsWith('/api/oj/progress') ? fetchProgressPayload : fetchCatalogPayload;
+            return { ok: true, status: 200, json: async () => payload };
+        },
+        process, Buffer, URL, URLSearchParams, Date, Map, Set, Array, Number, String, Object,
+        AbortSignal: globalThis.AbortSignal,
+        setTimeout, clearTimeout,
+    });
+
+    async function runHandler(HandlerCls, method, { query = {}, headers = {}, domainId = 'system' } = {}) {
+        const inst = new HandlerCls();
+        inst.user = { _id: 201, hasPerm: () => hasHwPerm };
+        inst.request = { query, headers, body: {} };
+        inst.response = { status: 200, headers: {}, addHeader(k, v) { this.headers[k] = v; } };
+        await inst[method]({ domainId });
+        return inst.response;
+    }
+
+    return {
+        course: courseMod.exports,
+        lessons,
+        contests,
+        fetchCalls,
+        setCanManage: (v) => { canManage = v; },
+        setHasHwPerm: (v) => { hasHwPerm = v; },
+        runUnlocks: (opts) => runHandler(courseMod.exports.DtojJoycodeUnlocksHandler, 'get', opts),
+        runCatalog: (opts) => runHandler(courseMod.exports.DtojJoycodeCatalogHandler, 'get', opts),
+    };
+}
+
+async function runCourseTests() {
+    delete process.env.JOYCODE_SSO_SECRET;
+    process.env.JOYCODE_PUBLIC_URL = 'https://joycode.anosm.com';
+    const harness = loadCoursePlugin();
+
+    // Unlocks: 503 when secret missing
+    assert.equal((await harness.runUnlocks({ query: { ojUid: '101' } })).status, 503);
+
+    process.env.JOYCODE_SSO_SECRET = 'course-secret-'.repeat(3);
+    // Unlocks: 401 when header missing or wrong
+    assert.equal((await harness.runUnlocks({ query: { ojUid: '101' }, headers: {} })).status, 401);
+    assert.equal((await harness.runUnlocks({ query: { ojUid: '101' }, headers: { 'x-joycode-sso-secret': 'wrong' } })).status, 401);
+
+    const headers = { 'x-joycode-sso-secret': process.env.JOYCODE_SSO_SECRET };
+    // Unlocks: 400 on invalid ojUid
+    for (const bad of ['', 'abc', '0', '-5']) {
+        assert.equal((await harness.runUnlocks({ query: { ojUid: bad }, headers })).status, 400);
+    }
+
+    const now = Date.now();
+    const past = new Date(now - 3600_000);
+    const olderPast = new Date(now - 7200_000);
+    const future = new Date(now + 3600_000);
+
+    harness.lessons.push(
+        // Active class lesson prep (even ended -> persists)
+        { domainId: 'system', group: 'ClassA', startAt: olderPast, endAt: past, joycodeLevels: ['ch1_l1', 'ch1_l2'] },
+        // Future lesson prep -> excluded
+        { domainId: 'system', group: 'ClassA', startAt: future, endAt: new Date(now + 7200_000), joycodeLevels: ['ch1_l3'] },
+        // Other class -> excluded
+        { domainId: 'system', group: 'ClassB', startAt: olderPast, endAt: past, joycodeLevels: ['ch2_l1'] },
+    );
+    harness.contests.push(
+        // Ended homework assigned to ClassA -> persists
+        { domainId: 'system', rule: 'homework', beginAt: olderPast, endAt: past, assign: ['ClassA'], joycodeLevels: ['ch3_l1'] },
+        // Individual uid assignment ('101') -> included
+        { domainId: 'system', rule: 'homework', beginAt: past, endAt: future, assign: ['101'], joycodeLevels: ['ch3_l2'] },
+        // Public assignment (empty assign) -> included
+        { domainId: 'system', rule: 'homework', beginAt: past, endAt: future, assign: [], joycodeLevels: ['ch3_l3'] },
+        // Future homework -> excluded
+        { domainId: 'system', rule: 'homework', beginAt: future, endAt: new Date(now + 7200_000), assign: ['ClassA'], joycodeLevels: ['ch4_l1'] },
+        // Other group -> excluded
+        { domainId: 'system', rule: 'homework', beginAt: past, endAt: future, assign: ['ClassB'], joycodeLevels: ['ch5_l1'] },
+    );
+
+    const res = await harness.runUnlocks({ query: { ojUid: '101' }, headers });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers['Cache-Control'], 'no-store');
+    assert.equal(res.headers['Referrer-Policy'], 'no-referrer');
+    assert.deepEqual(JSON.parse(JSON.stringify(res.body)), {
+        ok: true,
+        ojUid: 101,
+        levelIds: ['ch1_l1', 'ch1_l2', 'ch3_l1', 'ch3_l2', 'ch3_l3'],
+    });
+
+    // Revocation when teacher removes a level from lesson prep
+    harness.lessons[0].joycodeLevels = ['ch1_l1'];
+    const afterRevoke = await harness.runUnlocks({ query: { ojUid: '101' }, headers });
+    assert.deepEqual(JSON.parse(JSON.stringify(afterRevoke.body.levelIds)), ['ch1_l1', 'ch3_l1', 'ch3_l2', 'ch3_l3']);
+
+    // Catalog handler: denies student, allows homework teacher and fetches catalog without real network
+    await assert.rejects(() => harness.runCatalog(), /PermissionError/);
+    harness.setHasHwPerm(true);
+    const catRes = await harness.runCatalog({ query: { refresh: '1' } });
+    assert.equal(catRes.status, 200);
+    assert.equal(catRes.body.ok, true);
+    assert.equal(catRes.body.configured, true);
+    assert.equal(catRes.body.catalog.chapters[0].chapterId, 'ch1');
+    assert.equal(catRes.body.catalog.chapters[0].sections[0].levels[0].levelId, 'ch1_l1');
+    assert.equal(harness.fetchCalls.length, 1);
+    assert.equal(harness.fetchCalls[0].url, 'https://joycode.anosm.com/api/oj/catalog');
+    assert.equal(harness.fetchCalls[0].init.headers['X-Joycode-SSO-Secret'], process.env.JOYCODE_SSO_SECRET);
+
+    // Batch progress fetcher: parses /api/oj/progress envelope and thresholds cleanly
+    const prog = await harness.course.fetchJoycodeProgress([101], ['ch1_l1']);
+    assert.deepEqual(JSON.parse(JSON.stringify(prog)), {
+        thresholds: { ch1_l1: 2 },
+        students: {
+            101: {
+                linked: true,
+                nickname: '小林',
+                levels: {
+                    ch1_l1: {
+                        bestStars: 2,
+                        passed: true,
+                        attempts: 1,
+                        lastPlayedAt: '2026-11-22T02:00:00Z',
+                        byLang: { python: { bestStars: 2, passed: true, attempts: 1 } },
+                    },
+                },
+            },
+        },
+    });
+    assert.equal(harness.fetchCalls.length, 2);
+    assert.equal(harness.fetchCalls[1].url, 'https://joycode.anosm.com/api/oj/progress');
 }
 
 if (require.main === module) main().catch((error) => { console.error(error); process.exitCode = 1; });
-module.exports = { loadPlugin };
+module.exports = { loadPlugin, loadCoursePlugin };

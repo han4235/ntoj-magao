@@ -537,7 +537,7 @@
             <div class="dtoj-classroom-card-head">
               <svg class="dtoj-classroom-lines" viewBox="0 0 320 180" aria-hidden="true"><path d="M-10 40c70 36 120 8 190-28s90-20 150 8"/><path d="M40 -20c30 70 20 110-10 170"/><path d="M210 8c48 42 70 30 120-16"/><path d="M250 50c36 48 28 90 8 140"/></svg>
               <span class="dtoj-classroom-label">{{ lesson.group }}</span>
-              <span class="dtoj-classroom-card-count">{% if lesson.upcoming %}未开始 · {% endif %}{{ lesson.problems.length }} 道题</span>
+              <span class="dtoj-classroom-card-count">{% if lesson.upcoming %}未开始 · {% endif %}{% if lesson.problems.length and lesson.joycodeLevels and lesson.joycodeLevels.length %}{{ lesson.problems.length }} 题 · {{ lesson.joycodeLevels.length }} 关{% elif lesson.joycodeLevels and lesson.joycodeLevels.length %}{{ lesson.joycodeLevels.length }} 关乐叮岛{% else %}{{ lesson.problems.length }} 道题{% endif %}</span>
               <h3 class="dtoj-classroom-title">{{ lesson.title }}</h3>
             </div>
             <div class="dtoj-classroom-card-body">
@@ -546,13 +546,20 @@
                 <div class="dtoj-classroom-time-point"><span>结束</span><time>{{ lesson.end }}</time></div>
               </div>
               <section class="dtoj-classroom-problems">
-                <div class="dtoj-classroom-problems-head"><h3>本节题单</h3><span>共 {{ lesson.problems.length }} 道</span></div>
+                <div class="dtoj-classroom-problems-head"><h3>本节内容</h3><span>共 {{ lesson.totalCount|default(lesson.problems.length) }} 项</span></div>
                 <ol>
                   {% for problem in lesson.problems %}
-                  {% if loop.index <= 5 %}
+                  {% if loop.index <= 4 %}
                   <li><span class="dtoj-classroom-problem-n">{{ loop.index }}.</span>{% if problem.url %}<a href="{{ problem.url }}">{{ problem.title }}</a>{% else %}<span>{{ problem.title }}</span>{% endif %}</li>
                   {% endif %}
                   {% endfor %}
+                  {% if lesson.joycodeLevels and lesson.joycodeLevels.length %}
+                  {% for lv in lesson.joycodeLevels %}
+                  {% if loop.index <= 3 %}
+                  <li><span class="dtoj-classroom-problem-n">🏝️</span><a href="{{ lv.url }}" target="_blank" rel="noopener">{{ lv.title }}</a></li>
+                  {% endif %}
+                  {% endfor %}
+                  {% endif %}
                 </ol>
               </section>
               <footer class="dtoj-classroom-course">
@@ -584,7 +591,7 @@
           <li>
             <div class="dtoj-hw-merge-who">
               <b>{{ g.label }}</b>
-              <span>{{ g.tdocs|length }} 份作业 · 共 {{ g.pids }} 题</span>
+              <span>{{ g.tdocs|length }} 份作业 · 共 {% if g.pids and g.joycodeLevels %}{{ g.pids }} 题 · {{ g.joycodeLevels }} 关乐叮岛{% elif g.joycodeLevels %}{{ g.joycodeLevels }} 关乐叮岛{% else %}{{ g.pids }} 题{% endif %}</span>
             </div>
             <button type="button" class="dtoj-alt dtoj-hw-merge-open" data-hw-merge-open="dtoj-hw-merge-dialog-{{ loop.index }}">合并…</button>
           </li>
@@ -736,10 +743,14 @@
                 {% if hwHasLate %}<div class="dtoj-hw-time-point dtoj-hw-late"><span>{{ _('Hard Deadline') }}</span><time>{{ datetimeSpan(tdoc['endAt'], false, 'M-D H:mm')|safe }}</time></div>{% endif %}
               </div>
               <div class="dtoj-hw-problems">
-                <span>题目</span>
-                {% if tdoc.hwProblems.length %}
+                <span>{% if tdoc.hwProblems.length and tdoc.hwJoycodeLevels and tdoc.hwJoycodeLevels.length %}题目与关卡{% elif tdoc.hwJoycodeLevels and tdoc.hwJoycodeLevels.length %}乐叮岛关卡{% else %}题目{% endif %}</span>
+                {% if tdoc.hwProblems.length or (tdoc.hwJoycodeLevels and tdoc.hwJoycodeLevels.length) %}
                 <ol class="dtoj-hw-problem-list">
                   {% for problem in tdoc.hwProblems %}<li><span class="dtoj-hw-problem-n">{{ loop.index }}.</span><span>{{ problem }}</span></li>{% endfor %}
+                  {% if tdoc.hwJoycodeLevels and tdoc.hwJoycodeLevels.length %}
+                  {% for lv in tdoc.hwJoycodeLevels %}{% if loop.index <= 2 %}<li><span class="dtoj-hw-problem-n">🏝️</span><span>{{ lv.title }}</span></li>{% endif %}{% endfor %}
+                  {% if tdoc.hwJoycodeLevels.length > 2 %}<li><span class="dtoj-hw-problem-n">…</span><span>共 {{ tdoc.hwJoycodeLevels.length }} 关乐叮岛</span></li>{% endif %}
+                  {% endif %}
                 </ol>
                 {% else %}
                 <p class="dtoj-hw-problem-empty">暂无可显示的题目</p>
@@ -778,7 +789,7 @@
                 <input type="checkbox" name="tids" value="{{ item.tid }}" checked>
                 <span>
                   <b>{{ item.title }}</b>
-                  <span>{{ item.pids }} 题 · 开始 {{ item.beginText }} · 截止 {{ item.penaltyText }} · 已认领 {{ item.attend }}{% if item.done %} · 已结束（无人认领、无提交）{% endif %}</span>
+                  <span>{% if item.pids and item.joycodeLevels %}{{ item.pids }} 题 · {{ item.joycodeLevels }} 关乐叮岛{% elif item.joycodeLevels %}{{ item.joycodeLevels }} 关乐叮岛{% else %}{{ item.pids }} 题{% endif %} · 开始 {{ item.beginText }} · 截止 {{ item.penaltyText }} · 已认领 {{ item.attend }}{% if item.done %} · 已结束（无人认领、无提交）{% endif %}</span>
                 </span>
               </label>
             </li>

@@ -267,7 +267,7 @@
         <article class="dtoj-prep-card">
           <header class="dtoj-prep-card-head">
             <svg class="dtoj-prep-lines" viewBox="0 0 320 180" aria-hidden="true"><path d="M-10 40c70 36 120 8 190-28s90-20 150 8"/><path d="M40 -20c30 70 20 110-10 170"/><path d="M210 8c48 42 70 30 120-16"/><path d="M250 50c36 48 28 90 8 140"/></svg>
-            <div class="dtoj-prep-card-kicker"><span class="dtoj-prep-group">{{ lesson.group }}</span><span class="dtoj-prep-card-count">{{ lesson.count }} 道题</span></div>
+            <div class="dtoj-prep-card-kicker"><span class="dtoj-prep-group">{{ lesson.group }}</span><span class="dtoj-prep-card-count">{% if lesson.count and lesson.joycodeCount %}{{ lesson.count }} 题 · {{ lesson.joycodeCount }} 关乐叮岛{% elif lesson.joycodeCount %}{{ lesson.joycodeCount }} 关乐叮岛{% else %}{{ lesson.count }} 道题{% endif %}</span></div>
             <h2>{{ lesson.title }}</h2>
           </header>
           <div class="dtoj-prep-card-body">
@@ -276,9 +276,11 @@
               <div class="dtoj-prep-time-point"><span>结束</span><time>{{ lesson.end }}</time></div>
             </div>
             <section class="dtoj-prep-problems">
-              <div class="dtoj-prep-problems-head"><h3>本节题单</h3><span>预览 {{ lesson.preview.length }} 道</span></div>
-              <ol>{% for problem in lesson.preview %}<li><span class="dtoj-prep-problem-n">{{ loop.index }}.</span><a href="{{ url('problem_detail', pid=problem.pid) }}">{{ problem.title }}</a></li>{% endfor %}</ol>
-              {% if lesson.count > lesson.preview.length %}<p class="dtoj-prep-more">另有 {{ lesson.count - lesson.preview.length }} 道题</p>{% endif %}
+              <div class="dtoj-prep-problems-head"><h3>本节内容</h3><span>{% if lesson.preview.length and lesson.joycodePreview and lesson.joycodePreview.length %}预览 {{ lesson.preview.length }} 题 · {{ lesson.joycodePreview.length }} 关{% elif lesson.joycodePreview and lesson.joycodePreview.length %}乐叮岛 {{ lesson.joycodePreview.length }} 关{% else %}预览 {{ lesson.preview.length }} 道{% endif %}</span></div>
+              {% if lesson.preview.length %}<ol>{% for problem in lesson.preview %}<li><span class="dtoj-prep-problem-n">{{ loop.index }}.</span><a href="{{ url('problem_detail', pid=problem.pid) }}">{{ problem.title }}</a></li>{% endfor %}</ol>{% endif %}
+              {% if lesson.joycodePreview and lesson.joycodePreview.length %}<ol>{% for lv in lesson.joycodePreview %}<li><span class="dtoj-prep-problem-n">🏝️</span><span>{{ lv.title }}</span></li>{% endfor %}</ol>{% endif %}
+              {% set shownCount = lesson.preview.length + (lesson.joycodePreview|length if lesson.joycodePreview else 0) %}
+              {% if (lesson.totalCount|default(lesson.count)) > shownCount %}<p class="dtoj-prep-more">另有 {{ (lesson.totalCount|default(lesson.count)) - shownCount }} 项</p>{% endif %}
             </section>
             <footer><a href="{{ url('dtoj_lesson_prep_edit', id=lesson.id) }}">查看与编辑<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h10M9 4l4 4-4 4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg></a></footer>
           </div>

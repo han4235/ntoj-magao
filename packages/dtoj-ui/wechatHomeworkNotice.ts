@@ -168,7 +168,11 @@ function homeworkNoticeUids(tdoc: any, roster: Set<number>, pids: number[]) {
 
 /** 老师布置作业后，给名单里已绑定服务号的学生各发一条。没绑定的由回调跳过。
  * pids 是这次要通知的题目。某题写了完成名单就只发给这些人；没写则发给作业里的全部学生。 */
-export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any, options?: { added?: boolean, pids?: number[] }) {
+export function scheduleWechatHomeworkAssigned(
+    handler: NoticeHandler,
+    tdoc: any,
+    options?: { added?: boolean, pids?: number[], joycodeAdded?: boolean },
+) {
     void (async () => {
         try {
             const domainId = tdoc?.domainId;
@@ -177,9 +181,12 @@ export function scheduleWechatHomeworkAssigned(handler: NoticeHandler, tdoc: any
             const roster = stats.get(String(tdoc.docId))?.roster;
             if (!roster || !roster.size) return;
             const teacherUid = Number.isInteger(tdoc.owner) ? tdoc.owner : 0;
-            const noticePids = options?.pids?.length ? options.pids : (tdoc.pids || []);
-            const studentUids = homeworkNoticeUids(tdoc, roster, noticePids)
-                .filter((uid) => uid !== teacherUid);
+            const hasJoycode = Array.isArray(tdoc.joycodeLevels) && tdoc.joycodeLevels.length > 0;
+            const noticePids = options?.pids?.length ? options.pids : (options?.added ? [] : (tdoc.pids || []));
+            const rawUids = options?.joycodeAdded || (!options?.added && hasJoycode)
+                ? [...roster].filter((uid) => uid > 0)
+                : homeworkNoticeUids(tdoc, roster, noticePids);
+            const studentUids = rawUids.filter((uid) => uid !== teacherUid);
             if (!studentUids.length) return;
             const users = await UserModel.getListForRender(
                 domainId, [...studentUids, teacherUid].filter((uid) => uid > 0), ['displayName'],

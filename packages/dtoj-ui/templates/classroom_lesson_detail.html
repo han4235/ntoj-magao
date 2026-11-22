@@ -144,7 +144,8 @@
           {% if canViewGroupProgress and groupProgress %}
           <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-progress-title">
             <header class="dtoj-classroom-card-head"><h2 id="dtoj-classroom-progress-title">练习进度</h2><span class="dtoj-classroom-count">{{ groupMemberCount }} 人</span></header>
-            <p class="dtoj-classroom-progress-note">按每位组员在本节题目上的最近提交统计，包含课堂前的提交记录。</p>
+            <p class="dtoj-classroom-progress-note">按每位组员在本节题目与乐叮岛关卡上的最新状态统计，包含课堂前的完成记录。</p>
+            {% if joycodeCount and not joycodeAvailable %}<p class="dtoj-classroom-progress-note">乐叮岛进度服务暂不可用，目前只计入 Hydro 题目统计。</p>{% endif %}
             {% if groupProgress.rows.length %}
             <div class="dtoj-classroom-card-body is-flush">
               <table class="dtoj-classroom-table">
@@ -155,8 +156,9 @@
                     <td>
                       {% if groupProgress.udict[row.uid] %}{{ user.render_inline(groupProgress.udict[row.uid], badge=false) }}{% else %}#{{ row.uid }}{% endif %}
                       {% if groupProgress.studentNotes[row.uid] %}<span class="dtoj-classroom-note">（{{ groupProgress.studentNotes[row.uid] }}）</span>{% endif %}
+                      {% if row.joycodeLinked === false %}<span class="dtoj-classroom-state" data-state="soon">未关联乐叮岛</span>{% endif %}
                     </td>
-                    <td>{% if row.total %}<span class="dtoj-classroom-done{{ ' is-full' if row.done >= row.total }}"><b>{{ row.done }}</b> / {{ row.total }}</span>{% else %}<span class="dtoj-classroom-note">暂无可统计题目</span>{% endif %}</td>
+                    <td>{% if row.total %}<span class="dtoj-classroom-done{{ ' is-full' if row.done >= row.total }}"><b>{{ row.done }}</b> / {{ row.total }}</span>{% else %}<span class="dtoj-classroom-note">暂无可统计内容</span>{% endif %}</td>
                     <td class="is-muted">{% if row.lastAt %}{{ datetimeSpan(row.lastAt)|safe }}{% else %}-{% endif %}</td>
                   </tr>
                 {% endfor %}
@@ -170,15 +172,16 @@
           <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-brief-title">
             <header class="dtoj-classroom-card-head"><h2 id="dtoj-classroom-brief-title">课堂说明</h2></header>
             <div class="dtoj-classroom-card-body">
-              <p class="dtoj-classroom-note">按下面的题单完成练习。题目状态根据最近一次提交显示；课堂前的提交也会计入状态。</p>
+              <p class="dtoj-classroom-note">按本节安排的题单与乐叮岛关卡完成练习。选中的乐叮岛关卡已为本班同学直接解锁，课堂开始前的完成记录也会计入状态。</p>
             </div>
           </section>
 
+          {% if problems.length or not (joycodeLevels and joycodeLevels.length) %}
           <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-problems-title">
             <header class="dtoj-classroom-card-head">
               <h2 id="dtoj-classroom-problems-title">题目</h2>
               <div class="dtoj-classroom-paper-actions">
-                <span class="dtoj-classroom-count">{{ total }} 道</span>
+                <span class="dtoj-classroom-count">{{ problems.length }} 道</span>
                 {% set canReorderProblems = canAssignProblems and problems.length > 1 %}
                 {% if canReorderProblems %}{{ problemOrder.controls(url('dtoj_classroom_problem_order', id=lessonId)) }}{% endif %}
                 {% if objectivePaperAvailable %}
@@ -258,6 +261,58 @@
             {% else %}<div class="dtoj-classroom-card-body"><p class="dtoj-classroom-empty">老师还没有为这节课安排题目。</p></div>{% endif %}
             {% if trainingId %}<footer class="dtoj-classroom-course-link"><span>本课题单来自训练课程</span><a href="{{ url('dtoj_training_detail', tid=trainingId) }}">继续训练课程 →</a></footer>{% endif %}
           </section>
+          {% endif %}
+
+          {% if joycodeLevels and joycodeLevels.length %}
+          <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-joycode-title">
+            <header class="dtoj-classroom-card-head">
+              <h2 id="dtoj-classroom-joycode-title">乐叮岛闯关</h2>
+              <div class="dtoj-classroom-paper-actions">
+                {% if joycodeLangLabel %}<span class="dtoj-classroom-count">{{ joycodeLangLabel }}</span>{% endif %}
+                <span class="dtoj-classroom-count">{{ joycodeLevels.length }} 关</span>
+              </div>
+            </header>
+            {% if not joycodeAvailable %}
+            <p class="dtoj-classroom-progress-note">乐叮岛闯关状态暂时无法同步，请稍后刷新查看；点击下方关卡仍可直接进入闯关。</p>
+            {% elif not canViewGroupProgress and not joycodeLinked %}
+            <p class="dtoj-classroom-progress-note">首次点击任意关卡的「前往闯关」，即可自动关联你的乐叮岛账号并回传通关进度。</p>
+            {% endif %}
+            <div class="dtoj-classroom-card-body is-flush">
+              <table class="dtoj-classroom-table">
+                <thead><tr><th>状态</th><th>关卡</th><th>{% if canViewGroupProgress %}最后尝试{% else %}操作{% endif %}</th></tr></thead>
+                <tbody>
+                {% for lv in joycodeLevels %}
+                  <tr id="joycode-{{ lv.levelId }}">
+                    {% if canViewGroupProgress and lv.group %}
+                    <td>
+                      {% if lv.group.total and lv.group.ac %}<span class="dtoj-classroom-status is-accepted">{{ lv.group.ac }} / {{ lv.group.total }} 通过</span>
+                      {% elif lv.group.total and lv.group.submitted %}<span class="dtoj-classroom-status is-attempted">{{ lv.group.submitted }} / {{ lv.group.total }} 已尝试</span>
+                      {% elif not lv.group.total %}<span class="dtoj-classroom-note">暂无可统计成员</span>
+                      {% else %}<span class="dtoj-classroom-note">暂无人尝试</span>{% endif %}
+                    </td>
+                    {% else %}
+                    <td><span class="dtoj-classroom-status{% if lv.state == 'accepted' %} is-accepted{% elif lv.state == 'attempted' %} is-attempted{% endif %}">{{ lv.statusText }}{% if lv.stars %} · {{ lv.stars }}★{% endif %}</span></td>
+                    {% endif %}
+                    <td class="dtoj-classroom-problem">
+                      <a href="{{ lv.url }}" target="_blank" rel="noopener">{{ lv.title }}</a>
+                      <small>{% if lv.chapterTitle %}{{ lv.chapterTitle }} · {% endif %}{% if lv.sectionTitle %}{{ lv.sectionTitle }}{% else %}{{ lv.levelId }}{% endif %} · {{ lv.langLabel }}</small>
+                    </td>
+                    <td class="is-muted">
+                      {% if canViewGroupProgress and lv.group %}
+                        {% if lv.group.lastAt %}{{ datetimeSpan(lv.group.lastAt)|safe }}{% else %}-{% endif %}
+                        <br><a class="dtoj-classroom-record" href="{{ lv.url }}" target="_blank" rel="noopener">预览关卡 ↗</a>
+                      {% else %}
+                        <a class="dtoj-classroom-score-link" style="display:inline-flex;align-items:center;min-height:32px;padding:0 12px;border-radius:10px;background:#1e40af;color:#fff;font-size:12px;font-weight:700;text-decoration:none" href="{{ lv.url }}" target="_blank" rel="noopener">前往闯关 →</a>
+                        {% if lv.lastPlayedAt %}<br><small>{{ datetimeSpan(lv.lastPlayedAt)|safe }}</small>{% endif %}
+                      {% endif %}
+                    </td>
+                  </tr>
+                {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          {% endif %}
         </main>
 
         <aside class="dtoj-classroom-aside">
@@ -267,7 +322,8 @@
               <dl class="dtoj-classroom-facts">
                 <div><dt>小组</dt><dd>{{ group }}</dd></div>
                 <div><dt>状态</dt><dd>{{ state }}</dd></div>
-                <div><dt>题目</dt><dd>{{ total }} 道</dd></div>
+                {% if ojTotal or not joycodeCount %}<div><dt>题目</dt><dd>{{ ojTotal|default(problems.length) }} 道</dd></div>{% endif %}
+                {% if joycodeCount %}<div><dt>乐叮岛</dt><dd>{{ joycodeCount }} 关{% if joycodeLangLabel and joycodeLangLabel != '任意语言' %}（{{ joycodeLangLabel }}）{% endif %}</dd></div>{% endif %}
                 {% if canViewGroupProgress %}<div><dt>组员</dt><dd>{{ groupMemberCount }} 人</dd></div>{% endif %}
                 <div><dt>开始</dt><dd>{{ start }}</dd></div>
                 <div><dt>结束</dt><dd>{{ end }}</dd></div>

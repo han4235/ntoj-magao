@@ -256,13 +256,16 @@
 
           <section class="dtoj-sheet dtoj-hw-sec">
             <h2>题目与内容</h2>
-            <p class="dtoj-hw-note">题目填题号（PID），多个用英文逗号隔开。内容支持 Markdown，右侧有语法速查。</p>
+            <p class="dtoj-hw-note">题目填题号（PID），多个用英文逗号隔开；也可在下方选择乐叮岛主线关卡（支持混排或单独布置）。选中的乐叮岛关卡会在作业开始后直接为分配的学生解锁。</p>
             {{ form.form_text({
                 columns:12,
                 label:'Problems',
                 name:'pids',
                 value:(hwPrefill.pids if hwPrefill else pids)
             }) }}
+            {% set jcPickerLevels = hwPrefill.joycodeLevels if hwPrefill else (joycodeLevels|default('')) %}
+            {% set jcPickerLang = hwPrefill.joycodeLang if hwPrefill else (joycodeLang|default('')) %}
+            {% include "partials/joycode_level_picker.html" %}
             {{ form.form_textarea({
                 columns:12,
                 label:'Content',

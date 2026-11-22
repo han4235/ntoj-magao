@@ -2,6 +2,9 @@ import {
     ContestModel, ObjectId, RecordModel, STATUS, UserModel,
 } from 'hydrooj';
 import { homeworkRequiredPids } from './homeworkAssignments';
+import {
+    fetchJoycodeProgress, hasPassedAllJoycodeLevels, normalizeJoycodeLang, parseJoycodeLevelIds,
+} from './joycodeCourse';
 import { listLatestTurtleArtworksForHomeworks } from './turtleArtwork';
 
 export { homeworkRequiredPids } from './homeworkAssignments';
@@ -169,26 +172,40 @@ export async function myCompletedHomeworks(domainId: string, uid: number, tdocs:
         .filter((tdoc) => tdoc.homeworkCompletedAt)
         .map((tdoc) => String(tdoc.docId)));
     if (!ids.length) return out;
-    const rows = await ContestModel.getMultiStatus(domainId, {
-        uid, docId: { $in: ids }, attend: { $gte: 1 },
-    }).project({ docId: 1, journal: 1 }).toArray();
-    const artworks = await listLatestTurtleArtworksForHomeworks(domainId, ids, [uid]);
+    const allJcLevels = parseJoycodeLevelIds(tdocs.flatMap((tdoc) => parseJoycodeLevelIds(tdoc.joycodeLevels)));
+    const [rows, artworks, jcProgress] = await Promise.all([
+        ContestModel.getMultiStatus(domainId, {
+            uid, docId: { $in: ids }, attend: { $gte: 1 },
+        }).project({ docId: 1, journal: 1 }).toArray(),
+        listLatestTurtleArtworksForHomeworks(domainId, ids, [uid]),
+        allJcLevels.length ? fetchJoycodeProgress([uid], allJcLevels) : Promise.resolve(null),
+    ]);
     const outcomesByTid = new Map<string, Map<number, string>>();
     for (const artwork of artworks) {
         const key = String(artwork.tid);
         if (!outcomesByTid.has(key)) outcomesByTid.set(key, new Map());
         outcomesByTid.get(key)!.set(artwork.pid, artwork.outcome);
     }
-    const byTid = new Map<string, any>();
-    for (const tdoc of tdocs) byTid.set(String(tdoc.docId), tdoc);
-    for (const row of rows as any[]) {
-        const tdoc = byTid.get(String(row.docId));
-        if (tdoc && (tdoc.pids || []).length
-            && homeworkHasAcceptedPids(
-                homeworkRequiredPids(tdoc, uid), row.journal || [], outcomesByTid.get(String(row.docId)),
-            )) {
-            out.add(String(row.docId));
-        }
+    const statusByTid = new Map<string, any[]>();
+    for (const row of rows as any[]) statusByTid.set(String(row.docId), row.journal || []);
+    const jcStudent = jcProgress?.students?.[String(uid)];
+    for (const tdoc of tdocs) {
+        const key = String(tdoc.docId);
+        if (out.has(key)) continue;
+        const requiredPids = homeworkRequiredPids(tdoc, uid);
+        const jcLevels = parseJoycodeLevelIds(tdoc.joycodeLevels);
+        if (!requiredPids.length && !jcLevels.length) continue;
+        const ojDone = !requiredPids.length || (
+            statusByTid.has(key)
+            && homeworkHasAcceptedPids(requiredPids, statusByTid.get(key), outcomesByTid.get(key))
+        );
+        const jcDone = !jcLevels.length || (
+            jcProgress !== null
+            && hasPassedAllJoycodeLevels(
+                jcStudent, jcLevels, normalizeJoycodeLang(tdoc.joycodeLang), jcProgress.thresholds,
+            )
+        );
+        if (ojDone && jcDone) out.add(key);
     }
     return out;
 }
@@ -207,12 +224,20 @@ export async function classCompletedHomeworks(
         .filter((tdoc) => tdoc.homeworkCompletedAt)
         .map((tdoc) => String(tdoc.docId)));
     if (!ids.length) return out;
+    const allJcLevels = parseJoycodeLevelIds(tdocs.flatMap((tdoc) => parseJoycodeLevelIds(tdoc.joycodeLevels)));
+    const allRosterUids = [...new Set(tdocs.flatMap((tdoc) => {
+        const roster = stats.get(String(tdoc.docId))?.roster;
+        return roster ? [...roster] : [];
+    }).filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
     const rows = await ContestModel.getMultiStatus(domainId, {
         docId: { $in: ids }, attend: { $gte: 1 },
     }).project({ docId: 1, uid: 1, journal: 1 }).toArray();
-    const artworks = await listLatestTurtleArtworksForHomeworks(
-        domainId, ids, [...new Set((rows as any[]).map((row) => row.uid))],
-    );
+    const [artworks, jcProgress] = await Promise.all([
+        listLatestTurtleArtworksForHomeworks(
+            domainId, ids, [...new Set((rows as any[]).map((row) => row.uid))],
+        ),
+        allJcLevels.length && allRosterUids.length ? fetchJoycodeProgress(allRosterUids, allJcLevels) : Promise.resolve(null),
+    ]);
     const outcomesByTidUid = new Map<string, Map<number, string>>();
     for (const artwork of artworks) {
         const key = `${artwork.tid}:${artwork.uid}`;
@@ -227,14 +252,26 @@ export async function classCompletedHomeworks(
     }
     for (const tdoc of tdocs) {
         const key = String(tdoc.docId);
+        if (out.has(key)) continue;
         const roster = stats.get(key)?.roster;
         if (!roster?.size) continue;
+        const jcLevels = parseJoycodeLevelIds(tdoc.joycodeLevels);
+        if (jcLevels.length && jcProgress === null) continue;
+        const jcLang = normalizeJoycodeLang(tdoc.joycodeLang);
         const submitted = byTid.get(key);
-        if (!submitted) continue;
-        if ([...roster].every((uid) => submitted.has(uid)
-            && homeworkHasAcceptedPids(
-                homeworkRequiredPids(tdoc, uid), submitted.get(uid), outcomesByTidUid.get(`${key}:${uid}`),
-            ))) {
+        if (!jcLevels.length && !submitted) continue;
+        if ([...roster].every((uid) => {
+            const requiredPids = homeworkRequiredPids(tdoc, uid);
+            if (!requiredPids.length && !jcLevels.length) return false;
+            const ojDone = !requiredPids.length || (
+                !!submitted?.has(uid)
+                && homeworkHasAcceptedPids(requiredPids, submitted.get(uid), outcomesByTidUid.get(`${key}:${uid}`))
+            );
+            const jcDone = !jcLevels.length || hasPassedAllJoycodeLevels(
+                jcProgress!.students?.[String(uid)], jcLevels, jcLang, jcProgress!.thresholds,
+            );
+            return ojDone && jcDone;
+        })) {
             out.add(key);
         }
     }

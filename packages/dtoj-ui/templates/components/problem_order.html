@@ -1,0 +1,15 @@
+{% macro controls(action) %}
+<form id="dtoj-problem-order" method="post" action="{{ action }}">
+  <input type="hidden" name="original">
+  <input type="hidden" name="order">
+  <button class="dtoj-problem-order-save" type="submit" disabled>保存题目顺序</button>
+  <span data-order-status role="status"></span>
+</form>
+{% endmacro %}
+
+{% macro handle(title) %}
+<button class="dtoj-problem-order-handle" type="button" data-order-handle
+        aria-label="调整题目顺序：{{ title }}" title="上下拖动，或按上、下方向键调整">
+  <span aria-hidden="true"></span>
+</button>
+{% endmacro %}

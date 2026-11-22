@@ -3,6 +3,7 @@
 {% import "components/problem.html" as problem with context %}
 {% import "components/homework.html" as homework with context %}
 {% import "components/user.html" as user with context %}
+{% import "components/problem_order.html" as problemOrder %}
 {% block content %}
 {{ set(UiContext, 'tdoc', tdoc) }}
 {{ set(UiContext, 'tsdoc', tsdoc) }}
@@ -115,8 +116,8 @@
   }
   .dtoj-hw-view .dtoj-hw-paper-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
   .dtoj-hw-view .dtoj-hw-paper-actions form { margin: 0; }
-  .dtoj-hw-view .dtoj-hw-paper-merge { min-height: 40px; padding: 0 15px; border: 1px solid #c5d4e8; border-radius: 11px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
-  .dtoj-hw-view .dtoj-hw-paper-merge:hover { border-color: #9db5d8; background: #f4f7fb; }
+  .dtoj-hw-view :is(.dtoj-hw-paper-merge, .dtoj-problem-order-save) { min-height: 40px; padding: 0 15px; border: 1px solid #c5d4e8; border-radius: 11px; background: #fff; color: var(--brand-deep); font: inherit; font-size: 14px; font-weight: 750; cursor: pointer; transition: background .15s ease, border-color .15s ease; }
+  .dtoj-hw-view :is(.dtoj-hw-paper-merge, .dtoj-problem-order-save:enabled):hover { border-color: #9db5d8; background: #f4f7fb; }
   .dtoj-hw-view .dtoj-hw-paper-notice { margin: 14px 18px; padding: 12px 14px; border: 1px solid #bfdbfe; border-radius: 12px; background: #eff6ff; color: #1e40af; font-size: 14px; line-height: 1.6; }
   .dtoj-hw-view .dtoj-hw-card-body { padding: 18px 22px 22px; }
   .dtoj-hw-view .dtoj-hw-card-body.is-flush { padding: 0; overflow-x: auto; }
@@ -1046,6 +1047,8 @@
               <h2 id="homework-problems">题目</h2>
               <div class="dtoj-hw-paper-actions">
                 <span class="dtoj-hw-count-pill">{{ hwPids }} 道</span>
+                {% set canReorderProblems = hwCanManage and hwVisiblePids.length > 1 and pdict %}
+                {% if canReorderProblems %}{{ problemOrder.controls(url('homework_problem_order', tid=tdoc.docId)) }}{% endif %}
                 {% if hwCanManage and hwObjectivePaperAvailable %}
                 <form method="POST" action="{{ url('homework_objective_paper', tid=tdoc.docId) }}"
                       onsubmit='return confirm("将这份作业中的客观题合成试卷。逐题完成名单不同会自动生成对应版本，每位同学只看到自己需要完成的版本。已有提交记录的理论题不能合并。确认继续？");'>
@@ -1061,6 +1064,7 @@
             <div class="dtoj-hw-card-body is-flush">
               <table class="dtoj-hw-table">
                 <colgroup>
+                  {% if canReorderProblems %}<col class="dtoj-problem-order-col">{% endif %}
                 {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
                   <col class="is-state">
                 {% endif %}
@@ -1071,6 +1075,7 @@
                 </colgroup>
                 <thead>
                   <tr>
+                    {% if canReorderProblems %}<th scope="col" class="dtoj-problem-order-cell">排序</th>{% endif %}
                   {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
                     <th class="col--status record-status--border">状态</th>
                   {% endif %}
@@ -1080,9 +1085,10 @@
                   {% endif %}
                   </tr>
                 </thead>
-                <tbody>
+                <tbody{% if canReorderProblems %} data-order-list{% endif %}>
                 {%- for pid in hwVisiblePids -%}
-                  <tr id="problem-{{ pid }}">
+                  <tr id="problem-{{ pid }}"{% if canReorderProblems %} data-order-pid="{{ pid }}"{% endif %}>
+                    {% if canReorderProblems %}<td class="dtoj-problem-order-cell">{{ problemOrder.handle(pdict[pid].title) }}</td>{% endif %}
                   {% if hwProgress %}
                     {# 老师/管理员看全班：core 的 psdict 是按查看者自己算的，老师看到的永远是「没有递交」 #}
                     {% set cell = hwProgress.byPid[pid] %}
@@ -1178,6 +1184,7 @@
                 {%- endfor -%}
                 </tbody>
               </table>
+              {% if canReorderProblems %}{% include "components/problem_order_behavior.html" %}{% endif %}
             </div>
             {% elif pdict %}
             <div class="dtoj-hw-card-body">

@@ -2345,6 +2345,53 @@ class DtojHomeworkCompleteHandler extends DtojDataHandler {
     }
 }
 
+function reorderedProblems(current: number[], original: string, order: string) {
+    if (original !== current.join(',')) {
+        throw new ValidationError('order', null, '题目顺序已更新，请刷新题目列表后重试。');
+    }
+    const pids = order.split(',').map(Number);
+    const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b).join(',');
+    if (pids.length !== current.length || order !== pids.join(',') || sorted(pids) !== sorted(current)) {
+        throw new ValidationError('order', null, '题目列表不匹配，请刷新后重试。');
+    }
+    return pids;
+}
+
+class DtojHomeworkProblemOrderHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('original', Types.String)
+    @param('order', Types.String)
+    async post(domainId: string, tid: ObjectId, original: string, order: string) {
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+        const pids = reorderedProblems(tdoc.pids, original, order);
+        const result = await DocumentModel.coll.updateOne({
+            domainId, docType: DocumentModel.TYPE_CONTEST, docId: tid,
+            rule: tdoc.rule, owner: tdoc.owner, pids: tdoc.pids,
+        }, { $set: { pids } });
+        if (!result.matchedCount) throw new ValidationError('order', null, '题目顺序已更新，请刷新后重试。');
+        this.response.redirect = this.url('homework_detail', { tid }) + '#homework-problems';
+    }
+}
+
+class DtojClassroomProblemOrderHandler extends DtojDataHandler {
+    @param('id', Types.ObjectId)
+    @param('original', Types.String)
+    @param('order', Types.String)
+    async post(domainId: string, id: ObjectId, original: string, order: string) {
+        const lesson = await lessonEditDoc(domainId, this, id);
+        const group = (await manageableGroups(domainId, this.user)).find((item) => item.name === lesson.group);
+        if (!group) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+        const pids = reorderedProblems([...new Set<number>(lesson.pids || [])], original, order);
+        const result = await db.collection(LESSON_COLL).updateOne({
+            _id: id, domainId, group: lesson.group, owner: lesson.owner, pids: lesson.pids,
+        }, { $set: { pids, updatedAt: new Date() } });
+        if (!result.matchedCount) throw new ValidationError('order', null, '题目顺序已更新，请刷新后重试。');
+        this.response.redirect = this.url('dtoj_classroom_lesson', { id }) + '#dtoj-classroom-problems-title';
+    }
+}
+
 /** 教师按题目设置完成名单；空名单会删掉该题的覆盖，恢复「全组都要完成」。 */
 class DtojHomeworkProblemAssigneesHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
@@ -3770,6 +3817,8 @@ export async function apply(ctx: Context) {
     // 作业列表按「只看自己的作业」重写过滤条件，见 DtojHomeworkMainHandler
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
     dropEarlierRoutes(ctx, ['/homework']);
+    ctx.Route('dtoj_classroom_problem_order', '/homework/classroom/:id/problem-order',
+        DtojClassroomProblemOrderHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_classroom_problem_assignees', '/homework/classroom/:id/problem/:pid/assignees',
         DtojClassroomProblemAssigneesHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_classroom_objective_paper', '/homework/classroom/:id/objective-paper',
@@ -4178,6 +4227,8 @@ export async function apply(ctx: Context) {
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_qa_attachment', '/homework/:tid/ask/:did/attachment/:aid', DtojHomeworkQAImageHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PRIV.PRIV_USER_PROFILE, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_problem_order', '/homework/:tid/problem-order',
+        DtojHomeworkProblemOrderHandler, PRIV.PRIV_USER_PROFILE, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade_save', '/homework/:tid/grade/save', DtojHomeworkGradeSaveHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route(
         'homework_artwork_review', '/homework/:tid/artwork/review',

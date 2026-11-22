@@ -1,6 +1,7 @@
 {% set page_name = 'dtoj_classroom_lesson' %}
 {% extends "layout/basic.html" %}
 {% import "components/user.html" as user with context %}
+{% import "components/problem_order.html" as problemOrder %}
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
@@ -178,6 +179,8 @@
               <h2 id="dtoj-classroom-problems-title">题目</h2>
               <div class="dtoj-classroom-paper-actions">
                 <span class="dtoj-classroom-count">{{ total }} 道</span>
+                {% set canReorderProblems = canAssignProblems and problems.length > 1 %}
+                {% if canReorderProblems %}{{ problemOrder.controls(url('dtoj_classroom_problem_order', id=lessonId)) }}{% endif %}
                 {% if objectivePaperAvailable %}
                 <form method="post" action="{{ url('dtoj_classroom_objective_paper', id=lessonId) }}"
                       onsubmit="return confirm('将题单中的单道理论题合成一份试卷。整卷和其他题目会保留。确认继续？');">
@@ -190,10 +193,11 @@
             {% if problems.length %}
             <div class="dtoj-classroom-card-body is-flush">
               <table class="dtoj-classroom-table">
-                <thead><tr><th>状态</th><th>题目</th><th>最后递交</th></tr></thead>
-                <tbody>
+                <thead><tr>{% if canReorderProblems %}<th scope="col" class="dtoj-problem-order-cell">排序</th>{% endif %}<th>状态</th><th>题目</th><th>最后递交</th></tr></thead>
+                <tbody{% if canReorderProblems %} data-order-list{% endif %}>
                 {% for problem in problems %}
-                  <tr id="problem-{{ problem.pid }}">
+                  <tr id="problem-{{ problem.pid }}"{% if canReorderProblems %} data-order-pid="{{ problem.pid }}"{% endif %}>
+                    {% if canReorderProblems %}<td class="dtoj-problem-order-cell">{{ problemOrder.handle(problem.title) }}</td>{% endif %}
                     {% if canViewGroupProgress and problem.group %}
                     <td>
                       {% if problem.group.total and problem.group.ac %}<span class="dtoj-classroom-status is-accepted">{{ problem.group.ac }} / {{ problem.group.total }} 通过</span>
@@ -249,6 +253,7 @@
                 {% endfor %}
                 </tbody>
               </table>
+              {% if canReorderProblems %}{% include "components/problem_order_behavior.html" %}{% endif %}
             </div>
             {% else %}<div class="dtoj-classroom-card-body"><p class="dtoj-classroom-empty">老师还没有为这节课安排题目。</p></div>{% endif %}
             {% if trainingId %}<footer class="dtoj-classroom-course-link"><span>本课题单来自训练课程</span><a href="{{ url('dtoj_training_detail', tid=trainingId) }}">继续训练课程 →</a></footer>{% endif %}

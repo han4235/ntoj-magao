@@ -1,0 +1,85 @@
+<dialog class="dtoj-hw-wechat-qr" id="dtoj-hw-wechat-qr" data-csrf="{{ hwWechatQrCsrf }}"
+        aria-labelledby="dtoj-hw-wechat-qr-title">
+  <h2 id="dtoj-hw-wechat-qr-title">微信绑定二维码</h2>
+  <p data-wechat-qr-status role="status"></p>
+  <img data-wechat-qr-image hidden width="240" height="240" alt="微信绑定二维码" referrerpolicy="no-referrer">
+  <form method="dialog"><button type="submit" class="dtoj-go is-plain">关闭</button></form>
+</dialog>
+<style>
+  .dtoj-hw-view .dtoj-hw-wechat-qr-button { border: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
+  .dtoj-hw-wechat-qr-button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  .dtoj-hw-wechat-qr {
+    width: min(380px, calc(100% - 32px));
+    max-height: calc(100% - 32px);
+    padding: 22px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #fff;
+    color: var(--ink);
+    text-align: center;
+    box-shadow: 0 14px 36px rgba(28,39,64,.16);
+  }
+  .dtoj-hw-wechat-qr::backdrop { background: rgba(17,24,39,.45); }
+  .dtoj-hw-wechat-qr h2 { margin: 0 0 8px; font-size: 17px; }
+  .dtoj-hw-wechat-qr p { margin: 0 0 12px; }
+  .dtoj-hw-wechat-qr img { max-width: 100%; height: auto; margin: 0 auto 12px; }
+  .dtoj-hw-wechat-qr img:not([hidden]) { display: block; }
+  .dtoj-hw-wechat-qr button { cursor: pointer; }
+</style>
+<script>
+(function () {
+  const dialog = document.getElementById('dtoj-hw-wechat-qr');
+  const title = dialog.querySelector('h2');
+  const status = dialog.querySelector('[data-wechat-qr-status]');
+  const image = dialog.querySelector('[data-wechat-qr-image]');
+  let pending = false;
+
+  dialog.addEventListener('close', () => {
+    image.hidden = true;
+    image.removeAttribute('src');
+  });
+  image.addEventListener('error', () => {
+    image.hidden = true;
+    status.textContent = '二维码图片加载失败，请关闭后重试。';
+  });
+
+  document.querySelectorAll('[data-wechat-qr-url]').forEach(button => {
+    button.addEventListener('click', async () => {
+      if (pending || dialog.open) return;
+      pending = true;
+      title.textContent = button.dataset.studentName + '的微信绑定二维码';
+      status.textContent = '正在生成二维码…';
+      dialog.showModal();
+      try {
+        const response = await fetch(button.dataset.wechatQrUrl, {
+          method: 'POST',
+          headers: { Accept: 'application/json' },
+          body: new URLSearchParams({ csrf: dialog.dataset.csrf }),
+        });
+        if (!response.ok) throw new Error('QR request failed');
+        const result = await response.json();
+        if (!dialog.open) return;
+        if (result.status === 'bound') {
+          const badge = document.createElement('span');
+          badge.className = 'dtoj-hw-rowstate is-done';
+          badge.textContent = '微信已绑定';
+          button.replaceWith(badge);
+          status.textContent = '该学生已绑定微信。';
+        } else if (result.status === 'rate') {
+          status.textContent = '生成过于频繁，请稍后重试。';
+        } else if (result.status === 'waiting' && result.qr) {
+          status.textContent = '请私发给这位学生。二维码约 10 分钟内有效，微信扫码即绑定。';
+          image.src = result.qr;
+          image.hidden = false;
+        } else {
+          throw new Error('QR unavailable');
+        }
+      } catch {
+        if (dialog.open) status.textContent = '暂时无法生成二维码，请稍后重试。';
+      } finally {
+        pending = false;
+      }
+    });
+  });
+})();
+</script>

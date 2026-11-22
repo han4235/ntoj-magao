@@ -1011,7 +1011,14 @@
                       <span class="dtoj-hw-rowstate {{ 'is-done' if row.attended else 'is-todo' }}">{{ '已认领' if row.attended else '待认领' }}</span>
                       {% endif %}
                       {% if hwProgress.wechatBound is not none %}
+                      {% if hwWechatQrCsrf and row.uid in hwWechatQrStudents %}
+                      <button type="button" class="dtoj-hw-rowstate is-todo dtoj-hw-wechat-qr-button"
+                              data-wechat-qr-url="{{ url('homework_wechat_qr', tid=tdoc.docId, uid=row.uid) }}"
+                              data-student-name="{{ hwProgress.udict[row.uid].displayName or hwProgress.udict[row.uid].uname or row.uid }}"
+                              title="生成该学生的微信绑定二维码">微信未绑定</button>
+                      {% else %}
                       <span class="dtoj-hw-rowstate {{ 'is-done' if row.uid in hwProgress.wechatBound else 'is-todo' }}">{{ '微信已绑定' if row.uid in hwProgress.wechatBound else '微信未绑定' }}</span>
+                      {% endif %}
                       {% endif %}
                       {% if row.joycodeLinked === false %}
                       <span class="dtoj-hw-rowstate is-todo">未关联乐叮岛</span>
@@ -1035,6 +1042,8 @@
             {% endif %}
           </section>
           {% endif %}
+
+          {% if hwWechatQrCsrf %}{% include "components/homework_wechat_qr.html" %}{% endif %}
 
           <section class="dtoj-hw-card">
             <div class="dtoj-hw-card-head"><h2>作业说明</h2></div>

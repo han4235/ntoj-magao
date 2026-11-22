@@ -2551,6 +2551,39 @@ function reorderedProblems(current: number[], original: string, order: string) {
     return pids;
 }
 
+async function homeworkWechatQrStudents(domainId: string, handler: Handler, roster?: Set<number> | null) {
+    if (!roster?.size || !canManageGroups(handler.user)) return [];
+    const groups = await manageableGroups(domainId, handler.user);
+    const candidates = [...new Set(groups.flatMap((group) => group.uids || []))]
+        .filter((uid) => roster.has(uid) && uid !== handler.user._id && !HIDDEN_DOMAIN_USER_IDS.has(uid));
+    const users = await UserModel.getList(domainId, candidates);
+    return candidates.filter((uid) => users[uid]?.hasPriv(PRIV.PRIV_USER_PROFILE)
+        && !users[uid].hasPerm(PERM.PERM_EDIT_DOMAIN, PERM.PERM_MANAGE_GROUP_ALL, PERM.PERM_MANAGE_GROUP));
+}
+
+class DtojHomeworkWechatQrHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('csrf', Types.String)
+    async post(domainId: string, tid: ObjectId, uid: number, csrf: string) {
+        const expected = this.session.homeworkWechatQrCsrf;
+        if (typeof expected !== 'string' || csrf !== expected) throw new ForbiddenError();
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+        const roster = (await homeworkRosterStats(domainId, [tdoc])).get(String(tid))?.roster;
+        if (!(await homeworkWechatQrStudents(domainId, this, roster)).includes(uid)) {
+            throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+        }
+
+        const request = { domain: domainId, uid, result: null as { status: string, qr?: string } | null };
+        this.response.addHeader('Cache-Control', 'no-store');
+        await this.ctx.parallel('wechat/homework-bind-qr', request);
+        this.response.status = request.result ? 200 : 503;
+        this.response.body = request.result || { status: 'unavailable' };
+    }
+}
+
 class DtojHomeworkProblemOrderHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('original', Types.String)
@@ -4420,9 +4453,17 @@ export async function apply(ctx: Context) {
         ]);
         let wechatBound = null;
         if (canManage && progressUids.length) {
-            const lookup = { domain: tdoc.domainId, uids: progressUids, bound: null as number[] | null };
+            const lookup = { domain: tdoc.domainId, uids: progressUids, bound: null as number[] | null, canIssueQr: false };
             await that.ctx?.parallel?.('wechat/bound-lookup', lookup);
             wechatBound = lookup.bound;
+            if (wechatBound && lookup.canIssueQr) {
+                body.hwWechatQrStudents = (await homeworkWechatQrStudents(tdoc.domainId, that, stat?.roster))
+                    .filter((uid) => !wechatBound?.includes(uid));
+                if (body.hwWechatQrStudents.length) {
+                    that.session.homeworkWechatQrCsrf ||= randomUUID();
+                    body.hwWechatQrCsrf = that.session.homeworkWechatQrCsrf;
+                }
+            }
         }
         body.hwProgress = {
             ...progress,
@@ -4570,6 +4611,8 @@ export async function apply(ctx: Context) {
     ctx.Route('homework_ask_delete', '/homework/:tid/ask/:did/delete', DtojHomeworkDeleteMessageHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_qa_attachment', '/homework/:tid/ask/:did/attachment/:aid', DtojHomeworkQAImageHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade', '/homework/:tid/grade', DtojHomeworkGradeHandler, PRIV.PRIV_USER_PROFILE, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_wechat_qr', '/homework/:tid/wechat-bind/:uid', DtojHomeworkWechatQrHandler,
+        PRIV.PRIV_USER_PROFILE, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_problem_order', '/homework/:tid/problem-order',
         DtojHomeworkProblemOrderHandler, PRIV.PRIV_USER_PROFILE, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_grade_save', '/homework/:tid/grade/save', DtojHomeworkGradeSaveHandler, PERM.PERM_VIEW_HOMEWORK);

@@ -102,26 +102,35 @@
       line-height: 1.6;
     }
     .dtoj-jc-tree {
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
+      display: block;
       margin-top: 10px;
-      max-height: 380px;
+      max-height: 460px;
       overflow-y: auto;
-      padding-right: 4px;
+      overflow-x: hidden;
+      padding-right: 6px;
+      scrollbar-gutter: stable;
+      scrollbar-width: thin;
+      scrollbar-color: #b7c6db #eef3fa;
     }
+    .dtoj-jc-tree[hidden] { display: none; }
+    .dtoj-jc-tree::-webkit-scrollbar { width: 8px; }
+    .dtoj-jc-tree::-webkit-scrollbar-track { background: #eef3fa; border-radius: 999px; }
+    .dtoj-jc-tree::-webkit-scrollbar-thumb { background: #b7c6db; border-radius: 999px; }
+    .dtoj-jc-tree::-webkit-scrollbar-thumb:hover { background: #94a8c5; }
     .dtoj-jc-chapter {
+      display: block;
       border: 1px solid var(--line, #dce5f2);
       border-radius: 11px;
       background: #fff;
-      overflow: hidden;
     }
+    .dtoj-jc-chapter + .dtoj-jc-chapter { margin-top: 8px; }
     .dtoj-jc-chapter > summary {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
       padding: 10px 12px;
+      border-radius: 10px;
       background: #f3f7fd;
       cursor: pointer;
       list-style: none;
@@ -129,7 +138,31 @@
       font-weight: 800;
       color: var(--ink, #1c2740);
     }
+    .dtoj-jc-chapter[open] > summary {
+      border-radius: 10px 10px 0 0;
+      border-bottom: 1px solid var(--line, #e6edf7);
+    }
     .dtoj-jc-chapter > summary::-webkit-details-marker { display: none; }
+    .dtoj-jc-ch-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .dtoj-jc-ch-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      flex: none;
+    }
+    .dtoj-jc-chevron {
+      display: inline-block;
+      color: var(--muted, #5c6b82);
+      font-size: 12px;
+      line-height: 1;
+      transition: transform 0.16s ease-out;
+    }
+    .dtoj-jc-chapter[open] .dtoj-jc-chevron { transform: rotate(90deg); }
     .dtoj-jc-picker label.dtoj-jc-check-row {
       display: inline-flex;
       flex-direction: row;
@@ -340,11 +373,12 @@
           if (q || chHasSelected || chIdx === 0) details.open = true;
 
           const summary = document.createElement('summary');
-          const chLabel = document.createElement('label');
-          chLabel.className = 'dtoj-jc-check-row';
+          const chLeft = document.createElement('div');
+          chLeft.className = 'dtoj-jc-ch-left';
           const chCheck = document.createElement('input');
           chCheck.type = 'checkbox';
           chCheck.setAttribute('data-jc-ch-check', '1');
+          chCheck.setAttribute('aria-label', '全选本章');
           chCheck.addEventListener('click', (e) => e.stopPropagation());
           chCheck.addEventListener('change', () => {
             details.querySelectorAll('[data-jc-lv-check]').forEach((box) => {
@@ -358,13 +392,21 @@
             syncHiddenInput();
           });
           const chName = document.createElement('span');
-          chName.textContent = '第 ' + (ch.order || (chIdx + 1)) + ' 章 · ' + (ch.title || ch.chapterId);
-          chLabel.appendChild(chCheck);
-          chLabel.appendChild(chName);
+          chName.textContent = '第 ' + (chIdx + 1) + ' 章 · ' + (ch.title || ch.chapterId);
+          chLeft.appendChild(chCheck);
+          chLeft.appendChild(chName);
+          const chRight = document.createElement('span');
+          chRight.className = 'dtoj-jc-ch-right';
           const chMeta = document.createElement('span');
           chMeta.className = 'dtoj-jc-ch-meta';
-          summary.appendChild(chLabel);
-          summary.appendChild(chMeta);
+          const chevron = document.createElement('span');
+          chevron.className = 'dtoj-jc-chevron';
+          chevron.setAttribute('aria-hidden', 'true');
+          chevron.textContent = '▸';
+          chRight.appendChild(chMeta);
+          chRight.appendChild(chevron);
+          summary.appendChild(chLeft);
+          summary.appendChild(chRight);
           details.appendChild(summary);
 
           const secWrap = document.createElement('div');

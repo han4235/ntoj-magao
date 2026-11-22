@@ -113,6 +113,15 @@ function apply(ctx) {
   const { Handler, PRIV, PERM, UserModel } = require('hydrooj');
   const crypto = require('crypto');
 
+  ctx.on('wechat/homework-bind-qr', async (query) => {
+    try {
+      const data = await bridgeCall('qr', query);
+      query.result = clientBody(data, { includeQR: true });
+    } catch (e) {
+      query.result = { status: e.code === 'rate' ? 'rate' : 'unavailable' };
+    }
+  });
+
   ctx.on('wechat/bound-lookup', async (query) => {
     query.bound = null;
     const uids = Array.isArray(query.uids) ? query.uids.filter((uid) => Number.isInteger(uid) && uid > 0).slice(0, 500) : [];
@@ -123,6 +132,7 @@ function apply(ctx) {
     try {
       const data = await bridgePost('bound', { domain: query.domain, uids });
       query.bound = Array.isArray(data.uids) ? data.uids : [];
+      query.canIssueQr = true;
     } catch (e) {
       query.bound = null;
     }

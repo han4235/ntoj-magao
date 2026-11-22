@@ -29,6 +29,9 @@ export interface WechatHomeworkNotice {
 
 declare module 'hydrooj' {
     interface EventMap {
+        'wechat/homework-bind-qr': (payload: {
+            domain: string, uid: number, result: { status: string, qr?: string } | null,
+        }) => void;
         'wechat/homework-reviewed': (payload: WechatHomeworkNotice) => void;
     }
 }

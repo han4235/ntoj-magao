@@ -63,6 +63,20 @@
   .dtoj-hw-grade .dtoj-hg-review label { display: flex; min-width: 0; flex-direction: column; gap: 6px; color: var(--grade-muted); font-size: 12px; font-weight: 700; }
   .dtoj-hw-grade .dtoj-hg-review-outcome { grid-area: outcome; }
   .dtoj-hw-grade .dtoj-hg-review-feedback { grid-area: feedback; min-height: 0; }
+  .dtoj-hw-grade .dtoj-hg-feedback-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .dtoj-hw-grade .dtoj-hg-emoji-control { position: relative; }
+  .dtoj-hw-grade .dtoj-hg-emoji-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 28px; padding: 0 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--grade-ink); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background .16s ease, border-color .16s ease; }
+  .dtoj-hw-grade .dtoj-hg-emoji-toggle:hover { border-color: #9db5d8; background: #f4f7fb; }
+  .dtoj-hw-grade .dtoj-hg-emoji-toggle:focus-visible,
+  .dtoj-hw-grade .dtoj-hg-emoji-picker button:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+  .dtoj-hw-grade .dtoj-hg-emoji-picker[hidden] { display: none; }
+  .dtoj-hw-grade .dtoj-hg-emoji-picker { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; width: min(300px, calc(100vw - 48px)); padding: 10px; border: 1px solid var(--grade-line); border-radius: 12px; background: #fff; box-shadow: 0 12px 30px rgba(28, 39, 64, 0.18); }
+  .dtoj-hw-grade .dtoj-hg-emoji-picker-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--grade-ink); font-size: 13px; }
+  .dtoj-hw-grade .dtoj-hg-emoji-picker-header button { width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--grade-muted); font-size: 20px; line-height: 1; cursor: pointer; }
+  .dtoj-hw-grade .dtoj-hg-emoji-picker-header button:hover { background: #f1f4f8; }
+  .dtoj-hw-grade .dtoj-hg-emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+  .dtoj-hw-grade .dtoj-hg-emoji-grid button { width: 32px; height: 32px; padding: 0; border: 0; border-radius: 6px; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+  .dtoj-hw-grade .dtoj-hg-emoji-grid button:hover { background: #edf3ff; }
   .dtoj-hw-grade .dtoj-hg-review select,.dtoj-hw-grade .dtoj-hg-review textarea { box-sizing: border-box; width: 100%; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; color: var(--grade-ink); font: inherit; font-size: 13px; }
   .dtoj-hw-grade .dtoj-hg-review select { min-height: 44px; padding: 0 10px; }
   .dtoj-hw-grade .dtoj-hg-review textarea { box-sizing: border-box; flex: 1 1 auto; min-height: 240px; padding: 12px 13px; line-height: 1.7; resize: vertical; }
@@ -216,7 +230,20 @@
                     <option value="accepted"{% if problem.artwork.outcome == 'accepted' %} selected{% endif %}>确认通过</option>
                   </select>
                 </label>
-                <label class="dtoj-hg-review-feedback">批改意见
+                <label class="dtoj-hg-review-feedback">
+                  <span class="dtoj-hg-feedback-head">
+                    <span>批改意见</span>
+                    <span class="dtoj-hg-emoji-control">
+                      <button class="dtoj-hg-emoji-toggle" type="button" data-grade-emoji-toggle aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false" title="插入表情">😊 表情</button>
+                      <div class="dtoj-hg-emoji-picker" data-grade-emoji-picker role="dialog" aria-label="选择表情" hidden>
+                        <div class="dtoj-hg-emoji-picker-header">
+                          <strong>选择表情</strong>
+                          <button type="button" data-grade-emoji-close aria-label="关闭表情选择器">×</button>
+                        </div>
+                        <div class="dtoj-hg-emoji-grid" data-grade-emoji-grid></div>
+                      </div>
+                    </span>
+                  </span>
                   <textarea name="feedback" maxlength="20000" placeholder="通过时可留空；要求订正时请写明修改方向。">{{ problem.artwork.feedback }}</textarea>
                 </label>
                 <div class="dtoj-hg-review-footer">
@@ -226,13 +253,17 @@
               {% endif %}
               {% endif %}
               {% if timeline.length %}
+              {% set hasAnnotation = problem.review or (reviewHistory and reviewHistory[problem.pid] and reviewHistory[problem.pid].length) %}
+              {% for item in timeline %}
+                {% if item.review or (item.reviewEntries and item.reviewEntries.length) %}{% set hasAnnotation = true %}{% endif %}
+              {% endfor %}
               <section class="dtoj-hg-submissions" aria-label="历次评测结果">
                 <div class="dtoj-hg-submissions-head">
                   <strong>提交记录</strong>
                   <span>共 {{ timeline.length }} 次，按时间倒序</span>
                 </div>
                 {% for submission in timeline %}
-                <details class="dtoj-hg-submission"{% if loop.first %} open{% endif %}>
+                <details class="dtoj-hg-submission"{% if loop.first and not hasAnnotation %} open{% endif %}>
                   <summary>
                     <span class="dtoj-hg-submission-number">第 {{ submission.number }} 次提交</span>
                     <span class="dtoj-hg-status{{ ' is-pass' if submission.isAccepted else (' is-wait' if submission.isPending else '') }}">{{ submission.statusText }}</span>
@@ -290,7 +321,20 @@
                           <option value="accepted"{% if submission.review and submission.review.outcome == 'accepted' %} selected{% endif %}>确认通过</option>
                         </select>
                       </label>
-                      <label class="dtoj-hg-review-feedback">批改意见
+                      <label class="dtoj-hg-review-feedback">
+                        <span class="dtoj-hg-feedback-head">
+                          <span>批改意见</span>
+                          <span class="dtoj-hg-emoji-control">
+                            <button class="dtoj-hg-emoji-toggle" type="button" data-grade-emoji-toggle aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false" title="插入表情">😊 表情</button>
+                            <div class="dtoj-hg-emoji-picker" data-grade-emoji-picker role="dialog" aria-label="选择表情" hidden>
+                              <div class="dtoj-hg-emoji-picker-header">
+                                <strong>选择表情</strong>
+                                <button type="button" data-grade-emoji-close aria-label="关闭表情选择器">×</button>
+                              </div>
+                              <div class="dtoj-hg-emoji-grid" data-grade-emoji-grid></div>
+                            </div>
+                          </span>
+                        </span>
                         <textarea name="feedback" maxlength="20000" placeholder="输入批改意见，或直接粘贴截图…"></textarea>
                       </label>
                       <div class="dtoj-hg-review-actions">
@@ -475,6 +519,88 @@
       event.target.setCustomValidity('');
     }
   });
+
+  (function () {
+    var emojis = [
+      '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
+      '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔',
+      '🤗', '🥳', '😭', '😱', '😴', '🙏', '👏', '👍',
+      '👎', '🤝', '💪', '❤️', '💯', '✨', '🔥', '🎉',
+      '🌹', '💐', '🙌', '🤩', '😇', '😋', '🤭', '🫡',
+    ];
+
+    function closeAllEmojiPickers() {
+      document.querySelectorAll('[data-grade-emoji-picker]').forEach(function (picker) {
+        picker.hidden = true;
+      });
+      document.querySelectorAll('[data-grade-emoji-toggle]').forEach(function (toggle) {
+        toggle.setAttribute('aria-expanded', 'false');
+      });
+    }
+
+    function populateEmojiGrid(grid) {
+      if (!grid || grid.getAttribute('data-loaded') === 'true') return;
+      emojis.forEach(function (emoji) {
+        var option = document.createElement('button');
+        option.type = 'button';
+        option.setAttribute('data-grade-emoji-option', '');
+        option.setAttribute('aria-label', '插入表情 ' + emoji);
+        option.textContent = emoji;
+        grid.appendChild(option);
+      });
+      grid.setAttribute('data-loaded', 'true');
+    }
+
+    document.addEventListener('mousedown', function (event) {
+      var target = event.target instanceof Element ? event.target : null;
+      if (target && target.closest('[data-grade-emoji-toggle], [data-grade-emoji-picker] button')) {
+        event.preventDefault();
+      }
+    });
+
+    document.addEventListener('click', function (event) {
+      var target = event.target instanceof Element ? event.target : null;
+      if (!target) return;
+      var toggle = target.closest('[data-grade-emoji-toggle]');
+      if (toggle) {
+        event.preventDefault();
+        var control = toggle.closest('.dtoj-hg-emoji-control');
+        var picker = control && control.querySelector('[data-grade-emoji-picker]');
+        var shouldOpen = picker && picker.hidden;
+        closeAllEmojiPickers();
+        if (shouldOpen) {
+          populateEmojiGrid(control.querySelector('[data-grade-emoji-grid]'));
+          picker.hidden = false;
+          toggle.setAttribute('aria-expanded', 'true');
+        }
+        return;
+      }
+      if (target.closest('[data-grade-emoji-close]')) {
+        event.preventDefault();
+        closeAllEmojiPickers();
+        return;
+      }
+      var option = target.closest('[data-grade-emoji-option]');
+      if (option) {
+        event.preventDefault();
+        var form = option.closest('form.dtoj-hg-review');
+        var textarea = form && form.querySelector('textarea[name="feedback"]');
+        if (!textarea) return;
+        var start = typeof textarea.selectionStart === 'number' ? textarea.selectionStart : textarea.value.length;
+        var end = typeof textarea.selectionEnd === 'number' ? textarea.selectionEnd : textarea.value.length;
+        textarea.setRangeText(option.textContent, start, end, 'end');
+        textarea.setCustomValidity('');
+        textarea.focus();
+        closeAllEmojiPickers();
+        return;
+      }
+      if (!target.closest('[data-grade-emoji-picker]')) closeAllEmojiPickers();
+    });
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape') closeAllEmojiPickers();
+    });
+  }());
 </script>
 {% include 'partials/dtoj_ai_default_model.html' %}
 {% endblock %}

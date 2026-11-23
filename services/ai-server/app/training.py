@@ -353,7 +353,18 @@ if (!t) {{
   }} else {{
     nid = node._id;
     if (node.pids.map(Number).includes(Number(docId))) action = 'skip';
-    else node.pids.push(docId);
+    else {{
+      const diffKey = d => (typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 9999);
+      const ids = Array.from(new Set(node.pids.map(Number).concat([Number(docId)])));
+      const diffMap = new Map();
+      db.document.find({{ domainId, docType: 10, docId: {{ $in: ids }} }}, {{ docId: 1, difficulty: 1 }}).forEach(p => {{
+        diffMap.set(Number(p.docId), diffKey(p.difficulty));
+      }});
+      const newDiff = diffMap.has(Number(docId)) ? diffMap.get(Number(docId)) : 9999;
+      const pos = node.pids.findIndex(id => (diffMap.has(Number(id)) ? diffMap.get(Number(id)) : 9999) > newDiff);
+      if (pos < 0) node.pids.push(docId);
+      else node.pids.splice(pos, 0, docId);
+    }}
   }}
   if (action !== 'skip') db.document.updateOne({{ _id: t._id }}, {{ $set: {{ dag }} }});
   print(JSON.stringify({{ action, nid, course, chapter, docId }}));

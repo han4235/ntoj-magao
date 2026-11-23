@@ -575,6 +575,35 @@ async def _worker():
                         )
                         continue
                     imported = True
+                    auto_solutions = (job.get('payload') or {}).get('autoSolutions') or {}
+                    if isinstance(auto_solutions, dict) and auto_solutions:
+                        from app.hydro_problem import add_pinned_solution
+
+                        domain_id = os.environ.get('HYDRO_IMPORT_DOMAIN', 'system').strip() or 'system'
+                        report_progress('写入置顶题解')
+                        written = 0
+                        for pid, entry in auto_solutions.items():
+                            if not isinstance(entry, dict):
+                                continue
+                            content = str(entry.get('content') or '').strip()
+                            doc_info = imported_docs.get(f'pid:{pid}')
+                            doc_id = doc_info.get('docId') if isinstance(doc_info, dict) else None
+                            if not content or not doc_id:
+                                continue
+                            try:
+                                psid, created = await asyncio.to_thread(
+                                    add_pinned_solution, domain_id, int(doc_id), content,
+                                )
+                            except Exception as exc:
+                                job['warnings'].append(f'题目 {pid} 置顶题解写入失败：{exc}')
+                            else:
+                                if created:
+                                    written += 1
+                                    job['logs'].append(f'已为 {pid} (#{doc_id}) 写入并置顶规范题解（{psid}）')
+                                else:
+                                    job['logs'].append(f'题目 {pid} (#{doc_id}) 已有置顶题解，跳过重复写入')
+                        if written:
+                            job['logs'].append(f'自动题解入库完成：共写入并置顶 {written} 篇')
                 finally:
                     if auto_sid:
                         revoke_import_sid(sid)

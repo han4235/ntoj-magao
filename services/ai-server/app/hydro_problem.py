@@ -6,6 +6,7 @@ import re
 from app.hydro_session import _mongo_uri
 
 TYPE_PROBLEM = 10
+TYPE_PROBLEM_SOLUTION = 11
 
 
 def _client():
@@ -28,6 +29,48 @@ def load_problem(domain_id: str, doc_id: int) -> dict:
     if not doc:
         raise ValueError(f'题目不存在: {domain_id} #{doc_id}')
     return doc
+
+
+def add_pinned_solution(domain_id: str, doc_id: int, content: str, owner: int | None = None) -> tuple[str | None, bool]:
+    """向 Hydro 题目写入一份置顶题解（与 SolutionModel.add + setTop(true) 同构）。
+
+    返回 (psid_str, created)：若该题已有置顶题解则返回 (None, False)，不重复写入。
+    """
+    from bson import ObjectId
+
+    body = (content or '').strip()
+    if not body:
+        raise ValueError('题解内容为空')
+    uid = owner if isinstance(owner, int) and owner > 0 else int(os.environ.get('HYDRO_IMPORT_UID', '3') or '3')
+    client = _client()
+    try:
+        coll = client['hydro']['document']
+        existing_top = coll.count_documents({
+            'domainId': domain_id,
+            'docType': TYPE_PROBLEM_SOLUTION,
+            'parentType': TYPE_PROBLEM,
+            'parentId': int(doc_id),
+            'top': True,
+        })
+        if existing_top:
+            return None, False
+        oid = ObjectId()
+        coll.insert_one({
+            '_id': oid,
+            'content': body,
+            'owner': uid,
+            'domainId': domain_id,
+            'docType': TYPE_PROBLEM_SOLUTION,
+            'docId': oid,
+            'parentType': TYPE_PROBLEM,
+            'parentId': int(doc_id),
+            'reply': [],
+            'vote': 0,
+            'top': True,
+        })
+        return str(oid), True
+    finally:
+        client.close()
 
 
 def content_zh(pdoc: dict) -> str:

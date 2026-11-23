@@ -564,6 +564,8 @@ async def _mixed_exam_packs(
     discarded_theory_frames: set[str] = set()
     pids_by_type: dict[str, list[str]] = {}
     teaching_problems: list[dict] = []
+    auto_solutions: dict[str, dict] = {}
+    auto_warnings: list[str] = []
     for kind, rows in groups.items():
         ctx.report_progress({
             'theory': '整理理论试卷',
@@ -583,6 +585,8 @@ async def _mixed_exam_packs(
             work_dirs, cached_payload = cached_section
             logs.append(f'继续尝试：复用已完成的 {kind} 题包（{len(work_dirs)} 题）')
             all_work_dirs.extend(work_dirs)
+            if isinstance(cached_payload, dict) and isinstance(cached_payload.get('autoSolutions'), dict):
+                auto_solutions.update(cached_payload['autoSolutions'])
             if kind == 'theory':
                 theory_work_dirs.extend(work_dirs)
             if kind in ('python_turtle', 'python_work', 'scratch_work', 'scratch_program'):
@@ -729,7 +733,18 @@ async def _mixed_exam_packs(
         if kind != 'theory' and len(result.work_dirs) != expected_count:
             return SkillResult(errors=[f'{kind} 生成题数与原卷题块不符，待核对：'
                                        + '、'.join(str(row.get('title') or kind) for row in rows)], logs=logs)
-        _write_mixed_section_checkpoint(section_root, result.work_dirs, result.payload)
+        section_payload = dict(result.payload) if isinstance(result.payload, dict) else None
+        if kind in ('cpp_programming', 'python_programming'):
+            from app.import_solution import enrich_work_dirs_with_solutions
+
+            lang = 'python' if kind == 'python_programming' else 'cpp'
+            sols = await enrich_work_dirs_with_solutions(
+                child, result.work_dirs, lang, section_text, logs, auto_warnings,
+            )
+            if sols:
+                auto_solutions.update(sols)
+                section_payload = {**(section_payload or {}), 'autoSolutions': sols}
+        _write_mixed_section_checkpoint(section_root, result.work_dirs, section_payload)
         all_work_dirs.extend(result.work_dirs)
         if kind == 'theory':
             theory_work_dirs.extend(result.work_dirs)
@@ -756,10 +771,12 @@ async def _mixed_exam_packs(
         'pidsByType': pids_by_type,
         'problems': teaching_problems,
     }
+    if auto_solutions:
+        payload['autoSolutions'] = auto_solutions
     (ctx.work_root / 'mixed_exam_manifest.json').write_text(
         json.dumps(payload, ensure_ascii=False, indent=2), encoding='utf-8',
     )
-    return SkillResult(work_dirs=all_work_dirs, logs=logs, payload=payload)
+    return SkillResult(work_dirs=all_work_dirs, logs=logs, warnings=auto_warnings, payload=payload)
 
 class PdfToPacks(Skill):
     name = 'pdf_to_problem_packs'
@@ -963,6 +980,19 @@ class PdfToPacks(Skill):
                 result = await asyncio.to_thread(python_single_packs, ctx.work_root, data, logs)
             else:
                 result = await asyncio.to_thread(_single_packs, ctx.work_root, data, logs)
+            if result.work_dirs and not result.errors:
+                from app.import_solution import enrich_work_dirs_with_solutions
+
+                sols = await enrich_work_dirs_with_solutions(
+                    ctx,
+                    result.work_dirs,
+                    'python' if language == 'python' else 'cpp',
+                    text,
+                    result.logs,
+                    warnings,
+                )
+                if sols:
+                    result.payload = {**(result.payload or {}), 'autoSolutions': sols}
             result.warnings.extend(warnings)
             return result
         except ValueError as e:

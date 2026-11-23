@@ -4,6 +4,11 @@ import re
 import secrets
 from pathlib import Path
 
+from app.ojimport_spec import (
+    extract_official_difficulty,
+    strip_official_difficulty_marker,
+    validate_programming_difficulty,
+)
 from app.python_testdata_run import run_python_testdata_pipeline
 from app.testdata_run import build_testdata_config, normalize_total_cases
 from app.skills.base import SkillResult
@@ -42,7 +47,7 @@ def normalize_python_item(item) -> tuple[dict, list[str]]:
         issues.append('yaml_title 和 heading 不能为空')
     if len(yaml_title) > 120:
         issues.append('yaml_title 超过 120 字')
-    description = str(item.get('description') or '').strip()
+    description = strip_official_difficulty_marker(str(item.get('description') or ''))
     if not description:
         issues.append('题目描述为空')
 
@@ -73,11 +78,13 @@ def normalize_python_item(item) -> tuple[dict, list[str]]:
     if not tags:
         issues.append('tags 至少包含一个知识点标签')
 
-    difficulty = item.get('difficulty', 0)
-    if isinstance(difficulty, str) and difficulty.isdigit():
-        difficulty = int(difficulty)
-    if isinstance(difficulty, bool) or not isinstance(difficulty, int) or not 0 <= difficulty <= 7:
-        issues.append('difficulty 必须是 0 到 7 的整数')
+    difficulty, diff_issues = validate_programming_difficulty(
+        item.get('difficulty'),
+        tags=tags,
+        difficulty_reason=item.get('difficulty_reason'),
+        official_difficulty=item.get('_official_difficulty'),
+    )
+    issues.extend(diff_issues)
 
     std_python = _strip_fence(str(item.get('std_python') or ''))
     if not std_python:
@@ -149,8 +156,12 @@ def python_single_issues(data: dict, text: str = '') -> list[str]:
     problems = data.get('problems')
     if not isinstance(problems, list) or not problems:
         return []
+    official_diff = extract_official_difficulty(text) if len(problems) == 1 else None
     issues: list[str] = []
     for index, item in enumerate(problems, 1):
+        if isinstance(item, dict) and official_diff is not None:
+            item['difficulty'] = official_diff
+            item['_official_difficulty'] = official_diff
         if isinstance(item, dict) and _TESTPOINT_RE.search(text or ''):
             match = _PINNED_CASES_RE.search(text or '')
             want = (match.group(1) or match.group(2)) if match else ''

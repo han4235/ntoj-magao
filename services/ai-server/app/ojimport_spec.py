@@ -27,6 +27,74 @@ def normalize_gesp_level(value: object, contest_type: str | None = None) -> int 
         return None
     return value
 
+
+# GESP 等级与 OJ 七级难度的合理上限（防止模型将 GESP 级别直接当 OJ 难度，如把 7~8 级模板题判成 6 省选）
+GESP_MAX_DIFFICULTY = {
+    1: 2,
+    2: 2,
+    3: 3,
+    4: 3,
+    5: 4,
+    6: 4,
+    7: 5,
+    8: 5,
+}
+_OFFICIAL_DIFFICULTY_RE = re.compile(r'【原站官方难度[：:]\s*([1-7])\s*】')
+
+
+def extract_official_difficulty(text: str) -> int | None:
+    """从题面提取原站（如洛谷）注入的官方难度 1~7。"""
+    match = _OFFICIAL_DIFFICULTY_RE.search(text or '')
+    return int(match.group(1)) if match else None
+
+
+def strip_official_difficulty_marker(text: str) -> str:
+    """清除模型可能误抄进题面正文的原站官方难度元数据标记。"""
+    cleaned = _OFFICIAL_DIFFICULTY_RE.sub('', text or '')
+    return re.sub(r'\n{3,}', '\n\n', cleaned).strip()
+
+
+def validate_programming_difficulty(
+    raw_difficulty: object,
+    gesp_level: int | None = None,
+    tags: list[str] | None = None,
+    *,
+    difficulty_reason: object = None,
+    official_difficulty: int | None = None,
+) -> tuple[int, list[str]]:
+    """校验编程题 OJ 难度（1~7 必填），并结合 GESP 等级做上限交叉校验。
+
+    若存在原站官方难度（official_difficulty），直接采信并跳过 GESP 上限与理由校验。
+    """
+    if isinstance(official_difficulty, int) and not isinstance(official_difficulty, bool) \
+            and 1 <= official_difficulty <= 7:
+        return official_difficulty, []
+    issues: list[str] = []
+    if not isinstance(difficulty_reason, str) or not difficulty_reason.strip():
+        issues.append('缺少 difficulty_reason：请先写完标准程序，再简述算法层级、思维转化与实现细节作为定难依据')
+    val = raw_difficulty
+    if isinstance(val, str) and val.strip().isdigit():
+        val = int(val.strip())
+    if isinstance(val, bool) or not isinstance(val, int) or not 1 <= val <= 7:
+        issues.append('编程题 difficulty 必须是 1 到 7 的整数（1=入门 … 7=NOI/NOI+/CTSC），不得填 0 或省略')
+        return 0, issues
+    level = gesp_level
+    if level is None and tags:
+        for tag in tags:
+            m = GESP_TAG_RE.match(str(tag).strip())
+            if m:
+                token = m.group(1)
+                level = int(token) if token.isdigit() else ('一二三四五六七八'.index(token) + 1)
+                break
+    if level in GESP_MAX_DIFFICULTY:
+        cap = GESP_MAX_DIFFICULTY[level]
+        if val > cap:
+            issues.append(
+                f'GESP {level} 级题目的 OJ 难度上限为 {cap}（请区分 GESP 等级与 OJ 七级难度：'
+                f'即使是 GESP 7~8 级模板题/常规题也应评为 3~4，最高不超过 {cap}），当前填了 {val}'
+            )
+    return val, issues
+
 # 部署镜像须全部存在；缺失则 /health 报错、任务前可发现
 _STEP_FILES = [
     'steps/00-detect-url.md',

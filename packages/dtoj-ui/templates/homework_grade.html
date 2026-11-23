@@ -253,17 +253,13 @@
               {% endif %}
               {% endif %}
               {% if timeline.length %}
-              {% set hasAnnotation = problem.review or (reviewHistory and reviewHistory[problem.pid] and reviewHistory[problem.pid].length) %}
-              {% for item in timeline %}
-                {% if item.review or (item.reviewEntries and item.reviewEntries.length) %}{% set hasAnnotation = true %}{% endif %}
-              {% endfor %}
               <section class="dtoj-hg-submissions" aria-label="历次评测结果">
                 <div class="dtoj-hg-submissions-head">
                   <strong>提交记录</strong>
                   <span>共 {{ timeline.length }} 次，按时间倒序</span>
                 </div>
                 {% for submission in timeline %}
-                <details class="dtoj-hg-submission"{% if loop.first and not hasAnnotation %} open{% endif %}>
+                <details class="dtoj-hg-submission">
                   <summary>
                     <span class="dtoj-hg-submission-number">第 {{ submission.number }} 次提交</span>
                     <span class="dtoj-hg-status{{ ' is-pass' if submission.isAccepted else (' is-wait' if submission.isPending else '') }}">{{ submission.statusText }}</span>

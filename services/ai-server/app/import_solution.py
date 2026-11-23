@@ -14,18 +14,24 @@ import re
 from pathlib import Path
 
 from app.ojimport_spec import (
+    GESP_TAG_RE,
     SPEC_ROOT as OJIMPORT_SPEC_ROOT,
     extract_official_difficulty,
+    gesp_tag,
     validate_programming_difficulty,
 )
 from app.skills.base import SkillContext
 
-_DIFF_REFINE_JSON_HINT = """你是 Hydro-magao ai-server 的编程题难度终评器。
+_DIFF_REFINE_JSON_HINT = """你是 Hydro-magao ai-server 的编程题 GESP 定级与 OJ 难度终评器。
 你已拿到本题的完整题面、已跑通全部测试数据的标准程序，以及按既定规范写出的完整题解。
-请严格对照下方 `steps/03-gesp.md` 的 OJ 七级难度标准，结合题解中的问题建模、思维转化步数、复杂度与标程实现细节，给出最终的难度评定。
+请严格对照下方 `steps/03-gesp.md` 的【第一步：定级（知识点大纲 + 思维深度双维定级）】与【第二步：定难（OJ 七级制）】标准，结合题解中的问题建模、思维转化步数、复杂度与标程实现细节，给出最终评定。
 
 只输出一个合法 JSON 对象（字符串内反斜杠须正确转义，尽量少用 LaTeX 反斜杠），不要解释，不要 markdown 代码围栏：
-{"difficulty_reason": "基于题解与标程的知识+思考+实现三维终评依据及对标母题", "difficulty": 3}"""
+{"gesp_level": 5, "difficulty_reason": "基于题解与标程的知识点+思维深度定级依据，以及知识+思考+实现三维定难依据及对标母题", "difficulty": 3}
+
+说明：
+- 若输入明确写着「非 GESP 题（不调整 GESP 等级）」，`gesp_level` 填 `null`。
+- 若输入包含「初评 GESP 等级」，请重点核查是否只看表层语法而低估/高估了思维深度，按 1~8 级思维深度剖析卡校准 `gesp_level`（1~8 整数）。"""
 
 
 def _read_yaml_meta(yaml_path: Path) -> tuple[str, str, list[str], int]:
@@ -65,25 +71,54 @@ def _read_yaml_meta(yaml_path: Path) -> tuple[str, str, list[str], int]:
     return pid, title, tags, difficulty
 
 
-def _update_yaml_difficulty(yaml_path: Path, difficulty: int) -> None:
-    """原地更新 problem.yaml 的 difficulty 字段。"""
+def _extract_gesp_level_from_tags(tags: list[str]) -> int | None:
+    for tag in tags:
+        m = GESP_TAG_RE.match(str(tag).strip())
+        if m:
+            token = m.group(1)
+            return int(token) if token.isdigit() else ('一二三四五六七八'.index(token) + 1)
+    return None
+
+
+def _update_yaml_meta(yaml_path: Path, difficulty: int, new_gesp_level: int | None = None) -> None:
+    """原地更新 problem.yaml 的 difficulty 字段，并在需要时同步替换 GESPX级 标签。"""
     lines = yaml_path.read_text(encoding='utf-8').splitlines()
-    updated = False
+    updated_diff = False
+    new_tag_str = json.dumps(gesp_tag(new_gesp_level), ensure_ascii=False) if new_gesp_level else None
     out: list[str] = []
+    in_tag = False
     for line in lines:
+        if line.startswith('tag:'):
+            in_tag = True
+            out.append(line)
+            continue
+        if in_tag and line.lstrip().startswith('- '):
+            raw = line.lstrip()[2:].strip()
+            try:
+                val = str(json.loads(raw))
+            except ValueError:
+                val = raw.strip('"').strip("'")
+            if new_tag_str and GESP_TAG_RE.match(val):
+                indent = line[:len(line) - len(line.lstrip())]
+                out.append(f'{indent}- {new_tag_str}')
+            else:
+                out.append(line)
+            continue
+        if line and not line[0].isspace():
+            in_tag = False
         if line.startswith('difficulty:'):
             out.append(f'difficulty: {difficulty}')
-            updated = True
+            updated_diff = True
         else:
             out.append(line)
-    if not updated:
+    if not updated_diff:
         out.append(f'difficulty: {difficulty}')
     yaml_path.write_text('\n'.join(out) + '\n', encoding='utf-8')
 
 
 def _difficulty_refine_system() -> str:
     step03 = (OJIMPORT_SPEC_ROOT / 'steps/03-gesp.md').read_text(encoding='utf-8')
-    marker = '## 第二步：定难'
+    marker = '## 第一步：定级'
     section = step03[step03.index(marker):] if marker in step03 else step03
     return f'{_DIFF_REFINE_JSON_HINT}\n\n---\n\n{section}'
 
@@ -212,14 +247,21 @@ async def _refine_difficulty_from_solution(
     language: str,
     solution_md: str,
     initial_difficulty: int,
-) -> tuple[int, str, str]:
-    """基于题面 + 已跑通标程 + 规范题解做难度终评，返回 (difficulty, reason, error)。"""
+    initial_gesp_level: int | None = None,
+) -> tuple[int, int | None, str, str]:
+    """基于题面 + 已跑通标程 + 规范题解做 GESP 等级与 OJ 难度终评，返回 (difficulty, gesp_level, reason, error)。"""
     code_lang = 'python' if language == 'python' else 'cpp'
+    gesp_hint = (
+        f'初评 GESP 等级：{initial_gesp_level} 级（请结合题解中的思维深度校准 1~8 级）'
+        if initial_gesp_level is not None
+        else '非 GESP 题（不调整 GESP 等级，gesp_level 请填 null）'
+    )
     user_text = (
         f'题号：{pid}\n'
         f'标题：{title}\n'
         f'已有标签：{", ".join(tags)}\n'
-        f'初评难度：{initial_difficulty}\n\n'
+        f'{gesp_hint}\n'
+        f'初评 OJ 难度：{initial_difficulty}\n\n'
         f'## 题面\n{statement[:12000]}\n\n'
         f'## 已通过全部测试数据的标准程序\n```{code_lang}\n{std_code.strip()}\n```\n\n'
         f'## 规范题解（含建模、思路推导、复杂度与易错点）\n{solution_md[:18000]}'
@@ -237,21 +279,29 @@ async def _refine_difficulty_from_solution(
             issues = [str(exc)]
         else:
             reason = str(data.get('difficulty_reason') or '').strip()
+            refined_level = initial_gesp_level
+            if initial_gesp_level is not None:
+                raw_lv = data.get('gesp_level')
+                if isinstance(raw_lv, str) and raw_lv.strip().isdigit():
+                    raw_lv = int(raw_lv.strip())
+                if isinstance(raw_lv, int) and not isinstance(raw_lv, bool) and 1 <= raw_lv <= 8:
+                    refined_level = raw_lv
             diff, issues = validate_programming_difficulty(
                 data.get('difficulty'),
-                tags=tags,
+                gesp_level=refined_level,
+                tags=None if initial_gesp_level is not None else tags,
                 difficulty_reason=reason,
             )
             if not issues:
-                return diff, reason, ''
+                return diff, refined_level, reason, ''
         if attempt == 2:
             break
         messages.append({'role': 'assistant', 'content': raw})
         messages.append({
             'role': 'user',
-            'content': '上一版难度终评未通过校验：\n' + '\n'.join(f'- {i}' for i in issues) + '\n请修正后只输出合法 JSON。',
+            'content': '上一版终评未通过校验：\n' + '\n'.join(f'- {i}' for i in issues) + '\n请修正后只输出合法 JSON。',
         })
-    return initial_difficulty, '', '；'.join(issues)
+    return initial_difficulty, initial_gesp_level, '', '；'.join(issues)
 
 
 async def enrich_work_dirs_with_solutions(
@@ -304,26 +354,36 @@ async def enrich_work_dirs_with_solutions(
             continue
 
         logs.append(f'auto_solution: {pid} 已按既定规范生成 {lang.upper()} 题解（{len(sol_md.splitlines())} 行）')
+        initial_gesp = _extract_gesp_level_from_tags(tags)
         final_diff = cur_diff
+        final_gesp = initial_gesp
         final_reason = ''
         if official_diff is not None:
             final_diff = official_diff
             final_reason = f'采信原站官方难度 {official_diff}（已附带规范题解留档）'
         else:
             try:
-                refined_diff, refined_reason, refine_err = await _refine_difficulty_from_solution(
-                    ctx, pid, title, tags, statement, std_code, lang, sol_md, cur_diff,
+                refined_diff, refined_gesp, refined_reason, refine_err = await _refine_difficulty_from_solution(
+                    ctx, pid, title, tags, statement, std_code, lang, sol_md, cur_diff, initial_gesp,
                 )
             except Exception as exc:
-                refined_diff, refined_reason, refine_err = cur_diff, '', str(exc)
+                refined_diff, refined_gesp, refined_reason, refine_err = cur_diff, initial_gesp, '', str(exc)
             if refine_err:
-                warnings.append(f'题目 {pid} 基于题解的难度终评未通过校验（保留初评难度 {cur_diff}）：{refine_err}')
+                warnings.append(f'题目 {pid} 基于题解的终评未通过校验（保留初评难度 {cur_diff}）：{refine_err}')
             else:
                 final_diff = refined_diff
+                final_gesp = refined_gesp
                 final_reason = refined_reason
-                if final_diff != cur_diff:
-                    _update_yaml_difficulty(yaml_path, final_diff)
-                    logs.append(f'auto_solution: {pid} 基于题解终评修正难度 {cur_diff} → {final_diff}（{final_reason[:80]}）')
+                changed_diff = final_diff != cur_diff
+                changed_gesp = initial_gesp is not None and final_gesp != initial_gesp
+                if changed_diff or changed_gesp:
+                    _update_yaml_meta(yaml_path, final_diff, final_gesp if changed_gesp else None)
+                    changes = []
+                    if changed_gesp:
+                        changes.append(f'GESP {initial_gesp}级→{final_gesp}级')
+                    if changed_diff:
+                        changes.append(f'难度 {cur_diff}→{final_diff}')
+                    logs.append(f'auto_solution: {pid} 基于题解终评校准{"、".join(changes)}（{final_reason[:80]}）')
                 else:
                     logs.append(f'auto_solution: {pid} 基于题解终评确认难度 {final_diff}')
 
@@ -331,6 +391,7 @@ async def enrich_work_dirs_with_solutions(
             'content': sol_md,
             'language': lang,
             'difficulty': final_diff,
+            'gespLevel': final_gesp,
             'difficultyReason': final_reason,
         }
         ctx.report_progress('生成规范题解并终评难度', index, len(work_dirs))

@@ -125,6 +125,15 @@ class OjimportCspjTests(unittest.TestCase):
         for raw, mapped in expected.items():
             self.assertEqual(_normalize_luogu_difficulty(raw), mapped)
 
+    def test_single_llm_system_stays_compact_and_covers_all_eight_gesp_levels(self):
+        from app.ojimport_spec import single_llm_system
+
+        prompt = single_llm_system()
+        # 去除 80KB 原始一级课件硬拼后，prompt 从 ~115k 瘦身至 ~36k 且完整覆盖 1~8 级思维画像
+        self.assertLess(len(prompt), 45000)
+        for lv in '一二三四五六七八':
+            self.assertIn(f'#### GESP {lv}级', prompt)
+
 
 if __name__ == '__main__':
     unittest.main()

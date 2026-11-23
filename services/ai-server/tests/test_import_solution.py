@@ -127,12 +127,13 @@ class ImportSolutionTests(unittest.TestCase):
             (work / 'testdata/1.in').write_text('3\n', encoding='utf-8')
             (work / 'testdata/1.out').write_text('6\n', encoding='utf-8')
 
-            # 调用顺序：1. C++ 题解初稿；2. C++ 润色稿；3. 基于题解的难度终评
+            # 调用顺序：1. C++ 题解初稿；2. C++ 润色稿；3. 基于题解的 GESP 等级与难度终评
             llm = _FakeLlm([
                 _VALID_CPP_SOLUTION,
                 _VALID_CPP_SOLUTION,
                 json.dumps({
-                    'difficulty_reason': '基础循环累加，无算法拐点，对标 P1001/P1980',
+                    'gesp_level': 2,
+                    'difficulty_reason': '基础循环累加，按思维深度校准为 GESP 二级，难度 1 对标 P1001/P1980',
                     'difficulty': 1,
                 }, ensure_ascii=False),
             ])
@@ -146,9 +147,13 @@ class ImportSolutionTests(unittest.TestCase):
             self.assertEqual(warnings, [])
             self.assertIn('aip000001', solutions)
             self.assertEqual(solutions['aip000001']['difficulty'], 1)
+            self.assertEqual(solutions['aip000001']['gespLevel'], 2)
             self.assertIn('## 算法分析', solutions['aip000001']['content'])
-            # 难度已回写到 problem.yaml
-            self.assertIn('difficulty: 1', (work / 'problem.yaml').read_text(encoding='utf-8'))
+            # 难度与校准后的 GESP 等级标签均已回写到 problem.yaml
+            yaml_after = (work / 'problem.yaml').read_text(encoding='utf-8')
+            self.assertIn('difficulty: 1', yaml_after)
+            self.assertIn('"GESP二级"', yaml_after)
+            self.assertNotIn('"GESP一级"', yaml_after)
             # 题解绝不落盘到 work_*，也不进入 packs.zip
             work_files = {p.name for p in work.iterdir()}
             self.assertFalse(any('solution' in name for name in work_files))

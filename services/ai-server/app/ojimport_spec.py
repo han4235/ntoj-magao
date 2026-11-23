@@ -223,9 +223,9 @@ def _join_prompt(parts: list[str]) -> str:
 
 @lru_cache(maxsize=1)
 def single_llm_system() -> str:
-    base = _join_prompt(['prompts/single_preamble.md'] + SINGLE_APPEND)
-    gesp = _gesp_training_blob()
-    return f'{base}\n\n---\n\n{gesp}' if gesp else base
+    # GESP 1~8 级知识点大纲与思维深度真题剖析已浓缩进 steps/03-gesp.md，
+    # 不再把 80KB 原始一级课件全文塞进 system prompt，避免浪费 ~4 万 Token 且截断二～八级。
+    return _join_prompt(['prompts/single_preamble.md'] + SINGLE_APPEND)
 
 
 @lru_cache(maxsize=1)

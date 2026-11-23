@@ -1,6 +1,6 @@
 import unittest
 
-from app.luogu import problem_markdown
+from app.luogu import _normalize_luogu_difficulty, problem_markdown
 from app.ojimport_spec import (
     extract_official_difficulty,
     normalize_gesp_level,
@@ -119,6 +119,11 @@ class OjimportCspjTests(unittest.TestCase):
         # 官方难度 4 高于 GESP 4 级上限 3，不应被误杀
         self.assertEqual(_single_issues(cpp_data, text=md), [])
         self.assertEqual(cpp_data['problems'][0]['difficulty'], 4)
+
+    def test_luogu_eight_tier_difficulty_maps_to_seven_tier(self):
+        expected = {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6, 8: 7, 9: 0}
+        for raw, mapped in expected.items():
+            self.assertEqual(_normalize_luogu_difficulty(raw), mapped)
 
 
 if __name__ == '__main__':

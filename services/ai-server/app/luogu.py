@@ -59,15 +59,17 @@ def problem_markdown(html: str) -> str:
     return '\n\n'.join(parts).strip()
 
 
+# 洛谷 2026 新版 8 级制 → 本站 7 级制映射：
+# 1 红(入门)→1, 2 橙(普及-)→2, 3 黄(普及/提高-)→3, 4 绿(普及+/提高)→4,
+# 5 青(提高) & 6 蓝(提高+/省选-)→5, 7 紫(省选/NOI-)→6, 8 黑(NOI/NOI+/CTS)→7
+_LUOGU_DIFF_MAP = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 5, 7: 6, 8: 7}
+
+
 def _normalize_luogu_difficulty(raw) -> int:
-    """将洛谷 JSON 的 difficulty 归一到站内 1~7 级；暂无评定或异常返回 0。"""
+    """将洛谷 JSON 的 difficulty（1~8）映射为站内 1~7 级；暂无评定或异常返回 0。"""
     if isinstance(raw, bool) or not isinstance(raw, int):
         return 0
-    if 1 <= raw <= 7:
-        return raw
-    if raw == 8:
-        return 7
-    return 0
+    return _LUOGU_DIFF_MAP.get(raw, 0)
 
 
 def _embedded_problem(html: str) -> dict | None:

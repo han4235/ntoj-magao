@@ -1182,6 +1182,22 @@ class DtojProblemAddCourseHandler extends DtojDataHandler {
             plans.push({ tid: row.tid, nodeIds: row.nodeIds, dag });
         }
 
+        const diffKey = (d: any) => (typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 9999);
+        const newDiff = diffKey((pdoc as any).difficulty);
+        const existingPids = new Set<number>();
+        for (const plan of plans) {
+            for (const node of plan.dag) {
+                if (!plan.nodeIds.includes(+node._id)) continue;
+                for (const id of node.pids || []) existingPids.add(+id);
+            }
+        }
+        const diffByPid = new Map<number, number>();
+        if (existingPids.size) {
+            const docs = await ProblemModel.getMulti(domainId, { docId: { $in: Array.from(existingPids) } })
+                .project({ docId: 1, difficulty: 1 }).toArray();
+            for (const doc of docs) diffByPid.set(+doc.docId, diffKey((doc as any).difficulty));
+        }
+
         for (const plan of plans) {
             let added = 0;
             for (const node of plan.dag) {
@@ -1189,7 +1205,9 @@ class DtojProblemAddCourseHandler extends DtojDataHandler {
                 // 已经在这一章里的不重复加：弹层把那几行设成勾上但不给改，正常走不到这儿，
                 // 留着是防两个人同时添同一题时插进两条一样的 pid。
                 if (node.pids.some((item) => +item === +pdoc.docId)) continue;
-                node.pids.push(pdoc.docId);
+                const pos = node.pids.findIndex((item) => (diffByPid.get(+item) ?? 9999) > newDiff);
+                if (pos < 0) node.pids.push(pdoc.docId);
+                else node.pids.splice(pos, 0, pdoc.docId);
                 added += 1;
             }
             if (!added) continue;

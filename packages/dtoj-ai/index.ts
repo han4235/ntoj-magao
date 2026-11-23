@@ -496,7 +496,9 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
                     courseDag.push(node);
                 }
                 if (!node) throw new Error('训练课程章节已变化，请刷新任务页重试');
-                if (!node.pids.some((item: any) => +item === +docId)) node.pids.push(docId);
+                if (!node.pids.some((item: any) => +item === +docId)) {
+                    await insertPidsByDifficulty(domainId, node.pids, [docId]);
+                }
                 const changes: any = { dag: courseDag };
                 if (!turtle && !comprehensiveCourse) {
                     const lessons = [...(course.dtoj?.lessons || [])];
@@ -536,6 +538,24 @@ class DtojAiTeachingApplyHandler extends DtojPageHandler {
             courseUrl, courseWarning: autoCourseWarning,
             ...(scratchProgram ? { filesUrl: this.url('problem_files', { pid: docId }) } : {}),
         };
+    }
+}
+
+async function insertPidsByDifficulty(domainId: string, pids: any[], additions: number[]) {
+    if (!additions.length) return;
+    const diffKey = (d: any) => (typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 9999);
+    const allIds = [...new Set([...pids.map((id) => +id), ...additions.map((id) => +id)])];
+    const docs = allIds.length
+        ? await ProblemModel.getMulti(domainId, { docId: { $in: allIds } }).project({ docId: 1, difficulty: 1 }).toArray()
+        : [];
+    const diffByPid = new Map<number, number>();
+    for (const doc of docs) diffByPid.set(+doc.docId, diffKey((doc as any).difficulty));
+    for (const docId of additions) {
+        if (pids.some((item) => +item === +docId)) continue;
+        const newDiff = diffByPid.get(+docId) ?? 9999;
+        const pos = pids.findIndex((item) => (diffByPid.get(+item) ?? 9999) > newDiff);
+        if (pos < 0) pids.push(docId);
+        else pids.splice(pos, 0, docId);
     }
 }
 
@@ -579,13 +599,14 @@ class DtojAiJobTrainingApplyHandler extends DtojPageHandler {
                 throw new Error('CIE/GESP Python 题目应加入相同来源、级别和考试年月的综合课程章节');
             }
         }
-        let added = 0;
-        for (const pdoc of problems) {
-            if (node.pids.some((item: any) => +item === +pdoc.docId)) continue;
-            node.pids.push(pdoc.docId);
-            added += 1;
+        const toAdd = problems
+            .map((pdoc: any) => pdoc.docId)
+            .filter((docId: number) => !node.pids.some((item: any) => +item === +docId));
+        const added = toAdd.length;
+        if (added) {
+            await insertPidsByDifficulty(domainId, node.pids, toAdd);
+            await TrainingModel.edit(domainId, trainingId, { dag } as any);
         }
-        if (added) await TrainingModel.edit(domainId, trainingId, { dag } as any);
         this.response.type = 'application/json';
         this.response.body = {
             ok: true,

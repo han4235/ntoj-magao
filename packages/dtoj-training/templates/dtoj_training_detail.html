@@ -1059,17 +1059,12 @@
     if (up) up.classList.toggle('is-on', dir === 'asc');
     if (down) down.classList.toggle('is-on', dir === 'desc');
   }
-  var canManage = {{ 'true' if canManageProblems else 'false' }};
   document.querySelectorAll('.dtoj-practice .dtoj-sheet table').forEach(function (table) {
     var btn = table.querySelector('.dtoj-practice-sort-btn');
     if (!btn) return;
-    // 能拖动排序的人看到的是库里存的顺序。一进来就按难度重排的话，刚拖完的排法
-    // 下一次刷新就被盖掉，拖了等于白拖；难度排序留给他们当一次性视图用。
-    if (canManage) setPracticeSortUi(btn, '');
-    else {
-      sortPracticeTable(table, 'asc');
-      setPracticeSortUi(btn, 'asc');
-    }
+    // 默认直接展示库里存的顺序（初始已按难度由易到难排好，教师拖动调整后对所有人持久生效）；
+    // 点表头「难度」仍可临时按升/降序切换视图。
+    setPracticeSortUi(btn, '');
     btn.addEventListener('click', function () {
       var next = btn.getAttribute('data-sort') === 'asc' ? 'desc' : 'asc';
       sortPracticeTable(table, next);

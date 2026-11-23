@@ -45,6 +45,9 @@ def problem_markdown(html: str) -> str:
     title = str(prob.get('name') or contenu.get('name') or '').strip()
     if title:
         parts.append(f'# {title}')
+    diff = _normalize_luogu_difficulty(prob.get('difficulty'))
+    if diff:
+        parts.append(f'【原站官方难度：{diff}】')
     for key, heading in _SECTIONS:
         body = _clean(str(contenu.get(key) or ''))
         if body:
@@ -54,6 +57,17 @@ def problem_markdown(html: str) -> str:
             if sample:
                 parts.append(sample)
     return '\n\n'.join(parts).strip()
+
+
+def _normalize_luogu_difficulty(raw) -> int:
+    """将洛谷 JSON 的 difficulty 归一到站内 1~7 级；暂无评定或异常返回 0。"""
+    if isinstance(raw, bool) or not isinstance(raw, int):
+        return 0
+    if 1 <= raw <= 7:
+        return raw
+    if raw == 8:
+        return 7
+    return 0
 
 
 def _embedded_problem(html: str) -> dict | None:

@@ -18,12 +18,15 @@ from app.pdf_visual import (
 )
 from app.ojimport_spec import (
     SPEC_ROOT,
+    extract_official_difficulty,
     normalize_gesp_level,
     normalize_tags,
     pick_titles,
     single_llm_system,
     spec_version,
+    strip_official_difficulty_marker,
     theory_llm_system,
+    validate_programming_difficulty,
 )
 from app.testdata_run import (
     build_testdata_config,
@@ -53,7 +56,7 @@ _REPAIR_PROMPT = """你上一版输出没有通过校验，问题如下：
 
 {issues}
 
-这几处是算术或漏项失误，不是理解问题。请只输出修正后的完整 JSON（结构与要求同前，不要解释、不要 markdown 代码围栏）。
+请逐项修正上述问题，只输出修正后的完整 JSON（结构与要求同前，不要解释、不要 markdown 代码围栏）。
 按下面几步自查过再输出：
 1. 题面写了测试点划分（含「测试点编号」表）：`total_cases` 填题面写明的组数，`subtasks` 与之逐点对应，
    覆盖 1~total_cases 不重不漏；**不许**省略成默认 25 组；
@@ -61,7 +64,8 @@ _REPAIR_PROMPT = """你上一版输出没有通过校验，问题如下：
    —— 单点分 = 100 / total_cases，某组的分 = 该组测试点数 × 单点分，除不尽的余数加到最后一个 subtask；
 3. 输出前把每个 subtask 的分逐个相加，确认结果正好是 100（不是 90、不是 82）；
 4. 样例（题面未内联时按题面约束自造最小样例）、`std_cpp`、`mkin_h` 一个都不能少，
-   `mkin_h` 的 `void test()` 分支要与 `subtasks`、`total_cases` 一一对应。"""
+   `mkin_h` 的 `void test()` 分支要与 `subtasks`、`total_cases` 一一对应；
+5. 若涉及 `difficulty` 或 `difficulty_reason` 校验未通过，请结合已写好的 `std_cpp` 对照 `steps/03-gesp.md` 七级难度表重新评定，切勿把 GESP 知识点等级直接当 OJ 难度。"""
 _PYTHON_REPAIR_PROMPT = """你上一版 Python 单题输出没有通过校验，问题如下：
 
 {issues}
@@ -133,8 +137,6 @@ _PYTHON_EXAM_REPAIR_PROMPT = """Python 试卷题型识别没有通过校验：
 
 请按原卷顺序逐题重新分类，只允许 python_programming、python_turtle、python_work。原文中的 Python 画笔绘图题归为 python_turtle；题型不清楚或包含其他语言的部分放入 unclassified_question_sections，不得猜测。请用 start_line 和 end_line 标出连续、完整且互不重叠的原文范围，不要抄写正文。只输出完整 JSON。"""
 _MIXED_EXAM_CLASSIFY_NOTE = """本次输入是混合试卷。只抽取理论客观题（选择题、判断题），保留原卷答案表；忽略所有 C++/Python 编程题、Python 海龟题和 Python 作品题，它们由对应流程分别处理。不要将非客观题混进理论卷。"""
-# OJ 难度档位：索引 1~7 对应题目编辑页的难度按钮
-DIFFICULTY_LEVELS = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC']
 # 理论卷难度：按 GESP 级别取库内既有值，全库同级别统一
 THEORY_DIFFICULTY = {1: 1, 2: 1, 3: 2, 4: 2, 5: 3, 6: 3, 7: 4, 8: 4}
 THEORY_CN = '一二三四五六七八'
@@ -991,9 +993,13 @@ def _single_issues(data: dict, text: str = '') -> list[str]:
     if not isinstance(problems, list) or not problems:
         # 抽不出题目多半是 extraction 的问题，催模型「必须抽出来」反而会逼它编。留给 _single_packs 报原有错误。
         return []
+    official_diff = extract_official_difficulty(text) if len(problems) == 1 else None
     issues: list[str] = []
     for i, item in enumerate(problems, 1):
         if isinstance(item, dict):
+            if official_diff is not None:
+                item['difficulty'] = official_diff
+                item['_official_difficulty'] = official_diff
             issues.extend(f'第 {i} 题: {issue}' for issue in _missing_testpoints(text, item))
         _, item_issues = _normalize_single_item(item)
         issues.extend(f'第 {i} 题: {issue}' for issue in item_issues)
@@ -1389,7 +1395,7 @@ def _normalize_single_item(item) -> tuple[dict, list[str]]:
     except ValueError as e:
         issues.append(str(e))
         gesp_level = None
-    description = str(item.get('description') or '').strip()
+    description = strip_official_difficulty_marker(str(item.get('description') or ''))
     if not description:
         issues.append('题目描述为空')
     samples = item.get('samples')
@@ -1416,6 +1422,14 @@ def _normalize_single_item(item) -> tuple[dict, list[str]]:
         )
     except ValueError as e:
         issues.append(str(e))
+    difficulty, diff_issues = validate_programming_difficulty(
+        item.get('difficulty'),
+        gesp_level=gesp_level,
+        tags=tags,
+        difficulty_reason=item.get('difficulty_reason'),
+        official_difficulty=item.get('_official_difficulty'),
+    )
+    issues.extend(diff_issues)
     std_cpp = str(item.get('std_cpp') or '').strip()
     if not std_cpp:
         issues.append('缺少 std_cpp（step06）')
@@ -1445,6 +1459,7 @@ def _normalize_single_item(item) -> tuple[dict, list[str]]:
         'description': description,
         'clean': clean,
         'tags': tags,
+        'difficulty': difficulty,
         'std_cpp': std_cpp,
         'mkin_h': mkin_h,
         'total_cases': total_cases,
@@ -1465,7 +1480,7 @@ def _write_single(root: Path, item: dict, used: set[str], logs: list[str]) -> Pa
     work = root / f'work_{pid}_pdf'
     work.mkdir(parents=True)
     init_question_skeleton(work, logs)
-    difficulty = _difficulty(item)
+    difficulty = norm['difficulty']
     extra = f'difficulty: {difficulty}\n'
     _write_yaml(work / 'problem.yaml', pid, yaml_title, tags, extra=extra)
     blocks = ['<div class="water">', '', f'# {heading}', '', '#### 题目描述', description, '']
@@ -1484,8 +1499,6 @@ def _write_single(root: Path, item: dict, used: set[str], logs: list[str]) -> Pa
     if constraints:
         blocks.extend(['#### 数据范围', constraints, ''])
     blocks.append('</div>')
-    if difficulty:
-        blocks.extend(['', f'难度：{DIFFICULTY_LEVELS[difficulty - 1]}', ''])
     (work / 'problem_zh.md').write_text('\n'.join(blocks) + '\n', encoding='utf-8')
     logs.append('step03-05: 已写 problem.yaml / problem_zh.md')
     (work / 'std.cpp').write_text(std_cpp if std_cpp.endswith('\n') else std_cpp + '\n', encoding='utf-8')
@@ -1700,16 +1713,6 @@ def _pid(prefix: str, used: set[str]) -> str:
 def _nl(value) -> str:
     text = '' if value is None else str(value)
     return text if text.endswith('\n') else text + '\n'
-
-
-def _difficulty(item: dict) -> int:
-    """取 OJ 难度档位：1~7 有效，其余（含 0/缺省）视为不设定。"""
-    level = item.get('difficulty')
-    if isinstance(level, str) and level.isdigit():
-        level = int(level)
-    if not isinstance(level, int) or isinstance(level, bool) or not 1 <= level <= 7:
-        return 0
-    return level
 
 
 def _write_yaml(path: Path, pid: str, title: str, tags: list[str], extra: str = '') -> None:

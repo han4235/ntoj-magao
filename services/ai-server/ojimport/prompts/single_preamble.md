@@ -16,7 +16,6 @@
       "heading": "中文标题(英文原标题)",
       "contest_type": "GESP",
       "gesp_level": 4,
-      "difficulty": 4,
       "tags": ["动态规划", "背包", "GESP四级"],
       "description": "",
       "input_format": "",
@@ -27,13 +26,15 @@
       "total_cases": 25,
       "subtasks": [{"score": 30, "cases": "1-3"}],
       "std_cpp": "完整 std.cpp 源码",
-      "mkin_h": "void test(int, ofstream&) 完整实现即可（case 1-2 写 samples 里那组样例）；服务端会并入 question/mkin.h 模板头，并按 total_cases 覆写 TEST_CASES"
+      "mkin_h": "void test(int, ofstream&) 完整实现即可（case 1-2 写 samples 里那组样例）；服务端会并入 question/mkin.h 模板头，并按 total_cases 覆写 TEST_CASES",
+      "difficulty_reason": "简述写完 std_cpp 后的定难依据：所涉算法层级、思维转化步数、代码实现细节及对标的代表母题",
+      "difficulty": 3
     }
   ]
 }
 ```
 
-- Step 03：先按 `steps/03-gesp.md` 识别竞赛来源，再确定 `contest_type`、`gesp_level`、`tags` 和 `difficulty`（0~7，即 OJ 难度：入门 / 普及− / 普及/提高− / 普及+/提高 / 提高+/省选− / 省选/NOI− / NOI/NOI+/CTSC，0 为不设定）。
+- Step 03：先按 `steps/03-gesp.md` 识别竞赛来源，确定 `contest_type`、`gesp_level`、`tags`；**写出完整 `std_cpp` 后**，再结合标程实际算法复杂度、思维拐点与实现细节给出 `difficulty_reason` 和 `difficulty`（1~7，示例数字仅供格式示意，即 OJ 难度：1=入门 / 2=普及− / 3=普及/提高− / 4=普及+/提高 / 5=提高+/省选− / 6=省选/NOI− / 7=NOI/NOI+/CTSC；严禁把 GESP 等级直接当 OJ 难度，GESP 1~8 级真题绝大多数分布在 1~4）。若输入顶部出现 `【原站官方难度：X】`，这是抓取元数据，采信其档位但**不得**抄进 `description`。
 - 若来源明确是 CSP-J / CSP-S 官方题，`contest_type` 分别填 `CSP-J` / `CSP-S`、`gesp_level` 填 `null`；标签须含对应竞赛标签、`官方真题` 和 2~4 个知识点标签。其他 GESP 来源填 `contest_type: "GESP"` 并按 GESP 规则填写等级。
 - Step 05：`yaml_title` / `heading` 均只写 `中文标题(英文原标题)`，**不带** `GESP X级｜` 前缀；`tags` 与 `steps/05-config.md` 一致——优先复用站内已有标签，多级完整（大类 + 子类），GESP 等级标签写 `GESP四级`（中文数字、无空格）。
 - Step 04~05：题面字段与 `steps/04-problem.md`、`05-config.md` 一致。

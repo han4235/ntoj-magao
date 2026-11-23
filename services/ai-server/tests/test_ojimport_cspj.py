@@ -1,6 +1,15 @@
 import unittest
 
-from app.ojimport_spec import normalize_gesp_level, normalize_tags
+from app.luogu import problem_markdown
+from app.ojimport_spec import (
+    extract_official_difficulty,
+    normalize_gesp_level,
+    normalize_tags,
+    strip_official_difficulty_marker,
+    validate_programming_difficulty,
+)
+from app.python_problem_pack import normalize_python_item, python_single_issues
+from app.skills.pdf_to_packs import _single_issues
 from app.training import plan
 
 
@@ -40,6 +49,77 @@ class OjimportCspjTests(unittest.TestCase):
         self.assertEqual(result[0]['course'], '图论')
         self.assertEqual(result[0]['direction'], 'CSP-J')
         self.assertEqual(result[0]['algo'], ['图论', '最短路'])
+
+    def test_validate_programming_difficulty_enforces_range_reason_and_gesp_caps(self):
+        reason = '一维数组模拟，直接循环计数，对标 P1980'
+        self.assertEqual(validate_programming_difficulty(1, gesp_level=1, difficulty_reason=reason), (1, []))
+        self.assertEqual(validate_programming_difficulty(3, gesp_level=4, difficulty_reason=reason), (3, []))
+        self.assertEqual(validate_programming_difficulty(4, gesp_level=8, difficulty_reason=reason), (4, []))
+        self.assertEqual(validate_programming_difficulty(5, gesp_level=8, difficulty_reason=reason), (5, []))
+        # 缺少 difficulty_reason 时拦截
+        _, issues = validate_programming_difficulty(2, gesp_level=3, difficulty_reason='')
+        self.assertTrue(any('difficulty_reason' in msg for msg in issues))
+        # 0 / 缺省 / 越界 均报错拦截
+        for invalid in (0, None, '', 8, -1, True):
+            _, issues = validate_programming_difficulty(invalid, gesp_level=3, difficulty_reason=reason)
+            self.assertTrue(issues, f'Expected issues for {invalid!r}')
+        # GESP 等级难度上限拦截（如把 GESP 1 级判 3，把 GESP 4 级判 4，把 GESP 8 级判 6）
+        for level, too_high in ((1, 3), (2, 3), (3, 4), (4, 4), (5, 5), (6, 5), (7, 6), (8, 6)):
+            _, issues = validate_programming_difficulty(too_high, gesp_level=level, difficulty_reason=reason)
+            self.assertTrue(issues, f'Expected cap error for GESP {level} with difficulty {too_high}')
+        # 原站官方难度直接采信，不受 GESP 上限误杀且不要求 difficulty_reason
+        self.assertEqual(
+            validate_programming_difficulty(2, gesp_level=4, official_difficulty=4),
+            (4, []),
+        )
+
+    def test_luogu_official_difficulty_extracted_adopted_and_stripped_from_description(self):
+        html = (
+            '<html><body><script>{"instance":"lg","data":{"problem":{'
+            '"name":"A+B Problem","difficulty":4,'
+            '"contenu":{"description":"求两数之和","formatI":"两个整数","formatO":"一个整数"},'
+            '"samples":[["1 2","3"]]}}}</script></body></html>'
+        )
+        md = problem_markdown(html)
+        self.assertIn('【原站官方难度：4】', md)
+        self.assertEqual(extract_official_difficulty(md), 4)
+        self.assertEqual(strip_official_difficulty_marker('【原站官方难度：4】\n\n求两数之和'), '求两数之和')
+        py_data = {
+            'problems': [{
+                'yaml_title': 'A+B',
+                'heading': 'A+B',
+                'description': '【原站官方难度：4】\n求两数之和',
+                'samples': [{'input': '1 2', 'output': '3'}],
+                'tags': ['模拟', 'GESP四级'],
+                'difficulty': 1,
+                'std_python': 'a, b = map(int, input().split())\nprint(a + b)\n',
+                'mkin_python': 'def gen_test(case: int) -> str:\n    return "1 2\\n"\n',
+            }],
+        }
+        self.assertEqual(python_single_issues(py_data, text=md), [])
+        self.assertEqual(py_data['problems'][0]['difficulty'], 4)
+        norm_py, py_issues = normalize_python_item(py_data['problems'][0])
+        self.assertEqual(py_issues, [])
+        self.assertEqual(norm_py['description'], '求两数之和')
+
+        cpp_data = {
+            'problems': [{
+                'yaml_title': 'A+B',
+                'heading': 'A+B',
+                'contest_type': 'GESP',
+                'gesp_level': 4,
+                'description': '【原站官方难度：4】\n求两数之和',
+                'samples': [{'input': '1 2', 'output': '3'}],
+                'tags': ['模拟', '数组', 'GESP四级'],
+                'difficulty': 2,
+                'std_cpp': '#include <iostream>\nint main(){int a,b;std::cin>>a>>b;std::cout<<a+b;}\n',
+                'mkin_h': 'void test(int i, ofstream& fout) { fout << "1 2\\n"; }\n',
+            }],
+        }
+        # 官方难度 4 高于 GESP 4 级上限 3，不应被误杀
+        self.assertEqual(_single_issues(cpp_data, text=md), [])
+        self.assertEqual(cpp_data['problems'][0]['difficulty'], 4)
+
 
 if __name__ == '__main__':
     unittest.main()

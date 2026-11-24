@@ -351,6 +351,135 @@ const bankSources = [
 ];
 const bankAlgorithms = new Set(bankCategories.flatMap(({ name, children }) => [name, ...children]));
 
+type ProblemKind = 'programming' | 'theory' | 'teaching';
+
+interface CachedProblemCard {
+    title: string;
+    hang: boolean;
+    pid: string;
+    link: string | number;
+    docId: number;
+    hidden: boolean;
+    owner: number;
+    maintainers: number[];
+    tags: string[];
+    objective: boolean;
+    kind: ProblemKind;
+    sourceId: string;
+    level: string;
+    diff: number;
+    rank: number;
+    rate: number | null;
+    searchBlob: string;
+}
+
+const TEACHING_TAGS = ['教学题', 'Python作品题', 'Turtle作品', 'Scratch作品题'];
+const PROBLEM_LIST_CACHE_TTL_MS = 60_000;
+const PROBLEM_LIST_PROJECTION = [
+    'docId', 'pid', 'title', 'owner', 'maintainer',
+    'tag', 'hidden', 'difficulty', 'nSubmit', 'nAccept', 'config',
+] as const;
+
+const problemListCache = new Map<string, { expiresAt: number; cards: CachedProblemCard[] }>();
+const problemListInflight = new Map<string, Promise<CachedProblemCard[]>>();
+const problemListVersion = new Map<string, number>();
+let problemListGlobalVersion = 0;
+
+function getProblemListVersion(domainId: string) {
+    return `${problemListGlobalVersion}:${problemListVersion.get(domainId) || 0}`;
+}
+
+function invalidateProblemListCache(domainId?: string) {
+    if (domainId) {
+        problemListVersion.set(domainId, (problemListVersion.get(domainId) || 0) + 1);
+        problemListCache.delete(domainId);
+        problemListInflight.delete(domainId);
+        return;
+    }
+    problemListGlobalVersion += 1;
+    problemListCache.clear();
+    problemListInflight.clear();
+}
+
+function toCachedProblemCard(pdoc: any): CachedProblemCard {
+    const pid = String(pdoc.pid || pdoc.docId);
+    const title = String(pdoc.title || '');
+    const tags: string[] = Array.isArray(pdoc.tag) ? pdoc.tag : [];
+    const objective = !!parseObjectiveProblemConfig(pdoc.config);
+    const teaching = tags.some((name) => TEACHING_TAGS.includes(name));
+    const theory = objective || tags.includes('理论') || tags.includes('理论专项');
+    const kind: ProblemKind = theory ? 'theory' : teaching ? 'teaching' : 'programming';
+    const origin = bankSources.find((item) => tags.some((name) => item.tags.test(name.trim())))
+        || bankSources.find((item) => item.pid.test(pid));
+    const maintainers = Array.isArray(pdoc.maintainer)
+        ? pdoc.maintainer.map((id: unknown) => Number(id)).filter((id: number) => Number.isFinite(id))
+        : (typeof pdoc.maintainer === 'number' && Number.isFinite(pdoc.maintainer) ? [pdoc.maintainer] : []);
+    return {
+        title: pdoc.title,
+        hang: title.startsWith('【'),
+        pid,
+        link: pdoc.pid || pdoc.docId,
+        docId: pdoc.docId,
+        hidden: !!pdoc.hidden,
+        owner: Number(pdoc.owner) || 0,
+        maintainers,
+        tags,
+        objective,
+        kind,
+        sourceId: origin?.id || 'other',
+        level: problemLevel(pdoc),
+        diff: Number.isInteger(Number(pdoc.difficulty)) ? Number(pdoc.difficulty) : 0,
+        rank: Number(pdoc.difficulty) || 0,
+        rate: passRate(pdoc.nSubmit, pdoc.nAccept),
+        searchBlob: `${pid} ${pdoc.title} ${tags.join(' ')}`.toLowerCase(),
+    };
+}
+
+function toPublicProblemCard(card: CachedProblemCard) {
+    return {
+        title: card.title,
+        hang: card.hang,
+        pid: card.pid,
+        link: card.link,
+        docId: card.docId,
+        hidden: card.hidden,
+        tags: card.tags,
+        objective: card.objective,
+        level: card.level,
+        diff: card.diff,
+        rank: card.rank,
+        rate: card.rate,
+    };
+}
+
+function loadDomainProblemCards(domainId: string): Promise<CachedProblemCard[]> {
+    const now = Date.now();
+    const cached = problemListCache.get(domainId);
+    if (cached && cached.expiresAt > now) return Promise.resolve(cached.cards);
+    const existing = problemListInflight.get(domainId);
+    if (existing) return existing;
+
+    const loadVersion = getProblemListVersion(domainId);
+    const promise = (async () => {
+        const docs = await ProblemModel.getMulti(domainId, {}, [...PROBLEM_LIST_PROJECTION] as any).toArray();
+        const cards = docs.map(toCachedProblemCard);
+        if (getProblemListVersion(domainId) === loadVersion) {
+            problemListCache.set(domainId, {
+                expiresAt: Date.now() + PROBLEM_LIST_CACHE_TTL_MS,
+                cards,
+            });
+        }
+        return cards;
+    })().finally(() => {
+        if (problemListInflight.get(domainId) === promise) {
+            problemListInflight.delete(domainId);
+        }
+    });
+
+    problemListInflight.set(domainId, promise);
+    return promise;
+}
+
 class DtojProblemHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
@@ -362,16 +491,29 @@ class DtojProblemHandler extends DtojDataHandler {
     @param('source', Types.String, true)
     @param('algorithm', Types.String, true)
     async get(domainId: string, page = 1, q = '', tag = '', diff = '', sort = '', tags = '', kind = '', source = '', algorithm = '') {
-        const query: any = {};
-        if (!this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
-            query.$or = [
-                { hidden: false },
-                { owner: this.user._id },
-                { maintainer: this.user._id },
-            ];
+        const uid = Number(this.user._id) || 0;
+        const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN);
+        const hookQuery: any = {};
+        await this.ctx.parallel('problem/list', hookQuery, this, []);
+        let cards: CachedProblemCard[];
+        if (Object.keys(hookQuery).length > 0) {
+            if (!canViewHidden) {
+                hookQuery.$and = [
+                    ...(Array.isArray(hookQuery.$and) ? hookQuery.$and : []),
+                    {
+                        $or: [
+                            { hidden: false },
+                            { owner: this.user._id },
+                            { maintainer: this.user._id },
+                        ],
+                    },
+                ];
+            }
+            const docs = await ProblemModel.getMulti(domainId, hookQuery, [...PROBLEM_LIST_PROJECTION] as any).toArray();
+            cards = docs.map(toCachedProblemCard);
+        } else {
+            cards = await loadDomainProblemCards(domainId);
         }
-        await this.ctx.parallel('problem/list', query, this, []);
-        const docs = await ProblemModel.getMulti(domainId, query, [...ProblemModel.PROJECTION_LIST, 'config']).toArray();
         const queryParts = q.trim().split(/\s+/).filter(Boolean);
         const selectedCategories = queryParts
             .filter((part) => part.startsWith('category:'))
@@ -390,37 +532,18 @@ class DtojProblemHandler extends DtojDataHandler {
         const sources = [...bankSources.map(({ id, label }) => ({ id, label })), { id: 'other', label: '其他 / 未标注' }];
         const activeSource = activeKind === 'programming' && sources.some((item) => item.id === source) ? source : '';
         const activeAlgorithm = activeKind === 'programming' && bankAlgorithms.has(algorithm) ? algorithm : '';
-        const cards = docs.map((pdoc) => ({
-            title: pdoc.title,
-            hang: String(pdoc.title || '').startsWith('【'),
-            pid: String(pdoc.pid || pdoc.docId),
-            link: pdoc.pid || pdoc.docId,
-            docId: pdoc.docId,
-            hidden: !!pdoc.hidden,
-            tags: pdoc.tag || [],
-            objective: !!parseObjectiveProblemConfig(pdoc.config),
-            level: problemLevel(pdoc),
-            diff: Number.isInteger(Number(pdoc.difficulty)) ? Number(pdoc.difficulty) : 0,
-            rank: Number(pdoc.difficulty) || 0,
-            rate: passRate(pdoc.nSubmit, pdoc.nAccept),
-        }));
         const matched = cards.filter((card) => {
-            const teaching = card.tags.some((name) => ['教学题', 'Python作品题', 'Turtle作品', 'Scratch作品题'].includes(name));
-            const theory = card.objective || card.tags.includes('理论') || card.tags.includes('理论专项');
-            const cardKind = theory ? 'theory' : teaching ? 'teaching' : 'programming';
-            if (activeKind && cardKind !== activeKind) return false;
+            if (card.hidden && !canViewHidden && !(uid > 0 && (card.owner === uid || card.maintainers.includes(uid)))) {
+                return false;
+            }
+            if (activeKind && card.kind !== activeKind) return false;
             if (wanted && card.level !== wanted) return false;
             if (tag && !card.tags.includes(tag)) return false;
             if (activeAlgorithm && !card.tags.includes(activeAlgorithm)) return false;
-            if (activeSource) {
-                const origin = bankSources.find((item) => card.tags.some((name) => item.tags.test(name.trim())))
-                    || bankSources.find((item) => item.pid.test(card.pid));
-                if ((origin?.id || 'other') !== activeSource) return false;
-            }
+            if (activeSource && card.sourceId !== activeSource) return false;
             if (selectedCategories.some((category) => !card.tags.includes(category))) return false;
             if (!keyword) return true;
-            const blob = `${card.pid} ${card.title} ${card.tags.join(' ')}`.toLowerCase();
-            return blob.includes(keyword);
+            return card.searchBlob.includes(keyword);
         });
         matched.sort((a, b) => {
             if (order === 'id') return a.pid.localeCompare(b.pid, 'en');
@@ -444,7 +567,7 @@ class DtojProblemHandler extends DtojDataHandler {
             source: activeSource, algorithm: activeAlgorithm, tags: collapsed ? '0' : undefined,
         };
         this.view('dtoj_problems', {
-            problems: matched.slice((safePage - 1) * size, safePage * size),
+            problems: matched.slice((safePage - 1) * size, safePage * size).map(toPublicProblemCard),
             categories: bankCategories,
             activeKind,
             kindTabs: kinds.map((item) => ({
@@ -494,6 +617,9 @@ const titles = {
 };
 
 export async function apply(ctx: Context) {
+    ctx.on('problem/add', (doc) => invalidateProblemListCache(doc?.domainId));
+    ctx.on('problem/edit', (doc) => invalidateProblemListCache(doc?.domainId));
+    ctx.on('problem/delete', (domainId) => invalidateProblemListCache(domainId));
     ctx.Route('homepage', '/', DtojHomeHandler);
     ctx.Route('dtoj_home_edit_hub', '/home/edit', DtojHomeEditHubHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_home_edit', '/home/edit/:section', DtojHomeEditHandler, PERM.PERM_EDIT_DOMAIN);

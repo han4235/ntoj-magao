@@ -494,9 +494,11 @@
       {% if isAdmin %}
       <form id="dtoj-default-teacher-form" method="post" action="{{ url('homework_main') }}" hidden>
         <input type="hidden" name="teacherSection" value="homework">
+        {% if homeworkEmbedded %}<input type="hidden" name="trainingLanguage" value="{{ homeworkList.trainingLanguage }}">{% endif %}
       </form>
       <form id="dtoj-classroom-default-teacher-form" method="post" action="{{ url('homework_main') }}" hidden>
         <input type="hidden" name="teacherSection" value="classroom">
+        {% if homeworkEmbedded %}<input type="hidden" name="trainingLanguage" value="{{ homeworkList.trainingLanguage }}">{% endif %}
       </form>
       {% endif %}
 
@@ -1010,6 +1012,8 @@
         if (!button || button.hasAttribute('aria-disabled')) return;
         var section = button.getAttribute('data-default-teacher');
         var value = button.value;
+        var payload = new URLSearchParams(new FormData(preferenceForm));
+        payload.set('defaultTeacher', value);
         var status = button.nextElementSibling;
         button.setAttribute('aria-disabled', 'true');
         status.hidden = false;
@@ -1018,11 +1022,12 @@
           var response = await fetch(preferenceForm.action, {
             method: 'POST',
             headers: { Accept: 'application/json' },
-            body: new URLSearchParams({ defaultTeacher: value, teacherSection: section }),
+            body: payload,
           });
           if (!response.ok) throw new Error('save failed');
           var result = await response.json();
-          if (result.defaultTeacher !== Number(value) || result.teacherSection !== section) throw new Error('unexpected response');
+          if (result.defaultTeacher !== Number(value) || result.teacherSection !== section
+              || result.trainingLanguage !== (payload.get('trainingLanguage') || '')) throw new Error('unexpected response');
           button.classList.toggle('is-selected', Boolean(result.defaultTeacher));
           button.title = result.defaultTeacher ? '已设置默认教师；点击保存当前选择' : '将当前选择保存为默认教师';
           status.textContent = '已保存';

@@ -87,6 +87,10 @@ function assignmentLanguage(value: unknown): AssignmentLanguage | undefined {
     return value === 'cpp' || value === 'python' || value === 'scratch' ? value : undefined;
 }
 
+function homeworkPreferenceId(domainId: string, uid: number, language?: AssignmentLanguage) {
+    return language ? `${domainId}:${uid}:${language}` : `${domainId}:${uid}`;
+}
+
 function requireAssignmentLanguage(value: unknown) {
     const language = assignmentLanguage(value);
     if (!language) throw new ValidationError('assignmentLanguage', null, '请选择所属训练语言。');
@@ -469,7 +473,9 @@ export class DtojDataHandler extends DtojPageHandler {
 class DtojHomeworkMainHandler extends DtojPageHandler {
     @param('defaultTeacher', Types.UnsignedInt)
     @param('teacherSection', Types.String)
-    async post(domainId: string, defaultTeacher: number, teacherSection: string) {
+    @param('trainingLanguage', Types.String, true)
+    async post(domainId: string, defaultTeacher: number, teacherSection: string, requestedLanguage = '') {
+        const language = requestedLanguage ? requireAssignmentLanguage(requestedLanguage) : undefined;
         if (!managesAllGroups(this.user)) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
         if (teacherSection !== 'classroom' && teacherSection !== 'homework') throw new ValidationError('teacherSection');
         if (defaultTeacher) {
@@ -479,12 +485,15 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             }
         }
         await db.collection('dtoj_homework_preferences').updateOne(
-            { _id: `${domainId}:${this.user._id}` },
+            { _id: homeworkPreferenceId(domainId, this.user._id, language) },
             { $set: teacherSection === 'classroom' ? { classroomDefaultTeacher: defaultTeacher } : { defaultTeacher } },
             { upsert: true },
         );
-        this.response.body = { defaultTeacher, teacherSection };
-        this.response.redirect = this.url('homework_main');
+        this.response.body = { defaultTeacher, teacherSection, trainingLanguage: language || '' };
+        const trainingRoutes = { cpp: 'training_main', python: 'dtoj_training_python', scratch: 'dtoj_scratch_training' };
+        this.response.redirect = language
+            ? this.url(trainingRoutes[language], { anchor: 'training-homework' })
+            : this.url('homework_main');
     }
 
     async get(args: { domainId: string }) {
@@ -554,7 +563,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         }
 
         const preference = isAdmin
-            ? await db.collection('dtoj_homework_preferences').findOne({ _id: `${domainId}:${this.user._id}` })
+            ? await db.collection('dtoj_homework_preferences').findOne({ _id: homeworkPreferenceId(domainId, this.user._id, trainingLanguage) })
             : null;
         const validDefault = (savedTeacher = 0) => (
             teacherOptions.some(({ uid }) => uid === savedTeacher) ? savedTeacher : 0

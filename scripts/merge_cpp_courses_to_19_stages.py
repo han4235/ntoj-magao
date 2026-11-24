@@ -57,6 +57,13 @@ def _new_object_id_hex() -> str:
     return f'{ts:08x}' + secrets.token_hex(8)
 
 
+def _course_doc_id(course: dict) -> str:
+    did = course.get('docId')
+    if did and str(did) != 'undefined':
+        return str(did)
+    return str(course['_id'])
+
+
 def _extract_year(tags: list[str], title: str) -> str | None:
     for t in tags:
         m = YEAR_RE.search(str(t))
@@ -376,6 +383,7 @@ def build_refactor_plan(
         existing = mergeable_by_title.get(spec.title)
         if existing is not None:
             cid = str(existing['_id'])
+            course_doc_id = _course_doc_id(existing)
             reused_ids.add(cid)
             notes = _preserve_matching_notes(existing, dag)
             old_dtoj = dict(existing.get('dtoj') or {})
@@ -395,6 +403,7 @@ def build_refactor_plan(
             doc = {
                 'mode': 'update',
                 '_id': cid,
+                'docId': course_doc_id,
                 'title': spec.title,
                 'dag': dag,
                 'dtoj': new_dtoj,
@@ -402,6 +411,7 @@ def build_refactor_plan(
             }
         else:
             cid = _new_object_id_hex()
+            course_doc_id = cid
             doc = {
                 'mode': 'insert',
                 '_id': cid,
@@ -423,7 +433,7 @@ def build_refactor_plan(
                 },
                 'changed': True,
             }
-        staged_course_ids_in_order.append(cid)
+        staged_course_ids_in_order.append(course_doc_id)
         course_upserts.append(doc)
         stage_report.append({
             'stage': spec.stage,
@@ -431,7 +441,7 @@ def build_refactor_plan(
             'kind': spec.kind,
             'direction': spec.direction,
             'mode': doc['mode'],
-            'courseId': cid,
+            'courseId': course_doc_id,
             'problemCount': len(course_unique_pids),
             'chapters': ch_report,
         })
@@ -490,8 +500,11 @@ def build_refactor_plan(
     if len(staged_course_ids_in_order) != 19:
         raise RuntimeError(f'Expected 19 staged courses, got {len(staged_course_ids_in_order)}')
 
-    # 8. Rebuild domain.dtojTraining.order cleanly and idempotently
-    existing_ids_after = ({str(c['_id']) for c in trainings} - delete_ids) | set(staged_course_ids_in_order)
+    # 8. Rebuild domain.dtojTraining.order cleanly and idempotently (keyed by docId)
+    existing_ids_after = (
+        {_course_doc_id(c) for c in trainings if str(c['_id']) not in delete_ids}
+        | set(staged_course_ids_in_order)
+    )
     old_order = list(domain_dtoj.get('order') or [])
     staged_set = set(staged_course_ids_in_order)
     preserved_order = [
@@ -553,7 +566,7 @@ const domainDoc = db.domain.findOne({_id: 'system'}, {dtojTraining: 1});
 const trainings = db.document.find(
   {docType: 40},
   {_id: 1, docId: 1, domainId: 1, title: 1, content: 1, description: 1, owner: 1, attend: 1, pin: 1, dag: 1, dtoj: 1}
-).toArray().map(c => Object.assign({}, c, {_id: String(c._id), docId: String(c.docId)}));
+).toArray().map(c => Object.assign({}, c, {_id: String(c._id), docId: String(c.docId || c._id)}));
 
 const probTags = {};
 const probDiffs = {};

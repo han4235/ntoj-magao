@@ -25,6 +25,39 @@ interface RpDef {
     base: number;
 }
 
+interface RpSnapshot {
+    _id: string;
+    domainId: string;
+    uid: number;
+    day: Date;
+    rp: number;
+}
+
+declare module '../service/db' {
+    interface Collections {
+        'domain.rp.snapshot': RpSnapshot;
+    }
+}
+
+async function saveRpSnapshot(domainId: string) {
+    const day = new Date();
+    day.setUTCHours(0, 0, 0, 0);
+    const snapshots = db.collection('domain.rp.snapshot');
+    const users = domain.getMultiUserInDomain(domainId, { join: true, uid: { $gt: 1 } })
+        .project<{ uid: number; rp?: number }>({ uid: 1, rp: 1 });
+    let bulk = snapshots.initializeUnorderedBulkOp();
+    let count = 0;
+    for await (const { uid, rp } of users) {
+        bulk.find({ _id: `${domainId}:${uid}:${day.getTime()}` }).upsert()
+            .updateOne({ $set: { domainId, uid, day, rp: rp ?? 0 } });
+        if (++count % 1000 === 0) {
+            await bulk.execute();
+            bulk = snapshots.initializeUnorderedBulkOp();
+        }
+    }
+    if (count % 1000) await bulk.execute();
+}
+
 const { log, max, min } = Math;
 
 export const RpTypes: Record<string, RpDef> = {
@@ -159,6 +192,7 @@ async function runInDomain(domainId: string, report: Report) {
     }
     if (bulk.batches.length) await bulk.execute();
     await calcLevel(domainId, report);
+    await saveRpSnapshot(domainId);
 }
 
 export async function run({ domainId }, report: Report) {

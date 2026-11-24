@@ -40,7 +40,7 @@
   .dtoj-rank__table col.col--rank { width: 76px; }
   .dtoj-rank__table col.col--user { width: auto; }
   .dtoj-rank__table col.col--rp,
-  .dtoj-rank__table col.col--best { width: 174px; }
+  .dtoj-rank__table col.col--change { width: 174px; }
   .dtoj-rank__table thead th {
     padding: 17px 20px;
     border-bottom: 1px solid var(--line);
@@ -112,14 +112,14 @@
     outline-offset: 3px;
   }
   .dtoj-rank__table .col--rp,
-  .dtoj-rank__table .col--best { text-align: right; }
+  .dtoj-rank__table .col--change { text-align: right; }
   .dtoj-rank__score {
     color: var(--brand-deep);
     font-size: 19px;
     font-weight: 800;
     font-variant-numeric: tabular-nums;
   }
-  .dtoj-rank__best {
+  .dtoj-rank__change {
     color: var(--muted);
     font-size: 15px;
     font-variant-numeric: tabular-nums;
@@ -140,7 +140,7 @@
     .dtoj-rank .dtoj-rank__table { min-width: 0; }
     .dtoj-rank__table col.col--rank { width: 48px; }
     .dtoj-rank__table col.col--rp { width: 86px; }
-    .dtoj-rank__table .col--best { display: none; }
+    .dtoj-rank__table col.col--change { width: 80px; }
     .dtoj-rank__table thead th { padding: 14px 9px; font-size: 11px; letter-spacing: 0; }
     .dtoj-rank__table tbody td { padding: 12px 9px; font-size: 14px; }
     .dtoj-rank__place { min-width: 30px; height: 30px; font-size: 14px; }
@@ -161,7 +161,7 @@
       <header class="dtoj-page-head dtoj-rank__head">
         <div>
           <h1>等级分</h1>
-          <p>按当前 RP 从高到低排列。榜单每天更新；历史最高 RP 暂无记录。</p>
+          <p>按当前 RP 从高到低排列。榜单每天更新。「—」表示缺少 7 天前的记录。</p>
         </div>
         <span class="dtoj-rank__freshness">仅显示 RP 大于 0 的用户</span>
       </header>
@@ -172,14 +172,14 @@
               <col class="col--rank">
               <col class="col--user">
               <col class="col--rp">
-              <col class="col--best">
+              <col class="col--change">
             </colgroup>
             <thead>
               <tr>
                 <th scope="col" class="col--rank">#</th>
                 <th scope="col" class="col--user">用户</th>
                 <th scope="col" class="col--rp">当前 RP</th>
-                <th scope="col" class="col--best" title="当前系统尚未保存历史最高 RP">历史最高 RP</th>
+                <th scope="col" class="col--change" title="当前 RP 与 7 天前的差值">近 7 天 RP 变化</th>
               </tr>
             </thead>
             <tbody>
@@ -191,7 +191,7 @@
                   </td>
                   <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}</td>
                   <td class="col--rp"><span class="dtoj-rank__score">{{ row.now }}</span></td>
-                  <td class="col--best"><span class="dtoj-rank__best" title="当前系统尚未保存历史最高 RP">{{ row.best }}</span></td>
+                  <td class="col--change"><span class="dtoj-rank__change">{% if row.change == null %}—{% elif row.change > 0 %}+{{ row.change }}{% else %}{{ row.change }}{% endif %}</span></td>
                 </tr>
                 {% endfor %}
               {% else %}

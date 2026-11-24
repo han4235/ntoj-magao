@@ -13,7 +13,10 @@ class DtojRankHandler extends DtojDataHandler {
         );
         const uids = dudocs.map(({ uid }) => uid);
         const filter = { domainId, uid: { $in: uids } };
-        const [udict, submissions, scratchWorks] = await Promise.all([
+        const baselineDay = new Date();
+        baselineDay.setUTCHours(0, 0, 0, 0);
+        baselineDay.setUTCDate(baselineDay.getUTCDate() - 7);
+        const [udict, submissions, scratchWorks, snapshots] = await Promise.all([
             UserModel.getList(domainId, uids),
             RecordModel.coll.aggregate<{ _id: { uid: number; lang: string }; count: number }>([
                 { $match: {
@@ -27,7 +30,10 @@ class DtojRankHandler extends DtojDataHandler {
                 { $match: { ...filter, status: 'submitted' } },
                 { $group: { _id: '$uid', count: { $sum: 1 } } },
             ]).toArray(),
+            db.collection('domain.rp.snapshot').find({ ...filter, day: baselineDay })
+                .project<{ uid: number; rp: number }>({ uid: 1, rp: 1 }).toArray(),
         ]);
+        const baseline = new Map(snapshots.map(({ uid, rp }) => [uid, rp]));
         const languageCounts = new Map<number, Map<string, number>>();
         for (const { _id: uid, count } of scratchWorks) {
             languageCounts.set(uid, new Map([['Scratch', count]]));
@@ -45,12 +51,15 @@ class DtojRankHandler extends DtojDataHandler {
             const udoc = udict[dudoc.uid];
             const languages = [...(languageCounts.get(dudoc.uid) ?? [])];
             languages.sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
+            const now = Math.round(Number(udoc?.rp ?? dudoc.rp) || 0);
+            const previous = baseline.get(dudoc.uid);
+            const change = previous === undefined ? null : now - Math.round(previous);
             return {
                 rank: Number(dudoc.rank) > 0 ? dudoc.rank : (page - 1) * pageSize + index + 1,
                 udoc,
                 mainLanguage: languages[0]?.[0],
-                now: Math.round(Number(udoc?.rp ?? dudoc.rp) || 0),
-                best: '—',
+                now,
+                change,
             };
         });
         this.view('dtoj_rank', { rows, page, pages: upcount });
@@ -58,6 +67,9 @@ class DtojRankHandler extends DtojDataHandler {
 }
 
 export async function apply(ctx: Context) {
+    await db.ensureIndexes(db.collection('domain.rp.snapshot'),
+        { key: { domainId: 1, day: 1, uid: 1 } },
+        { key: { day: 1 }, expireAfterSeconds: 30 * 24 * 60 * 60 });
     ctx.Route('dtoj_rank', '/rank', DtojRankHandler, PERM.PERM_VIEW_RANKING);
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, { dtoj_rank: '等级分' });

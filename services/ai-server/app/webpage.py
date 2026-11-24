@@ -1,12 +1,33 @@
 """网页题面预处理：只留题目正文、展开合并单元格，避免把整页导航喂给模型。"""
 from bs4 import BeautifulSoup
 
-# Hydro 系（DTOJ、自建 Hydro）的题面容器；洛谷走 app/luogu.py 的内嵌 JSON
+# Hydro 系（DTOJ、自建 Hydro）与 Codeforces 的题面容器；洛谷走 app/luogu.py 的内嵌 JSON
 _PROBLEM_SELECTORS = (
     'div.problem-content',
     'div[data-fragment-id="problem-description"]',
     'div.section__body.typo',
+    'div.problem-statement',
 )
+_SOURCE_TAG_SELECTORS = (
+    'span.tag-box',
+    'a.problem-tag',
+    'a[href*="category:"]',
+    'a[href*="tag:"]',
+    '.problem--tags a',
+)
+
+
+def extract_source_tags(soup: BeautifulSoup) -> list[str]:
+    """顺手提取原站页面可见的可读算法标签（仅供初评辅助参考，过滤 CF 分数如 *1600）。"""
+    seen: list[str] = []
+    for sel in _SOURCE_TAG_SELECTORS:
+        for el in soup.select(sel):
+            txt = ' '.join(el.get_text(' ', strip=True).split()).strip('#').strip()
+            if not txt or len(txt) > 30 or txt.startswith('*') or txt.isdigit():
+                continue
+            if txt not in seen:
+                seen.append(txt)
+    return seen[:10]
 
 
 def is_html(html: str) -> bool:
@@ -21,12 +42,17 @@ def looks_like_html(text: str) -> bool:
 
 
 def problem_container(html: str) -> str:
-    """取题目正文容器；找不到就原样返回整页。"""
+    """取题目正文容器（若页面侧栏带有可读原站标签，顺带在顶部附注供模型初评参考）；找不到就原样返回整页。"""
     soup = BeautifulSoup(html, 'html.parser')
+    source_tags = extract_source_tags(soup)
     for sel in _PROBLEM_SELECTORS:
         node = soup.select_one(sel)
         if node is not None:
             _katex_to_tex(soup, node)
+            if source_tags:
+                note = soup.new_tag('p')
+                note.string = f"【原站参考标签：{', '.join(source_tags)}】"
+                node.insert(0, note)
             return str(node)
     return html
 

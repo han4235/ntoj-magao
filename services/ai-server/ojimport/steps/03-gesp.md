@@ -8,16 +8,16 @@
 
 ### 先识别竞赛来源
 
-- 来源页、标题或材料明确属于 CSP-J 官方比赛题时，输出 `contest_type: "CSP-J"`、`gesp_level: null`。标签包含 2~4 个主要知识点、`CSP-J`、`官方真题`；不得添加任何 GESP 等级标签，也不要把 CSP-J 题强行对照 GESP 大纲定级。
-- 来源页、标题或材料明确属于 CSP-S 官方比赛题时，输出 `contest_type: "CSP-S"`、`gesp_level: null`。标签包含 2~4 个主要知识点、`CSP-S`、`官方真题`；不得添加任何 GESP 等级标签，也不要把 CSP-S 题强行对照 GESP 大纲定级。
-- 其他 GESP 来源输出 `contest_type: "GESP"`，再按下方等级表和近年真题基准定 `gesp_level`。
-- 无法确认来源时不要臆测 CSP-J；沿用 GESP 判级，留待后续人工核对来源。
+- 来源页、标题或材料明确属于 CSP-J / CSP-S / NOIP / 省选 / NOI 官方比赛题时，输出对应 `contest_type`、`gesp_level: null`。标签包含细粒度标准知识点、对应竞赛标签与 `官方真题`；不得添加任何 GESP 等级标签。
+- 若题目正解必须用到的核心算法**已超出下方 GESP 八级大纲**（如线段树、树状数组、树链剖分、状压/数位DP、强连通分量、网络流、KMP/字典树/AC自动机、扩展欧几里得/矩阵快速幂/博弈论等），输出 `contest_type: "超纲"`、`gesp_level: null`，不强贴 GESP 等级标签。
+- 其余属于 GESP 1~8 级考纲范围内的题目输出 `contest_type: "GESP"`，再按下方等级表和近年真题基准定 `gesp_level`（1~8）。
+- 无法确认来源但算法在 GESP 1~8 级考纲内时，沿用 GESP 判级，留待后续人工核对来源。
 
 知识点等级 ≠ 题目难度。同知识点可出简题，亦可出难题。
 
-先识别来源。GESP 题先按知识点定级，再独立评估 OJ 难度；CSP-J、CSP-S 官方题不定 GESP 等级，只评估 OJ 难度。
+先识别来源与考纲边界。GESP 考纲内题先按知识点与思维深度定级，再独立评估 OJ 难度；CSP/NOIP/省选/NOI 官方题与超纲高阶题不定 GESP 等级（`gesp_level: null`），只打精准细粒度标签并评估 OJ 难度。
 
-产出 JSON 字段：`contest_type`、`gesp_level`（GESP 为 1~8，CSP-J/CSP-S 为 null）、`tags`、`difficulty_reason`、`difficulty`（1~7，见第二步）。
+产出 JSON 字段：`contest_type`、`gesp_level`（考纲内为 1~8，官方赛题/超纲题为 null）、`primary_tag`（唯一核心细粒度主考点标签）、`tags`、`difficulty_reason`、`difficulty`（1~7，见第二步）。
 
 ---
 

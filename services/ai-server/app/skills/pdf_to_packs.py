@@ -1449,6 +1449,7 @@ def _normalize_single_item(item) -> tuple[dict, list[str]]:
             item.get('tags') if isinstance(item.get('tags'), list) else [],
             gesp_level,
             contest_type,
+            primary_tag=item.get('primary_tag'),
         )
     except ValueError as e:
         issues.append(str(e))

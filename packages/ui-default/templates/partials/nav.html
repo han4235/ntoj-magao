@@ -515,16 +515,16 @@
           <div class="dtoj-nav-panel" id="dtoj-nav-training" hidden>
             <p class="dtoj-nav-space">课程与作业</p>
             <a class="dtoj-nav-link{% if isTrainingPage and not isPythonTraining and not isScratchTraining %} is-on{% endif %}" href="{{ url('training_main') }}">
-              <strong>C++ 课程与作业</strong><small>浏览 C++ 课程、课堂练习和课后作业</small>
+              <strong>C++ 课程与作业</strong>
             </a>
             <a class="dtoj-nav-link{% if isTrainingPage and isPythonTraining %} is-on{% endif %}" href="{{ url('dtoj_training_python') }}">
-              <strong>Python 课程与作业</strong><small>浏览 Python 课程、课堂练习和课后作业</small>
+              <strong>Python 课程与作业</strong>
             </a>
             <a class="dtoj-nav-link{% if isScratchTraining %} is-on{% endif %}" href="{{ url('dtoj_scratch_training') }}">
-              <strong>Scratch 课程与作业</strong><small>浏览图形化课程、课堂练习和课后作业</small>
+              <strong>Scratch 课程与作业</strong>
             </a>
             <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_contest') %} is-on{% endif %}" href="{{ url('contest_main') }}">
-              <strong>比赛</strong><small>参加比赛与查看成绩</small>
+              <strong>比赛</strong>
             </a>
           </div>
         </li>

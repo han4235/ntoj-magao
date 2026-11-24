@@ -7,6 +7,7 @@ import { Logger } from '../logger';
 import db from '../service/db';
 import { } from '../service/worker';
 import RecordModel from './record';
+import { saveRpSnapshot } from './rpSnapshot';
 
 const logger = new Logger('model/schedule');
 const coll = db.collection('schedule');
@@ -62,6 +63,10 @@ export async function apply(ctx: Context) {
     ctx.on('domain/delete', (domainId) => coll.deleteMany({ domainId }));
 
     await ctx.inject(['worker'], (c) => {
+        c.worker.addHandler('rp.snapshot', async () => {
+            const { day, count, inserted } = await saveRpSnapshot();
+            logger.info('rp.snapshot %s: %d users, %d new snapshots', day.toISOString(), count, inserted);
+        });
         c.worker.addHandler('task.daily', async (task) => {
             const pref: Record<string, number> = {};
             let start = Date.now();
@@ -97,6 +102,17 @@ export async function apply(ctx: Context) {
             subType: 'task.daily',
             executeAfter: moment().add(1, 'day').hour(3).minute(0).second(0).millisecond(0).toDate(),
             interval: [1, 'day'],
+        });
+    }
+    if (!await ScheduleModel.count({ type: 'schedule', subType: 'rp.snapshot' })) {
+        const executeAfter = new Date();
+        // The ranking lookup uses UTC day keys. Keep the existing 08:10 Asia/Shanghai schedule.
+        executeAfter.setUTCHours(0, 10, 0, 0);
+        await ScheduleModel.add({
+            type: 'schedule',
+            subType: 'rp.snapshot',
+            executeAfter,
+            interval: [24, 'hours'],
         });
     }
     await db.ensureIndexes(coll, { name: 'schedule', key: { type: 1, subType: 1, executeAfter: -1 } });

@@ -23,6 +23,19 @@
     line-height: 1.16;
   }
   .dtoj-course-title p { margin: 8px 0 0; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .dtoj-course-gesp-chip {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    padding: 1px 9px;
+    border-radius: 999px;
+    background: #e7eefb;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    vertical-align: 1px;
+  }
   .dtoj-course-actions { display: flex; align-items: center; gap: 12px; flex: 0 0 auto; }
   .dtoj-course-join { margin: 0; color: #145c32; font-weight: 700; white-space: nowrap; }
   .dtoj-course-join button,
@@ -207,9 +220,108 @@
     gap: 22px;
     align-items: start;
   }
-  .dtoj-stage { padding: 0 0 8px; }
+  .dtoj-stage { padding: 0 0 8px; scroll-margin-top: 72px; transition: box-shadow 0.25s ease; }
+  .dtoj-stage[hidden] { display: none !important; }
+  .dtoj-stage.is-target-highlight {
+    border-radius: 16px;
+    box-shadow: 0 0 0 2px var(--brand), 0 8px 24px rgba(29, 78, 216, 0.12);
+  }
   .dtoj-stage + .dtoj-stage { margin-top: 22px; }
   .dtoj-stage-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 10px; }
+  .dtoj-stage-title { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; min-width: 0; }
+  .dtoj-stage-gesp {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-practice-filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0 0 14px;
+  }
+  .dtoj-pfilter-pill {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid #d5e0ee;
+    border-radius: 999px;
+    background: #fff;
+    color: #3e4c63;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .dtoj-pfilter-pill:hover { border-color: #a9bfd7; background: #f3f7ff; color: var(--ink); }
+  .dtoj-pfilter-pill.is-on { border-color: var(--brand); background: var(--brand); color: #fff; }
+  .dtoj-pfilter-pill.is-official.is-on { border-color: #d97706; background: #d97706; color: #fff; }
+  .dtoj-filter-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin: -4px 0 14px;
+    padding: 10px 14px;
+    border: 1px solid #cbd8eb;
+    border-radius: 12px;
+    background: #f4f7ff;
+    color: var(--brand-deep);
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .dtoj-filter-notice[hidden] { display: none !important; }
+  .dtoj-filter-reset {
+    display: inline-flex;
+    align-items: center;
+    min-height: 28px;
+    padding: 0 11px;
+    border: 1px solid #b6c8e4;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--brand-deep);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .dtoj-filter-reset:hover { border-color: var(--brand); background: #e7eefb; }
+  .dtoj-prob-badge {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.45;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .dtoj-prob-badge.is-official { background: #fef3c7; color: #92400e; }
+  .dtoj-prob-badge.is-gesp { background: #e7eefb; color: var(--brand-deep); }
+  .dtoj-practice.is-row-filtered .dtoj-grip { visibility: hidden; pointer-events: none; }
+  .dtoj-side a.is-dim { opacity: 0.42; }
+  .dtoj-filter-empty {
+    margin: 12px 0 0;
+    padding: 18px 20px;
+    border-radius: 14px;
+    background: #f4f7fb;
+    color: var(--muted);
+    font-size: 14px;
+  }
   .dtoj-practice .dtoj-stage-head {
     margin: 0 0 8px;
     padding: 12px 16px;
@@ -507,7 +619,7 @@
         <header class="dtoj-course-title">
           <div>
             <h1>{{ course.title }}</h1>
-            <p>{% if course.language == 'python' %}阶段：{{ course.direction or '未分类' }} · 主题：{{ course.kind or '未分类' }} · {% if course.pythonTaskLabel %}题目类型：{{ course.pythonTaskLabel }} · {% endif %}{% else %}{% if course.direction %}{{ course.direction }}{% endif %}{% if course.kind %}{% if course.direction %} · {% endif %}{{ course.kind }}{% endif %}{% if course.direction or course.kind %} · {% endif %}{% endif %}{{ course.chapters }} 章 · {% if lessonCount %}{% if course.pythonTask == 'program' %}{{ lessonCount }} 道编程题{% else %}{{ lessonCount }} 节课{% endif %}{% else %}{{ course.problems }} 道练习{% endif %}</p>
+            <p>{% if course.language == 'python' %}阶段：{{ course.direction or '未分类' }} · 主题：{{ course.kind or '未分类' }} · {% if course.pythonTaskLabel %}题目类型：{{ course.pythonTaskLabel }} · {% endif %}{% else %}{% if course.direction %}{{ course.direction }}{% endif %}{% if course.kind %}{% if course.direction %} · {% endif %}{{ course.kind }}{% endif %}{% if course.direction or course.kind %} · {% endif %}{% endif %}{{ course.chapters }} 章 · {% if lessonCount %}{% if course.pythonTask == 'program' %}{{ lessonCount }} 道编程题{% else %}{{ lessonCount }} 节课{% endif %}{% else %}{{ course.problems }} 道练习{% endif %}{% if courseGespBadge %}<span class="dtoj-course-gesp-chip">{{ courseGespBadge }}</span>{% endif %}</p>
           </div>
           <div class="dtoj-course-actions">
             {% if canEdit %}<a class="dtoj-edit" href="{{ trainingFilesUrl }}">课程附件</a>{% endif %}
@@ -716,16 +828,51 @@
           </div>
         </section>
         {% elif part == '练习' %}
+        {% set initialGespLabel = '' %}
+        {% if gesp and courseGespFilters and courseGespFilters.length > 1 %}
+          {% for f in courseGespFilters %}
+            {% if f.key == gesp %}{% set initialGespLabel = f.label %}{% endif %}
+          {% endfor %}
+        {% endif %}
+        {% set initialGesp = gesp if initialGespLabel else '' %}
+        {% set initialMatchedCount = 0 %}
+        {% if initialGesp %}
+          {% for ch in chapters %}
+            {% if ch.gespLevel == initialGesp %}{% set initialMatchedCount = initialMatchedCount + 1 %}{% endif %}
+          {% endfor %}
+        {% endif %}
         <section>
-          <div class="dtoj-practice"{% if canManageProblems %} data-manage-problems{% endif %}>
+          <div class="dtoj-practice" data-practice-root{% if canManageProblems %} data-manage-problems{% endif %}>
             <div>
               {% if canManageProblems %}
               <p class="dtoj-manage-hint">按住每行左侧的手柄上下拖动可以调整顺序，点右侧的红叉把这道题从本章移走。改动立刻生效。</p>
               {% endif %}
+              {% if (courseGespFilters and courseGespFilters.length > 1) or hasOfficialProblems %}
+              <div class="dtoj-practice-filters" data-practice-filters data-initial-gesp="{{ initialGesp }}" role="toolbar" aria-label="章节与题目筛选">
+                <button type="button" class="dtoj-pfilter-pill{% if not initialGesp %} is-on{% endif %}" data-filter-gesp="" aria-pressed="{{ 'false' if initialGesp else 'true' }}">全部章节</button>
+                {% if courseGespFilters and courseGespFilters.length > 1 %}
+                {% for f in courseGespFilters %}
+                <button type="button" class="dtoj-pfilter-pill{% if initialGesp == f.key %} is-on{% endif %}" data-filter-gesp="{{ f.key }}" aria-pressed="{{ 'true' if initialGesp == f.key else 'false' }}">{{ f.label }}</button>
+                {% endfor %}
+                {% endif %}
+                {% if hasOfficialProblems %}
+                <button type="button" class="dtoj-pfilter-pill is-official" data-filter-official="1" aria-pressed="false">仅看官方真题</button>
+                {% endif %}
+              </div>
+              {% endif %}
+              {% if courseGespFilters and courseGespFilters.length > 1 %}
+              <div class="dtoj-filter-notice" data-filter-notice{% if not initialGesp %} hidden{% endif %}>
+                <span data-filter-notice-text>{% if initialGesp %}当前仅展示「{{ initialGespLabel }}」相关章节（共 {{ initialMatchedCount }} 章）{% endif %}</span>
+                <button type="button" class="dtoj-filter-reset" data-filter-reset>查看本课全部 {{ chapters.length }} 章</button>
+              </div>
+              {% endif %}
               {% for ch in chapters %}
-              <article class="dtoj-stage" id="chapter-{{ ch.index }}">
+              <article class="dtoj-stage" id="chapter-{{ ch.index }}" data-chapter-index="{{ ch.index }}" data-gesp-level="{{ ch.gespLevel or '' }}"{% if initialGesp and ch.gespLevel != initialGesp %} hidden{% endif %}>
                 <div class="dtoj-stage-head">
-                  <h2>章节 {{ ch.index }}. {{ ch.title }}</h2>
+                  <div class="dtoj-stage-title">
+                    <h2>章节 {{ ch.index }}. {{ ch.title }}</h2>
+                    {% if ch.gespLabel %}<span class="dtoj-stage-gesp">{{ ch.gespLabel }}</span>{% endif %}
+                  </div>
                   <span class="dtoj-stage-meta">
                     {% if ch.state %}<span class="dtoj-state is-{{ ch.stateKey }}"><i></i>{{ ch.state }}</span>{% endif %}
                     {% if canManageProblems %}<span class="dtoj-save-note" data-save-note></span>{% endif %}
@@ -760,7 +907,7 @@
                     </thead>
                     <tbody data-node-id="{{ ch.id }}">
                       {% for item in ch.problems %}
-                      <tr data-diff="{% if item.difficulty %}{{ item.difficulty }}{% endif %}"{% if canManageProblems %} data-pid="{{ item.pid }}"{% endif %}>
+                      <tr data-diff="{% if item.difficulty %}{{ item.difficulty }}{% endif %}" data-official="{{ '1' if item.isOfficial else '0' }}"{% if canManageProblems %} data-pid="{{ item.pid }}"{% endif %}>
                         {% if canManageProblems %}
                         <td class="dtoj-col-grip">
                           <button type="button" class="dtoj-grip" data-grip aria-label="按住拖动调整顺序" title="按住拖动调整顺序">
@@ -784,6 +931,8 @@
                           {% else %}
                           <span class="is-locked" title="请先点击「参加训练计划」">{{ item.title }}</span>
                           {% endif %}
+                          {% if item.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif %}
+                          {% if item.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ item.problemGespTag }}</span>{% endif %}
                         </td>
                         <td class="dtoj-col-diff">{% if item.level %}<span class="dtoj-diff" data-diff="{{ item.difficulty }}">{{ item.level }}</span>{% else %}—{% endif %}</td>
                         <td class="dtoj-col-rate">
@@ -809,12 +958,13 @@
               {% else %}
               <p class="dtoj-empty">这门课还没有练习。</p>
               {% endfor %}
+              <p class="dtoj-empty dtoj-filter-empty" data-filter-empty hidden>当前筛选条件下没有匹配的章节或题目。</p>
             </div>
             <aside class="dtoj-side">
               <h2>训练阶段</h2>
               <ol>
                 {% for ch in chapters %}
-                <li><a href="#chapter-{{ ch.index }}">章节 {{ ch.index }}. {{ ch.title }}</a></li>
+                <li><a href="#chapter-{{ ch.index }}" data-side-chapter="{{ ch.index }}"{% if initialGesp and ch.gespLevel != initialGesp %} class="is-dim"{% endif %}>章节 {{ ch.index }}. {{ ch.title }}</a></li>
                 {% endfor %}
               </ol>
             </aside>
@@ -1071,6 +1221,146 @@
       setPracticeSortUi(btn, next);
     });
   });
+  var practiceRoot = document.querySelector('[data-practice-root]');
+  if (practiceRoot) {
+    var filterBar = practiceRoot.querySelector('[data-practice-filters]');
+    var filterNotice = practiceRoot.querySelector('[data-filter-notice]');
+    var filterNoticeText = filterNotice ? filterNotice.querySelector('[data-filter-notice-text]') : null;
+    var filterResetBtn = filterNotice ? filterNotice.querySelector('[data-filter-reset]') : null;
+    var stages = Array.prototype.slice.call(practiceRoot.querySelectorAll('.dtoj-stage[data-chapter-index]'));
+    var filterEmpty = practiceRoot.querySelector('[data-filter-empty]');
+    var levelLabelMap = {};
+    if (filterBar) {
+      filterBar.querySelectorAll('[data-filter-gesp]').forEach(function (btn) {
+        var key = btn.getAttribute('data-filter-gesp') || '';
+        if (key) levelLabelMap[key] = (btn.textContent || '').trim();
+      });
+    }
+    var initialLevel = (filterBar && filterBar.getAttribute('data-initial-gesp')) || '';
+    var activeLevel = initialLevel && Object.prototype.hasOwnProperty.call(levelLabelMap, initialLevel) ? initialLevel : '';
+    var officialOnly = false;
+    function applyPracticeFilters() {
+      if (filterBar) {
+        filterBar.querySelectorAll('[data-filter-gesp]').forEach(function (btn) {
+          var key = btn.getAttribute('data-filter-gesp') || '';
+          var on = key === '' ? (!activeLevel && !officialOnly) : (activeLevel === key);
+          btn.classList.toggle('is-on', on);
+          btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+        });
+        var offBtn = filterBar.querySelector('[data-filter-official]');
+        if (offBtn) {
+          offBtn.classList.toggle('is-on', officialOnly);
+          offBtn.setAttribute('aria-pressed', officialOnly ? 'true' : 'false');
+        }
+      }
+      practiceRoot.classList.toggle('is-row-filtered', officialOnly);
+      var visibleStages = 0;
+      stages.forEach(function (stage) {
+        var stageLevel = stage.getAttribute('data-gesp-level') || '';
+        var levelOk = !activeLevel || stageLevel === activeLevel;
+        var rows = Array.prototype.slice.call(stage.querySelectorAll('tbody tr[data-official]'));
+        var visibleRows = 0;
+        rows.forEach(function (tr) {
+          var hideRow = !!(officialOnly && tr.getAttribute('data-official') !== '1');
+          tr.hidden = hideRow;
+          if (!hideRow) visibleRows += 1;
+        });
+        var hideStage = !levelOk || (officialOnly && visibleRows === 0);
+        stage.hidden = hideStage;
+        if (!hideStage) visibleStages += 1;
+        var idx = stage.getAttribute('data-chapter-index');
+        var sideLink = idx ? practiceRoot.querySelector('[data-side-chapter="' + idx + '"]') : null;
+        if (sideLink) sideLink.classList.toggle('is-dim', hideStage);
+      });
+      if (filterNotice) {
+        if (activeLevel) {
+          var lvLabel = levelLabelMap[activeLevel] || activeLevel;
+          if (filterNoticeText) {
+            filterNoticeText.textContent = '当前仅展示「' + lvLabel + '」相关章节（共 ' + visibleStages + ' 章）';
+          }
+          filterNotice.hidden = false;
+        } else {
+          filterNotice.hidden = true;
+        }
+      }
+      if (filterEmpty) filterEmpty.hidden = !(stages.length > 0 && visibleStages === 0);
+    }
+    if (filterBar) {
+      filterBar.addEventListener('click', function (event) {
+        var btn = event.target.closest ? event.target.closest('button') : null;
+        if (!btn) return;
+        if (btn.hasAttribute('data-filter-official')) {
+          officialOnly = !officialOnly;
+        } else if (btn.hasAttribute('data-filter-gesp')) {
+          var key = btn.getAttribute('data-filter-gesp') || '';
+          if (key === '') {
+            activeLevel = '';
+            officialOnly = false;
+          } else {
+            activeLevel = activeLevel === key ? '' : key;
+          }
+        }
+        applyPracticeFilters();
+        applyTargetHighlight();
+      });
+    }
+    if (filterResetBtn) {
+      filterResetBtn.addEventListener('click', function () {
+        activeLevel = '';
+        officialOnly = false;
+        applyPracticeFilters();
+        applyTargetHighlight();
+      });
+    }
+    function syncHashWithFilter() {
+      var hash = window.location.hash || '';
+      if (!/^#chapter-\d+$/.test(hash)) return null;
+      var target = document.getElementById(hash.slice(1));
+      if (!target || !target.classList.contains('dtoj-stage')) return null;
+      var targetLevel = target.getAttribute('data-gesp-level') || '';
+      if (activeLevel && targetLevel !== activeLevel) {
+        activeLevel = '';
+      }
+      return target;
+    }
+    function applyTargetHighlight() {
+      stages.forEach(function (s) { s.classList.remove('is-target-highlight'); });
+      var hash = window.location.hash || '';
+      if (/^#chapter-\d+$/.test(hash)) {
+        var target = document.getElementById(hash.slice(1));
+        if (target && target.classList.contains('dtoj-stage') && !target.hidden) {
+          target.classList.add('is-target-highlight');
+          return;
+        }
+      }
+      if (!activeLevel) {
+        try {
+          var gespParam = new URLSearchParams(window.location.search).get('gesp');
+          if (gespParam) {
+            stages.forEach(function (s) {
+              if (!s.hidden && (s.getAttribute('data-gesp-level') || '') === gespParam) {
+                s.classList.add('is-target-highlight');
+              }
+            });
+          }
+        } catch (e) {}
+      }
+    }
+    var initialHashTarget = syncHashWithFilter();
+    applyPracticeFilters();
+    applyTargetHighlight();
+    if (initialHashTarget) {
+      try { initialHashTarget.scrollIntoView({ block: 'start' }); } catch (e) {}
+    }
+    window.addEventListener('hashchange', function () {
+      var hashTarget = syncHashWithFilter();
+      applyPracticeFilters();
+      applyTargetHighlight();
+      if (hashTarget) {
+        try { hashTarget.scrollIntoView({ block: 'start' }); } catch (e) {}
+      }
+    });
+  }
 })();
 (function () {
   // 练习列表上的「拖排序 / 移出本章」，只有管理员和教师页面上才有那个标记
@@ -1189,7 +1479,7 @@
   }
 
   root.addEventListener('pointerdown', function (event) {
-    if (drag) return;
+    if (drag || root.classList.contains('is-row-filtered')) return;
     var grip = event.target.closest ? event.target.closest('[data-grip]') : null;
     if (!grip) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;

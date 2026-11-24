@@ -593,6 +593,73 @@
   }
   .dtoj-home-admin a:hover { color: var(--brand); }
   .dtoj-home-admin span { color: var(--muted); font-size: 13px; line-height: 1.5; }
+  /* 首页推荐：锚定最近通过的题，难度、评分、通过率都摆在卡片上 */
+  .dtoj-reco {
+    margin-top: 22px;
+    padding: 22px 24px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: 0 28px 70px rgba(28, 39, 64, 0.1);
+  }
+  .dtoj-reco-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+  }
+  .dtoj-reco-head h2 {
+    margin: 0;
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 22px;
+    color: var(--ink);
+  }
+  .dtoj-reco-head p { margin: 6px 0 0; color: var(--muted); font-size: 13px; }
+  .dtoj-reco-head > a {
+    flex: none;
+    align-self: center;
+    color: var(--brand-deep);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .dtoj-reco-head > a:hover { color: var(--brand); }
+  .dtoj-reco-group {
+    margin: 18px 0 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+  }
+  .dtoj-reco-list {
+    display: grid;
+    /* auto-fill 而不是 auto-fit：某组只剩一道题时不会硬拉成整行宽 */
+    grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    gap: 12px;
+    margin-top: 10px;
+  }
+  .dtoj-reco-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: var(--wash);
+    text-decoration: none;
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .dtoj-reco-item:hover { border-color: var(--brand); transform: translateY(-2px); }
+  .dtoj-reco-item strong { color: var(--ink); font-size: 15px; line-height: 1.4; }
+  .dtoj-reco-meta { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-reco-meta em {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(47, 93, 130, 0.08);
+    color: var(--ink-2);
+    font-size: 12px;
+    font-style: normal;
+  }
   .dtoj-board {
     display: grid;
     grid-template-columns: repeat(6, minmax(0, 1fr));
@@ -971,6 +1038,7 @@
   .dtoj-home :focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   @media (max-width: 800px) {
     .dtoj-board, .dtoj-path, .dtoj-count-split { grid-template-columns: 1fr; }
+    .dtoj-reco-list { grid-template-columns: 1fr; }
     /* 桌面自定义布局写在卡片的 inline grid-area 上，窄屏需要恢复自然顺序。 */
     .dtoj-board > [data-card] { grid-area: auto !important; }
     .dtoj-board > .dtoj-size-narrow,

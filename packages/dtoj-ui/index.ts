@@ -70,8 +70,18 @@ import {
     STUDENT_DEFAULT_PASSWORD, studentRoleName,
 } from './domainUsers';
 
+import {
+    buildRatingView, countSolved, ensureAiBaseline, getMyProblemRating,
+    getProblemRatingSummaries, getProblemRatingSummary, problemPassRate, ratingCeiling, ratingRole,
+    saveProblemRating,
+} from './problemRating';
+
 export { studentNotesForUsers } from './domainUsers';
 export { hasHomeworkSubmission, myAttendedHomeworkIds, myHomeworkGroups, myPendingHomework } from './homeworkScope';
+export { buildRatingView, getProblemRatingSummaries } from './problemRating';
+export { latestSolvedProblem, recommendProblems } from './problemRecommend';
+export { logRecoClick, logRecoImpressions, recoAffinity } from './recoFeedback';
+export { aiServerUrl } from './aiServer';
 
 /** 交过题的作业不给撤认领，见 DtojHomeworkUnclaimHandler 与 hasHomeworkSubmission。 */
 export const HomeworkSubmittedError = Err(
@@ -4081,6 +4091,53 @@ class DtojLessonPrepDeleteHandler extends DtojDataHandler {
     }
 }
 
+/**
+ * 题目多维评分：思维难度 / 代码难度 / 题目质量，各 1~5 星。
+ * 权重规则见 problemRating.ts（通过题数分档 + 出题人 / 教师下限），一人一题只保留一条，可改分。
+ */
+class DtojProblemRatingHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    @param('thinking', Types.Range([1, 2, 3, 4, 5]))
+    @param('coding', Types.Range([1, 2, 3, 4, 5]))
+    @param('quality', Types.Range([1, 2, 3, 4, 5]))
+    async post(domainId: string, pid: string | number, thinking: number, coding: number, quality: number) {
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) throw new PermissionError(PRIV.PRIV_USER_PROFILE);
+        const pdoc = await ProblemModel.get(domainId, pid);
+        if (!pdoc) throw new ProblemNotFoundError(domainId, pid);
+        // 和 core 的题目可见性一致：隐藏题没权限的人不能评分
+        await ProblemModel.getList(
+            domainId, [pdoc.docId], this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
+        );
+        const role = ratingRole(pdoc, this.user);
+        const solved = await countSolved(domainId, this.user._id);
+        // 上限只约束计入聚合的部分，评分者可以打出更高的真实星级
+        const ceiling = ratingCeiling(pdoc.difficulty, problemPassRate(pdoc));
+        const values = { thinking: +thinking, coding: +coding, quality: +quality };
+        const saved = await saveProblemRating({
+            domainId,
+            pid: pdoc.docId,
+            uid: this.user._id,
+            ...values,
+            solved,
+            role,
+            ceiling,
+        });
+        ensureAiBaseline(pdoc);
+        const summary = await getProblemRatingSummary(domainId, pdoc.docId);
+        this.response.body = {
+            ok: true,
+            rating: buildRatingView(summary, ceiling, pdoc.difficulty),
+            // AI 基准是后台生成的，刚触发时还没结果，前端据此提示“生成中”
+            aiPending: !summary.ai,
+            mine: {
+                ...values,
+                solved,
+                ...saved,
+            },
+        };
+    }
+}
+
 const nav: [string, string, string][] = [
     ['homepage', 'dtoj_home', '首页'],
     ['dtoj_problems', 'dtoj_problems', '题库'],
@@ -4281,6 +4338,8 @@ export async function apply(ctx: Context) {
         'dtoj_problem_add_classroom', '/p/:pid/add-classroom',
         DtojProblemAddClassroomHandler, PRIV.PRIV_USER_PROFILE,
     );
+    // 题目多维评分，见 DtojProblemRatingHandler
+    ctx.Route('dtoj_problem_rating', '/p/:pid/rating', DtojProblemRatingHandler, PRIV.PRIV_USER_PROFILE);
 
     // 作业列表按「只看自己的作业」重写过滤条件，见 DtojHomeworkMainHandler
     ctx.Route('homework_main', '/homework', DtojHomeworkMainHandler, PERM.PERM_VIEW_HOMEWORK);
@@ -4452,6 +4511,32 @@ export async function apply(ctx: Context) {
                 hasProblem: (lesson.pids || []).includes(body.pdoc.docId),
             })),
         };
+    });
+
+    // 题目页侧栏的题目评分（思维难度 / 代码难度 / 题目质量），见 problemRating.ts。
+    // 只在正常题目页注入；比赛、作业、提交页不显示，避免提前泄露难度或干扰做题。
+    ctx.on('handler/after/ProblemDetail#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        if (body?.page_name !== 'problem_detail' || !body.pdoc) return;
+        try {
+            const canRate = that.user.hasPriv(PRIV.PRIV_USER_PROFILE);
+            const [summary, mine] = await Promise.all([
+                getProblemRatingSummary(that.args.domainId, body.pdoc.docId),
+                canRate ? getMyProblemRating(that.args.domainId, body.pdoc.docId, that.user._id) : null,
+            ]);
+            const ceiling = ratingCeiling(body.pdoc.difficulty, problemPassRate(body.pdoc));
+            body.problemRating = {
+                ...buildRatingView(summary, ceiling, body.pdoc.difficulty),
+                canRate,
+                mine,
+                mineText: mine
+                    ? `思维 ${mine.thinking} · 代码 ${mine.coding} · 质量 ${mine.quality}`
+                    : '还没评过',
+                endpoint: that.url('dtoj_problem_rating', { pid: body.pdoc.pid || body.pdoc.docId }),
+            };
+        } catch {
+            // 评分是附加信息，查挂了不能影响题目页本身
+        }
     });
 
     // 作业答疑与进度，见 homeworkQA。

@@ -1,28 +1,127 @@
 {% set page_name = "dtoj_community" %}
 {% extends "layout/basic.html" %}
+{% import "components/paginator.html" as paginator with context %}
 {% block content %}
 {% include "dtoj_style.html" %}
+<style>
+  .dtoj-community-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  .dtoj-community-head .dtoj-go { flex-shrink: 0; }
+  .dtoj-post-list { display: flex; flex-direction: column; gap: 12px; }
+  .dtoj-post {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 16px 18px; border: 1px solid var(--line); border-radius: 12px;
+    background: #fff; color: inherit; text-decoration: none;
+  }
+  .dtoj-post:hover { border-color: var(--accent); }
+  .dtoj-post h2 { margin: 0; font-size: 1.0625rem; font-weight: 700; letter-spacing: -0.01em; line-height: 1.35; }
+  .dtoj-post .dtoj-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; }
+  .dtoj-post-badges { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-post-badge {
+    display: inline-block; padding: 0 8px; border-radius: 999px;
+    background: var(--wash); color: var(--ink-2); font-size: 12px; font-weight: 700;
+  }
+  .dtoj-post-badge.pin { background: #f8f1dc; color: #6a4b00; }
+  .dtoj-post-badge.best { background: #e5f2ea; color: #145c32; }
+  .dtoj-post-badge.solved { background: #e7f0f6; color: #143044; }
+  .dtoj-post-badge.lock { background: #f8e6e6; color: #8a1f1f; }
+  .dtoj-audit-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dtoj-audit-row form { margin: 0; }
+  .dtoj-audit-row button { cursor: pointer; }
+  .dtoj-post .dtoj-post-node { font-size: 13px; font-weight: 700; color: var(--accent); }
+  .dtoj-post .dtoj-post-snippet { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; }
+  .dtoj-post-empty { padding: 24px 18px; text-align: center; color: var(--muted); }
+  .dtoj-search { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+  .dtoj-search input[type="search"] {
+    flex: 1 1 240px; min-width: 0; padding: 8px 12px; border: 1px solid var(--line);
+    border-radius: 999px; font: inherit; font-size: 14px; background: #fff; color: var(--ink);
+  }
+  .dtoj-search button {
+    padding: 8px 16px; border: 1px solid var(--accent); border-radius: 999px;
+    background: var(--accent); color: #fff; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  }
+</style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell">
-      <header class="dtoj-page-head">
-        <h1>社区</h1>
-        <p>浏览动态和文章。下面的标签目前只切换高亮，帖子列表不跟着变。</p>
+      <header class="dtoj-page-head dtoj-community-head">
+        <div>
+          <h1>社区</h1>
+          <p>问答、题解、复盘与班级内部协作。选中正文的一段文字可以直接提问。</p>
+        </div>
+        {% if canCreate %}<a class="dtoj-go" href="{{ url('dtoj_community_new', query={node: node, pid: pid}) }}">发帖</a>{% endif %}
       </header>
-      <nav class="dtoj-chips" aria-label="社区分类">
-        {% for t in tabs %}
-        <a class="dtoj-chip{% if tab == t %} on{% endif %}" href="{{ url('dtoj_community', query={tab: t}) }}" {% if tab == t %}aria-current="true"{% endif %}>{{ t }}</a>
+
+      <form class="dtoj-search" method="get" action="{{ url('dtoj_community') }}">
+        {% if tab != 'latest' %}<input type="hidden" name="tab" value="{{ tab }}">{% endif %}
+        {% if node %}<input type="hidden" name="node" value="{{ node }}">{% endif %}
+        {% if pid %}<input type="hidden" name="pid" value="{{ pid }}">{% endif %}
+        <input type="search" name="q" value="{{ q }}" maxlength="50" placeholder="搜索帖子标题或正文">
+        <button type="submit">搜索</button>
+        {% if q %}<a class="dtoj-chip" href="{{ url('dtoj_community', query={tab: tab, node: node, pid: pid}) }}">清除搜索</a>{% endif %}
+      </form>
+
+      <nav class="dtoj-chips" aria-label="社群版块">
+        <a class="dtoj-chip{% if not node %} on{% endif %}" href="{{ url('dtoj_community', query={tab: tab, pid: pid, q: q}) }}" {% if not node %}aria-current="true"{% endif %}>全部</a>
+        {% for n in nodes %}
+        <a class="dtoj-chip{% if node == n.id %} on{% endif %}" href="{{ url('dtoj_community', query={node: n.id, pid: pid, q: q}) }}" {% if node == n.id %}aria-current="true"{% endif %}>{{ n.title }}</a>
         {% endfor %}
       </nav>
-      {% for p in posts %}
-      <a class="dtoj-entry" href="{{ url('dtoj_community_detail', id=p.id) }}">
-        <h2>{{ p.title }}</h2>
-        <p>{{ p.author }} · {{ p.time }}</p>
-        <p>{% for tag in p.tags %}<span class="dtoj-tag">{{ tag }}</span>{% endfor %}</p>
-        <p>{{ p.summary }}</p>
-        <p>浏览 {{ p.views }} · 点赞 {{ p.likes }}</p>
-      </a>
-      {% endfor %}
+
+      <nav class="dtoj-chips" aria-label="筛选">
+        {% for t in tabs %}
+        <a class="dtoj-chip{% if tab == t.id %} on{% endif %}" href="{{ url('dtoj_community', query={tab: t.id, node: node, pid: pid, q: q}) }}" {% if tab == t.id %}aria-current="true"{% endif %}>{{ t.label }}</a>
+        {% endfor %}
+      </nav>
+
+      {% if pid %}
+      <p class="dtoj-meta">正在筛选题目 <b>{{ pid }}</b> 的讨论。 <a href="{{ url('dtoj_community', query={q: q}) }}">清除</a></p>
+      {% endif %}
+      {% if q %}
+      <p class="dtoj-meta">搜索 <b>{{ q }}</b> 的结果。 <a href="{{ url('dtoj_community', query={tab: tab, node: node, pid: pid}) }}">清除</a></p>
+      {% endif %}
+
+      {% if canModerate %}
+      <div class="dtoj-meta dtoj-audit-row">
+        <span>发帖审核：</span>
+        {% for n in auditNodes %}
+        <form method="post" action="{{ url('dtoj_community_node_audit', node=n.id) }}">
+          <input type="hidden" name="audit" value="{{ 0 if n.audit else 1 }}">
+          <button class="dtoj-chip{% if n.audit %} on{% endif %}" type="submit">{{ n.title }}：{{ '开' if n.audit else '关' }}</button>
+        </form>
+        {% endfor %}
+        <a class="dtoj-chip" href="{{ url('dtoj_community_audit') }}">待审与举报{% if pendingCount %}（{{ pendingCount }}）{% endif %}</a>
+        <a class="dtoj-chip" href="{{ url('dtoj_community_dashboard') }}">教师看板</a>
+      </div>
+      {% endif %}
+
+      <div class="dtoj-post-list">
+        {% for p in posts %}
+        <a class="dtoj-post" href="{{ url('dtoj_community_detail', did=p.id) }}">
+          <div class="dtoj-post-badges">
+            <span class="dtoj-post-node">{{ p.node }}</span>
+            {% if p.pin %}<span class="dtoj-post-badge pin">置顶</span>{% endif %}
+            {% if p.highlight %}<span class="dtoj-post-badge best">精华</span>{% endif %}
+            {% if p.solved %}<span class="dtoj-post-badge solved">已解决</span>{% endif %}
+            {% if p.locked %}<span class="dtoj-post-badge lock">已锁定</span>{% endif %}
+            {% if p.pending %}<span class="dtoj-post-badge lock">待审</span>{% endif %}
+            {% for tag in p.tags %}<span class="dtoj-post-badge">{{ tag }}</span>{% endfor %}
+          </div>
+          <h2>{{ p.title }}</h2>
+          {% if p.snippet %}<p class="dtoj-post-snippet">{{ p.snippet }}</p>{% endif %}
+          <p class="dtoj-meta">
+            <span>{{ p.author }}</span>
+            <span>·</span>
+            <span>{{ datetimeSpan(p.time)|safe }}</span>
+            {% if p.pid %}<span>·</span><span>题目 <a href="{{ url('problem_detail', pid=p.pid) }}">{{ p.pid }}</a></span>{% endif %}
+            <span>·</span><span>{{ p.replies }} 条回复</span>
+            <span>·</span><span>{{ p.views }} 次浏览</span>
+          </p>
+        </a>
+        {% else %}
+        <p class="dtoj-sheet dtoj-post-empty">这个筛选下还没有帖子。{% if canCreate %}去发第一帖吧。{% endif %}</p>
+        {% endfor %}
+      </div>
+      {{ paginator.render(page, pages, add_qs=qs) }}
     </div>
   </div>
 </div>

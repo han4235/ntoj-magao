@@ -35,12 +35,15 @@
     background: linear-gradient(105deg, #f4f7fb 0%, #ffffff 72%);
   }
   .dtoj-turtle-record-heading { min-width: 0; }
+  .dtoj-turtle-record-head h2,
+  .dtoj-record-tabs a {
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-weight: 800;
+  }
   .dtoj-turtle-record-head h2 {
     margin: 0;
     color: var(--ink);
-    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
     font-size: 22px;
-    font-weight: 800;
     line-height: 1.35;
     letter-spacing: -0.035em;
   }
@@ -117,6 +120,21 @@
     .dtoj-turtle-record-list th, .dtoj-turtle-record-list td { padding: 12px; }
     .dtoj-record-title { max-width: 140px; }
   }
+  .dtoj-record-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
+  .dtoj-record-tabs a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 999px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 15px;
+    text-decoration: none;
+  }
+  .dtoj-record-tabs a:hover { background: #e7eefb; }
+  .dtoj-record-tabs a[aria-current="page"] { background: var(--brand); color: #fff; }
+  .dtoj-record-tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
 </style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-record-list-page">
@@ -135,14 +153,22 @@
         <p>按题目和提交者筛选评测。学生默认只看自己；从题目页进入可查看本题全部提交。</p>
         {% endif %}
       </header>
+      {% if tabbed %}
+      <nav class="dtoj-record-tabs" aria-label="记录类型">
+        {% for key, label in [['programming', '编程题'], ['python', 'Python 作品'], ['scratch', 'Scratch 作品']] %}
+        <a href="{{ url('record_main', query={tab: key, uidOrName: uidOrName}) }}"{% if activeTab == key %} aria-current="page"{% endif %}>{{ label }}</a>
+        {% endfor %}
+      </nav>
+      {% endif %}
       <form method="get" class="dtoj-sheet dtoj-sheet-pad dtoj-record-filter">
+        {% if tabbed %}<input type="hidden" name="tab" value="{{ activeTab }}">{% endif %}
         {% if tid %}<input type="hidden" name="tid" value="{{ tid }}">{% endif %}
         {% if trid %}<input type="hidden" name="trid" value="{{ trid }}">{% endif %}
         <div class="dtoj-fields">
           <label>提交者<input class="textbox" name="uidOrName" value="{{ uidOrName }}" placeholder="输入用户名或 ID 搜索" autocomplete="off"></label>
           {% if problemRecordList and pdoc %}
           <input type="hidden" name="pid" value="{{ pdoc.pid|default(pdoc.docId) }}">
-          {% else %}
+          {% elif activeTab == 'programming' %}
           <label>题目<input class="textbox" name="pid" value="{{ pid }}" placeholder="输入题号或题目名称搜索" autocomplete="off"></label>
           {% endif %}
           <div class="dtoj-actions"><button type="submit" class="dtoj-go">筛选</button></div>
@@ -210,6 +236,7 @@
         </div>
       </section>
       {% endif %}
+      {% if activeTab == 'programming' %}
       <section class="dtoj-sheet dtoj-record-list-table">
         <table>
           <thead>
@@ -257,8 +284,10 @@
             {% endfor %}
           </tbody>
         </table>
-        {{ paginator.render(page, pages, add_qs=qs) }}
+        {% if not tabbed %}{{ paginator.render(page, pages, add_qs=qs) }}{% endif %}
       </section>
+      {% endif %}
+      {% if tabbed %}{{ paginator.render(page, pages, add_qs=qs) }}{% endif %}
     </div>
   </div>
 </div>

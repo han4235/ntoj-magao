@@ -1,0 +1,6 @@
+<select class="select" name="assignmentLanguage" required>
+  <option value="">请选择所属训练语言</option>
+  <option value="cpp"{% if assignmentLanguage == 'cpp' %} selected{% endif %}>C++</option>
+  <option value="python"{% if assignmentLanguage == 'python' %} selected{% endif %}>Python</option>
+  <option value="scratch"{% if assignmentLanguage == 'scratch' %} selected{% endif %}>Scratch</option>
+</select>

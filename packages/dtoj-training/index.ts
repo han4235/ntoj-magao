@@ -1,4 +1,4 @@
-import { dropEarlierRoutes, DtojDataHandler, pick, queryOf, queryString } from 'dtoj-ui';
+import { dropEarlierRoutes, DtojDataHandler, loadTrainingHomework, pick, queryOf, queryString } from 'dtoj-ui';
 import { escapeRegExp } from 'lodash';
 import {
     AccessDeniedError, Context, DomainModel, ObjectId, OplogModel, param,
@@ -646,6 +646,7 @@ class DtojTrainingHandler extends DtojDataHandler {
         this.view('dtoj_training', {
             pageName: language === 'python' ? 'dtoj_training_python' : 'dtoj_training',
             language,
+            trainingHomework: await loadTrainingHomework(this, domainId, language),
             loggedIn,
             trainingTitle: language === 'python' ? 'Python训练' : 'C++训练',
             trainingDescription: language === 'python'

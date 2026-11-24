@@ -37,10 +37,12 @@ export interface HomeworkMergeGroup {
 export function homeworkMergeGroups(
     tdocs: any[],
     allowFinished?: (tdoc: any) => boolean,
+    languageOf?: (tdoc: any) => string | undefined,
 ): HomeworkMergeGroup[] {
     const buckets = new Map<string, any[]>();
     for (const tdoc of tdocs) {
-        const key = assignSignature(tdoc.assign);
+        const signature = assignSignature(tdoc.assign);
+        const key = languageOf ? JSON.stringify([languageOf(tdoc), signature]) : signature;
         if (!buckets.has(key)) buckets.set(key, []);
         buckets.get(key)!.push(tdoc);
     }

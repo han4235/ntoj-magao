@@ -333,11 +333,14 @@ export interface Tdoc extends Document {
     homeworkCompletedBy?: number | null;
     joycodeLevels?: string[];
     joycodeLang?: '' | 'scratch' | 'python' | 'cpp';
+    assignmentLanguage?: 'cpp' | 'python' | 'scratch';
+    trainingId?: ObjectId;
 
     // For training
     description?: string;
     dag?: TrainingNode[];
     dtoj?: {
+        language?: string;
         overview?: string;
         direction?: string;
         kind?: string;

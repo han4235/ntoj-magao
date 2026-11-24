@@ -7,7 +7,7 @@ import {
     deleteImageAttachments, DocumentModel, getImageUploadFiles,
     DomainModel, ForbiddenError, formatHomeworkTitle, Handler,
     HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, NotFoundError, ObjectId, OplogModel, param,
-    PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, STATUS,
+    PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, Schema, STATUS,
     STATUS_SHORT_TEXTS,
     StorageModel, storeImageAttachments, TrainingModel, Types, UserModel, ValidationError,
 } from 'hydrooj';
@@ -20,6 +20,8 @@ import {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, homeworkReviewEntries, listHomeworkReviews, markHomeworkReviewNotified,
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
 } from './homeworkGrading';
+import { inferHomeworkLanguage } from './homeworkLanguage';
+import type { AssignmentLanguage } from './homeworkLanguage';
 import { homeworkReviewNoticeKey } from './homeworkReviewChanged';
 import { scheduleWechatHomeworkAssigned, scheduleWechatHomeworkMention, scheduleWechatHomeworkPublic, scheduleWechatHomeworkReview, scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 import {
@@ -81,6 +83,113 @@ export const HomeworkSubmittedError = Err(
 const DOMAIN_ROLE_SETTING_KEYS = new Set(['default.userRole', 'default.teacherRole']);
 const LESSON_COLL = 'dtoj_lesson_prep';
 
+function assignmentLanguage(value: unknown): AssignmentLanguage | undefined {
+    return value === 'cpp' || value === 'python' || value === 'scratch' ? value : undefined;
+}
+
+function requireAssignmentLanguage(value: unknown) {
+    const language = assignmentLanguage(value);
+    if (!language) throw new ValidationError('assignmentLanguage', null, '请选择所属训练语言。');
+    return language;
+}
+
+function courseAssignmentLanguage(course: { dtoj?: { language?: string } }): AssignmentLanguage {
+    return assignmentLanguage(course.dtoj?.language?.trim().toLowerCase()) || 'cpp';
+}
+
+async function assignmentCourseLanguages(domainId: string, ids?: ObjectId[]) {
+    if (ids && !ids.length) return new Map<string, AssignmentLanguage>();
+    const courses = await TrainingModel.getMulti(domainId, ids ? { docId: { $in: ids } } : {})
+        .project<{ docId: ObjectId; dtoj?: { language?: string } }>({ docId: 1, 'dtoj.language': 1 }).toArray();
+    return new Map(courses.map((course) => [String(course.docId), courseAssignmentLanguage(course)]));
+}
+
+async function savedAssignmentLanguage(domainId: string, doc: { assignmentLanguage?: unknown; trainingId?: ObjectId | null }) {
+    const saved = assignmentLanguage(doc.assignmentLanguage);
+    if (saved || !doc.trainingId) return saved;
+    return (await assignmentCourseLanguages(domainId, [doc.trainingId])).get(String(doc.trainingId));
+}
+
+async function backfillHomeworkLanguages(
+    { domainId, dryRun }: { domainId: string; dryRun: boolean }, report: (message: string) => void,
+) {
+    const scope = { rule: 'homework', assignmentLanguage: { $exists: false } } as const;
+    const courses = await assignmentCourseLanguages(domainId);
+    const counts = { cpp: 0, python: 0, scratch: 0, unknown: 0, updated: 0 };
+    let after: ObjectId | undefined;
+    for (;;) {
+        const assignments = await ContestModel.getMulti(domainId, { ...scope, ...(after ? { _id: { $gt: after } } : {}) })
+            .sort({ _id: 1 }).limit(100).toArray();
+        if (!assignments.length) break;
+        after = assignments[assignments.length - 1]._id;
+
+        const unlinked = assignments.filter((doc) => !courses.has(String(doc.trainingId)));
+        const pids = [...new Set(unlinked.flatMap((doc) => doc.pids || []))];
+        const problems = await ProblemModel.getList(
+            domainId, pids, true, false, [...ProblemModel.PROJECTION_CONTEST_LIST, 'tag', 'content'], true,
+        );
+        const sourcePid = (pid: number) => Number(problems[pid]?.pid?.match(/^hwq(\d+)q\d+$/)?.[1]) || pid;
+        const sources = new Set(pids.map(sourcePid));
+        const problemCourses = new Map<number, Set<AssignmentLanguage>>();
+        if (sources.size) {
+            const related = await TrainingModel.getMulti(domainId, { 'dag.pids': { $in: [...sources] } })
+                .project<{ dag: { pids?: number[] }[]; dtoj?: { language?: string } }>({ 'dag.pids': 1, 'dtoj.language': 1 })
+                .toArray();
+            for (const course of related) {
+                const language = courseAssignmentLanguage(course);
+                for (const pid of course.dag.flatMap((node) => node.pids || [])) {
+                    if (!sources.has(pid)) continue;
+                    if (!problemCourses.has(pid)) problemCourses.set(pid, new Set());
+                    problemCourses.get(pid).add(language);
+                }
+            }
+        }
+        const updates = assignments.flatMap((doc) => {
+            const language = courses.get(String(doc.trainingId))
+                || inferHomeworkLanguage(doc, (doc.pids || []).map((pid) => {
+                    const linked = problemCourses.get(sourcePid(pid));
+                    const courseLanguage = linked?.size === 1 ? linked.values().next().value : undefined;
+                    return problems[pid] ? { ...problems[pid], courseLanguage } : undefined;
+                }));
+            if (!language) {
+                counts.unknown++;
+                return [];
+            }
+            counts[language]++;
+            return [{
+                updateOne: {
+                    filter: {
+                        ...scope,
+                        domainId,
+                        _id: doc._id,
+                        title: doc.title,
+                        pids: doc.pids,
+                        langs: doc.langs ?? null,
+                        joycodeLang: doc.joycodeLang ?? null,
+                        joycodeLevels: doc.joycodeLevels ?? null,
+                        trainingId: doc.trainingId ?? null,
+                    },
+                    update: { $set: { assignmentLanguage: language } },
+                },
+            }];
+        });
+        if (!dryRun && updates.length) {
+            counts.updated += (await db.collection('document').bulkWrite(updates)).modifiedCount;
+        }
+    }
+    report(JSON.stringify({ domainId, dryRun, ...counts }));
+    return true;
+}
+
+function assignmentLanguageFilter(language: AssignmentLanguage, courseIds: ObjectId[]) {
+    return {
+        $or: [
+            { assignmentLanguage: language },
+            { assignmentLanguage: { $exists: false }, trainingId: { $in: courseIds } },
+        ],
+    };
+}
+
 interface LessonPrepDoc {
     _id: ObjectId;
     domainId: string;
@@ -92,6 +201,7 @@ interface LessonPrepDoc {
     pids: number[];
     joycodeLevels?: string[];
     joycodeLang?: '' | 'scratch' | 'python' | 'cpp';
+    assignmentLanguage?: AssignmentLanguage;
     trainingId?: ObjectId | null;
     trainingNodeId?: number | null;
     createdAt: Date;
@@ -377,6 +487,12 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         this.response.redirect = this.url('homework_main');
     }
 
+    async get(args: { domainId: string }) {
+        const homeworkList = await this.loadList(args);
+        this.response.body = { ...homeworkList, homeworkList };
+        this.response.template = 'homework_main.html';
+    }
+
     // 小组是多选，重复的 group 参数由 ArrayOf 收成数组；空值在这里先过一遍再按库里真实组名核验
     @param('group', Types.ArrayOf(Types.String, true), true)
     @param('teacher', Types.UnsignedInt, true)
@@ -392,12 +508,16 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
     @param('homeworkStatus', Types.ArrayOf(Types.String, true), true)
     @param('homeworkStatusSet', Types.PositiveInt, true)
     @param('homeworkScroll', Types.Float, true)
-    async get(
-        domainId: string, groupPicked: string[] = [], teacherPick: number, page = 1, q = '',
+    async loadList(
+        this: Handler, args: { domainId: string; trainingLanguage?: AssignmentLanguage }, groupPicked: string[] = [], teacherPick?: number, page = 1, q = '',
         fromDate = '', toDate = '', classQ = '', classGroupPicked: string[] = [],
-        classTeacherPick: number, classFromDate = '', classToDate = '',
+        classTeacherPick?: number, classFromDate = '', classToDate = '',
         homeworkStatusPicked: string[] = [], homeworkStatusSetPick = 0, homeworkScrollPick = 0,
     ) {
+        const { domainId, trainingLanguage } = args;
+        const courseLanguages = trainingLanguage ? await assignmentCourseLanguages(domainId) : null;
+        const languageFilter = trainingLanguage && courseLanguages && assignmentLanguageFilter(trainingLanguage,
+            [...courseLanguages].filter(([, language]) => language === trainingLanguage).map(([id]) => new ObjectId(id)));
         const canViewAll = this.user.hasPerm(PERM.PERM_VIEW_HIDDEN_HOMEWORK);
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
         // 管理员 = 能管全部分组（域主与 root 有这一位，教师只有 MANAGE_GROUP）；教师 = 其余能看全部作业的人
@@ -493,9 +613,12 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             };
             const classFromAt = classFrom ? moment.tz(classFrom, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
             const classToAt = classTo ? moment.tz(classTo, 'YYYY-MM-DD', tz).endOf('day').toDate() : null;
-            if (classFromAt || classToAt) classroomFilter.$and = [];
-            if (classFromAt) classroomFilter.$and.push({ endAt: { $gte: classFromAt } });
-            if (classToAt) classroomFilter.$and.push({ startAt: { $lte: classToAt } });
+            const classroomConditions = [
+                languageFilter,
+                classFromAt && { endAt: { $gte: classFromAt } },
+                classToAt && { startAt: { $lte: classToAt } },
+            ].filter(Boolean);
+            if (classroomConditions.length) classroomFilter.$and = classroomConditions;
             if (classQ) {
                 const escaped = escapeRegExp(classQ.toLowerCase());
                 const pattern = new RegExp(classQ.length >= 2 ? escaped : `\\A${escaped}`, 'gim');
@@ -507,6 +630,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 domainId,
                 group: { $in: selectedClassGroups },
                 startAt: { $gt: now },
+                ...languageFilter,
             }).sort({ startAt: 1 }).limit(1).toArray();
             const trainingIds = [...new Map(activeDocs
                 .map((lesson) => lesson.trainingId)
@@ -571,10 +695,10 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             if (nextTransition) classroomRefreshAt = nextTransition;
         }
 
-        const filter: Record<string, any> = { rule: 'homework' };
+        const filter: Record<string, any> = { rule: 'homework', ...(languageFilter ? { $and: [languageFilter] } : {}) };
         if (isTeacher) {
             // 自己发的（含按 uid 布置的）or 分到自己名下小组的
-            filter.$and = [{
+            filter.$and = [...(filter.$and || []), {
                 $or: [
                     { owner: this.user._id },
                     { maintainer: this.user._id },
@@ -583,7 +707,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             }];
         } else if (teacher) {
             // 管理员的「教师」筛选，口径与教师自己看到的范围一致
-            filter.$and = [{
+            filter.$and = [...(filter.$and || []), {
                 $or: [
                     { owner: teacher },
                     { maintainer: teacher },
@@ -726,8 +850,12 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             const candidateStats = await homeworkRosterStats(domainId, candidates);
             // 已结束但没人认领、没交过题的作业也允许并进来：它们只贡献题目，没有历史可改
             const empty = await emptyHomeworks(domainId, candidates);
+            const mergeCourseLanguages = courseLanguages || await assignmentCourseLanguages(
+                domainId, candidates.flatMap((doc) => !doc.assignmentLanguage && doc.trainingId ? [doc.trainingId] : []),
+            );
             const mergeGroupsRaw = homeworkMergeGroups(
                 candidates, (tdoc) => empty.has(String(tdoc.docId)),
+                (tdoc) => assignmentLanguage(tdoc.assignmentLanguage) || mergeCourseLanguages.get(String(tdoc.trainingId)),
             );
             // 按人布置的 assign 存的是 uid，直接摊出来就是「16」，这里换成学生名
             const numUids = new Set<number>();
@@ -801,7 +929,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         if (classTo) params.set('classTo', classTo);
         params.set('homeworkStatusSet', '1');
         for (const status of homeworkStatus) params.append('homeworkStatus', status);
-        this.response.body = {
+        return {
             tdocs: rows,
             classroomLessons,
             classroomRefreshAt,
@@ -833,8 +961,25 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             showClassroom: loggedIn,
             hwSelfOnly: !canViewAll && loggedIn,
         };
-        this.response.template = 'homework_main.html';
     }
+}
+
+export async function loadTrainingHomework(handler: Handler, domainId: string, trainingLanguage: AssignmentLanguage) {
+    if (!handler.user.hasPerm(PERM.PERM_VIEW_HOMEWORK)) return null;
+    const list = await DtojHomeworkMainHandler.prototype.loadList.call(handler, {
+        ...handler.args,
+        domainId,
+        trainingLanguage,
+        page: handler.args.homeworkPage,
+        q: handler.args.homeworkQ,
+    });
+    const courseFilters = ['page', 'q', 'direction', 'kind', 'gesp', 'curriculum']
+        .map((name) => ({ name, value: queryOf(handler, name) }));
+    const params = new URLSearchParams(list.qs);
+    params.delete('q');
+    if (list.q) params.set('homeworkQ', list.q);
+    for (const { name, value } of courseFilters) if (value) params.set(name, value);
+    return { ...list, qs: params.toString(), courseFilters, trainingLanguage };
 }
 
 /** 教师查看课堂练习时，按组员的每题最新记录汇总进度。 */
@@ -1847,6 +1992,10 @@ class DtojHomeworkMergeHandler extends DtojDataHandler {
             throw new ValidationError('tids');
         }
 
+        const languages = await Promise.all(tdocs.map((doc) => savedAssignmentLanguage(domainId, doc)));
+        if (new Set(languages).size > 1) {
+            throw new ValidationError('tids', null, '请选择所属训练语言相同的作业。');
+        }
         const target = pickMergeTarget(tdocs);
         const rest = tdocs.filter((tdoc) => String(tdoc.docId) !== String(target.docId));
         const pids = mergedPids([target, ...rest]);
@@ -1882,6 +2031,7 @@ class DtojHomeworkMergeHandler extends DtojDataHandler {
             pids,
             joycodeLevels,
             joycodeLang,
+            ...(languages[0] ? { assignmentLanguage: languages[0] } : {}),
             beginAt,
             penaltySince,
             endAt,
@@ -2949,6 +3099,14 @@ async function selectedObjectiveProblemIds(
     return pids;
 }
 
+async function homeworkProblemCourseLanguage(handler: Handler, domainId: string, trid: unknown, pid: number) {
+    if (typeof trid !== 'string' || !ObjectId.isValid(trid)) return undefined;
+    if (!handler.user.hasPerm(PERM.PERM_VIEW_TRAINING)) return undefined;
+    const [course] = await TrainingModel.getMulti(domainId, { docId: new ObjectId(trid), 'dag.pids': pid })
+        .project<{ dtoj?: { language?: string } }>({ 'dtoj.language': 1 }).limit(1).toArray();
+    return course ? courseAssignmentLanguage(course) : undefined;
+}
+
 /**
  * 题目页侧栏的「添加作业」：给这道题现建一份作业，分给勾中的分组或同学。
  *
@@ -2963,9 +3121,11 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
     @param('assign', Types.CommaSeperatedArray, true)
     @param('questions', Types.CommaSeperatedArray, true)
     @param('paperMode', Types.String, true)
+    @param('assignmentLanguage', Types.String, true)
+    @param('trid', Types.String, true)
     async post(
         domainId: string, pid: string | number, title: string,
-        assign: string[] = [], questions: string[] = [], paperMode = '',
+        assign: string[] = [], questions: string[] = [], paperMode = '', requestedLanguage = '', trid = '',
     ) {
         // 校验器按逗号切但不裁空白，空值也照收，所以这里自己清一遍
         const picked = [...new Set(assign.map((i) => i.trim()).filter((i) => i))];
@@ -2976,6 +3136,8 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
         await ProblemModel.getList(
             domainId, [pdoc.docId], this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
         );
+        const language = await homeworkProblemCourseLanguage(this, domainId, trid, pdoc.docId)
+            || requireAssignmentLanguage(requestedLanguage);
         const beginAt = new Date();
         const penaltySince = addOneMonth(beginAt);
         const createdQuestionDocIds: number[] = [];
@@ -2987,7 +3149,7 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
                 domainId,
                 await formatHomeworkTitle(domainId, title, this.user.displayName || this.user.uname, picked),
                 '', this.user._id, 'homework', beginAt, penaltySince, homeworkPids, false,
-                { penaltySince, penaltyRules: HOMEWORK_PENALTY_RULES, assign: picked },
+                { penaltySince, penaltyRules: HOMEWORK_PENALTY_RULES, assign: picked, assignmentLanguage: language },
             );
             scheduleWechatHomeworkAssigned(this, await ContestModel.get(domainId, tid));
             this.response.redirect = this.url('homework_detail', { tid });
@@ -3531,6 +3693,7 @@ async function lessonTrainingOptions(domainId: string, handler: Handler) {
             value: `${course.docId.toHexString()}:${node._id}`,
             title: `${course.title} / ${node.title || `第 ${node._id} 章`}`,
             count: node.pids.length,
+            language: courseAssignmentLanguage(course),
         })))
         .sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'));
 }
@@ -3561,6 +3724,7 @@ async function lessonProblemSource(
             pids: await lessonProblems(domainId, handler, rawPids, allowEmpty),
             trainingId: null,
             trainingNodeId: null,
+            language: undefined,
         };
     }
     if (!handler.user.hasPerm(PERM.PERM_VIEW_TRAINING)) throw new PermissionError(PERM.PERM_VIEW_TRAINING);
@@ -3580,7 +3744,7 @@ async function lessonProblemSource(
         domainId, pids,
         handler.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || handler.user._id,
     );
-    return { pids, trainingId, trainingNodeId };
+    return { pids, trainingId, trainingNodeId, language: courseAssignmentLanguage(course) };
 }
 
 async function lessonEditDoc(domainId: string, handler: Handler, id: ObjectId) {
@@ -3702,6 +3866,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
                 tooManyProblems: (homework.pids || []).length > 50,
                 joycodeLevels: parseJoycodeLevelIds(homework.joycodeLevels).join(','),
                 joycodeLang: normalizeJoycodeLang(homework.joycodeLang),
+                assignmentLanguage: await savedAssignmentLanguage(domainId, homework),
             };
         }
         this.view('dtoj_lesson_prep_edit', {
@@ -3709,6 +3874,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             trainingOptions,
             lesson: null,
             prefill,
+            assignmentLanguage: prefill?.assignmentLanguage || assignmentLanguage(queryOf(this, 'assignmentLanguage')),
             joycodeConfigured: joycodeIntegrationConfigured(),
             joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
         });
@@ -3722,9 +3888,10 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
     @param('trainingChapter', Types.String, true)
     @param('joycodeLevels', Types.String, true)
     @param('joycodeLang', Types.String, true)
+    @param('assignmentLanguage', Types.String, true)
     async post(
         domainId: string, title: string, group: string, startAt: string, endAt: string,
-        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '',
+        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '', requestedLanguage = '',
     ) {
         const groups = await lessonGroups(domainId, this);
         if (!groups.some((item) => item.name === group)) throw new ValidationError('group');
@@ -3736,9 +3903,12 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         const parsedJoycodeLevels = parseJoycodeLevelIds(joycodeLevels);
         const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
+        const language = source.language || requireAssignmentLanguage(requestedLanguage);
         const now = new Date();
         const mergeFilter: Record<string, any> = {
             domainId, group, startAt: start, endAt: end,
+            ...assignmentLanguageFilter(language, [...await assignmentCourseLanguages(domainId)]
+                .filter(([, courseLanguage]) => courseLanguage === language).map(([id]) => new ObjectId(id))),
         };
         if (!managesAllGroups(this.user)) mergeFilter.owner = this.user._id;
         const [mergeTarget] = await db.collection(LESSON_COLL).find(mergeFilter)
@@ -3752,7 +3922,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             const mergedJcLang = mergedJoycodeLang([mergeTarget, { joycodeLang: cleanJoycodeLang }]);
             await db.collection(LESSON_COLL).updateOne({ _id: mergeTarget._id, domainId }, {
                 $addToSet: { pids: { $each: source.pids } },
-                $set: { updatedAt: now, joycodeLevels: mergedJcLevels, joycodeLang: mergedJcLang },
+                $set: { updatedAt: now, assignmentLanguage: language, joycodeLevels: mergedJcLevels, joycodeLang: mergedJcLang },
             });
             this.response.redirect = this.url('dtoj_lesson_prep_edit', {
                 id: mergeTarget._id, query: { merged: '1' },
@@ -3763,7 +3933,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             _id: new ObjectId(), domainId, owner: this.user._id, title: name, group,
             startAt: start, endAt: end, pids: source.pids,
             joycodeLevels: parsedJoycodeLevels, joycodeLang: cleanJoycodeLang,
-            trainingId: source.trainingId, trainingNodeId: source.trainingNodeId,
+            assignmentLanguage: language, trainingId: source.trainingId, trainingNodeId: source.trainingNodeId,
             createdAt: now, updatedAt: now,
         });
         this.response.redirect = this.url('dtoj_lesson_prep');
@@ -3837,6 +4007,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
             groups: groups.map((group) => group.name),
             trainingOptions,
             merged: merged === '1',
+            assignmentLanguage: await savedAssignmentLanguage(domainId, doc),
             joycodeConfigured: joycodeIntegrationConfigured(),
             joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
             lesson: {
@@ -3858,9 +4029,10 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('trainingChapter', Types.String, true)
     @param('joycodeLevels', Types.String, true)
     @param('joycodeLang', Types.String, true)
+    @param('assignmentLanguage', Types.String, true)
     async post(
         domainId: string, id: ObjectId, title: string, group: string, startAt: string, endAt: string,
-        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '',
+        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '', requestedLanguage = '',
     ) {
         const lesson = await lessonEditDoc(domainId, this, id);
         const groups = await lessonGroups(domainId, this);
@@ -3873,6 +4045,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
         const parsedJoycodeLevels = parseJoycodeLevelIds(joycodeLevels);
         const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
+        const language = source.language || requireAssignmentLanguage(requestedLanguage);
         const problemAssignees = group === lesson.group
             ? Object.fromEntries(Object.entries(lesson.problemAssignees || {}).filter(([pid]) => source.pids.includes(Number(pid))))
             : {};
@@ -3882,7 +4055,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
             $set: {
                 title: name, group, startAt: start, endAt: end, pids: source.pids, problemAssignees,
                 joycodeLevels: parsedJoycodeLevels, joycodeLang: cleanJoycodeLang,
-                trainingId: source.trainingId, trainingNodeId: source.trainingNodeId, updatedAt: new Date(),
+                assignmentLanguage: language, trainingId: source.trainingId, trainingNodeId: source.trainingNodeId, updatedAt: new Date(),
             },
         });
         if (!result.matchedCount) throw new ValidationError('pids', null, '课堂练习刚刚发生变化，请刷新后重试。');
@@ -3913,6 +4086,11 @@ const nav: [string, string, string][] = [
 ];
 
 export async function apply(ctx: Context) {
+    ctx.addScript(
+        'backfillHomeworkLanguages', 'Fill missing homework training languages',
+        Schema.object({ domainId: Schema.string().required(), dryRun: Schema.boolean().default(true) }),
+        backfillHomeworkLanguages,
+    );
     // 隐藏题只对已开课、且明确列入学生所属小组题单的学生开放。
     ctx.on('problem/classroom-source', async (pdoc, handler, id, access) => {
         if (!handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)) return;
@@ -4166,13 +4344,17 @@ export async function apply(ctx: Context) {
         if (body.tdoc) {
             body.joycodeLevels = parseJoycodeLevelIds(body.tdoc.joycodeLevels).join(',');
             body.joycodeLang = normalizeJoycodeLang(body.tdoc.joycodeLang);
+            body.assignmentLanguage = await savedAssignmentLanguage(that.args.domainId, body.tdoc);
         }
         if (body.page_name !== 'homework_create') return;
+        body.assignmentLanguage = assignmentLanguage(queryOf(that, 'assignmentLanguage'));
         const rawId = that.request.query.fromLesson;
         const idText = Array.isArray(rawId) ? String(rawId[0] || '') : String(rawId || '');
         if (!idText) return;
         if (!ObjectId.isValid(idText)) throw new ValidationError('fromLesson');
         const lesson = await lessonEditDoc(that.args.domainId, that, new ObjectId(idText));
+        body.assignmentLanguage = await savedAssignmentLanguage(that.args.domainId, lesson);
+        body.assignmentFromLesson = body.assignmentLanguage ? lesson._id : null;
         const beginAt = moment(lesson.startAt).tz(that.user.timeZone || 'Asia/Shanghai');
         const endAt = moment(lesson.endAt).tz(that.user.timeZone || 'Asia/Shanghai');
         body.homeworkPrefill = {
@@ -4198,6 +4380,9 @@ export async function apply(ctx: Context) {
         const beginAt = new Date();
         if (canCreateHomework) body.hwAdd = {
             ...await homeworkAssignOptions(that.args.domainId),
+            assignmentLanguage: await homeworkProblemCourseLanguage(
+                that, that.args.domainId, queryOf(that, 'trid'), body.pdoc.docId,
+            ),
             beginText: timeText(beginAt, that.user.timeZone),
             endText: timeText(addOneMonth(beginAt), that.user.timeZone),
         };
@@ -4501,8 +4686,22 @@ export async function apply(ctx: Context) {
         if (that.request.body?.operation !== 'update') return;
         const jcLevels = parseJoycodeLevelIds(that.request.body?.joycodeLevels);
         const jcLang = normalizeJoycodeLang(that.request.body?.joycodeLang);
-        (that as any).homeworkExtraPatch = { joycodeLevels: jcLevels, joycodeLang: jcLang };
         const tid = that.args?.tid;
+        const domainId = that.domain._id;
+        const fromLesson = that.request.body?.assignmentFromLesson;
+        let sourceLanguage: AssignmentLanguage | undefined;
+        if (!tid && fromLesson) {
+            if (typeof fromLesson !== 'string' || !ObjectId.isValid(fromLesson)) throw new ValidationError('fromLesson');
+            const lesson = await lessonEditDoc(domainId, that, new ObjectId(fromLesson));
+            sourceLanguage = await savedAssignmentLanguage(domainId, lesson);
+        }
+        const requested = that.request.body?.assignmentLanguage;
+        const language = sourceLanguage || (requested !== undefined || !tid ? requireAssignmentLanguage(requested) : undefined);
+        (that as any).homeworkExtraPatch = {
+            joycodeLevels: jcLevels,
+            joycodeLang: jcLang,
+            ...(language ? { assignmentLanguage: language } : {}),
+        };
         if (!tid) return;
         try {
             const tdoc = await ContestModel.get(that.domain._id, tid);

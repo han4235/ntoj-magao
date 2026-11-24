@@ -336,7 +336,7 @@
   }
   .dtoj-hw-add-body { flex: 1; min-height: 0; overflow-y: auto; padding: 0 20px; }
   .dtoj-hw-add-field { display: flex; flex-direction: column; gap: 6px; flex: none; margin: 14px 0 0; color: var(--muted); font-size: 13px; font-weight: 700; }
-  .dtoj-hw-add-field input {
+  .dtoj-hw-add-field input, .dtoj-hw-add-field select {
     height: 42px;
     padding: 0 12px;
     border: 1px solid var(--line);
@@ -347,7 +347,7 @@
     font-size: 14px;
     font-weight: 600;
   }
-  .dtoj-hw-add-field input:focus,
+  .dtoj-hw-add-field input:focus, .dtoj-hw-add-field select:focus,
   .dtoj-hw-add-search:focus {
     outline: none;
     border-color: rgba(37, 99, 235, 0.45);
@@ -414,6 +414,14 @@
         <label class="dtoj-hw-add-field">作业标题
           <input type="text" name="title" value="{{ pdoc['title'] }}" maxlength="64" required>
         </label>
+        {% if hwAdd.assignmentLanguage %}
+        <input type="hidden" name="trid" value="{{ handler.request.query.trid }}">
+        <p class="dtoj-hw-add-when">所属训练语言 <b>{{ 'C++' if hwAdd.assignmentLanguage == 'cpp' else ('Python' if hwAdd.assignmentLanguage == 'python' else 'Scratch') }}</b></p>
+        {% else %}
+        <label class="dtoj-hw-add-field">所属训练语言
+          {% include "partials/assignment_language.html" %}
+        </label>
+        {% endif %}
         <p class="dtoj-hw-add-when">开始 <b>{{ hwAdd.beginText }}</b>（现在）· 截止 <b>{{ hwAdd.endText }}</b>（一个月后）</p>
         {% if hwAdd.objective %}
         {{ objectivePaperMode() }}

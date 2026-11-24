@@ -2,7 +2,8 @@ import $ from 'jquery';
 import { NamedPage } from 'vj/misc/Page';
 import { i18n, mongoId } from 'vj/utils';
 
-const page = new NamedPage('homework_main', async () => {
+const page = new NamedPage(['homework_main', 'dtoj_training', 'dtoj_training_python', 'dtoj_training_scratch'], async () => {
+  if (!document.querySelector('.dtoj-hw-page, .homework__list, [name="homework_display"]')) return;
   $('[name="filter-form"] select').on('change', () => {
     $('[name="filter-form"]').trigger('submit');
   });

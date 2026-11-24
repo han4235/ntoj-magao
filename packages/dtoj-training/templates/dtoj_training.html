@@ -99,42 +99,32 @@
   .dtoj-training-languages a:hover { color: var(--ink); background: rgba(255, 255, 255, 0.65); }
   .dtoj-training-languages a.is-on { color: #fff; background: var(--brand); box-shadow: 0 3px 9px rgba(28, 39, 64, 0.14); }
   .dtoj-training-languages a:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
-  .dtoj-train-head a.dtoj-train-new,
-  .dtoj-train-head a.dtoj-train-new:link,
-  .dtoj-train-head a.dtoj-train-new:visited,
-  .dtoj-train-head a.dtoj-train-new:hover,
-  .dtoj-train-head a.dtoj-train-new:active {
-    display: inline-flex;
-    align-items: center;
+  .dtoj-train-head-actions {
+    display: flex;
     flex: 0 0 auto;
-    min-height: 44px;
-    padding: 0 16px;
-    border-radius: 11px;
-    color: var(--brand-deep);
-    background: #fff;
-    font-size: 14px;
-    font-weight: 700;
-    text-decoration: none;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 10px;
+    margin-left: auto;
   }
-  .dtoj-train-head-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; justify-content: flex-end; gap: 10px; }
-  .dtoj-train-head-actions form { margin: 0; }
-  .dtoj-train-head-actions button.dtoj-train-new {
+  .dtoj-train a.dtoj-train-new {
     display: inline-flex;
     align-items: center;
-    min-height: 44px;
-    padding: 0 16px;
-    border: 1px solid #cbd8eb;
-    border-radius: 11px;
-    background: #fff;
-    color: #1e3a8a;
-    font: inherit;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 18px;
+    border-radius: 10px;
+    background: var(--brand);
+    color: #fff;
     font-size: 14px;
-    font-weight: 700;
-    cursor: pointer;
+    font-weight: 800;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
   }
-  .dtoj-train-head-actions button.dtoj-train-new:hover { border-color: #2563eb; background: #f4f7ff; color: #173b96; }
-  .dtoj-train-head-actions button.dtoj-train-new:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
-  .dtoj-train-head .dtoj-train-new:focus-visible,
+  .dtoj-train a.dtoj-train-new:hover { background: var(--brand-deep); }
+  .dtoj-train a.dtoj-train-new:focus-visible,
   .dtoj-course:focus-visible,
   .dtoj-facet a:focus-visible,
   .dtoj-train-search button:focus-visible {
@@ -144,8 +134,7 @@
   .dtoj-train-block h2 {
     margin: 0;
     color: var(--ink);
-    font-size: 22px;
-    font-weight: 800;
+    font: 800 20px/1.4 "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
     letter-spacing: -0.03em;
   }
   .dtoj-train-kicker {
@@ -475,8 +464,6 @@
     background: #f6f9fc;
     color: #3e4c63;
     font: inherit;
-    font-size: 13px;
-    font-weight: 700;
     cursor: pointer;
     transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
   }
@@ -531,26 +518,6 @@
     overflow: hidden;
   }
   .dtoj-roadmap-progress i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
-  .dtoj-roadmap-filter-link:link,
-  .dtoj-roadmap-filter-link:visited,
-  .dtoj-roadmap-filter-link:hover,
-  .dtoj-roadmap-filter-link:active {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    min-height: 32px;
-    padding: 0 12px;
-    border: 1px solid #cbd8eb;
-    border-radius: 999px;
-    background: #f4f7ff;
-    color: var(--brand-deep);
-    font-size: 12px;
-    font-weight: 700;
-    text-decoration: none;
-    white-space: nowrap;
-  }
-  .dtoj-roadmap-filter-link:hover { border-color: var(--brand); background: #e7eefb; }
-  .dtoj-roadmap-filter-link:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
   .dtoj-roadmap-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -732,6 +699,7 @@
     display: flex;
     align-items: center;
     flex: 0 0 auto;
+    min-width: 4.75em;
     min-height: 34px;
     margin: 0;
     color: var(--ink);
@@ -748,6 +716,12 @@
     transform: scale(1.06);
     transition: none;
   }
+  .dtoj-roadmap-tab,
+  .dtoj-facet a {
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 400;
+  }
   .dtoj-facet a:link,
   .dtoj-facet a:visited,
   .dtoj-facet a:hover,
@@ -760,49 +734,12 @@
     border-radius: 999px;
     background: #fff;
     color: var(--ink);
-    font-size: 14px;
-    font-weight: 400;
     text-decoration: none;
   }
   .dtoj-facet a:hover { background: #e7eefb; }
   .dtoj-facet a.on,
   .dtoj-facet a.on:hover { background: var(--brand); color: #fff; }
   .dtoj-facet a span { font-weight: 400; font-variant-numeric: tabular-nums; }
-  .dtoj-course-board.is-python .dtoj-python-filter-panel {
-    display: grid;
-    gap: 0;
-    margin-top: 18px;
-    padding: 4px 18px;
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    background: #f3f7fb;
-  }
-  .dtoj-course-board.is-python .dtoj-facet { align-items: center; gap: 18px; margin-top: 0; padding: 14px 0; }
-  .dtoj-course-board.is-python .dtoj-facet + .dtoj-facet { border-top: 1px solid rgba(118, 139, 160, 0.2); }
-  .dtoj-course-board.is-python .dtoj-facet-label {
-    width: 76px;
-    min-height: 0;
-    color: #596b80;
-    font-size: 13px;
-    font-weight: 800;
-  }
-  .dtoj-course-board.is-python .dtoj-facet-row { gap: 8px; }
-  .dtoj-course-board.is-python .dtoj-facet a:link,
-  .dtoj-course-board.is-python .dtoj-facet a:visited,
-  .dtoj-course-board.is-python .dtoj-facet a:hover,
-  .dtoj-course-board.is-python .dtoj-facet a:active {
-    min-height: 36px;
-    padding: 0 13px;
-    border: 1px solid #dce5ee;
-    background: #fff;
-    color: #34465d;
-    font-size: 13px;
-    font-weight: 650;
-  }
-  .dtoj-course-board.is-python .dtoj-facet a:hover { border-color: #a9bfd7; background: #f8fbff; }
-  .dtoj-course-board.is-python .dtoj-facet a.on,
-  .dtoj-course-board.is-python .dtoj-facet a.on:hover { border-color: var(--brand); background: var(--brand); color: #fff; }
-  .dtoj-course-board.is-python .dtoj-facet a span { opacity: 0.76; }
   .dtoj-train-search {
     display: flex;
     flex-wrap: wrap;
@@ -835,16 +772,21 @@
   .dtoj-train-search input::placeholder { color: #5f6b7a; }
   .dtoj-train-search input::selection { background: #dbe7ff; color: var(--ink); }
   .dtoj-train-search button {
-    min-height: 40px;
-    padding: 0 18px;
-    border: 0;
-    border-radius: 10px;
+    min-height: 34px;
+    padding: 0 14px;
+    border: 1px solid var(--brand);
+    border-radius: 999px;
     background: var(--brand);
     color: #fff;
-    font-weight: 800;
+    box-shadow: 0 4px 10px rgba(37, 99, 235, .16);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
     cursor: pointer;
   }
-  .dtoj-train-search button:hover { background: var(--brand-deep); }
+  .dtoj-train-search button:hover { border-color: var(--brand-deep); background: var(--brand-deep); }
+  .dtoj-train-search button:active { transform: translateY(1px); }
   .dtoj-train-count { margin: 0 0 0 auto; color: var(--muted); font-size: 14px; font-weight: 700; }
   .dtoj-train-pages {
     display: flex;
@@ -901,8 +843,6 @@
     .dtoj-learn.is-scroll { display: flex; }
     .dtoj-learn.is-scroll .dtoj-course { flex-basis: 86%; }
     .dtoj-facet { flex-direction: column; gap: 8px; }
-    .dtoj-course-board.is-python .dtoj-facet { align-items: flex-start; }
-    .dtoj-course-board.is-python .dtoj-facet-label { width: auto; min-height: 24px; }
     .dtoj-train-count { margin-left: 0; }
     .dtoj-train-pages { align-items: flex-start; }
     .dtoj-train .pager { margin-left: 0; justify-content: flex-start; }
@@ -976,7 +916,6 @@
                 <span class="dtoj-roadmap-progress"><b><i style="width: {{ lv.progress }}%"></i></b><span>{{ lv.doneProblems }} / {{ lv.totalProblems }}（{{ lv.progress }}%）</span></span>
                 {% endif %}
               </div>
-              <a class="dtoj-roadmap-filter-link" href="{{ url(trainingRoute, query={gesp: lv.level}) }}#dtoj-course-board" data-roadmap-filter="{{ lv.level }}">在全部课程中筛选本级</a>
             </div>
             {% if lv.chapters and lv.chapters.length %}
             <div class="dtoj-roadmap-grid">
@@ -1009,10 +948,9 @@
         </div>
       </section>
       {% endif %}
-      <section class="dtoj-train-block dtoj-course-board{% if language == 'python' %} is-python{% endif %}" id="dtoj-course-board">
+      <section class="dtoj-train-block dtoj-course-board" id="dtoj-course-board">
         <h2>全部课程</h2>
         <p>{{ boardDescription }}</p>
-        {% if language == 'python' %}<div class="dtoj-python-filter-panel">{% endif %}
         <div class="dtoj-facet">
           <p class="dtoj-facet-label">{{ directionLabel }}</p>
           <div class="dtoj-facet-row{% if canSort %} is-sortable{% endif %}" data-sort="direction">
@@ -1050,7 +988,6 @@
           </div>
         </div>
         {% endif %}
-        {% if language == 'python' %}</div>{% endif %}
         <form method="get" class="dtoj-train-search">
           {% if direction %}<input type="hidden" name="direction" value="{{ direction }}">{% endif %}
           {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
@@ -1081,6 +1018,11 @@
         </div>
         {% endif %}
       </section>
+      {% if trainingHomework %}
+        {% set homeworkList = trainingHomework %}
+        {% set homeworkEmbedded = true %}
+        {% include "dtoj_homework_sections.html" %}
+      {% endif %}
       <script>
         function setupCourseBriefScroll(root) {
           var scope = root || document;
@@ -1174,15 +1116,6 @@
               window.location.href = fallback;
             }).then(function () {
               busy = false;
-            });
-          }
-          var roadmapEl = document.getElementById('dtoj-gesp-roadmap');
-          if (roadmapEl) {
-            roadmapEl.addEventListener('click', function (event) {
-              var link = event.target.closest ? event.target.closest('[data-roadmap-filter]') : null;
-              if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-              event.preventDefault();
-              load(link.href.split('#')[0], true);
             });
           }
           board.addEventListener('click', function (event) {

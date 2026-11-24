@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DtojDataHandler, DtojPageHandler, queryString } from 'dtoj-ui';
+import { DtojDataHandler, DtojPageHandler, loadTrainingHomework, queryString } from 'dtoj-ui';
 import {
     AccessDeniedError, Context, db, DomainModel, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
@@ -1269,14 +1269,15 @@ class ScratchTrainingHandler extends DtojDataHandler {
         const countOf = (list: string[], name: string) => list.filter((item) => item === name).length;
         this.view('dtoj_training', {
             pageName: 'dtoj_training_scratch',
+            trainingHomework: await loadTrainingHomework(this, domainId, 'scratch'),
             language: 'scratch',
             trainingTitle: 'Scratch训练',
             trainingDescription: '从角色、事件和运动积木开始，一课做一个小作品。',
-            boardDescription: '按年级和课程层次筛选图形化课程。',
-            directionLabel: '年级',
-            kindLabel: '层次',
-            directionAllLabel: '全部年级',
-            kindAllLabel: '全部层次',
+            boardDescription: '按学习阶段和课程主题筛选图形化课程。',
+            directionLabel: '学习阶段',
+            kindLabel: '课程主题',
+            directionAllLabel: '全部阶段',
+            kindAllLabel: '全部主题',
             unclassifiedLabel: '',
             trainingRoute: 'dtoj_scratch_training',
             cppTrainingUrl: this.url('training_main'),

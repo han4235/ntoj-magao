@@ -17,13 +17,17 @@ class OjimportCspjTests(unittest.TestCase):
     def test_gesp_tag_normalization_remains_compatible(self):
         self.assertEqual(
             normalize_tags(['动态规划', '背包', '官方真题'], 4),
-            ['动态规划', '背包', '官方真题', 'GESP四级'],
+            ['线性DP', '动态规划', '官方真题', 'GESP四级'],
+        )
+        self.assertEqual(
+            normalize_tags(['01背包', '动态规划', '官方真题'], 6),
+            ['01背包', '动态规划', '官方真题', 'GESP六级'],
         )
 
     def test_cspj_tags_keep_contest_markers_and_knowledge_tags(self):
         self.assertEqual(
             normalize_tags(['CSP-J', '枚举', '模拟', '官方真题'], None, 'CSP-J'),
-            ['枚举', '模拟', 'CSP-J', '官方真题'],
+            ['暴力枚举', '简单模拟', '枚举', '模拟', 'CSP-J', '官方真题'],
         )
 
     def test_cspj_level_must_be_null_and_gesp_level_stays_normalized(self):
@@ -43,12 +47,20 @@ class OjimportCspjTests(unittest.TestCase):
             with self.subTest(tags=tags, level=level), self.assertRaises(ValueError):
                 normalize_tags(tags, level, contest_type)
 
-    def test_cspj_metadata_overrides_algorithm_major_direction(self):
-        result = plan(['图论', '最短路', 'CSP-J', '官方真题'], '最短路题')
+    def test_cspj_routes_to_canonical_19_courses_and_dual_routes_with_year(self):
+        result = plan(['单源最短路', '图论', 'CSP-J', '官方真题'], '最短路题')
         self.assertEqual(len(result), 1)
-        self.assertEqual(result[0]['course'], '图论')
-        self.assertEqual(result[0]['direction'], 'CSP-J')
-        self.assertEqual(result[0]['algo'], ['图论', '最短路'])
+        self.assertEqual(result[0]['course'], '图论基础')
+        self.assertEqual(result[0]['chapter'], '单源最短路')
+        self.assertEqual(result[0]['direction'], 'CSP-S')
+        self.assertEqual(result[0]['algo'], ['单源最短路'])
+
+        dual = plan(['单源最短路', '图论', 'CSP-J', '官方真题'], 'CSP-J 2024 最短路题')
+        self.assertEqual(len(dual), 2)
+        self.assertEqual(dual[0]['course'], '图论基础')
+        self.assertEqual(dual[1]['course'], 'CSP-J复赛')
+        self.assertEqual(dual[1]['chapter'], '2024年 CSP-J复赛')
+        self.assertEqual(dual[1]['direction'], 'CSP-J')
 
     def test_validate_programming_difficulty_enforces_range_reason_and_gesp_caps(self):
         reason = '一维数组模拟，直接循环计数，对标 P1980'

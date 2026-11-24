@@ -1,14 +1,13 @@
 """入库后按标签归入青石训练课程（steps/12-training.md 的落地实现）。
 
-路由：`GESP{n}级理论` → `GESP{n}级理论训练`（章节=认证场次）；
-`官方真题` + `GESP{n}级` → `GESP{n}级真题训练`（章节=算法大类）；
-`CIE/GESP` + `Python{n}级` + 考试年月 → `{来源} Python {n}级考试训练`（章节=年月）；
-其余 → 算法专题课程（课程=算法大类标签）。
-
-章节命名分两套体系：`GESP真题训练` / `理论训练` 的章节是扁平知识点与认证场次，缺则新建；
-`算法专题` / `基础入门` 的章节是教材小节名（如 `基础(二) 第九章 动态规划背包问题`），
-只按子类标签在既有章节里做字面匹配，匹配不到或匹配到多章（有歧义）就不归类，
-避免造出与教材编排不一致的裸话题章节。
+路由：
+- `CIE/GESP` + `Python{n}级` + 考试年月 → `{来源} Python {n}级考试训练`（章节=年月）；
+- 其他带 `Python` / `Python*` 标签的题不归入 C++ 课程；
+- `GESP{n}级理论` → `GESP{n}级理论训练`（章节=认证场次或模拟卷）；
+- 所有 C++ 编程题（含 GESP 真题/练习、CSP-J/S、NOIP 及超纲题）统一经 `route_cpp_course`
+  1:1 归入「5 阶段 · 19 门标准 C++ 课程」对应标准章节，缺课程/缺章节自动按标准章节顺序建立，
+  同章内题目按 `difficulty` 升序插入（未标难度排末尾）；
+- 带 `官方真题` + `CSP-J`/`CSP-S` 且可提取年份的题，额外双路由进 `CSP-J复赛` / `CSP-S复赛`。
 
 容器内走 `HYDRO_MONGO_URI` + pymongo；本机无该变量时回落 `docker exec oj-mongo mongosh`。
 路由规则（`plan`）不含任何数据库依赖，本机 `scripts/classify_training.py` 直接复用这一份。
@@ -16,9 +15,12 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
+
+from app.tag_taxonomy import COURSE_BY_TITLE, route_cpp_course
 
 DOMAIN = 'system'
 OWNER = 3
@@ -30,6 +32,7 @@ LEVEL_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级$')
 THEORY_TITLE_RE = re.compile(r'^GESP(20\d{2})(\d{2})([一二三四五六七八])级客观题(模拟题)?')
 PYTHON_LEVEL_RE = re.compile(r'^Python([一二三四五六七八])级$')
 EXAM_PERIOD_RE = re.compile(r'^((?:19|20)\d{2})年(0?[1-9]|1[0-2])月$')
+YEAR_RE = re.compile(r'(?<!\d)(20\d{2})(?!\d)')
 SKIP_TAGS = {'官方真题', '其他', '理论', 'CSP-J', 'CSP-S', 'CIE', 'GESP'}
 
 # 子类标签 → 大类标签；表外的标签本身即大类
@@ -53,13 +56,24 @@ ACTION_LABEL = {'created': '新建课程+章节', 'chapter': '新建章节', 'ap
 EDU_KINDS = {'算法专题', '基础入门'}
 
 
-def plan(tags: list[str], title: str) -> list[dict]:
-    """标签 → [{course, kind, direction, chapter, major, algo}]。
+def _extract_year(clean_tags: list[str], title: str) -> str | None:
+    """从标签或标题中提取 4 位年份（20xx）。"""
+    for t in clean_tags:
+        m = YEAR_RE.search(t)
+        if m:
+            return m.group(1)
+    m = YEAR_RE.search(title or '')
+    return m.group(1) if m else None
 
-    一道题最多归一门算法课程（站内现状：非 GESP 课程之间不重复）；
-    带 CIE/GESP 来源、Python 级别和考试年月的题进入对应 Python 综合考级课程；
-    其他带 `GESP{n}级` 等级标签的题归入 `GESP{n}级真题训练`。
-    `chapter` 对教材类课程只是候选话题名，落库前还要在既有章节里解析（见 `resolve_chapter`）。
+
+def plan(tags: list[str], title: str) -> list[dict]:
+    """标签 → [{course, kind, direction, chapter, ...}]。
+
+    - CIE/GESP + Python{n}级 + 考试年月 → `{来源} Python {n}级考试训练`；
+    - 其余 Python 标签题 → `[]`；
+    - `GESP{n}级理论` → `GESP{n}级理论训练`；
+    - 所有 C++ 编程题经 `route_cpp_course` 1:1 归入 5 阶段 19 门标准课程；
+    - `官方真题` + `CSP-J`/`CSP-S` 且带年份的题额外双路由进 `CSP-J复赛` / `CSP-S复赛`。
     """
     clean_tags = [str(t).strip() for t in tags]
     python_level = next((m for t in clean_tags if (m := PYTHON_LEVEL_RE.match(t))), None)
@@ -76,8 +90,6 @@ def plan(tags: list[str], title: str) -> list[dict]:
         return []
 
     theory = next((m for t in clean_tags if (m := THEORY_TAG_RE.match(t))), None)
-    level = next((m for t in clean_tags if (m := LEVEL_TAG_RE.match(t))), None)
-
     if theory:
         course = f'GESP{theory.group(1)}级理论训练'
         chapter = '模拟卷'
@@ -87,25 +99,43 @@ def plan(tags: list[str], title: str) -> list[dict]:
         return [{'course': course, 'kind': 'GESP理论训练', 'direction': 'GESP',
                  'chapter': chapter, 'major': '', 'algo': []}]
 
-    algo = [t for t in clean_tags if t not in SKIP_TAGS
-            and not LEVEL_TAG_RE.match(t) and not THEORY_TAG_RE.match(t)]
-    if not algo:
-        return []
-    major = SUBCLASS_MAJOR.get(algo[0], algo[0])
-    chapter = next((t for t in algo if SUBCLASS_MAJOR.get(t) == major), major)
+    targets: list[dict] = []
+    r = route_cpp_course(clean_tags)
+    if r:
+        targets.append({
+            'course': r['course'],
+            'kind': r['kind'],
+            'direction': r['direction'],
+            'chapter': r['chapter'],
+            'chapter_idx': r['chapter_idx'],
+            'course_chapters': r['course_chapters'],
+            'major': r['umbrella'],
+            'algo': [r['primary_tag']],
+        })
 
-    # 等级标签即定课：入库的题若已判为 GESP{n} 级，就归 GESP{n}级真题训练；
-    # 不因模型漏标 `官方真题` 而改道去算法课（站内 198 道带等级标签的题里 197 道另带该标签）。
-    if level:
-        return [{'course': f'GESP{level.group(1)}级真题训练', 'kind': 'GESP真题训练',
-                 'direction': 'GESP', 'chapter': major, 'major': major, 'algo': algo}]
-    direction = 'CSP-S' if 'CSP-S' in clean_tags else (
-        'CSP-J' if 'CSP-J' in clean_tags else (
-            'CSP-S' if major in CSP_S_MAJORS else 'CSP-J'
-        )
-    )
-    return [{'course': major, 'kind': '算法专题', 'direction': direction,
-             'chapter': chapter, 'major': major, 'algo': algo}]
+    if '官方真题' in clean_tags and ('CSP-J' in clean_tags or 'CSP-S' in clean_tags):
+        year = _extract_year(clean_tags, title)
+        if year:
+            if 'CSP-J' in clean_tags:
+                targets.append({
+                    'course': 'CSP-J复赛',
+                    'kind': '真题训练',
+                    'direction': 'CSP-J',
+                    'chapter': f'{year}年 CSP-J复赛',
+                    'major': '',
+                    'algo': [],
+                })
+            if 'CSP-S' in clean_tags:
+                targets.append({
+                    'course': 'CSP-S复赛',
+                    'kind': '真题训练',
+                    'direction': 'CSP-S',
+                    'chapter': f'{year}年复赛',
+                    'major': '',
+                    'algo': [],
+                })
+
+    return targets
 
 
 def python_exam_target(source_tag: str, python_level_tag: str, exam_period_tag: str) -> dict | None:
@@ -256,7 +286,33 @@ def read_course_chapters(course: str) -> list[str] | None:
     return _course_chapters_mongosh(course)
 
 
-def _merge_pymongo(doc: dict, course: str, kind: str, direction: str, chapter: str) -> dict:
+def _diff_key(d) -> float | int:
+    if isinstance(d, (int, float)) and not isinstance(d, bool) and math.isfinite(d) and d > 0:
+        return d
+    return 9999
+
+
+def _insert_chapter_node(dag: list[dict], node: dict, course_chapters: list[str] | None) -> None:
+    chapter = node.get('title')
+    if course_chapters and chapter in course_chapters:
+        target_idx = course_chapters.index(chapter)
+        order_map = {ch: idx for idx, ch in enumerate(course_chapters)}
+        for i, existing in enumerate(dag):
+            ex_idx = order_map.get(existing.get('title'))
+            if ex_idx is not None and ex_idx > target_idx:
+                dag.insert(i, node)
+                return
+    dag.append(node)
+
+
+def _merge_pymongo(
+    doc: dict,
+    course: str,
+    kind: str,
+    direction: str,
+    chapter: str,
+    course_chapters: list[str] | None = None,
+) -> dict:
     from pymongo import MongoClient
 
     doc_id = doc['docId']
@@ -289,37 +345,68 @@ def _merge_pymongo(doc: dict, course: str, kind: str, direction: str, chapter: s
             )
             return {'action': 'created', 'nid': 1, 'course': course, 'chapter': chapter}
 
-        # 章节已存在 → 原子追加，未变动即已在章节内
-        res = coll.update_one(
-            {'_id': t['_id'], 'dag.title': chapter},
-            {'$addToSet': {'dag.$.pids': doc_id}},
-        )
-        if res.matched_count:
-            action = 'appended' if res.modified_count else 'skip'
-            nid = next(n['_id'] for n in t['dag'] if n['title'] == chapter)
-            return {'action': action, 'nid': nid, 'course': course, 'chapter': chapter}
-
         dag = list(t.get('dag') or [])
-        nid = max([int(n.get('_id') or 0) for n in dag] + [0]) + 1
-        dag.append({'_id': nid, 'title': chapter, 'requireNids': [], 'pids': [doc_id]})
+        node = next((n for n in dag if n.get('title') == chapter), None)
+        if node is None:
+            nid = max([int(n.get('_id') or 0) for n in dag] + [0]) + 1
+            new_node = {'_id': nid, 'title': chapter, 'requireNids': [], 'pids': [doc_id]}
+            _insert_chapter_node(dag, new_node, course_chapters)
+            coll.update_one({'_id': t['_id']}, {'$set': {'dag': dag}})
+            return {'action': 'chapter', 'nid': nid, 'course': course, 'chapter': chapter}
+
+        nid = node.get('_id')
+        pids = list(node.get('pids') or [])
+        if int(doc_id) in [int(x) for x in pids]:
+            return {'action': 'skip', 'nid': nid, 'course': course, 'chapter': chapter}
+
+        ids = list(dict.fromkeys([int(x) for x in pids] + [int(doc_id)]))
+        diff_map: dict[int, float | int] = {}
+        for p in coll.find(
+            {'domainId': DOMAIN, 'docType': PROBLEM_DOC_TYPE, 'docId': {'$in': ids}},
+            {'docId': 1, 'difficulty': 1},
+        ):
+            diff_map[int(p['docId'])] = _diff_key(p.get('difficulty'))
+
+        new_diff = diff_map.get(int(doc_id), 9999)
+        pos = next((i for i, pid in enumerate(pids) if diff_map.get(int(pid), 9999) > new_diff), -1)
+        if pos < 0:
+            pids.append(doc_id)
+        else:
+            pids.insert(pos, doc_id)
+        node['pids'] = pids
         coll.update_one({'_id': t['_id']}, {'$set': {'dag': dag}})
-        return {'action': 'chapter', 'nid': nid, 'course': course, 'chapter': chapter}
+        return {'action': 'appended', 'nid': nid, 'course': course, 'chapter': chapter}
     finally:
         client.close()
 
 
-def merge_course(doc: dict, course: str, kind: str, direction: str, chapter: str) -> dict:
-    """查/建课程与章节，追加 docId，返回动作描述。"""
+def merge_course(
+    doc: dict,
+    course: str,
+    kind: str,
+    direction: str,
+    chapter: str,
+    course_chapters: list[str] | None = None,
+) -> dict:
+    """查/建课程与章节，按标准章节顺序与难度升序写入 docId，返回动作描述。"""
     if _mongo_uri():
-        return _merge_pymongo(doc, course, kind, direction, chapter)
-    return _merge_mongosh(doc, course, kind, direction, chapter)
+        return _merge_pymongo(doc, course, kind, direction, chapter, course_chapters=course_chapters)
+    return _merge_mongosh(doc, course, kind, direction, chapter, course_chapters=course_chapters)
 
 
-def _merge_mongosh(doc: dict, course: str, kind: str, direction: str, chapter: str) -> dict:
+def _merge_mongosh(
+    doc: dict,
+    course: str,
+    kind: str,
+    direction: str,
+    chapter: str,
+    course_chapters: list[str] | None = None,
+) -> dict:
     js = f"""
 const domainId = {json.dumps(DOMAIN)};
 const course = {json.dumps(course, ensure_ascii=False)};
 const chapter = {json.dumps(chapter, ensure_ascii=False)};
+const courseChapters = {json.dumps(list(course_chapters or []), ensure_ascii=False)};
 const docId = {json.dumps(doc['docId'])};
 const kind = {json.dumps(kind, ensure_ascii=False)};
 const direction = {json.dumps(direction, ensure_ascii=False)};
@@ -348,7 +435,17 @@ if (!t) {{
   if (!node) {{
     nid = dag.reduce((m, n) => Math.max(m, Number(n._id) || 0), 0) + 1;
     node = {{ _id: nid, title: chapter, requireNids: [], pids: [docId] }};
-    dag.push(node);
+    const targetIdx = courseChapters.indexOf(chapter);
+    if (targetIdx >= 0) {{
+      const pos = dag.findIndex(n => {{
+        const exIdx = courseChapters.indexOf(n.title);
+        return exIdx >= 0 && exIdx > targetIdx;
+      }});
+      if (pos < 0) dag.push(node);
+      else dag.splice(pos, 0, node);
+    }} else {{
+      dag.push(node);
+    }}
     action = 'chapter';
   }} else {{
     nid = node._id;
@@ -416,7 +513,7 @@ def classify(
             if target['kind'] == 'Python考级综合训练' and chapters_of(course) is None:
                 lines.append(f'{key} ⊘ 未归类：Python 考级综合训练「{course}」不存在，请先建立对应课程')
                 continue
-            if target['kind'] in EDU_KINDS:
+            if target['kind'] in EDU_KINDS and not target.get('course_chapters') and course not in COURSE_BY_TITLE:
                 chapters = chapters_of(course)
                 if chapters is None:
                     lines.append(f'{key} ⊘ 未归类：教材类课程「{course}」不存在，不自动新建')
@@ -435,7 +532,14 @@ def classify(
                 lines.append(f"[dry-run] {key} → {course} / {target['chapter']}"
                              f"（{target['kind']} / {target['direction']}）")
                 continue
-            r = merge_course(doc, course, target['kind'], target['direction'], target['chapter'])
+            r = merge_course(
+                doc,
+                course,
+                target['kind'],
+                target['direction'],
+                target['chapter'],
+                course_chapters=target.get('course_chapters'),
+            )
             lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}")
     return lines
 

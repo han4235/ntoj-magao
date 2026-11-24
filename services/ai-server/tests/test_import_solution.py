@@ -257,6 +257,107 @@ class ImportSolutionTests(unittest.TestCase):
             self.assertFalse(created)
             self.assertIsNone(psid)
 
+    def test_cpp_pass2_calibrates_fine_grained_tags_and_writes_back_yaml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / 'work_aip000004_pdf'
+            (work / 'testdata').mkdir(parents=True)
+            (work / 'problem.yaml').write_text(
+                'pid: aip000004\ntitle: "背包示例"\ntag:\n  - "模拟"\n  - "循环"\n  - "官方真题"\n  - "GESP四级"\ndifficulty: 2\n',
+                encoding='utf-8',
+            )
+            (work / 'problem_zh.md').write_text('# 背包示例\n给定物品体积与价值求最大价值\n', encoding='utf-8')
+            (work / 'std.cpp').write_text(
+                '#include <bits/stdc++.h>\nusing namespace std;\nint main(){return 0;}\n',
+                encoding='utf-8',
+            )
+
+            sol_md = _VALID_CPP_SOLUTION.replace('aip000001', 'aip000004')
+            llm = _FakeLlm([
+                sol_md,
+                sol_md,
+                json.dumps({
+                    'primary_tag': '01背包',
+                    'tags': ['01背包', '单层循环', '一维数组'],
+                    'gesp_level': 6,
+                    'difficulty_reason': '标准 01 背包模型，属 GESP 六级核心 DP，难度 3',
+                    'difficulty': 3,
+                }, ensure_ascii=False),
+            ])
+            ctx = SkillContext('job-4', root, {}, llm)
+            logs: list[str] = []
+            warnings: list[str] = []
+            solutions = asyncio.run(
+                enrich_work_dirs_with_solutions(ctx, [work], 'cpp', '背包题面', logs, warnings),
+            )
+
+            self.assertEqual(warnings, [])
+            self.assertIn('aip000004', solutions)
+            self.assertEqual(solutions['aip000004']['difficulty'], 3)
+            self.assertEqual(solutions['aip000004']['gespLevel'], 6)
+            self.assertEqual(solutions['aip000004']['tags'], ['01背包', '动态规划', '官方真题', 'GESP六级'])
+            yaml_after = (work / 'problem.yaml').read_text(encoding='utf-8')
+            self.assertIn('difficulty: 3', yaml_after)
+            self.assertIn('"01背包"', yaml_after)
+            self.assertIn('"动态规划"', yaml_after)
+            self.assertIn('"官方真题"', yaml_after)
+            self.assertIn('"GESP六级"', yaml_after)
+            self.assertNotIn('"单层循环"', yaml_after)
+            self.assertNotIn('"模拟"', yaml_after)
+            self.assertNotIn('"GESP四级"', yaml_after)
+
+    def test_cpp_pass2_retries_on_invalid_tag_and_clears_gesp_for_out_of_syllabus(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            work = root / 'work_aip000005_pdf'
+            (work / 'testdata').mkdir(parents=True)
+            (work / 'problem.yaml').write_text(
+                'pid: aip000005\ntitle: "区间维护"\ntag:\n  - "图论"\n  - "GESP八级"\ndifficulty: 5\n',
+                encoding='utf-8',
+            )
+            (work / 'problem_zh.md').write_text('# 区间维护\n动态区间修改与查询\n', encoding='utf-8')
+            (work / 'std.cpp').write_text(
+                '#include <bits/stdc++.h>\nusing namespace std;\nint main(){return 0;}\n',
+                encoding='utf-8',
+            )
+
+            sol_md = _VALID_CPP_SOLUTION.replace('aip000001', 'aip000005')
+            llm = _FakeLlm([
+                sol_md,
+                sol_md,
+                json.dumps({
+                    'primary_tag': '量子退火大法',
+                    'tags': ['量子退火大法'],
+                    'gesp_level': None,
+                    'difficulty_reason': '自造非法标签应触发重试',
+                    'difficulty': 6,
+                }, ensure_ascii=False),
+                json.dumps({
+                    'primary_tag': '线段树基础',
+                    'tags': ['线段树基础'],
+                    'gesp_level': None,
+                    'difficulty_reason': '懒标记线段树超出 GESP 八级大纲，难度 6',
+                    'difficulty': 6,
+                }, ensure_ascii=False),
+            ])
+            ctx = SkillContext('job-5', root, {}, llm)
+            logs: list[str] = []
+            warnings: list[str] = []
+            solutions = asyncio.run(
+                enrich_work_dirs_with_solutions(ctx, [work], 'cpp', '区间维护题面', logs, warnings),
+            )
+
+            self.assertEqual(warnings, [])
+            self.assertEqual(len(llm.calls), 4)
+            self.assertIsNone(solutions['aip000005']['gespLevel'])
+            self.assertEqual(solutions['aip000005']['difficulty'], 6)
+            self.assertEqual(solutions['aip000005']['tags'], ['线段树基础', '数据结构'])
+            yaml_after = (work / 'problem.yaml').read_text(encoding='utf-8')
+            self.assertIn('difficulty: 6', yaml_after)
+            self.assertIn('"线段树基础"', yaml_after)
+            self.assertIn('"数据结构"', yaml_after)
+            self.assertNotIn('"GESP八级"', yaml_after)
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -9,6 +9,7 @@ from app.ojimport_spec import (
     strip_official_difficulty_marker,
     validate_programming_difficulty,
 )
+from app.tag_taxonomy import resolve_knowledge_tags
 from app.python_testdata_run import run_python_testdata_pipeline
 from app.testdata_run import build_testdata_config, normalize_total_cases
 from app.skills.base import SkillResult
@@ -74,9 +75,13 @@ def normalize_python_item(item) -> tuple[dict, list[str]]:
             samples.append((inp, out, explanation))
 
     raw_tags = item.get('tags') if isinstance(item.get('tags'), list) else []
-    tags = list(dict.fromkeys(str(tag).strip() for tag in raw_tags if str(tag).strip()))[:5]
-    if not tags:
-        issues.append('tags 至少包含一个知识点标签')
+    tags, tag_issues = resolve_knowledge_tags(
+        raw_tags,
+        primary_tag=str(item.get('primary_tag') or '').strip() or None,
+        language='python',
+        max_tags=4,
+    )
+    issues.extend(tag_issues)
 
     difficulty, diff_issues = validate_programming_difficulty(
         item.get('difficulty'),

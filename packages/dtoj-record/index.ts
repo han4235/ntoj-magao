@@ -131,11 +131,16 @@ class DtojRecordHandler extends DtojDataHandler {
     @param('fullStatus', Types.Boolean, true)
     @param('tid', Types.ObjectId, true)
     @param('trid', Types.ObjectId, true)
+    @param('tab', Types.String, true)
     async get(
         domainId: string, page = 1, pid?: string | number,
         uidOrName?: string, lang?: string, status?: number, source?: string,
-        fullStatus = false, tid?: ObjectId, trid?: ObjectId,
+        fullStatus = false, tid?: ObjectId, trid?: ObjectId, tab = '',
     ) {
+        const pageSize = 50;
+        const tabbed = !pid && !tid && !trid && !fullStatus;
+        const activeTab = tabbed && (tab === 'python' || tab === 'scratch') ? tab : 'programming';
+        const offset = (page - 1) * pageSize;
         const q: any = {};
         let invalid = false;
         if (uidOrName) {
@@ -204,13 +209,11 @@ class DtojRecordHandler extends DtojDataHandler {
         if (!artworkOnly && artworkIds.length && q.pid == null) q.pid = { $nin: artworkIds };
         const projection: Record<string, 1> = {};
         for (const key of RecordModel.PROJECTION_LIST) projection[key] = 1;
-        const [rdocs, rpcount] = invalid || artworkOnly
+        const [rdocs, rpcount] = invalid || artworkOnly || activeTab !== 'programming'
             ? [[], 0]
-            : await this.paginate(
-                RecordModel.getMulti(domainId, q).sort('_id', -1).project(projection),
-                page,
-                'record',
-            );
+            : tabbed
+                ? await db.paginate(RecordModel.getMulti(domainId, q).sort('_id', -1).project(projection), page, pageSize)
+                : await this.paginate(RecordModel.getMulti(domainId, q).sort('_id', -1).project(projection), page, 'record');
         const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id;
         const contextIds = fullStatus ? [] : rdocs
             .filter((row) => row.contest && (!row.submissionOrigin
@@ -316,7 +319,7 @@ class DtojRecordHandler extends DtojDataHandler {
             : (q.uid === undefined || q.uid === this.user._id ? [this.user._id] : []);
         let artworkRows: any[] = [];
         let artworkTotal = 0;
-        let showTurtleArtworkList = problemRecordList && isTurtleProblem;
+        let showTurtleArtworkList = activeTab === 'python' || (problemRecordList && isTurtleProblem);
         let scratchSubmissionRows: any[] = [];
         let scratchSubmissionTotal = 0;
         let showScratchSubmissionList = false;
@@ -359,7 +362,7 @@ class DtojRecordHandler extends DtojDataHandler {
                     }),
                 };
             });
-        } else if (!fullStatus && !invalid && !problemRecordList) {
+        } else if (activeTab === 'python' && !invalid) {
             // Turtle 作品保存在独立集合，不会出现在 Hydro 的自动评测记录集合中。
             // 普通评测记录页按当前提交者/题目/来源筛选后，另列最近保存的作品。
             const selectedPid = isTurtleProblem ? pdocForView.docId : undefined;
@@ -368,7 +371,8 @@ class DtojRecordHandler extends DtojDataHandler {
                     uid: typeof q.uid === 'number' ? q.uid : undefined,
                     pid: selectedPid,
                     source: src === 'practice' || src === 'contest' ? src : undefined,
-                    limit: 100,
+                    limit: pageSize,
+                    offset,
                 });
                 const submissions = result.rows;
                 artworkTotal = result.total;
@@ -452,108 +456,106 @@ class DtojRecordHandler extends DtojDataHandler {
                 }
             }
         }
-        if (!fullStatus && !invalid && !problemRecordList && !pdocForView) {
-            // Scratch 作品使用单独的提交集合；只列已提交版本，不显示学生自动保存的草稿。
-            // 文件接口只允许作品本人或课程管理者访问，因此没有课程管理权限时仅显示本人记录。
-            const canViewAllScratchSubmissions = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
-            if (canViewAllScratchSubmissions || q.uid === undefined || q.uid === this.user._id) {
-                const scratchQuery: Record<string, any> = {
-                    domainId,
-                    status: { $in: ['submitted', 'approved', 'revise', 'superseded'] },
-                };
-                if (typeof q.uid === 'number') scratchQuery.uid = q.uid;
-                else if (!canViewAllScratchSubmissions) scratchQuery.uid = this.user._id;
-                const scratchSubmissions = db.collection<any>('dtoj_scratch_submission' as any);
-                const [submissions, total] = await Promise.all([
-                    scratchSubmissions.find(scratchQuery).sort({ createdAt: -1, _id: -1 }).limit(100).toArray(),
-                    scratchSubmissions.countDocuments(scratchQuery),
-                ]);
-                scratchSubmissionTotal = total;
-                showScratchSubmissionList = true;
-                if (submissions.length) {
-                    const tids = [...new Map(submissions.map((row: any) => [row.tid.toHexString(), row.tid])).values()];
-                    const lessonIds = [...new Map(submissions.map((row: any) => [row.lessonId.toHexString(), row.lessonId])).values()];
-                    const uids = [...new Set(submissions.map((row: any) => row.uid))];
-                    const [scratchTrainings, scratchLessons, scratchUsers] = await Promise.all([
-                        TrainingModel.getMulti(domainId, { docId: { $in: tids } }).toArray(),
-                        db.collection<any>('dtoj_scratch_lesson' as any)
-                            .find({ domainId, _id: { $in: lessonIds } })
-                            .project({ _id: 1, tid: 1, title: 1 }).toArray(),
-                        UserModel.getList(domainId, uids),
-                    ]);
-                    const trainingById = new Map<string, any>(scratchTrainings.map((doc: any) => [doc.docId.toHexString(), doc]));
-                    const lessonById = new Map<string, any>(scratchLessons.map((doc: any) => [doc._id.toHexString(), doc]));
-                    scratchSubmissionRows = submissions.map((row: any) => {
-                        const training = trainingById.get(row.tid.toHexString());
-                        const lesson = lessonById.get(row.lessonId.toHexString());
-                        const canOpen = row.uid === this.user._id || canViewAllScratchSubmissions;
-                        const statusText = row.status === 'approved' ? '老师已确认'
-                            : row.status === 'revise' ? '需要修改'
-                                : row.status === 'superseded' ? '已被新版本替代' : '等待老师确认';
-                        return {
-                            user: scratchUsers[row.uid]?.uname || '—',
-                            course: training?.title || 'Scratch课程',
-                            lesson: lesson?.title || '课时',
-                            status: statusText,
-                            source: submissionSourceLabels.training,
-                            sourceUrl: training
-                                ? this.url('dtoj_scratch_course', { tid: row.tid }) : this.url('training_main'),
-                            version: row.version,
-                            submittedAt: row.createdAt || row._id,
-                            previewUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_submission_preview', {
-                                tid: row.tid, lessonId: row.lessonId, sid: row._id,
-                            }) : '',
-                            projectUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_file', {
-                                tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'project',
-                            }) : '',
-                            reviewUrl: canViewAllScratchSubmissions && row.status === 'submitted'
-                                ? this.url('dtoj_scratch_review_item', { tid: row.tid, lessonId: row.lessonId, sid: row._id }) : '',
-                        };
-                    });
-                }
-            }
-        }
-        if (!fullStatus && !invalid && !tid && !trid && src !== 'contest'
+        const canViewAllScratchSubmissions = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
+        const includeScratch = !invalid && !fullStatus && (activeTab === 'scratch' || (!tabbed && !!pdocForView));
+        const canListScratch = canViewAllScratchSubmissions || q.uid === undefined || q.uid === this.user._id;
+        const scratchOwner = canViewAllScratchSubmissions ? q.uid : this.user._id;
+        const scratchScope = { domainId, ...(typeof scratchOwner === 'number' ? { uid: scratchOwner } : {}) };
+        const lessonSubmissions = db.collection<any>('dtoj_scratch_submission' as any);
+        const problemSubmissions = db.collection('dtoj_scratch_problem_submission');
+        const lessonFilter = includeScratch && canListScratch && !pdocForView && src !== 'practice'
+            ? { ...scratchScope, status: { $in: ['submitted', 'approved', 'revise', 'superseded'] } }
+            : null;
+        const workProblems = includeScratch && canListScratch && !tid && !trid && src !== 'contest'
             && this.user.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
-            && (!pdocForView || pdocForView.tag?.includes('Scratch作品题'))) {
-            const canManage = this.user.hasPerm(PERM.PERM_EDIT_TRAINING);
-            if (canManage || q.uid === undefined || q.uid === this.user._id) {
-                const workProblems = pdocForView ? [pdocForView] : await ProblemModel.getMulti(domainId, {
-                    tag: 'Scratch作品题',
-                }).toArray();
-                const visibleWorks = new Map(workProblems.filter((doc) => doc.tag?.includes('Scratch')
-                    && (!doc.hidden || this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN))
-                    && ProblemModel.canViewBy(doc, this.user)).map((doc) => [doc.docId, doc]));
-                if (visibleWorks.size) {
-                    const submissions = db.collection('dtoj_scratch_problem_submission');
-                    const filter = {
-                        domainId, pid: { $in: [...visibleWorks.keys()] }, status: 'submitted' as const,
-                        ...(!canManage ? { uid: this.user._id } : typeof q.uid === 'number' ? { uid: q.uid } : {}),
-                    };
-                    const [rows, total] = await Promise.all([
-                        submissions.find(filter).sort({ createdAt: -1, _id: -1 }).limit(100).toArray(),
-                        submissions.countDocuments(filter),
-                    ]);
-                    const users = await UserModel.getList(domainId, [...new Set(rows.map((row) => row.uid))]);
-                    scratchSubmissionRows.push(...rows.map((row) => ({
-                        user: users[row.uid]?.uname || '—',
-                        course: '—',
-                        lesson: visibleWorks.get(row.pid)?.title || 'Scratch作品题',
-                        status: '已提交',
-                        source: submissionSourceLabels.problem,
-                        sourceUrl: this.url('problem_detail', { pid: row.pid }),
+            ? pdocForView ? [pdocForView] : await ProblemModel.getMulti(domainId, { tag: 'Scratch作品题' }).toArray()
+            : [];
+        const visibleWorks = new Map(workProblems.filter((doc) => doc.tag?.includes('Scratch')
+            && doc.tag.includes('Scratch作品题')
+            && (!doc.hidden || this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN))
+            && ProblemModel.canViewBy(doc, this.user)).map((doc) => [doc.docId, doc]));
+        const problemFilter = visibleWorks.size
+            ? { ...scratchScope, pid: { $in: [...visibleWorks.keys()] }, status: 'submitted' as const }
+            : null;
+        showScratchSubmissionList = activeTab === 'scratch' || !!problemFilter;
+        if (lessonFilter || problemFilter) {
+            const collection = lessonFilter ? lessonSubmissions : problemSubmissions;
+            const limit = tabbed ? pageSize : 100;
+            const [rows, lessonCount, problemCount] = await Promise.all([
+                collection.aggregate([
+                    { $match: lessonFilter || problemFilter },
+                    { $set: { lessonSubmission: !!lessonFilter } },
+                    ...(lessonFilter && problemFilter ? [{
+                        $unionWith: {
+                            coll: 'dtoj_scratch_problem_submission',
+                            pipeline: [{ $match: problemFilter }, { $set: { lessonSubmission: false } }],
+                        },
+                    }] : []),
+                    { $set: { submittedAt: { $ifNull: ['$createdAt', { $toDate: '$_id' }] } } },
+                    { $sort: { submittedAt: -1, _id: -1, lessonSubmission: 1 } },
+                    { $skip: tabbed ? offset : 0 },
+                    { $limit: limit },
+                ]).toArray(),
+                lessonFilter ? lessonSubmissions.countDocuments(lessonFilter) : 0,
+                problemFilter ? problemSubmissions.countDocuments(problemFilter) : 0,
+            ]);
+            scratchSubmissionTotal = lessonCount + problemCount;
+            const submissions = rows.filter((row) => row.lessonSubmission);
+            if (submissions.length) {
+                const tids = [...new Map(submissions.map((row: any) => [row.tid.toHexString(), row.tid])).values()];
+                const lessonIds = [...new Map(submissions.map((row: any) => [row.lessonId.toHexString(), row.lessonId])).values()];
+                const uids = [...new Set(submissions.map((row: any) => row.uid))];
+                const [scratchTrainings, scratchLessons, scratchUsers] = await Promise.all([
+                    TrainingModel.getMulti(domainId, { docId: { $in: tids } }).toArray(),
+                    db.collection<any>('dtoj_scratch_lesson' as any)
+                        .find({ domainId, _id: { $in: lessonIds } })
+                        .project({ _id: 1, tid: 1, title: 1 }).toArray(),
+                    UserModel.getList(domainId, uids),
+                ]);
+                const trainingById = new Map<string, any>(scratchTrainings.map((doc: any) => [doc.docId.toHexString(), doc]));
+                const lessonById = new Map<string, any>(scratchLessons.map((doc: any) => [doc._id.toHexString(), doc]));
+                scratchSubmissionRows = submissions.map((row: any) => {
+                    const training = trainingById.get(row.tid.toHexString());
+                    const lesson = lessonById.get(row.lessonId.toHexString());
+                    const canOpen = row.uid === this.user._id || canViewAllScratchSubmissions;
+                    const statusText = row.status === 'approved' ? '老师已确认'
+                        : row.status === 'revise' ? '需要修改'
+                            : row.status === 'superseded' ? '已被新版本替代' : '等待老师确认';
+                    return {
+                        user: scratchUsers[row.uid]?.uname || '—',
+                        course: training?.title || 'Scratch课程',
+                        lesson: lesson?.title || '课时',
+                        status: statusText,
+                        source: submissionSourceLabels.training,
+                        sourceUrl: training
+                            ? this.url('dtoj_scratch_course', { tid: row.tid }) : this.url('training_main'),
+                        version: row.version,
                         submittedAt: row.createdAt || row._id,
-                        codeUrl: this.url('dtoj_scratch_problem_submission', { pid: row.pid, sid: row._id }),
-                    })));
-                    scratchSubmissionRows.sort((a, b) => {
-                        const date = (value: Date | ObjectId) => value instanceof Date ? value : value.getTimestamp();
-                        return +date(b.submittedAt) - +date(a.submittedAt);
-                    });
-                    scratchSubmissionRows = scratchSubmissionRows.slice(0, 100);
-                    scratchSubmissionTotal += total;
-                    showScratchSubmissionList = true;
-                }
+                        previewUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_submission_preview', {
+                            tid: row.tid, lessonId: row.lessonId, sid: row._id,
+                        }) : '',
+                        projectUrl: canOpen && row.projectPath ? this.url('dtoj_scratch_file', {
+                            tid: row.tid, lessonId: row.lessonId, sid: row._id, kind: 'project',
+                        }) : '',
+                        reviewUrl: canViewAllScratchSubmissions && row.status === 'submitted'
+                            ? this.url('dtoj_scratch_review_item', { tid: row.tid, lessonId: row.lessonId, sid: row._id }) : '',
+                    };
+                });
             }
+            const problemRows = rows.filter((row) => !row.lessonSubmission);
+            const users = await UserModel.getList(domainId, [...new Set(problemRows.map((row) => row.uid))]);
+            const lessonRows = scratchSubmissionRows[Symbol.iterator]();
+            const workRows = problemRows.map((row) => ({
+                user: users[row.uid]?.uname || '—',
+                course: '—',
+                lesson: visibleWorks.get(row.pid)?.title || 'Scratch作品题',
+                status: '已提交',
+                source: submissionSourceLabels.problem,
+                sourceUrl: this.url('problem_detail', { pid: row.pid }),
+                submittedAt: row.submittedAt,
+                codeUrl: this.url('dtoj_scratch_problem_submission', { pid: row.pid, sid: row._id }),
+            }))[Symbol.iterator]();
+            scratchSubmissionRows = rows.map((row) => (row.lessonSubmission ? lessonRows : workRows).next().value);
         }
         if (fullStatus) {
             // Scratchpad 的“评测记录”面板使用 rdocs JSON 结构；作品是自定义记录，
@@ -581,6 +583,8 @@ class DtojRecordHandler extends DtojDataHandler {
             return;
         }
         this.view('dtoj_record', {
+            tabbed,
+            activeTab,
             problemRecordList,
             pdoc: pdocForView,
             records,
@@ -588,11 +592,11 @@ class DtojRecordHandler extends DtojDataHandler {
             artworkRows,
             artworkTotal,
             showTurtleArtworkList,
-            artworkRowsTruncated: artworkTotal > artworkRows.length,
+            artworkRowsTruncated: !tabbed && artworkTotal > artworkRows.length,
             scratchSubmissionRows,
             scratchSubmissionTotal,
             showScratchSubmissionList,
-            scratchSubmissionRowsTruncated: scratchSubmissionTotal > scratchSubmissionRows.length,
+            scratchSubmissionRowsTruncated: !tabbed && scratchSubmissionTotal > scratchSubmissionRows.length,
             langs: langChoices(),
             statuses: Object.entries(STATUS_TEXTS).map(([id]) => ({
                 id,
@@ -605,9 +609,10 @@ class DtojRecordHandler extends DtojDataHandler {
             tid: tid?.toHexString() || '',
             trid: trid?.toHexString() || '',
             page,
-            pages: rpcount,
+            pages: activeTab === 'python' ? Math.ceil(artworkTotal / pageSize)
+                : activeTab === 'scratch' ? Math.ceil(scratchSubmissionTotal / pageSize) : rpcount,
             qs: queryString({
-                uidOrName, pid, lang, status, source: src || undefined,
+                uidOrName, pid, lang, status, source: src || undefined, tab: tabbed ? activeTab : undefined,
                 tid: tid?.toHexString(), trid: trid?.toHexString(),
             }),
         });

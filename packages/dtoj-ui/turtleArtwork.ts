@@ -164,6 +164,7 @@ export async function listTurtleArtworksForRecordList(
         pid?: number;
         source?: 'practice' | 'contest';
         limit?: number;
+        offset?: number;
     } = {},
 ) {
     await ensureIndexes();
@@ -183,7 +184,7 @@ export async function listTurtleArtworksForRecordList(
     }
     const limit = Math.max(1, Math.min(options.limit || 100, 500));
     const [rows, total] = await Promise.all([
-        collection().find(query).sort({ createdAt: -1, _id: -1 }).limit(limit).toArray(),
+        collection().find(query).sort({ createdAt: -1, _id: -1 }).skip(options.offset || 0).limit(limit).toArray(),
         collection().countDocuments(query),
     ]);
     return { rows: rows as TurtleArtworkDoc[], total };

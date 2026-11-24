@@ -5,7 +5,9 @@ import {
     PERM, PRIV, ProblemModel, ProblemNotFoundError, STATUS, StorageModel, TrainingModel,
     Types, UserModel, ValidationError } from 'hydrooj';
 import {
-    courseKinds, directionBucket, directions, listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
+    chapterGespLevel, courseGespSummary, courseKinds, directionBucket, directions,
+    gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
+    listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
@@ -206,6 +208,7 @@ function courseOf(tdoc: any) {
     const language = languageOf(tdoc);
     const intro = courseIntro(tdoc.title, tdoc);
     const pythonTask = language === 'python' ? normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc) : '';
+    const gespSummary = language === 'cpp' ? courseGespSummary(tdoc) : { levels: [] as GespLevelKey[], badge: '' };
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
@@ -222,11 +225,18 @@ function courseOf(tdoc: any) {
         lessons: lessons.length,
         direction: mark.direction,
         kind: mark.kind,
-        preview: dag.slice(0, 2).map((node, index) => ({
-            n: String(index + 1).padStart(2, '0'),
-            title: node.title || '',
-            label: shortChapterTitle(node.title || ''),
-        })),
+        gespBadge: gespSummary.badge,
+        gespLevels: gespSummary.levels,
+        preview: dag.slice(0, 2).map((node, index) => {
+            const chLevel = language === 'cpp' ? chapterGespLevel(node.title || '') : '';
+            return {
+                n: String(index + 1).padStart(2, '0'),
+                title: node.title || '',
+                label: shortChapterTitle(node.title || ''),
+                gespLevel: chLevel,
+                gespLabel: chLevel ? gespShortLabel(chLevel) : '',
+            };
+        }),
     };
 }
 
@@ -404,12 +414,13 @@ async function learningOf(domainId: string, user: any, language: TrainingLanguag
 class DtojTrainingHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
-    async get(domainId: string, page = 1, q = '') {
-        await this.renderLanguage(domainId, page, q, 'cpp');
+    @param('gesp', Types.String, true)
+    async get(domainId: string, page = 1, q = '', gesp = '') {
+        await this.renderLanguage(domainId, page, q, 'cpp', '', gesp);
     }
 
     protected async renderLanguage(
-        domainId: string, page: number, q: string, language: TrainingLanguage, curriculumNotice = '',
+        domainId: string, page: number, q: string, language: TrainingLanguage, curriculumNotice = '', gesp = '',
     ) {
         const vocab = await loadVocab(domainId, language);
         const unclassifiedLabel = language === 'python' ? '未分类' : '其他';
@@ -420,6 +431,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             : vocab.kinds;
         const direction = pick(queryOf(this, 'direction'), availableDirections, '');
         const kind = pick(queryOf(this, 'kind'), availableKinds, '');
+        const activeGesp = language === 'cpp' ? pick(gesp || queryOf(this, 'gesp'), gespFilterKeys, '') : '';
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
@@ -427,6 +439,7 @@ class DtojTrainingHandler extends DtojDataHandler {
         const languageCourses = allCourses.filter((tdoc) => languageOf(tdoc) === language);
         const searched = languageCourses.filter((tdoc) => !q || new RegExp(escapeRegExp(q), 'i').test(tdoc.title || ''));
         const hotDocs = searched.filter((tdoc) => tdoc.pin > 0);
+        const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
         const learning = await learningOf(domainId, this.user, language);
         const languageProblemIds = new Set<number>(languageCourses.flatMap((tdoc) =>
             TrainingModel.getPids(tdoc.dag || []).map((pid) => +pid)));
@@ -435,15 +448,205 @@ class DtojTrainingHandler extends DtojDataHandler {
             languageProblemIds,
         );
         const counts = tally(searched, vocab.directions, vocab.kinds, unclassifiedLabel, unclassifiedKindLabel);
-        const matched = searched.filter((tdoc) => listed(
-            tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel,
-        ));
+        const gespSummaryById = new Map<string, ReturnType<typeof courseGespSummary>>();
+        let gespFacets: Array<{ key: GespLevelKey, label: string, shortLabel: string, count: number }> = [];
+        let gespRoadmap: Array<{
+            level: string,
+            cn: string,
+            label: string,
+            chapters: Array<{
+                courseId: string,
+                courseTitle: string,
+                chapterIndex: number,
+                chapterTitle: string,
+                total: number,
+                done: number,
+                progress: number | null,
+                url: string,
+            }>,
+            theoryCourses: Array<{
+                id: string,
+                title: string,
+                kind: string,
+                problems: number,
+                url: string,
+            }>,
+            totalProblems: number,
+            doneProblems: number,
+            progress: number | null,
+        }> = [];
+        if (language === 'cpp') {
+            const facetCounts: Record<string, number> = {};
+            for (const key of gespFilterKeys) facetCounts[key] = 0;
+            for (const tdoc of searched) {
+                const summary = courseGespSummary(tdoc);
+                gespSummaryById.set(courseId(tdoc), summary);
+                for (const lv of summary.levels) {
+                    if (facetCounts[lv] != null) facetCounts[lv] += 1;
+                }
+            }
+            gespFacets = gespFilterKeys.map((key) => ({
+                key,
+                label: gespLevelLabel(key),
+                shortLabel: gespShortLabel(key),
+                count: facetCounts[key] || 0,
+            }));
+
+            const roadmapLevels = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
+            const roadmapChaptersByLevel = new Map<string, Array<{
+                courseId: string,
+                courseTitle: string,
+                chapterIndex: number,
+                chapterTitle: string,
+                pids: number[],
+                url: string,
+            }>>();
+            const roadmapTheoryByLevel = new Map<string, Array<{
+                id: string,
+                title: string,
+                kind: string,
+                problems: number,
+                url: string,
+            }>>();
+            for (const lv of roadmapLevels) {
+                roadmapChaptersByLevel.set(lv, []);
+                roadmapTheoryByLevel.set(lv, []);
+            }
+            const allRoadmapPids = new Set<number>();
+            for (const tdoc of languageCourses) {
+                const title = String(tdoc.title || '');
+                const cid = courseId(tdoc);
+                if (!/理论|初赛|复赛/.test(title)) {
+                    const dag = tdoc.dag || [];
+                    for (let i = 0; i < dag.length; i++) {
+                        const node = dag[i];
+                        const pids = (node.pids || []).map((pid: any) => +pid).filter((pid: number) => Number.isSafeInteger(pid) && pid > 0);
+                        if (!pids.length) continue;
+                        const lv = chapterGespLevel(node.title || '');
+                        if (!lv || lv === 'adv') continue;
+                        const bucket = roadmapChaptersByLevel.get(lv);
+                        if (!bucket) continue;
+                        for (const pid of pids) allRoadmapPids.add(pid);
+                        bucket.push({
+                            courseId: cid,
+                            courseTitle: title,
+                            chapterIndex: i + 1,
+                            chapterTitle: node.title || '',
+                            pids,
+                            url: `${this.url('dtoj_training_detail', { tid: tdoc.docId, query: { part: '练习', gesp: lv } })}#chapter-${i + 1}`,
+                        });
+                    }
+                }
+                for (const lv of roadmapLevels) {
+                    const cn = gespLevelCnMap[lv];
+                    if (title.includes(`GESP${cn}级理论`)) {
+                        roadmapTheoryByLevel.get(lv)!.push({
+                            id: cid,
+                            title,
+                            kind: markOf(tdoc).kind,
+                            problems: TrainingModel.getPids(tdoc.dag || []).length,
+                            url: this.url('dtoj_training_detail', { tid: tdoc.docId }),
+                        });
+                    }
+                }
+            }
+            const acPidSet = new Set<number>();
+            if (loggedIn && allRoadmapPids.size) {
+                const statusRows = await ProblemModel.getMultiStatus(domainId, {
+                    uid: this.user._id,
+                    docId: { $in: Array.from(allRoadmapPids) },
+                }).project({ docId: 1, status: 1 }).toArray();
+                for (const row of statusRows) {
+                    if (row.status === STATUS.STATUS_ACCEPTED) acPidSet.add(+row.docId);
+                }
+            }
+            gespRoadmap = roadmapLevels.map((lv) => {
+                const cn = gespLevelCnMap[lv];
+                const rawChapters = roadmapChaptersByLevel.get(lv) || [];
+                const chapters = rawChapters.map((ch) => {
+                    const total = ch.pids.length;
+                    const done = loggedIn ? ch.pids.filter((pid) => acPidSet.has(pid)).length : 0;
+                    const progress = loggedIn && total > 0 ? Math.round((100 * done) / total) : null;
+                    return {
+                        courseId: ch.courseId,
+                        courseTitle: ch.courseTitle,
+                        chapterIndex: ch.chapterIndex,
+                        chapterTitle: ch.chapterTitle,
+                        total,
+                        done,
+                        progress,
+                        url: ch.url,
+                    };
+                });
+                const theoryCourses = (roadmapTheoryByLevel.get(lv) || []).slice().sort((a, b) => {
+                    const rank = (t: string) => (t.includes('理论专项') ? 0 : (t.includes('理论训练') ? 1 : 2));
+                    return rank(a.title) - rank(b.title);
+                });
+                const totalProblems = chapters.reduce((sum, ch) => sum + ch.total, 0);
+                const doneProblems = chapters.reduce((sum, ch) => sum + ch.done, 0);
+                const progress = loggedIn && totalProblems > 0 ? Math.round((100 * doneProblems) / totalProblems) : null;
+                return {
+                    level: lv,
+                    cn,
+                    label: `GESP${cn}级`,
+                    chapters,
+                    theoryCourses,
+                    totalProblems,
+                    doneProblems,
+                    progress,
+                };
+            });
+        }
+        const matched = searched.filter((tdoc) => {
+            if (!listed(tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel)) {
+                return false;
+            }
+            if (activeGesp) {
+                const summary = gespSummaryById.get(courseId(tdoc)) || courseGespSummary(tdoc);
+                return summary.levels.includes(activeGesp as GespLevelKey);
+            }
+            return true;
+        });
         const pageSize = 12;
         const pages = matched.length ? Math.floor((matched.length + pageSize - 1) / pageSize) : 0;
         const tdocs = matched.slice((page - 1) * pageSize, page * pageSize);
+        const courses = tdocs.map((tdoc) => {
+            const base = courseOf(tdoc);
+            if (language === 'cpp' && activeGesp) {
+                const activeChapters = (tdoc.dag || [])
+                    .map((node: any, index: number) => ({ node, index }))
+                    .filter(({ node }: { node: any }) => (node.pids || []).length > 0);
+                const matchedChapters = activeChapters.filter(
+                    ({ node }: { node: any }) => chapterGespLevel(node.title || '') === activeGesp,
+                );
+                if (matchedChapters.length > 0 && matchedChapters.length < activeChapters.length) {
+                    const focusPids = new Set<number>();
+                    for (const { node } of matchedChapters) {
+                        for (const pid of node.pids || []) focusPids.add(+pid);
+                    }
+                    return {
+                        ...base,
+                        gespFocusMode: true,
+                        gespFocusBadge: `含 ${gespLevelLabel(activeGesp)}`,
+                        gespFocusChapters: matchedChapters.length,
+                        gespFocusProblems: focusPids.size,
+                        preview: matchedChapters.slice(0, 3).map(({ node, index }: { node: any, index: number }) => ({
+                            n: String(index + 1).padStart(2, '0'),
+                            title: node.title || '',
+                            label: shortChapterTitle(node.title || ''),
+                            gespLevel: activeGesp,
+                            gespLabel: gespShortLabel(activeGesp),
+                        })),
+                        href: `${this.url('dtoj_training_detail', { tid: courseId(tdoc) })}?part=练习&gesp=${activeGesp}`,
+                    };
+                }
+            }
+            return { ...base, gespFocusMode: false };
+        });
         this.view('dtoj_training', {
             pageName: language === 'python' ? 'dtoj_training_python' : 'dtoj_training',
             language,
+            loggedIn,
             trainingTitle: language === 'python' ? 'Python训练' : 'C++训练',
             trainingDescription: language === 'python'
                 ? '像上课一样边学边练：先从生活情境认识知识，再看老师示范、操作可视化实验，最后完成自己的挑战。'
@@ -465,14 +668,18 @@ class DtojTrainingHandler extends DtojDataHandler {
             kinds: vocab.kinds,
             direction,
             kind,
+            gesp: activeGesp,
+            gespFacets,
+            gespRoadmap,
+            activeRoadmapLevel: /^[1-8]$/.test(activeGesp) ? activeGesp : '1',
             q,
             hot: hotDocs.map(courseOf),
             learning,
             lastProblem,
-            courses: tdocs.map(courseOf),
+            courses,
             page,
             pages,
-            qs: queryString({ q, direction, kind }),
+            qs: queryString({ q, direction, kind, gesp: activeGesp }),
             counts,
             shown: matched.length,
             canCreate: this.user.hasPerm(PERM.PERM_CREATE_TRAINING),
@@ -490,13 +697,14 @@ class DtojTrainingHandler extends DtojDataHandler {
     @param('q', Types.String, true)
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
-    async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '') {
-        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'cpp');
+    @param('gesp', Types.String, true)
+    async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '', gesp = '') {
+        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'cpp', gesp);
     }
 
     protected async reorderLanguage(
         domainId: string, ids: string[], page: number, q: string, direction: string, kind: string,
-        language: TrainingLanguage,
+        language: TrainingLanguage, gesp = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const vocab = await loadVocab(domainId, language);
@@ -507,6 +715,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             : vocab.kinds;
         direction = pick(direction, Array.from(new Set([...vocab.directions, unclassifiedLabel])), '');
         kind = pick(kind, availableKinds, '');
+        const activeGesp = language === 'cpp' ? pick(gesp, gespFilterKeys, '') : '';
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
@@ -514,9 +723,13 @@ class DtojTrainingHandler extends DtojDataHandler {
         const titleRegex = q ? new RegExp(escapeRegExp(q), 'i') : null;
         const catalog = allCourses.filter((tdoc) => languageOf(tdoc) === language
             && (!titleRegex || titleRegex.test(String(tdoc.title || ''))));
-        const matched = catalog.filter((tdoc) => listed(
-            tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel,
-        ));
+        const matched = catalog.filter((tdoc) => {
+            if (!listed(tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel)) {
+                return false;
+            }
+            if (activeGesp) return courseGespSummary(tdoc).levels.includes(activeGesp as GespLevelKey);
+            return true;
+        });
         const pageSize = 12;
         const start = (page - 1) * pageSize;
         const windowIds = matched.slice(start, start + pageSize).map(courseId);
@@ -715,12 +928,15 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     @param('part', Types.String, true)
     @param('q', Types.String, true)
     @param('stage', Types.String, true)
-    async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '') {
+    @param('gesp', Types.String, true)
+    async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '', gesp = '') {
         const tdoc = await TrainingModel.get(domainId, tid);
-        if (languageOf(tdoc) === 'scratch' && !['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '')) {
+        const courseLang = languageOf(tdoc);
+        if (courseLang === 'scratch' && !['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '')) {
             this.response.redirect = this.url('dtoj_scratch_course', { tid });
             return;
         }
+        const activeGesp = courseLang === 'cpp' ? pick(gesp, gespFilterKeys, '') : '';
         const dag = tdoc.dag || [];
         const pids = TrainingModel.getPids(dag);
         const lessons = Array.isArray(tdoc.dtoj?.lessons) ? tdoc.dtoj.lessons : [];
@@ -795,11 +1011,15 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                     stateKey = 'open';
                 }
             }
+            const chGespLevel = courseLang === 'cpp' ? chapterGespLevel(node.title || '') : '';
+            const chGespLabel = chGespLevel ? gespLevelLabel(chGespLevel) : '';
             return {
                 index: index + 1,
                 id: node._id,
                 title: node.title || '',
-                note: languageOf(tdoc) === 'python'
+                gespLevel: chGespLevel,
+                gespLabel: chGespLabel,
+                note: courseLang === 'python'
                     ? pythonChapterFocusFor(String(tdoc.dtoj?.curriculumKey || ''), index + 1, noteOf(tdoc, node._id, index + 1))
                     : noteOf(tdoc, node._id, index + 1),
                 lessons: nodeLessons,
@@ -812,6 +1032,9 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                     const mine = markOfStatus(psdict[pid]);
                     const tried = missing ? 0 : (pdoc.nSubmit || 0);
                     const accepted = missing ? 0 : (pdoc.nAccept || 0);
+                    const tags: string[] = !missing && Array.isArray(pdoc.tag) ? pdoc.tag : [];
+                    const isOfficial = tags.includes('官方真题');
+                    const problemGespTag = tags.find((tag) => /^GESP[一二三四五六七八]级$/.test(tag)) || '';
                     return {
                         pid,
                         show: missing ? String(pid) : (pdoc.pid || pid),
@@ -820,6 +1043,8 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                         missing,
                         difficulty: !missing && typeof pdoc.difficulty === 'number' && pdoc.difficulty > 0 ? pdoc.difficulty : null,
                         level: !missing ? luoguLevel(pdoc.difficulty) : '',
+                        isOfficial,
+                        problemGespTag,
                         rate: tried ? Math.round((100 * accepted) / tried) : null,
                         mine: mine.ac ? 'pass' : (mine.tried ? 'try' : ''),
                         mineScore: mine.tried && typeof psdict[pid]?.score === 'number' ? psdict[pid].score : null,
@@ -934,6 +1159,12 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
         const about = String(tdoc.description || '').trim();
         const brief = String(tdoc.content || '').trim();
         const courseInfo = courseOf(tdoc);
+        const courseGespBadge = courseLang === 'cpp' ? courseGespSummary(tdoc).badge : '';
+        const chapterLevelSet = new Set(chapters.map((ch) => ch.gespLevel).filter(Boolean));
+        const courseGespFilters = gespFilterKeys
+            .filter((key) => chapterLevelSet.has(key))
+            .map((key) => ({ key, label: gespLevelLabel(key) }));
+        const hasOfficialProblems = chapters.some((ch) => ch.problems.some((item) => item.isOfficial));
         this.view('dtoj_training_detail', {
             course: {
                 ...courseInfo,
@@ -943,6 +1174,10 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 })),
             },
             language: courseInfo.language,
+            gesp: activeGesp,
+            courseGespBadge,
+            courseGespFilters,
+            hasOfficialProblems,
             trainingHomeUrl: this.url(courseInfo.language === 'python' ? 'dtoj_training_python' : courseInfo.language === 'scratch' ? 'dtoj_scratch_training' : 'training_main'),
             trainingHomePath: courseInfo.language === 'python' ? '/training/python/' : courseInfo.language === 'scratch' ? '/training/scratch/' : '/training/',
             canEdit,

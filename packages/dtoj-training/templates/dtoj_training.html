@@ -24,10 +24,15 @@
       <span class="dtoj-course-brief-inner"># {{ c.title }}{% if c.brief %} {{ c.brief }}{% endif %}</span>
     </div>
     {% endif %}
-    {% if c.kind %}<p class="dtoj-course-kind">{{ c.kind }}</p>{% endif %}
+    {% if c.kind or c.gespFocusBadge or c.gespBadge %}
+    <div class="dtoj-course-tags">
+      {% if c.kind %}<span class="dtoj-course-kind">{{ c.kind }}</span>{% endif %}
+      {% if c.gespFocusMode and c.gespFocusBadge %}<span class="dtoj-course-gesp is-focus">{{ c.gespFocusBadge }}</span>{% elif c.gespBadge %}<span class="dtoj-course-gesp">{{ c.gespBadge }}</span>{% endif %}
+    </div>
+    {% endif %}
     {% if c.preview and c.preview.length %}
-    <div class="dtoj-course-outline" aria-label="课程目录预览">
-      <p class="dtoj-course-outline-label">课程目录</p>
+    <div class="dtoj-course-outline" aria-label="{% if c.gespFocusMode %}本级章节预览{% else %}课程目录预览{% endif %}">
+      <p class="dtoj-course-outline-label">{% if c.gespFocusMode %}本级章节{% else %}课程目录{% endif %}</p>
       <ol class="dtoj-course-outline-list">
         {% for item in c.preview %}
         <li><span class="dtoj-course-outline-n">{{ item.n }}</span><span class="dtoj-course-outline-title" title="{{ item.title }}">{{ item.label or item.title }}</span></li>
@@ -39,7 +44,11 @@
     <p class="dtoj-learn-meter"><b><i style="width: {{ c.progress }}%"></i></b><span>已完成 {{ c.progress }}%</span></p>
     {% endif %}
     <p class="dtoj-course-stat">
+      {% if c.gespFocusMode %}
+      <span>本级 <strong>{{ c.gespFocusChapters }}</strong> 小节 · <strong>{{ c.gespFocusProblems }}</strong> 道题 <span class="dtoj-course-stat-sub">（全课 {{ c.chapters }} 小节）</span></span>
+      {% else %}
       <span><strong>{{ c.chapters }}</strong> 小节 · {% if c.lessons %}<strong>{{ c.lessons }}</strong> 节课{% else %}<strong>{{ c.problems }}</strong> 道题{% endif %}</span>
+      {% endif %}
     </p>
     <footer>
       <span>{% if c.learning %}正在学习{% else %}讲义与练习{% endif %}</span>
@@ -406,6 +415,12 @@
       max-width: 100%;
     }
   }
+  .dtoj-course-tags {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
   .dtoj-course-kind {
     display: inline-flex;
     align-self: flex-start;
@@ -416,6 +431,223 @@
     color: #475569;
     font-size: 12px;
     font-weight: 600;
+  }
+  .dtoj-course-gesp {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #e7eefb;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-course-gesp.is-focus {
+    border: 1px solid rgba(37, 99, 235, 0.28);
+    background: #dbeafe;
+    color: #1d4ed8;
+  }
+  /* GESP 1~8 级备考路线图 */
+  .dtoj-roadmap-box {
+    margin-top: 14px;
+    padding: 16px 18px 18px;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 8px 22px rgba(28, 39, 64, 0.05);
+  }
+  .dtoj-roadmap-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--line);
+  }
+  .dtoj-roadmap-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 34px;
+    padding: 0 13px;
+    border: 1px solid #dbe4f0;
+    border-radius: 999px;
+    background: #f6f9fc;
+    color: #3e4c63;
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+  }
+  .dtoj-roadmap-tab:hover { border-color: #a9bfd7; background: #edf3fb; color: var(--ink); }
+  .dtoj-roadmap-tab.is-on { border-color: var(--brand); background: var(--brand); color: #fff; }
+  .dtoj-roadmap-tab:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
+  .dtoj-roadmap-panel[hidden] { display: none !important; }
+  .dtoj-roadmap-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 14px;
+  }
+  .dtoj-roadmap-summary-info {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    min-width: 0;
+  }
+  .dtoj-roadmap-summary-info h3 {
+    margin: 0;
+    color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: 18px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+  }
+  .dtoj-roadmap-summary-stat {
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-roadmap-progress {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-roadmap-progress b {
+    display: block;
+    width: 84px;
+    height: 6px;
+    border-radius: 999px;
+    background: #e8eef5;
+    overflow: hidden;
+  }
+  .dtoj-roadmap-progress i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+  .dtoj-roadmap-filter-link:link,
+  .dtoj-roadmap-filter-link:visited,
+  .dtoj-roadmap-filter-link:hover,
+  .dtoj-roadmap-filter-link:active {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid #cbd8eb;
+    border-radius: 999px;
+    background: #f4f7ff;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .dtoj-roadmap-filter-link:hover { border-color: var(--brand); background: #e7eefb; }
+  .dtoj-roadmap-filter-link:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
+  .dtoj-roadmap-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+  }
+  .dtoj-roadmap-card:link,
+  .dtoj-roadmap-card:visited,
+  .dtoj-roadmap-card:hover,
+  .dtoj-roadmap-card:active {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 11px 13px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fafcff;
+    color: var(--ink);
+    text-decoration: none;
+    transition: border-color 0.15s ease, background 0.15s ease, transform 0.15s ease;
+  }
+  .dtoj-roadmap-card:hover { border-color: rgba(37, 99, 235, 0.4); background: #f3f7ff; transform: translateY(-1px); }
+  .dtoj-roadmap-card:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
+  .dtoj-roadmap-kicker {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 700;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dtoj-roadmap-ch {
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dtoj-roadmap-meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 2px;
+    color: var(--muted);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-roadmap-meta b {
+    display: block;
+    flex: 1;
+    height: 4px;
+    border-radius: 999px;
+    background: #e5ecf4;
+    overflow: hidden;
+  }
+  .dtoj-roadmap-meta i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
+  .dtoj-roadmap-theory {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--line);
+  }
+  .dtoj-roadmap-theory-label {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .dtoj-roadmap-theory-pill:link,
+  .dtoj-roadmap-theory-pill:visited,
+  .dtoj-roadmap-theory-pill:hover,
+  .dtoj-roadmap-theory-pill:active {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 30px;
+    padding: 0 11px;
+    border: 1px solid #d5e2f2;
+    border-radius: 999px;
+    background: #f8fbff;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  .dtoj-roadmap-theory-pill:hover { border-color: var(--brand); background: #e7eefb; color: var(--brand-deep); }
+  .dtoj-roadmap-theory-pill em {
+    font-style: normal;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
   }
   .dtoj-course-outline { margin: 0; }
   .dtoj-course-outline-label {
@@ -471,6 +703,11 @@
     font-weight: 800;
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.03em;
+  }
+  .dtoj-course-stat-sub {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
   }
   .dtoj-course footer {
     display: flex;
@@ -654,11 +891,13 @@
   }
   @media (max-width: 980px) {
     .dtoj-course-grid, .dtoj-learn { grid-template-columns: 1fr 1fr; }
+    .dtoj-roadmap-grid { grid-template-columns: 1fr 1fr; }
     .dtoj-learn.is-scroll { display: flex; }
     .dtoj-learn.is-scroll .dtoj-course { flex-basis: calc((100% - 12px) / 2.15); }
   }
   @media (max-width: 680px) {
-    .dtoj-course-grid, .dtoj-learn { grid-template-columns: 1fr; }
+    .dtoj-course-grid, .dtoj-learn, .dtoj-roadmap-grid { grid-template-columns: 1fr; }
+    .dtoj-roadmap-box { padding: 14px; }
     .dtoj-learn.is-scroll { display: flex; }
     .dtoj-learn.is-scroll .dtoj-course { flex-basis: 86%; }
     .dtoj-facet { flex-direction: column; gap: 8px; }
@@ -717,6 +956,59 @@
           {% for c in hot %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">暂时没有置顶课程。</p>{% endfor %}
         </div>
       </section>
+      {% if language == 'cpp' and gespRoadmap and gespRoadmap.length %}
+      <section class="dtoj-train-block dtoj-gesp-roadmap" id="dtoj-gesp-roadmap">
+        <h2>GESP 1~8 级备考路线图</h2>
+        <p>按 2026 CCF GESP 考纲串联跨课核心编程章节与配套理论训练，点击直达对应章节。</p>
+        <div class="dtoj-roadmap-box">
+          <div class="dtoj-roadmap-tabs" role="tablist" aria-label="GESP 级别切换">
+            {% for lv in gespRoadmap %}
+            <button type="button" class="dtoj-roadmap-tab{% if lv.level == activeRoadmapLevel %} is-on{% endif %}" role="tab" id="dtoj-roadmap-tab-{{ lv.level }}" aria-controls="dtoj-roadmap-panel-{{ lv.level }}" aria-selected="{{ 'true' if lv.level == activeRoadmapLevel else 'false' }}" data-roadmap-tab="{{ lv.level }}">GESP {{ lv.cn }}级</button>
+            {% endfor %}
+          </div>
+          {% for lv in gespRoadmap %}
+          <div class="dtoj-roadmap-panel" id="dtoj-roadmap-panel-{{ lv.level }}" role="tabpanel" aria-labelledby="dtoj-roadmap-tab-{{ lv.level }}" data-roadmap-panel="{{ lv.level }}"{% if lv.level != activeRoadmapLevel %} hidden{% endif %}>
+            <div class="dtoj-roadmap-summary">
+              <div class="dtoj-roadmap-summary-info">
+                <h3>{{ lv.label }}</h3>
+                <span class="dtoj-roadmap-summary-stat">{{ lv.chapters.length }} 个编程章节 · {{ lv.totalProblems }} 道题</span>
+                {% if loggedIn and (lv.progress or lv.progress == 0) %}
+                <span class="dtoj-roadmap-progress"><b><i style="width: {{ lv.progress }}%"></i></b><span>{{ lv.doneProblems }} / {{ lv.totalProblems }}（{{ lv.progress }}%）</span></span>
+                {% endif %}
+              </div>
+              <a class="dtoj-roadmap-filter-link" href="{{ url(trainingRoute, query={gesp: lv.level}) }}#dtoj-course-board" data-roadmap-filter="{{ lv.level }}">在全部课程中筛选本级</a>
+            </div>
+            {% if lv.chapters and lv.chapters.length %}
+            <div class="dtoj-roadmap-grid">
+              {% for ch in lv.chapters %}
+              <a class="dtoj-roadmap-card" href="{{ ch.url }}">
+                <span class="dtoj-roadmap-kicker" title="{{ ch.courseTitle }}">{{ ch.courseTitle }}</span>
+                <strong class="dtoj-roadmap-ch" title="章节 {{ ch.chapterIndex }}. {{ ch.chapterTitle }}">{{ ch.chapterIndex }}. {{ ch.chapterTitle }}</strong>
+                <span class="dtoj-roadmap-meta">
+                  {% if loggedIn and (ch.progress or ch.progress == 0) %}
+                  <span>{{ ch.done }} / {{ ch.total }} 题</span>
+                  <b><i style="width: {{ ch.progress }}%"></i></b>
+                  {% else %}
+                  <span>{{ ch.total }} 题</span>
+                  {% endif %}
+                </span>
+              </a>
+              {% endfor %}
+            </div>
+            {% endif %}
+            {% if lv.theoryCourses and lv.theoryCourses.length %}
+            <div class="dtoj-roadmap-theory">
+              <span class="dtoj-roadmap-theory-label">配套理论训练</span>
+              {% for tc in lv.theoryCourses %}
+              <a class="dtoj-roadmap-theory-pill" href="{{ tc.url }}"><span>{{ tc.title }}</span><em>{{ tc.problems }} 题</em></a>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </section>
+      {% endif %}
       <section class="dtoj-train-block dtoj-course-board{% if language == 'python' %} is-python{% endif %}" id="dtoj-course-board">
         <h2>全部课程</h2>
         <p>{{ boardDescription }}</p>
@@ -724,27 +1016,45 @@
         <div class="dtoj-facet">
           <p class="dtoj-facet-label">{{ directionLabel }}</p>
           <div class="dtoj-facet-row{% if canSort %} is-sortable{% endif %}" data-sort="direction">
-            <a class="{% if not direction %}on{% endif %}" href="{{ url(trainingRoute, query={kind: kind, q: q}) }}" {% if not direction %}aria-current="true"{% endif %}>{{ directionAllLabel }} <span>{{ counts.total }}</span></a>
+            <a class="{% if not direction %}on{% endif %}" href="{{ url(trainingRoute, query={kind: kind, gesp: gesp or '', q: q}) }}" {% if not direction %}aria-current="true"{% endif %}>{{ directionAllLabel }} <span>{{ counts.total }}</span></a>
             {% for d in directions %}
-            <a data-name="{{ d }}" draggable="false" class="{% if direction == d %}on{% endif %}" href="{{ url(trainingRoute, query={direction: d, kind: kind, q: q}) }}" {% if direction == d %}aria-current="true"{% endif %}>{% if language == 'cpp' and d == '其他' %}其他课程{% else %}{{ d }}{% endif %} <span>{{ counts.direction[d] }}</span></a>
+            {% if counts.direction[d] > 0 or direction == d %}
+            <a data-name="{{ d }}" draggable="false" class="{% if direction == d %}on{% endif %}" href="{{ url(trainingRoute, query={direction: d, kind: kind, gesp: gesp or '', q: q}) }}" {% if direction == d %}aria-current="true"{% endif %}>{% if language == 'cpp' and d == '其他' %}其他课程{% else %}{{ d }}{% endif %} <span>{{ counts.direction[d] }}</span></a>
+            {% endif %}
             {% endfor %}
-            {% if language == 'python' %}<a class="{% if direction == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: unclassifiedLabel, kind: kind, q: q}) }}" {% if direction == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.direction[unclassifiedLabel] }}</span></a>{% endif %}
+            {% if language == 'python' %}<a class="{% if direction == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: unclassifiedLabel, kind: kind, gesp: gesp or '', q: q}) }}" {% if direction == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.direction[unclassifiedLabel] }}</span></a>{% endif %}
           </div>
         </div>
         <div class="dtoj-facet">
           <p class="dtoj-facet-label">{{ kindLabel }}</p>
           <div class="dtoj-facet-row{% if canSort %} is-sortable{% endif %}" data-sort="kind">
-            <a class="{% if not kind %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, q: q}) }}" {% if not kind %}aria-current="true"{% endif %}>{{ kindAllLabel }} <span>{{ counts.total }}</span></a>
+            <a class="{% if not kind %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, gesp: gesp or '', q: q}) }}" {% if not kind %}aria-current="true"{% endif %}>{{ kindAllLabel }} <span>{{ counts.total }}</span></a>
             {% for k in kinds %}
-            <a data-name="{{ k }}" draggable="false" class="{% if kind == k %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: k, q: q}) }}" {% if kind == k %}aria-current="true"{% endif %}>{{ k }} <span>{{ counts.kind[k] }}</span></a>
+            {% if counts.kind[k] > 0 or kind == k %}
+            <a data-name="{{ k }}" draggable="false" class="{% if kind == k %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: k, gesp: gesp or '', q: q}) }}" {% if kind == k %}aria-current="true"{% endif %}>{{ k }} <span>{{ counts.kind[k] }}</span></a>
+            {% endif %}
             {% endfor %}
-            {% if language == 'python' %}<a class="{% if kind == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: unclassifiedLabel, q: q}) }}" {% if kind == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.kind[unclassifiedLabel] }}</span></a>{% endif %}
+            {% if language == 'python' %}<a class="{% if kind == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: unclassifiedLabel, gesp: gesp or '', q: q}) }}" {% if kind == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.kind[unclassifiedLabel] }}</span></a>{% endif %}
           </div>
         </div>
+        {% if language == 'cpp' and gespFacets and gespFacets.length %}
+        <div class="dtoj-facet">
+          <p class="dtoj-facet-label">GESP级别</p>
+          <div class="dtoj-facet-row">
+            <a class="{% if not gesp %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: kind, q: q}) }}" {% if not gesp %}aria-current="true"{% endif %}>全部级别 <span>{{ counts.total }}</span></a>
+            {% for gf in gespFacets %}
+            {% if gf.count > 0 or gesp == gf.key %}
+            <a class="{% if gesp == gf.key %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: kind, gesp: gf.key, q: q}) }}" {% if gesp == gf.key %}aria-current="true"{% endif %}>{{ gf.label }} <span>{{ gf.count }}</span></a>
+            {% endif %}
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
         {% if language == 'python' %}</div>{% endif %}
         <form method="get" class="dtoj-train-search">
           {% if direction %}<input type="hidden" name="direction" value="{{ direction }}">{% endif %}
           {% if kind %}<input type="hidden" name="kind" value="{{ kind }}">{% endif %}
+          {% if gesp %}<input type="hidden" name="gesp" value="{{ gesp }}">{% endif %}
           <label class="dtoj-field">
             <span class="sr-only">搜索</span>
             <input name="q" value="{{ q }}" placeholder="搜索课程名称或简介">
@@ -758,8 +1068,8 @@
           {% else %}
           <div class="dtoj-train-empty">
             <h3>{% if language == 'python' %}还没有 Python 训练课程{% elif language == 'scratch' %}没有找到 Scratch 训练课程{% else %}没有找到 C++ 训练课程{% endif %}</h3>
-            <p>{% if q or direction or kind %}试试调整搜索词或筛选条件。{% elif language == 'python' %}课程发布后会显示在这里，讲义、练习和学习进度都在 Python 训练中独立记录。{% elif language == 'scratch' %}课程发布后会显示在这里，每门课按阶段和课时学习。{% else %}课程发布后会显示在这里，讲义、练习和学习进度都在 C++ 训练中记录。{% endif %}</p>
-            {% if canCreate and not q and not direction and not kind %}<a href="{{ newTrainingUrl }}">创建第一门{{ 'Python' if language == 'python' else 'C++' }}训练</a>{% endif %}
+            <p>{% if q or direction or kind or gesp %}试试调整搜索词或筛选条件。{% elif language == 'python' %}课程发布后会显示在这里，讲义、练习和学习进度都在 Python 训练中独立记录。{% elif language == 'scratch' %}课程发布后会显示在这里，每门课按阶段和课时学习。{% else %}课程发布后会显示在这里，讲义、练习和学习进度都在 C++ 训练中记录。{% endif %}</p>
+            {% if canCreate and not q and not direction and not kind and not gesp %}<a href="{{ newTrainingUrl }}">创建第一门{{ 'Python' if language == 'python' else 'C++' }}训练</a>{% endif %}
           </div>
           {% endfor %}
         </div>
@@ -791,6 +1101,29 @@
         }
         setupCourseBriefScroll(document);
         window.addEventListener('resize', function () { setupCourseBriefScroll(document); });
+        function setGespRoadmapLevel(lv) {
+          var roadmap = document.getElementById('dtoj-gesp-roadmap');
+          if (!roadmap || !lv) return;
+          var targetTab = roadmap.querySelector('[data-roadmap-tab="' + lv + '"]');
+          if (!targetTab) return;
+          roadmap.querySelectorAll('[data-roadmap-tab]').forEach(function (tab) {
+            var on = tab === targetTab;
+            tab.classList.toggle('is-on', on);
+            tab.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          roadmap.querySelectorAll('[data-roadmap-panel]').forEach(function (panel) {
+            panel.hidden = panel.getAttribute('data-roadmap-panel') !== lv;
+          });
+        }
+        (function () {
+          var roadmap = document.getElementById('dtoj-gesp-roadmap');
+          if (!roadmap) return;
+          roadmap.addEventListener('click', function (event) {
+            var tab = event.target.closest ? event.target.closest('[data-roadmap-tab]') : null;
+            if (!tab) return;
+            setGespRoadmapLevel(tab.getAttribute('data-roadmap-tab'));
+          });
+        }());
         (function () {
           var board = document.getElementById('dtoj-course-board');
           if (!board) return;
@@ -829,6 +1162,11 @@
               board.innerHTML = next.innerHTML;
               setupCourseBriefScroll(board);
               if (push) history.pushState(null, '', url);
+              try {
+                var parsed = new URL(url, window.location.origin);
+                var g = parsed.searchParams.get('gesp');
+                if (g && /^[1-8]$/.test(g)) setGespRoadmapLevel(g);
+              } catch (e) {}
               var cards = document.getElementById('dtoj-courses');
               if (cards) glide(cards);
             }).catch(function () {
@@ -836,6 +1174,15 @@
               window.location.href = fallback;
             }).then(function () {
               busy = false;
+            });
+          }
+          var roadmapEl = document.getElementById('dtoj-gesp-roadmap');
+          if (roadmapEl) {
+            roadmapEl.addEventListener('click', function (event) {
+              var link = event.target.closest ? event.target.closest('[data-roadmap-filter]') : null;
+              if (!link || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+              event.preventDefault();
+              load(link.href.split('#')[0], true);
             });
           }
           board.addEventListener('click', function (event) {
@@ -882,6 +1229,7 @@
                 q: url.searchParams.get('q') || '',
                 direction: url.searchParams.get('direction') || '',
                 kind: url.searchParams.get('kind') || '',
+                gesp: url.searchParams.get('gesp') || '',
               }),
             }).catch(function () {});
           }

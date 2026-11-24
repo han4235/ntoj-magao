@@ -4,6 +4,237 @@ export const pythonLearningStages = ['入门', '基础', '进阶'];
 export const pythonCourseTopics = ['Python基础', '海龟绘图', '算法训练', '综合项目', 'GESP等考', 'GESP理论专项', 'CIE等考'];
 export const missingNote = '讲义待补充';
 
+export type GespLevelKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | 'adv';
+
+export const gespFilterKeys: GespLevelKey[] = ['1', '2', '3', '4', '5', '6', '7', '8', 'adv'];
+
+export const gespLevelCnMap: Record<string, string> = {
+    1: '一',
+    2: '二',
+    3: '三',
+    4: '四',
+    5: '五',
+    6: '六',
+    7: '七',
+    8: '八',
+};
+
+const gespCnToNumMap: Record<string, GespLevelKey> = {
+    一: '1',
+    二: '2',
+    三: '3',
+    四: '4',
+    五: '5',
+    六: '6',
+    七: '7',
+    八: '8',
+};
+
+export const chapterGespLevelMap: Record<string, GespLevelKey> = {
+    // GESP 一级 (3)
+    顺序与输入输出: '1',
+    分支结构: '1',
+    单层循环: '1',
+    // GESP 二级 (4)
+    嵌套循环: '2',
+    图形输出: '2',
+    数位拆解: '2',
+    数学库函数: '2',
+    // GESP 三级 (7)
+    一维数组: '3',
+    字符与字符串: '3',
+    简单模拟: '3',
+    日期与周期模拟: '3',
+    暴力枚举: '3',
+    进制转换: '3',
+    位运算: '3',
+    // GESP 四级 (17)
+    二维数组: '4',
+    函数与作用域: '4',
+    结构体: '4',
+    指针与引用: '4',
+    文件操作: '4',
+    二维矩阵模拟: '4',
+    思维构造: '4',
+    递推: '4',
+    基础排序: '4',
+    结构体排序: '4',
+    桶排与计数排序: '4',
+    一维前缀和: '4',
+    二维前缀和: '4',
+    一维差分: '4',
+    二维差分: '4',
+    双指针: '4',
+    滑动窗口: '4',
+    // GESP 五级 (23)
+    STL容器: '5',
+    高精度运算: '5',
+    复杂模拟: '5',
+    二进制枚举: '5',
+    递归: '5',
+    分治: '5',
+    归并排序与逆序对: '5',
+    离散化: '5',
+    二分查找: '5',
+    二分答案: '5',
+    实数二分: '5',
+    排序贪心: '5',
+    区间贪心: '5',
+    优先队列贪心: '5',
+    邻项交换贪心: '5',
+    中位数与均分贪心: '5',
+    链表: '5',
+    优先队列: '5',
+    整除与GCD: '5',
+    质数与素数筛: '5',
+    唯一分解与约数: '5',
+    快速幂: '5',
+    同余与逆元: '5',
+    // GESP 六级 (17)
+    表达式求值: '6',
+    排列组合搜索: '6',
+    迷宫与回溯: '6',
+    搜索剪枝: '6',
+    网格最短步BFS: '6',
+    状态空间BFS: '6',
+    栈: '6',
+    队列: '6',
+    单调栈: '6',
+    单调队列: '6',
+    线性DP: '6',
+    '01背包': '6',
+    完全背包: '6',
+    多重与分组背包: '6',
+    二维费用与背包计数: '6',
+    二叉树遍历: '6',
+    哈夫曼树: '6',
+    // GESP 七级 (14)
+    连通块与洪水填充: '7',
+    记忆化搜索: '7',
+    多源BFS: '7',
+    '01BFS': '7',
+    哈希表: '7',
+    并查集: '7',
+    LIS与LCS: '7',
+    网格DP: '7',
+    区间DP: '7',
+    树形DP: '7',
+    DFS序与子树统计: '7',
+    树的直径与重心: '7',
+    图的存储与遍历: '7',
+    拓扑排序与DAG: '7',
+    // GESP 八级 (8)
+    树上倍增与LCA: '8',
+    单源最短路: '8',
+    多源最短路Floyd: '8',
+    最小生成树: '8',
+    倍增: '8',
+    计数与排列组合: '8',
+    杨辉三角与组合数: '8',
+    计算几何: '8',
+    // 竞赛进阶 (42)
+    三分: 'adv',
+    反悔贪心: 'adv',
+    迭代加深: 'adv',
+    双向BFS: 'adv',
+    优先队列BFS: 'adv',
+    扩展域与带权并查集: 'adv',
+    树上差分: 'adv',
+    树链剖分: 'adv',
+    分层图最短路: 'adv',
+    差分约束: 'adv',
+    欧拉路径与回路: 'adv',
+    强连通分量: 'adv',
+    割点与桥: 'adv',
+    二分图染色与匹配: 'adv',
+    最大流与最小割: 'adv',
+    费用流: 'adv',
+    树上背包: 'adv',
+    换根DP: 'adv',
+    状压DP: 'adv',
+    数位DP: 'adv',
+    概率期望DP: 'adv',
+    单调队列优化DP: 'adv',
+    斜率优化DP: 'adv',
+    ST表: 'adv',
+    树状数组: 'adv',
+    线段树基础: 'adv',
+    权值线段树与扫描线: 'adv',
+    平衡树: 'adv',
+    分块: 'adv',
+    莫队: 'adv',
+    字符串哈希: 'adv',
+    KMP: 'adv',
+    字典树Trie: 'adv',
+    '01Trie': 'adv',
+    马拉车: 'adv',
+    AC自动机: 'adv',
+    后缀结构: 'adv',
+    容斥原理: 'adv',
+    扩展欧几里得与CRT: 'adv',
+    矩阵快速幂: 'adv',
+    概率与期望: 'adv',
+    博弈论: 'adv',
+};
+
+export function gespLevelLabel(k: string): string {
+    if (k === 'adv') return '竞赛进阶';
+    const cn = gespLevelCnMap[k];
+    return cn ? `GESP${cn}级` : '';
+}
+
+export function gespShortLabel(k: string): string {
+    if (k === 'adv') return '竞赛进阶';
+    const cn = gespLevelCnMap[k];
+    return cn ? `${cn}级` : '';
+}
+
+export function chapterGespLevel(title: string): GespLevelKey | '' {
+    const raw = String(title || '').trim();
+    if (!raw) return '';
+    if (chapterGespLevelMap[raw]) return chapterGespLevelMap[raw];
+    const stripped = raw
+        .replace(/^第[^章]+章\s*/, '')
+        .replace(/^\d+[.、\s]+/, '')
+        .trim();
+    return chapterGespLevelMap[stripped] || '';
+}
+
+export function courseGespSummary(tdoc: { title?: string, dag?: Array<{ title?: string, pids?: any[] }> }): {
+    levels: GespLevelKey[],
+    badge: string,
+} {
+    const title = String(tdoc?.title || '').trim();
+    const cnMatch = title.match(/GESP([一二三四五六七八])级/);
+    if (cnMatch) {
+        const num = gespCnToNumMap[cnMatch[1]];
+        if (num) return { levels: [num], badge: `GESP ${num}级` };
+    }
+    const numMatch = title.match(/GESP\s*([1-8])级/);
+    if (numMatch) {
+        const num = numMatch[1] as GespLevelKey;
+        return { levels: [num], badge: `GESP ${num}级` };
+    }
+    const dag = Array.isArray(tdoc?.dag) ? tdoc.dag : [];
+    const activeNodes = dag.filter((node) => Array.isArray(node?.pids) && node.pids.length > 0);
+    const nodes = activeNodes.length ? activeNodes : dag;
+    const found = new Set<GespLevelKey>();
+    for (const node of nodes) {
+        const lv = chapterGespLevel(node?.title || '');
+        if (lv) found.add(lv);
+    }
+    if (!found.size) return { levels: [], badge: '' };
+    const levels = gespFilterKeys.filter((key) => found.has(key));
+    const nums = levels.filter((key) => key !== 'adv').map(Number);
+    const hasAdv = found.has('adv');
+    let numBadge = '';
+    if (nums.length === 1) numBadge = `GESP ${nums[0]}级`;
+    else if (nums.length > 1) numBadge = `GESP ${nums[0]}~${nums[nums.length - 1]}级`;
+    let badge = numBadge;
+    if (hasAdv) badge = badge ? `${badge} · 竞赛进阶` : '竞赛进阶';
+    return { levels, badge };
+}
+
 export type Gesp1TheoryTopicId = 'computer' | 'syntax' | 'types' | 'operators' | 'conditions' | 'loops' | 'patterns' | 'numbers';
 
 export const gesp1TheoryTopics: Array<{ id: Gesp1TheoryTopicId, name: string, description: string }> = [

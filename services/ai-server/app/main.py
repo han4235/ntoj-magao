@@ -17,6 +17,8 @@ from app.jobs import ROOT, can_resume_job, cancel_job, digest_of, enqueue, get_j
 from app.kinds import require_kind
 from app.llm import LlmClient
 from app.polish import polish_text
+from app.problem_rating import MAX_PAYLOAD_BYTES as MAX_PROBLEM_RATING_BYTES
+from app.problem_rating import rating_baseline
 from app.gemini import GEMINI_MODELS, HOMEWORK_MODEL_ALIAS, is_gemini_model
 from app.siwc import CHATGPT_PLAN_MODELS, MODEL_ALIAS, SIWCError, is_chatgpt_model
 from app.ojimport_spec import bundle_missing, spec_version
@@ -315,6 +317,37 @@ def polish(
     if not text:
         raise HTTPException(502, '模型没有返回润色结果')
     return {'text': text}
+
+
+@app.post('/internal/problem-rating')
+def problem_rating(
+    payload: str = Form(...),
+    model: str = Form(''),
+    x_ai_timestamp: str = Header(''),
+    x_ai_signature: str = Header(''),
+):
+    data = payload.encode('utf-8')
+    if len(data) > MAX_PROBLEM_RATING_BYTES:
+        raise HTTPException(413, '题目信息超过 12KB')
+    model = (model or 'deepseek-flash').strip()
+    if model not in ALLOWED_MODELS:
+        raise HTTPException(400, '不支持的 AI 模型')
+    try:
+        check(x_ai_timestamp, 'problem_rating', digest_of(data), x_ai_signature, model=model)
+    except PermissionError as e:
+        raise HTTPException(401, str(e)) from e
+    try:
+        parsed = json.loads(payload)
+    except json.JSONDecodeError as e:
+        raise HTTPException(400, '题目信息格式不对') from e
+    client = LlmClient(model)
+    if not client.configured():
+        raise HTTPException(503, '所选模型尚未配置')
+    try:
+        return rating_baseline(client, parsed, model)
+    except Exception as e:
+        reason = str(e).strip().replace('\n', ' ')[:180] or 'AI 评分失败，请稍后重试'
+        raise HTTPException(502, reason) from e
 
 
 @app.post('/internal/images')

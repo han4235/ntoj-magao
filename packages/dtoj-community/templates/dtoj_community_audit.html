@@ -1,0 +1,93 @@
+{% set page_name = "dtoj_community" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-audit-list { display: flex; flex-direction: column; gap: 12px; }
+  .dtoj-audit-item {
+    display: flex; flex-direction: column; gap: 8px;
+    padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: #fff;
+  }
+  .dtoj-audit-item h2 { margin: 0; font-size: 16px; font-weight: 700; }
+  .dtoj-audit-ops { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+  .dtoj-audit-ops form { margin: 0; }
+  .dtoj-audit-ops details form { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+  .dtoj-audit-ops textarea {
+    width: 100%; max-width: 360px; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 10px; font: inherit; font-size: 13px; resize: vertical;
+  }
+</style>
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head">
+        <div>
+          <h1>待审与举报</h1>
+          <p>学生发帖经审核后才会公开；被举报的帖子在这里处理。</p>
+        </div>
+        <div class="dtoj-chips">
+          <a class="dtoj-chip" href="{{ url('dtoj_community') }}">回社区</a>
+          <a class="dtoj-chip" href="{{ url('dtoj_community_dashboard') }}">教师看板</a>
+        </div>
+      </header>
+
+      <h2 class="dtoj-block">待审核（{{ pending.length }}）</h2>
+      <div class="dtoj-audit-list">
+        {% for item in pending %}
+        <div class="dtoj-audit-item">
+          <p class="dtoj-meta">
+            <span>{{ item.node }}</span>
+            <span>·</span>
+            <span>{{ item.author }}</span>
+            <span>·</span>
+            <span>{{ datetimeSpan(item.time)|safe }}</span>
+          </p>
+          <h2><a href="{{ url('dtoj_community_detail', did=item.did) }}">{{ item.title }}</a></h2>
+          <div class="dtoj-audit-ops">
+            <form method="post" action="{{ url('dtoj_community_audit_action', did=item.did) }}">
+              <input type="hidden" name="action" value="approve">
+              <button class="dtoj-btn" type="submit">通过</button>
+            </form>
+            <details>
+              <summary class="dtoj-btn">驳回</summary>
+              <form method="post" action="{{ url('dtoj_community_audit_action', did=item.did) }}">
+                <input type="hidden" name="action" value="reject">
+                <textarea name="reason" rows="2" maxlength="200" placeholder="驳回理由，会通过站内信告知作者"></textarea>
+                <button class="dtoj-btn" type="submit">确认驳回</button>
+              </form>
+            </details>
+          </div>
+        </div>
+        {% else %}
+        <p class="dtoj-sheet dtoj-post-empty">没有待审核的帖子。</p>
+        {% endfor %}
+      </div>
+
+      <h2 class="dtoj-block">举报（{{ reports.length }}）</h2>
+      <div class="dtoj-audit-list">
+        {% for item in reports %}
+        <div class="dtoj-audit-item">
+          <p class="dtoj-meta">
+            <span>{{ item.reporter }} 举报</span>
+            <span>·</span>
+            <span>{{ datetimeSpan(item.time)|safe }}</span>
+          </p>
+          <h2><a href="{{ url('dtoj_community_detail', did=item.did) }}">{{ item.title }}</a></h2>
+          <p class="dtoj-meta">理由：{{ item.reason }}</p>
+          <div class="dtoj-audit-ops">
+            <form method="post" action="{{ url('dtoj_community_report_action', rid=item.rid, action='hide') }}" onsubmit="return confirm('隐藏帖子并通知作者？')">
+              <button class="dtoj-btn" type="submit">隐藏帖子</button>
+            </form>
+            <form method="post" action="{{ url('dtoj_community_report_action', rid=item.rid, action='ignore') }}">
+              <button class="dtoj-btn" type="submit">忽略</button>
+            </form>
+          </div>
+        </div>
+        {% else %}
+        <p class="dtoj-sheet dtoj-post-empty">没有待处理的举报。</p>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

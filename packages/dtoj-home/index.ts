@@ -2,7 +2,8 @@ import {
     Context, PERM, PRIV, ProblemModel, Types, ValidationError, moment, param,
 } from 'hydrooj';
 import {
-    DtojDataHandler, DtojPageHandler, dropEarlierRoutes, myPendingHomework, parseObjectiveProblemConfig, queryString,
+    DtojDataHandler, DtojPageHandler, buildRatingView, dropEarlierRoutes, getProblemRatingSummaries,
+    latestSolvedProblem, myPendingHomework, parseObjectiveProblemConfig, queryString, recommendProblems,
 } from 'dtoj-ui';
 import { wikiGroups } from 'dtoj-wiki';
 import {
@@ -47,6 +48,14 @@ class DtojHomeHandler extends DtojPageHandler {
         const cal = checkinCalendar(zone);
         const uid = guest ? 0 : Number(u._id) || 0;
         const pending = guest ? [] : await myPendingHomework(domainId, uid);
+        const recommends = uid && this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
+            ? await recommendProblems({
+                domainId,
+                uid,
+                anchor: await latestSolvedProblem(domainId, uid),
+                surface: 'home',
+            })
+            : { fresh: [], review: [] };
         const hwPending = pending.map((tdoc) => ({
             title: String(tdoc.title || ''),
             deadline: moment(tdoc.penaltySince).tz(zone).format('MM-DD HH:mm'),
@@ -62,6 +71,16 @@ class DtojHomeHandler extends DtojPageHandler {
             who: name,
             mark: name.slice(0, 1),
             hwPending,
+            recommends: {
+                fresh: recommends.fresh.map((item) => ({
+                    ...item,
+                    url: this.url('problem_detail', { pid: item.slug || item.docId }),
+                })),
+                review: recommends.review.map((item) => ({
+                    ...item,
+                    url: this.url('problem_detail', { pid: item.slug || item.docId }),
+                })),
+            },
             checkinUid: uid,
             checkinDayKey: cal.dayKey,
             checkinCalendar: cal,
@@ -566,8 +585,11 @@ class DtojProblemHandler extends DtojDataHandler {
             q, tag, diff: wanted, sort: order, kind: activeKind,
             source: activeSource, algorithm: activeAlgorithm, tags: collapsed ? '0' : undefined,
         };
+        const pageCards = matched.slice((safePage - 1) * size, safePage * size);
+        // 评分只在当前页批量查一次，避免逐行查库；没评过的题也返回空视图，模板统一判断 count
+        const ratingMap = await getProblemRatingSummaries(domainId, pageCards.map((card) => card.docId));
         this.view('dtoj_problems', {
-            problems: matched.slice((safePage - 1) * size, safePage * size).map(toPublicProblemCard),
+            problems: pageCards.map((card) => ({ ...toPublicProblemCard(card), rating: buildRatingView(ratingMap[card.docId]) })),
             categories: bankCategories,
             activeKind,
             kindTabs: kinds.map((item) => ({

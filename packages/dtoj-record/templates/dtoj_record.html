@@ -13,6 +13,16 @@
     border: 0;
   }
   .dtoj-record-list-page .dtoj-record-user-note { margin-left: 4px; color: var(--muted, #6b7280); font-size: 0.9em; }
+  .dtoj-record-status-cell { white-space: nowrap; }
+  .dtoj-record-rp {
+    display: inline-block;
+    margin-left: 6px;
+    color: #16a34a;
+    font-size: 13px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
   .dtoj-record-title { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-turtle-record-list { overflow: hidden; }
   .dtoj-turtle-record-head {
@@ -219,11 +229,12 @@
             {% for row in records %}
             <tr>
               <td>{{ row.user }}{% if row.userNote %}<span class="dtoj-record-user-note">（{{ row.userNote }}）</span>{% endif %}</td>
-              <td>
+              <td class="dtoj-record-status-cell">
                 <span class="dtoj-status" data-status="{{ row.code }}">
                   <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>
                   {% if row.progress is number %} {{ row.progress }}%{% endif %}
                 </span>
+                {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题可增加 +{{ row.rpGain }} RP">+{{ row.rpGain }}</span>{% endif %}
               </td>
               <td>{{ row.score }}</td>
               <td>{{ row.time }}</td>

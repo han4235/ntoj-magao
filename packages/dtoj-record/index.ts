@@ -5,6 +5,7 @@ import {
     Types, UserModel, canViewAllDomainRecords, param,
 } from 'hydrooj';
 import { RecordNotFoundError } from 'hydrooj/src/error';
+import difficultyAlgorithm from 'hydrooj/src/lib/difficulty';
 import * as contest from 'hydrooj/src/model/contest';
 import {
     RecordDetailConnectionHandler,
@@ -227,10 +228,51 @@ class DtojRecordHandler extends DtojDataHandler {
                 : [],
         ]);
         const contextRules = new Map(contexts.map((doc) => [String(doc.docId), doc.rule]));
+        const acPairMap = new Map<string, { uid: number, pid: number }>();
+        if (!fullStatus) {
+            for (const rdoc of rdocs) {
+                if (rdoc.status !== STATUS.STATUS_ACCEPTED) continue;
+                const pdoc = pdict[rdoc.pid];
+                if (!pdoc || !pdoc.title || pdoc.title === '*' || pdoc.hidden || rdoc.uid === pdoc.owner) continue;
+                const key = `${rdoc.uid}:${rdoc.pid}`;
+                if (!acPairMap.has(key)) acPairMap.set(key, { uid: rdoc.uid, pid: rdoc.pid });
+            }
+        }
+        const firstAcRidByPair = new Map<string, string>();
+        if (acPairMap.size) {
+            const firstAcs = await db.collection('record').aggregate<{
+                _id: { uid: number, pid: number },
+                firstRid: ObjectId,
+            }>([
+                {
+                    $match: {
+                        domainId,
+                        status: STATUS.STATUS_ACCEPTED,
+                        contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+                        $or: [...acPairMap.values()],
+                    },
+                },
+                {
+                    $group: {
+                        _id: { uid: '$uid', pid: '$pid' },
+                        firstRid: { $min: '$_id' },
+                    },
+                },
+            ]).toArray();
+            for (const item of firstAcs) {
+                firstAcRidByPair.set(`${item._id.uid}:${item._id.pid}`, item.firstRid.toHexString());
+            }
+        }
         const running = new Set([STATUS.STATUS_JUDGING, STATUS.STATUS_COMPILING, STATUS.STATUS_FETCHED]);
         const records = rdocs.map((rdoc) => {
             const pdoc = pdict[rdoc.pid];
             const visible = pdoc && pdoc.title && pdoc.title !== '*';
+            const isFirstAc = rdoc.status === STATUS.STATUS_ACCEPTED
+                && visible && !pdoc.hidden && rdoc.uid !== pdoc.owner
+                && firstAcRidByPair.get(`${rdoc.uid}:${rdoc.pid}`) === rdoc._id.toHexString();
+            const rpGain = isFirstAc
+                ? Math.max(1, Math.round(+pdoc.difficulty || difficultyAlgorithm(pdoc.nSubmit, pdoc.nAccept) || 5))
+                : null;
             const udoc = udict[rdoc.uid];
             const rule = contextRules.get(String(rdoc.contest));
             const origin = rdoc.submissionOrigin || (rdoc.contest
@@ -251,6 +293,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 statusKey: recordStatusLabel(rdoc.status),
                 code: recordStatusTone(rdoc.status),
                 progress: running.has(rdoc.status) && typeof rdoc.progress === 'number' ? rdoc.progress : null,
+                rpGain,
                 score: typeof rdoc.score === 'number' ? rdoc.score : '—',
                 time: rdoc.time ? `${Math.round(rdoc.time)}ms` : '—',
                 memory: rdoc.memory ? memoryText(rdoc.memory) : '—',

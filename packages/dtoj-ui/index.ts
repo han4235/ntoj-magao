@@ -615,13 +615,15 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         const getJcCatalog = async () => (
             jcCatalogCache === undefined ? (jcCatalogCache = await fetchJoycodeCatalog()) : jcCatalogCache
         );
+        const defaultWeek = moment().tz(tz);
+        const defaultClassFrom = defaultWeek.clone().startOf('isoWeek').format('YYYY-MM-DD');
+        const defaultClassTo = defaultWeek.clone().endOf('isoWeek').format('YYYY-MM-DD');
         let classFrom = classFromDate;
         let classTo = classToDate;
         const classWeekDefault = !classFrom && !classTo;
         if (classWeekDefault) {
-            const week = moment().tz(tz);
-            classFrom = week.clone().startOf('isoWeek').format('YYYY-MM-DD');
-            classTo = week.endOf('isoWeek').format('YYYY-MM-DD');
+            classFrom = defaultClassFrom;
+            classTo = defaultClassTo;
         }
         if (classFrom && classTo && classFrom > classTo) [classFrom, classTo] = [classTo, classFrom];
         if (loggedIn && classroomGroups.length) {
@@ -759,14 +761,16 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         // 时间范围按用户所在时区整天算：起那天 00:00、止那天 23:59:59。
         // 只要作业的进行期（开始 → 最终截止）跟这段时间有重叠就列出来，
         // 这样查「这周要做哪些作业」时，跨周的作业不会漏掉。
+        const defaultToday = moment().tz(tz);
+        const defaultFrom = defaultToday.clone().startOf('isoWeek').subtract(1, 'week').format('YYYY-MM-DD');
+        const defaultTo = defaultToday.format('YYYY-MM-DD');
         let from = fromDate;
         let to = toDate;
         const hasHomeworkDateRange = Object.hasOwn(this.request.query, 'from')
             || Object.hasOwn(this.request.query, 'to');
         if (!from && !to && !hasHomeworkDateRange) {
-            const today = moment().tz(tz);
-            from = today.clone().startOf('isoWeek').subtract(1, 'week').format('YYYY-MM-DD');
-            to = today.format('YYYY-MM-DD');
+            from = defaultFrom;
+            to = defaultTo;
         }
         if (from && to && from > to) [from, to] = [to, from];
         const fromAt = from ? moment.tz(from, 'YYYY-MM-DD', tz).startOf('day').toDate() : null;
@@ -941,21 +945,30 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             })
             .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
 
+        const isDefaultHomeworkDates = from === defaultFrom && to === defaultTo;
+        const isDefaultClassDates = classFrom === defaultClassFrom && classTo === defaultClassTo;
+        const isDefaultHomeworkStatus = homeworkStatus.length === 1 && homeworkStatus[0] === 'in-progress';
         const params = new URLSearchParams();
         if (q) params.set('q', q);
-        if (isAdmin) params.set('teacher', String(teacher || 0));
+        if (isAdmin && (teacher || 0) !== defaultTeacher) params.set('teacher', String(teacher || 0));
         for (const name of picked) params.append('group', name);
-        if (from) params.set('from', from);
-        else if (hasHomeworkDateRange) params.set('from', '');
-        if (to) params.set('to', to);
-        else if (hasHomeworkDateRange) params.set('to', '');
+        if (!isDefaultHomeworkDates) {
+            if (from) params.set('from', from);
+            else if (hasHomeworkDateRange) params.set('from', '');
+            if (to) params.set('to', to);
+            else if (hasHomeworkDateRange) params.set('to', '');
+        }
         if (classQ) params.set('classQ', classQ);
         for (const name of pickedClassGroups) params.append('classGroup', name);
-        if (isAdmin) params.set('classTeacher', String(classTeacher || 0));
-        if (classFrom) params.set('classFrom', classFrom);
-        if (classTo) params.set('classTo', classTo);
-        params.set('homeworkStatusSet', '1');
-        for (const status of homeworkStatus) params.append('homeworkStatus', status);
+        if (isAdmin && (classTeacher || 0) !== classroomDefaultTeacher) params.set('classTeacher', String(classTeacher || 0));
+        if (!isDefaultClassDates) {
+            if (classFrom) params.set('classFrom', classFrom);
+            if (classTo) params.set('classTo', classTo);
+        }
+        if (!isDefaultHomeworkStatus) {
+            params.set('homeworkStatusSet', '1');
+            for (const status of homeworkStatus) params.append('homeworkStatus', status);
+        }
         return {
             tdocs: rows,
             classroomLessons,
@@ -976,9 +989,13 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
             q,
             from,
             to,
+            defaultFrom,
+            defaultTo,
             classQ,
             classFrom,
             classTo,
+            defaultClassFrom,
+            defaultClassTo,
             classTeacher,
             homeworkStatus,
             homeworkScroll: homeworkScrollPick,

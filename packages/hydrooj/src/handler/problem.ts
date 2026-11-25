@@ -669,7 +669,9 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
             input = input.map((i) => i || '');
         }
         await this.limitRate('add_record', 60, system.get('limit.submission_user'), '{{user}}');
-        await this.limitRate('add_record', 60, pretest ? system.get('limit.pretest') : system.get('limit.submission'));
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            await this.limitRate('add_record', 60, pretest ? system.get('limit.pretest') : system.get('limit.submission'));
+        }
         const files: Record<string, string> = {};
         const lengthLimit = system.get('limit.codelength') || 128 * 1024;
         if (!code) {
@@ -781,7 +783,9 @@ export class ProblemHackHandler extends ProblemDetailHandler {
     @param('tid', Types.ObjectId, true)
     async post(domainId: string, input = '', autoOrganizeInput = false, tid?: ObjectId) {
         await this.limitRate('add_record', 60, system.get('limit.submission_user'), '{{user}}');
-        await this.limitRate('add_record', 60, system.get('limit.submission'));
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            await this.limitRate('add_record', 60, system.get('limit.submission'));
+        }
         const id = `${this.user._id}/${nanoid()}`;
         if (this.request.files?.file?.size > 0) {
             const file = this.request.files.file;
@@ -1145,6 +1149,8 @@ export class ProblemFilesHandler extends ProblemDetailHandler {
 }
 
 export class ProblemFileDownloadHandler extends ProblemDetailHandler {
+    notUsage = true;
+
     @query('type', Types.Range(['additional_file', 'testdata']), true)
     @param('filename', Types.Filename)
     @param('noDisposition', Types.Boolean)
@@ -1162,10 +1168,14 @@ export class ProblemFileDownloadHandler extends ProblemDetailHandler {
         }
         const target = `problem/${this.pdoc.domainId}/${this.pdoc.docId}/${type}/${filename}`;
         const file = await storage.getMeta(target);
-        await oplog.log(this, 'download.problem.single', {
-            target,
-            size: file?.size || 0,
-        });
+        if (type === 'testdata') {
+            await oplog.log(this, 'download.problem.single', {
+                target,
+                size: file?.size || 0,
+            });
+        } else {
+            this.response.addHeader('Cache-Control', 'private, max-age=300');
+        }
         this.response.redirect = await storage.signDownloadLink(
             target, noDisposition ? undefined : filename, false, 'user',
         );

@@ -11,14 +11,21 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 
 DEFAULT_PATHS = [
-    "/", "/user/3", "/record", "/contest", "/training", "/training/python", "/p/P1043",
+    "/", "/user/3", "/record", "/contest", "/rank",
 ]
-DEFAULT_AUTH_PATHS = ["/homework", "/home/messages"]
+DEFAULT_GUEST_LOGIN_PATHS = [
+    "/dtoj/p", "/training", "/training/python", "/p/P1043", "/homework",
+]
+DEFAULT_AUTH_PATHS = [
+    "/dtoj/p", "/training", "/training/python", "/p/P1043", "/homework", "/home/messages",
+]
 PAGE_MARKERS = {
     "/": 'data-page="dtoj_home"',
     "/user/3": 'data-page="user_detail"',
     "/record": 'data-page="dtoj_record"',
     "/contest": 'data-page="dtoj_contest"',
+    "/rank": 'data-page="dtoj_rank"',
+    "/dtoj/p": 'data-page="dtoj_problems"',
     "/training": 'data-page="dtoj_training"',
     "/training/python": 'data-page="dtoj_training_python"',
     "/p/P1043": 'data-page="problem_detail"',
@@ -94,6 +101,19 @@ def check_page(base_url: str, path: str, timeout: float, cookie: str | None = No
     return failures
 
 
+def check_guest_login_redirect(base_url: str, path: str, timeout: float) -> list[str]:
+    target = urljoin(f"{base_url.rstrip('/')}/", path.lstrip("/"))
+    try:
+        status, final_url, _ = read_page(target, timeout)
+    except (RuntimeError, TimeoutError, OSError) as error:
+        return [f"{path}: 请求失败：{error}"]
+
+    final_path = urlsplit(final_url).path.rstrip("/") or "/"
+    if status not in (301, 302, 303, 307, 308) or not final_path.endswith("/login"):
+        return [f"{path}: 未登录应跳转到 /login，实际 HTTP {status} -> {final_path}"]
+    return []
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -104,7 +124,7 @@ def main() -> int:
     parser.add_argument(
         "--path",
         action="append",
-        help="公开页面路径；可重复指定。默认还会检查 Python 训练页",
+        help="公开页面路径；可重复指定",
     )
     parser.add_argument(
         "--auth-path",
@@ -115,6 +135,7 @@ def main() -> int:
     args = parser.parse_args()
 
     env_paths = [item for item in os.getenv("HYDRO_SMOKE_PATHS", "").split(",") if item.strip()]
+    custom_paths = bool(args.path or env_paths)
     paths = args.path or env_paths or DEFAULT_PATHS
     env_auth_paths = [item for item in os.getenv("HYDRO_SMOKE_AUTH_PATHS", "").split(",") if item.strip()]
     auth_paths = args.auth_path or env_auth_paths or DEFAULT_AUTH_PATHS
@@ -132,6 +153,16 @@ def main() -> int:
             print(f"FAIL {path}")
         else:
             print(f"PASS {path}")
+
+    guest_redirect_paths = [] if custom_paths else DEFAULT_GUEST_LOGIN_PATHS
+    for raw_path in guest_redirect_paths:
+        path = normalize_path(raw_path)
+        redirect_failures = check_guest_login_redirect(args.base_url, path, args.timeout)
+        if redirect_failures:
+            failures.extend(redirect_failures)
+            print(f"FAIL {path} (guest->login)")
+        else:
+            print(f"PASS {path} (guest->login)")
 
     if cookie:
         print("登录态页面冒烟检查：Cookie 已配置（值已隐藏）")
@@ -154,7 +185,7 @@ def main() -> int:
         for failure in failures:
             print(f"- {failure}", file=sys.stderr)
         return 1
-    checked = len(paths) + (len(auth_paths) if cookie else 0)
+    checked = len(paths) + len(guest_redirect_paths) + (len(auth_paths) if cookie else 0)
     print(f"全部 {checked} 个页面通过。")
     return 0
 

@@ -123,6 +123,7 @@ export class StorageHandler extends Handler {
         if (expire < Date.now()) throw new AccessDeniedError();
         if (!(await this.ctx.get('storage')?.isLinkValid?.(`${target}/${expire}/${secret}`))) throw new AccessDeniedError();
         this.response.body = await storage.get(target);
+        this.response.addHeader('Cache-Control', 'private, max-age=600');
         this.response.type = (target.endsWith('.out') || target.endsWith('.ans'))
             ? 'text/plain'
             : lookup(target) || 'application/octet-stream';

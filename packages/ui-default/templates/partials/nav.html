@@ -528,7 +528,7 @@
             </a>
           </div>
         </li>
-        {% elif item.name != 'homework_main' and item.name != 'contest_main' and item.name != 'discussion_main' and item.name != 'dtoj_shop' %}
+        {% elif item.name != 'homework_main' and (item.name != 'contest_main' or not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)) and item.name != 'discussion_main' and item.name != 'dtoj_shop' %}
         {{ nav_item(item) }}
         {% endif %}
       {% endif %}{%- endfor -%}

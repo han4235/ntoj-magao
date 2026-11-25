@@ -6,18 +6,24 @@ const coll = db.collection('opcount');
 export async function inc(op: string, ident: string, periodSecs: number, maxOperations: number) {
     const now = Date.now();
     const expireAt = new Date(now - (now % (periodSecs * 1000)) + periodSecs * 1000);
-    try {
-        const res = await coll.findOneAndUpdate({
-            op,
-            ident,
-            expireAt,
-            opcount: { $lt: maxOperations },
-        }, { $inc: { opcount: 1 } }, { upsert: true, returnDocument: 'after' });
-        return res.opcount;
-    } catch (e) {
-        if (e.message.includes('duplicate')) throw new OpcountExceededError(op, periodSecs, maxOperations);
-        throw e;
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const res = await coll.findOneAndUpdate({
+                op,
+                ident,
+                expireAt,
+                opcount: { $lt: maxOperations },
+            }, { $inc: { opcount: 1 } }, { upsert: true, returnDocument: 'after' });
+            return res.opcount;
+        } catch (e) {
+            if (!e.message?.includes('duplicate')) throw e;
+            const existing = await coll.findOne({ op, ident, expireAt });
+            if (existing && existing.opcount >= maxOperations) {
+                throw new OpcountExceededError(op, periodSecs, maxOperations);
+            }
+        }
     }
+    throw new OpcountExceededError(op, periodSecs, maxOperations);
 }
 
 export const apply = () => db.ensureIndexes(

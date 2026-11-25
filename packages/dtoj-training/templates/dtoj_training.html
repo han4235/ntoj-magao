@@ -470,6 +470,37 @@
   .dtoj-roadmap-tab:hover { border-color: #a9bfd7; background: #edf3fb; color: var(--ink); }
   .dtoj-roadmap-tab.is-on { border-color: var(--brand); background: var(--brand); color: #fff; }
   .dtoj-roadmap-tab:focus-visible { outline: 3px solid rgba(37, 99, 235, 0.45); outline-offset: 2px; }
+  .dtoj-gesp-roadmap { scroll-margin-top: 76px; }
+  .dtoj-roadmap-level { position: relative; display: inline-flex; }
+  .dtoj-roadmap-level .dtoj-roadmap-tab { padding-inline-end: 36px; }
+  .dtoj-roadmap-pin {
+    position: absolute;
+    inset-inline-end: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 28px;
+    height: 28px;
+    display: grid;
+    place-items: center;
+    border: 0;
+    border-radius: 50%;
+    color: var(--brand-deep);
+    background: #fff;
+    cursor: pointer;
+  }
+  .dtoj-roadmap-pin:hover { background: #e7eefb; }
+  .dtoj-roadmap-pin[aria-pressed="true"] {
+    background: #ffdd80;
+    color: #533600;
+  }
+  .dtoj-roadmap-pin[aria-pressed="false"] .icon-check,
+  .dtoj-roadmap-pin[aria-pressed="true"] .icon-flag { display: none; }
+  .dtoj-roadmap-pin:focus-visible { outline: 2px solid var(--brand-deep); outline-offset: 2px; }
+  @media (hover: hover) and (pointer: fine) {
+    .dtoj-roadmap-pin[aria-pressed="false"] { opacity: 0; pointer-events: none; }
+    .dtoj-roadmap-level:hover .dtoj-roadmap-pin,
+    .dtoj-roadmap-level:focus-within .dtoj-roadmap-pin { opacity: 1; pointer-events: auto; }
+  }
   .dtoj-roadmap-panel[hidden] { display: none !important; }
   .dtoj-roadmap-summary {
     display: flex;
@@ -903,7 +934,13 @@
         <div class="dtoj-roadmap-box">
           <div class="dtoj-roadmap-tabs" role="tablist" aria-label="GESP 级别切换">
             {% for lv in gespRoadmap %}
+            <div class="dtoj-roadmap-level" role="presentation">
             <button type="button" class="dtoj-roadmap-tab{% if lv.level == activeRoadmapLevel %} is-on{% endif %}" role="tab" id="dtoj-roadmap-tab-{{ lv.level }}" aria-controls="dtoj-roadmap-panel-{{ lv.level }}" aria-selected="{{ 'true' if lv.level == activeRoadmapLevel else 'false' }}" data-roadmap-tab="{{ lv.level }}">GESP {{ lv.cn }}级</button>
+              <button type="button" class="dtoj-roadmap-pin" data-roadmap-pin="{{ lv.level }}" aria-pressed="false" aria-label="固定 GESP {{ lv.cn }}级路线" title="固定路线，刷新后直达">
+                <span class="icon icon-flag" aria-hidden="true"></span>
+                <span class="icon icon-check" aria-hidden="true"></span>
+              </button>
+            </div>
             {% endfor %}
           </div>
           {% for lv in gespRoadmap %}
@@ -1060,7 +1097,41 @@
         (function () {
           var roadmap = document.getElementById('dtoj-gesp-roadmap');
           if (!roadmap) return;
+          var storageKey = 'dtoj-gesp-roadmap-pinned-level';
+          var pins = Array.from(roadmap.querySelectorAll('[data-roadmap-pin]'));
+          var pinned = null;
+          try { pinned = localStorage.getItem(storageKey); } catch (_) {}
+          if (!pins.some(function (pin) { return pin.dataset.roadmapPin === pinned; })) pinned = null;
+          function updatePins() {
+            pins.forEach(function (pin) {
+              var on = pin.dataset.roadmapPin === pinned;
+              pin.setAttribute('aria-pressed', String(on));
+              pin.title = on ? '取消固定路线' : '固定路线，刷新后直达';
+            });
+          }
+          updatePins();
+          if (pinned && (!window.location.hash || window.location.hash === '#dtoj-gesp-roadmap')) {
+            setGespRoadmapLevel(pinned);
+            // Run after the browser restores its previous scroll position.
+            function restoreRoadmap() {
+              requestAnimationFrame(function () { roadmap.scrollIntoView({ block: 'start', behavior: 'instant' }); });
+            }
+            if (document.readyState === 'complete') restoreRoadmap();
+            else window.addEventListener('pageshow', restoreRoadmap, { once: true });
+          }
           roadmap.addEventListener('click', function (event) {
+            var pin = event.target.closest('[data-roadmap-pin]');
+            if (pin) {
+              var level = pin.dataset.roadmapPin;
+              pinned = level === pinned ? null : level;
+              try {
+                if (pinned) localStorage.setItem(storageKey, pinned);
+                else localStorage.removeItem(storageKey);
+              } catch (_) {}
+              updatePins();
+              if (pinned) setGespRoadmapLevel(pinned);
+              return;
+            }
             var tab = event.target.closest ? event.target.closest('[data-roadmap-tab]') : null;
             if (!tab) return;
             setGespRoadmapLevel(tab.getAttribute('data-roadmap-tab'));

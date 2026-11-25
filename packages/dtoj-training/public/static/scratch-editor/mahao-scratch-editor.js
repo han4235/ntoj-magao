@@ -32,7 +32,7 @@
     }
 
     function assetCdnUrl(asset) {
-        return `https://assets.scratch.mit.edu/internalapi/asset/${asset.assetId}.${asset.dataFormat}/get/`;
+        return `/static/scratch-assets/${encodeURIComponent(asset.assetId)}.${encodeURIComponent(String(asset.dataFormat).toLowerCase())}`;
     }
 
     function addDefaultAssets(storage, gui) {
@@ -64,7 +64,7 @@
         };
         return {
             scratchStorage: storage,
-            getLibraryAssetUrl: (assetId, dataFormat) => `https://assets.scratch.mit.edu/internalapi/asset/${assetId}.${dataFormat}/get/`,
+            getLibraryAssetUrl: (assetId, dataFormat) => `/static/scratch-assets/${encodeURIComponent(assetId)}.${encodeURIComponent(String(dataFormat).toLowerCase())}`,
             saveProject: async (projectId, vmState) => {
                 if (readOnly) return { id: String(projectId || 'mahao-scratch-project') };
                 const saved = await saveWork('draft', false);

@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DtojDataHandler, DtojPageHandler, loadTrainingHomework, queryString } from 'dtoj-ui';
 import {
-    AccessDeniedError, Context, db, DomainModel, ObjectId, param, query,
+    AccessDeniedError, Context, db, DomainModel, NotFoundError, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
     TrainingModel, Types, UserModel, ValidationError } from 'hydrooj';
 import {
@@ -3297,6 +3297,35 @@ class ScratchReviewItemHandler extends DtojPageHandler {
     }
 }
 
+const SCRATCH_LIBRARY_ASSETS_DIR = '/data/file/hydro/scratch-assets';
+const SCRATCH_LIBRARY_MIME: Record<string, string> = {
+    svg: 'image/svg+xml',
+    png: 'image/png',
+    jpg: 'image/jpeg',
+    jpeg: 'image/jpeg',
+    wav: 'audio/wav',
+    mp3: 'audio/mpeg',
+};
+
+class ScratchLibraryAssetHandler extends DtojPageHandler {
+    notUsage = true;
+
+    @param('filename', Types.Filename)
+    async get({ }, filename: string) {
+        const match = /^([0-9a-f]{32})\.(svg|png|jpg|jpeg|wav|mp3)$/i.exec(filename);
+        if (!match) throw new NotFoundError(filename);
+        const safeName = `${match[1].toLowerCase()}.${match[2].toLowerCase()}`;
+        const filePath = path.join(SCRATCH_LIBRARY_ASSETS_DIR, safeName);
+        try {
+            this.response.body = await fs.readFile(filePath);
+        } catch {
+            throw new NotFoundError(filename);
+        }
+        this.response.type = SCRATCH_LIBRARY_MIME[match[2].toLowerCase()] || 'application/octet-stream';
+        this.response.addHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+}
+
 export async function applyScratch(ctx: Context) {
     SettingModel.langs.scratch ||= {
         key: 'scratch', display: 'Scratch 3', code_file: 'project.sb3',
@@ -3306,6 +3335,7 @@ export async function applyScratch(ctx: Context) {
         address_space_limit: false, hidden: false, remote: false,
     };
     registerScratchPlan(ctx);
+    ctx.Route('dtoj_scratch_library_asset', '/static/scratch-assets/:filename', ScratchLibraryAssetHandler);
     ctx.Route('dtoj_scratch_training', '/training/scratch', ScratchTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_scratch_review', '/training/scratch/review', ScratchReviewHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_course', '/training/scratch/:tid', ScratchCourseHandler, PERM.PERM_VIEW_TRAINING);

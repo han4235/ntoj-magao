@@ -33,14 +33,15 @@
   .dtoj-rank__table-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
   .dtoj-rank .dtoj-rank__table {
     width: 100%;
-    min-width: 720px;
+    min-width: 880px;
     border-collapse: collapse;
     table-layout: fixed;
   }
-  .dtoj-rank__table col.col--rank { width: 76px; }
+  .dtoj-rank__table col.col--rank { width: 64px; }
   .dtoj-rank__table col.col--user { width: auto; }
-  .dtoj-rank__table col.col--rp,
-  .dtoj-rank__table col.col--change { width: 174px; }
+  .dtoj-rank__table col.col--part { width: 84px; }
+  .dtoj-rank__table col.col--rp { width: 112px; }
+  .dtoj-rank__table col.col--change { width: 140px; }
   .dtoj-rank__table thead th {
     padding: 17px 20px;
     border-bottom: 1px solid var(--line);
@@ -111,8 +112,24 @@
     outline: 3px solid rgba(37, 99, 235, 0.28);
     outline-offset: 3px;
   }
+  .dtoj-rank__table .col--part,
   .dtoj-rank__table .col--rp,
   .dtoj-rank__table .col--change { text-align: right; }
+  .dtoj-rank__part {
+    color: var(--muted);
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__parts-inline {
+    display: none;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
   .dtoj-rank__sort { color: inherit; text-decoration: none; }
   .dtoj-rank__sort:hover { color: var(--brand-deep); text-decoration: underline; }
   .dtoj-rank__sort:focus-visible { outline: 2px solid var(--brand); outline-offset: 3px; }
@@ -135,6 +152,12 @@
   }
   .dtoj-rank__pagination { padding: 12px 16px 16px; border-top: 1px solid var(--line); }
   .dtoj-rank__pagination:empty { display: none; }
+  @media (max-width: 900px) {
+    .dtoj-rank .dtoj-rank__table { min-width: 560px; }
+    .dtoj-rank__table .col--part { display: none; }
+    .dtoj-rank__table col.col--rp { width: 124px; }
+    .dtoj-rank__parts-inline { display: block; }
+  }
   @media (max-width: 640px) {
     .dtoj-rank .dtoj-shell { gap: 18px; }
     .dtoj-rank__head { display: block; }
@@ -142,7 +165,7 @@
     .dtoj-rank__sheet { border-radius: 16px; }
     .dtoj-rank .dtoj-rank__table { min-width: 440px; }
     .dtoj-rank__table col.col--rank { width: 48px; }
-    .dtoj-rank__table col.col--rp { width: 86px; }
+    .dtoj-rank__table col.col--rp { width: 112px; }
     .dtoj-rank__table col.col--change { width: 80px; }
     .dtoj-rank__table thead th { padding: 14px 9px; font-size: 11px; letter-spacing: 0; }
     .dtoj-rank__table tbody td { padding: 12px 9px; font-size: 14px; }
@@ -164,7 +187,7 @@
       <header class="dtoj-page-head dtoj-rank__head">
         <div>
           <h1>等级分</h1>
-          <p>按当前 RP 从高到低排列。榜单每天更新。「—」表示缺少对应日期的记录。</p>
+          <p>按当前 RP 从高到低排列，由题目、乐叮岛 3 星闯关与计分比赛组成，每日更新。「—」表示暂无记录。</p>
         </div>
         <span class="dtoj-rank__freshness">仅显示 RP 大于 0 的用户</span>
       </header>
@@ -174,6 +197,7 @@
             <colgroup>
               <col class="col--rank">
               <col class="col--user">
+              <col class="col--part" span="3">
               <col class="col--rp">
               <col class="col--change" span="2">
             </colgroup>
@@ -181,6 +205,9 @@
               <tr>
                 <th scope="col" class="col--rank">#</th>
                 <th scope="col" class="col--user">用户</th>
+                <th scope="col" class="col--part">题目</th>
+                <th scope="col" class="col--part">闯关</th>
+                <th scope="col" class="col--part">比赛</th>
                 <th scope="col" class="col--rp">当前 RP</th>
                 {% for days in [7, 30] %}
                 <th scope="col" class="col--change" aria-sort="{{ ('ascending' if ascending else 'descending') if sortDays == days else 'none' }}">
@@ -197,7 +224,13 @@
                     <span class="dtoj-rank__place{% if row.rank <= 3 %} is-top{% endif %}">{{ row.rank }}</span>
                   </td>
                   <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}</td>
-                  <td class="col--rp"><span class="dtoj-rank__score">{{ row.now }}</span></td>
+                  <td class="col--part"><span class="dtoj-rank__part">{{ row.problemRp }}</span></td>
+                  <td class="col--part"><span class="dtoj-rank__part">{{ row.joycodeRp }}</span></td>
+                  <td class="col--part"><span class="dtoj-rank__part">{{ row.contestRp }}</span></td>
+                  <td class="col--rp">
+                    <span class="dtoj-rank__score">{{ row.now }}</span>
+                    <span class="dtoj-rank__parts-inline">题 {{ row.problemRp }} · 闯 {{ row.joycodeRp }} · 赛 {{ row.contestRp }}</span>
+                  </td>
                   {% for change in row.changes %}
                   <td class="col--change"><span class="dtoj-rank__change">{% if change == null %}—{% elif change > 0 %}+{{ change }}{% else %}{{ change }}{% endif %}</span></td>
                   {% endfor %}
@@ -205,7 +238,7 @@
                 {% endfor %}
               {% else %}
                 <tr>
-                  <td class="dtoj-rank__empty" colspan="5">还没有 RP 大于 0 的用户。完成题目或参加计分比赛后，榜单会在每日计算后更新。</td>
+                  <td class="dtoj-rank__empty" colspan="8">还没有 RP 大于 0 的用户。完成题目、乐叮岛 3 星闯关或参加计分比赛后，榜单会在每日计算后更新。</td>
                 </tr>
               {% endif %}
             </tbody>

@@ -3,6 +3,12 @@ import {
 } from 'hydrooj';
 import { DtojDataHandler } from 'dtoj-ui';
 
+function formatRpPart(value: unknown): string {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n <= 0) return '—';
+    return Number(n.toFixed(1)).toString();
+}
+
 class DtojRankHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('sort', Types.String, true)
@@ -25,7 +31,7 @@ class DtojRankHandler extends DtojDataHandler {
             const users = db.collection('domain.user');
             const match = { domainId, ...rankedUsers };
             const [docs, count] = await Promise.all([
-                users.aggregate<{ uid: number; rp: number; rank?: number }>([
+                users.aggregate<{ uid: number; rp: number; rank?: number; rpInfo?: Record<string, number> }>([
                     { $match: match },
                     { $set: { snapshotId: { $concat: [domainId, ':', { $toString: '$uid' }, ':', String(sortDay.getTime())] } } },
                     { $lookup: { from: 'domain.rp.snapshot', localField: 'snapshotId', foreignField: '_id', as: 'baseline' } },
@@ -40,7 +46,7 @@ class DtojRankHandler extends DtojDataHandler {
                     { $sort: { missingBaseline: 1, change: ascending ? 1 : -1, rp: -1, uid: 1 } },
                     { $skip: offset },
                     { $limit: pageSize },
-                    { $project: { uid: 1, rp: 1, rank: 1 } },
+                    { $project: { uid: 1, rp: 1, rank: 1, rpInfo: 1 } },
                 ]).toArray(),
                 users.countDocuments(match),
             ]);
@@ -87,6 +93,7 @@ class DtojRankHandler extends DtojDataHandler {
             const languages = [...(languageCounts.get(dudoc.uid) ?? [])];
             languages.sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
             const now = Math.round(Number(dudoc.rp) || 0);
+            const rpInfo = ((udoc as any)?.rpInfo ?? (dudoc as any).rpInfo ?? {}) as Record<string, unknown>;
             const changes = baselineDays.map((day) => {
                 const previous = baseline.get(`${dudoc.uid}:${day.getTime()}`);
                 return previous === undefined ? null : now - Math.round(previous);
@@ -95,6 +102,9 @@ class DtojRankHandler extends DtojDataHandler {
                 rank: !sortDays && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
                 udoc,
                 mainLanguage: languages[0]?.[0],
+                problemRp: formatRpPart(rpInfo.problem),
+                joycodeRp: formatRpPart(rpInfo.joycode),
+                contestRp: formatRpPart(rpInfo.contest),
                 now,
                 changes,
             };

@@ -111,6 +111,9 @@ async function main() {
 
     await runCourseTests();
     console.log('Hydro Joycode course checks passed');
+
+    await runRpTests();
+    console.log('Hydro Joycode RP checks passed');
 }
 
 function matchMongoExpr(doc, query) {
@@ -370,5 +373,210 @@ async function runCourseTests() {
     assert.equal(harness.fetchCalls[1].url, 'https://joycode.anosm.com/api/oj/progress');
 }
 
+function loadRpPlugin() {
+    const domainUsers = [];
+    const cacheDocs = new Map();
+    const fetchCalls = [];
+    const i18nLoads = [];
+    const readyHandlers = [];
+    const reports = [];
+    let fetchHandler = async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true, data: { schemaVersion: 1, tierPoints: {}, students: {} } }),
+    });
+
+    const fakeGlobal = { Hydro: { model: { rp: {} } } };
+    class Handler {}
+    const hydro = {
+        Handler,
+        db: {
+            collection(name) {
+                if (name === 'domain.user') {
+                    return {
+                        find(query) {
+                            const filtered = domainUsers.filter((doc) => matchMongoExpr(doc, query));
+                            return {
+                                project: () => ({ toArray: async () => filtered }),
+                                toArray: async () => filtered,
+                            };
+                        },
+                    };
+                }
+                if (name === 'dtoj_joycode_rp_cache') {
+                    return {
+                        async bulkWrite(ops) {
+                            for (const op of ops) {
+                                const id = op.updateOne.filter._id;
+                                const setFields = op.updateOne.update.$set;
+                                cacheDocs.set(id, { _id: id, ...setFields });
+                            }
+                            return { ok: 1 };
+                        },
+                        find(query) {
+                            const filtered = [...cacheDocs.values()].filter((doc) => matchMongoExpr(doc, query));
+                            return { toArray: async () => filtered };
+                        },
+                    };
+                }
+                throw new Error(`Unexpected collection: ${name}`);
+            },
+        },
+    };
+    const loggerStub = { Logger: class { info() {} warn() {} error() {} } };
+    const compile = (file) => {
+        const src = fs.readFileSync(path.join(__dirname, '../packages/dtoj-ui', file), 'utf8');
+        const out = ts.transpileModule(src, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 }, reportDiagnostics: true });
+        assert.equal(out.diagnostics.length, 0);
+        return out.outputText;
+    };
+
+    const pureMod = { exports: {} };
+    vm.runInNewContext(compile('joycodeCoursePure.ts'), {
+        module: pureMod, exports: pureMod.exports, require, process, URLSearchParams, URL, Date, Map, Set, Array, Number, String, Object,
+    });
+
+    const courseMod = { exports: {} };
+    vm.runInNewContext(compile('joycodeCourse.ts'), {
+        module: courseMod,
+        exports: courseMod.exports,
+        require: (name) => {
+            if (name === 'hydrooj') return hydro;
+            if (name === 'hydrooj/src/logger') return loggerStub;
+            if (name === './homeworkScope') return {};
+            if (name === './userGroups') return {};
+            if (name === './joycodeCoursePure') return pureMod.exports;
+            return require(name);
+        },
+        process, Buffer, URL, URLSearchParams, Date, Map, Set, Array, Number, String, Object,
+    });
+
+    const rpMod = { exports: {} };
+    vm.runInNewContext(compile('joycodeRp.ts'), {
+        module: rpMod,
+        exports: rpMod.exports,
+        global: fakeGlobal,
+        require: (name) => {
+            if (name === 'hydrooj') return hydro;
+            if (name === 'hydrooj/src/logger') return loggerStub;
+            if (name === 'hydrooj/src/script/rating') return { RpTypes: fakeGlobal.Hydro.model.rp };
+            if (name === './joycodeCourse') return courseMod.exports;
+            return require(name);
+        },
+        fetch: async (url, init = {}) => {
+            fetchCalls.push({ url, init });
+            return fetchHandler(url, init);
+        },
+        process, Buffer, URL, Date, Map, Set, Array, Number, String, Object, Math,
+        AbortSignal: globalThis.AbortSignal,
+        setTimeout, clearTimeout,
+    });
+
+    const ctx = {
+        on(ev, fn) { if (ev === 'app/started') readyHandlers.push(fn); },
+        i18n: { load(lang, dict) { i18nLoads.push({ lang, dict }); } },
+    };
+    rpMod.exports.applyJoycodeRp(ctx);
+
+    return {
+        rpMod: rpMod.exports,
+        fakeGlobal,
+        domainUsers,
+        cacheDocs,
+        fetchCalls,
+        i18nLoads,
+        reports,
+        triggerReady: () => readyHandlers.forEach((fn) => fn()),
+        setFetchHandler: (fn) => { fetchHandler = fn; },
+        report: async (data) => { reports.push(data); },
+    };
+}
+
+async function runRpTests() {
+    process.env.JOYCODE_PUBLIC_URL = 'https://joycode.anosm.com';
+    delete process.env.JOYCODE_SSO_SECRET;
+
+    const h = loadRpPlugin();
+    const def = h.fakeGlobal.Hydro.model.rp.joycode;
+    assert.ok(def && typeof def.run === 'function');
+    assert.equal(def.hidden, false);
+    assert.equal(def.base, 0);
+    assert.ok(h.i18nLoads.some((item) => item.lang === 'zh' && item.dict.rpDetailText_joycode === '闯关'));
+
+    // Re-registering on ready preserves registration
+    delete h.fakeGlobal.Hydro.model.rp.joycode;
+    h.triggerReady();
+    assert.ok(h.fakeGlobal.Hydro.model.rp.joycode);
+
+    h.domainUsers.push(
+        { domainId: 'system', uid: 1, join: true },
+        { domainId: 'system', uid: 101, join: true },
+        { domainId: 'system', uid: 102, join: true },
+        { domainId: 'system', uid: 103, join: false },
+        { domainId: 'other', uid: 104, join: true },
+    );
+
+    // Unconfigured secret: safely no-ops without fetching
+    const udictUnconf = {};
+    await def.run(['system'], udictUnconf, h.report);
+    assert.deepEqual(udictUnconf, {});
+    assert.equal(h.fetchCalls.length, 0);
+
+    // Configured normal sync: only fetches domain members (101, 102), writes cache & udict
+    process.env.JOYCODE_SSO_SECRET = 'rp-secret-'.repeat(4);
+    h.setFetchHandler(async (url, init) => {
+        const body = JSON.parse(init.body);
+        assert.deepEqual(body.ojUids, [101, 102]);
+        assert.equal(init.headers['X-Joycode-SSO-Secret'], process.env.JOYCODE_SSO_SECRET);
+        return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+                ok: true,
+                data: {
+                    schemaVersion: 1,
+                    students: {
+                        101: { totalThreeStars: 12, tiers: { 1: 10, 2: 2 }, rp: 1.3 },
+                        102: { totalThreeStars: 0, tiers: {}, rp: 0 },
+                    },
+                },
+            }),
+        };
+    });
+
+    const udict1 = {};
+    await def.run(['system'], udict1, h.report);
+    assert.deepEqual(udict1, { 101: 1.3 });
+    assert.equal(h.cacheDocs.get(101).rp, 1.3);
+    assert.equal(h.cacheDocs.get(102).rp, 0);
+    assert.equal(h.cacheDocs.has(103), false);
+    assert.equal(h.cacheDocs.has(104), false);
+
+    // Network/HTTP failure falls back to cache without zeroing existing RP
+    h.setFetchHandler(async () => ({ ok: false, status: 502, json: async () => ({}) }));
+    const udictFallback = {};
+    await def.run(['system'], udictFallback, h.report);
+    assert.deepEqual(udictFallback, { 101: 1.3 });
+
+    h.setFetchHandler(async () => { throw new Error('ECONNRESET'); });
+    const udictThrow = {};
+    await def.run(['system'], udictThrow, h.report);
+    assert.deepEqual(udictThrow, { 101: 1.3 });
+
+    // Recovery with RP reduced to 0 updates cache and clears udict
+    h.setFetchHandler(async () => ({
+        ok: true,
+        status: 200,
+        json: async () => ({
+            ok: true,
+            data: { schemaVersion: 1, students: { 101: { totalThreeStars: 0, tiers: {}, rp: 0 } } },
+        }),
+    }));
+    const udictRevoked = {};
+    await def.run(['system'], udictRevoked, h.report);
+    assert.deepEqual(udictRevoked, {});
+    assert.equal(h.cacheDocs.get(101).rp, 0);
+}
+
 if (require.main === module) main().catch((error) => { console.error(error); process.exitCode = 1; });
-module.exports = { loadPlugin, loadCoursePlugin };
+module.exports = { loadPlugin, loadCoursePlugin, loadRpPlugin };

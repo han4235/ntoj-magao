@@ -36,6 +36,7 @@ import {
     buildHomeworkReviewPrompt, homeworkReviewStatement, normalizeHomeworkReviewAnswers, parseHomeworkReviewConfig,
 } from './homeworkReviewPrompt';
 import { applyInboxNotices } from './inboxNotices';
+import { applyJoycodeRp } from './joycodeRp';
 import { applyJoycodeSso } from './joycodeSso';
 import { notifyGroupSubmission } from './groupActivity';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
@@ -4368,6 +4369,7 @@ export async function apply(ctx: Context) {
 
     // 导航重建后再注入 Joycode，避免被前面的 Nav 清空逻辑移除。
     applyJoycodeSso(ctx);
+    applyJoycodeRp(ctx);
     ctx.Route('dtoj_joycode_catalog', '/dtoj/joycode/catalog', DtojJoycodeCatalogHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_joycode_unlocks', '/joycode-sso/unlocks', DtojJoycodeUnlocksHandler);
 

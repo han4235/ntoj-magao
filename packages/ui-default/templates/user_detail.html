@@ -92,6 +92,12 @@
             <dd class="dtoj-user-rp">
               {{ udoc['rp']|default(0.0)|round(1) }}
               <span class="dtoj-user-rank">排名 {{ udoc['rank']|default('?') }}</span>
+              {% set rpInfo = udoc.rpInfo or {} %}
+              <span class="dtoj-user-rp-breakdown">
+                <span>题目 {{ (rpInfo.problem|default(0))|round(1) }}</span>
+                <span>闯关 {{ (rpInfo.joycode|default(0))|round(1) }}</span>
+                <span>比赛 {{ (rpInfo.contest|default(0))|round(1) }}</span>
+              </span>
             </dd>
           </div>
         </dl>

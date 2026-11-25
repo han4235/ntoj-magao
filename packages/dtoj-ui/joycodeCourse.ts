@@ -18,7 +18,7 @@ const CATALOG_CACHE_MS = 5 * 60 * 1000;
 let catalogCache: { data: JoycodeCatalog, fetchedAt: number } | null = null;
 let catalogInflight: Promise<JoycodeCatalog | null> | null = null;
 
-function integrationConfig(): { secret: string, publicUrl: string } | null {
+export function joycodeIntegrationConfig(): { secret: string, publicUrl: string } | null {
     const secret = process.env.JOYCODE_SSO_SECRET || '';
     const raw = (process.env.JOYCODE_PUBLIC_URL || DEFAULT_JOYCODE_ORIGIN).replace(/\/+$/, '');
     try {
@@ -31,11 +31,11 @@ function integrationConfig(): { secret: string, publicUrl: string } | null {
 }
 
 export function joycodeIntegrationConfigured(): boolean {
-    return !!integrationConfig();
+    return !!joycodeIntegrationConfig();
 }
 
 export async function fetchJoycodeCatalog(forceRefresh = false): Promise<JoycodeCatalog | null> {
-    const config = integrationConfig();
+    const config = joycodeIntegrationConfig();
     if (!config) return null;
     if (!forceRefresh && catalogCache && Date.now() - catalogCache.fetchedAt < CATALOG_CACHE_MS) {
         return catalogCache.data;
@@ -75,7 +75,7 @@ export async function fetchJoycodeProgress(
     ojUids: number[],
     levelIds: string[],
 ): Promise<JoycodeProgressResponse | null> {
-    const config = integrationConfig();
+    const config = joycodeIntegrationConfig();
     if (!config) return null;
     const cleanUids = [...new Set(ojUids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
     const cleanLevels = parseJoycodeLevelIds(levelIds);
@@ -200,7 +200,7 @@ export class DtojJoycodeUnlocksHandler extends Handler {
 
     async get({ domainId }: { domainId: string }) {
         noStore(this);
-        const config = integrationConfig();
+        const config = joycodeIntegrationConfig();
         if (!config) {
             jsonReply(this, 503, { ok: false, message: 'Joycode integration not configured' });
             return;

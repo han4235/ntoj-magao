@@ -188,8 +188,31 @@
           </section>
           <section class="dtoj-help-sec" id="rp" data-group="课程与比赛">
             <h2>等级分</h2>
-            <p>等级分由站点每天凌晨重新统计一次：做对题目会按题目难度加分，参加计入等级分的比赛会按名次升降。</p>
-            <p>分数越高排名越靠前，「等级」按分数在站内的排名划分。刚交完题不会立刻变化，要等这次统计跑完才更新。</p>
+            <p>等级分由站点每天凌晨重新统计一次，由<strong>题目</strong>、<strong>乐叮岛 3 星闯关</strong>与<strong>计分比赛</strong>三部分组成：</p>
+            <ul>
+              <li><strong>题目</strong>：做对公开题目会按题目难度与得分累加原始分，达到一定题量后采用对数平滑收敛。</li>
+              <li><strong>乐叮岛 3 星闯关</strong>：已绑定 OJ 账号的学生在乐叮岛主线 11 章（830 关）取得<strong>已核验 3 星（满星）</strong>后，按关卡难度档位加分；1–2 星不计分，同一关卡多语言均 3 星只计 1 次。</li>
+              <li><strong>计分比赛</strong>：参加计入等级分的比赛会按赛后名次升降。</li>
+            </ul>
+            <table>
+              <thead>
+                <tr>
+                  <th>闯关档位</th>
+                  <th>覆盖章节 / 小节</th>
+                  <th>关卡数</th>
+                  <th>单关 3 星 RP</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>L1 启蒙</td><td>第 1–2 章（基础篇、循环篇）</td><td>90</td><td>+0.10</td></tr>
+                <tr><td>L2 基础语法</td><td>第 3–4 章（变量篇、分支篇）</td><td>170</td><td>+0.15</td></tr>
+                <tr><td>L3 结构进阶</td><td>第 5–6 章（循环嵌套、数列）</td><td>150</td><td>+0.20</td></tr>
+                <tr><td>L4 函数与数据</td><td>第 7–9 章（函数、列表与递推、函数进阶）</td><td>260</td><td>+0.25</td></tr>
+                <tr><td>L5 递归与侦测</td><td>第 10 章（递归函数）、第 11.1–11.3 节</td><td>130</td><td>+0.40</td></tr>
+                <tr><td>L6 迷宫搜索</td><td>第 11.4–11.5 节（BFS / DFS）</td><td>30</td><td>+0.60</td></tr>
+              </tbody>
+            </table>
+            <p>全主线 830 关满 3 星合计 <strong>199.5 RP</strong>。分数越高排名越靠前，「等级」按分数在站内的排名划分；刚过关或交完题不会立刻变化，需等凌晨统计跑完后更新。</p>
           </section>
           <section class="dtoj-help-sec" id="pbmdiff" data-group="课程与比赛">
             <h2>题目难度</h2>

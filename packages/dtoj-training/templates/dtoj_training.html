@@ -1110,8 +1110,8 @@
             });
           }
           updatePins();
+          if (pinned) setGespRoadmapLevel(pinned);
           if (pinned && (!window.location.hash || window.location.hash === '#dtoj-gesp-roadmap')) {
-            setGespRoadmapLevel(pinned);
             // Run after the browser restores its previous scroll position.
             function restoreRoadmap() {
               requestAnimationFrame(function () { roadmap.scrollIntoView({ block: 'start', behavior: 'instant' }); });

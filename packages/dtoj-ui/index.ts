@@ -1371,7 +1371,9 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             gradeUrl: this.url('dtoj_classroom_grade', { id }),
             classroomEditUrl: canManageGroups(this.user)
                 && (managesAllGroups(this.user) || lesson.owner === this.user._id)
-                ? this.url('dtoj_lesson_prep_edit', { id }) : '',
+                ? this.url('dtoj_lesson_prep_edit', {
+                    id, query: { classroomSource: assignmentLanguage(fromTraining) || 'classroom' },
+                }) : '',
             canCreateHomeworkFromLesson: this.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)
                 && canManageGroups(this.user)
                 && (managesAllGroups(this.user) || lesson.owner === this.user._id),
@@ -4029,10 +4031,17 @@ class DtojProblemAddClassroomHandler extends DtojDataHandler {
     }
 }
 
+function classroomEditReturnUrl(handler: Handler, id: ObjectId, source: string) {
+    const fromTraining = assignmentLanguage(source);
+    if (!fromTraining && source !== 'classroom') return '';
+    return handler.url('dtoj_classroom_lesson', { id, query: fromTraining ? { fromTraining } : {} });
+}
+
 class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('id', Types.ObjectId)
     @query('merged', Types.String, true)
-    async get(domainId: string, id: ObjectId, merged = '') {
+    @query('classroomSource', Types.String, true)
+    async get(domainId: string, id: ObjectId, merged = '', classroomSource = '') {
         const [doc, groups, trainingOptions] = await Promise.all([
             lessonEditDoc(domainId, this, id), lessonGroups(domainId, this), lessonTrainingOptions(domainId, this),
         ]);
@@ -4040,6 +4049,8 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
             groups: groups.map((group) => group.name),
             trainingOptions,
             merged: merged === '1',
+            classroomSource,
+            classroomReturnUrl: classroomEditReturnUrl(this, id, classroomSource),
             assignmentLanguage: await savedAssignmentLanguage(domainId, doc),
             joycodeConfigured: joycodeIntegrationConfigured(),
             joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
@@ -4063,9 +4074,10 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
     @param('joycodeLevels', Types.String, true)
     @param('joycodeLang', Types.String, true)
     @param('assignmentLanguage', Types.String, true)
+    @param('classroomSource', Types.String, true)
     async post(
         domainId: string, id: ObjectId, title: string, group: string, startAt: string, endAt: string,
-        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '', requestedLanguage = '',
+        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '', requestedLanguage = '', classroomSource = '',
     ) {
         const lesson = await lessonEditDoc(domainId, this, id);
         const groups = await lessonGroups(domainId, this);
@@ -4092,7 +4104,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
             },
         });
         if (!result.matchedCount) throw new ValidationError('pids', null, '课堂练习刚刚发生变化，请刷新后重试。');
-        this.response.redirect = this.url('dtoj_lesson_prep');
+        this.response.redirect = classroomEditReturnUrl(this, id, classroomSource) || this.url('dtoj_lesson_prep');
     }
 }
 

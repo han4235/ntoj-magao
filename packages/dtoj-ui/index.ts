@@ -7,7 +7,7 @@ import {
     deleteImageAttachments, DocumentModel, getImageUploadFiles,
     DomainModel, ForbiddenError, formatHomeworkTitle, Handler,
     HomeworkNotAttendedError, HomeworkNotLiveError, moment, NotAssignedError, NotFoundError, ObjectId, OplogModel, param,
-    PERM, PermissionError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, Schema, STATUS,
+    PERM, PermissionError, PrivilegeError, ProblemModel, ProblemNotFoundError, PRIV, query, RecordModel, Schema, STATUS,
     STATUS_SHORT_TEXTS,
     StorageModel, storeImageAttachments, TrainingModel, Types, UserModel, ValidationError,
 } from 'hydrooj';
@@ -16,6 +16,7 @@ import {
     notifyHomeworkArtworkSubmitted, notifyHomeworkAttended, notifyHomeworkCompleted, notifyHomeworkReviewed,
     replyHomeworkQuestion,
 } from './homeworkQA';
+import { isGuestHiddenNav, isGuestLoginRequiredPath } from './guestAccess';
 import {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, homeworkReviewEntries, listHomeworkReviews, markHomeworkReviewNotified,
     requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
@@ -4249,6 +4250,14 @@ export async function apply(ctx: Context) {
     // 通知类消息的正文要在后端出口翻好，见 inboxNotices.ts
     applyInboxNotices(ctx);
 
+    ctx.on('handler/create/http', async (h) => {
+        if (!h.user.hasPriv(PRIV.PRIV_USER_PROFILE) && isGuestLoginRequiredPath(h.request.path)) {
+            const err = new PrivilegeError(PRIV.PRIV_USER_PROFILE);
+            (err as any).nolog = true;
+            throw err;
+        }
+    });
+
     const items = global.Hydro.ui.nodes.Nav as unknown[];
     items.splice(0, items.length);
     for (const [name, prefix, displayName] of nav) {
@@ -4268,8 +4277,8 @@ export async function apply(ctx: Context) {
             ));
             continue;
         }
-        if (name === 'home_messages') {
-            // 站内消息只给已登录用户。未读红点在 nav.html 里按 UserContext.unreadMsg 渲染。
+        if (name === 'home_messages' || isGuestHiddenNav(name)) {
+            // 站内消息、题库、课程与作业只给已登录用户显示。
             global.Hydro.ui.inject('Nav', name, { prefix, displayName }, PRIV.PRIV_USER_PROFILE);
             continue;
         }

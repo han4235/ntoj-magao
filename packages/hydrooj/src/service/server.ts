@@ -184,7 +184,8 @@ export async function apply(ctx: Context) {
                 Hydro.model.message.sendInfo(this.user._id, JSON.stringify({ message, params }));
             },
             async limitRate(
-                op: string, periodSecs: number, maxOperations: number, defaultKey = system.get('limit.by_user') ? '{{ip}}@{{user}}' : '{{ip}}',
+                op: string, periodSecs: number, maxOperations: number,
+                defaultKey = (this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) || system.get('limit.by_user')) ? '{{user}}' : '{{ip}}',
             ) {
                 if (ignoredLimit.includes(op)) return;
                 if (this.user && this.user.hasPriv(PRIV.PRIV_UNLIMITED_ACCESS)) return;
@@ -270,7 +271,9 @@ export async function apply(ctx: Context) {
             h.ctx = h.ctx.extend({ domain: h.domain });
         });
         on('handler/create/http', async (h) => {
-            if (!argv.options.benchmark && !h.notUsage) await h.limitRate('global', 5, 100);
+            if (!argv.options.benchmark && !h.notUsage && !h.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+                await h.limitRate('global', 5, 100);
+            }
             h.loginMethods = Object.entries(oauth.providers)
                 .filter(([_, v]) => !v.hidden)
                 .map(([k, v]) => ({

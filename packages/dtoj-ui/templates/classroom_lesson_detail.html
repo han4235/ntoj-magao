@@ -4,35 +4,10 @@
 {% import "components/problem_order.html" as problemOrder %}
 {% block content %}
 {% include "dtoj_style.html" %}
+{% include "partials/dtoj_homework_header_style.html" %}
 <style>
-  .dtoj-classroom-detail { gap: 18px; }
-  .dtoj-classroom-back { margin: 0 0 8px; }
-  .dtoj-classroom-back a { color: var(--muted); font-size: 14px; font-weight: 700; text-decoration: none; }
-  .dtoj-classroom-back a:hover { color: var(--brand-deep); }
-  .dtoj-classroom-hero,
   .dtoj-classroom-card { overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: rgba(255,255,255,.96); box-shadow: 0 14px 36px rgba(28,39,64,.07); }
-  .dtoj-classroom-hero { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 18px 24px; padding: 24px 26px 22px; }
-  .dtoj-classroom-hero-main { min-width: 0; flex: 1 1 320px; }
-  .dtoj-classroom-eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 10px; }
-  .dtoj-classroom-group { display: inline-flex; align-items: center; min-height: 28px; padding: 0 11px; border-radius: 999px; color: #1d4ed8; background: #eff6ff; font-size: 12px; font-weight: 800; }
-  .dtoj-classroom-kind { color: var(--muted); font-size: 12px; font-weight: 700; }
-  .dtoj-classroom-title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-start; gap: 16px 22px; }
-  .dtoj-classroom-hero h1 { margin: 0; color: var(--ink); font: 800 clamp(24px, 3vw, 34px)/1.25 "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif; letter-spacing: -.03em; overflow-wrap: anywhere; }
-  .dtoj-classroom-hero a.dtoj-classroom-score-link,
-  .dtoj-classroom-hero a.dtoj-classroom-score-link:visited { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 16px; min-height: 52px; padding: 0 20px; border: 1px solid #1e40af; border-radius: 14px; color: #fff; background: #1e40af; box-shadow: 0 8px 18px rgba(30,64,175,.16); font-size: 14px; font-weight: 800; line-height: 1.4; text-decoration: none; white-space: nowrap; transition: background .15s ease, box-shadow .15s ease, transform .15s ease; }
-  .dtoj-classroom-hero a.dtoj-classroom-convert-link,
-  .dtoj-classroom-hero a.dtoj-classroom-convert-link:visited { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; min-height: 52px; padding: 0 18px; border: 1px solid var(--line); border-radius: 14px; color: var(--brand-deep); background: #fff; font-size: 14px; font-weight: 800; line-height: 1.4; text-decoration: none; white-space: nowrap; transition: background .15s ease, border-color .15s ease, transform .15s ease; }
-  .dtoj-classroom-hero a.dtoj-classroom-convert-link:hover { border-color: #bfd0e5; background: #f4f7fb; transform: translateY(-1px); }
-  .dtoj-classroom-hero a.dtoj-classroom-score-link:hover { color: #fff; background: #173b9f; box-shadow: 0 10px 22px rgba(30,64,175,.2); transform: translateY(-1px); }
-  .dtoj-classroom-hero a.dtoj-classroom-score-link:focus-visible { outline: 3px solid rgba(37,99,235,.32); outline-offset: 3px; }
-  .dtoj-classroom-hero a.dtoj-classroom-convert-link:focus-visible { outline: 3px solid rgba(37,99,235,.32); outline-offset: 3px; }
-  .dtoj-classroom-score-link span { color: inherit; font-size: 18px; line-height: 1; }
-  .dtoj-classroom-state { display: inline-flex; align-items: center; min-height: 24px; padding: 0 10px; border-radius: 999px; color: var(--brand-deep); background: #e7eefb; font-size: 12px; font-weight: 800; white-space: nowrap; }
-  .dtoj-classroom-state[data-state="soon"] { color: #6b5528; background: #f8efd2; }
-  .dtoj-classroom-state[data-state="done"] { color: var(--muted); background: #eef1f5; }
-  .dtoj-classroom-dates { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
-  .dtoj-classroom-dates b { color: var(--ink-2); }
-  .dtoj-classroom-summary { flex: 0 1 270px; align-self: center; padding: 16px; border-radius: 14px; background: #f4f7fb; }
+  .dtoj-classroom-summary { margin-top: 16px; }
   .dtoj-classroom-summary-top { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; color: var(--muted); font-size: 12px; font-weight: 700; }
   .dtoj-classroom-summary-top strong { color: var(--ink); font-size: 22px; font-weight: 850; font-variant-numeric: tabular-nums; }
   .dtoj-classroom-track { height: 8px; overflow: hidden; margin: 10px 0; border-radius: 99px; background: #dfe7f2; }
@@ -100,9 +75,6 @@
   .dtoj-classroom-course-link a:hover { text-decoration: underline; text-underline-offset: 3px; }
   @media (max-width: 920px) { .dtoj-classroom-layout { grid-template-columns: minmax(0,1fr) 260px; } }
   @media (max-width: 700px) {
-    .dtoj-classroom-hero { padding: 20px 18px; }
-    .dtoj-classroom-title-row { align-items: flex-start; flex-wrap: wrap; }
-    .dtoj-classroom-summary { flex: 1 1 100%; }
     .dtoj-classroom-layout { grid-template-columns: 1fr; }
     .dtoj-classroom-aside { position: static; }
     .dtoj-classroom-card-head { padding: 16px; }
@@ -112,32 +84,43 @@
   }
 </style>
 <div class="row">
-  <div class="medium-12 columns dtoj-page dtoj-home dtoj-classroom-detail">
+  <div class="medium-12 columns dtoj-page dtoj-home dtoj-hw-view">
     <div class="dtoj-shell">
-      <p class="dtoj-classroom-back"><a href="{{ url('homework_main') }}" data-dtoj-back-fallback="{{ url('homework_main') }}" data-dtoj-back-same="{{ url('homework_main') }}">← 返回作业列表</a></p>
-      <section class="dtoj-classroom-hero" aria-labelledby="dtoj-classroom-title">
-        <div class="dtoj-classroom-hero-main">
-          <div class="dtoj-classroom-eyebrow"><span class="dtoj-classroom-group">{{ group }}</span><span class="dtoj-classroom-kind">课堂练习</span><span class="dtoj-classroom-state" data-state="{{ stateKey }}">{{ state }}</span></div>
-          <div class="dtoj-classroom-title-row">
-            <h1 id="dtoj-classroom-title">{{ title }}</h1>
-            {% if canViewGroupProgress and stateKey != "soon" %}<a class="dtoj-classroom-score-link" href="{{ gradeUrl }}">批改作业</a>{% endif %}
-            {% if canViewGroupProgress and stateKey != "soon" %}<a class="dtoj-classroom-score-link" href="{{ scoreboardUrl }}">成绩查询 <span aria-hidden="true">→</span></a>{% endif %}
-            {% if canCreateHomeworkFromLesson %}<a class="dtoj-classroom-convert-link" href="{{ homeworkCreateUrl }}">转为作业</a>{% endif %}
+      <p class="dtoj-hw-back"><a href="{{ classroomListUrl }}" data-dtoj-back-fallback="{{ classroomListUrl }}" data-dtoj-back-same="{{ classroomListUrl }}">← 返回课堂练习列表</a></p>
+      <header class="dtoj-hw-hero" aria-labelledby="dtoj-classroom-title">
+        <div>
+          <div class="dtoj-hw-title-row">
+            <h1 class="dtoj-hw-title" id="dtoj-classroom-title">{{ title }}</h1>
+            <span class="dtoj-hw-state" data-state="{{ stateKey }}">{{ state }}</span>
           </div>
-          <p class="dtoj-classroom-dates"><span><b>开始</b> {{ start }}</span><span><b>结束</b> {{ end }}</span></p>
+          {% if group %}<p class="dtoj-hw-sub">{{ group }}</p>{% endif %}
         </div>
-        <div class="dtoj-classroom-summary" aria-label="{{ '小组练习进度' if canViewGroupProgress else '个人练习进度' }}">
-          {% if canViewGroupProgress and groupProgress %}
-          <div class="dtoj-classroom-summary-top"><span>小组通过进度</span><strong>{{ groupProgress.acceptedCount }} / {{ groupProgress.totalCount }}</strong></div>
-          <div class="dtoj-classroom-track" role="progressbar" aria-label="小组题目通过比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ groupProgress.progress }}"><span style="width: {{ groupProgress.progress }}%"></span></div>
-          <div class="dtoj-classroom-summary-note"><span>{{ groupMemberCount }} 位组员</span><span>{{ groupProgress.attemptedCount }} 次题目有提交</span></div>
-          {% else %}
-          <div class="dtoj-classroom-summary-top"><span>我的练习进度</span><strong>{{ acceptedCount }} / {{ total }}</strong></div>
-          <div class="dtoj-classroom-track" role="progressbar" aria-label="已通过题目比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress }}"><span style="width: {{ progress }}%"></span></div>
-          <div class="dtoj-classroom-summary-note"><span>已通过</span><span>{{ attemptedCount }} 题有提交</span></div>
+        {% if (canViewGroupProgress and stateKey != "soon") or classroomEditUrl or canCreateHomeworkFromLesson %}
+        <div class="dtoj-hw-actions">
+          {% if canViewGroupProgress and stateKey != "soon" %}
+          <a class="dtoj-alt" href="{{ scoreboardUrl }}">成绩表</a>
+          <a class="dtoj-go is-plain" href="{{ gradeUrl }}">批改作业</a>
           {% endif %}
+          {% if classroomEditUrl %}<a class="dtoj-go is-plain" href="{{ classroomEditUrl }}">编辑课堂</a>{% endif %}
+          {% if canCreateHomeworkFromLesson %}<a class="dtoj-alt" href="{{ homeworkCreateUrl }}">转为作业</a>{% endif %}
         </div>
-      </section>
+        {% endif %}
+        <div class="dtoj-hw-clock" data-clock data-begin="{{ (startAt / 1000)|int }}"
+             data-dead="{{ (endAt / 1000)|int }}" data-end="{{ (endAt / 1000)|int }}">
+          <div class="dtoj-hw-clock-head">
+            <h2>练习时间</h2>
+            <span class="dtoj-hw-count" data-count data-state="{{ stateKey }}">{{ state }}</span>
+          </div>
+          <div class="dtoj-hw-rail">
+            <span class="dtoj-hw-rail-ontime" style="width: 100%"></span>
+            <span class="dtoj-hw-now" data-now></span>
+          </div>
+          <ul class="dtoj-hw-marks">
+            <li><b>开始</b>{{ start }}</li>
+            <li><b>结束</b>{{ end }}</li>
+          </ul>
+        </div>
+      </header>
 
       <div class="dtoj-classroom-layout">
         <main class="dtoj-classroom-main-col">
@@ -325,14 +308,18 @@
                 {% if ojTotal or not joycodeCount %}<div><dt>题目</dt><dd>{{ ojTotal|default(problems.length) }} 道</dd></div>{% endif %}
                 {% if joycodeCount %}<div><dt>乐叮岛</dt><dd>{{ joycodeCount }} 关{% if joycodeLangLabel and joycodeLangLabel != '任意语言' %}（{{ joycodeLangLabel }}）{% endif %}</dd></div>{% endif %}
                 {% if canViewGroupProgress %}<div><dt>组员</dt><dd>{{ groupMemberCount }} 人</dd></div>{% endif %}
-                <div><dt>开始</dt><dd>{{ start }}</dd></div>
-                <div><dt>结束</dt><dd>{{ end }}</dd></div>
               </dl>
-              {% if canViewGroupProgress and groupProgress %}
-              <div class="dtoj-classroom-card-head" style="margin:16px -22px 0;padding-top:14px"><h2 style="font-size:14px">小组通过</h2><span>{{ groupProgress.acceptedCount }} / {{ groupProgress.totalCount }}</span></div>
-              {% else %}
-              <div class="dtoj-classroom-card-head" style="margin:16px -22px 0;padding-top:14px"><h2 style="font-size:14px">我的通过</h2><span>{{ acceptedCount }} / {{ total }}</span></div>
-              {% endif %}
+              <div class="dtoj-classroom-summary" aria-label="{{ '小组练习进度' if canViewGroupProgress else '个人练习进度' }}">
+                {% if canViewGroupProgress and groupProgress %}
+                <div class="dtoj-classroom-summary-top"><span>小组通过进度</span><strong>{{ groupProgress.acceptedCount }} / {{ groupProgress.totalCount }}</strong></div>
+                <div class="dtoj-classroom-track" role="progressbar" aria-label="小组题目通过比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ groupProgress.progress }}"><span style="width: {{ groupProgress.progress }}%"></span></div>
+                <div class="dtoj-classroom-summary-note"><span>{{ groupMemberCount }} 位组员</span><span>{{ groupProgress.attemptedCount }} 次题目有提交</span></div>
+                {% else %}
+                <div class="dtoj-classroom-summary-top"><span>我的练习进度</span><strong>{{ acceptedCount }} / {{ total }}</strong></div>
+                <div class="dtoj-classroom-track" role="progressbar" aria-label="已通过题目比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress }}"><span style="width: {{ progress }}%"></span></div>
+                <div class="dtoj-classroom-summary-note"><span>已通过</span><span>{{ attemptedCount }} 题有提交</span></div>
+                {% endif %}
+              </div>
             </div>
             <nav class="dtoj-classroom-links">
               {% if trainingId %}<a href="{{ url('dtoj_training_detail', tid=trainingId) }}">继续训练课程</a>{% endif %}
@@ -344,4 +331,5 @@
     </div>
   </div>
 </div>
+{% include "partials/dtoj_homework_clock_script.html" %}
 {% endblock %}

@@ -2796,7 +2796,11 @@
   function homeworkReturnUrl(fallback) {
     try {
       var saved = sessionStorage.getItem(HOMEWORK_RETURN_KEY) || '';
-      if (saved && isHomeworkListUrl(saved)) return saved;
+      if (saved && isHomeworkListUrl(saved)) {
+        var target = new URL(saved);
+        target.hash = new URL(fallback, location.origin).hash || target.hash;
+        return target.href;
+      }
     } catch (e) {}
     return fallback;
   }

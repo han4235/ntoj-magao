@@ -4295,9 +4295,6 @@ export async function apply(ctx: Context) {
         // 排在「评测记录」之后、「站内消息」之前（作业原先待的位置），与作业对调。
         before: 'home_messages',
     }, (handler: Handler) => handler.user.hasPriv(PRIV.PRIV_USER_PROFILE));
-    global.Hydro.ui.inject('Nav', 'dtoj_lesson_prep', {
-        prefix: 'dtoj_lesson_prep', displayName: '备课', before: 'home_messages',
-    }, (handler: Handler) => canManageGroups(handler.user));
     global.Hydro.ui.inject('Nav', 'domain_dashboard', { prefix: 'domain', displayName: '管理域' }, PERM.PERM_EDIT_DOMAIN);
 
     // 教师的「管理域」。教师没有 PERM_EDIT_DOMAIN，进不了 core 的 /domain/dashboard，

@@ -1,0 +1,176 @@
+<style>
+  /* 返回 */
+  .dtoj-hw-view .dtoj-hw-back { margin: 0; }
+  .dtoj-hw-view .dtoj-hw-back a { color: var(--muted); font-size: 14px; font-weight: 700; line-height: 1.6; text-decoration: none; }
+  .dtoj-hw-view .dtoj-hw-back a:hover { color: var(--brand-deep); }
+
+  /* 头部 */
+  .dtoj-hw-view .dtoj-hw-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding: 24px 26px 22px;
+    background: rgba(255, 255, 255, 0.94);
+    border: 1px solid var(--line);
+    border-radius: 24px;
+    box-shadow: 0 16px 40px rgba(28, 39, 64, 0.07);
+  }
+  .dtoj-hw-view .dtoj-hw-hero-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px 24px;
+  }
+  .dtoj-hw-view .dtoj-hw-hero-main { min-width: 0; flex: 1 1 320px; }
+  .dtoj-hw-view .dtoj-hw-title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 12px; }
+  .dtoj-hw-view .dtoj-hw-title {
+    margin: 0;
+    color: var(--ink);
+    font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
+    font-size: clamp(26px, 3vw, 34px);
+    font-weight: 760;
+    letter-spacing: -0.04em;
+    line-height: 1.2;
+    text-wrap: balance;
+  }
+  .dtoj-hw-view .dtoj-hw-sub { margin: 8px 0 0; max-width: 46ch; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .dtoj-hw-view .dtoj-hw-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .dtoj-hw-view .dtoj-hw-actions .dtoj-go,
+  .dtoj-hw-view .dtoj-hw-actions .dtoj-alt {
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    min-width: 124px;
+    height: 44px;
+    padding: 0 20px;
+    font-size: 14px;
+    transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .dtoj-hw-view .dtoj-hw-actions .dtoj-go { color: #fff; background: linear-gradient(110deg, var(--brand), var(--mint)); box-shadow: 0 10px 24px rgba(37, 99, 235, 0.18); }
+  .dtoj-hw-view .dtoj-hw-actions .dtoj-go.is-plain {
+    color: #fff;
+    background: var(--brand-deep);
+    box-shadow: 0 10px 22px rgba(30, 64, 175, 0.16);
+  }
+  .dtoj-hw-view .dtoj-hw-actions .dtoj-alt { border: 1px solid #c5d4e8; background: #fff; box-shadow: none; }
+  .dtoj-hw-view .dtoj-hw-actions .dtoj-alt:hover { background: #f4f7fb; border-color: #a8bdd4; }
+  /* 状态胶囊，和作业列表页同一套配色 */
+  .dtoj-hw-view .dtoj-hw-state {
+    display: inline-flex;
+    align-items: center;
+    height: 24px;
+    padding: 0 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+  .dtoj-hw-view .dtoj-hw-state[data-state="live"] { background: #e7eefb; color: var(--brand-deep); }
+  .dtoj-hw-view .dtoj-hw-state[data-state="soon"] { background: #f8efd2; color: #6b5528; }
+  .dtoj-hw-view .dtoj-hw-state[data-state="late"] { background: #f6e7d4; color: #7a4a12; }
+  .dtoj-hw-view .dtoj-hw-state[data-state="done"] { background: #eef1f5; color: var(--muted); }
+  /* 已完成：比「已结束」亮一档，表示是自己做完了，不是时间到了 */
+  .dtoj-hw-view .dtoj-hw-state[data-state="finished"] { background: #e5f2ea; color: #145c32; }
+  /* 时间轨道 */
+  .dtoj-hw-view .dtoj-hw-clock { display: flex; flex-direction: column; gap: 10px; }
+  .dtoj-hw-view .dtoj-hw-clock-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+  .dtoj-hw-view .dtoj-hw-clock-head h2 {
+    margin: 0;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.14em;
+    line-height: 1.4;
+  }
+  .dtoj-hw-view .dtoj-hw-count {
+    font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+    font-size: 15px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+    color: var(--brand-deep);
+  }
+  .dtoj-hw-view .dtoj-hw-count[data-state="late"] { color: #7a4a12; }
+  .dtoj-hw-view .dtoj-hw-count[data-state="done"] { color: var(--muted); }
+  .dtoj-hw-view .dtoj-hw-rail {
+    position: relative;
+    height: 10px;
+    margin: 4px 0;
+    border-radius: 999px;
+    background: #e8eef5;
+  }
+  .dtoj-hw-view .dtoj-hw-rail-ontime {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--brand-deep), var(--brand));
+  }
+  .dtoj-hw-view .dtoj-hw-rail-late {
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    border-radius: 999px;
+    background: repeating-linear-gradient(115deg, #cbb185 0 5px, #f2e7d0 5px 10px);
+  }
+  .dtoj-hw-view .dtoj-hw-now {
+    position: absolute;
+    top: -6px;
+    bottom: -6px;
+    left: 0;
+    width: 2px;
+    border-radius: 2px;
+    background: var(--ink);
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.95);
+    transform: translateX(-50%);
+    transition: left 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .dtoj-hw-view .dtoj-hw-now:after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: -5px;
+    width: 8px;
+    height: 8px;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    background: #fff;
+    transform: translateX(-50%);
+  }
+  .dtoj-hw-view .dtoj-hw-marks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 22px;
+    margin: 2px 0 0;
+    padding: 0;
+    list-style: none;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-hw-view .dtoj-hw-marks li { display: flex; align-items: center; gap: 8px; }
+  .dtoj-hw-view .dtoj-hw-marks li:before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--brand);
+  }
+  .dtoj-hw-view .dtoj-hw-marks li.is-late:before { background: var(--gold); }
+  .dtoj-hw-view .dtoj-hw-marks b { color: #4b5563; font-weight: 700; }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-hw-view .dtoj-hw-now { transition: none; }
+  }
+  @media (max-width: 700px) {
+    .dtoj-hw-view .dtoj-hw-hero { padding: 20px 18px; }
+    .dtoj-hw-view .dtoj-hw-hero-actions,
+    .dtoj-hw-view .dtoj-hw-actions { width: 100%; }
+    .dtoj-hw-view .dtoj-hw-actions .dtoj-go,
+    .dtoj-hw-view .dtoj-hw-actions .dtoj-alt { flex: 1 1 140px; width: auto; }
+  }
+</style>

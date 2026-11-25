@@ -1,0 +1,36 @@
+<script>
+  // 「现在」标记的位置和倒计时都按浏览器本地时间算，服务端只给三个时间点。
+  (function () {
+    var box = document.querySelector('[data-clock]');
+    if (!box) return;
+    var begin = Number(box.getAttribute('data-begin')) * 1000;
+    var dead = Number(box.getAttribute('data-dead')) * 1000;
+    var end = Number(box.getAttribute('data-end')) * 1000;
+    var span = end - begin;
+    var marker = box.querySelector('[data-now]');
+    var label = box.querySelector('[data-count]');
+
+    function human(ms) {
+      var min = Math.floor(ms / 60000);
+      var day = Math.floor(min / 1440);
+      var hour = Math.floor((min % 1440) / 60);
+      if (day > 0) return day + ' 天 ' + hour + ' 小时';
+      if (hour > 0) return hour + ' 小时 ' + (min % 60) + ' 分';
+      return Math.max(0, min) + ' 分';
+    }
+
+    function render() {
+      var now = Date.now();
+      var pct = span > 0 ? ((now - begin) * 100 / span) : 100;
+      if (marker) marker.style.left = Math.min(100, Math.max(0, pct)).toFixed(2) + '%';
+      if (!label) return;
+      if (now < begin) label.textContent = '距开始 ' + human(begin - now);
+      else if (now < dead) label.textContent = '剩 ' + human(dead - now);
+      else if (now < end) label.textContent = '延期窗口剩 ' + human(end - now);
+      else label.textContent = '已结束 ' + human(now - end);
+    }
+
+    render();
+    setInterval(render, 30000);
+  }());
+</script>

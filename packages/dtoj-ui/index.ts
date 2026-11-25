@@ -434,6 +434,13 @@ async function domainRoleSelectRange(domainId: string) {
     return range;
 }
 
+function assignmentTrainingRoute(language: unknown) {
+    if (language === 'cpp') return 'training_main';
+    if (language === 'python') return 'dtoj_training_python';
+    if (language === 'scratch') return 'dtoj_scratch_training';
+    return 'homework_main';
+}
+
 export function queryOf(handler: Handler, key: string) {
     const raw = handler.args[key];
     if (Array.isArray(raw)) return String(raw[0] || '');
@@ -1126,7 +1133,8 @@ async function classroomScoreboardRows(domainId: string, uids: number[], pids: n
 /** 学生查看已开放课时；管理该组的教师可以提前查看题单。 */
 class DtojClassroomLessonHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
-    async get(domainId: string, id: ObjectId) {
+    @query('fromTraining', Types.String, true)
+    async get(domainId: string, id: ObjectId, fromTraining?: string) {
         const lesson = await db.collection(LESSON_COLL).findOne({ _id: id, domainId });
         if (!lesson) throw new NotAssignedError('classroom practice', id);
 
@@ -1318,8 +1326,11 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         this.response.template = 'classroom_lesson_detail.html';
         this.response.body = {
             lessonId: id,
+            classroomListUrl: this.url(assignmentTrainingRoute(fromTraining), { anchor: 'dtoj-classroom-title' }),
             title: lesson.title,
             group: lesson.group,
+            startAt: Number(lesson.startAt),
+            endAt: Number(lesson.endAt),
             start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
             end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
             state: now < lesson.startAt ? '未开始' : now < lesson.endAt ? '进行中' : '已结束',
@@ -1358,6 +1369,9 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             trainingId: lesson.trainingId,
             scoreboardUrl: this.url('dtoj_classroom_scoreboard', { id }),
             gradeUrl: this.url('dtoj_classroom_grade', { id }),
+            classroomEditUrl: canManageGroups(this.user)
+                && (managesAllGroups(this.user) || lesson.owner === this.user._id)
+                ? this.url('dtoj_lesson_prep_edit', { id }) : '',
             canCreateHomeworkFromLesson: this.user.hasPerm(PERM.PERM_CREATE_HOMEWORK)
                 && canManageGroups(this.user)
                 && (managesAllGroups(this.user) || lesson.owner === this.user._id),
@@ -4546,6 +4560,7 @@ export async function apply(ctx: Context) {
         const tdoc = body?.tdoc;
         if (!tdoc || tdoc.rule !== 'homework') return;
         const canManage = canManageHomework(that, tdoc);
+        body.homeworkListUrl = that.url(assignmentTrainingRoute(that.request.query.fromTraining), { anchor: 'homework-history' });
         body.hwCanCreateClassroomFromHomework = canManage && canManageGroups(that.user);
         body.classroomCreateUrl = that.url('dtoj_lesson_prep_new', {
             query: { fromHomework: tdoc.docId.toHexString() },

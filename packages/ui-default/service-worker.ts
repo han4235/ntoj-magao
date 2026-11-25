@@ -87,11 +87,22 @@ self.addEventListener('notificationclick', (event) => {
   }));
 });
 
-const PRECACHE = 'ui-resources-cache-v2';
+const PRECACHE = 'ui-resources-cache-v3';
 const RESOURCE_CACHE_PREFIX = 'ui-resources-cache';
 const DO_NOT_PRECACHE = ['.worker.js', 'fonts'];
+const DYNAMIC_FILE_PATH_RE = /^\/(d\/[^/]+\/)?(p|training|contest|homework|file|fs|storage)(\/|$)/;
+
+function isDynamicFilePath(urlOrPath: string) {
+  try {
+    const pathname = new URL(urlOrPath, location.origin).pathname;
+    return DYNAMIC_FILE_PATH_RE.test(pathname);
+  } catch {
+    return false;
+  }
+}
 
 function shouldCachePath(path: string) {
+  if (isDynamicFilePath(path)) return false;
   if (!path.split('?')[0].split('/').pop()) return false;
   if (!path.split('?')[0].split('/').pop().includes('.')) return false;
   if (process.env.NODE_ENV !== 'production' && (path.includes('.hot-update.') || path.includes('?version='))) return false;
@@ -99,6 +110,7 @@ function shouldCachePath(path: string) {
   return true;
 }
 function shouldCache(request: Request) {
+  if (request.mode === 'navigate') return false;
   if (!shouldCachePath(request.url)) return false;
   // For files download, a response is formatted as string
   if (request.headers.get('Pragma') === 'no-cache') return false;
@@ -210,17 +222,18 @@ async function cached(request: Request, cacheKey: string, fetchFunc: () => Promi
   const cache = await caches.open(cacheKey);
   const results = await Promise.all(targets.map((i) => cache.match(i)));
   const found = results.find((i) => i);
-  if (found) {
+  if (found && (!found.redirected || request.redirect === 'follow')) {
     console.debug('Serve from cache %s <- %s', request.url, found.url);
     return found;
   }
   const response = await fetchFunc().catch(() => null);
   if (response?.status === 206) return response; // partial response cannot be cached
-  if (response?.ok) {
+  if (response?.ok && !response.redirected) {
     console.log(`Cached ${url}`);
     await cache.put(url, response.clone());
     return response;
   }
+  if (response?.ok) return response;
   console.log(`Failed to cache ${url}`, response);
   // If response fails, re-fetch the original request to prevent
   // errors caused by different headers and do not cache them
@@ -242,8 +255,10 @@ self.addEventListener('fetch', (event: FetchEvent) => {
     return;
   }
   if (!['get', 'post', 'head'].includes(event.request.method.toLowerCase())) return;
+  if (event.request.mode === 'navigate') return;
   if (!config) return; // Don't do anything when not initialized
   const url = new URL(event.request.url);
+  if (DYNAMIC_FILE_PATH_RE.test(url.pathname)) return;
   const isAsset = config.assets.some((i) => event.request.url.startsWith(i));
   const rewritable = !isAsset && config.domains.length > 1
     && config.domains.includes(url.hostname)

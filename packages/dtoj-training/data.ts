@@ -38,13 +38,13 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     多分支与复合条件: '1',
     循环累加与最值: '1',
     循环控制与规律: '1',
-    // GESP 二级 (5)
+    // GESP 二级 (4)
     嵌套循环: '2',
     图形输出: '2',
     数位拆解: '2',
     数学库函数: '2',
-    字符与ASCII: '2',
-    // GESP 三级 (10)
+    // GESP 三级 (11)
+    字符与ASCII: '3',
     数组遍历与统计: '3',
     桶标记与去重: '3',
     字符串处理与模拟: '3',
@@ -97,7 +97,7 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     唯一分解与约数: '5',
     快速幂: '5',
     同余与模运算: '5',
-    // GESP 六级 (18)
+    // GESP 六级 (19)
     面向对象与类: '6',
     优先队列贪心: '6',
     排列组合搜索: '6',
@@ -113,14 +113,16 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     状态机与划分DP: '6',
     '01背包': '6',
     完全背包: '6',
+    树的存储与遍历: '6',
     二叉树遍历: '6',
     二叉搜索树: '6',
     哈夫曼树: '6',
-    // GESP 七级 (14)
+    // GESP 七级 (16)
     连通块与洪水填充: '7',
     记忆化搜索: '7',
     多源BFS: '7',
     哈希表: '7',
+    并查集: '7',
     二维序列DP: '7',
     LIS与LCS: '7',
     网格DP: '7',
@@ -130,10 +132,11 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     DFS序与子树统计: '7',
     树的直径与重心: '7',
     图的存储与遍历: '7',
+    二分图判定与染色: '7',
     树形DP: '7',
     // GESP 八级 (9)
-    并查集: '8',
     树上倍增与LCA: '8',
+    树上差分: '8',
     Dijkstra最短路: '8',
     多源最短路Floyd: '8',
     最小生成树: '8',
@@ -141,7 +144,7 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     计数与排列组合: '8',
     杨辉三角与组合数: '8',
     基础平面几何: '8',
-    // 竞赛进阶 (58)
+    // 竞赛进阶 (57)
     离散化: 'adv',
     三分: 'adv',
     反悔贪心: 'adv',
@@ -153,7 +156,6 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     单调栈: 'adv',
     单调队列: 'adv',
     扩展域与带权并查集: 'adv',
-    树上差分: 'adv',
     基环树: 'adv',
     树链剖分: 'adv',
     拓扑排序与DAG: 'adv',
@@ -164,7 +166,7 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     强连通分量: 'adv',
     '2-SAT': 'adv',
     割点与桥: 'adv',
-    二分图染色与匹配: 'adv',
+    二分图匹配: 'adv',
     最大流与最小割: 'adv',
     费用流: 'adv',
     树上背包: 'adv',
@@ -212,6 +214,7 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     线性DP: '6',
     单源最短路: '8',
     权值线段树与扫描线: 'adv',
+    二分图染色与匹配: '7',
 };
 
 export function gespLevelLabel(k: string): string {

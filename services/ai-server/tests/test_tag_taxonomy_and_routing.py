@@ -1,4 +1,6 @@
+import re
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from app import training
@@ -9,10 +11,13 @@ from app.ojimport_spec import (
 )
 from app.python_problem_pack import normalize_python_item
 from app.tag_taxonomy import (
+    CHAPTER_GESP_LEVEL,
+    CHAPTER_NOI_LEVEL,
     COURSE_BY_TITLE,
     GESP_OUT_OF_SYLLABUS_TAGS,
     PYTHON_ONLY_TAGS,
     STAGE_COURSES,
+    TAG_ALIASES,
     TAG_META,
     compact_taxonomy_markdown,
     has_out_of_gesp_tag,
@@ -28,13 +33,25 @@ class TagTaxonomyTests(unittest.TestCase):
         self.assertEqual(len(COURSE_BY_TITLE), 19)
 
         cpp_chapters = [ch for c in STAGE_COURSES for ch in c.chapters]
-        self.assertEqual(len(cpp_chapters), 135)
-        self.assertEqual(len(set(cpp_chapters)), 135, '细粒度标准章节标签不得重复')
+        self.assertEqual(len(cpp_chapters), 160)
+        self.assertEqual(len(set(cpp_chapters)), 160, '细粒度标准章节标签不得重复')
+        self.assertEqual(set(CHAPTER_GESP_LEVEL.keys()), set(cpp_chapters))
+        self.assertEqual(set(CHAPTER_NOI_LEVEL.keys()), set(cpp_chapters))
         self.assertEqual(len(PYTHON_ONLY_TAGS), 5)
-        self.assertEqual(len(TAG_META), 135 + 5)
+        self.assertEqual(len(TAG_META), 160 + 5)
 
+        self.assertEqual(
+            GESP_OUT_OF_SYLLABUS_TAGS,
+            {ch for ch, lv in CHAPTER_GESP_LEVEL.items() if lv == 'adv'},
+        )
+        self.assertEqual(len(GESP_OUT_OF_SYLLABUS_TAGS), 58)
         for tag in GESP_OUT_OF_SYLLABUS_TAGS:
             self.assertIn(tag, TAG_META, f'超纲标签 {tag} 必须在 TAG_META 中')
+
+        # 别名表禁止与标准词碰撞，且值必须全部命中 TAG_META
+        for alias, target in TAG_ALIASES.items():
+            self.assertNotIn(alias, TAG_META, f'别名 {alias} 不得与标准词重复')
+            self.assertIn(target, TAG_META, f'别名 {alias} 指向的目标 {target} 不在 TAG_META 中')
 
         md_cpp = compact_taxonomy_markdown(include_python=False)
         md_py = compact_taxonomy_markdown(include_python=True)
@@ -43,10 +60,32 @@ class TagTaxonomyTests(unittest.TestCase):
         self.assertIn('Python专属容器与IO', md_py)
         self.assertIn('字典与集合', md_py)
 
+    def test_frontend_data_ts_chapter_gesp_map_matches_backend_taxonomy(self):
+        data_ts = Path(__file__).resolve().parents[3] / 'packages' / 'dtoj-training' / 'data.ts'
+        text = data_ts.read_text(encoding='utf-8')
+        m = re.search(r'export const chapterGespLevelMap:[^=]*=\s*\{(.*?)\n\};', text, re.S)
+        self.assertIsNotNone(m, 'data.ts 缺少 chapterGespLevelMap')
+        ts_map: dict[str, str] = {}
+        for line in m.group(1).splitlines():
+            pair = re.match(r"^\s*'?([^':/\s][^':]*?)'?\s*:\s*'([^']+)'\s*,", line)
+            if pair:
+                ts_map[pair.group(1)] = pair.group(2)
+
+        for ch, expected_lv in CHAPTER_GESP_LEVEL.items():
+            self.assertIn(ch, ts_map, f'data.ts chapterGespLevelMap 缺少章节：{ch}')
+            self.assertEqual(ts_map[ch], expected_lv, f'data.ts 章节 {ch} GESP 级别不一致')
+
     def test_synonym_normalization_and_primary_tag_ordering(self):
         cases = [
-            (['Dijkstra'], None, '单源最短路', '图论'),
-            (['dijkstra'], None, '单源最短路', '图论'),
+            (['Dijkstra'], None, 'Dijkstra最短路', '图论'),
+            (['dijkstra'], None, 'Dijkstra最短路', '图论'),
+            (['SPFA'], None, 'SPFA与负环次短路', '图论'),
+            (['二叉排序树'], None, '二叉搜索树', '树'),
+            (['快速排序'], None, '快速排序与第k大', '排序'),
+            (['折半搜索'], None, '折半搜索', '搜索'),
+            (['乘法逆元'], None, '逆元与欧拉定理', '数论'),
+            (['平面几何'], None, '基础平面几何', '数学'),
+            (['凸包'], None, '计算几何', '数学'),
             (['DFS'], None, '迷宫与回溯', '搜索'),
             (['RMQ'], None, 'ST表', '数据结构'),
             (['BIT'], None, '树状数组', '数据结构'),
@@ -54,6 +93,10 @@ class TagTaxonomyTests(unittest.TestCase):
             (['Dinic'], None, '最大流与最小割', '图论'),
             (['0-1背包'], None, '01背包', '动态规划'),
             (['单源最短路', '优先队列'], '二分答案', '二分答案', '二分'),
+            # 旧章节名兼容别名
+            (['线性DP'], None, '一维线性DP', '动态规划'),
+            (['字符与字符串'], None, '字符串处理与模拟', '字符串'),
+            (['顺序与输入输出'], None, '变量与算术运算', '基础语法'),
         ]
         for raw_tags, primary, expected_first, expected_umbrella in cases:
             with self.subTest(raw_tags=raw_tags, primary=primary):
@@ -91,13 +134,13 @@ class TagTaxonomyTests(unittest.TestCase):
 
         # 纯语法题保留语法细粒度标签，并补齐「基础语法」大类
         syntax_tags, syntax_issues = resolve_knowledge_tags(
-            ['分支结构', '单层循环'], language='cpp',
+            ['基础条件判断', '循环累加与最值'], language='cpp',
         )
         self.assertEqual(syntax_issues, [])
-        self.assertEqual(syntax_tags, ['分支结构', '单层循环', '基础语法'])
+        self.assertEqual(syntax_tags, ['基础条件判断', '循环累加与最值', '基础语法'])
 
     def test_out_of_syllabus_gesp_level_none_allowed_but_in_syllabus_rejected(self):
-        for tag in ('线段树基础', '状压DP', '最大流与最小割'):
+        for tag in ('线段树基础', '状压DP', '最大流与最小割', '单调栈', '离散化', '逆元与欧拉定理', '计算几何'):
             with self.subTest(tag=tag):
                 self.assertTrue(has_out_of_gesp_tag([tag]))
                 norm = normalize_tags([tag], gesp_level=None)
@@ -110,9 +153,9 @@ class TagTaxonomyTests(unittest.TestCase):
             normalize_gesp_level(8, '超纲')
 
         # 考纲内题目 gesp_level=None 必须报错
-        self.assertFalse(has_out_of_gesp_tag(['简单模拟']))
+        self.assertFalse(has_out_of_gesp_tag(['过程模拟']))
         with self.assertRaisesRegex(ValueError, 'gesp_level'):
-            normalize_tags(['简单模拟'], gesp_level=None)
+            normalize_tags(['过程模拟'], gesp_level=None)
 
     def test_route_cpp_course_maps_1_to_1_and_handles_aliases(self):
         r1 = route_cpp_course(['01背包', '动态规划', 'GESP六级'])
@@ -124,7 +167,15 @@ class TagTaxonomyTests(unittest.TestCase):
         r2 = route_cpp_course(['官方真题', 'Dijkstra', 'CSP-S'])
         self.assertIsNotNone(r2)
         self.assertEqual(r2['course'], '图论基础')
-        self.assertEqual(r2['chapter'], '单源最短路')
+        self.assertEqual(r2['chapter'], 'Dijkstra最短路')
+
+        r3 = route_cpp_course(['折半搜索'])
+        self.assertIsNotNone(r3)
+        self.assertEqual((r3['course'], r3['chapter']), ('深度优先搜索', '折半搜索'))
+
+        r4 = route_cpp_course(['二叉排序树'])
+        self.assertIsNotNone(r4)
+        self.assertEqual((r4['course'], r4['chapter']), ('树论专题', '二叉搜索树'))
 
         self.assertIsNone(route_cpp_course(['Python', '列表']))
 
@@ -268,7 +319,7 @@ class CourseRoutingAndMergeTests(unittest.TestCase):
             '_id': 't1',
             'title': '动态规划基础',
             'dag': [
-                {'_id': 1, 'title': '线性DP', 'requireNids': [], 'pids': [10]},
+                {'_id': 1, 'title': '一维线性DP', 'requireNids': [], 'pids': [10]},
                 {'_id': 2, 'title': '区间DP', 'requireNids': [], 'pids': [20]},
             ],
         }
@@ -288,7 +339,7 @@ class CourseRoutingAndMergeTests(unittest.TestCase):
             )
 
         self.assertEqual(res['action'], 'chapter')
-        self.assertEqual([n['title'] for n in tdoc['dag']], ['线性DP', '01背包', '区间DP'])
+        self.assertEqual([n['title'] for n in tdoc['dag']], ['一维线性DP', '01背包', '区间DP'])
         self.assertEqual(tdoc['dag'][1]['pids'], [30])
 
     def test_merge_pymongo_inserts_pids_by_difficulty_ascending_and_skips_duplicates(self):

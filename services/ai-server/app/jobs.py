@@ -531,6 +531,10 @@ async def _worker():
                 job['errors'].append('没有生成题包')
                 continue
             job['status'] = 'importing'
+            report_progress('清理题面与本地化配图')
+            from app.statement_cleanup import polish_work_dirs
+
+            await asyncio.to_thread(polish_work_dirs, result.work_dirs, job['logs'], job['warnings'])
             report_progress('打包题目')
             zpath = ROOT / job_id / 'packs.zip'
             job['logs'].append('step08: 打包题包 zip')

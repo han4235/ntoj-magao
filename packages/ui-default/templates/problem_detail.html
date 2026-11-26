@@ -44,6 +44,9 @@
   {% if tdoc and tdoc.rule == 'homework' and not handler.user.own(tdoc) and not handler.user.hasPerm(perm.PERM_EDIT_HOMEWORK) %}
     {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={tid:tdoc.docId})) }}
     {{ set(UiContext, 'turtleArtworkReviewRequired', true) }}
+  {% elif not tdoc and handler.request.query.clid %}
+    {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={clid:handler.request.query.clid})) }}
+    {{ set(UiContext, 'turtleArtworkReviewRequired', true) }}
   {% elif handler.args.trid %}
     {{ set(UiContext, 'turtleArtworkSubmitUrl', url('turtle_artwork_submit', pid=pdoc.docId, query={trid:handler.args.trid})) }}
     {{ set(UiContext, 'turtleArtworkReviewRequired', false) }}

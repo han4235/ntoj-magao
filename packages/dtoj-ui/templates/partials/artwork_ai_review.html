@@ -1,0 +1,32 @@
+<script>
+  document.addEventListener('click', async (event) => {
+    const button = event.target.closest('[data-artwork-ai]');
+    if (!button || button.disabled) return;
+    const form = button.closest('form');
+    const feedback = form.elements.namedItem('feedback');
+    const state = form.querySelector('[data-artwork-ai-state]');
+    const previous = feedback.value;
+    if (previous.trim() && !window.confirm('用 AI 建议替换当前批改意见？')) return;
+    button.disabled = true;
+    state.textContent = '正在生成建议…';
+    try {
+      const response = await fetch(button.dataset.artworkAi, {
+        method: 'POST',
+        body: new URLSearchParams({ operation: 'suggest' }),
+        credentials: 'same-origin',
+      });
+      const result = await response.json();
+      if (!response.ok || !result.feedback) throw new Error(result.error || 'AI 批注暂时不可用。');
+      if (feedback.value !== previous) {
+        state.textContent = '批改意见已修改，保留了你的编辑。';
+        return;
+      }
+      feedback.value = result.feedback;
+      state.textContent = '建议已填入，请核对后保存。';
+    } catch (error) {
+      state.textContent = error.message || '生成失败，请重试。';
+    } finally {
+      button.disabled = false;
+    }
+  });
+</script>

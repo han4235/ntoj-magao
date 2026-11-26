@@ -247,6 +247,10 @@
                   <textarea name="feedback" maxlength="20000" placeholder="通过时可留空；要求订正时请写明修改方向。">{{ problem.artwork.feedback }}</textarea>
                 </label>
                 <div class="dtoj-hg-review-footer">
+                  {% if problem.codeAvailable %}
+                  <button class="dtoj-hg-button" type="button" data-artwork-ai="{{ problem.artwork.aiUrl or url('homework_artwork_ai', tid=tdoc.docId, sid=problem.artwork.id, query={uid:selected.uid,pid:problem.pid}) }}">生成 AI 批改建议</button>
+                  <span role="status" data-artwork-ai-state></span>
+                  {% endif %}
                   <button class="dtoj-hg-button is-primary" type="submit">保存作品审核</button>
                 </div>
               </form>
@@ -599,4 +603,5 @@
   }());
 </script>
 {% include 'partials/dtoj_ai_default_model.html' %}
+{% include "partials/artwork_ai_review.html" %}
 {% endblock %}

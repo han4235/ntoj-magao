@@ -13,7 +13,7 @@
       </header>
       <section class="dtoj-sheet dtoj-turtle-artwork-summary">
         <div><span>提交者</span><strong>{{ udoc.uname|default('—') }}</strong></div>
-        <div><span>入口</span><strong>{% if contextType == 'homework' %}作业{% elif contextType == 'training' %}训练课程{% else %}普通题目{% endif %}</strong></div>
+        <div><span>入口</span><strong>{% if contextType == 'homework' %}作业{% elif contextType == 'training' %}训练课程{% elif contextType == 'classroom' %}课堂练习{% else %}普通题目{% endif %}</strong></div>
         {% if contextTitle %}<div><span>所属内容</span><strong>{{ contextTitle }}</strong></div>{% endif %}
         <div><span>作品版本</span><strong>第 {{ submission.version }} 版</strong></div>
         <div><span>保存时间</span><strong>{{ datetimeSpan(submission.createdAt, false)|safe }}</strong></div>

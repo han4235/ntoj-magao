@@ -232,6 +232,7 @@
                     </td>
                     <td class="is-muted">
                       {% if canViewGroupProgress and problem.group %}{% if problem.group.lastAt %}{{ datetimeSpan(problem.group.lastAt)|safe }}{% else %}-{% endif %}
+                      {% elif problem.artworkUrl %}{{ datetimeSpan(problem.artworkAt)|safe }}<br><a class="dtoj-classroom-record" href="{{ problem.artworkUrl }}">查看作品</a>
                       {% elif problem.rid %}{{ datetimeSpan(problem.rid)|safe }}<br><a class="dtoj-classroom-record" href="{{ url('record_detail', rid=problem.rid) }}">查看记录</a>
                       {% else %}-{% endif %}
                     </td>

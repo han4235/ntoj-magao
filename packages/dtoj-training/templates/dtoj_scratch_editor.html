@@ -2,4 +2,22 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_scratch_editor_workspace.html" %}
+{% if artworkReviewUrl or artworkFeedback %}
+<section class="section">
+  <div class="section__header"><h2 class="section__title">作品批注</h2></div>
+  <div class="section__body">
+    {% if artworkReviewUrl %}
+    <form method="post" action="{{ artworkReviewUrl }}">
+      <label>批改意见<textarea name="feedback" class="textbox" rows="5" maxlength="12000" required>{{ artworkFeedback }}</textarea></label>
+      <button type="button" class="rounded button" data-artwork-ai="{{ artworkReviewUrl }}">生成 AI 批改建议</button>
+      <button class="rounded primary button" name="operation" value="review">保存批注</button>
+      <span role="status" data-artwork-ai-state></span>
+    </form>
+    {% include "partials/artwork_ai_review.html" %}
+    {% else %}
+    <p style="white-space:pre-wrap">{{ artworkFeedback }}</p>
+    {% endif %}
+  </div>
+</section>
+{% endif %}
 {% endblock %}

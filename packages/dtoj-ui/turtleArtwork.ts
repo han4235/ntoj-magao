@@ -1,6 +1,6 @@
 import { db, ObjectId } from 'hydrooj';
 
-export type TurtleArtworkContextType = 'homework' | 'training' | 'problem';
+export type TurtleArtworkContextType = 'homework' | 'training' | 'classroom' | 'problem';
 export type TurtleArtworkOutcome = 'pending' | 'accepted' | 'revise' | 'saved';
 export type TurtleArtworkRunStatus = 'not_run' | 'completed' | 'failed' | 'timeout' | 'stopped';
 
@@ -125,7 +125,7 @@ export async function createTurtleArtwork(data: Pick<
         ...(contextId ? { contextId } : {}),
         _id: new ObjectId(),
         version: (previous?.version || 0) + 1,
-        outcome: data.contextType === 'homework' ? 'pending' : 'saved',
+        outcome: ['homework', 'classroom'].includes(data.contextType) ? 'pending' : 'saved',
         feedback: '',
         createdAt: now,
         updatedAt: now,

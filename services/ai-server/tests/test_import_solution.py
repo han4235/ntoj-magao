@@ -29,32 +29,21 @@ class _FakeLlm:
 
 _VALID_CPP_SOLUTION = """# aip000001 示例题
 
-## 题目描述
-给定整数 $n$，求 $1$ 到 $n$ 的和。
+## 题意提炼
+给定正整数 $n$（$1 \\le n \\le 10^5$），求 $1 + 2 + \\dots + n$ 的总和。
 
-## 输入格式
-一行一个整数 $n$。
-
-## 输出格式
-一行一个整数。
-
-## 输入输出样例
-```text
-3
-```
-```text
-6
-```
-
-## 数据范围
-$1 \\le n \\le 10^5$。
-
-## 算法分析
+## 解题思路
 ### 问题建模
-把 $1$ 到 $n$ 累加起来即可，就像把 $1$ 个、$2$ 个……苹果装进同一个篮子。
+把 $1$ 到 $n$ 累加起来，就像依次往篮子里放 $1$ 个、$2$ 个、…、$n$ 个苹果，数一数一共有多少个。
 
-### 算法演进
-直接循环累加，复杂度线性。
+### 思路推导与样例演示
+用 `s` 记录累计总数，从 $i = 1$ 循环加到 $n$ 即可：
+```text
+n = 3:
+  i = 1: s = 0 + 1 = 1
+  i = 2: s = 1 + 2 = 3
+  i = 3: s = 3 + 3 = 6
+```
 
 ### 算法步骤
 1. 读入 $n$。
@@ -65,6 +54,8 @@ $1 \\le n \\le 10^5$。
 #include <bits/stdc++.h>
 using namespace std;
 int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
     long long n, s = 0;
     cin >> n;
     for (long long i = 1; i <= n; ++i) s += i;
@@ -73,15 +64,46 @@ int main() {
 }
 ```
 
+## 复杂度与易错点
+时间复杂度 $O(n)$，空间复杂度 $O(1)$；结果可能超过 `int`，要用 `long long`。
+"""
+
+_VALID_CPP_HEAVY_SOLUTION = """# aip000005 区间维护
+
+## 题意提炼
+对长度为 $n$ 的序列支持多次动态区间修改与区间查询。
+
+## 算法分析
+### 问题建模
+把整排数字分成一段段区间来维护，修改和查询时只需更新少数几段代表即可。
+
+### 算法演进
+如果每次修改都逐个扫一遍会超时，改用线段树配合懒标记把每段操作记在代表节点上。
+
+### 算法步骤
+1. 递归建树维护区间信息。
+2. 区间修改时下传懒标记，区间查询时合并左右子区间。
+
+## 代码实现
+```cpp
+#include <bits/stdc++.h>
+using namespace std;
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+    return 0;
+}
+```
+
 ## 复杂度分析
 ### 时间复杂度
-$O(n)$。
+单次操作 $O(\\log n)$。
 
 ### 空间复杂度
-$O(1)$。
+$O(n)$。
 
 ## 边界情况与易错点
-结果可能超过 `int`，要用 `long long`。
+线段树数组需要开到 $4n$，懒标记下传前要判空。
 """
 
 _VALID_PY_SOLUTION = """# aip000002 示例Python题
@@ -148,7 +170,7 @@ class ImportSolutionTests(unittest.TestCase):
             self.assertIn('aip000001', solutions)
             self.assertEqual(solutions['aip000001']['difficulty'], 1)
             self.assertEqual(solutions['aip000001']['gespLevel'], 2)
-            self.assertIn('## 算法分析', solutions['aip000001']['content'])
+            self.assertIn('## 解题思路', solutions['aip000001']['content'])
             # 难度与校准后的 GESP 等级标签均已回写到 problem.yaml
             yaml_after = (work / 'problem.yaml').read_text(encoding='utf-8')
             self.assertIn('difficulty: 1', yaml_after)
@@ -321,7 +343,7 @@ class ImportSolutionTests(unittest.TestCase):
                 encoding='utf-8',
             )
 
-            sol_md = _VALID_CPP_SOLUTION.replace('aip000001', 'aip000005')
+            sol_md = _VALID_CPP_HEAVY_SOLUTION
             llm = _FakeLlm([
                 sol_md,
                 sol_md,

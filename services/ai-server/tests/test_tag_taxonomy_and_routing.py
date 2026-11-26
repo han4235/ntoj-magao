@@ -33,20 +33,29 @@ class TagTaxonomyTests(unittest.TestCase):
         self.assertEqual(len(COURSE_BY_TITLE), 19)
 
         cpp_chapters = [ch for c in STAGE_COURSES for ch in c.chapters]
-        self.assertEqual(len(cpp_chapters), 160)
-        self.assertEqual(len(set(cpp_chapters)), 160, '细粒度标准章节标签不得重复')
+        self.assertEqual(len(cpp_chapters), 162)
+        self.assertEqual(len(set(cpp_chapters)), 162, '细粒度标准章节标签不得重复')
         self.assertEqual(set(CHAPTER_GESP_LEVEL.keys()), set(cpp_chapters))
         self.assertEqual(set(CHAPTER_NOI_LEVEL.keys()), set(cpp_chapters))
         self.assertEqual(len(PYTHON_ONLY_TAGS), 5)
-        self.assertEqual(len(TAG_META), 160 + 5)
+        self.assertEqual(len(TAG_META), 162 + 5)
 
         self.assertEqual(
             GESP_OUT_OF_SYLLABUS_TAGS,
             {ch for ch, lv in CHAPTER_GESP_LEVEL.items() if lv == 'adv'},
         )
-        self.assertEqual(len(GESP_OUT_OF_SYLLABUS_TAGS), 58)
+        self.assertEqual(len(GESP_OUT_OF_SYLLABUS_TAGS), 57)
         for tag in GESP_OUT_OF_SYLLABUS_TAGS:
             self.assertIn(tag, TAG_META, f'超纲标签 {tag} 必须在 TAG_META 中')
+
+        # 2024-2026 GESP 实考校准回归校验
+        self.assertEqual(CHAPTER_GESP_LEVEL['字符与ASCII'], '3')
+        self.assertEqual(CHAPTER_GESP_LEVEL['树的存储与遍历'], '6')
+        self.assertEqual(CHAPTER_GESP_LEVEL['并查集'], '7')
+        self.assertEqual(CHAPTER_GESP_LEVEL['二分图判定与染色'], '7')
+        self.assertEqual(CHAPTER_GESP_LEVEL['树上差分'], '8')
+        self.assertEqual(CHAPTER_GESP_LEVEL['二分图匹配'], 'adv')
+        self.assertEqual(CHAPTER_GESP_LEVEL['单调队列'], 'adv')
 
         # 别名表禁止与标准词碰撞，且值必须全部命中 TAG_META
         for alias, target in TAG_ALIASES.items():
@@ -140,7 +149,7 @@ class TagTaxonomyTests(unittest.TestCase):
         self.assertEqual(syntax_tags, ['基础条件判断', '循环累加与最值', '基础语法'])
 
     def test_out_of_syllabus_gesp_level_none_allowed_but_in_syllabus_rejected(self):
-        for tag in ('线段树基础', '状压DP', '最大流与最小割', '单调栈', '离散化', '逆元与欧拉定理', '计算几何'):
+        for tag in ('线段树基础', '状压DP', '最大流与最小割', '单调栈', '单调队列', '离散化', '逆元与欧拉定理', '计算几何', '二分图匹配'):
             with self.subTest(tag=tag):
                 self.assertTrue(has_out_of_gesp_tag([tag]))
                 norm = normalize_tags([tag], gesp_level=None)
@@ -152,10 +161,11 @@ class TagTaxonomyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'gesp_level 设为 null'):
             normalize_gesp_level(8, '超纲')
 
-        # 考纲内题目 gesp_level=None 必须报错
-        self.assertFalse(has_out_of_gesp_tag(['过程模拟']))
-        with self.assertRaisesRegex(ValueError, 'gesp_level'):
-            normalize_tags(['过程模拟'], gesp_level=None)
+        # 考纲内题目 gesp_level=None 必须报错（含本次实考校准纳入纲内的 3 项）
+        for in_tag in ('过程模拟', '并查集', '树上差分', '二分图判定与染色', '树的存储与遍历'):
+            self.assertFalse(has_out_of_gesp_tag([in_tag]))
+            with self.assertRaisesRegex(ValueError, 'gesp_level'):
+                normalize_tags([in_tag], gesp_level=None)
 
     def test_route_cpp_course_maps_1_to_1_and_handles_aliases(self):
         r1 = route_cpp_course(['01背包', '动态规划', 'GESP六级'])
@@ -176,6 +186,18 @@ class TagTaxonomyTests(unittest.TestCase):
         r4 = route_cpp_course(['二叉排序树'])
         self.assertIsNotNone(r4)
         self.assertEqual((r4['course'], r4['chapter']), ('树论专题', '二叉搜索树'))
+
+        r5 = route_cpp_course(['树的遍历'])
+        self.assertIsNotNone(r5)
+        self.assertEqual((r5['course'], r5['chapter']), ('树论专题', '树的存储与遍历'))
+
+        r6 = route_cpp_course(['二分图染色与匹配'])
+        self.assertIsNotNone(r6)
+        self.assertEqual((r6['course'], r6['chapter']), ('图论基础', '二分图判定与染色'))
+
+        r7 = route_cpp_course(['匈牙利算法'])
+        self.assertIsNotNone(r7)
+        self.assertEqual((r7['course'], r7['chapter']), ('图论进阶', '二分图匹配'))
 
         self.assertIsNone(route_cpp_course(['Python', '列表']))
 

@@ -55,7 +55,7 @@ function safeArchivePath(path: string) {
     return parts.length > 0 && parts.every((part) => part && part !== '.' && part !== '..');
 }
 
-function readProject(data: Buffer): ScratchProjectInfo {
+function readProject(data: Buffer) {
     if (data.length < 22) return fail('Scratch 项目文件不完整。');
     const eocd = findEndOfCentralDirectory(data);
     const disk = data.readUInt16LE(eocd + 4);
@@ -140,7 +140,7 @@ function readProject(data: Buffer): ScratchProjectInfo {
         return fail('Scratch 项目的角色和舞台数据格式不正确。');
     }
     if (!project.meta || typeof project.meta !== 'object') return fail('Scratch 项目缺少有效的版本信息。');
-    return { entries, uncompressedBytes: total, targets: project.targets.length };
+    return { info: { entries, uncompressedBytes: total, targets: project.targets.length }, project };
 }
 
 export async function validateScratchProject(filepath: string, size?: number): Promise<ScratchProjectInfo> {
@@ -149,10 +149,23 @@ export async function validateScratchProject(filepath: string, size?: number): P
     }
     const data = await fs.readFile(filepath);
     if (!data.length || data.length > SCRATCH_PROJECT_MAX_BYTES) return fail('Scratch 项目文件必须大于 0，且不能超过 20 MB。');
-    return readProject(data);
+    return readProject(data).info;
 }
 
 export function validateScratchProjectBuffer(data: Buffer): ScratchProjectInfo {
     if (!data.length || data.length > SCRATCH_PROJECT_MAX_BYTES) return fail('Scratch 项目文件必须大于 0，且不能超过 20 MB。');
-    return readProject(data);
+    return readProject(data).info;
+}
+
+/** Keep blocks and their references, without sending media or project metadata. */
+export function scratchArtworkBlocks(data: Buffer) {
+    if (!data.length || data.length > SCRATCH_PROJECT_MAX_BYTES) return fail('Scratch 项目大小无效。');
+    const { project } = readProject(data);
+    const targets = project.targets.map(({ name, isStage, blocks, variables, lists, broadcasts }) => ({
+        name, isStage, blocks, variables, lists, broadcasts,
+    }));
+    if (!targets.some(({ blocks }) => blocks && Object.keys(blocks).length)) {
+        return fail('该作品没有可分析的积木。');
+    }
+    return JSON.stringify(targets);
 }

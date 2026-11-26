@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DtojDataHandler, DtojPageHandler, loadTrainingHomework, queryString } from 'dtoj-ui';
+import { DtojDataHandler, DtojPageHandler, loadTrainingHomework, queryString, suggestArtworkReview } from 'dtoj-ui';
 import {
     AccessDeniedError, Context, db, DomainModel, NotFoundError, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
@@ -21,7 +21,7 @@ import {
 import { scratchCourses, type ScratchCourseSeed } from './scratchCatalog';
 import { registerScratchPlan, saveScratchVocab, scratchVocab } from './scratchPlan';
 import {
-    SCRATCH_PROJECT_MAX_BYTES, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
+    SCRATCH_PROJECT_MAX_BYTES, scratchArtworkBlocks, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
 import {
     addBackdropProject, addSpriteCostume, addSpriteProject, normalizeScratchProject,
@@ -285,6 +285,9 @@ interface ScratchProblemSubmissionDoc {
     previewPath?: string;
     projectSize: number;
     status: 'draft' | 'submitted';
+    feedback?: string;
+    reviewer?: number;
+    reviewedAt?: Date;
     createdAt: Date;
     updatedAt: Date;
 }
@@ -2122,6 +2125,21 @@ class ScratchProblemProjectHandler extends DtojPageHandler {
     }
 }
 
+async function suggestScratchArtwork(handler: DtojPageHandler, title: string, requirements: string, projectPath: string) {
+    await handler.limitRate('suggest_artwork_review', 60, 8, '{{user}}');
+    handler.response.type = 'application/json';
+    try {
+        const material = scratchArtworkBlocks(await readStorage(projectPath));
+        handler.response.body = { feedback: await suggestArtworkReview({
+            title, requirements, language: 'Scratch 积木结构', material,
+        }) };
+    } catch (error) {
+        handler.response.status = error instanceof ScratchProjectValidationError ? 400 : 502;
+        handler.response.body = { error: error instanceof ScratchProjectValidationError
+            ? error.message : '暂时无法生成作品批注，请稍后重试。' };
+    }
+}
+
 class ScratchProblemSubmissionHandler extends DtojDataHandler {
     @param('pid', Types.ProblemId)
     @param('sid', Types.ObjectId)
@@ -2144,6 +2162,9 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
             return;
         }
         this.view('dtoj_scratch_editor', {
+            artworkFeedback: submission.feedback || '',
+            artworkReviewUrl: this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
+                ? this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid }) : '',
             pageName: 'dtoj_training_scratch',
             lesson: { title: `${pdoc.title} · 第 ${submission.version} 版` },
             loadUrl: this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid, query: { project: true } }),
@@ -2152,6 +2173,35 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
             saveUrl: '', assetBaseUrl: '', startingProjectVersion: 0,
             demo: false, canSaveStart: false, previewOnly: true,
         });
+    }
+    private async reviewableWork(domainId: string, pid: string | number, sid: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const pdoc = await getScratchProblem(domainId, pid, this.user);
+        const submission = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({
+            domainId, pid: pdoc.docId, _id: sid, status: 'submitted',
+        });
+        if (!pdoc.tag.includes('Scratch作品题') || !submission?.projectPath) throw new AccessDeniedError();
+        return { pdoc, submission };
+    }
+
+    @param('pid', Types.ProblemId)
+    @param('sid', Types.ObjectId)
+    async postSuggest(domainId: string, pid: string | number, sid: ObjectId) {
+        const { pdoc, submission } = await this.reviewableWork(domainId, pid, sid);
+        await suggestScratchArtwork(this, pdoc.title, typeof pdoc.content === 'string' ? pdoc.content : JSON.stringify(pdoc.content), submission.projectPath);
+    }
+
+    @param('pid', Types.ProblemId)
+    @param('sid', Types.ObjectId)
+    @param('feedback', Types.Content)
+    async postReview(domainId: string, pid: string | number, sid: ObjectId, feedback: string) {
+        const { pdoc } = await this.reviewableWork(domainId, pid, sid);
+        const text = feedback.trim();
+        if (!text || text.length > MAX_FEEDBACK_LENGTH) throw new ValidationError('feedback');
+        await db.collection(PROBLEM_SUBMISSION_COLL).updateOne({ domainId, _id: sid, status: 'submitted' }, {
+            $set: { feedback: text, reviewer: this.user._id, reviewedAt: new Date() },
+        });
+        this.response.redirect = this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid });
     }
 }
 
@@ -3253,6 +3303,22 @@ class ScratchReviewItemHandler extends DtojPageHandler {
             reviewUrl: this.url('dtoj_scratch_review_item', { tid, lessonId, sid }),
             queueUrl: this.url('dtoj_scratch_review'),
         });
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('lessonId', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    async postSuggest(domainId: string, tid: ObjectId, lessonId: ObjectId, sid: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await getScratchTraining(domainId, tid);
+        const [lesson, submission] = await Promise.all([
+            db.collection(LESSON_COLL).findOne({ domainId, tid, _id: lessonId }),
+            db.collection(SUBMISSION_COLL).findOne({ domainId, tid, lessonId, _id: sid, status: 'submitted' }),
+        ]);
+        if (!lesson || !submission?.projectPath) throw new AccessDeniedError();
+        await suggestScratchArtwork(this, lesson.title, [lesson.task, ...lessonContentBlocks(lesson)
+            .filter((block) => block.audience === 'student')
+            .map((block) => block.text)].filter(Boolean).join('\n'), submission.projectPath);
     }
 
     @param('tid', Types.ObjectId)

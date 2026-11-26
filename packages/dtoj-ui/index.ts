@@ -19,7 +19,7 @@ import {
 import { isGuestHiddenNav, isGuestLoginRequiredPath } from './guestAccess';
 import {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, homeworkReviewEntries, listHomeworkReviews, markHomeworkReviewNotified,
-    requestHomeworkAiFeedback, saveHomeworkReview, truncateUtf8,
+    requestHomeworkAiFeedback, saveHomeworkReview, suggestArtworkReview, truncateUtf8,
 } from './homeworkGrading';
 import { inferHomeworkLanguage } from './homeworkLanguage';
 import type { AssignmentLanguage } from './homeworkLanguage';
@@ -46,6 +46,7 @@ import {
     listTurtleArtworksForProblem, listTurtleArtworksForRecordList, reviewTurtleArtwork,
     isPythonArtworkProblem,
 } from './turtleArtwork';
+export { suggestArtworkReview };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedJoycodeLang, mergedJoycodeLevels,
@@ -1037,7 +1038,16 @@ function classroomRequiresProblem(lesson: ClassroomProblemScope, pid: number, ui
     return !assignees?.length || assignees.includes(uid);
 }
 
-async function classroomGroupProgress(domainId: string, uids: number[], pids: number[], lesson: ClassroomProblemScope) {
+async function classroomGroupProgress(domainId: string, uids: number[], pids: number[], lesson: ClassroomProblemScope & { _id: ObjectId }) {
+    const artworks = await db.collection('dtoj_turtle_artwork').aggregate<{
+        uid: number; pid: number; outcome: string; createdAt: Date;
+    }>([
+        { $match: { domainId, contextType: 'classroom', contextId: lesson._id, uid: { $in: uids }, pid: { $in: pids } } },
+        { $sort: { version: -1, _id: -1 } },
+        { $group: { _id: { uid: '$uid', pid: '$pid' }, outcome: { $first: '$outcome' }, createdAt: { $first: '$createdAt' } } },
+        { $project: { uid: '$_id.uid', pid: '$_id.pid', outcome: 1, createdAt: 1 } },
+    ]).toArray();
+    const workByStudentProblem = new Map(artworks.map((work) => [`${work.uid}:${work.pid}`, work]));
     const statusRows = await Promise.all(uids.map(async (uid) => [
         uid,
         pids.length ? await ProblemModel.getListStatus(domainId, uid, pids) : {},
@@ -1064,17 +1074,18 @@ async function classroomGroupProgress(domainId: string, uids: number[], pids: nu
         const required = pids.filter((pid) => classroomRequiresProblem(lesson, pid, uid));
         for (const pid of required) {
             const status = statuses[pid];
-            if (!status) continue;
-            const record = status.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
-            const statusCode = record?.status ?? status.status;
+            const work = workByStudentProblem.get(`${uid}:${pid}`);
+            if (!status && !work) continue;
+            const record = status?.rid instanceof ObjectId ? recordById.get(status.rid.toHexString()) : null;
+            const statusCode = record?.status ?? status?.status;
             const cell = byPid[pid];
             submitted += 1;
             cell.submitted += 1;
-            if (statusCode === STATUS.STATUS_ACCEPTED) {
+            if (work ? work.outcome === 'accepted' : statusCode === STATUS.STATUS_ACCEPTED) {
                 done += 1;
                 cell.ac += 1;
             }
-            const at = record?._id.getTimestamp?.();
+            const at = work?.createdAt || record?._id.getTimestamp?.();
             if (at && (!lastAt || at > lastAt)) lastAt = at;
             if (at && (!cell.lastAt || at > cell.lastAt)) cell.lastAt = at;
         }
@@ -1209,9 +1220,14 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             })));
             reviewsByPid.set(review.pid, list);
         }
+        const personalWorks = await db.collection('dtoj_turtle_artwork').find({
+            domainId, contextType: 'classroom', contextId: id, uid: this.user._id, pid: { $in: visiblePids },
+        }).sort({ version: -1, _id: -1 }).project({ pid: 1, outcome: 1, createdAt: 1 }).toArray();
+        const workByPid = new Map(personalWorks.reverse().map((work) => [work.pid, work]));
         const personalProblems = pids.map((pid) => {
             const pdoc = pdict[pid];
             const availableProblem = pdoc?.docId === pid ? pdoc : null;
+            const work = availableProblem && workByPid.get(pid);
             const status = availableProblem ? statusDict[pid] : null;
             const record = status?.rid ? recordDict[status.rid.toHexString()] : null;
             const statusCode = record?.status ?? status?.status;
@@ -1225,11 +1241,15 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 pid,
                 title: availableProblem ? availableProblem.title : '题目当前不可见',
                 url: availableProblem ? this.url('problem_detail', { pid: availableProblem.pid || pid, query: { clid: id } }) : '',
-                statusText: !status ? '未提交'
+                statusText: work ? (work.outcome === 'accepted' ? '作品已通过' : work.outcome === 'revise' ? '需要订正' : '等待老师确认')
+                    : !status ? '未提交'
                     : isAccepted ? '已通过'
                         : isPending ? '评测中' : `最近状态 ${STATUS_SHORT_TEXTS[statusKey] || '已提交'}`,
-                state: !status ? 'todo' : isAccepted ? 'accepted' : isPending ? 'pending' : 'attempted',
+                state: work ? (work.outcome === 'accepted' ? 'accepted' : work.outcome === 'revise' ? 'attempted' : 'pending')
+                    : !status ? 'todo' : isAccepted ? 'accepted' : isPending ? 'pending' : 'attempted',
                 rid: record?._id,
+                artworkAt: work ? work.createdAt : null,
+                artworkUrl: work ? this.url('turtle_artwork_record', { pid, sid: work._id }) : '',
                 reviews: reviewsByPid.get(pid) || [],
             };
         });
@@ -1755,7 +1775,11 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             const rids = plain.map((record) => record._id);
             const reviewDocs = await listHomeworkReviews(domainId, id, selected.uid, rids);
             const reviewByRid = new Map(reviewDocs.map((review) => [review.rid.toHexString(), review]));
-            problems = required.map((pid) => {
+            const works = await db.collection('dtoj_turtle_artwork').find({
+                domainId, contextType: 'classroom', contextId: id, uid: selected.uid, pid: { $in: required },
+            }).sort({ version: -1, _id: -1 }).toArray();
+            const latestWorks = new Map(works.reverse().map((work) => [work.pid, work]));
+            problems = await Promise.all(required.map(async (pid) => {
                 const pidRecords = byPid.get(pid) || [];
                 const submissions = pidRecords.map((record, index) => {
                     const code = !record.contest && typeof record.code === 'string' ? record.code : '';
@@ -1784,29 +1808,41 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
                     };
                 });
                 const latest = submissions[0];
+                const artwork = latestWorks.get(pid);
+                const code = artwork?.code || latest?.code || '';
                 return {
                     pid,
                     title: pdict[pid]?.title || `P${pid}`,
                     problemUrl: this.url('problem_detail', { pid }),
                     rid: latest?.rid || null,
                     recordUrl: latest?.recordUrl || '',
-                    statusText: latest?.statusText || (statuses[pid] ? '有题目状态' : '未提交'),
+                    statusText: artwork
+                        ? ({ accepted: '作品已通过', revise: '需要订正', pending: '等待老师确认', saved: '已提交作品' })[artwork.outcome]
+                        : latest?.statusText || (statuses[pid] ? '有题目状态' : '未提交'),
                     hasProblemStatus: !!statuses[pid],
-                    isAccepted: !!latest?.isAccepted,
-                    isPending: !!latest?.isPending,
-                    submittedAt: latest?.submittedAt || null,
+                    isAccepted: artwork ? artwork.outcome === 'accepted' : !!latest?.isAccepted,
+                    isPending: artwork ? artwork.outcome === 'pending' : !!latest?.isPending,
+                    submittedAt: artwork?.createdAt || latest?.submittedAt || null,
                     lang: latest?.lang || '',
-                    codeAvailable: !!latest?.codeAvailable,
-                    code: latest?.code || '',
+                    codeAvailable: !!code.trim(),
+                    code: code.slice(0, 12000),
                     codeTruncated: !!latest?.codeTruncated,
                     review: latest?.review || null,
                     isTurtleArtwork: false,
-                    artwork: null,
+                    artwork: artwork ? {
+                        id: artwork._id, version: artwork.version, outcome: artwork.outcome, feedback: artwork.feedback,
+                        runStatusText: ({ completed: '绘图完成', failed: '运行失败', timeout: '运行超时',
+                            stopped: '已停止', not_run: '尚未运行', accepted: '通过' })[artwork.runStatus],
+                        runOutput: artwork.runOutput, runError: artwork.runError,
+                        previewUrl: artwork.previewPath
+                            ? await StorageModel.signDownloadLink(artwork.previewPath, undefined, false, 'user') : '',
+                        aiUrl: this.url('dtoj_classroom_artwork', { id, query: { sid: artwork._id, uid: selected.uid, pid } }),
+                    } : null,
                     submissions,
                     canReviewCode: true,
-                    canReviewArtwork: false,
+                    canReviewArtwork: !!artwork,
                 };
-            });
+            }));
         }
         const tdoc = { docId: id, title: lesson.title };
         this.view('homework_grade', {
@@ -1820,10 +1856,60 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             reviewHistory: selected ? await gradeReviewHistory(this, domainId, id, selected.uid, required) : {},
             canReviewCode: true,
             gradeBackUrl: this.url('dtoj_classroom_lesson', { id }),
+            gradeArtworkUrl: this.url('dtoj_classroom_artwork', { id }),
             gradeSaveUrl: this.url('dtoj_classroom_grade_save', { id }),
             gradeAiUrl: this.url('dtoj_classroom_grade_ai', { id }),
             gradeAttachmentRoute: 'dtoj_classroom_review_attachment',
         });
+    }
+}
+
+class DtojClassroomArtworkHandler extends DtojDataHandler {
+    private async getWork(domainId: string, id: ObjectId, sid: ObjectId, uid: number, pid: number) {
+        const { lesson, groupDoc, visiblePids, pdict } = await classroomGradeLesson(this, domainId, id);
+        if (!visiblePids.includes(pid) || !groupDoc?.uids?.includes(uid) || !classroomRequiresProblem(lesson, pid, uid)) {
+            throw new NotAssignedError('classroom student', uid);
+        }
+        const work = await db.collection('dtoj_turtle_artwork').findOne({
+            domainId, contextType: 'classroom', contextId: id, uid, pid,
+        }, { sort: { version: -1, _id: -1 } });
+        if (!work?._id.equals(sid)) throw new ValidationError('sid', null, '请刷新批改页，选择最新作品。');
+        return { work, pdoc: pdict[pid] };
+    }
+
+    @param('id', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    async postSuggest(domainId: string, id: ObjectId, sid: ObjectId, uid: number, pid: number) {
+        const { work, pdoc } = await this.getWork(domainId, id, sid, uid, pid);
+        await this.limitRate('suggest_artwork_review', 60, 8, '{{user}}');
+        this.response.type = 'application/json';
+        try {
+            this.response.body = { feedback: await suggestArtworkReview({
+                title: pdoc.title, requirements: homeworkReviewStatement(pdoc.content),
+                language: 'Python', material: work.code,
+                runtime: [work.runStatus, work.runOutput, work.runError].filter(Boolean).join('\n'),
+            }) };
+        } catch {
+            this.response.status = 502;
+            this.response.body = { error: '暂时无法生成作品批注，请稍后重试。' };
+        }
+    }
+
+    @param('id', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    @param('outcome', Types.String)
+    @param('feedback', Types.String, true)
+    async post(domainId: string, id: ObjectId, sid: ObjectId, uid: number, pid: number, outcome: string, feedback = '') {
+        await this.getWork(domainId, id, sid, uid, pid);
+        if (outcome !== 'accepted' && outcome !== 'revise') throw new ValidationError('outcome');
+        const text = feedback.trim();
+        if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS || (outcome === 'revise' && !text)) throw new ValidationError('feedback');
+        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome, text);
+        this.response.redirect = this.url('dtoj_classroom_grade', { id, query: { uid }, anchor: `problem-${pid}` });
     }
 }
 
@@ -2224,14 +2310,15 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
     @param('runError', Types.String, true)
     @param('tid', Types.ObjectId, true)
     @param('trid', Types.ObjectId, true)
+    @param('clid', Types.ObjectId, true)
     async post(
         domainId: string, pid: number, code: string, runStatus = 'not_run',
-        runOutput = '', runError = '', tid?: ObjectId, trid?: ObjectId,
+        runOutput = '', runError = '', tid?: ObjectId, trid?: ObjectId, clid?: ObjectId,
     ) {
         this.response.type = 'application/json';
         const pdoc = await ProblemModel.get(domainId, pid);
         if (!pdoc || !isPythonArtworkProblem(pdoc)) throw new ProblemNotFoundError(domainId, pid);
-        if (pdoc.hidden && !this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
+        if (!clid && pdoc.hidden && !this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN)) {
             throw new ForbiddenError(PERM.PERM_VIEW_PROBLEM_HIDDEN);
         }
         if (!code.trim() || code.length > 100_000) throw new ValidationError('code', null, '作品代码不能为空，且不能超过 100,000 个字符。');
@@ -2241,9 +2328,9 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
         if (runOutput.length > 50_000 || runError.length > 20_000) {
             throw new ValidationError('runOutput', null, '运行信息过长，请重新运行后提交。');
         }
-        if (tid && trid) throw new ValidationError('tid', null, '作业和训练入口不能同时提交。');
+        if ([tid, trid, clid].filter(Boolean).length > 1) throw new ValidationError('tid', null, '作业和训练入口不能同时提交。');
         let tdoc: any;
-        let contextType: 'homework' | 'training' | 'problem' = 'problem';
+        let contextType: 'homework' | 'training' | 'classroom' | 'problem' = 'problem';
         let contextId: ObjectId | undefined;
         if (tid) {
             tdoc = await ContestModel.get(domainId, tid);
@@ -2257,6 +2344,12 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
             if (!homeworkRequiredPids(tdoc, this.user._id).includes(pid)) throw new NotAssignedError('homework problem', pid);
             contextType = 'homework';
             contextId = tid;
+        } else if (clid) {
+            const access = { allowed: false };
+            await this.ctx.parallel('problem/classroom-source', pdoc, this, clid, access);
+            if (!access.allowed) throw new NotAssignedError('classroom practice', clid);
+            contextType = 'classroom';
+            contextId = clid;
         } else if (trid) {
             const trainingDoc = await TrainingModel.get(domainId, trid);
             if (!TrainingModel.getPids(trainingDoc.dag || []).includes(pid)) {
@@ -2332,11 +2425,51 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
                 ok: true,
                 version: submission.version,
                 status: submission.outcome,
-                requiresReview: contextType === 'homework',
+                requiresReview: contextType === 'homework' || contextType === 'classroom',
             };
         } catch (error) {
             if (previewPath) await StorageModel.del([previewPath], this.user._id).catch(() => undefined);
             throw error;
+        }
+    }
+}
+
+async function homeworkArtworkForReview(handler: Handler, domainId: string, tid: ObjectId, sid: ObjectId, uid: number, pid: number) {
+    const tdoc = await ContestModel.get(domainId, tid);
+    if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
+    if (!canManageHomework(handler, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
+    await assertHomeworkGradeAccess(handler, tdoc, uid);
+    if (!homeworkRequiredPids(tdoc, uid).includes(pid)) throw new NotAssignedError('homework problem', pid);
+    const submission = await getTurtleArtwork(domainId, sid);
+    if (!submission || !submission.tid?.equals(tid) || submission.uid !== uid || submission.pid !== pid) {
+        throw new NotFoundError('Turtle artwork submission');
+    }
+    const latest = await listLatestTurtleArtworks(domainId, tid, [uid], [pid]);
+    if (!latest[0]?._id.equals(sid)) throw new ValidationError('sid', null, '学生已有更新的作品，请刷新批改页。');
+    return { tdoc, submission };
+}
+
+class DtojHomeworkArtworkAiHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('sid', Types.ObjectId)
+    @param('uid', Types.PositiveInt)
+    @param('pid', Types.PositiveInt)
+    async postSuggest(domainId: string, tid: ObjectId, sid: ObjectId, uid: number, pid: number) {
+        const { tdoc, submission } = await homeworkArtworkForReview(this, domainId, tid, sid, uid, pid);
+        if (!canReviewHomeworkCode(this, tdoc)) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
+        await this.limitRate('suggest_artwork_review', 60, 8, '{{user}}');
+        this.response.type = 'application/json';
+        try {
+            const pdoc = await ProblemModel.get(domainId, pid);
+            if (!pdoc || !submission.code?.trim()) throw new ValidationError('sid');
+            this.response.body = { feedback: await suggestArtworkReview({
+                title: pdoc.title, requirements: homeworkReviewStatement(pdoc.content),
+                language: 'Python', material: submission.code,
+                runtime: [submission.runStatus, submission.runOutput, submission.runError].filter(Boolean).join('\n'),
+            }) };
+        } catch {
+            this.response.status = 502;
+            this.response.body = { error: '暂时无法生成作品批注，请稍后重试。' };
         }
     }
 }
@@ -2352,17 +2485,7 @@ class DtojHomeworkArtworkReviewHandler extends DtojDataHandler {
         domainId: string, tid: ObjectId, sid: ObjectId, uid: number, pid: number,
         outcome: string, feedback = '',
     ) {
-        const tdoc = await ContestModel.get(domainId, tid);
-        if (tdoc?.rule !== 'homework') throw new ContestNotFoundError(domainId, tid);
-        if (!canManageHomework(this, tdoc)) throw new ForbiddenError(PERM.PERM_EDIT_HOMEWORK);
-        await assertHomeworkGradeAccess(this, tdoc, uid);
-        if (!homeworkRequiredPids(tdoc, uid).includes(pid)) throw new NotAssignedError('homework problem', pid);
-        const submission = await getTurtleArtwork(domainId, sid);
-        if (!submission || !submission.tid?.equals(tid) || submission.uid !== uid || submission.pid !== pid) {
-            throw new NotFoundError('Turtle artwork submission');
-        }
-        const latest = await listLatestTurtleArtworks(domainId, tid, [uid], [pid]);
-        if (!latest[0]?._id.equals(sid)) throw new ValidationError('sid', null, '学生已有更新的作品，请刷新批改页。');
+        const { tdoc, submission } = await homeworkArtworkForReview(this, domainId, tid, sid, uid, pid);
         if (!['accepted', 'revise'].includes(outcome)) throw new ValidationError('outcome');
         const text = feedback.trim();
         if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
@@ -4406,6 +4529,7 @@ export async function apply(ctx: Context) {
         'dtoj_classroom_scoreboard', '/homework/classroom/:id/scoreboard',
         DtojClassroomScoreboardHandler, PRIV.PRIV_USER_PROFILE,
     );
+    ctx.Route('dtoj_classroom_artwork', '/homework/classroom/:id/artwork', DtojClassroomArtworkHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_classroom_grade', '/homework/classroom/:id/grade', DtojClassroomGradeHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route(
         'dtoj_classroom_grade_save', '/homework/classroom/:id/grade/save',
@@ -4974,5 +5098,6 @@ export async function apply(ctx: Context) {
         DtojHomeworkReviewAttachmentHandler, PERM.PERM_VIEW_HOMEWORK,
     );
     ctx.Route('homework_grade_ai', '/homework/:tid/grade/ai', DtojHomeworkGradeAiHandler, PERM.PERM_VIEW_HOMEWORK);
+    ctx.Route('homework_artwork_ai', '/homework/:tid/artwork/:sid/ai', DtojHomeworkArtworkAiHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('turtle_artwork_submit', '/p/:pid/artwork', DtojTurtleArtworkSubmitHandler, PERM.PERM_SUBMIT_PROBLEM);
 }

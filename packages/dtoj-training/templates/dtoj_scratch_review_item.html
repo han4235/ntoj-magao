@@ -31,6 +31,7 @@
   </header>
   <section class="sri-card">
     <h2>作品材料</h2>
+    {% if submission.previewUrl %}<iframe title="Scratch 作品与积木代码" src="{{ submission.previewUrl }}" loading="lazy" style="width:100%;height:560px;border:0"></iframe>{% endif %}
     <div class="sri-links">
       {% if submission.previewUrl %}<a href="{{ submission.previewUrl }}" target="_blank" rel="noopener">查看作品与代码</a>{% endif %}
       <a href="{{ submission.projectUrl }}">下载 .sb3 项目</a>
@@ -42,6 +43,9 @@
       <input type="hidden" name="operation" value="review">
       <label for="feedback">批改意见（通过或要求修改时都会展示给学生）</label>
       <textarea id="feedback" name="feedback" maxlength="12000" placeholder="指出作品中做得好的部分，以及下一步可以改进的地方。">{{ submission.feedback }}</textarea>
+      {% if submission.previewUrl %}
+      <div class="sri-links"><button type="button" class="rounded button" data-artwork-ai="{{ reviewUrl }}">生成 AI 批改建议</button><span role="status" data-artwork-ai-state></span></div>
+      {% endif %}
       <div class="sri-buttons">
         <button class="sri-approve" name="outcome" value="approved" type="submit">通过并完成课时</button>
         <button class="sri-revise" name="outcome" value="revise" type="submit">需修改</button>
@@ -49,4 +53,5 @@
     </form>{% elif submission.feedback %}<p class="sri-state">历史教师意见：{{ submission.feedback }}</p>{% endif %}
   </section>
 </main>
+{% include "partials/artwork_ai_review.html" %}
 {% endblock %}

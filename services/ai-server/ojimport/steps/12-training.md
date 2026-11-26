@@ -45,7 +45,7 @@
 | 四阶·提高与竞赛进阶 | `树论专题`、`图论基础`、`图论进阶`、`动态规划进阶`、`高级数据结构`、`字符串算法` | `CSP-S` / `算法专题` |
 | 五阶·数论与组合数学 | `初等数论`（`CSP-J`）、`组合与进阶数学`（`CSP-S`） | `CSP-J` 或 `CSP-S` / `算法专题` |
 
-> 具体 135 个细粒度标准标签与 19 门课程章节的 1:1 映射表见 `steps/05-config.md` 与 `services/ai-server/app/tag_taxonomy.py`（`route_cpp_course`）。历史题目若只带近义词或粗大类标签，路由时会自动兼容映射到对应标准课程与章节。
+> 具体 160 个细粒度标准标签与 19 门课程章节的 1:1 映射表见 `steps/05-config.md` 与 `services/ai-server/app/tag_taxonomy.py`（`route_cpp_course`）。历史题目若只带近义词或粗大类标签，路由时会自动兼容映射到对应标准课程与章节。
 
 ## 自动建课、章节顺序与按难度插入规则
 
@@ -78,7 +78,7 @@ python3 scripts/classify_training.py --pid aip3f2a1b --dry-run    # 先看归类
 ```
 doc:794 → 动态规划基础 / 01背包｜新建章节
 doc:807 → 树论专题 / 树上倍增与LCA｜新建课程+章节
-pid:P11227 → 模拟与构造 / 简单模拟｜追加
+pid:P11227 → 模拟与构造 / 过程模拟｜追加
 pid:P11227 → CSP-J复赛 / 2024年 CSP-J复赛｜追加
 pid:GESP12512 → GESP一级理论训练 / 2025年12月认证｜已在章节内
 ```

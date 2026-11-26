@@ -736,7 +736,9 @@ async def _mixed_exam_packs(
         section_payload = dict(result.payload) if isinstance(result.payload, dict) else None
         if kind in ('cpp_programming', 'python_programming'):
             from app.import_solution import enrich_work_dirs_with_solutions
+            from app.statement_cleanup import polish_work_dirs
 
+            await asyncio.to_thread(polish_work_dirs, result.work_dirs, logs, auto_warnings)
             lang = 'python' if kind == 'python_programming' else 'cpp'
             sols = await enrich_work_dirs_with_solutions(
                 child, result.work_dirs, lang, section_text, logs, auto_warnings,
@@ -982,7 +984,9 @@ class PdfToPacks(Skill):
                 result = await asyncio.to_thread(_single_packs, ctx.work_root, data, logs)
             if result.work_dirs and not result.errors:
                 from app.import_solution import enrich_work_dirs_with_solutions
+                from app.statement_cleanup import polish_work_dirs
 
+                await asyncio.to_thread(polish_work_dirs, result.work_dirs, result.logs, warnings)
                 sols = await enrich_work_dirs_with_solutions(
                     ctx,
                     result.work_dirs,

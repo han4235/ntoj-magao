@@ -232,7 +232,15 @@ def _parse_json_loose(raw: str) -> dict:
 
 
 async def _generate_cpp_solution(
-    ctx: SkillContext, pid: str, title: str, statement: str, std_cpp: str, logs: list[str],
+    ctx: SkillContext,
+    pid: str,
+    title: str,
+    statement: str,
+    std_cpp: str,
+    logs: list[str],
+    *,
+    difficulty: int | None = None,
+    tags: list[str] | None = None,
 ) -> tuple[str | None, str]:
     from app.skills.problem_solution import (
         MAX_FIX_ROUNDS,
@@ -241,6 +249,8 @@ async def _generate_cpp_solution(
         _strip_outer_fence,
         _user_prompt,
         issues_of,
+        select_solution_mode,
+        verify_cpp_blocks,
     )
     from app.solution_spec import bundle_missing as solution_bundle_missing, solution_llm_system
 
@@ -248,13 +258,19 @@ async def _generate_cpp_solution(
     if missing:
         return None, f'C++ 题解规范材料缺失: {", ".join(missing[:3])}'
 
+    mode, is_gesp_1_to_3 = select_solution_mode(statement, difficulty, tags)
+    scratch_root = ctx.work_root / '_auto_solution_scratch'
+    scratch_root.mkdir(parents=True, exist_ok=True)
     user_text = (
-        _user_prompt(pid, title, statement)
-        + '\n\n以下是本题已通过全部测试数据验证的标准 C++ 参考程序，请确保你的讲解思路与代码实现与其保持一致（可在保留逻辑前提下补充清晰中文注释）：\n\n'
+        _user_prompt(
+            pid, title, statement,
+            mode=mode, is_gesp_1_to_3=is_gesp_1_to_3, difficulty=difficulty, tags=tags,
+        )
+        + '\n\n以下是本题已通过全部测试数据验证的标准 C++ 参考程序，请确保你的讲解思路与代码实现与其保持一致（保留完整 NOI 规范并补充清晰中文注释；单组输入直接写 `cin >> ...;`）：\n\n'
         + f'```cpp\n{std_cpp.strip()}\n```'
     )
     messages = [
-        {'role': 'system', 'content': solution_llm_system()},
+        {'role': 'system', 'content': solution_llm_system(mode=mode)},
         {'role': 'user', 'content': user_text},
     ]
     issues: list[str] = []
@@ -262,7 +278,9 @@ async def _generate_cpp_solution(
     for attempt in range(1, MAX_FIX_ROUNDS + 1):
         raw = await asyncio.to_thread(ctx.llm.chat, messages)
         md = _strip_outer_fence(raw)
-        issues = issues_of(md, pid)
+        issues = issues_of(md, pid, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3)
+        if not issues:
+            issues.extend(await asyncio.to_thread(verify_cpp_blocks, md, statement, scratch_root))
         if not issues:
             draft_md = md
             break
@@ -277,10 +295,10 @@ async def _generate_cpp_solution(
         return None, 'C++ 规范题解未通过校验: ' + '；'.join(issues)
 
     # 在隔离临时目录跑润色，绝不向 work_* 题包目录写入任何题解文件
-    scratch_root = ctx.work_root / '_auto_solution_scratch'
-    scratch_root.mkdir(parents=True, exist_ok=True)
     polish_ctx = SkillContext(ctx.job_id, scratch_root, ctx.options, ctx.llm)
-    polished = await _humanize_pass(polish_ctx, draft_md, pid, logs)
+    polished = await _humanize_pass(
+        polish_ctx, draft_md, pid, logs, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3,
+    )
     return polished, ''
 
 
@@ -470,7 +488,9 @@ async def enrich_work_dirs_with_solutions(
             if lang == 'python':
                 sol_md, sol_err = await _generate_python_solution(ctx, pid, title, statement, std_code)
             else:
-                sol_md, sol_err = await _generate_cpp_solution(ctx, pid, title, statement, std_code, logs)
+                sol_md, sol_err = await _generate_cpp_solution(
+                    ctx, pid, title, statement, std_code, logs, difficulty=cur_diff, tags=tags,
+                )
         except Exception as exc:
             sol_md, sol_err = None, str(exc)
 

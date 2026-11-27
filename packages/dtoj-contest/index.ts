@@ -1,10 +1,16 @@
 import { escapeRegExp } from 'lodash';
 import {
-    ContestModel, ContestNotAttendedError, ContestNotFoundError, ContestNotLiveError, Context, DomainModel, InvalidTokenError, NotAssignedError,
+    ContestModel, ContestNotAttendedError, ContestNotFoundError, ContestNotLiveError, ContestPausedError,
+    Context, DomainModel, InvalidTokenError, NotAssignedError, NotFoundError,
     ObjectId, PERM, PRIV, ProblemModel, StorageModel, Types, UserModel, ValidationError, moment, param,
 } from 'hydrooj';
-import { DtojDataHandler, dropEarlierRoutes, pick, queryOf } from 'dtoj-ui';
+import {
+    DtojDataHandler, dropEarlierRoutes, fetchJoycodeCatalog, fetchJoycodeContestProgress,
+    joycodeContestLaunchUrl, joycodeIntegrationConfigured, joycodeLangLabel, LEVEL_ID_RE,
+    normalizeJoycodeLang, parseJoycodeLevelIds, pick, queryOf, resolveJoycodeLevels,
+} from 'dtoj-ui';
 import { contestKinds, contestTabs, mockLevels, mockTracks } from './data';
+import { registerJoycodeContestRule } from './joycodeRule';
 
 function contestHours(tdoc: { beginAt?: Date, endAt?: Date }) {
     const raw = (new Date(tdoc.endAt).getTime() - new Date(tdoc.beginAt).getTime()) / 3600000;
@@ -94,6 +100,9 @@ async function contestSettings(domainId: string) {
 
 function contestCard(tdoc: any) {
     const rule = ContestModel.RULES[tdoc.rule];
+    const isJoycode = tdoc.rule === 'joycode';
+    const jcLevels = isJoycode ? parseJoycodeLevelIds(tdoc.joycodeLevels) : [];
+    const jcLang = isJoycode ? normalizeJoycodeLang(tdoc.joycodeLang) : '';
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
@@ -107,7 +116,10 @@ function contestCard(tdoc: any) {
         rated: !!tdoc.rated,
         hours: contestHours(tdoc),
         personalHours: personalHoursOf(tdoc),
-        problems: Array.isArray(tdoc.pids) ? tdoc.pids.length : 0,
+        problems: isJoycode ? jcLevels.length : (Array.isArray(tdoc.pids) ? tdoc.pids.length : 0),
+        isJoycode,
+        joycodeLang: jcLang,
+        joycodeLangLabel: isJoycode ? joycodeLangLabel(jcLang) : '',
         people: tdoc.attend || 0,
         rule: rule ? rule.TEXT : '',
         access: tdoc._code ? '邀请码' : '公开',
@@ -386,7 +398,9 @@ class DtojContestDetailHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     async get(domainId: string, tid: ObjectId) {
         const tdoc = await this.loadContest(domainId, tid);
-        const pids = Array.isArray(tdoc.pids) ? tdoc.pids : [];
+        const isJoycode = tdoc.rule === 'joycode';
+        const pids = !isJoycode && Array.isArray(tdoc.pids) ? tdoc.pids : [];
+        const jcLevelIds = isJoycode ? parseJoycodeLevelIds(tdoc.joycodeLevels) : [];
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
         const tsdoc = loggedIn ? await ContestModel.getStatus(domainId, tid, this.user._id) : null;
         const owner = await UserModel.getById(domainId, tdoc.owner);
@@ -396,7 +410,10 @@ class DtojContestDetailHandler extends DtojDataHandler {
         const canSeeProblems = !!tsdoc?.attend || ContestModel.isDone(tdoc, tsdoc) || canEdit;
         // Access to the contest list is checked above; a hidden problem must still
         // resolve for eligible contestants without becoming visible in the problem bank.
-        const pdict = canSeeProblems ? await ProblemModel.getList(domainId, pids, true, false) : {};
+        const [pdict, jcCatalog] = await Promise.all([
+            canSeeProblems && pids.length ? ProblemModel.getList(domainId, pids, true, false) : Promise.resolve({}),
+            canSeeProblems && jcLevelIds.length ? fetchJoycodeCatalog() : Promise.resolve(null),
+        ]);
         const part = pick(queryOf(this, 'part'), ['overview', 'problems', 'board'], 'overview');
         const card = contestCard(tdoc);
         const paused = ContestModel.isPaused(tdoc, tsdoc);
@@ -404,6 +421,13 @@ class DtojContestDetailHandler extends DtojDataHandler {
             || this.user.hasPriv(PRIV.PRIV_READ_RECORD_CODE)
             || this.user.hasPerm(PERM.PERM_READ_RECORD_CODE);
         const contestViewer = { user: this.user, tsdoc };
+        const joycodeLevels = canSeeProblems && isJoycode
+            ? resolveJoycodeLevels(jcLevelIds, jcCatalog).map((lv, idx) => ({
+                ...lv,
+                letter: idx < 26 ? String.fromCharCode(65 + idx) : `T${idx + 1}`,
+                url: this.url('dtoj_contest_joycode_launch', { tid, levelId: lv.levelId }),
+            }))
+            : [];
         this.view('dtoj_contest_detail', {
             overrideNav: [
                 { name: 'contest_main', args: {}, checker: () => true },
@@ -448,12 +472,13 @@ class DtojContestDetailHandler extends DtojDataHandler {
             canSeeProblems,
             sidebar: {
                 scoreboard: ContestModel.canShowScoreboard.call(contestViewer, tdoc, true),
-                exportCode: recordAccess && ContestModel.canShowRecord.call(contestViewer, tdoc, true),
-                allRecords: recordAccess,
-                myRecords: !!tsdoc?.attend && ContestModel.canShowSelfRecord.call(contestViewer, tdoc, true),
+                exportCode: !isJoycode && recordAccess && ContestModel.canShowRecord.call(contestViewer, tdoc, true),
+                allRecords: !isJoycode && recordAccess,
+                myRecords: !isJoycode && !!tsdoc?.attend && ContestModel.canShowSelfRecord.call(contestViewer, tdoc, true),
                 discussion: this.user.hasPerm(PERM.PERM_VIEW_DISCUSSION),
             },
             part,
+            joycodeLevels,
             problems: canSeeProblems ? pids.map((pid) => {
                 const pdoc = pdict[pid];
                 const missing = !pdoc?.docId;
@@ -511,6 +536,41 @@ class DtojContestDetailHandler extends DtojDataHandler {
             + Math.max(0, now - new Date(tsdoc.pauseAt).getTime());
         await ContestModel.setStatus(domainId, tid, this.user._id, { pausedTotal }, { pauseAt: '' });
         this.back();
+    }
+}
+
+class DtojContestJoycodeLaunchHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    @param('levelId', Types.String)
+    async get(domainId: string, tid: ObjectId, levelId: string) {
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'joycode') throw new ContestNotFoundError(domainId, tid);
+        if (tdoc.assign?.length && !this.user.own(tdoc) && !this.user.hasPerm(PERM.PERM_VIEW_HIDDEN_CONTEST)) {
+            const groups = await UserModel.listGroup(domainId, this.user._id);
+            if (!new Set(tdoc.assign).intersection(new Set(groups.map((group) => group.name))).size) {
+                throw new NotAssignedError('contest', tid);
+            }
+        }
+        const lid = String(levelId || '').trim();
+        const allowedLevels = parseJoycodeLevelIds(tdoc.joycodeLevels);
+        if (!LEVEL_ID_RE.test(lid) || !allowedLevels.includes(lid)) {
+            throw new NotFoundError(lid);
+        }
+        const canEdit = this.user.own(tdoc)
+            ? this.user.hasPerm(PERM.PERM_EDIT_CONTEST_SELF)
+            : this.user.hasPerm(PERM.PERM_EDIT_CONTEST);
+        const tsdoc = await ContestModel.getStatus(domainId, tid, this.user._id);
+        if (!canEdit) {
+            if (ContestModel.isNotStarted(tdoc)) throw new ContestNotLiveError(domainId, tid);
+            if (ContestModel.isPaused(tdoc, tsdoc)) throw new ContestPausedError(domainId, tid);
+            if (!tsdoc?.attend && !ContestModel.isDone(tdoc, tsdoc)) throw new ContestNotAttendedError(domainId, tid);
+        }
+        if (tsdoc?.attend && !ContestModel.isNotStarted(tdoc) && !ContestModel.isPaused(tdoc, tsdoc) && !tsdoc.startAt && ContestModel.isOngoing(tdoc, tsdoc)) {
+            await ContestModel.setStatus(domainId, tid, this.user._id, { startAt: new Date() });
+        }
+        const requiredLang = normalizeJoycodeLang(tdoc.joycodeLang);
+        this.response.redirect = joycodeContestLaunchUrl(tid.toHexString(), domainId, lid, requiredLang);
     }
 }
 
@@ -597,6 +657,14 @@ class DtojContestEditHandler extends DtojDataHandler {
                 ? body.allowPause === '1' || body.allowPause === 'on'
                 : !!tdoc?.allowPause,
             pids: body.pids ?? '',
+            joycodeConfigured: joycodeIntegrationConfigured(),
+            joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
+            joycodeLevels: body.joycodeLevels !== undefined
+                ? String(body.joycodeLevels)
+                : (tdoc ? parseJoycodeLevelIds(tdoc.joycodeLevels).join(',') : ''),
+            joycodeLang: body.joycodeLang !== undefined
+                ? normalizeJoycodeLang(body.joycodeLang)
+                : normalizeJoycodeLang(tdoc?.joycodeLang),
             code: body.code ?? tdoc?._code ?? '',
             pq: body.pq || '',
             hits: body.hits || [],
@@ -638,6 +706,8 @@ class DtojContestEditHandler extends DtojDataHandler {
             personalHours: body.personalHours || '',
             allowPause: body.allowPause === '1' || body.allowPause === 'on' ? '1' : '',
             pids: body.pids || '',
+            joycodeLevels: body.joycodeLevels || '',
+            joycodeLang: body.joycodeLang || '',
             code: body.code || '',
             pq: body.pq || '',
         };
@@ -657,11 +727,50 @@ class DtojContestEditHandler extends DtojDataHandler {
     @param('personalHours', Types.String, true)
     @param('allowPause', Types.String, true)
     @param('pids', Types.String, true)
+    @param('joycodeLevels', Types.String, true)
+    @param('joycodeLang', Types.String, true)
     @param('code', Types.String, true)
     @param('pq', Types.String, true)
-    async postSearch(domainId: string, title = '', tab = '', featured = '', track = '', level = '', content = '', overview = '', rule = '', beginDate = '', beginTime = '', duration = '', personalHours = '', allowPause = '', pids = '', code = '', pq = '') {
+    async postSearch(
+        domainId: string,
+        title = '',
+        tab = '',
+        featured = '',
+        track = '',
+        level = '',
+        content = '',
+        overview = '',
+        rule = '',
+        beginDate = '',
+        beginTime = '',
+        duration = '',
+        personalHours = '',
+        allowPause = '',
+        pids = '',
+        joycodeLevels = '',
+        joycodeLang = '',
+        code = '',
+        pq = '',
+    ) {
         const draft = this.draft({
-            title, tab, featured, track, level, content, overview, rule, beginDate, beginTime, duration, personalHours, allowPause, pids, code, pq,
+            title,
+            tab,
+            featured,
+            track,
+            level,
+            content,
+            overview,
+            rule,
+            beginDate,
+            beginTime,
+            duration,
+            personalHours,
+            allowPause,
+            pids,
+            joycodeLevels,
+            joycodeLang,
+            code,
+            pq,
         });
         this.form(domainId, { ...draft, hits: await searchProblems(domainId, pq) });
     }
@@ -693,6 +802,8 @@ class DtojContestEditHandler extends DtojDataHandler {
     @param('personalHours', Types.String, true)
     @param('allowPause', Types.String, true)
     @param('pids', Types.String, true)
+    @param('joycodeLevels', Types.String, true)
+    @param('joycodeLang', Types.String, true)
     @param('code', Types.String, true)
     @param('pq', Types.String, true)
     async postSave(
@@ -711,11 +822,30 @@ class DtojContestEditHandler extends DtojDataHandler {
         personalHours = '',
         allowPause = '',
         pids = '',
+        joycodeLevels = '',
+        joycodeLang = '',
         code = '',
         pq = '',
     ) {
         const draft = this.draft({
-            title, tab, featured, track, level, content, overview, rule, beginDate, beginTime, duration, personalHours, allowPause, pids, code, pq,
+            title,
+            tab,
+            featured,
+            track,
+            level,
+            content,
+            overview,
+            rule,
+            beginDate,
+            beginTime,
+            duration,
+            personalHours,
+            allowPause,
+            pids,
+            joycodeLevels,
+            joycodeLang,
+            code,
+            pq,
         });
         const nextTab = pick(tab, contestKinds, '其他');
         const nextTitle = title.trim();
@@ -744,10 +874,22 @@ class DtojContestEditHandler extends DtojDataHandler {
             this.form(domainId, { ...draft, error: '开放窗口要写大于 0 的小时数。' });
             return;
         }
-        const found = await problemsOf(domainId, pids);
-        if ('error' in found && found.error) {
-            this.form(domainId, { ...draft, error: found.error });
-            return;
+        const isJoycode = rule === 'joycode';
+        const nextJoycodeLevels = isJoycode ? parseJoycodeLevelIds(joycodeLevels) : [];
+        const nextJoycodeLang = isJoycode ? normalizeJoycodeLang(joycodeLang) : '';
+        let nextPids: number[] = [];
+        if (isJoycode) {
+            if (!nextJoycodeLevels.length) {
+                this.form(domainId, { ...draft, error: '至少选择或抽出一道乐叮岛关卡。' });
+                return;
+            }
+        } else {
+            const found = await problemsOf(domainId, pids);
+            if ('error' in found && found.error) {
+                this.form(domainId, { ...draft, error: found.error });
+                return;
+            }
+            nextPids = found.pids;
         }
         const beginAt = begin.toDate();
         const endAt = begin.clone().add(hours, 'hours').toDate();
@@ -768,12 +910,14 @@ class DtojContestEditHandler extends DtojDataHandler {
         let tid = this.tdoc?.docId as ObjectId | undefined;
         if (!tid) {
             tid = await ContestModel.add(
-                domainId, nextTitle, nextContent, this.user._id, rule, beginAt, endAt, found.pids, false,
+                domainId, nextTitle, nextContent, this.user._id, rule, beginAt, endAt, nextPids, false,
                 {
                     _code: nextCode,
                     dtoj,
                     duration: personal > 0 ? personal : null,
                     allowPause: nextAllowPause,
+                    joycodeLevels: nextJoycodeLevels,
+                    joycodeLang: nextJoycodeLang,
                 } as any,
             );
         } else {
@@ -783,11 +927,13 @@ class DtojContestEditHandler extends DtojDataHandler {
                 rule,
                 beginAt,
                 endAt,
-                pids: found.pids,
+                pids: nextPids,
                 _code: nextCode,
                 dtoj,
                 duration: personal > 0 ? personal : null,
                 allowPause: nextAllowPause,
+                joycodeLevels: nextJoycodeLevels,
+                joycodeLang: nextJoycodeLang,
             } as any);
         }
         this.response.redirect = this.url('dtoj_contest_detail', { tid });
@@ -802,11 +948,46 @@ const titles = {
 };
 
 export async function apply(ctx: Context) {
+    registerJoycodeContestRule();
     ctx.Route('contest_main', '/contest', DtojContestHandler, PERM.PERM_VIEW_CONTEST);
     ctx.Route('dtoj_contest_create', '/contest/create', DtojContestEditHandler);
     ctx.Route('dtoj_contest_detail', '/contest/:tid', DtojContestDetailHandler, PERM.PERM_VIEW_CONTEST);
     ctx.Route('dtoj_contest_edit', '/contest/:tid/edit', DtojContestEditHandler);
+    ctx.Route('dtoj_contest_joycode_launch', '/contest/:tid/joycode/:levelId', DtojContestJoycodeLaunchHandler, PERM.PERM_VIEW_CONTEST);
     dropEarlierRoutes(ctx, ['/contest', '/contest/create', '/contest/:tid', '/contest/:tid/edit']);
+
+    ctx.on('handler/after/ContestProblemList#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        const tdoc = body?.tdoc;
+        if (!body || tdoc?.rule !== 'joycode') return;
+        const levelIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
+        const jcLang = normalizeJoycodeLang(tdoc.joycodeLang);
+        const uid = Number(that.user._id) || 0;
+        const contestKey = `${tdoc.domainId}:${tdoc.docId.toHexString()}`;
+        const [catalog, jcProgress] = await Promise.all([
+            levelIds.length ? fetchJoycodeCatalog() : Promise.resolve(null),
+            levelIds.length && uid > 0 ? fetchJoycodeContestProgress(contestKey, [uid], levelIds) : Promise.resolve(null),
+        ]);
+        const stu = uid > 0 ? jcProgress?.students?.[String(uid)] : undefined;
+        body.joycodeProblems = resolveJoycodeLevels(levelIds, catalog).map((lv, idx) => {
+            const p = stu?.levels?.[lv.levelId];
+            return {
+                ...lv,
+                index: idx,
+                letter: idx < 26 ? String.fromCharCode(65 + idx) : `T${idx + 1}`,
+                launchUrl: that.url('dtoj_contest_joycode_launch', { tid: tdoc.docId, levelId: lv.levelId }),
+                bestStars: Number(p?.bestStars) || 0,
+                bestSteps: p?.bestSteps ?? null,
+                bestInstructions: p?.bestInstructions ?? null,
+                bestElapsedSec: p?.bestElapsedSec ?? null,
+                attempts: Number(p?.attempts) || 0,
+                attempted: !!p?.attempted,
+            };
+        });
+        body.joycodeLangLabel = joycodeLangLabel(jcLang);
+        body.joycodeStats = jcProgress?.levelStats || {};
+    });
+
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, titles);
     }

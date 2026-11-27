@@ -1,0 +1,608 @@
+<div class="dtoj-jc-picker dtoj-jc-contest-picker" data-jc-contest-picker
+     data-configured="{{ '1' if joycodeConfigured else '0' }}"
+     data-catalog-url="{{ joycodeCatalogUrl|default('') }}">
+  <style>
+    .dtoj-jc-contest-picker {
+      margin: 8px 0 4px;
+      padding: 16px;
+      border: 1px solid var(--line, #dbe4f0);
+      border-radius: 14px;
+      background: #f8fafd;
+    }
+    .dtoj-jc-contest-picker .dtoj-jc-picker-head {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px 14px;
+      margin-bottom: 8px;
+    }
+    .dtoj-jc-contest-picker .dtoj-jc-picker-title { margin: 0; color: var(--ink, #1c2740); font-size: 15px; font-weight: 800; }
+    .dtoj-jc-contest-picker .dtoj-jc-picker-count {
+      display: inline-flex; align-items: center; padding: 3px 10px;
+      border-radius: 999px; background: #e7eefb; color: #1e40af; font-size: 12px; font-weight: 700;
+    }
+    .dtoj-jc-contest-picker .dtoj-jc-picker-desc { margin: 0 0 12px; color: var(--muted, #5c6b82); font-size: 12px; line-height: 1.65; }
+    .dtoj-jc-box {
+      margin-bottom: 12px;
+      padding: 12px 14px;
+      border: 1px solid #dce5f2;
+      border-radius: 12px;
+      background: #fff;
+    }
+    .dtoj-jc-box-title {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      margin: 0 0 8px; font-size: 13px; font-weight: 800; color: var(--ink, #1c2740);
+    }
+    .dtoj-jc-rand-chapters {
+      display: flex; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 10px;
+    }
+    .dtoj-jc-rand-chip {
+      display: inline-flex; flex-direction: row; align-items: center; gap: 6px;
+      margin: 0; padding: 5px 10px; border: 1px solid #dce5f2; border-radius: 999px;
+      background: #f8fafd; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .dtoj-jc-rand-chip input { width: 14px; height: 14px; min-height: 0; margin: 0; }
+    .dtoj-jc-rand-bar, .dtoj-jc-controls {
+      display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px;
+    }
+    .dtoj-jc-rand-num {
+      display: inline-flex; flex-direction: row; align-items: center; gap: 6px;
+      margin: 0; font-size: 12px; font-weight: 700; color: var(--ink, #1c2740);
+    }
+    .dtoj-jc-rand-num input {
+      width: 72px; min-height: 34px; height: 34px; padding: 0 8px;
+      border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 13px;
+    }
+    .dtoj-jc-btn {
+      min-height: 34px; padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 9px;
+      background: #fff; color: var(--ink, #1c2740); font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .dtoj-jc-btn:hover { background: #eef3fb; }
+    .dtoj-jc-btn.is-primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+    .dtoj-jc-btn.is-primary:hover { background: #4338ca; }
+    .dtoj-jc-paper {
+      display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none;
+      max-height: 220px; overflow-y: auto;
+    }
+    .dtoj-jc-paper-empty { margin: 0; color: var(--muted, #5c6b82); font-size: 12px; }
+    .dtoj-jc-paper-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding: 6px 10px; border: 1px solid #e2e8f0; border-radius: 9px; background: #f8fafd;
+      font-size: 12px;
+    }
+    .dtoj-jc-paper-main { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .dtoj-jc-paper-letter {
+      display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px;
+      border-radius: 6px; background: #e7eefb; color: #1e40af; font-weight: 800; font-size: 12px;
+    }
+    .dtoj-jc-paper-meta { color: var(--muted, #64748b); font-size: 11px; margin-left: 4px; }
+    .dtoj-jc-paper-ops { display: inline-flex; gap: 4px; flex: none; }
+    .dtoj-jc-paper-ops button {
+      min-width: 26px; height: 26px; padding: 0 6px; border: 1px solid #cbd5e1; border-radius: 6px;
+      background: #fff; color: var(--ink, #1c2740); font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .dtoj-jc-lang-wrap {
+      display: inline-flex; flex-direction: row; align-items: center; gap: 6px;
+      margin: 0; font-size: 13px; font-weight: 700;
+    }
+    .dtoj-jc-lang-select {
+      width: auto; min-width: 170px; min-height: 36px; height: 36px; padding: 0 10px;
+      border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; font-size: 13px;
+    }
+    .dtoj-jc-search {
+      flex: 1 1 200px; width: auto; min-width: 160px; min-height: 36px; height: 36px;
+      padding: 0 12px; border: 1px solid #cbd5e1; border-radius: 9px; background: #fff; font-size: 13px;
+    }
+    .dtoj-jc-status { margin: 8px 0 0; color: var(--muted, #5c6b82); font-size: 12px; line-height: 1.6; }
+    .dtoj-jc-tree {
+      display: block; margin-top: 10px; max-height: 400px; overflow-y: auto; padding-right: 6px;
+    }
+    .dtoj-jc-tree[hidden] { display: none; }
+    .dtoj-jc-chapter { border: 1px solid #dce5f2; border-radius: 11px; background: #fff; }
+    .dtoj-jc-chapter + .dtoj-jc-chapter { margin-top: 8px; }
+    .dtoj-jc-chapter > summary {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 9px 12px; border-radius: 10px; background: #f3f7fd; cursor: pointer; list-style: none;
+      font-size: 13px; font-weight: 800;
+    }
+    .dtoj-jc-chapter > summary::-webkit-details-marker { display: none; }
+    .dtoj-jc-ch-left { display: inline-flex; align-items: center; gap: 8px; }
+    .dtoj-jc-ch-right { display: inline-flex; align-items: center; gap: 8px; color: var(--muted, #5c6b82); font-size: 11px; }
+    .dtoj-jc-sections { padding: 8px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+    .dtoj-jc-section-head {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px;
+      padding-bottom: 5px; border-bottom: 1px dashed #e2e8f0; font-size: 12px;
+    }
+    .dtoj-jc-check-row { display: inline-flex; flex-direction: row; align-items: center; gap: 8px; margin: 0; font-weight: 600; cursor: pointer; }
+    .dtoj-jc-levels { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px 10px; padding: 4px 0 0 18px; }
+    .dtoj-jc-level-item { padding: 7px 10px; border: 1px solid #e7edf5; border-radius: 8px; background: #fafcff; }
+    .dtoj-jc-level-item.is-checked { border-color: #93b4f5; background: #eef4ff; }
+    .dtoj-jc-level-item.is-disabled { opacity: 0.45; }
+    .dtoj-jc-level-label { display: flex; flex-direction: row; align-items: center; gap: 7px; margin: 0; font-size: 12px; font-weight: 600; cursor: pointer; }
+    .dtoj-jc-contest-picker input[type="checkbox"] { width: 15px; height: 15px; min-height: 0; margin: 0; flex: none; }
+    .dtoj-jc-level-sub { display: block; margin-top: 2px; color: var(--muted, #64748b); font-size: 11px; font-weight: 500; }
+  </style>
+
+  <input type="hidden" name="joycodeLevels" value="{{ jcPickerLevels|default('') }}" data-jc-levels-input>
+
+  <div class="dtoj-jc-picker-head">
+    <h3 class="dtoj-jc-picker-title">乐叮岛比赛试卷组卷</h3>
+    <span class="dtoj-jc-picker-count">已入卷 <b data-jc-count>0</b> 关</span>
+  </div>
+  <p class="dtoj-jc-picker-desc">乐叮岛比赛完全独立于日常闯关，比赛成绩仅在赛场内统计，不影响学生日常进度与等级分。支持按章节随机抽题或手动勾选具体关卡混合组卷。</p>
+
+  <div class="dtoj-jc-controls" style="margin-bottom: 12px;">
+    <label class="dtoj-jc-lang-wrap">
+      <span>限定通关语言</span>
+      <select name="joycodeLang" class="dtoj-jc-lang-select" data-jc-lang-select>
+        <option value=""{% if not jcPickerLang %} selected{% endif %}>不限语言（任意通关）</option>
+        <option value="scratch"{% if jcPickerLang == 'scratch' %} selected{% endif %}>图形化（Scratch）</option>
+        <option value="python"{% if jcPickerLang == 'python' %} selected{% endif %}>Python</option>
+        <option value="cpp"{% if jcPickerLang == 'cpp' %} selected{% endif %}>C++</option>
+      </select>
+    </label>
+    <input type="search" class="dtoj-jc-search" data-jc-search placeholder="搜索章节、小节或关卡标题" aria-label="搜索乐叮岛关卡">
+    <button type="button" class="dtoj-jc-btn" data-jc-refresh>刷新目录</button>
+  </div>
+
+  <div class="dtoj-jc-box">
+    <div class="dtoj-jc-box-title">
+      <span>按指定章节随机抽题</span>
+      <span data-jc-rand-pool style="font-weight:600;color:var(--muted,#5c6b82);font-size:12px;">请先加载目录</span>
+    </div>
+    <div class="dtoj-jc-rand-chapters" data-jc-rand-chapters></div>
+    <div class="dtoj-jc-rand-bar">
+      <label class="dtoj-jc-rand-num">
+        <span>抽取关数</span>
+        <input type="number" min="1" max="50" value="4" data-jc-rand-count>
+      </label>
+      <button type="button" class="dtoj-jc-btn is-primary" data-jc-draw-replace>🎲 随机抽题（生成/重抽试卷）</button>
+      <button type="button" class="dtoj-jc-btn" data-jc-draw-append>＋ 从所选章节随机追加</button>
+    </div>
+  </div>
+
+  <div class="dtoj-jc-box">
+    <div class="dtoj-jc-box-title">
+      <span>当前比赛试卷顺序</span>
+      <button type="button" class="dtoj-jc-btn" data-jc-clear>清空试卷</button>
+    </div>
+    <p class="dtoj-jc-paper-empty" data-jc-paper-empty>尚未加入任何关卡，可上方随机抽题或从下方目录手动勾选。</p>
+    <ol class="dtoj-jc-paper" data-jc-paper-list></ol>
+  </div>
+
+  <p class="dtoj-jc-status" data-jc-status></p>
+  <div class="dtoj-jc-tree" data-jc-tree hidden></div>
+
+  <script>
+    (() => {
+      const root = document.currentScript && document.currentScript.closest('[data-jc-contest-picker]');
+      if (!root) return;
+      const input = root.querySelector('[data-jc-levels-input]');
+      const countEl = root.querySelector('[data-jc-count]');
+      const langSelect = root.querySelector('[data-jc-lang-select]');
+      const searchEl = root.querySelector('[data-jc-search]');
+      const refreshBtn = root.querySelector('[data-jc-refresh]');
+      const clearBtn = root.querySelector('[data-jc-clear]');
+      const randChaptersEl = root.querySelector('[data-jc-rand-chapters]');
+      const randPoolEl = root.querySelector('[data-jc-rand-pool]');
+      const randCountEl = root.querySelector('[data-jc-rand-count]');
+      const drawReplaceBtn = root.querySelector('[data-jc-draw-replace]');
+      const drawAppendBtn = root.querySelector('[data-jc-draw-append]');
+      const paperEmptyEl = root.querySelector('[data-jc-paper-empty]');
+      const paperListEl = root.querySelector('[data-jc-paper-list]');
+      const statusEl = root.querySelector('[data-jc-status]');
+      const treeEl = root.querySelector('[data-jc-tree]');
+      const configured = root.getAttribute('data-configured') === '1';
+      const catalogUrl = root.getAttribute('data-catalog-url') || '';
+
+      let selectedOrder = String(input.value || '').split(/[\s,，]+/).map((s) => s.trim()).filter(Boolean);
+      const dedup = [];
+      selectedOrder.forEach((id) => { if (!dedup.includes(id)) dedup.push(id); });
+      selectedOrder = dedup;
+
+      let catalog = null;
+      const levelIndex = new Map();
+      const selectedRandChapters = new Set();
+
+      function supportsLang(lv, lang) {
+        if (!lang) return true;
+        const langs = Array.isArray(lv.languages) && lv.languages.length ? lv.languages : ['scratch', 'python', 'cpp'];
+        return langs.includes(lang);
+      }
+
+      function rebuildIndex() {
+        levelIndex.clear();
+        if (!catalog || !Array.isArray(catalog.chapters)) return;
+        catalog.chapters.forEach((ch, chIdx) => {
+          (ch.sections || []).forEach((sec) => {
+            (sec.levels || []).forEach((lv) => {
+              levelIndex.set(lv.levelId, {
+                levelId: lv.levelId,
+                title: lv.title || lv.levelId,
+                chapterId: ch.chapterId,
+                chapterTitle: ch.title || ch.chapterId,
+                chapterOrder: chIdx + 1,
+                sectionTitle: sec.title || sec.sectionId,
+                languages: Array.isArray(lv.languages) && lv.languages.length ? lv.languages : ['scratch', 'python', 'cpp'],
+                minStarsToPass: lv.minStarsToPass || 1,
+              });
+            });
+          });
+        });
+      }
+
+      function syncHiddenInput() {
+        input.value = selectedOrder.join(',');
+        countEl.textContent = String(selectedOrder.length);
+      }
+
+      function renderPaper() {
+        syncHiddenInput();
+        paperListEl.textContent = '';
+        paperEmptyEl.hidden = selectedOrder.length > 0;
+        selectedOrder.forEach((lid, idx) => {
+          const meta = levelIndex.get(lid);
+          const li = document.createElement('li');
+          li.className = 'dtoj-jc-paper-item';
+
+          const main = document.createElement('div');
+          main.className = 'dtoj-jc-paper-main';
+          const badge = document.createElement('span');
+          badge.className = 'dtoj-jc-paper-letter';
+          badge.textContent = idx < 26 ? String.fromCharCode(65 + idx) : ('T' + (idx + 1));
+          const txt = document.createElement('span');
+          txt.textContent = meta ? meta.title : lid;
+          if (meta && meta.chapterTitle) {
+            const sub = document.createElement('span');
+            sub.className = 'dtoj-jc-paper-meta';
+            sub.textContent = '（第' + meta.chapterOrder + '章 · ' + meta.chapterTitle + '）';
+            txt.appendChild(sub);
+          }
+          main.appendChild(badge);
+          main.appendChild(txt);
+
+          const ops = document.createElement('div');
+          ops.className = 'dtoj-jc-paper-ops';
+          const up = document.createElement('button');
+          up.type = 'button'; up.textContent = '↑'; up.title = '上移'; up.disabled = idx === 0;
+          up.addEventListener('click', () => {
+            if (idx <= 0) return;
+            const tmp = selectedOrder[idx - 1];
+            selectedOrder[idx - 1] = selectedOrder[idx];
+            selectedOrder[idx] = tmp;
+            renderPaper();
+          });
+          const down = document.createElement('button');
+          down.type = 'button'; down.textContent = '↓'; down.title = '下移'; down.disabled = idx === selectedOrder.length - 1;
+          down.addEventListener('click', () => {
+            if (idx >= selectedOrder.length - 1) return;
+            const tmp = selectedOrder[idx + 1];
+            selectedOrder[idx + 1] = selectedOrder[idx];
+            selectedOrder[idx] = tmp;
+            renderPaper();
+          });
+          const rm = document.createElement('button');
+          rm.type = 'button'; rm.textContent = '×'; rm.title = '移除';
+          rm.addEventListener('click', () => {
+            selectedOrder = selectedOrder.filter((id) => id !== lid);
+            renderPaper();
+            renderTree();
+          });
+          ops.appendChild(up); ops.appendChild(down); ops.appendChild(rm);
+          li.appendChild(main); li.appendChild(ops);
+          paperListEl.appendChild(li);
+        });
+      }
+
+      function candidatePool(excludeExisting) {
+        if (!catalog || !Array.isArray(catalog.chapters)) return [];
+        const lang = langSelect.value || '';
+        const exclude = new Set(excludeExisting ? selectedOrder : []);
+        const chFilter = selectedRandChapters.size ? selectedRandChapters : null;
+        const pool = [];
+        const seen = new Set();
+        catalog.chapters.forEach((ch) => {
+          if (chFilter && !chFilter.has(ch.chapterId)) return;
+          (ch.sections || []).forEach((sec) => {
+            (sec.levels || []).forEach((lv) => {
+              if (!supportsLang(lv, lang)) return;
+              if (seen.has(lv.levelId) || exclude.has(lv.levelId)) return;
+              seen.add(lv.levelId);
+              pool.push(lv.levelId);
+            });
+          });
+        });
+        return pool;
+      }
+
+      function renderRandomChapters() {
+        randChaptersEl.textContent = '';
+        if (!catalog || !Array.isArray(catalog.chapters)) return;
+        const lang = langSelect.value || '';
+        catalog.chapters.forEach((ch, idx) => {
+          let eligible = 0;
+          (ch.sections || []).forEach((sec) => {
+            (sec.levels || []).forEach((lv) => { if (supportsLang(lv, lang)) eligible += 1; });
+          });
+          const lbl = document.createElement('label');
+          lbl.className = 'dtoj-jc-rand-chip';
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.checked = selectedRandChapters.has(ch.chapterId);
+          box.addEventListener('change', () => {
+            if (box.checked) selectedRandChapters.add(ch.chapterId);
+            else selectedRandChapters.delete(ch.chapterId);
+            updatePoolMeta();
+          });
+          const span = document.createElement('span');
+          span.textContent = '第' + (idx + 1) + '章 ' + (ch.title || ch.chapterId) + ' (' + eligible + ')';
+          lbl.appendChild(box);
+          lbl.appendChild(span);
+          randChaptersEl.appendChild(lbl);
+        });
+        updatePoolMeta();
+      }
+
+      function updatePoolMeta() {
+        const totalPool = candidatePool(false).length;
+        const appendPool = candidatePool(true).length;
+        randPoolEl.textContent = (selectedRandChapters.size ? '已选章节' : '全库未选章时默认全部') + '可抽 ' + totalPool + ' 关（未入卷 ' + appendPool + ' 关）';
+      }
+
+      function drawRandom(append) {
+        if (!catalog) return;
+        const count = Math.max(1, Math.min(50, parseInt(randCountEl.value || '4', 10) || 4));
+        const pool = candidatePool(append);
+        if (!pool.length) {
+          statusEl.textContent = append ? '所选章节下没有可继续追加的关卡。' : '所选章节和语言条件下没有可抽取的关卡。';
+          return;
+        }
+        for (let i = pool.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+        }
+        const picked = pool.slice(0, Math.min(count, pool.length));
+        selectedOrder = append ? selectedOrder.concat(picked) : picked;
+        statusEl.textContent = (append ? '已随机追加 ' : '已随机抽取 ') + picked.length + ' 关进入比赛试卷。';
+        renderPaper();
+        renderTree();
+        updatePoolMeta();
+      }
+
+      function syncCheckStates() {
+        const selectedSet = new Set(selectedOrder);
+        treeEl.querySelectorAll('.dtoj-jc-chapter').forEach((chEl) => {
+          let chTotal = 0; let chSelected = 0;
+          chEl.querySelectorAll('.dtoj-jc-section').forEach((secEl) => {
+            const boxes = Array.from(secEl.querySelectorAll('[data-jc-lv-check]:not(:disabled)'));
+            const secChecked = boxes.filter((b) => selectedSet.has(b.value)).length;
+            const secBox = secEl.querySelector('[data-jc-sec-check]');
+            const secMeta = secEl.querySelector('.dtoj-jc-sec-meta');
+            if (secBox) {
+              secBox.checked = boxes.length > 0 && secChecked === boxes.length;
+              secBox.indeterminate = secChecked > 0 && secChecked < boxes.length;
+            }
+            if (secMeta) secMeta.textContent = secChecked + ' / ' + boxes.length;
+            chTotal += boxes.length; chSelected += secChecked;
+          });
+          const chBox = chEl.querySelector('[data-jc-ch-check]');
+          const chMeta = chEl.querySelector('.dtoj-jc-ch-meta');
+          if (chBox) {
+            chBox.checked = chTotal > 0 && chSelected === chTotal;
+            chBox.indeterminate = chSelected > 0 && chSelected < chTotal;
+          }
+          if (chMeta) chMeta.textContent = chSelected + ' / ' + chTotal;
+        });
+      }
+
+      function setLevelSelected(lid, checked) {
+        if (checked) {
+          if (!selectedOrder.includes(lid)) selectedOrder.push(lid);
+        } else {
+          selectedOrder = selectedOrder.filter((id) => id !== lid);
+        }
+      }
+
+      function renderTree() {
+        if (!catalog || !Array.isArray(catalog.chapters) || !catalog.chapters.length) {
+          treeEl.hidden = true;
+          treeEl.textContent = '';
+          return;
+        }
+        const q = String(searchEl.value || '').trim().toLowerCase();
+        const lang = langSelect.value || '';
+        const selectedSet = new Set(selectedOrder);
+        const frag = document.createDocumentFragment();
+
+        catalog.chapters.forEach((ch, chIdx) => {
+          const chMatch = !q || String(ch.title || '').toLowerCase().includes(q);
+          const sectionsHtml = [];
+          let chHasSelected = false;
+
+          (ch.sections || []).forEach((sec) => {
+            const secMatch = chMatch || String(sec.title || '').toLowerCase().includes(q);
+            const matchedLevels = (sec.levels || []).filter((lv) => {
+              if (selectedSet.has(lv.levelId)) chHasSelected = true;
+              return secMatch
+                || String(lv.title || '').toLowerCase().includes(q)
+                || String(lv.levelId || '').toLowerCase().includes(q);
+            });
+            if (matchedLevels.length) sectionsHtml.push({ sec, levels: matchedLevels });
+          });
+
+          if (!sectionsHtml.length) return;
+          const details = document.createElement('details');
+          details.className = 'dtoj-jc-chapter';
+          if (q || chHasSelected || chIdx === 0) details.open = true;
+
+          const summary = document.createElement('summary');
+          const chLeft = document.createElement('div');
+          chLeft.className = 'dtoj-jc-ch-left';
+          const chCheck = document.createElement('input');
+          chCheck.type = 'checkbox';
+          chCheck.setAttribute('data-jc-ch-check', '1');
+          chCheck.addEventListener('click', (e) => e.stopPropagation());
+          chCheck.addEventListener('change', () => {
+            details.querySelectorAll('[data-jc-lv-check]:not(:disabled)').forEach((box) => {
+              box.checked = chCheck.checked;
+              const item = box.closest('.dtoj-jc-level-item');
+              if (item) item.classList.toggle('is-checked', box.checked);
+              setLevelSelected(box.value, chCheck.checked);
+            });
+            syncCheckStates();
+            renderPaper();
+            updatePoolMeta();
+          });
+          const chName = document.createElement('span');
+          chName.textContent = '第 ' + (chIdx + 1) + ' 章 · ' + (ch.title || ch.chapterId);
+          chLeft.appendChild(chCheck); chLeft.appendChild(chName);
+          const chRight = document.createElement('span');
+          chRight.className = 'dtoj-jc-ch-right';
+          const chMeta = document.createElement('span');
+          chMeta.className = 'dtoj-jc-ch-meta';
+          chRight.appendChild(chMeta);
+          summary.appendChild(chLeft); summary.appendChild(chRight);
+          details.appendChild(summary);
+
+          const secWrap = document.createElement('div');
+          secWrap.className = 'dtoj-jc-sections';
+          sectionsHtml.forEach(({ sec, levels }) => {
+            const secEl = document.createElement('div');
+            secEl.className = 'dtoj-jc-section';
+            const secHead = document.createElement('div');
+            secHead.className = 'dtoj-jc-section-head';
+            const secLabel = document.createElement('label');
+            secLabel.className = 'dtoj-jc-check-row';
+            const secCheck = document.createElement('input');
+            secCheck.type = 'checkbox';
+            secCheck.setAttribute('data-jc-sec-check', '1');
+            secCheck.addEventListener('change', () => {
+              secEl.querySelectorAll('[data-jc-lv-check]:not(:disabled)').forEach((box) => {
+                box.checked = secCheck.checked;
+                const item = box.closest('.dtoj-jc-level-item');
+                if (item) item.classList.toggle('is-checked', box.checked);
+                setLevelSelected(box.value, secCheck.checked);
+              });
+              syncCheckStates();
+              renderPaper();
+              updatePoolMeta();
+            });
+            const secName = document.createElement('span');
+            secName.textContent = sec.title || sec.sectionId;
+            secLabel.appendChild(secCheck); secLabel.appendChild(secName);
+            const secMeta = document.createElement('span');
+            secMeta.className = 'dtoj-jc-sec-meta';
+            secHead.appendChild(secLabel); secHead.appendChild(secMeta);
+            secEl.appendChild(secHead);
+
+            const grid = document.createElement('div');
+            grid.className = 'dtoj-jc-levels';
+            levels.forEach((lv) => {
+              const allowed = supportsLang(lv, lang);
+              const checked = selectedSet.has(lv.levelId);
+              const card = document.createElement('div');
+              card.className = 'dtoj-jc-level-item' + (checked ? ' is-checked' : '') + (!allowed ? ' is-disabled' : '');
+              const lbl = document.createElement('label');
+              lbl.className = 'dtoj-jc-level-label';
+              const box = document.createElement('input');
+              box.type = 'checkbox';
+              box.value = lv.levelId;
+              box.checked = checked;
+              box.disabled = !allowed && !checked;
+              box.setAttribute('data-jc-lv-check', '1');
+              box.addEventListener('change', () => {
+                card.classList.toggle('is-checked', box.checked);
+                setLevelSelected(lv.levelId, box.checked);
+                syncCheckStates();
+                renderPaper();
+                updatePoolMeta();
+              });
+              const txtWrap = document.createElement('span');
+              const mainTitle = document.createElement('span');
+              mainTitle.textContent = (lv.order ? lv.order + '. ' : '') + (lv.title || lv.levelId);
+              txtWrap.appendChild(mainTitle);
+              if (!allowed || lv.minStarsToPass > 1) {
+                const sub = document.createElement('span');
+                sub.className = 'dtoj-jc-level-sub';
+                sub.textContent = !allowed ? '不支持所选语言' : ('≥' + lv.minStarsToPass + '★');
+                txtWrap.appendChild(sub);
+              }
+              lbl.appendChild(box); lbl.appendChild(txtWrap);
+              card.appendChild(lbl); grid.appendChild(card);
+            });
+            secEl.appendChild(grid);
+            secWrap.appendChild(secEl);
+          });
+          details.appendChild(secWrap);
+          frag.appendChild(details);
+        });
+
+        treeEl.textContent = '';
+        treeEl.appendChild(frag);
+        treeEl.hidden = !treeEl.children.length;
+        syncCheckStates();
+      }
+
+      async function loadCatalog(refresh) {
+        if (!configured || !catalogUrl) {
+          statusEl.textContent = '乐叮岛集成尚未配置；已保存的试卷关卡会继续保留。';
+          renderPaper();
+          return;
+        }
+        statusEl.textContent = '正在加载乐叮岛主线课程目录…';
+        refreshBtn.disabled = true;
+        try {
+          const url = refresh ? (catalogUrl + (catalogUrl.includes('?') ? '&' : '?') + 'refresh=1') : catalogUrl;
+          const res = await fetch(url, { headers: { Accept: 'application/json' } });
+          if (!res.ok) throw new Error('HTTP ' + res.status);
+          const payload = await res.json();
+          if (!payload || !payload.ok || !payload.catalog || !Array.isArray(payload.catalog.chapters)) {
+            throw new Error('目录数据暂不可用');
+          }
+          catalog = payload.catalog;
+          rebuildIndex();
+          statusEl.textContent = catalog.chapters.length
+            ? '已加载 ' + catalog.chapters.length + ' 章课程，可上方随机抽题或下方手动勾选。'
+            : '当前还没有已发布的课程关卡。';
+          renderRandomChapters();
+          renderPaper();
+          renderTree();
+        } catch (err) {
+          statusEl.textContent = '乐叮岛目录暂时加载失败，可稍后点击「刷新目录」。';
+          renderPaper();
+        } finally {
+          refreshBtn.disabled = false;
+        }
+      }
+
+      langSelect.addEventListener('change', () => {
+        const lang = langSelect.value || '';
+        const before = selectedOrder.length;
+        selectedOrder = selectedOrder.filter((lid) => {
+          const meta = levelIndex.get(lid);
+          return !meta || supportsLang(meta, lang);
+        });
+        if (selectedOrder.length < before) {
+          statusEl.textContent = '已自动移除不支持当前语言限制的 ' + (before - selectedOrder.length) + ' 个关卡。';
+        }
+        renderRandomChapters();
+        renderPaper();
+        renderTree();
+      });
+      searchEl.addEventListener('input', () => { if (catalog) renderTree(); });
+      drawReplaceBtn.addEventListener('click', () => drawRandom(false));
+      drawAppendBtn.addEventListener('click', () => drawRandom(true));
+      clearBtn.addEventListener('click', () => {
+        selectedOrder = [];
+        renderPaper();
+        renderTree();
+        updatePoolMeta();
+      });
+      refreshBtn.addEventListener('click', () => loadCatalog(true));
+
+      renderPaper();
+      loadCatalog(false);
+    })();
+  </script>
+</div>

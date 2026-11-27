@@ -241,9 +241,10 @@
   .dtoj-sb .data-table col.col--rank { width: 56px; }
   .dtoj-sb .data-table col.col--user { width: 340px; }
   .dtoj-sb .data-table col.col--total_score { width: 100px; }
-  .dtoj-sb .data-table col.col--time { width: 100px; }
+  .dtoj-sb .data-table col.col--time { width: 132px; }
   .dtoj-sb .data-table col.col--problem,
   .dtoj-sb .data-table col.col--record { width: 100px; }
+  .dtoj-sb .data-table tbody .col--record small { color: var(--muted); font-size: 11px; font-weight: 500; }
   .dtoj-sb .data-table col.col--team { width: 200px; }
   .dtoj-sb .dtoj-sb-student-note { margin-left: 4px; color: var(--muted); font-size: 12px; }
 
@@ -589,7 +590,7 @@
             <h1 class="dtoj-sb-title">{{ tdoc.title }}</h1>
             <span class="dtoj-sb-state" data-state="{{ contestState }}">{{ _(model.contest.statusText(tdoc)) }}</span>
           </div>
-          <p class="dtoj-sb-sub">{{ _('Scoreboard') }} · {{ _('Problems') }} {{ tdoc.pids|length }}</p>
+          <p class="dtoj-sb-sub">{{ _('Scoreboard') }} · {% if tdoc.rule == 'joycode' %}赛题 {{ (tdoc.joycodeLevels|default([]))|length }} 关{% else %}{{ _('Problems') }} {{ tdoc.pids|length }}{% endif %}</p>
           <dl class="dtoj-sb-facts">
             <div><dt>参赛人数</dt><dd>{{ tdoc.attend|default(0) }}</dd></div>
             <div><dt>上榜</dt><dd>{{ boardCount }}</dd></div>
@@ -598,9 +599,9 @@
         <div class="dtoj-sb-hero-side">
           <p class="dtoj-sb-side-label">导出成绩表</p>
           <div class="dtoj-sb-exports">
-            {%- for ext in ['HTML', 'CSV', 'Ghost'] -%}
+            {%- for ext in ['HTML', 'CSV', 'Ghost'] -%}{% if not (tdoc.rule == 'joycode' and ext == 'Ghost') %}
             <a target="_blank" rel="noopener" href="{{ url(type + '_scoreboard_view', tid=tdoc.docId, view=ext.toLowerCase()) }}"><span class="icon icon-download"></span> {{ ext }}</a>
-            {%- endfor -%}
+            {% endif %}{%- endfor -%}
             {% for id, name in availableViews %}{% if not ['html', 'csv', 'default', 'ghost'].includes(id) %}
             <a target="_blank" rel="noopener" href="{{ url(type + '_scoreboard_view', tid=tdoc.docId, view=id) }}"><span class="icon icon-copy"></span> {{ _(name) }}</a>
             {% endif %}{% endfor %}

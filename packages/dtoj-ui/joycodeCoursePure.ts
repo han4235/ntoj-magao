@@ -76,6 +76,41 @@ export interface JoycodeLevelEvaluation {
     clearedLanguages: string[];
 }
 
+export interface JoycodeContestLevelProgress {
+    bestStars: number;
+    bestSteps: number | null;
+    bestInstructions: number | null;
+    bestElapsedSec: number | null;
+    attempts: number;
+    attempted: boolean;
+    lastPlayedAt: string | null;
+    bestLang?: string | null;
+}
+
+export interface JoycodeContestStudentProgress {
+    linked: boolean;
+    nickname?: string;
+    levels: Record<string, JoycodeContestLevelProgress>;
+}
+
+export interface JoycodeContestProgressResponse {
+    contestKey: string;
+    levelStats: Record<string, { nSubmit: number, nAccept: number }>;
+    students: Record<string, JoycodeContestStudentProgress>;
+}
+
+export interface JoycodeContestStudentSummary {
+    uid: number;
+    totalStars: number;
+    totalSteps: number;
+    totalInstructions: number;
+    totalTimeSec: number;
+    solvedCount: number;
+}
+
+export const CONTEST_ID_RE = /^[0-9a-fA-F]{24}$/;
+export const DOMAIN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+
 export const DEFAULT_JOYCODE_ORIGIN = 'https://joycode.anosm.com';
 export const LEVEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const MAX_JOYCODE_LEVELS = 200;
@@ -131,6 +166,115 @@ export function joycodeLevelLaunchUrl(levelId: string, lang?: string): string {
     const cleanLang = normalizeJoycodeLang(lang);
     if (cleanLang) url.searchParams.set('lang', cleanLang);
     return url.toString();
+}
+
+export function joycodeContestLaunchUrl(
+    contestId: string,
+    domainId: string,
+    levelId: string,
+    lang?: string,
+): string {
+    const origin = joycodeOrigin();
+    const cid = String(contestId || '').trim();
+    const did = String(domainId || 'system').trim() || 'system';
+    const lid = String(levelId || '').trim();
+    if (!CONTEST_ID_RE.test(cid) || !DOMAIN_ID_RE.test(did) || !LEVEL_ID_RE.test(lid)) {
+        return `${origin}/`;
+    }
+    const url = new URL(`${origin}/api/auth/oj/start`);
+    url.searchParams.set('contestId', cid);
+    url.searchParams.set('domainId', did);
+    url.searchParams.set('levelId', lid);
+    const cleanLang = normalizeJoycodeLang(lang);
+    if (cleanLang) url.searchParams.set('lang', cleanLang);
+    return url.toString();
+}
+
+export function drawRandomJoycodeLevels(
+    catalog: JoycodeCatalog | null | undefined,
+    options: {
+        chapterIds?: string[];
+        count: number;
+        lang?: JoycodeLang;
+        excludeIds?: string[];
+        rng?: () => number;
+    },
+): string[] {
+    const targetCount = Math.floor(Number(options?.count) || 0);
+    if (targetCount <= 0 || !catalog?.chapters?.length) return [];
+    const chapterFilter = options.chapterIds?.length ? new Set(options.chapterIds.map(String)) : null;
+    const exclude = new Set((options.excludeIds || []).map(String));
+    const requiredLang = normalizeJoycodeLang(options.lang);
+    const seen = new Set<string>();
+    const pool: string[] = [];
+
+    for (const ch of catalog.chapters) {
+        if (chapterFilter && !chapterFilter.has(String(ch.chapterId || ''))) continue;
+        for (const sec of ch.sections || []) {
+            for (const lv of sec.levels || []) {
+                const lid = String(lv.levelId || '').trim();
+                if (!lid || !LEVEL_ID_RE.test(lid) || seen.has(lid) || exclude.has(lid)) continue;
+                const langs = Array.isArray(lv.languages) && lv.languages.length
+                    ? lv.languages
+                    : [...JOYCODE_LANGS];
+                if (requiredLang && !langs.includes(requiredLang)) continue;
+                seen.add(lid);
+                pool.push(lid);
+            }
+        }
+    }
+
+    const rng = typeof options.rng === 'function' ? options.rng : Math.random;
+    for (let i = pool.length - 1; i > 0; i--) {
+        const raw = rng();
+        const safe = Number.isFinite(raw) ? Math.min(0.999999999999, Math.max(0, raw)) : 0;
+        const j = Math.floor(safe * (i + 1));
+        const tmp = pool[i];
+        pool[i] = pool[j];
+        pool[j] = tmp;
+    }
+    return pool.slice(0, Math.min(targetCount, MAX_JOYCODE_LEVELS, pool.length));
+}
+
+export function summarizeJoycodeContestStudent(
+    uid: number,
+    levelIds: string[],
+    student?: JoycodeContestStudentProgress | null,
+): JoycodeContestStudentSummary {
+    let totalStars = 0;
+    let totalSteps = 0;
+    let totalInstructions = 0;
+    let totalTimeSec = 0;
+    let solvedCount = 0;
+    for (const lid of levelIds) {
+        const lv = student?.levels?.[lid];
+        const stars = Math.min(3, Math.max(0, Math.floor(Number(lv?.bestStars) || 0)));
+        if (stars <= 0) continue;
+        solvedCount += 1;
+        totalStars += stars;
+        totalSteps += Math.max(0, Math.floor(Number(lv?.bestSteps) || 0));
+        totalInstructions += Math.max(0, Math.floor(Number(lv?.bestInstructions) || 0));
+        totalTimeSec += Math.max(0, Math.floor(Number(lv?.bestElapsedSec) || 0));
+    }
+    return {
+        uid,
+        totalStars,
+        totalSteps,
+        totalInstructions,
+        totalTimeSec,
+        solvedCount,
+    };
+}
+
+/** 乐叮岛比赛排行榜排序：总星数降序 → 有效总步数升序 → 有效总指令数升序 → 有效总耗时升序。 */
+export function compareJoycodeContestSummaries(
+    a: JoycodeContestStudentSummary,
+    b: JoycodeContestStudentSummary,
+): number {
+    if (a.totalStars !== b.totalStars) return b.totalStars - a.totalStars;
+    if (a.totalSteps !== b.totalSteps) return a.totalSteps - b.totalSteps;
+    if (a.totalInstructions !== b.totalInstructions) return a.totalInstructions - b.totalInstructions;
+    return a.totalTimeSec - b.totalTimeSec;
 }
 
 export function resolveJoycodeLevels(levelIds: string[], catalog: JoycodeCatalog | null): ResolvedJoycodeLevel[] {

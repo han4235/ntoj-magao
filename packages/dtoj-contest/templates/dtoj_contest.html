@@ -420,7 +420,7 @@
                 <b>{{ c.clock }}</b>
               </div>
               <p class="dtoj-race-when">开始于 {% if c.beginAt %}{{ datetimeSpan(c.beginAt, false, 'YYYY-M-D HH:mm')|safe }}{% else %}—{% endif %}</p>
-              <p class="dtoj-race-facts"><b>{{ c.hours }}</b> 小时　<b>{{ c.problems }}</b> 道题　<b>{{ c.people }}</b> 人参加<span>{{ c.rule }}</span></p>
+              <p class="dtoj-race-facts"><b>{{ c.hours }}</b> 小时　<b>{{ c.problems }}</b> {% if c.isJoycode %}关{% else %}道题{% endif %}　<b>{{ c.people }}</b> 人参加<span>{{ c.rule }}</span></p>
               <footer><span>{{ c.access }}</span><span class="dtoj-race-go">查看比赛 →</span></footer>
             </div>
           </a>

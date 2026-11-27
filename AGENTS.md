@@ -12,6 +12,7 @@
 每次在本仓库开始任务时，先读取并遵守：
 
 - `.codex/rules/karpathy-guidelines.md`：通用行为准则，适用于所有任务。
+- `.codex/rules/git-sync-before-edit.md`：通用 Git 同步准则，修改代码前必须先从 GitHub 拉取最新代码，适用于所有任务。
 
 新增规则时：
 

@@ -93,9 +93,33 @@
     <section class="section dtoj-contest-problem-list" aria-labelledby="dtoj-contest-problems-title">
       <div class="section__header">
         <h2 class="section__title" id="dtoj-contest-problems-title">题目列表</h2>
+        {% if tdoc.rule == 'joycode' %}
+        <span class="dtoj-contest-problem-count">{{ (joycodeProblems|default([]))|length }} 关乐叮岛赛题 · {{ joycodeLangLabel|default('任意语言') }}</span>
+        {% else %}
         <span class="dtoj-contest-problem-count">{{ tdoc.pids|length }} 道题目</span>
+        {% endif %}
       </div>
       <ol class="dtoj-contest-problem-entries">
+      {% if tdoc.rule == 'joycode' %}
+        {% for item in (joycodeProblems|default([])) %}
+        <li class="dtoj-contest-problem-entry">
+          <a class="dtoj-contest-problem-link" href="{{ item.launchUrl }}" target="_blank" rel="noopener">
+            <span class="dtoj-contest-problem-letter">{{ item.letter }}</span>
+            <span class="dtoj-contest-problem-name">{{ item.title }}{% if item.chapterTitle %}<br><small style="color:#61768c;font-weight:500;font-size:12px;">{{ item.chapterTitle }}{% if item.sectionTitle %} / {{ item.sectionTitle }}{% endif %}</small>{% endif %}</span>
+            <svg class="dtoj-contest-problem-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"></path></svg>
+          </a>
+          <dl class="dtoj-contest-problem-meta">
+            {% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
+            <div><dt>我的星级</dt><dd>{% if item.bestStars > 0 %}{{ '★'.repeat(item.bestStars) }}{{ '☆'.repeat(3 - item.bestStars) }}{% elif item.attempted %}已尝试{% else %}未开始{% endif %}</dd></div>
+            <div><dt>最佳步数/指令</dt><dd>{% if item.bestStars > 0 %}{{ item.bestSteps }} 步 / {{ item.bestInstructions }} 条{% else %}—{% endif %}</dd></div>
+            <div><dt>尝试</dt><dd>{{ item.attempts }} 次</dd></div>
+            {% endif %}
+          </dl>
+        </li>
+        {% else %}
+        <li><p class="dtoj-contest-empty">这场比赛还没有配置赛题。</p></li>
+        {% endfor %}
+      {% else %}
       {% for pid in tdoc.pids %}
         {% set pdoc = pdict[pid] %}
         {% set rdoc = rdict[psdict[pid].rid] if psdict[pid] and psdict[pid].rid else none %}
@@ -115,8 +139,10 @@
           </dl>
         </li>
       {% endfor %}
+      {% endif %}
       </ol>
     </section>
+    {% if tdoc.rule != 'joycode' %}
     <div class="section dtoj-contest-records">
       <div class="section__header">
         <h2 class="section__title">我的提交</h2>
@@ -159,6 +185,7 @@
       {% endif %}
       </div>
     </div>
+    {% endif %}
     <div class="section section--clarifications">
       <div class="section__header">
         <h2 class="section__title">比赛答疑</h2>

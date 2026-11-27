@@ -143,16 +143,23 @@
             <p class="dtoj-count-tag">概览</p>
             <textarea name="overview" class="textbox" data-markdown>{{ overview }}</textarea>
           </div>
-          <label class="dtoj-field">题号<input class="textbox" name="pids" value="{{ pids }}" placeholder="用空格或逗号分开，从下面的搜索结果里抄"></label>
-          <h2 class="dtoj-race-find-title">从题库找题号</h2>
-          <div class="dtoj-race-find">
-            <label>题号或标题<input class="textbox" name="pq" value="{{ pq }}" autocomplete="off" placeholder="输入题号或标题"></label>
-            <button class="dtoj-race-search" type="button" data-search>搜索</button>
+          <div id="dtoj-oj-problems">
+            <label class="dtoj-field">题号<input class="textbox" name="pids" value="{{ pids }}" placeholder="用空格或逗号分开，从下面的搜索结果里抄"></label>
+            <h2 class="dtoj-race-find-title">从题库找题号</h2>
+            <div class="dtoj-race-find">
+              <label>题号或标题<input class="textbox" name="pq" value="{{ pq }}" autocomplete="off" placeholder="输入题号或标题"></label>
+              <button class="dtoj-race-search" type="button" data-search>搜索</button>
+            </div>
+            <div class="dtoj-race-hits" id="dtoj-race-hits">
+              {% for hit in hits %}
+              <p class="dtoj-race-hit"><span>{{ hit.pid }}</span> {{ hit.title }}</p>
+              {% endfor %}
+            </div>
           </div>
-          <div class="dtoj-race-hits" id="dtoj-race-hits">
-            {% for hit in hits %}
-            <p class="dtoj-race-hit"><span>{{ hit.pid }}</span> {{ hit.title }}</p>
-            {% endfor %}
+          <div id="dtoj-jc-contest-box" hidden>
+            {% set jcPickerLevels = joycodeLevels|default('') %}
+            {% set jcPickerLang = joycodeLang|default('') %}
+            {% include "partials/joycode_contest_picker.html" %}
           </div>
           <div class="dtoj-race-actions">
             <button class="dtoj-race-save" type="submit" name="operation" value="save">保存</button>
@@ -174,10 +181,14 @@
         (function () {
           var form = document.querySelector('.dtoj-race-edit form');
           var tab = form.querySelector('[name="tab"]');
+          var ruleSelect = form.querySelector('[name="rule"]');
           var track = form.querySelector('[name="track"]');
           var level = form.querySelector('[name="level"]');
           var trackBox = document.getElementById('dtoj-track');
           var levelBox = document.getElementById('dtoj-level');
+          var ojBox = document.getElementById('dtoj-oj-problems');
+          var jcBox = document.getElementById('dtoj-jc-contest-box');
+          var isCreate = {{ 'true' if not canDelete else 'false' }};
           function sync() {
             var mock = tab.value === '模拟赛';
             var gesp = mock && track.value === 'GESP';
@@ -189,8 +200,17 @@
             } else if (!gesp) {
               level.value = '';
             }
+            var isJc = ruleSelect && ruleSelect.value === 'joycode';
+            if (ojBox) ojBox.hidden = isJc;
+            if (jcBox) jcBox.hidden = !isJc;
           }
-          tab.addEventListener('change', sync);
+          tab.addEventListener('change', function () {
+            if (isCreate && tab.value === '乐叮岛' && ruleSelect) {
+              ruleSelect.value = 'joycode';
+            }
+            sync();
+          });
+          if (ruleSelect) ruleSelect.addEventListener('change', sync);
           track.addEventListener('change', sync);
           sync();
           var find = form.querySelector('[name="pq"]');

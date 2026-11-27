@@ -214,7 +214,7 @@
           <i aria-hidden="true">:</i>
           <b data-s>00</b><span>秒</span>
         </div>
-        <p class="dtoj-race-meta"><b>{{ contest.rule }}</b> · 题目 {{ contest.problems }} · 开放窗口 {{ contest.hours }} 小时{% if contest.personal %} · 个人作答 {{ contest.personalHours }} 小时{% endif %}</p>
+        <p class="dtoj-race-meta"><b>{{ contest.rule }}</b> · {% if contest.isJoycode %}赛题 {{ contest.problems }} 关{% if contest.joycodeLangLabel %} · {{ contest.joycodeLangLabel }}{% endif %}{% else %}题目 {{ contest.problems }}{% endif %} · 开放窗口 {{ contest.hours }} 小时{% if contest.personal %} · 个人作答 {{ contest.personalHours }} 小时{% endif %}</p>
         <p class="dtoj-race-when">开始于 <b>{% if contest.beginAt %}{{ datetimeSpan(contest.beginAt, false, 'YYYY-M-D HH:mm')|safe }}{% else %}—{% endif %}</b> · 结束于 <b>{% if contest.endAt %}{{ datetimeSpan(contest.endAt, false, 'YYYY-M-D HH:mm')|safe }}{% else %}—{% endif %}</b></p>
       </article>
       <div class="dtoj-race-layout">
@@ -227,19 +227,30 @@
           <div class="dtoj-race-body">
             {% if part == 'problems' %}
               {% if canSeeProblems %}
-              <h2>题目列表</h2>
+              <h2>{% if contest.isJoycode %}赛题列表（乐叮岛）{% else %}题目列表{% endif %}</h2>
               <ol class="dtoj-race-problems">
-                {% for item in problems %}
-                <li>
-                  {% if item.missing %}
-                  {{ item.show }} 题库里没有这道题
+                {% if contest.isJoycode %}
+                  {% for item in joycodeLevels %}
+                  <li>
+                    <a href="{{ item.url }}" target="_blank" rel="noopener">{{ item.letter }}. {{ item.title }}</a>
+                    {% if item.chapterTitle %}<span style="margin-left:8px;color:var(--muted);font-size:13px;">{{ item.chapterTitle }}{% if item.sectionTitle %} / {{ item.sectionTitle }}{% endif %}</span>{% endif %}
+                  </li>
                   {% else %}
-                  <a href="{{ url('problem_detail', pid=item.pid, query={tid: contest.id}) }}">{{ item.show }} {{ item.title }}</a>
-                  {% endif %}
-                </li>
+                  <li>这场比赛还没有配置乐叮岛关卡。</li>
+                  {% endfor %}
                 {% else %}
-                <li>这场比赛还没有题目。</li>
-                {% endfor %}
+                  {% for item in problems %}
+                  <li>
+                    {% if item.missing %}
+                    {{ item.show }} 题库里没有这道题
+                    {% else %}
+                    <a href="{{ url('problem_detail', pid=item.pid, query={tid: contest.id}) }}">{{ item.show }} {{ item.title }}</a>
+                    {% endif %}
+                  </li>
+                  {% else %}
+                  <li>这场比赛还没有题目。</li>
+                  {% endfor %}
+                {% endif %}
               </ol>
               {% else %}
               <p>参加比赛后可以看到题目。</p>
@@ -270,7 +281,7 @@
                 {% else %}
                 <li>{{ contest.access }}参赛。全场统一计时 {{ contest.hours }} 小时。</li>
                 {% endif %}
-                <li>分类 {{ contest.group }}{% if contest.featured %}，已标为精选{% endif %}。赛制 {{ contest.rule }}，共 {{ contest.problems }} 题{% if contest.rated %}，计入等级分{% endif %}。</li>
+                <li>分类 {{ contest.group }}{% if contest.featured %}，已标为精选{% endif %}。赛制 {{ contest.rule }}，共 {{ contest.problems }} {% if contest.isJoycode %}关{% if contest.joycodeLangLabel %}（{{ contest.joycodeLangLabel }}）{% endif %}{% else %}题{% endif %}{% if contest.rated %}，计入等级分{% endif %}。</li>
               </ul>
               {% if contest.phase == '正在进行' or contest.personal %}
               <h2>注意事项</h2>

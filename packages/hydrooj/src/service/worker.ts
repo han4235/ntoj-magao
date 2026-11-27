@@ -12,6 +12,11 @@ declare module 'cordis' {
 
 const argv = cac().parse();
 
+// CLI runs (HYDRO_CLI) must never consume scheduled tasks: they may carry stale code (e.g. outdated RpTypes).
+export function shouldConsumeWorkerSchedule(options: { disableWorker?: boolean }, env: NodeJS.ProcessEnv): boolean {
+    return !options.disableWorker && !env.HYDRO_CLI;
+}
+
 export default class WorkerService extends Service {
     private handlers: Record<string, Function> = {};
     consuming = true;
@@ -24,7 +29,8 @@ export default class WorkerService extends Service {
     }
 
     *[Service.init]() {
-        if (argv.options.disableWorker) return;
+        // Skip schedule consumption when running in CLI mode or when disabled via options
+        if (!shouldConsumeWorkerSchedule(argv.options, process.env)) return;
         this.consume();
         yield () => {
             this.consuming = false;

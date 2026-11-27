@@ -3,6 +3,17 @@ import { getAddons } from '../src/options';
 
 const argv = cac().parse();
 
+// `hydrooj --help` / `hydrooj cli --help` must not boot the whole app (it would start workers and consume schedules).
+if ((!argv.args[0] || argv.args[0] === 'cli') && (argv.options.help || argv.options.h)) {
+    console.log([
+        'Usage:',
+        '  hydrooj                     start HydroOJ server',
+        '  hydrooj cli [args]          run CLI (interactive without args)',
+        '  hydrooj <command> --help    help of install/addon/db/patch/diagnosis commands',
+    ].join('\n'));
+    process.exit(0);
+}
+
 if (!argv.args[0] || argv.args[0] === 'cli') {
     const hydro = require('../src/loader');
     (argv.args[0] === 'cli' ? hydro.loadCli : hydro.load)().catch((e) => {

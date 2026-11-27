@@ -111,9 +111,42 @@ export interface JoycodeContestStudentSummary {
 export const CONTEST_ID_RE = /^[0-9a-fA-F]{24}$/;
 export const DOMAIN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
+export const DEFAULT_HYDRO_ORIGIN = 'https://mahao.anosm.com';
 export const DEFAULT_JOYCODE_ORIGIN = 'https://joycode.anosm.com';
 export const LEVEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const MAX_JOYCODE_LEVELS = 200;
+
+function parseOriginUrl(raw?: string): string {
+    const clean = String(raw || '').trim().replace(/\/+$/, '');
+    if (!/^https?:\/\//i.test(clean)) return '';
+    try {
+        const url = new URL(clean);
+        if ((url.protocol === 'https:' || url.protocol === 'http:') && url.origin === clean) {
+            return clean;
+        }
+    } catch {
+        // ignore invalid origin
+    }
+    return '';
+}
+
+export function resolveHydroOrigin(
+    serverUrlSetting?: string,
+    envPublicUrl?: string,
+    reqHost?: string,
+    forwardedProto?: string,
+): string {
+    const fromEnv = parseOriginUrl(envPublicUrl);
+    if (fromEnv) return fromEnv;
+    const fromSetting = parseOriginUrl(serverUrlSetting);
+    if (fromSetting) return fromSetting;
+    const host = String(reqHost || '').split(',')[0].trim();
+    if (host && !/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(host) && /^[A-Za-z0-9.:-]+$/.test(host)) {
+        const proto = String(forwardedProto || '').split(',')[0].trim().toLowerCase() === 'http' ? 'http' : 'https';
+        return `${proto}://${host}`;
+    }
+    return DEFAULT_HYDRO_ORIGIN;
+}
 
 export function joycodeOrigin(): string {
     const raw = (process.env.JOYCODE_PUBLIC_URL || DEFAULT_JOYCODE_ORIGIN).replace(/\/+$/, '');

@@ -7,7 +7,7 @@ import { myHomeworkGroups } from './homeworkScope';
 import {
     CONTEST_ID_RE, DEFAULT_JOYCODE_ORIGIN, DOMAIN_ID_RE, JoycodeCatalog, JoycodeContestProgressResponse,
     JoycodeContestStudentProgress, JoycodeProgressResponse, JoycodeStudentProgress,
-    normalizeJoycodeLang, parseJoycodeLevelIds,
+    normalizeJoycodeLang, parseJoycodeLevelIds, resolveHydroOrigin,
 } from './joycodeCoursePure';
 import { canManageGroups } from './userGroups';
 
@@ -399,9 +399,16 @@ export class DtojJoycodeContestContextHandler extends Handler {
             : null;
         const effectiveEndAt = (personalEnd || tdoc.endAt).toISOString();
 
-        const serverUrl = String(SystemModel.get('server.url') || process.env.HYDRO_PUBLIC_URL || '').replace(/\/+$/, '');
+        const serverUrl = resolveHydroOrigin(
+            String(SystemModel.get('server.url') || ''),
+            process.env.HYDRO_PUBLIC_URL,
+            String(this.request.host || ''),
+            String(this.request.headers['x-forwarded-proto'] || ''),
+        );
+        const tidHex = tid.toHexString();
         const prefix = targetDomain === 'system' ? '' : `/d/${targetDomain}`;
-        const urlOf = (path: string) => (serverUrl ? `${serverUrl}${prefix}${path}` : `${prefix}${path}`);
+        const urlOf = (path: string) => `${serverUrl}${prefix}${path}`;
+        const canOpenProblemList = (attended || done) && !notStarted;
         const showBoard = ContestModel.canShowScoreboard.call({ user: udoc, tsdoc }, tdoc, true);
 
         jsonReply(this, 200, {
@@ -419,9 +426,9 @@ export class DtojJoycodeContestContextHandler extends Handler {
             effectiveEndAt,
             pausedMs,
             urls: {
-                detail: urlOf(`/contest/${tid.toHexString()}`),
-                problems: urlOf(`/contest/${tid.toHexString()}/problems`),
-                scoreboard: showBoard ? urlOf(`/contest/${tid.toHexString()}/scoreboard`) : '',
+                detail: urlOf(`/contest/${tidHex}`),
+                problems: urlOf(canOpenProblemList ? `/contest/${tidHex}/problems` : `/contest/${tidHex}?part=problems`),
+                scoreboard: showBoard ? urlOf(`/contest/${tidHex}/scoreboard`) : '',
             },
         });
     }

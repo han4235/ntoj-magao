@@ -6,6 +6,7 @@ import {
     type JoycodeCatalog,
     joycodeContestLaunchUrl,
     type JoycodeContestStudentProgress,
+    resolveHydroOrigin,
     summarizeJoycodeContestStudent,
 } from './joycodeCoursePure';
 
@@ -179,5 +180,24 @@ describe('joycode contest helpers', () => {
 
         assert.deepEqual(ranked.map((r) => r.uid), [1, 2, 3, 4, 5]);
         assert.equal(compareJoycodeContestSummaries(ranked[0], { ...ranked[0], uid: 9 }), 0);
+    });
+
+    it('resolves Hydro public origin safely when server.url defaults to "/"', () => {
+        assert.equal(
+            resolveHydroOrigin('/', '', '127.0.0.1:8899', 'http'),
+            'https://mahao.anosm.com',
+        );
+        assert.equal(
+            resolveHydroOrigin('/', 'https://oj.example.com/', '127.0.0.1:8899', 'http'),
+            'https://oj.example.com',
+        );
+        assert.equal(
+            resolveHydroOrigin('https://custom.example.com/', '', '127.0.0.1:8899', 'http'),
+            'https://custom.example.com',
+        );
+        assert.equal(
+            resolveHydroOrigin('/', '', 'mahao.anosm.com', 'https'),
+            'https://mahao.anosm.com',
+        );
     });
 });

@@ -319,6 +319,58 @@ def normalize_tags(
 
 
 TITLE_PREFIX_RE = re.compile(r'^GESP\s*(?:[1-8]|[一二三四五六七八])\s*级\s*[｜|]\s*')
+_TEMPLATE_PREFIX_RE = re.compile(r'^(?:\[|【|「|『|〔)\s*模板\s*(?:\]|】|」|』|〕)\s*')
+_LEADING_BRACKET_RE = re.compile(
+    r'^(?:\[[^\[\]]+\]|【[^【】]+】|「[^「」]+」|『[^『』]+』|〔[^〔〕]+〕)\s*'
+)
+_LEADING_PID_RE = re.compile(
+    r'^(?:'
+    r'(?:lg)?[PBTU]\d{3,7}'
+    r'|(?:CF|AT_?[a-z]{2,4})\d{2,5}[A-Za-z0-9_]*'
+    r'|(?:ABC|ARC|AGC)\d{3,4}[A-Za-z0-9]?'
+    r')\s*(?:[-—:：、|｜]\s*|\s+)(?=\S)',
+    re.I,
+)
+_TRAILING_NOISE_RE = re.compile(
+    r'\s*[\(（]\s*(?:民间数据|官方数据|洛谷自测|自测数据|暂无数据|弱化数据|原题数据|非官方数据|民间|官方)\s*[\)）]\s*$'
+)
+
+
+def normalize_problem_title(raw: str) -> str:
+    """规范化编程题题名：剥离赛事方括号前缀、纯题号前缀与数据来源噪音后缀，保留【模板】与实质版本后缀。"""
+    original = re.sub(r'\s+', ' ', str(raw or '')).strip()
+    if not original:
+        return ''
+    text = original
+    has_template = False
+    for _ in range(8):
+        if _TEMPLATE_PREFIX_RE.match(text):
+            has_template = True
+            text = _TEMPLATE_PREFIX_RE.sub('', text, count=1).strip()
+            continue
+        cleaned = TITLE_PREFIX_RE.sub('', text, count=1).strip()
+        if cleaned != text:
+            text = cleaned
+            continue
+        cleaned = _LEADING_BRACKET_RE.sub('', text, count=1).strip()
+        if cleaned != text:
+            text = cleaned
+            continue
+        cleaned = _LEADING_PID_RE.sub('', text, count=1).strip()
+        if cleaned != text:
+            text = cleaned
+            continue
+        break
+    for _ in range(4):
+        cleaned = _TRAILING_NOISE_RE.sub('', text).strip()
+        if cleaned == text:
+            break
+        text = cleaned
+    if not text:
+        return original
+    if has_template and not text.startswith('【模板】'):
+        text = '【模板】' + text
+    return re.sub(r'\s+', ' ', text).strip()
 
 
 def pick_titles(item: dict) -> tuple[str, str]:
@@ -328,9 +380,9 @@ def pick_titles(item: dict) -> tuple[str, str]:
         heading = yaml_title.split('｜', 1)[-1].strip()
     if not yaml_title and heading:
         yaml_title = heading
-    # 级别由 tag 承载，标题只留题目名
-    yaml_title = TITLE_PREFIX_RE.sub('', yaml_title).strip()
-    heading = TITLE_PREFIX_RE.sub('', heading).strip()
+    # 来源与级别由 tag 承载，标题只留纯净题名
+    yaml_title = normalize_problem_title(yaml_title)
+    heading = normalize_problem_title(heading)
     if not yaml_title or not heading:
         raise ValueError('标题为空')
     if len(yaml_title) > 120:

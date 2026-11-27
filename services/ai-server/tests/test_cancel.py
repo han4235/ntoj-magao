@@ -7,6 +7,7 @@ import socketserver
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from unittest import mock
 
@@ -73,6 +74,12 @@ class CancelTests(unittest.TestCase):
                 resp.read()
         elapsed = time.monotonic() - t0
         self.assertLess(elapsed, 2.0, f'取消耗时过长：{elapsed:.2f}s')
+
+    def test_open_cancellable_https_handler_works_on_py312(self) -> None:
+        token = CancelToken()
+        req = urllib.request.Request('https://127.0.0.1:1/test', method='GET')
+        with self.assertRaises(urllib.error.URLError):
+            open_cancellable(req, timeout=1, cancel_token=token)
 
     def test_llm_client_cancel_does_not_fallback(self) -> None:
         token = CancelToken()

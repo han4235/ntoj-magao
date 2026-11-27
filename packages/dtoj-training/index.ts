@@ -6,8 +6,8 @@ import {
     Types, UserModel, ValidationError } from 'hydrooj';
 import {
     chapterGespLevel, courseGespSummary, courseKinds, directionBucket, directions,
-    gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
-    isGespHotspotChapter, listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
+    ExamBadge, gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
+    isGespHotspotChapter, listed, markOf, noteOf, officialExamBadges, pythonCourseTopics, pythonLearningStages,
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
@@ -1060,6 +1060,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                     const tags: string[] = !missing && Array.isArray(pdoc.tag) ? pdoc.tag : [];
                     const isOfficial = tags.includes('官方真题');
                     const problemGespTag = tags.find((tag) => /^GESP[一二三四五六七八]级$/.test(tag)) || '';
+                    const examBadges = isOfficial ? officialExamBadges(tags, !!problemGespTag) : [];
                     return {
                         pid,
                         show: missing ? String(pid) : (pdoc.pid || pid),
@@ -1070,6 +1071,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                         level: !missing ? luoguLevel(pdoc.difficulty) : '',
                         isOfficial,
                         problemGespTag,
+                        examBadges,
                         rate: tried ? Math.round((100 * accepted) / tried) : null,
                         mine: mine.ac ? 'pass' : (mine.tried ? 'try' : ''),
                         mineScore: mine.tried && typeof psdict[pid]?.score === 'number' ? psdict[pid].score : null,

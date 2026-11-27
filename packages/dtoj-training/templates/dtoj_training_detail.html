@@ -301,7 +301,7 @@
   .dtoj-prob-badge {
     display: inline-flex;
     align-items: center;
-    margin-left: 6px;
+    margin: 2px 0 2px 6px;
     padding: 1px 7px;
     border-radius: 999px;
     font-size: 11px;
@@ -312,6 +312,11 @@
   }
   .dtoj-prob-badge.is-official { background: #fef3c7; color: #92400e; }
   .dtoj-prob-badge.is-gesp { background: #e7eefb; color: var(--brand-deep); }
+  .dtoj-prob-badge.is-csp-j { background: #dcfce7; color: #166534; }
+  .dtoj-prob-badge.is-csp-s { background: #e0e7ff; color: #3730a3; }
+  .dtoj-prob-badge.is-noip { background: #ffe4e6; color: #9f1239; }
+  .dtoj-prob-badge.is-provincial { background: #cffafe; color: #155e75; }
+  .dtoj-prob-badge.is-noi { background: #f3e8ff; color: #6b21a8; }
   .dtoj-practice.is-row-filtered .dtoj-grip { visibility: hidden; pointer-events: none; }
   .dtoj-side a.is-dim { opacity: 0.42; }
   .dtoj-filter-empty {
@@ -461,7 +466,7 @@
   .dtoj-practice-sort .down.is-on { color: var(--brand); }
   .dtoj-sheet td { padding: 12px; border-bottom: 1px solid var(--line); vertical-align: middle; text-align: left; }
   .dtoj-sheet td.dtoj-col-id { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dtoj-sheet .dtoj-name { text-align: left; }
+  .dtoj-sheet .dtoj-name { text-align: left; word-break: break-word; overflow-wrap: anywhere; }
   .dtoj-sheet .dtoj-name > a.is-hang { margin-left: -0.7em; }
   .dtoj-sheet a { color: var(--brand-deep); font-weight: 700; text-decoration: none; }
   .dtoj-sheet a:hover { text-decoration: underline; text-underline-offset: 0.18em; }
@@ -931,8 +936,9 @@
                           {% else %}
                           <span class="is-locked" title="请先点击「参加训练计划」">{{ item.title }}</span>
                           {% endif %}
-                          {% if item.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif %}
-                          {% if item.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ item.problemGespTag }}</span>{% endif %}
+                          {% if item.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif -%}
+                          {% if item.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ item.problemGespTag }}</span>{% endif -%}
+                          {% if item.examBadges %}{% for b in item.examBadges %}<span class="dtoj-prob-badge is-{{ b.tone }}">{{ b.label }}</span>{% endfor %}{% endif %}
                         </td>
                         <td class="dtoj-col-diff">{% if item.level %}<span class="dtoj-diff" data-diff="{{ item.difficulty }}">{{ item.level }}</span>{% else %}—{% endif %}</td>
                         <td class="dtoj-col-rate">

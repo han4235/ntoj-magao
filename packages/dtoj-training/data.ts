@@ -306,6 +306,63 @@ export function courseGespSummary(tdoc: { title?: string, dag?: Array<{ title?: 
     return { levels, badge };
 }
 
+export type ExamBadge = {
+    label: string;
+    tone: string;
+};
+
+export const officialExamTags = ['CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI', 'IOI', 'APIO', 'CTSC', 'WC'] as const;
+
+/**
+ * 提取官方真题的考试来源徽章（纯函数）
+ * @param tags 题目拥有的标签数组
+ * @param hasGespLevel 是否已有 GESP 分级徽章（或包含 GESP 一~八级）
+ * @returns 考试徽章列表，元素包含 label 和 tone
+ */
+export function officialExamBadges(tags: string[], hasGespLevel = false): ExamBadge[] {
+    if (!Array.isArray(tags) || !tags.length) return [];
+    if (hasGespLevel) return [];
+    const cleanTags = tags.map((t) => String(t || '').trim()).filter(Boolean);
+    if (cleanTags.some((t) => /^GESP[一二三四五六七八]级$/.test(t))) return [];
+
+    const tagSet = new Set(cleanTags);
+
+    // 1. 全国/国际顶尖赛事（最高级别，独立展示，不与下层方向标签混用）
+    const topContests = ['IOI', 'NOI', 'APIO', 'CTSC', 'WC'];
+    for (const contest of topContests) {
+        if (tagSet.has(contest)) {
+            return [{ label: contest, tone: 'noi' }];
+        }
+    }
+
+    // 2. 省选（各省省队选拔赛）
+    if (tagSet.has('省选')) {
+        return [{ label: '省选', tone: 'provincial' }];
+    }
+
+    // 3. NOIP（全国青少年信息学奥林匹克联赛）
+    // 若同时包含 CSP-S 或 CSP-J，代表 NOIP 提高组 / NOIP 普及组真题，最多保留 2 个徽章（NOIP + 组别）
+    if (tagSet.has('NOIP')) {
+        const badges: ExamBadge[] = [{ label: 'NOIP', tone: 'noip' }];
+        if (tagSet.has('CSP-S')) {
+            badges.push({ label: 'CSP-S', tone: 'csp-s' });
+        } else if (tagSet.has('CSP-J')) {
+            badges.push({ label: 'CSP-J', tone: 'csp-j' });
+        }
+        return badges;
+    }
+
+    // 4. CSP-S / CSP-J（官方复赛真题）
+    if (tagSet.has('CSP-S')) {
+        return [{ label: 'CSP-S', tone: 'csp-s' }];
+    }
+    if (tagSet.has('CSP-J')) {
+        return [{ label: 'CSP-J', tone: 'csp-j' }];
+    }
+
+    return [];
+}
+
 export type Gesp1TheoryTopicId = 'computer' | 'syntax' | 'types' | 'operators' | 'conditions' | 'loops' | 'patterns' | 'numbers';
 
 export const gesp1TheoryTopics: Array<{ id: Gesp1TheoryTopicId, name: string, description: string }> = [

@@ -7,7 +7,7 @@ import {
 import {
     chapterGespLevel, courseGespSummary, courseKinds, directionBucket, directions,
     gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
-    listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
+    isGespHotspotChapter, listed, markOf, noteOf, pythonCourseTopics, pythonLearningStages,
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
@@ -462,6 +462,8 @@ class DtojTrainingHandler extends DtojDataHandler {
                 total: number,
                 done: number,
                 progress: number | null,
+                gespRealCount: number,
+                isHotspot: boolean,
                 url: string,
             }>,
             theoryCourses: Array<{
@@ -551,22 +553,42 @@ class DtojTrainingHandler extends DtojDataHandler {
                 }
             }
             const acPidSet = new Set<number>();
-            if (loggedIn && allRoadmapPids.size) {
-                const statusRows = await ProblemModel.getMultiStatus(domainId, {
-                    uid: this.user._id,
-                    docId: { $in: Array.from(allRoadmapPids) },
-                }).project({ docId: 1, status: 1 }).toArray();
+            const gespRealPidSet = new Set<number>();
+            if (allRoadmapPids.size) {
+                const pidArray = Array.from(allRoadmapPids);
+                const [statusRows, realRows] = await Promise.all([
+                    loggedIn
+                        ? ProblemModel.getMultiStatus(domainId, {
+                            uid: this.user._id,
+                            docId: { $in: pidArray },
+                        }).project({ docId: 1, status: 1 }).toArray()
+                        : Promise.resolve([]),
+                    ProblemModel.getMulti(domainId, {
+                        docId: { $in: pidArray },
+                        tag: { $all: ['GESP', '官方真题'] },
+                    }).project({ docId: 1 }).toArray(),
+                ]);
                 for (const row of statusRows) {
                     if (row.status === STATUS.STATUS_ACCEPTED) acPidSet.add(+row.docId);
+                }
+                for (const row of realRows) {
+                    gespRealPidSet.add(+row.docId);
                 }
             }
             gespRoadmap = roadmapLevels.map((lv) => {
                 const cn = gespLevelCnMap[lv];
                 const rawChapters = roadmapChaptersByLevel.get(lv) || [];
-                const chapters = rawChapters.map((ch) => {
+                const realCounts = rawChapters.map((ch) => ch.pids.filter((pid) => gespRealPidSet.has(pid)).length);
+                const maxRealCount = realCounts.reduce((m, c) => (c > m ? c : m), 0);
+                const hotThreshold = Math.max(3, Math.ceil(maxRealCount * 0.5));
+                const chapters = rawChapters.map((ch, idx) => {
                     const total = ch.pids.length;
                     const done = loggedIn ? ch.pids.filter((pid) => acPidSet.has(pid)).length : 0;
                     const progress = loggedIn && total > 0 ? Math.round((100 * done) / total) : null;
+                    const gespRealCount = realCounts[idx] || 0;
+                    const isHotspot = maxRealCount >= 3
+                        ? gespRealCount >= hotThreshold
+                        : isGespHotspotChapter(ch.chapterTitle);
                     return {
                         courseId: ch.courseId,
                         courseTitle: ch.courseTitle,
@@ -575,6 +597,8 @@ class DtojTrainingHandler extends DtojDataHandler {
                         total,
                         done,
                         progress,
+                        gespRealCount,
+                        isHotspot,
                         url: ch.url,
                     };
                 });

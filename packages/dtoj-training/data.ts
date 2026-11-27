@@ -240,6 +240,37 @@ export function chapterGespLevel(title: string): GespLevelKey | '' {
     return chapterGespLevelMap[stripped] || '';
 }
 
+// 基于 2023.03~2026.09 CCF GESP 官方编程真题实测考频的高频章节兜底表
+export const gespHotspotChapterSet = new Set<string>([
+    // GESP 一级
+    '循环累加与最值', '变量与算术运算', '循环控制与规律', '多分支与复合条件',
+    // GESP 二级
+    '图形输出', '嵌套循环', '数位拆解',
+    // GESP 三级
+    '字符串处理与模拟', '数组遍历与统计', '字符与ASCII', '位运算',
+    // GESP 四级
+    '基础排序', '二维矩阵模拟', '结构体排序',
+    // GESP 五级
+    '排序贪心', '质数与素数筛', '唯一分解与约数',
+    // GESP 六级
+    '一维线性DP', '树的存储与遍历', '01背包',
+    // GESP 七级
+    '图的存储与遍历', '树形DP',
+    // GESP 八级
+    '计数与排列组合', 'Dijkstra最短路',
+]);
+
+export function isGespHotspotChapter(title: string): boolean {
+    const raw = String(title || '').trim();
+    if (!raw) return false;
+    if (gespHotspotChapterSet.has(raw)) return true;
+    const stripped = raw
+        .replace(/^第[^章]+章\s*/, '')
+        .replace(/^\d+[.、\s]+/, '')
+        .trim();
+    return gespHotspotChapterSet.has(stripped);
+}
+
 export function courseGespSummary(tdoc: { title?: string, dag?: Array<{ title?: string, pids?: any[] }> }): {
     levels: GespLevelKey[],
     badge: string,

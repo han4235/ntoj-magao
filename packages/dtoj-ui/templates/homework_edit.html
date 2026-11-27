@@ -175,8 +175,8 @@
                 autofocus:true
             }) }}
             <div class="row"><div class="columns form__item"><label>所属训练语言
-              {% if assignmentFromLesson %}
-                <input type="hidden" name="assignmentFromLesson" value="{{ assignmentFromLesson }}">
+              {% if assignmentFromLesson %}<input type="hidden" name="assignmentFromLesson" value="{{ assignmentFromLesson }}">{% endif %}
+              {% if assignmentFromLesson and assignmentLanguage %}
                 <span>{{ 'C++' if assignmentLanguage == 'cpp' else ('Python' if assignmentLanguage == 'python' else 'Scratch') }}</span>
               {% else %}
                 {% include "partials/assignment_language.html" %}

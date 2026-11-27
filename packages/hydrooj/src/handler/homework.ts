@@ -53,7 +53,8 @@ function parseHomeworkJoycodeLang(raw: unknown): '' | 'scratch' | 'python' | 'cp
 }
 
 async function normalizeProblemAssignees(
-    domainId: string, tdoc: Tdoc, pids: number[], assign: string[],
+    domainId: string, tdoc: Pick<Tdoc, 'problemAssignees'>, pids: number[], assign: string[],
+    preserveRestrictions = false,
 ) {
     const validPids = new Set(pids);
     let eligible: Set<number> | null = null;
@@ -69,6 +70,9 @@ async function normalizeProblemAssignees(
     for (const [pid, selected] of Object.entries(tdoc.problemAssignees || {})) {
         if (!validPids.has(+pid) || !Array.isArray(selected)) continue;
         const picked = [...new Set(selected.filter((uid) => !eligible || eligible.has(uid)))];
+        if (preserveRestrictions && selected.length && !picked.length) {
+            throw new ValidationError('assign', null, '接收名单不包含部分题目的指定学生，请调整接收名单或移除相应题目。');
+        }
         if (picked.length) out[pid] = picked;
     }
     return out;
@@ -274,12 +278,19 @@ class HomeworkEditHandler extends Handler {
             await problem.getList(domainId, pids, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id, true);
         }
         if (!tid) {
+            const { problemAssignees: sourceAssignees, ...createExtra } = extra;
+            const problemAssignees = sourceAssignees
+                ? await normalizeProblemAssignees(domainId, { problemAssignees: sourceAssignees }, pids, assign, true)
+                : undefined;
             const homeworkTitle = await formatHomeworkTitle(
                 domainId, title, this.user.displayName || this.user.uname, assign,
             );
             tid = await contest.add(domainId, homeworkTitle, content, this.user._id,
                 'homework', beginAt.toDate(), endAt.toDate(), pids, rated,
-                { penaltySince: penaltySince.toDate(), penaltyRules, assign, ...extra, joycodeLevels, joycodeLang });
+                {
+                    penaltySince: penaltySince.toDate(), penaltyRules, assign, ...createExtra, joycodeLevels, joycodeLang,
+                    ...(problemAssignees ? { problemAssignees } : {}),
+                });
         } else {
             const problemAssignees = await normalizeProblemAssignees(domainId, tdoc, pids, assign);
             const reopen = !!tdoc.homeworkCompletedAt && endAt.isAfter(moment());

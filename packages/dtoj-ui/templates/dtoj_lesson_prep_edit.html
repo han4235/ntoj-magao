@@ -103,6 +103,7 @@
     {% if merged %}<p class="lead">已合并到同小组、同时间的课堂练习，重复题目与关卡已去重；请检查合并后的内容。</p>{% endif %}
   </header>
   <form class="dtoj-prep-form" method="post" action="{% if lesson %}{{ url('dtoj_lesson_prep_edit', id=lesson.id) }}{% else %}{{ url('dtoj_lesson_prep_new') }}{% endif %}">
+    {% if fromHomework %}<input type="hidden" name="fromHomework" value="{{ fromHomework }}">{% endif %}
     {% if classroomReturnUrl %}<input type="hidden" name="classroomSource" value="{{ classroomSource }}">{% endif %}
     <label>课时名称<input name="title" type="text" maxlength="100" required value="{{ editValues.title if editValues else '' }}" placeholder="例如：循环结构 · 第 1 课"></label>
     <label>班级（分组）<select name="group" required><option value="">请选择班级</option>{% for group in groups %}<option value="{{ group }}"{% if editValues and group == editValues.group %} selected{% endif %}>{{ group }}</option>{% endfor %}</select></label>

@@ -4056,6 +4056,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             trainingOptions,
             lesson: null,
             prefill,
+            fromHomework,
             assignmentLanguage: prefill?.assignmentLanguage || assignmentLanguage(queryOf(this, 'assignmentLanguage')),
             joycodeConfigured: joycodeIntegrationConfigured(),
             joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
@@ -4071,12 +4072,14 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
     @param('joycodeLevels', Types.String, true)
     @param('joycodeLang', Types.String, true)
     @param('assignmentLanguage', Types.String, true)
+    @param('fromHomework', Types.ObjectId, true)
     async post(
         domainId: string, title: string, group: string, startAt: string, endAt: string,
-        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '', requestedLanguage = '',
+        pids = '', trainingChapter = '', joycodeLevels = '', joycodeLang = '', requestedLanguage = '', fromHomework?: ObjectId,
     ) {
         const groups = await lessonGroups(domainId, this);
-        if (!groups.some((item) => item.name === group)) throw new ValidationError('group');
+        const targetGroup = groups.find((item) => item.name === group);
+        if (!targetGroup) throw new ValidationError('group');
         const name = title.trim();
         if (!name || name.length > 100) throw new ValidationError('title');
         const start = lessonTime(startAt, 'startAt');
@@ -4086,6 +4089,27 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
         const language = source.language || requireAssignmentLanguage(requestedLanguage);
+        const trainingReturnUrl = fromHomework
+            ? this.url(assignmentTrainingRoute(language), { anchor: 'dtoj-classroom-title' })
+            : '';
+        const problemAssignees: Record<number, number[]> = {};
+        if (fromHomework) {
+            const homework = await ContestModel.get(domainId, fromHomework);
+            if (homework.rule !== 'homework' || !canManageHomework(this, homework)) {
+                throw new PermissionError(PERM.PERM_EDIT_HOMEWORK);
+            }
+            const members = new Set(targetGroup.uids || []);
+            for (const pid of source.pids) {
+                if (!homework.pids.includes(pid)) continue;
+                const selected = homework.problemAssignees?.[pid];
+                if (!selected?.length) continue;
+                const picked = [...new Set(selected.filter((uid) => members.has(uid)))];
+                if (!picked.length) {
+                    throw new ValidationError('group', null, '所选小组不包含部分题目的指定学生，请更换小组或移除相应题目。');
+                }
+                problemAssignees[pid] = picked;
+            }
+        }
         const now = new Date();
         const mergeFilter: Record<string, any> = {
             domainId, group, startAt: start, endAt: end,
@@ -4102,11 +4126,22 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             }
             const mergedJcLevels = mergedJoycodeLevels([mergeTarget, { joycodeLevels: parsedJoycodeLevels }]);
             const mergedJcLang = mergedJoycodeLang([mergeTarget, { joycodeLang: cleanJoycodeLang }]);
-            await db.collection(LESSON_COLL).updateOne({ _id: mergeTarget._id, domainId }, {
+            const assignmentPatch = fromHomework ? {
+                problemAssignees: mergedProblemAssignees([mergeTarget, { pids: source.pids, problemAssignees }]),
+            } : {};
+            const result = await db.collection(LESSON_COLL).updateOne({
+                _id: mergeTarget._id,
+                domainId,
+                ...(fromHomework ? { pids: mergeTarget.pids, problemAssignees: mergeTarget.problemAssignees ?? null } : {}),
+            }, {
                 $addToSet: { pids: { $each: source.pids } },
-                $set: { updatedAt: now, assignmentLanguage: language, joycodeLevels: mergedJcLevels, joycodeLang: mergedJcLang },
+                $set: {
+                    updatedAt: now, assignmentLanguage: language, joycodeLevels: mergedJcLevels, joycodeLang: mergedJcLang,
+                    ...assignmentPatch,
+                },
             });
-            this.response.redirect = this.url('dtoj_lesson_prep_edit', {
+            if (!result.matchedCount) throw new ValidationError('pids', null, '课堂题单刚刚发生变化，请重新提交。');
+            this.response.redirect = trainingReturnUrl || this.url('dtoj_lesson_prep_edit', {
                 id: mergeTarget._id, query: { merged: '1' },
             });
             return;
@@ -4116,9 +4151,10 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             startAt: start, endAt: end, pids: source.pids,
             joycodeLevels: parsedJoycodeLevels, joycodeLang: cleanJoycodeLang,
             assignmentLanguage: language, trainingId: source.trainingId, trainingNodeId: source.trainingNodeId,
+            ...(fromHomework ? { problemAssignees } : {}),
             createdAt: now, updatedAt: now,
         });
-        this.response.redirect = this.url('dtoj_lesson_prep');
+        this.response.redirect = trainingReturnUrl || this.url('dtoj_lesson_prep');
     }
 }
 
@@ -4605,7 +4641,7 @@ export async function apply(ctx: Context) {
         if (!ObjectId.isValid(idText)) throw new ValidationError('fromLesson');
         const lesson = await lessonEditDoc(that.args.domainId, that, new ObjectId(idText));
         body.assignmentLanguage = await savedAssignmentLanguage(that.args.domainId, lesson);
-        body.assignmentFromLesson = body.assignmentLanguage ? lesson._id : null;
+        body.assignmentFromLesson = lesson._id;
         const beginAt = moment(lesson.startAt).tz(that.user.timeZone || 'Asia/Shanghai');
         const endAt = moment(lesson.endAt).tz(that.user.timeZone || 'Asia/Shanghai');
         body.homeworkPrefill = {
@@ -4729,7 +4765,10 @@ export async function apply(ctx: Context) {
         const tdoc = body?.tdoc;
         if (!tdoc || tdoc.rule !== 'homework') return;
         const canManage = canManageHomework(that, tdoc);
-        body.homeworkListUrl = that.url(assignmentTrainingRoute(that.request.query.fromTraining), { anchor: 'homework-history' });
+        const returnLanguage = assignmentLanguage(that.request.query.fromTraining)
+            || await savedAssignmentLanguage(tdoc.domainId, tdoc)
+            || 'cpp';
+        body.homeworkListUrl = that.url(assignmentTrainingRoute(returnLanguage), { anchor: 'homework-history' });
         body.hwCanCreateClassroomFromHomework = canManage && canManageGroups(that.user);
         body.classroomCreateUrl = that.url('dtoj_lesson_prep_new', {
             query: { fromHomework: tdoc.docId.toHexString() },
@@ -4968,10 +5007,13 @@ export async function apply(ctx: Context) {
         const domainId = that.domain._id;
         const fromLesson = that.request.body?.assignmentFromLesson;
         let sourceLanguage: AssignmentLanguage | undefined;
+        let sourceAssignees: Record<number, number[]> | undefined;
         if (!tid && fromLesson) {
             if (typeof fromLesson !== 'string' || !ObjectId.isValid(fromLesson)) throw new ValidationError('fromLesson');
             const lesson = await lessonEditDoc(domainId, that, new ObjectId(fromLesson));
             sourceLanguage = await savedAssignmentLanguage(domainId, lesson);
+            sourceAssignees = Object.fromEntries(Object.entries(lesson.problemAssignees || {})
+                .filter(([pid, selected]) => (lesson.pids || []).includes(+pid) && selected.length));
         }
         const requested = that.request.body?.assignmentLanguage;
         const language = sourceLanguage || (requested !== undefined || !tid ? requireAssignmentLanguage(requested) : undefined);
@@ -4979,6 +5021,7 @@ export async function apply(ctx: Context) {
             joycodeLevels: jcLevels,
             joycodeLang: jcLang,
             ...(language ? { assignmentLanguage: language } : {}),
+            ...(sourceAssignees ? { problemAssignees: sourceAssignees } : {}),
         };
         if (!tid) return;
         try {

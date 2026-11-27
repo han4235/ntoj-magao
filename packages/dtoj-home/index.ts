@@ -653,6 +653,13 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_blackbox', '/blackbox', DtojBlackboxHandler);
     ctx.Route('dtoj_farm', '/farm', DtojFarmHandler);
     ctx.Route('dtoj_problems', '/dtoj/p', DtojProblemHandler, PERM.PERM_VIEW_PROBLEM);
+    ctx.on('handler/before/ProblemMain#get', (handler) => {
+        const { query, querystring, json } = handler.request;
+        if (json || query.quick || query.pjax) return;
+        const target = handler.url('dtoj_problems');
+        handler.response.redirect = querystring ? `${target}?${querystring}` : target;
+        return 'cleanup';
+    });
     dropEarlierRoutes(ctx, ['/']);
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, titles);

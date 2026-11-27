@@ -379,8 +379,6 @@ interface CachedProblemCard {
     link: string | number;
     docId: number;
     hidden: boolean;
-    owner: number;
-    maintainers: number[];
     tags: string[];
     objective: boolean;
     kind: ProblemKind;
@@ -393,9 +391,10 @@ interface CachedProblemCard {
 }
 
 const TEACHING_TAGS = ['教学题', 'Python作品题', 'Turtle作品', 'Scratch作品题'];
+const HOMEWORK_COPY_PID = /^(?:hwpaper[0-9a-f]{34}|hwq\d+q\d+)$/;
 const PROBLEM_LIST_CACHE_TTL_MS = 60_000;
 const PROBLEM_LIST_PROJECTION = [
-    'docId', 'pid', 'title', 'owner', 'maintainer',
+    'docId', 'pid', 'title',
     'tag', 'hidden', 'difficulty', 'nSubmit', 'nAccept', 'config',
 ] as const;
 
@@ -430,18 +429,14 @@ function toCachedProblemCard(pdoc: any): CachedProblemCard {
     const kind: ProblemKind = theory ? 'theory' : teaching ? 'teaching' : 'programming';
     const origin = bankSources.find((item) => tags.some((name) => item.tags.test(name.trim())))
         || bankSources.find((item) => item.pid.test(pid));
-    const maintainers = Array.isArray(pdoc.maintainer)
-        ? pdoc.maintainer.map((id: unknown) => Number(id)).filter((id: number) => Number.isFinite(id))
-        : (typeof pdoc.maintainer === 'number' && Number.isFinite(pdoc.maintainer) ? [pdoc.maintainer] : []);
     return {
         title: pdoc.title,
         hang: title.startsWith('【'),
         pid,
-        link: pdoc.pid || pdoc.docId,
+        // 数字题号会被详情路由当成内部 ID，必须链接到这道题自己的 docId。
+        link: pdoc.pid && !Number.isSafeInteger(+pdoc.pid) ? pdoc.pid : pdoc.docId,
         docId: pdoc.docId,
         hidden: !!pdoc.hidden,
-        owner: Number(pdoc.owner) || 0,
-        maintainers,
         tags,
         objective,
         kind,
@@ -510,29 +505,24 @@ class DtojProblemHandler extends DtojDataHandler {
     @param('source', Types.String, true)
     @param('algorithm', Types.String, true)
     async get(domainId: string, page = 1, q = '', tag = '', diff = '', sort = '', tags = '', kind = '', source = '', algorithm = '') {
-        const uid = Number(this.user._id) || 0;
         const canViewHidden = this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN);
         const hookQuery: any = {};
         await this.ctx.parallel('problem/list', hookQuery, this, []);
         let cards: CachedProblemCard[];
         if (Object.keys(hookQuery).length > 0) {
-            if (!canViewHidden) {
-                hookQuery.$and = [
-                    ...(Array.isArray(hookQuery.$and) ? hookQuery.$and : []),
-                    {
-                        $or: [
-                            { hidden: false },
-                            { owner: this.user._id },
-                            { maintainer: this.user._id },
-                        ],
-                    },
-                ];
-            }
             const docs = await ProblemModel.getMulti(domainId, hookQuery, [...PROBLEM_LIST_PROJECTION] as any).toArray();
             cards = docs.map(toCachedProblemCard);
         } else {
             cards = await loadDomainProblemCards(domainId);
         }
+        // 目录卡片可缓存，但显示权限必须以当前题库数据为准。
+        const visibleIds = canViewHidden ? null : new Set((await ProblemModel.getMulti(domainId, {
+            $or: [
+                { hidden: { $in: [false, null] } },
+                { owner: this.user._id },
+                { maintainer: this.user._id },
+            ],
+        }, ['docId']).toArray()).map((doc) => doc.docId));
         const queryParts = q.trim().split(/\s+/).filter(Boolean);
         const selectedCategories = queryParts
             .filter((part) => part.startsWith('category:'))
@@ -552,9 +542,8 @@ class DtojProblemHandler extends DtojDataHandler {
         const activeSource = activeKind === 'programming' && sources.some((item) => item.id === source) ? source : '';
         const activeAlgorithm = activeKind === 'programming' && bankAlgorithms.has(algorithm) ? algorithm : '';
         const matched = cards.filter((card) => {
-            if (card.hidden && !canViewHidden && !(uid > 0 && (card.owner === uid || card.maintainers.includes(uid)))) {
-                return false;
-            }
+            if (HOMEWORK_COPY_PID.test(card.pid)) return false;
+            if (visibleIds && !visibleIds.has(card.docId)) return false;
             if (activeKind && card.kind !== activeKind) return false;
             if (wanted && card.level !== wanted) return false;
             if (tag && !card.tags.includes(tag)) return false;

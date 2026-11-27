@@ -2980,7 +2980,7 @@ async function saveObjectivePaper(
     domainId: string, paperPid: string, title: string,
     groupedProblems: Awaited<ReturnType<typeof homeworkObjectiveProblems>>,
     objectiveProblems: Awaited<ReturnType<typeof homeworkObjectiveProblems>>,
-    paperTag: string, uid: number, createdPaperIds: number[],
+    paperTag: string, uid: number, createdPaperIds: number[], hidden = true,
 ) {
     const sources: { title: string, content: string, answers: Record<string, unknown> }[] = [];
     const fileCopies: { sourceDocId: number, sourceName: string, targetName: string }[] = [];
@@ -3009,7 +3009,7 @@ async function saveObjectivePaper(
     const existingPaper = await ProblemModel.get(domainId, paperPid, ProblemModel.PROJECTION_PUBLIC, true);
     let paperDocId = existingPaper?.docId || 0;
     if (existingPaper) {
-        if (!existingPaper.hidden || existingPaper.content !== content
+        if ((hidden && !existingPaper.hidden) || existingPaper.content !== content
             || (existingPaper.config && existingPaper.config !== config)) {
             throw new ValidationError('pid', null, '试卷编号已被其他题目占用，请联系管理员处理。');
         }
@@ -3021,7 +3021,7 @@ async function saveObjectivePaper(
         const difficulty = groupedProblems.find((pdoc: any) => Number.isSafeInteger(pdoc.difficulty))?.difficulty;
         paperDocId = await ProblemModel.add(
             domainId, paperPid, title, content, uid, tags,
-            { hidden: true, ...(difficulty ? { difficulty } : {}) },
+            { hidden, ...(difficulty ? { difficulty } : {}) },
         );
         createdPaperIds.push(paperDocId);
     }
@@ -3040,8 +3040,9 @@ async function saveObjectivePaper(
             await ProblemModel.addAdditionalFile(domainId, paperDocId, file.targetName, '', uid, true);
         }
     }
+    if (!hidden && existingPaper?.hidden) await ProblemModel.edit(domainId, paperDocId, { hidden: false });
     const verifiedPaper = await ProblemModel.get(domainId, paperDocId, ProblemModel.PROJECTION_PUBLIC, true);
-    if (!verifiedPaper || !verifiedPaper.hidden || verifiedPaper.title !== title
+    if (!verifiedPaper || !!verifiedPaper.hidden !== hidden || verifiedPaper.title !== title
         || verifiedPaper.content !== content || verifiedPaper.config !== config) {
         throw new ValidationError('pid', null, '合成试卷保存后校验失败，请稍后重试。');
     }
@@ -3164,7 +3165,7 @@ class DtojHomeworkObjectivePaperHandler extends DtojDataHandler {
                 const title = truncateUtf8(`${tdoc.title}${titleSuffix}`, 240);
                 const paperDocId = await saveObjectivePaper(
                     domainId, objectivePaperPid(tid, group.pids), title, groupedProblems,
-                    objectiveProblems, '作业理论试卷', this.user._id, createdPaperIds,
+                    objectiveProblems, '作业理论试卷', this.user._id, createdPaperIds, false,
                 );
                 paperDocIds.push(paperDocId);
             }
@@ -3242,12 +3243,12 @@ async function selectedObjectiveProblemIds(
             }, { noRefs: true, lineWidth: -1 });
             let questionDoc = await ProblemModel.get(domainId, questionPid, ProblemModel.PROJECTION_PUBLIC, true);
             if (questionDoc) {
-                if (!questionDoc.hidden || questionDoc.title !== questionTitle
+                if (questionDoc.title !== questionTitle
                     || questionDoc.content !== questionContent || questionDoc.config !== questionConfig) {
                     throw new ValidationError('questions');
                 }
             } else {
-                const meta: { hidden: boolean, difficulty?: number } = { hidden: true };
+                const meta: { hidden: boolean, difficulty?: number } = { hidden: false };
                 if (typeof source.difficulty === 'number') meta.difficulty = source.difficulty;
                 const questionDocId = await ProblemModel.add(
                     domainId, questionPid, questionTitle, questionContent, uid,
@@ -3273,6 +3274,7 @@ async function selectedObjectiveProblemIds(
                 if (!await StorageModel.exists(targetPath)) await StorageModel.copy(sourcePath, targetPath);
                 await ProblemModel.addAdditionalFile(domainId, questionDoc.docId, filename, '', uid, true);
             }
+            if (questionDoc.hidden) await ProblemModel.edit(domainId, questionDoc.docId, { hidden: false });
             pids.push(questionDoc.docId);
         }
     }

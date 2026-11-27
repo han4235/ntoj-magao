@@ -6,6 +6,7 @@ from pathlib import Path
 
 from app.ojimport_spec import (
     extract_official_difficulty,
+    normalize_problem_title,
     strip_official_difficulty_marker,
     validate_programming_difficulty,
 )
@@ -42,8 +43,8 @@ def normalize_python_item(item) -> tuple[dict, list[str]]:
     if not isinstance(item, dict):
         return {}, ['题目不是对象']
     issues: list[str] = []
-    yaml_title = str(item.get('yaml_title') or item.get('title') or '').strip()
-    heading = str(item.get('heading') or yaml_title).strip()
+    yaml_title = normalize_problem_title(str(item.get('yaml_title') or item.get('title') or ''))
+    heading = normalize_problem_title(str(item.get('heading') or yaml_title))
     if not yaml_title or not heading:
         issues.append('yaml_title 和 heading 不能为空')
     if len(yaml_title) > 120:

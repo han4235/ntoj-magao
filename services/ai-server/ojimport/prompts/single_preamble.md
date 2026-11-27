@@ -37,7 +37,7 @@
 
 - Step 03：先按 `steps/03-gesp.md` 识别竞赛来源，确定 `contest_type`、`gesp_level`、`primary_tag`、`tags`；**写出完整 `std_cpp` 后**，以实际跑通的标程解法为准（若输入顶部出现 `【原站参考标签：…】` 仅作初评辅助参考，切勿抄进题面，也不要盲信与标程解法不符的原站标签），确定唯一核心细粒度主考点 `primary_tag` 及 `tags`，再结合标程实际算法复杂度、思维拐点与实现细节给出 `difficulty_reason` 和 `difficulty`（1~7，即 OJ 难度：1=入门 / 2=普及− / 3=普及/提高− / 4=普及+/提高 / 5=提高+/省选− / 6=省选/NOI− / 7=NOI/NOI+/CTSC；严禁把 GESP 等级直接当 OJ 难度，GESP 1~8 级真题绝大多数分布在 1~4）。若输入顶部出现 `【原站官方难度：X】`，这是抓取元数据，采信其档位但**不得**抄进 `description`。
 - 若来源明确是 CSP-J / CSP-S / NOIP / 省选 / NOI 官方题，`contest_type` 填对应竞赛名、`gesp_level` 填 `null`；CSP-J/S 官方真题须含对应竞赛标签与 `官方真题`。若题目核心算法已超出 GESP 八级考纲（如线段树、树状数组、树链剖分、状压/数位DP、强连通分量、网络流、KMP/字典树/AC自动机、扩展欧几里得/矩阵快速幂/博弈论等），设 `contest_type: "超纲"`、`gesp_level: null`，不强贴 GESP 等级标签。其余 GESP 1~8 级考纲内题目填 `contest_type: "GESP"` 并按 GESP 规则定 `gesp_level`（1~8）。
-- Step 05：`yaml_title` / `heading` 均只写 `中文标题(英文原标题)`，**不带** `GESP X级｜` 前缀；`primary_tag` 与 `tags` **严格限定在 `steps/05-config.md` 的 5 阶段细粒度标准词表内（禁止自造新词）**，`primary_tag` 填最核心的 1 个细粒度标签并排在 `tags` 第 1 位（服务端会自动补齐所属大类并剔除冗余底层语法噪音）。
+- Step 05：`yaml_title` / `heading` 均只写纯净题名（外文题写 `中文标题(英文原标题)`），**不带** `[语言月赛 202604]`、`[CSP-J 2024]`、`【GESP202509三级】`、`GESP X级｜` 或纯题号前缀（仅保留 `【模板】` 题型提示与 `Hard/Easy Version`、`加强版`、`II` 等实质版本后缀，去掉 `（民间数据）`/`（官方数据）` 等噪音后缀）；`primary_tag` 与 `tags` **严格限定在 `steps/05-config.md` 的 5 阶段细粒度标准词表内（禁止自造新词）**，`primary_tag` 填最核心的 1 个细粒度标签并排在 `tags` 第 1 位（服务端会自动补齐所属大类并剔除冗余底层语法噪音）。
 - Step 04~05：题面字段与 `steps/04-problem.md`、`05-config.md` 一致。
 - Step 07：测试点划分照题面（详见 `steps/07-testdata.md`、`05-config.md`）：
   - 题面写明「共 N 个测试点」及分值/性质 → `total_cases: N`，`subtasks` 逐点对应题面（如 `[{"score":30,"cases":"1-3"},{"score":70,"cases":"4-10"}]`），`mkin_h` 分支也按此重写；

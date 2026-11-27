@@ -193,7 +193,6 @@ def open_cancellable(
                 _make_https_conn,
                 req,
                 context=self._context,
-                check_hostname=self._check_hostname,
             )
 
     opener = urllib.request.build_opener(_CancellableHTTPHandler(), _CancellableHTTPSHandler())

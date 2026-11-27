@@ -311,6 +311,39 @@
     white-space: nowrap;
   }
   .dtoj-prob-badge.is-official { background: #fef3c7; color: #92400e; }
+  .dtoj-prob-badge.is-new {
+    padding: 0 2px 0 0;
+    color: #b91c1c;
+    font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', Georgia, serif;
+    font-size: 13px;
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    filter: drop-shadow(0 0 2px #ef444466);
+  }
+  @supports (background-clip: text) {
+    .dtoj-prob-badge.is-new {
+      background: linear-gradient(120deg, #991b1b, #dc2626, #b91c1c, #991b1b);
+      background-size: 220% 100%;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-stroke: 0.25px #991b1b55;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dtoj-prob-badge.is-new { animation: dtoj-new-problem-shimmer 1.25s ease-in-out infinite; }
+  }
+  @keyframes dtoj-new-problem-shimmer {
+    0%, 100% {
+      background-position: 0% 50%;
+      transform: scale(1);
+    }
+    50% {
+      background-position: 100% 50%;
+      transform: scale(1.13);
+      filter: brightness(1.28) drop-shadow(0 0 5px #ef4444b3);
+    }
+  }
   .dtoj-prob-badge.is-gesp { background: #e7eefb; color: var(--brand-deep); }
   .dtoj-prob-badge.is-csp-j { background: #dcfce7; color: #166534; }
   .dtoj-prob-badge.is-csp-s { background: #e0e7ff; color: #3730a3; }
@@ -936,6 +969,7 @@
                           {% else %}
                           <span class="is-locked" title="请先点击「参加训练计划」">{{ item.title }}</span>
                           {% endif %}
+                          {% if item.isNew %}<span class="dtoj-prob-badge is-new" aria-label="新题">new</span>{% endif -%}
                           {% if item.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif -%}
                           {% if item.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ item.problemGespTag }}</span>{% endif -%}
                           {% if item.examBadges %}{% for b in item.examBadges %}<span class="dtoj-prob-badge is-{{ b.tone }}">{{ b.label }}</span>{% endfor %}{% endif %}

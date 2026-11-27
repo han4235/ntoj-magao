@@ -1025,6 +1025,8 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
             else if (mark.tried) progPids.add(+pid);
         }
         const doneNids = new Set<number>();
+        const now = Date.now();
+        const newProblemWindowMs = 15 * 24 * 60 * 60 * 1000;
         const chapters = dag.map((node, index) => {
             const total = (node.pids || []).length;
             const nodeLessons = lessonsByNode.get(+node._id) || [];
@@ -1072,6 +1074,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 problems: (node.pids || []).map((pid) => {
                     const pdoc = pdict[pid];
                     const missing = !pdoc?.docId;
+                    const problemAgeMs = missing ? Infinity : now - pdoc._id.getTimestamp().getTime();
                     const mine = markOfStatus(psdict[pid]);
                     const tried = missing ? 0 : (pdoc.nSubmit || 0);
                     const accepted = missing ? 0 : (pdoc.nAccept || 0);
@@ -1087,6 +1090,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                         missing,
                         difficulty: !missing && typeof pdoc.difficulty === 'number' && pdoc.difficulty > 0 ? pdoc.difficulty : null,
                         level: !missing ? luoguLevel(pdoc.difficulty) : '',
+                        isNew: problemAgeMs >= 0 && problemAgeMs <= newProblemWindowMs,
                         isOfficial,
                         problemGespTag,
                         examBadges,

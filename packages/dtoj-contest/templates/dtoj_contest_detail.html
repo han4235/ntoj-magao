@@ -313,7 +313,7 @@
           <div class="dtoj-race-side-card dtoj-race-side-info">
           <h2>比赛信息</h2>
           {% if contest.attended %}
-          <p class="dtoj-race-attended">已参加</p>
+          <p class="dtoj-race-attended">{% if contest.finishedEarly %}已交卷完赛{% else %}已参加{% endif %}</p>
           {% if contest.canPause %}
             {% if contest.paused %}
             <form method="post" action="{{ url('dtoj_contest_detail', tid=contest.id) }}" style="margin: 0 0 10px;">
@@ -326,6 +326,12 @@
               <button class="dtoj-race-join" type="submit">暂停计时</button>
             </form>
             {% endif %}
+          {% endif %}
+          {% if contest.canFinishEarly %}
+          <form method="post" action="{{ url('dtoj_contest_detail', tid=contest.id) }}" style="margin: 0 0 10px;" onsubmit="return confirm('确认提前交卷吗？交卷后本场成绩将锁定，后续运行不再计入比赛成绩。');">
+            <input type="hidden" name="operation" value="early_end">
+            <button class="dtoj-race-join" type="submit" style="background: #15803d;">提前交卷</button>
+          </form>
           {% endif %}
           {% if contest.paused %}
           <p class="dtoj-race-help">暂停中，继续计时后才能进入题目。</p>

@@ -53,7 +53,8 @@ import {
     mergedPids, mergedWindow, pickMergeTarget,
 } from './homeworkMerge';
 import {
-    DtojJoycodeCatalogHandler, DtojJoycodeContestContextHandler, DtojJoycodeUnlocksHandler,
+    DtojJoycodeActiveContestHandler, DtojJoycodeCatalogHandler, DtojJoycodeContestContextHandler,
+    DtojJoycodeContestFinishHandler, DtojJoycodeUnlocksHandler,
     evaluateJoycodeLevel,
     fetchJoycodeCatalog, fetchJoycodeProgress, hasPassedAllJoycodeLevels, joycodeIntegrationConfigured,
     joycodeLangLabel, joycodeLevelLaunchUrl, normalizeJoycodeLang, parseJoycodeLevelIds,
@@ -4498,6 +4499,8 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_joycode_catalog', '/dtoj/joycode/catalog', DtojJoycodeCatalogHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_joycode_unlocks', '/joycode-sso/unlocks', DtojJoycodeUnlocksHandler);
     ctx.Route('dtoj_joycode_contest_context', '/joycode-sso/contest-context', DtojJoycodeContestContextHandler);
+    ctx.Route('dtoj_joycode_active_contest', '/joycode-sso/active-contest', DtojJoycodeActiveContestHandler);
+    ctx.Route('dtoj_joycode_contest_finish', '/joycode-sso/contest-finish', DtojJoycodeContestFinishHandler);
 
     // 课件系统据此确认来访者身份，见 DtojOjSessionHandler
     ctx.Route('dtoj_oj_session', '/oj-session', DtojOjSessionHandler);

@@ -458,6 +458,8 @@ class DtojContestDetailHandler extends DtojDataHandler {
                 allowPause: !!tdoc.allowPause,
                 paused,
                 canPause: !!tdoc.allowPause && !!tsdoc?.attend && !ContestModel.isDone(tdoc, tsdoc),
+                finishedEarly: !!(tsdoc?.endAt && new Date(tsdoc.endAt) <= new Date() && new Date(tsdoc.endAt) < tdoc.endAt),
+                canFinishEarly: !!tsdoc?.attend && !ContestModel.isNotStarted(tdoc) && !ContestModel.isDone(tdoc, tsdoc) && tdoc.rule !== 'homework',
                 running: !!tsdoc?.attend && ContestModel.isOngoing(tdoc, tsdoc),
                 started: !!tsdoc?.startAt,
                 rated: !!tdoc.rated,
@@ -536,6 +538,32 @@ class DtojContestDetailHandler extends DtojDataHandler {
             + Math.max(0, now - new Date(tsdoc.pauseAt).getTime());
         await ContestModel.setStatus(domainId, tid, this.user._id, { pausedTotal }, { pauseAt: '' });
         this.back();
+    }
+
+    @param('tid', Types.ObjectId)
+    async postEarlyEnd(domainId: string, tid: ObjectId) {
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const tdoc = await this.loadContest(domainId, tid);
+        if (tdoc.rule === 'homework') throw new ContestNotFoundError(domainId, tid);
+        const tsdoc = await ContestModel.getStatus(domainId, tid, this.user._id);
+        if (!tsdoc?.attend) throw new ContestNotAttendedError(domainId, tid);
+        if (ContestModel.isNotStarted(tdoc) || ContestModel.isDone(tdoc, tsdoc)) throw new ContestNotLiveError(domainId, tid);
+        const now = new Date();
+        const $set: Record<string, any> = {
+            endAt: now,
+            ...(tsdoc.startAt ? {} : { startAt: now }),
+        };
+        let $unset: Record<string, any> | undefined;
+        if (tsdoc.pauseAt) {
+            $set.pausedTotal = (Number(tsdoc.pausedTotal) || 0)
+                + Math.max(0, now.getTime() - new Date(tsdoc.pauseAt).getTime());
+            $unset = { pauseAt: '' };
+        }
+        await ContestModel.setStatus(domainId, tid, this.user._id, $set, $unset);
+        const nextTsdoc = { ...tsdoc, ...$set };
+        if ($unset) delete nextTsdoc.pauseAt;
+        const canBoard = ContestModel.canShowScoreboard.call({ user: this.user, tsdoc: nextTsdoc }, tdoc, true);
+        this.response.redirect = this.url(canBoard ? 'contest_scoreboard' : 'dtoj_contest_detail', { tid });
     }
 }
 

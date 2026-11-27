@@ -117,12 +117,12 @@
       <li class="menu__item"><a class="menu__link" href="{{ url('contest_problemlist', tid=tdoc.docId) }}">
         <span class="icon icon-unordered_list"></span> {{ _('Problem List') }}
       </a></li>
-      {% if page_name == 'contest_detail' and tsdoc.attend and model.contest.isOngoing(tdoc, tsdoc) and tdoc.rule !== 'homework' %}
+      {% if (page_name == 'contest_detail' or page_name == 'contest_problemlist') and tsdoc.attend and not model.contest.isNotStarted(tdoc) and not model.contest.isDone(tdoc, tsdoc) and tdoc.rule !== 'homework' %}
       <li class="menu__item">
-        <form action="{{ url('contest_detail', tid=tdoc.docId) }}" method="POST" onsubmit='return confirm({{ _("Confirm end contest early? You will not be able to submit after this.")|json|safe }});'>
+        <form action="{{ url('dtoj_contest_detail', tid=tdoc.docId) }}" method="POST" onsubmit='return confirm("确认提前交卷吗？交卷后本场成绩将锁定，后续运行不再计入比赛成绩。");'>
           <input type="hidden" name="operation" value="early_end">
           <button class="menu__link" type="submit">
-            <span class="icon icon-delete"></span> {{ _('End Contest Early') }}
+            <span class="icon icon-check"></span> 提前交卷
           </button>
         </form>
       </li>

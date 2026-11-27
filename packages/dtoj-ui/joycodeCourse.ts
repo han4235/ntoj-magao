@@ -299,25 +299,58 @@ export class DtojJoycodeUnlocksHandler extends Handler {
     }
 }
 
+function verifyJoycodeSecret(handler: Handler): ReturnType<typeof joycodeIntegrationConfig> {
+    const config = joycodeIntegrationConfig();
+    if (!config) {
+        jsonReply(handler, 503, { ok: false, message: 'Joycode integration not configured' });
+        return null;
+    }
+    const supplied = String(handler.request.headers['x-joycode-sso-secret'] || '');
+    const expected = Buffer.from(config.secret);
+    const actual = Buffer.from(supplied);
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        jsonReply(handler, 401, { ok: false });
+        return null;
+    }
+    return config;
+}
+
+function contestUrlsFor(
+    handler: Handler,
+    targetDomain: string,
+    tidHex: string,
+    canOpenProblemList: boolean,
+    showBoard: boolean,
+) {
+    const serverUrl = resolveHydroOrigin(
+        String(SystemModel.get('server.url') || ''),
+        process.env.HYDRO_PUBLIC_URL,
+        String(handler.request.host || ''),
+        String(handler.request.headers['x-forwarded-proto'] || ''),
+    );
+    const prefix = targetDomain === 'system' ? '' : `/d/${targetDomain}`;
+    const urlOf = (path: string) => `${serverUrl}${prefix}${path}`;
+    return {
+        detail: urlOf(`/contest/${tidHex}`),
+        problems: urlOf(canOpenProblemList ? `/contest/${tidHex}/problems` : `/contest/${tidHex}?part=problems`),
+        scoreboard: showBoard ? urlOf(`/contest/${tidHex}/scoreboard`) : '',
+    };
+}
+
+function parseOjUidParam(raw: unknown): number {
+    const str = Array.isArray(raw) ? String(raw[0] || '') : String(raw ?? '');
+    if (!/^\d+$/.test(str)) return 0;
+    const uid = Number(str);
+    return Number.isSafeInteger(uid) && uid > 0 ? uid : 0;
+}
+
 export class DtojJoycodeContestContextHandler extends Handler {
     noCheckPermView = true;
     notUsage = true;
 
     async get({ domainId: routeDomain }: { domainId: string }) {
         noStore(this);
-        const config = joycodeIntegrationConfig();
-        if (!config) {
-            jsonReply(this, 503, { ok: false, message: 'Joycode integration not configured' });
-            return;
-        }
-
-        const supplied = String(this.request.headers['x-joycode-sso-secret'] || '');
-        const expected = Buffer.from(config.secret);
-        const actual = Buffer.from(supplied);
-        if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-            jsonReply(this, 401, { ok: false });
-            return;
-        }
+        if (!verifyJoycodeSecret(this)) return;
 
         const rawTid = Array.isArray(this.request.query.tid)
             ? String(this.request.query.tid[0] || '')
@@ -325,18 +358,11 @@ export class DtojJoycodeContestContextHandler extends Handler {
         const rawDomain = Array.isArray(this.request.query.domainId)
             ? String(this.request.query.domainId[0] || '')
             : String(this.request.query.domainId || '');
-        const rawUid = Array.isArray(this.request.query.ojUid)
-            ? String(this.request.query.ojUid[0] || '')
-            : String(this.request.query.ojUid || '');
+        const ojUid = parseOjUidParam(this.request.query.ojUid);
 
         const targetDomain = (rawDomain.trim() || routeDomain || 'system');
-        if (!CONTEST_ID_RE.test(rawTid) || !DOMAIN_ID_RE.test(targetDomain) || !/^\d+$/.test(rawUid)) {
+        if (!CONTEST_ID_RE.test(rawTid) || !DOMAIN_ID_RE.test(targetDomain) || !ojUid) {
             jsonReply(this, 400, { ok: false, message: 'Invalid contest context parameters' });
-            return;
-        }
-        const ojUid = Number(rawUid);
-        if (!Number.isSafeInteger(ojUid) || ojUid <= 0) {
-            jsonReply(this, 400, { ok: false, message: 'Invalid ojUid' });
             return;
         }
 
@@ -390,6 +416,7 @@ export class DtojJoycodeContestContextHandler extends Handler {
 
         const done = ContestModel.isDone(tdoc, tsdoc);
         const ongoing = ContestModel.isOngoing(tdoc, tsdoc);
+        const finishedEarly = !!(tsdoc?.endAt && new Date(tsdoc.endAt) <= now);
         const canSubmit = attended && !paused && ongoing;
         const phase = notStarted ? 'not_started' : (done ? 'ended' : 'live');
         const pausedMs = ContestModel.pausedTime(tsdoc, now.getTime());
@@ -398,18 +425,8 @@ export class DtojJoycodeContestContextHandler extends Handler {
             ? ContestModel.personalEndAt(tdoc, tsdoc, now.getTime())
             : null;
         const effectiveEndAt = (personalEnd || tdoc.endAt).toISOString();
-
-        const serverUrl = resolveHydroOrigin(
-            String(SystemModel.get('server.url') || ''),
-            process.env.HYDRO_PUBLIC_URL,
-            String(this.request.host || ''),
-            String(this.request.headers['x-forwarded-proto'] || ''),
-        );
-        const tidHex = tid.toHexString();
-        const prefix = targetDomain === 'system' ? '' : `/d/${targetDomain}`;
-        const urlOf = (path: string) => `${serverUrl}${prefix}${path}`;
-        const canOpenProblemList = (attended || done) && !notStarted;
         const showBoard = ContestModel.canShowScoreboard.call({ user: udoc, tsdoc }, tdoc, true);
+        const canOpenProblemList = (attended || done) && !notStarted && !paused;
 
         jsonReply(this, 200, {
             ok: true,
@@ -417,6 +434,7 @@ export class DtojJoycodeContestContextHandler extends Handler {
             canSubmit,
             paused,
             allowPause: !!tdoc.allowPause,
+            finishedEarly,
             phase,
             reason,
             title: String(tdoc.title || ''),
@@ -425,11 +443,153 @@ export class DtojJoycodeContestContextHandler extends Handler {
             effectiveStartAt,
             effectiveEndAt,
             pausedMs,
-            urls: {
-                detail: urlOf(`/contest/${tidHex}`),
-                problems: urlOf(canOpenProblemList ? `/contest/${tidHex}/problems` : `/contest/${tidHex}?part=problems`),
-                scoreboard: showBoard ? urlOf(`/contest/${tidHex}/scoreboard`) : '',
+            urls: contestUrlsFor(this, targetDomain, tid.toHexString(), canOpenProblemList, showBoard),
+        });
+    }
+}
+
+export class DtojJoycodeActiveContestHandler extends Handler {
+    noCheckPermView = true;
+    notUsage = true;
+
+    async get() {
+        noStore(this);
+        if (!verifyJoycodeSecret(this)) return;
+        const ojUid = parseOjUidParam(this.request.query.ojUid);
+        if (!ojUid) {
+            jsonReply(this, 400, { ok: false, message: 'Invalid ojUid' });
+            return;
+        }
+
+        const now = new Date();
+        const TYPE_CONTEST = 30;
+        const candidates = await db.collection('document').find({
+            docType: TYPE_CONTEST,
+            rule: 'joycode',
+            beginAt: { $lte: now },
+            $or: [{ endAt: { $gt: now } }, { allowPause: true }],
+        } as any).sort({ beginAt: -1 }).limit(100).toArray();
+
+        let matched: { tdoc: any, tsdoc: any } | null = null;
+        if (candidates.length) {
+            const statuses = await db.collection('document.status').find({
+                docType: TYPE_CONTEST,
+                uid: ojUid,
+                attend: 1,
+                docId: { $in: candidates.map((c) => c.docId) },
+            } as any).toArray();
+            const statusByKey = new Map<string, any>();
+            for (const s of statuses) {
+                statusByKey.set(`${s.domainId}:${s.docId.toHexString()}`, s);
+            }
+            for (const tdoc of candidates) {
+                const tsdoc = statusByKey.get(`${tdoc.domainId}:${tdoc.docId.toHexString()}`);
+                if (!tsdoc?.attend) continue;
+                if (!ContestModel.isNotStarted(tdoc) && !ContestModel.isDone(tdoc, tsdoc)) {
+                    matched = { tdoc, tsdoc };
+                    break;
+                }
+            }
+        }
+
+        if (!matched) {
+            jsonReply(this, 200, { ok: true, locked: false, contest: null });
+            return;
+        }
+
+        const { tdoc, tsdoc } = matched;
+        const tidHex = tdoc.docId.toHexString();
+        const paused = ContestModel.isPaused(tdoc, tsdoc);
+        const personalEnd = (tdoc.allowPause || tdoc.duration)
+            ? ContestModel.personalEndAt(tdoc, tsdoc, now.getTime())
+            : null;
+        const levelIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
+        const udoc = await UserModel.getById(tdoc.domainId, ojUid).catch(() => null);
+        const showBoard = udoc ? ContestModel.canShowScoreboard.call({ user: udoc, tsdoc }, tdoc, true) : false;
+
+        jsonReply(this, 200, {
+            ok: true,
+            locked: true,
+            contest: {
+                contestId: tidHex,
+                domainId: tdoc.domainId,
+                title: String(tdoc.title || ''),
+                paused,
+                effectiveEndAt: (personalEnd || tdoc.endAt).toISOString(),
+                firstLevelId: levelIds[0] || '',
+                requiredLang: normalizeJoycodeLang(tdoc.joycodeLang),
+                urls: contestUrlsFor(this, tdoc.domainId, tidHex, !paused, showBoard),
             },
+        });
+    }
+}
+
+export class DtojJoycodeContestFinishHandler extends Handler {
+    noCheckPermView = true;
+    notUsage = true;
+
+    async post({ domainId: routeDomain }: { domainId: string }) {
+        noStore(this);
+        if (!verifyJoycodeSecret(this)) return;
+
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const rawTid = String(body.tid ?? '').trim();
+        const rawDomain = String(body.domainId ?? '').trim();
+        const targetDomain = rawDomain || routeDomain || 'system';
+        const ojUid = parseOjUidParam(body.ojUid);
+        if (!CONTEST_ID_RE.test(rawTid) || !DOMAIN_ID_RE.test(targetDomain) || !ojUid) {
+            jsonReply(this, 400, { ok: false, message: 'Invalid contest finish parameters' });
+            return;
+        }
+
+        const tid = new ObjectId(rawTid);
+        const tdoc = await ContestModel.get(targetDomain, tid).catch(() => null);
+        if (!tdoc || tdoc.rule !== 'joycode') {
+            jsonReply(this, 404, { ok: false, message: '比赛不存在' });
+            return;
+        }
+
+        const tsdoc = await ContestModel.getStatus(targetDomain, tid, ojUid);
+        if (!tsdoc?.attend) {
+            jsonReply(this, 403, { ok: false, message: '尚未参加该比赛，无法交卷' });
+            return;
+        }
+        if (ContestModel.isNotStarted(tdoc)) {
+            jsonReply(this, 400, { ok: false, message: '比赛尚未开始' });
+            return;
+        }
+
+        const nextTsdoc = { ...tsdoc };
+        if (!ContestModel.isDone(tdoc, tsdoc)) {
+            const now = new Date();
+            const $set: Record<string, any> = {
+                endAt: now,
+                ...(tsdoc.startAt ? {} : { startAt: now }),
+            };
+            let $unset: Record<string, any> | undefined;
+            if (tsdoc.pauseAt) {
+                $set.pausedTotal = (Number(tsdoc.pausedTotal) || 0)
+                    + Math.max(0, now.getTime() - new Date(tsdoc.pauseAt).getTime());
+                $unset = { pauseAt: '' };
+                delete nextTsdoc.pauseAt;
+                nextTsdoc.pausedTotal = $set.pausedTotal;
+            }
+            if (!tsdoc.startAt) nextTsdoc.startAt = now;
+            nextTsdoc.endAt = now;
+            await ContestModel.setStatus(targetDomain, tid, ojUid, $set, $unset);
+        }
+
+        const udoc = await UserModel.getById(targetDomain, ojUid).catch(() => null);
+        const showBoard = udoc
+            ? ContestModel.canShowScoreboard.call({ user: udoc, tsdoc: nextTsdoc }, tdoc, true)
+            : ContestModel.RULES.joycode.showScoreboard(tdoc, new Date());
+        const finishedAt = (nextTsdoc.endAt ? new Date(nextTsdoc.endAt) : new Date()).toISOString();
+
+        jsonReply(this, 200, {
+            ok: true,
+            finished: true,
+            finishedAt,
+            urls: contestUrlsFor(this, targetDomain, tid.toHexString(), true, showBoard),
         });
     }
 }

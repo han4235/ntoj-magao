@@ -1009,7 +1009,7 @@
           {% for c in learning %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">{% if language == 'python' %}暂无正在学习的 Python 课程。加入课程并开始练习后，进度会显示在这里。{% elif language == 'scratch' %}暂无正在学习的 Scratch 课程。报名一门课后，进度会显示在这里。{% else %}暂无正在学习的 C++ 课程。加入课程并开始练习后，进度会显示在这里。{% endif %}</p>{% endfor %}
         </div>
       </section>
-      <section class="dtoj-train-block">
+      <section class="dtoj-train-block" hidden>
         <div class="dtoj-train-kicker">
           <h2>热门课程</h2>
           <span class="dtoj-train-pick">精选</span>

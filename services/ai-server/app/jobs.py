@@ -8,6 +8,7 @@ import time
 import uuid
 from pathlib import Path
 
+from app.cancel import CancelToken, JobCancelledError
 from app.hydro_import import make_zip, post_scratch_samples, post_zip
 from app.hydro_session import mint_import_sid, revoke_import_sid
 from app.llm import LlmClient
@@ -18,6 +19,8 @@ from app.solution_spec import bundle_missing as solution_bundle_missing
 from app.training import classify, read_problems
 
 JOBS: dict[str, dict] = {}
+CANCEL_TOKENS: dict[str, CancelToken] = {}
+ACTIVE_TASKS: dict[str, asyncio.Task] = {}
 ROOT = Path(os.environ.get('JOB_DATA_DIR', '/tmp/ai-jobs'))
 QUEUE: asyncio.Queue | None = None
 
@@ -89,11 +92,21 @@ def can_resume_job(job: dict) -> bool:
     return (work_root / 'model_input.md').is_file()
 
 
+def _cancel_token(job_id: str) -> CancelToken:
+    token = CANCEL_TOKENS.get(job_id)
+    if token is None:
+        token = CancelToken()
+        CANCEL_TOKENS[job_id] = token
+    return token
+
+
 def _job_llm(job: dict) -> LlmClient:
     def report_fallback(previous: str, following: str, reason: str) -> None:
         job['logs'].append(f'模型调用失败，降级尝试：{previous} → {following}（{reason}）')
 
-    client = LlmClient(job.get('model', ''), on_fallback=report_fallback)
+    job_id = str(job.get('id') or '')
+    token = _cancel_token(job_id) if job_id else None
+    client = LlmClient(job.get('model', ''), on_fallback=report_fallback, cancel_token=token)
     job['primaryModel'] = client.primary_model()
     return client
 
@@ -113,6 +126,8 @@ async def resume_job(job_id: str, model: str = '__keep__') -> dict:
         if QUEUE is None:
             QUEUE = asyncio.Queue()
             asyncio.create_task(_worker())
+        job.pop('cancel', None)
+        CANCEL_TOKENS[job_id] = CancelToken()
         job['logs'].append('继续任务：沿用原来的材料，一次写完全部章节')
         job['errors'] = []
         job['status'] = 'queued'
@@ -135,6 +150,8 @@ async def resume_job(job_id: str, model: str = '__keep__') -> dict:
     job['logs'].append('继续尝试：复用已保存的 model_input.md、模型回复和已完成题型题包')
     if previous_errors:
         job['logs'].append('上次失败原因：' + '；'.join(previous_errors))
+    job.pop('cancel', None)
+    CANCEL_TOKENS[job_id] = CancelToken()
     job['errors'] = []
     job['status'] = 'queued'
     job['primaryModel'] = LlmClient(job.get('model', '')).primary_model()
@@ -284,12 +301,18 @@ def cancel_job(job_id: str) -> dict:
     if not job:
         raise LookupError('任务不存在或 ai-server 重启后任务记录已失效')
     if job.get('status') not in ('queued', 'running'):
-        raise ValueError('只有排队或进行中的任务可以终止')
+        raise ValueError('只有排队或进行中的任务可以取消')
     job['cancel'] = True
     job['status'] = 'failed'
-    job['errors'] = ['任务已终止']
-    job['logs'].append('已终止：不再采用这次生成的结果')
+    job['errors'] = ['任务已取消']
+    job['logs'].append('已取消：正在中止当前 AI 模型请求并停止任务')
     _persist_job(job)
+    token = CANCEL_TOKENS.get(job_id)
+    if token is not None:
+        token.cancel()
+    task = ACTIVE_TASKS.get(job_id)
+    if task is not None and not task.done():
+        task.cancel()
     return job
 
 
@@ -301,13 +324,38 @@ async def _worker():
             continue
         if job.get('cancel'):
             job['status'] = 'failed'
-            job['errors'] = ['任务已终止']
+            job['errors'] = ['任务已取消']
             _persist_job(job)
             continue
         job['status'] = 'running'
         resume = bool(job.pop('resumeAttempt', False))
         job.pop('resumeRequested', None)
         _persist_job(job)
+        CANCEL_TOKENS[job_id] = CancelToken()
+        task = asyncio.create_task(_execute_job(job_id, job, resume))
+        ACTIVE_TASKS[job_id] = task
+        try:
+            await task
+        except asyncio.CancelledError:
+            if not task.cancelled() and not job.get('cancel'):
+                task.cancel()
+                raise
+            job['status'] = 'failed'
+            job['errors'] = ['任务已取消']
+        except JobCancelledError:
+            job['status'] = 'failed'
+            job['errors'] = ['任务已取消']
+        finally:
+            ACTIVE_TASKS.pop(job_id, None)
+            CANCEL_TOKENS.pop(job_id, None)
+            if job.get('cancel'):
+                job['status'] = 'failed'
+                job['errors'] = ['任务已取消']
+            _persist_job(job)
+
+
+async def _execute_job(job_id: str, job: dict, resume: bool) -> None:
+    for _ in (0,):
         try:
             if job['skill'] == 'scratch_course_script':
                 skill = get_skill(job['skill'])
@@ -664,14 +712,13 @@ async def _worker():
                     except Exception as e:
                         job['errors'].append(f'step12 归类失败: {e}')
             job['status'] = 'done' if imported or not base else 'failed'
+        except (asyncio.CancelledError, JobCancelledError):
+            raise
         except Exception as e:
+            if job.get('cancel'):
+                raise JobCancelledError('任务已取消') from e
             job['status'] = 'failed'
             job['errors'].append(str(e))
-        finally:
-            if job.get('cancel'):
-                job['status'] = 'failed'
-                job['errors'] = ['任务已终止']
-            _persist_job(job)
 
 
 _restore_jobs()

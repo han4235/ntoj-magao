@@ -590,6 +590,38 @@
   .ai-teaching-import.button:disabled { opacity: 0.65; cursor: default; }
   .ai-teaching-result { margin: 0; color: #145c32; font-size: 14px; line-height: 1.6; }
   .ai-teaching-result a { color: #1e40af; font-weight: 700; text-underline-offset: 3px; }
+  .ai-job-cancel-wrap {
+    margin-top: 14px;
+    display: flex;
+    justify-content: center;
+  }
+  .ai-job-cancel-wrap[hidden] { display: none; }
+  .ai-job-cancel-btn {
+    appearance: none;
+    border: 1px solid rgba(185, 28, 28, 0.28);
+    background: rgba(255, 255, 255, 0.85);
+    color: #b91c1c;
+    border-radius: 999px;
+    padding: 7px 18px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  }
+  .ai-job-cancel-btn:hover:not(:disabled) {
+    background: #fef2f2;
+    border-color: rgba(185, 28, 28, 0.55);
+    color: #991b1b;
+  }
+  .ai-job-cancel-btn:focus-visible {
+    outline: 3px solid rgba(185, 28, 28, 0.28);
+    outline-offset: 2px;
+  }
+  .ai-job-cancel-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
   @media (max-width: 700px) {
     .ai-job-sheet { padding: 20px 16px; border-radius: 16px; }
     .ai-job-meta { grid-template-columns: 1fr; }
@@ -601,7 +633,7 @@
 </style>
 <div class="row"><div class="medium-10 medium-offset-1 columns">
   <div class="ai-job">
-    <div class="ai-job-sheet" id="ai-job-root"{% if job %} data-job-id="{{ job.id }}" data-poll="{{ url('dtoj_ai_job_poll', { id: job.id }) }}" data-apply="{% if job.skill == 'problem_solution' %}{{ url('dtoj_ai_job_apply_solution', { id: job.id }) }}{% else %}{{ url('dtoj_ai_job_apply', { id: job.id }) }}{% endif %}" data-skill="{{ job.skill }}" data-language="{{ job.meta.language or 'cpp' }}"{% if job.meta and job.meta.docId %} data-problem-url="{{ url('problem_detail', pid=job.meta.docId) }}"{% endif %}{% endif %}>
+    <div class="ai-job-sheet" id="ai-job-root"{% if job %} data-job-id="{{ job.id }}" data-poll="{{ url('dtoj_ai_job_poll', { id: job.id }) }}" data-cancel="{{ url('dtoj_ai_job_cancel', { id: job.id }) }}" data-apply="{% if job.skill == 'problem_solution' %}{{ url('dtoj_ai_job_apply_solution', { id: job.id }) }}{% else %}{{ url('dtoj_ai_job_apply', { id: job.id }) }}{% endif %}" data-skill="{{ job.skill }}" data-language="{{ job.meta.language or 'cpp' }}"{% if job.meta and job.meta.docId %} data-problem-url="{{ url('problem_detail', pid=job.meta.docId) }}"{% endif %}{% endif %}>
       <div class="ai-job-head">
         <div>
           <h1>{% if job and job.kind == 'sample_regen' %}AI 样例再生{% elif job and job.kind == 'solution' %}AI 生成题解{% else %}生成任务{% endif %}</h1>
@@ -689,6 +721,9 @@
         <div class="ai-jump" id="ai-job-jump" aria-live="polite" role="status"></div>
         <p class="ai-job-hint" id="ai-job-hint">页面会自动刷新进度，请勿关闭本页</p>
         <p class="ai-job-hint" id="ai-job-progress" role="status" hidden></p>
+        <div class="ai-job-cancel-wrap" id="ai-job-cancel-wrap"{% if job.status != 'queued' and job.status != 'running' %} hidden{% endif %}>
+          <button type="button" class="ai-job-cancel-btn" id="ai-job-cancel-btn">取消任务</button>
+        </div>
         <div class="ai-job-bar" id="ai-job-bar" aria-hidden="true"><span></span></div>
       </div>
 
@@ -771,6 +806,7 @@
   const root = document.getElementById('ai-job-root');
   if (!root || !root.dataset.jobId) return;
   const pollUrl = root.dataset.poll;
+  const cancelUrl = root.dataset.cancel || '';
   const applyUrl = root.dataset.apply || '';
   const jobSkill = root.dataset.skill || '';
   const jobLanguage = root.dataset.language || 'cpp';
@@ -778,11 +814,15 @@
   // 这两类任务的结果要写回题库：样例题面 + testdata / 题解 + 置顶
   const APPLY_SKILLS = ['problem_sample_regen', 'problem_solution'];
   let applyOnce = false;
+  let pollTimer = null;
+  let cancelling = false;
   const initialEl = document.getElementById('ai-job-initial');
   const wrap = document.getElementById('ai-job-status-wrap');
   const jump = document.getElementById('ai-job-jump');
   const hint = document.getElementById('ai-job-hint');
   const progressText = document.getElementById('ai-job-progress');
+  const cancelWrap = document.getElementById('ai-job-cancel-wrap');
+  const cancelBtn = document.getElementById('ai-job-cancel-btn');
   const bar = document.getElementById('ai-job-bar');
   const barFill = bar.querySelector('span');
   const pill = document.getElementById('ai-job-pill');
@@ -1183,7 +1223,13 @@
     const scratchPreviewOnly = st === 'done' && jobSkill === 'scratch_sample_regen' && !job.applied;
     if (restartForm) restartForm.hidden = !(st === 'failed' && job.restartable);
     if (resumeForm) resumeForm.hidden = !(st === 'failed' && job.resumable);
-    const label = scratchPreviewOnly ? '已生成样例' : labels[st] || st;
+    const cancellable = st === 'queued' || st === 'running';
+    if (cancelWrap) cancelWrap.hidden = !cancellable;
+    if (cancelBtn && !cancelling) {
+      cancelBtn.disabled = false;
+      cancelBtn.textContent = '取消任务';
+    }
+    const label = scratchPreviewOnly ? '已生成样例' : (st === 'failed' && job.cancel ? '已取消' : labels[st] || st);
     const active = st === 'queued' || st === 'running' || st === 'importing';
     const wrapClass =
       st === 'done' ? ' is-done' :
@@ -1223,6 +1269,7 @@
     else if (st === 'done' && jobSkill === 'scratch_work_import') hint.textContent = 'Scratch 作品题将自动写入题库，下方显示导入结果';
     else if (st === 'done' && jobSkill === 'python_work_import') hint.textContent = 'Python 作品题草稿已生成，请预览并确认导入';
     else if (st === 'done') hint.textContent = '题目已生成，可到题库查看';
+    else if (st === 'failed' && job.cancel) hint.textContent = '任务已取消，后台 AI 模型请求已中止；如需继续可重新开始任务';
     else if (st === 'failed') hint.textContent = '请查看下方错误信息；可修复的 Python 样例校验会自动续试，也可重新开始任务';
     else if (st === 'importing') hint.textContent = '正在写入青石题库…';
     else if (st === 'queued') hint.textContent = '等待 ai-server 接单…';
@@ -1300,10 +1347,52 @@
     }
   }
 
+  if (cancelBtn && cancelUrl) {
+    cancelBtn.addEventListener('click', async function () {
+      if (cancelling) return;
+      if (!window.confirm('确定要取消这次 AI 任务吗？后台正在进行的 AI 模型调用也会立即停止。')) return;
+      cancelling = true;
+      cancelBtn.disabled = true;
+      cancelBtn.textContent = '正在取消…';
+      if (pollTimer) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+      }
+      try {
+        const res = await fetch(cancelUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        });
+        const data = await res.json();
+        if (!res.ok || data.error) throw new Error(data.error || '取消任务失败');
+        pageErr.hidden = true;
+        if (data.job) job = data.job;
+        else if (job) {
+          job.cancel = true;
+          job.status = 'failed';
+          job.errors = ['任务已取消'];
+        }
+        cancelling = false;
+        render(job);
+      } catch (e) {
+        cancelling = false;
+        cancelBtn.disabled = false;
+        cancelBtn.textContent = '取消任务';
+        pageErr.hidden = false;
+        pageErr.querySelector('span').textContent = e.message || '取消任务失败';
+        if (job && resolveStatus(job) !== 'done' && resolveStatus(job) !== 'failed') {
+          pollTimer = setTimeout(poll, 2500);
+        }
+      }
+    });
+  }
+
   render(job);
   if (job && resolveStatus(job) === 'done') applyResult();
 
   async function poll() {
+    pollTimer = null;
     try {
       const res = await fetch(pollUrl, { credentials: 'same-origin' });
       const data = await res.json();
@@ -1322,11 +1411,11 @@
         return;
       }
       if (terminal === 'failed') return;
-      setTimeout(poll, 2500);
+      pollTimer = setTimeout(poll, 2500);
     } catch (e) {
       pageErr.hidden = false;
       pageErr.querySelector('span').textContent = e.message || '无法获取任务状态，请确认 ai-server 已在本机 8090 端口运行';
-      setTimeout(poll, 5000);
+      pollTimer = setTimeout(poll, 5000);
     }
   }
 

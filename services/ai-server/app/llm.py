@@ -5,6 +5,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 
+from app.cancel import CancelToken, JobCancelledError, open_cancellable
 from app.gemini import SCREENSHOT_FALLBACK_MODEL, GeminiClient, is_gemini_model, resolve_gemini_api_model
 from app.siwc import ChatGPTPlanClient, MODEL_ALIAS as CHATGPT_ALIAS, is_chatgpt_model
 
@@ -12,16 +13,25 @@ FALLBACK_MODELS = ('gpt-6-luna', 'deepseek-flash')
 
 
 class LlmClient:
-    def __init__(self, model: str = '', on_fallback: Callable[[str, str, str], None] | None = None):
+    def __init__(
+        self,
+        model: str = '',
+        on_fallback: Callable[[str, str, str], None] | None = None,
+        cancel_token: CancelToken | None = None,
+    ):
         self.base = os.environ.get('LLM_BASE_URL', 'http://one-api:3000/v1').rstrip('/')
         self.key = os.environ.get('LLM_API_KEY', '')
         self.model = model or os.environ.get('LLM_MODEL', 'gpt-6-luna') or 'gpt-6-luna'
         self.on_fallback = on_fallback
+        self.cancel_token = cancel_token
         self.chatgpt = (
-            ChatGPTPlanClient(model=None if self.model == CHATGPT_ALIAS else self.model)
+            ChatGPTPlanClient(
+                model=None if self.model == CHATGPT_ALIAS else self.model,
+                cancel_token=cancel_token,
+            )
             if is_chatgpt_model(self.model) else None
         )
-        self.gemini = GeminiClient(self.model) if is_gemini_model(self.model) else None
+        self.gemini = GeminiClient(self.model, cancel_token=cancel_token) if is_gemini_model(self.model) else None
 
     def configured(self) -> bool:
         return any(self._model_configured(model) for model in self._candidate_models(self.model))
@@ -93,12 +103,18 @@ class LlmClient:
     def _chat_candidates(self, messages: list[dict], candidates: list[str], timeout: int | None = None) -> str:
         errors: list[tuple[str, Exception]] = []
         for index, use in enumerate(candidates):
+            if self.cancel_token:
+                self.cancel_token.raise_if_cancelled()
             try:
                 result = self._chat_with_model(messages, use, timeout)
                 if not isinstance(result, str) or not result.strip():
                     raise RuntimeError(f'{use} 返回内容为空')
                 return result
+            except JobCancelledError:
+                raise
             except (RuntimeError, urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+                if self.cancel_token and self.cancel_token.cancelled:
+                    raise JobCancelledError('任务已取消') from exc
                 errors.append((use, exc))
                 if index + 1 >= len(candidates):
                     break
@@ -114,17 +130,19 @@ class LlmClient:
         raise RuntimeError(f'所有候选模型均调用失败（{len(errors)} 个）：{detail}') from errors[-1][1]
 
     def _chat_with_model(self, messages: list[dict], use: str, timeout: int | None = None) -> str:
+        if self.cancel_token:
+            self.cancel_token.raise_if_cancelled()
         if is_chatgpt_model(use):
             client = self.chatgpt
             if use == CHATGPT_ALIAS:
-                client = client if self.model == CHATGPT_ALIAS else ChatGPTPlanClient()
+                client = client if self.model == CHATGPT_ALIAS else ChatGPTPlanClient(cancel_token=self.cancel_token)
             elif client is None or client.model != use:
-                client = ChatGPTPlanClient(model=use)
+                client = ChatGPTPlanClient(model=use, cancel_token=self.cancel_token)
             return client.chat(messages, timeout=timeout)
         if is_gemini_model(use):
             client = self.gemini
             if client is None or client.model != use:
-                client = GeminiClient(use)
+                client = GeminiClient(use, cancel_token=self.cancel_token)
             return client.chat(messages, model=use, timeout=timeout)
         if not self.key:
             raise RuntimeError('未配置 LLM_API_KEY')
@@ -145,8 +163,14 @@ class LlmClient:
             },
         )
         try:
-            with urllib.request.urlopen(req, timeout=None if timeout == 0 else (timeout or 120)) as resp:
+            with open_cancellable(
+                req,
+                timeout=None if timeout == 0 else (timeout or 120),
+                cancel_token=self.cancel_token,
+            ) as resp:
                 payload = json.loads(resp.read().decode())
+        except JobCancelledError:
+            raise
         except urllib.error.HTTPError as e:
             detail = e.read().decode('utf-8', 'replace')[:300]
             raise RuntimeError(f'one-api HTTP {e.code}: {detail}') from e
@@ -158,10 +182,12 @@ class LlmClient:
             raise RuntimeError('one-api 返回里没有文本') from e
 
     def image(self, prompt: str, model: str | None = None, image_model: str = '', background: str = 'auto') -> bytes:
+        if self.cancel_token:
+            self.cancel_token.raise_if_cancelled()
         use = model or self.model
         if not is_gemini_model(use):
             raise RuntimeError('配图使用 Gemini')
         client = self.gemini
         if client is None or client.model != use:
-            client = GeminiClient(use)
+            client = GeminiClient(use, cancel_token=self.cancel_token)
         return client.generate_image(prompt, background=background)

@@ -345,6 +345,19 @@ class DtojAiJobResumeHandler extends DtojPageHandler {
     }
 }
 
+class DtojAiJobCancelHandler extends DtojPageHandler {
+    @param('id', Types.String)
+    async post(domainId: string, id: string) {
+        this.checkPerm(PERM.PERM_CREATE_PROBLEM);
+        const cancelled = await aiFetch(`/internal/jobs/${id}/cancel`, 'cancel', id, { method: 'POST' });
+        if (this.request.accepts('json') === 'json') {
+            this.response.body = { ok: true, job: jobForClient(cancelled) };
+            return;
+        }
+        this.response.redirect = this.url('dtoj_ai_job', { id });
+    }
+}
+
 class DtojAiTeachingApplyHandler extends DtojPageHandler {
     @param('id', Types.String)
     @param('index', Types.UnsignedInt)
@@ -904,6 +917,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_ai_job', '/ai/jobs/:id', DtojAiJobHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_restart', '/ai/jobs/:id/restart', DtojAiJobRestartHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_resume', '/ai/jobs/:id/resume', DtojAiJobResumeHandler, PERM.PERM_CREATE_PROBLEM);
+    ctx.Route('dtoj_ai_job_cancel', '/ai/jobs/:id/cancel', DtojAiJobCancelHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_poll', '/ai/jobs/:id/poll', DtojAiJobPollHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_jobs_poll', '/ai-jobs-status', DtojAiJobsPollHandler, PERM.PERM_CREATE_PROBLEM);
     ctx.Route('dtoj_ai_job_apply_teaching', '/ai/jobs/:id/apply-teaching', DtojAiTeachingApplyHandler, PERM.PERM_CREATE_PROBLEM);

@@ -5,7 +5,8 @@ import {
     PERM, PRIV, ProblemModel, ProblemNotFoundError, STATUS, StorageModel, TrainingModel,
     Types, UserModel, ValidationError } from 'hydrooj';
 import {
-    chapterGespLevel, courseGespSummary, courseKinds, directionBucket, directions,
+    buildChapterHotspots, chapterGespLevel, ChapterHotspotRow, classifyOfficialExamKey,
+    courseGespSummary, courseKinds, directionBucket, directions,
     ExamBadge, gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
     isGespHotspotChapter, listed, markOf, noteOf, officialExamBadges, pythonCourseTopics, pythonLearningStages,
 } from './data';
@@ -464,6 +465,7 @@ class DtojTrainingHandler extends DtojDataHandler {
                 progress: number | null,
                 gespRealCount: number,
                 isHotspot: boolean,
+                hotspots: ChapterHotspotRow[],
                 url: string,
             }>,
             theoryCourses: Array<{
@@ -553,7 +555,7 @@ class DtojTrainingHandler extends DtojDataHandler {
                 }
             }
             const acPidSet = new Set<number>();
-            const gespRealPidSet = new Set<number>();
+            const officialExamKeyByPid = new Map<number, string>();
             if (allRoadmapPids.size) {
                 const pidArray = Array.from(allRoadmapPids);
                 const [statusRows, realRows] = await Promise.all([
@@ -565,30 +567,45 @@ class DtojTrainingHandler extends DtojDataHandler {
                         : Promise.resolve([]),
                     ProblemModel.getMulti(domainId, {
                         docId: { $in: pidArray },
-                        tag: { $all: ['GESP', '官方真题'] },
-                    }).project({ docId: 1 }).toArray(),
+                        tag: '官方真题',
+                    }).project({ docId: 1, tag: 1 }).toArray(),
                 ]);
                 for (const row of statusRows) {
                     if (row.status === STATUS.STATUS_ACCEPTED) acPidSet.add(+row.docId);
                 }
                 for (const row of realRows) {
-                    gespRealPidSet.add(+row.docId);
+                    const examKey = classifyOfficialExamKey(row.tag || []);
+                    if (examKey) {
+                        officialExamKeyByPid.set(+row.docId, examKey);
+                    }
                 }
             }
             gespRoadmap = roadmapLevels.map((lv) => {
                 const cn = gespLevelCnMap[lv];
                 const rawChapters = roadmapChaptersByLevel.get(lv) || [];
-                const realCounts = rawChapters.map((ch) => ch.pids.filter((pid) => gespRealPidSet.has(pid)).length);
-                const maxRealCount = realCounts.reduce((m, c) => (c > m ? c : m), 0);
-                const hotThreshold = Math.max(3, Math.ceil(maxRealCount * 0.5));
-                const chapters = rawChapters.map((ch, idx) => {
+                const chapters = rawChapters.map((ch) => {
                     const total = ch.pids.length;
                     const done = loggedIn ? ch.pids.filter((pid) => acPidSet.has(pid)).length : 0;
                     const progress = loggedIn && total > 0 ? Math.round((100 * done) / total) : null;
-                    const gespRealCount = realCounts[idx] || 0;
-                    const isHotspot = maxRealCount >= 3
-                        ? gespRealCount >= hotThreshold
-                        : isGespHotspotChapter(ch.chapterTitle);
+                    const counts: Record<string, number> = {};
+                    for (const pid of ch.pids) {
+                        const key = officialExamKeyByPid.get(pid);
+                        if (key) {
+                            counts[key] = (counts[key] || 0) + 1;
+                        }
+                    }
+                    let hotspots = buildChapterHotspots(counts);
+                    if (!officialExamKeyByPid.size && isGespHotspotChapter(ch.chapterTitle)) {
+                        hotspots = [{
+                            key: 'GESP',
+                            label: 'GESP热点',
+                            count: 0,
+                            flames: 3,
+                            tone: 'gesp',
+                        }];
+                    }
+                    const gespRealCount = counts['GESP'] || 0;
+                    const isHotspot = hotspots.length > 0;
                     return {
                         courseId: ch.courseId,
                         courseTitle: ch.courseTitle,
@@ -599,6 +616,7 @@ class DtojTrainingHandler extends DtojDataHandler {
                         progress,
                         gespRealCount,
                         isHotspot,
+                        hotspots,
                         url: ch.url,
                     };
                 });

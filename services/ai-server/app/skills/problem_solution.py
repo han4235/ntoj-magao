@@ -40,11 +40,13 @@ _CSP_J_TAGS = frozenset({'CSP-J', 'CSP-J组'})
 _COMPETITION_TAGS = _ADVANCED_COMP_TAGS | _CSP_J_TAGS
 
 _SUBTASK_RE = re.compile(
-    r'Subtask\s*\d+|子任务|特殊性质\s*[A-Za-z0-9：:]|'
+    r'Subtask\s*\d+|子任务|特殊性质|'
     r'对于\s*(?!100\s*%)(?:\d+\s*%|前\s*\d+\s*个|第\s*\d+\s*[~～-]\s*\d+\s*个)|'
     r'测试点\s*\d+\s*[~～-]\s*\d+',
     re.I,
 )
+_SPECIAL_PROP_LABEL_RE = re.compile(r'特殊性质\s*([A-Za-z0-9]+)')
+_SPECIAL_PROP_ANY_RE = re.compile(r'特殊性质')
 _SPJ_RE = re.compile(
     r'Special\s*Judge|\bSPJ\b|答案不唯一|任意一种|任一合法|任意一个满足|输出任意|误差不超过|绝对误差|相对误差',
     re.I,
@@ -87,6 +89,32 @@ _HUMANIZE_SYSTEM = """你是信息学奥赛一线教练兼文字编辑，正在�
 直接输出润色后的完整 Markdown 正文，前后不要加任何说明或外层代码围栏。"""
 
 
+def extract_subtask_info(statement: str) -> tuple[bool, list[str]]:
+    """识别题面是否含官方分档/特殊性质，并返回规范化后的特殊性质标签列表。"""
+    text = statement or ''
+    props: list[str] = []
+    seen: set[str] = set()
+    for m in _SPECIAL_PROP_LABEL_RE.finditer(text):
+        raw = m.group(1)
+        norm = raw.upper() if raw.isascii() and raw.isalpha() else raw
+        label = f'特殊性质 {norm}'
+        if label not in seen:
+            seen.add(label)
+            props.append(label)
+    if not props and _SPECIAL_PROP_ANY_RE.search(text):
+        props.append('特殊性质')
+    has_subtasks = bool(_SUBTASK_RE.search(text)) or bool(props)
+    return has_subtasks, props
+
+
+def _special_prop_mentioned(text: str, prop: str) -> bool:
+    if prop == '特殊性质':
+        return '特殊性质' in text
+    suffix = prop.removeprefix('特殊性质').strip()
+    pattern = re.compile(rf'(?:特殊)?性质\s*{re.escape(suffix)}(?![A-Za-z0-9])', re.I)
+    return bool(pattern.search(text))
+
+
 def select_solution_mode(
     statement: str,
     difficulty: int | None = None,
@@ -94,7 +122,7 @@ def select_solution_mode(
 ) -> tuple[str, bool]:
     """判定题解模板档位（'light' | 'heavy'）及是否属于 GESP 1~3 级入门范围。"""
     tag_set = {str(t).strip() for t in (tags or []) if str(t).strip()}
-    has_subtasks = bool(_SUBTASK_RE.search(statement or ''))
+    has_subtasks, _ = extract_subtask_info(statement or '')
     has_high_gesp = bool(tag_set & _GESP_5_TO_8_TAGS)
     has_mid_gesp = bool(tag_set & _GESP_4_TAGS)
     has_comp = bool(tag_set & _COMPETITION_TAGS)
@@ -324,6 +352,8 @@ def issues_of(
     *,
     mode: str = 'auto',
     is_gesp_1_to_3: bool = False,
+    has_subtasks: bool = False,
+    special_props: list[str] | None = None,
 ) -> list[str]:
     """step 07 的机检部分：禁题面复述、轻/重模板结构对齐、NOI 代码细节、黑话与八股占位句。"""
     issues: list[str] = []
@@ -382,12 +412,30 @@ def issues_of(
                 for matches in (stage_ids, version_ids)
             ):
                 issues.append('各级档位与代码版本须从 1 开始依次编号，并一一对应')
+            if has_subtasks and len(stages) < 2:
+                issues.append('原题包含官方分档或特殊性质，至少拆分为 2 个教学递进档位（#### 档位 1 .. #### 档位 N），禁止只写单档')
             if len(blocks) < len(stages):
                 issues.append('每个原题档位都须给出对应的完整 cpp 程序')
             if len(raw_lines) < MIN_STAGED_LINES:
                 issues.append(f'分档题解正文 {len(raw_lines)} 行，少于规范的 {MIN_STAGED_LINES} 行')
+        elif has_subtasks:
+            issues.append(
+                '原题包含官方分档或特殊性质，必须按从易到难的教学阶梯拆分为至少 2 个档位'
+                '（`#### 档位 1` .. `#### 档位 N`）并给出对应的 `### 版本 1｜档位 1` .. `### 版本 N｜档位 N` 完整代码，'
+                '禁止直接跳过部分分只给满分解'
+            )
         elif len(blocks) != 1 or '暴力参照版' in h3:
             issues.append('无官方分档时只给一份覆盖全部数据的完整 cpp 程序')
+        if special_props:
+            missing_props = [p for p in special_props if not _special_prop_mentioned(md, p)]
+            if missing_props:
+                issues.append(
+                    '原题包含 '
+                    + '、'.join(special_props)
+                    + '，正文未覆盖：'
+                    + '、'.join(missing_props)
+                    + '；请在题意提炼和算法演进档位中逐项讲清这些特殊性质如何降低难度并过渡到满分解'
+                )
 
     for i, block in enumerate(blocks, 1):
         if '#include' not in block:
@@ -426,12 +474,44 @@ def _user_prompt(
     is_gesp_1_to_3: bool = False,
     difficulty: int | None = None,
     tags: list[str] | None = None,
+    has_subtasks: bool = False,
+    special_props: list[str] | None = None,
 ) -> str:
-    mode_hint = (
-        '【本次模板：轻模板】严格使用 `# 题号 题名` → `## 题意提炼` → `## 解题思路`（`### 问题建模`、`### 思路推导与样例演示`、`### 算法步骤`）→ `## 代码实现` → `## 复杂度与易错点`。'
-        if mode == 'light'
-        else '【本次模板：重模板】严格使用 `# 题号 题名` → `## 题意提炼` → `## 算法分析`（`### 问题建模`、`### 算法演进`、`### 状态定义与转移`[仅适用时]、`### 算法步骤`）→ `## 代码实现` → `## 复杂度分析`（`### 时间复杂度`、`### 空间复杂度`）→ `## 边界情况与易错点`。有官方 Subtask/部分分时再按档位拆版本，无官方分档时只给 1 份完整 C++ 程序。'
-    )
+    if mode == 'light':
+        mode_hint = (
+            '【本次模板：轻模板】严格使用 `# 题号 题名` → `## 题意提炼` → `## 解题思路`'
+            '（`### 问题建模`、`### 思路推导与样例演示`、`### 算法步骤`）→ `## 代码实现` → `## 复杂度与易错点`。'
+        )
+    elif has_subtasks:
+        props_text = '、'.join(special_props or [])
+        if special_props:
+            stage_rule = (
+                f'【原题含官方分档 / 特殊性质（{props_text}），必须分档教学】严禁直接跳过特殊性质一步给出满分解！'
+                f'请在 `## 题意提炼` 列出数据范围与特殊性质表；在 `### 算法演进` 把测试点与特殊性质合并为 2~4 个有教学递进意义的档位'
+                f'（`#### 档位 1` .. `#### 档位 N`）：先从限制最多/最简单的特殊性质入手降低门槛，再逐步放开每条特殊性质'
+                f'（讲清去掉该性质后原做法为何失效、需要怎样改造），最终自然过渡到无限制的满分解'
+                f'（不必机械按测试点数写 10 份代码，但每条特殊性质 {props_text} 都必须在正文中明确分析到位）；'
+                f'并在 `## 代码实现` 给出与档位一一对应的 `### 版本 1｜档位 1` .. `### 版本 N｜档位 N` 完整可编译 C++11 程序。'
+            )
+        else:
+            stage_rule = (
+                '【原题含官方 Subtask / 部分分档位，必须分档教学】严禁直接跳过部分分只给满分解！'
+                '请在 `## 题意提炼` 列出数据范围与分档表，在 `### 算法演进` 按从易到难拆分为 2~4 个教学递进档位'
+                '（`#### 档位 1` .. `#### 档位 N`），并在 `## 代码实现` 给出与档位一一对应的 '
+                '`### 版本 1｜档位 1` .. `### 版本 N｜档位 N` 完整可编译 C++11 程序。'
+            )
+        mode_hint = (
+            '【本次模板：重模板（官方分档）】严格使用 `# 题号 题名` → `## 题意提炼` → `## 算法分析`'
+            '（`### 问题建模`、`### 算法演进`、`### 状态定义与转移`[仅适用时]、`### 算法步骤`）→ `## 代码实现` → '
+            '`## 复杂度分析`（`### 时间复杂度`、`### 空间复杂度`）→ `## 边界情况与易错点`。' + stage_rule
+        )
+    else:
+        mode_hint = (
+            '【本次模板：重模板】严格使用 `# 题号 题名` → `## 题意提炼` → `## 算法分析`'
+            '（`### 问题建模`、`### 算法演进`、`### 状态定义与转移`[仅适用时]、`### 算法步骤`）→ `## 代码实现` → '
+            '`## 复杂度分析`（`### 时间复杂度`、`### 空间复杂度`）→ `## 边界情况与易错点`。'
+            '原题无官方分档，直接推导覆盖全部数据的完整做法，只给 1 份完整 C++11 程序。'
+        )
     meta_bits: list[str] = []
     if difficulty is not None:
         meta_bits.append(f'难度={difficulty}')
@@ -468,6 +548,8 @@ async def _chat_until_valid(
     *,
     mode: str = 'auto',
     is_gesp_1_to_3: bool = False,
+    has_subtasks: bool = False,
+    special_props: list[str] | None = None,
     statement: str = '',
     verify_compile: bool = False,
 ) -> tuple[str | None, str]:
@@ -482,7 +564,14 @@ async def _chat_until_valid(
         name = 'llm_response.md' if attempt == 1 else f'llm_response.{attempt}.md'
         (ctx.work_root / name).write_text(raw, encoding='utf-8')
         md = _strip_outer_fence(raw)
-        issues = issues_of(md, pid, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3)
+        issues = issues_of(
+            md,
+            pid,
+            mode=mode,
+            is_gesp_1_to_3=is_gesp_1_to_3,
+            has_subtasks=has_subtasks,
+            special_props=special_props,
+        )
         if not issues and verify_compile:
             compile_issues = await asyncio.to_thread(verify_cpp_blocks, md, statement, ctx.work_root)
             issues.extend(compile_issues)
@@ -509,6 +598,8 @@ async def _humanize_pass(
     *,
     mode: str = 'auto',
     is_gesp_1_to_3: bool = False,
+    has_subtasks: bool = False,
+    special_props: list[str] | None = None,
 ) -> str:
     """独立通俗化润色 Pass（锁定标题、表格、text 步进框与 cpp 代码块）。"""
     current_model = getattr(ctx.llm, 'model', '') or ''
@@ -535,7 +626,14 @@ async def _humanize_pass(
 
         (ctx.work_root / 'llm_humanized.md').write_text(raw, encoding='utf-8')
         polished = _strip_outer_fence(raw)
-        issues = issues_of(polished, pid, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3)
+        issues = issues_of(
+            polished,
+            pid,
+            mode=mode,
+            is_gesp_1_to_3=is_gesp_1_to_3,
+            has_subtasks=has_subtasks,
+            special_props=special_props,
+        )
         if issues:
             logs.append(f'step08: 润色模型 {model} 输出未过校验（' + '；'.join(issues) + '）')
             continue
@@ -588,8 +686,13 @@ class ProblemSolutionSkill(Skill):
         raw_tags = pdoc.get('tag')
         tags = [str(t).strip() for t in raw_tags if str(t).strip()] if isinstance(raw_tags, list) else []
         mode, is_gesp_1_to_3 = select_solution_mode(statement, difficulty, tags)
+        has_subtasks, special_props = extract_subtask_info(statement)
 
-        logs.append(f'step01: 已载入题目 {domain_id}/{doc_id}《{title}》（{pid}，mode={mode}，gesp1_3={is_gesp_1_to_3}）')
+        props_log = f'，special_props={special_props}' if special_props else ''
+        logs.append(
+            f'step01: 已载入题目 {domain_id}/{doc_id}《{title}》'
+            f'（{pid}，mode={mode}，gesp1_3={is_gesp_1_to_3}，subtasks={has_subtasks}{props_log}）'
+        )
         logs.append(f'规范 solution {spec_version()}')
         (ctx.work_root / f'{pid}_problem.md').write_text(statement, encoding='utf-8')
         logs.append('step02: 题面已落盘，跳过网页抓取')
@@ -604,13 +707,22 @@ class ProblemSolutionSkill(Skill):
                 ctx,
                 solution_llm_system(mode=mode),
                 _user_prompt(
-                    pid, title, statement,
-                    mode=mode, is_gesp_1_to_3=is_gesp_1_to_3, difficulty=difficulty, tags=tags,
+                    pid,
+                    title,
+                    statement,
+                    mode=mode,
+                    is_gesp_1_to_3=is_gesp_1_to_3,
+                    difficulty=difficulty,
+                    tags=tags,
+                    has_subtasks=has_subtasks,
+                    special_props=special_props,
                 ),
                 pid,
                 logs,
                 mode=mode,
                 is_gesp_1_to_3=is_gesp_1_to_3,
+                has_subtasks=has_subtasks,
+                special_props=special_props,
                 statement=statement,
                 verify_compile=True,
             )
@@ -620,7 +732,16 @@ class ProblemSolutionSkill(Skill):
             return SkillResult(errors=[error or '题解初稿为空'], logs=logs)
 
         logs.append('step08: 执行独立通俗化与去 AI 味润色 Pass')
-        md = await _humanize_pass(ctx, md, pid, logs, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3)
+        md = await _humanize_pass(
+            ctx,
+            md,
+            pid,
+            logs,
+            mode=mode,
+            is_gesp_1_to_3=is_gesp_1_to_3,
+            has_subtasks=has_subtasks,
+            special_props=special_props,
+        )
 
         name = _safe_name(pid, title)
         (ctx.work_root / name).write_text(md.rstrip() + '\n', encoding='utf-8')

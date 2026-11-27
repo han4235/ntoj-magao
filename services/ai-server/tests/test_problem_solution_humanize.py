@@ -164,6 +164,35 @@ class ProblemSolutionHumanizeTests(unittest.IsolatedAsyncioTestCase):
         bad_stage = _build_valid_solution().replace('版本 2｜档位 2', '版本 2｜档位 1')
         self.assertTrue(any('一一对应' in issue for issue in issues_of(bad_stage, 'P1303', mode='heavy')))
 
+        # 原题含特殊性质/分档时，直接跳到单版满分解必须被机检拦截
+        self.assertTrue(any(
+            '禁止直接跳过部分分' in issue
+            for issue in issues_of(draft, 'P1303', mode='heavy', has_subtasks=True, special_props=['特殊性质 A', '特殊性质 B'])
+        ))
+        staged_ok = _build_valid_solution('先利用特殊性质 A 与特殊性质 B 简化，再放开限制推到满分解。')
+        self.assertEqual(
+            issues_of(staged_ok, 'P1303', mode='heavy', has_subtasks=True, special_props=['特殊性质 A', '特殊性质 B']),
+            [],
+        )
+        missing_prop_issues = issues_of(
+            staged_ok, 'P1303', mode='heavy', has_subtasks=True, special_props=['特殊性质 A', '特殊性质 B', '特殊性质 C'],
+        )
+        self.assertTrue(any('特殊性质 C' in issue for issue in missing_prop_issues))
+
+    def test_extract_subtask_info_and_special_props_prompt(self):
+        from app.skills.problem_solution import extract_subtask_info
+
+        stmt = '部分测试数据有特殊性质：\n- 特殊性质 A：...\n- 特殊性质 B：...\n- 特殊性质 C：...'
+        has_subtasks, props = extract_subtask_info(stmt)
+        self.assertTrue(has_subtasks)
+        self.assertEqual(props, ['特殊性质 A', '特殊性质 B', '特殊性质 C'])
+        prompt = _user_prompt(
+            'lgT752688', '生日邀请', stmt,
+            mode='heavy', has_subtasks=has_subtasks, special_props=props,
+        )
+        self.assertIn('必须分档教学', prompt)
+        self.assertIn('特殊性质 A、特殊性质 B、特殊性质 C', prompt)
+
     def test_extract_samples_and_verify_cpp_blocks(self):
         stmt = (
             '# 【GESP2412二级】数位和\n'

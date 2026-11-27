@@ -248,6 +248,7 @@ async def _generate_cpp_solution(
         _humanize_pass,
         _strip_outer_fence,
         _user_prompt,
+        extract_subtask_info,
         issues_of,
         select_solution_mode,
         verify_cpp_blocks,
@@ -259,12 +260,20 @@ async def _generate_cpp_solution(
         return None, f'C++ 题解规范材料缺失: {", ".join(missing[:3])}'
 
     mode, is_gesp_1_to_3 = select_solution_mode(statement, difficulty, tags)
+    has_subtasks, special_props = extract_subtask_info(statement)
     scratch_root = ctx.work_root / '_auto_solution_scratch'
     scratch_root.mkdir(parents=True, exist_ok=True)
     user_text = (
         _user_prompt(
-            pid, title, statement,
-            mode=mode, is_gesp_1_to_3=is_gesp_1_to_3, difficulty=difficulty, tags=tags,
+            pid,
+            title,
+            statement,
+            mode=mode,
+            is_gesp_1_to_3=is_gesp_1_to_3,
+            difficulty=difficulty,
+            tags=tags,
+            has_subtasks=has_subtasks,
+            special_props=special_props,
         )
         + '\n\n以下是本题已通过全部测试数据验证的标准 C++ 参考程序，请确保你的讲解思路与代码实现与其保持一致（保留完整 NOI 规范并补充清晰中文注释；单组输入直接写 `cin >> ...;`）：\n\n'
         + f'```cpp\n{std_cpp.strip()}\n```'
@@ -278,7 +287,14 @@ async def _generate_cpp_solution(
     for attempt in range(1, MAX_FIX_ROUNDS + 1):
         raw = await asyncio.to_thread(ctx.llm.chat, messages)
         md = _strip_outer_fence(raw)
-        issues = issues_of(md, pid, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3)
+        issues = issues_of(
+            md,
+            pid,
+            mode=mode,
+            is_gesp_1_to_3=is_gesp_1_to_3,
+            has_subtasks=has_subtasks,
+            special_props=special_props,
+        )
         if not issues:
             issues.extend(await asyncio.to_thread(verify_cpp_blocks, md, statement, scratch_root))
         if not issues:
@@ -297,7 +313,14 @@ async def _generate_cpp_solution(
     # 在隔离临时目录跑润色，绝不向 work_* 题包目录写入任何题解文件
     polish_ctx = SkillContext(ctx.job_id, scratch_root, ctx.options, ctx.llm)
     polished = await _humanize_pass(
-        polish_ctx, draft_md, pid, logs, mode=mode, is_gesp_1_to_3=is_gesp_1_to_3,
+        polish_ctx,
+        draft_md,
+        pid,
+        logs,
+        mode=mode,
+        is_gesp_1_to_3=is_gesp_1_to_3,
+        has_subtasks=has_subtasks,
+        special_props=special_props,
     )
     return polished, ''
 

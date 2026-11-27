@@ -7,6 +7,8 @@ import os
 import urllib.error
 import urllib.request
 
+from app.cancel import CancelToken, JobCancelledError, open_cancellable
+
 MODEL_ALIAS = 'gemini-flash'
 LITE_MODEL_ALIAS = 'gemini-flash-lite'
 SCREENSHOT_FALLBACK_MODEL = 'gemini-3.8-flash'
@@ -80,6 +82,7 @@ def _post_chat(
     api_model: str,
     messages: list[dict],
     timeout: int | None = REQUEST_TIMEOUT_SECONDS,
+    cancel_token: CancelToken | None = None,
 ) -> dict:
     body = json.dumps({
         'model': api_model,
@@ -95,13 +98,14 @@ def _post_chat(
             'Content-Type': 'application/json',
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with open_cancellable(req, timeout=timeout, cancel_token=cancel_token) as resp:
         return json.loads(resp.read().decode())
 
 
 class GeminiClient:
-    def __init__(self, model: str = MODEL_ALIAS):
+    def __init__(self, model: str = MODEL_ALIAS, cancel_token: CancelToken | None = None):
         self.model = model or MODEL_ALIAS
+        self.cancel_token = cancel_token
 
     def configured(self) -> bool:
         return gemini_configured()
@@ -115,9 +119,18 @@ class GeminiClient:
         base = gemini_base_url().rstrip('/')
         last_err: Exception | None = None
         for idx, api_model in enumerate(candidates):
+            if self.cancel_token:
+                self.cancel_token.raise_if_cancelled()
             has_next = idx + 1 < len(candidates)
             try:
-                payload = _post_chat(base, key, api_model, messages, None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS))
+                payload = _post_chat(
+                    base,
+                    key,
+                    api_model,
+                    messages,
+                    None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS),
+                    cancel_token=self.cancel_token,
+                )
                 try:
                     content = payload['choices'][0]['message']['content']
                 except (KeyError, IndexError, TypeError):
@@ -128,6 +141,8 @@ class GeminiClient:
                 if use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) and has_next:
                     continue
                 raise last_err
+            except JobCancelledError:
+                raise
             except urllib.error.HTTPError as e:
                 detail = e.read().decode('utf-8', 'replace')[:300]
                 last_err = RuntimeError(f'Gemini ({api_model}) HTTP {e.code}: {detail}')
@@ -136,6 +151,8 @@ class GeminiClient:
                     continue
                 raise last_err from e
             except (urllib.error.URLError, TimeoutError) as e:
+                if self.cancel_token and self.cancel_token.cancelled:
+                    raise JobCancelledError('任务已取消') from e
                 reason = getattr(e, 'reason', e)
                 last_err = RuntimeError(f'连不上 Gemini API ({api_model}): {reason}')
                 if has_next:
@@ -144,6 +161,8 @@ class GeminiClient:
         raise last_err or RuntimeError('Gemini 调用失败')
 
     def generate_image(self, prompt: str, background: str = 'auto', timeout: int | None = None) -> bytes:
+        if self.cancel_token:
+            self.cancel_token.raise_if_cancelled()
         prompt = (prompt or '').strip()
         if not prompt:
             raise RuntimeError('配图提示不能为空')
@@ -152,7 +171,7 @@ class GeminiClient:
         if background == 'transparent':
             prompt += '\n透明背景，不要白底、方框或阴影。'
         limit = timeout or REQUEST_TIMEOUT_SECONDS
-        draft, used = _generate_with_fallback([{'text': prompt}], limit)
+        draft, used = _generate_with_fallback([{'text': prompt}], limit, cancel_token=self.cancel_token)
         refine = '在这张图上精修：保持主体和构图，提高清晰度、边缘和细节。'
         if background == 'transparent':
             refine += '保持透明背景。'
@@ -164,11 +183,13 @@ class GeminiClient:
         ]
         refine_model = os.environ.get('GEMINI_IMAGE_REFINE_MODEL', REFINE_IMAGE_MODEL).strip() or REFINE_IMAGE_MODEL
         try:
-            return _post_image(refine_model, parts, limit)
+            return _post_image(refine_model, parts, limit, cancel_token=self.cancel_token)
+        except JobCancelledError:
+            raise
         except RuntimeError:
             if refine_model == used:
                 raise
-            return _post_image(used, parts, limit)
+            return _post_image(used, parts, limit, cancel_token=self.cancel_token)
 
 
 def gemini_native_base() -> str:
@@ -206,12 +227,20 @@ def _image_models() -> list[str]:
     return models
 
 
-def _generate_with_fallback(parts: list[dict], timeout: int) -> tuple[bytes, str]:
+def _generate_with_fallback(
+    parts: list[dict],
+    timeout: int,
+    cancel_token: CancelToken | None = None,
+) -> tuple[bytes, str]:
     last: Exception | None = None
     models = _image_models()
     for idx, model in enumerate(models):
+        if cancel_token:
+            cancel_token.raise_if_cancelled()
         try:
-            return _post_image(model, parts, timeout), model
+            return _post_image(model, parts, timeout, cancel_token=cancel_token), model
+        except JobCancelledError:
+            raise
         except RuntimeError as exc:
             last = exc
             code = getattr(exc, 'code', None)
@@ -226,7 +255,12 @@ def _generate_with_fallback(parts: list[dict], timeout: int) -> tuple[bytes, str
     raise last or RuntimeError('Gemini 出图失败')
 
 
-def _post_image(model: str, parts: list[dict], timeout: int) -> bytes:
+def _post_image(
+    model: str,
+    parts: list[dict],
+    timeout: int,
+    cancel_token: CancelToken | None = None,
+) -> bytes:
     key = gemini_api_key()
     if not key:
         raise RuntimeError('未配置 GEMINI_API_KEY')
@@ -244,8 +278,10 @@ def _post_image(model: str, parts: list[dict], timeout: int) -> bytes:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
+        with open_cancellable(request, timeout=timeout, cancel_token=cancel_token) as response:
             payload = json.loads(response.read().decode())
+    except JobCancelledError:
+        raise
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode('utf-8', 'replace')[:200]
         if exc.code == 429:
@@ -255,6 +291,8 @@ def _post_image(model: str, parts: list[dict], timeout: int) -> bytes:
         error.code = exc.code
         raise error from exc
     except (urllib.error.URLError, TimeoutError) as exc:
+        if cancel_token and cancel_token.cancelled:
+            raise JobCancelledError('任务已取消') from exc
         reason = getattr(exc, 'reason', exc)
         raise RuntimeError(f'连不上 Gemini API ({model}): {reason}') from exc
     return image_bytes_from_payload(payload)

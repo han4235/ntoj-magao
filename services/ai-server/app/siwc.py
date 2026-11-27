@@ -15,6 +15,8 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from app.cancel import CancelToken, JobCancelledError, open_cancellable
+
 AUTH_ISSUER = 'https://auth.openai.com'
 TOKEN_URL = AUTH_ISSUER + '/api/accounts/oauth/token'
 RESOURCE = 'https://api.openai.com/v1'
@@ -132,7 +134,7 @@ class CredentialStore:
         with self.locked():
             self._write_unlocked(record)
 
-    def access_token(self, force_refresh: bool = False) -> str:
+    def access_token(self, force_refresh: bool = False, cancel_token: CancelToken | None = None) -> str:
         with self.locked():
             record = self._read_unlocked()
             try:
@@ -141,10 +143,10 @@ class CredentialStore:
                 expires_at = 0
             if not force_refresh and expires_at > time.time() + REFRESH_MARGIN_SECONDS:
                 return record['access_token']
-            self._refresh_unlocked(record)
+            self._refresh_unlocked(record, cancel_token=cancel_token)
             return record['access_token']
 
-    def _refresh_unlocked(self, record: dict) -> None:
+    def _refresh_unlocked(self, record: dict, cancel_token: CancelToken | None = None) -> None:
         data = urllib.parse.urlencode({
             'grant_type': 'refresh_token',
             'client_id': record['client_id'],
@@ -158,13 +160,17 @@ class CredentialStore:
             method='POST',
         )
         try:
-            with urllib.request.urlopen(request, timeout=30) as response:
+            with open_cancellable(request, timeout=30, cancel_token=cancel_token) as response:
                 payload = json.loads(response.read().decode('utf-8'))
+        except JobCancelledError:
+            raise
         except urllib.error.HTTPError as exc:
             if exc.code in (400, 401):
                 raise SIWCUnauthorized('ChatGPT 授权已失效，请重新登录并导入凭证') from exc
             raise SIWCError(f'ChatGPT 令牌刷新失败（HTTP {exc.code}）') from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if cancel_token and cancel_token.cancelled:
+                raise JobCancelledError('任务已取消') from exc
             raise SIWCError(f'ChatGPT 令牌刷新网络失败（{type(exc).__name__}）') from exc
         except (ValueError, json.JSONDecodeError) as exc:
             raise SIWCError('ChatGPT 令牌刷新返回无效数据') from exc
@@ -201,12 +207,18 @@ class CredentialStore:
 
 
 class ChatGPTPlanClient:
-    def __init__(self, store: CredentialStore | None = None, model: str | None = None):
+    def __init__(
+        self,
+        store: CredentialStore | None = None,
+        model: str | None = None,
+        cancel_token: CancelToken | None = None,
+    ):
         self.store = store or CredentialStore()
         self.model = (model or os.environ.get('CHATGPT_PLAN_MODEL', '')).strip()
         self.reasoning_effort = (
             os.environ.get('CHATGPT_PLAN_REASONING_EFFORT', 'high').strip() or 'high'
         )
+        self.cancel_token = cancel_token
 
     def configured(self) -> bool:
         return self.store.configured and bool(self.model)
@@ -250,16 +262,20 @@ class ChatGPTPlanClient:
         ]
 
     def chat(self, messages: list[dict], timeout: int | None = None) -> str:
+        if self.cancel_token:
+            self.cancel_token.raise_if_cancelled()
         if not self.model:
             raise SIWCError('未配置 CHATGPT_PLAN_MODEL，请先查看账户可用模型并设置')
-        token = self.store.access_token()
+        token = self.store.access_token(cancel_token=self.cancel_token)
         try:
             return self._responses(messages, token, timeout)
         except SIWCUnauthorized:
-            token = self.store.access_token(force_refresh=True)
+            token = self.store.access_token(force_refresh=True, cancel_token=self.cancel_token)
             return self._responses(messages, token, timeout)
 
     def generate_image(self, prompt: str, image_model: str = '', background: str = 'auto') -> bytes:
+        if self.cancel_token:
+            self.cancel_token.raise_if_cancelled()
         prompt = (prompt or '').strip()
         if not prompt:
             raise SIWCError('配图提示不能为空')
@@ -269,11 +285,11 @@ class ChatGPTPlanClient:
             raise SIWCError('不支持的图片背景')
         if not self.model:
             raise SIWCError('未配置 CHATGPT_PLAN_MODEL，请先查看账户可用模型并设置')
-        token = self.store.access_token()
+        token = self.store.access_token(cancel_token=self.cancel_token)
         try:
             return self._image(prompt, token, image_model, background)
         except SIWCUnauthorized:
-            token = self.store.access_token(force_refresh=True)
+            token = self.store.access_token(force_refresh=True, cancel_token=self.cancel_token)
             return self._image(prompt, token, image_model, background)
 
     def _responses(self, messages: list[dict], token: str, timeout: int | None = None) -> str:
@@ -330,7 +346,13 @@ class ChatGPTPlanClient:
             method='POST',
         )
         try:
-            return urllib.request.urlopen(request, timeout=None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS))
+            return open_cancellable(
+                request,
+                timeout=None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS),
+                cancel_token=self.cancel_token,
+            )
+        except JobCancelledError:
+            raise
         except urllib.error.HTTPError as exc:
             if exc.code == 401:
                 raise SIWCUnauthorized('ChatGPT access token 被拒绝') from exc
@@ -343,6 +365,8 @@ class ChatGPTPlanClient:
         except SIWCError:
             raise
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            if self.cancel_token and self.cancel_token.cancelled:
+                raise JobCancelledError('任务已取消') from exc
             raise SIWCError(f'ChatGPT Responses API 网络失败（{type(exc).__name__}）') from exc
 
 

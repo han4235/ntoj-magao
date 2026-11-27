@@ -587,7 +587,8 @@
     min-width: 0;
   }
   .dtoj-roadmap-ch {
-    flex: 0 1 auto;
+    display: block;
+    width: 100%;
     min-width: 0;
     color: var(--ink);
     font-size: 14px;
@@ -597,31 +598,44 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .dtoj-roadmap-hot {
+  .dtoj-roadmap-hotspots {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-top: 2px;
+  }
+  .dtoj-roadmap-hot,
+  .dtoj-roadmap-hot-row {
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 3px;
-    flex: 0 0 auto;
-    padding: 0 4px 1px 2px;
+    gap: 4px;
+    width: fit-content;
+    max-width: 100%;
     line-height: 1;
     user-select: none;
-    filter: drop-shadow(0 0 3px rgba(255, 115, 0, 0.72)) drop-shadow(0 1px 5px rgba(220, 38, 38, 0.52));
+    filter: drop-shadow(0 0 1.5px rgba(255, 115, 0, 0.55)) drop-shadow(0 1px 3px rgba(220, 38, 38, 0.38));
     animation: dtoj-ember-blink 1.25s ease-in-out infinite;
   }
+  .dtoj-roadmap-hot-flames {
+    display: inline-flex;
+    align-items: center;
+    gap: 1.5px;
+    flex: 0 0 auto;
+  }
   .dtoj-roadmap-hot-flame {
-    width: 14px;
-    height: 16px;
+    width: 13px;
+    height: 15px;
     flex: 0 0 auto;
     transform-origin: 50% 90%;
     animation: dtoj-flame-flicker 0.85s ease-in-out infinite;
   }
   .dtoj-roadmap-hot-text {
     font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', 'Songti SC', 'Noto Serif SC', 'PingFang SC', serif;
-    font-size: 13.5px;
+    font-size: 13px;
     font-style: italic;
     font-weight: 900;
-    letter-spacing: 0.06em;
+    letter-spacing: 0.05em;
     line-height: 1.15;
     background: linear-gradient(120deg, #dc1414 0%, #ff5416 24%, #ffe066 44%, #ff3b14 62%, #9d0208 82%, #ff9f1c 100%);
     background-size: 220% 100%;
@@ -642,22 +656,22 @@
     0%, 100% {
       opacity: 1;
       transform: scale(1);
-      filter: brightness(1) drop-shadow(0 0 2px rgba(255, 115, 0, 0.55)) drop-shadow(0 1px 4px rgba(220, 38, 38, 0.42));
+      filter: brightness(1) drop-shadow(0 0 1.5px rgba(255, 115, 0, 0.55)) drop-shadow(0 1px 3px rgba(220, 38, 38, 0.38));
     }
     30% {
-      opacity: 0.86;
-      transform: scale(1.02);
-      filter: brightness(1.32) drop-shadow(0 0 6px rgba(255, 145, 0, 0.95)) drop-shadow(0 0 10px rgba(239, 68, 68, 0.72));
+      opacity: 0.92;
+      transform: scale(1.015);
+      filter: brightness(1.22) drop-shadow(0 0 3.5px rgba(255, 145, 0, 0.8)) drop-shadow(0 0 5px rgba(239, 68, 68, 0.52));
     }
     55% {
       opacity: 1;
-      transform: scale(0.99);
-      filter: brightness(0.96) drop-shadow(0 0 2px rgba(255, 100, 0, 0.48)) drop-shadow(0 1px 3px rgba(220, 38, 38, 0.36));
+      transform: scale(0.995);
+      filter: brightness(0.97) drop-shadow(0 0 1.5px rgba(255, 100, 0, 0.48)) drop-shadow(0 1px 2.5px rgba(220, 38, 38, 0.32));
     }
     78% {
-      opacity: 0.92;
-      transform: scale(1.03);
-      filter: brightness(1.24) drop-shadow(0 0 5px rgba(255, 175, 24, 0.88)) drop-shadow(0 0 8px rgba(220, 38, 38, 0.65));
+      opacity: 0.95;
+      transform: scale(1.02);
+      filter: brightness(1.18) drop-shadow(0 0 3px rgba(255, 175, 24, 0.75)) drop-shadow(0 0 4.5px rgba(220, 38, 38, 0.48));
     }
   }
   @keyframes dtoj-fire-shimmer {
@@ -665,7 +679,7 @@
     100% { background-position: 220% 50%; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .dtoj-roadmap-hot, .dtoj-roadmap-hot-flame, .dtoj-roadmap-hot-text { animation: none; }
+    .dtoj-roadmap-hot, .dtoj-roadmap-hot-row, .dtoj-roadmap-hot-flames, .dtoj-roadmap-hot-flame, .dtoj-roadmap-hot-text { animation: none; }
   }
   .dtoj-roadmap-meta {
     display: flex;
@@ -1037,19 +1051,40 @@
               {% for ch in lv.chapters %}
               <a class="dtoj-roadmap-card" href="{{ ch.url }}">
                 <span class="dtoj-roadmap-kicker" title="{{ ch.courseTitle }}">{{ ch.courseTitle }}</span>
-                <span class="dtoj-roadmap-ch-row">
-                  <strong class="dtoj-roadmap-ch" title="章节 {{ ch.chapterIndex }}. {{ ch.chapterTitle }}">{{ ch.chapterIndex }}. {{ ch.chapterTitle }}</strong>
-                  {% if ch.isHotspot %}
-                  <span class="dtoj-roadmap-hot" title="{% if ch.gespRealCount %}GESP 历年官方真题高频考点（已收录 {{ ch.gespRealCount }} 题）{% else %}GESP 历年高频考点{% endif %}">
-                    <svg class="dtoj-roadmap-hot-flame" viewBox="0 0 16 18" aria-hidden="true">
-                      <path d="M8.6 0.6C8.9 3.5 6.4 5.2 5.4 7.3C4.8 6.4 4.6 5.4 4.7 4.4C2.4 6.2 1.2 8.7 1.2 11.2C1.2 14.9 4.2 17.5 8 17.5C11.8 17.5 14.8 14.9 14.8 11.1C14.8 6.9 11.9 3.1 8.6 0.6Z" fill="#dc1414"/>
-                      <path d="M8.2 4.6C8.1 6.7 6.3 7.8 5.6 9.5C5.1 8.9 5.0 8.2 5.0 7.6C3.7 8.8 3.0 10.3 3.0 11.8C3.0 14.4 5.2 16.4 8 16.4C10.8 16.4 13.0 14.4 13.0 11.8C13.0 8.9 10.8 6.4 8.2 4.6Z" fill="#ff6a1a"/>
-                      <path d="M8.0 9.4C7.7 10.8 6.4 11.5 6.0 12.8C5.9 14.1 6.8 15.3 8.1 15.3C9.5 15.3 10.5 14.2 10.5 12.8C10.5 11.2 9.4 10.1 8.0 9.4Z" fill="#ffd25a"/>
-                    </svg>
-                    <span class="dtoj-roadmap-hot-text">考频热点</span>
+                <strong class="dtoj-roadmap-ch" title="章节 {{ ch.chapterIndex }}. {{ ch.chapterTitle }}">{{ ch.chapterIndex }}. {{ ch.chapterTitle }}</strong>
+                {% if ch.hotspots and ch.hotspots.length %}
+                <span class="dtoj-roadmap-hotspots">
+                  {% for row in ch.hotspots %}
+                  <span class="dtoj-roadmap-hot-row" title="{% if row.count %}{{ row.label }}：已收录 {{ row.count }} 道官方真题（热度 {{ row.flames }}/5）{% else %}{{ row.label }}（热度 {{ row.flames }}/5）{% endif %}" aria-label="{% if row.count %}{{ row.label }}，已收录 {{ row.count }} 道官方真题，热度 {{ row.flames }} 星{% else %}{{ row.label }}，热度 {{ row.flames }} 星{% endif %}">
+                    <span class="dtoj-roadmap-hot-text">{{ row.label }}</span>
+                    <span class="dtoj-roadmap-hot-flames" aria-hidden="true">
+                      {% for idx in range(0, row.flames) %}
+                      <svg class="dtoj-roadmap-hot-flame" viewBox="0 0 16 18" style="animation-delay: {{ (idx * 0.14) | round(2) }}s">
+                        <path d="M8.6 0.6C8.9 3.5 6.4 5.2 5.4 7.3C4.8 6.4 4.6 5.4 4.7 4.4C2.4 6.2 1.2 8.7 1.2 11.2C1.2 14.9 4.2 17.5 8 17.5C11.8 17.5 14.8 14.9 14.8 11.1C14.8 6.9 11.9 3.1 8.6 0.6Z" fill="#dc1414"/>
+                        <path d="M8.2 4.6C8.1 6.7 6.3 7.8 5.6 9.5C5.1 8.9 5.0 8.2 5.0 7.6C3.7 8.8 3.0 10.3 3.0 11.8C3.0 14.4 5.2 16.4 8 16.4C10.8 16.4 13.0 14.4 13.0 11.8C13.0 8.9 10.8 6.4 8.2 4.6Z" fill="#ff6a1a"/>
+                        <path d="M8.0 9.4C7.7 10.8 6.4 11.5 6.0 12.8C5.9 14.1 6.8 15.3 8.1 15.3C9.5 15.3 10.5 14.2 10.5 12.8C10.5 11.2 9.4 10.1 8.0 9.4Z" fill="#ffd25a"/>
+                      </svg>
+                      {% endfor %}
+                    </span>
                   </span>
-                  {% endif %}
+                  {% endfor %}
                 </span>
+                {% elif ch.isHotspot %}
+                <span class="dtoj-roadmap-hotspots">
+                  <span class="dtoj-roadmap-hot-row" title="{% if ch.gespRealCount %}GESP 历年官方真题高频考点（已收录 {{ ch.gespRealCount }} 题）{% else %}GESP 历年高频考点{% endif %}" aria-label="GESP热点">
+                    <span class="dtoj-roadmap-hot-text">GESP热点</span>
+                    <span class="dtoj-roadmap-hot-flames" aria-hidden="true">
+                      {% for idx in range(0, 3) %}
+                      <svg class="dtoj-roadmap-hot-flame" viewBox="0 0 16 18" style="animation-delay: {{ (idx * 0.14) | round(2) }}s">
+                        <path d="M8.6 0.6C8.9 3.5 6.4 5.2 5.4 7.3C4.8 6.4 4.6 5.4 4.7 4.4C2.4 6.2 1.2 8.7 1.2 11.2C1.2 14.9 4.2 17.5 8 17.5C11.8 17.5 14.8 14.9 14.8 11.1C14.8 6.9 11.9 3.1 8.6 0.6Z" fill="#dc1414"/>
+                        <path d="M8.2 4.6C8.1 6.7 6.3 7.8 5.6 9.5C5.1 8.9 5.0 8.2 5.0 7.6C3.7 8.8 3.0 10.3 3.0 11.8C3.0 14.4 5.2 16.4 8 16.4C10.8 16.4 13.0 14.4 13.0 11.8C13.0 8.9 10.8 6.4 8.2 4.6Z" fill="#ff6a1a"/>
+                        <path d="M8.0 9.4C7.7 10.8 6.4 11.5 6.0 12.8C5.9 14.1 6.8 15.3 8.1 15.3C9.5 15.3 10.5 14.2 10.5 12.8C10.5 11.2 9.4 10.1 8.0 9.4Z" fill="#ffd25a"/>
+                      </svg>
+                      {% endfor %}
+                    </span>
+                  </span>
+                </span>
+                {% endif %}
                 <span class="dtoj-roadmap-meta">
                   {% if loggedIn and (ch.progress or ch.progress == 0) %}
                   <span>{{ ch.done }} / {{ ch.total }} 题</span>

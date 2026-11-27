@@ -363,6 +363,113 @@ export function officialExamBadges(tags: string[], hasGespLevel = false): ExamBa
     return [];
 }
 
+export type OfficialExamKey = 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | '省选' | 'NOI';
+
+export interface ChapterHotspotRow {
+    key: string;
+    label: string;
+    count: number;
+    flames: number;
+    tone: string;
+}
+
+export const hotspotIdentityOrder: readonly OfficialExamKey[] = ['GESP', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI'];
+
+export const hotspotToneByKey: Record<OfficialExamKey, string> = {
+    GESP: 'gesp',
+    'CSP-J': 'csp-j',
+    'CSP-S': 'csp-s',
+    NOIP: 'noip',
+    省选: 'provincial',
+    NOI: 'noi',
+};
+
+export const hotspotLabelByKey: Record<OfficialExamKey, string> = {
+    GESP: 'GESP热点',
+    'CSP-J': 'CSP-J热点',
+    'CSP-S': 'CSP-S热点',
+    NOIP: 'NOIP热点',
+    省选: '省选热点',
+    NOI: 'NOI热点',
+};
+
+/**
+ * 单题归类纯函数：确保每道「官方真题」只计入 1 个主考试身份、严禁重复计数
+ */
+export function classifyOfficialExamKey(tags: string[]): 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | '省选' | 'NOI' | '' {
+    if (!Array.isArray(tags) || !tags.length) return '';
+    const cleanTags = tags.map((t) => String(t || '').trim()).filter(Boolean);
+    if (!cleanTags.length) return '';
+
+    // 若含 GESP 或 /^GESP[一二三四五六七八]级$/ → 'GESP'
+    if (cleanTags.some((t) => t === 'GESP' || t.includes('GESP') || /^GESP[一二三四五六七八]级$/.test(t))) {
+        return 'GESP';
+    }
+
+    const tagSet = new Set(cleanTags);
+
+    // 否则若含 NOI / IOI / APIO / CTSC / WC → 'NOI'
+    const topContests = ['NOI', 'IOI', 'APIO', 'CTSC', 'WC'];
+    for (const contest of topContests) {
+        if (tagSet.has(contest)) return 'NOI';
+    }
+
+    // 否则若含 省选 → '省选'
+    if (tagSet.has('省选')) return '省选';
+
+    // 否则若含 NOIP → 'NOIP'（避免 NOIP 普及/提高组同时计入 CSP-J/S 和 NOIP 造成双倍计数）
+    if (tagSet.has('NOIP')) return 'NOIP';
+
+    // 否则若含 CSP-J → 'CSP-J'
+    if (tagSet.has('CSP-J')) return 'CSP-J';
+
+    // 否则若含 CSP-S → 'CSP-S'
+    if (tagSet.has('CSP-S')) return 'CSP-S';
+
+    return '';
+}
+
+/**
+ * 数量转 1~5 颗火苗
+ * - count <= 0 返回 0
+ * - GESP（跨度 1~11 题）：1 -> 1、2~3 -> 2、4~5 -> 3、6~7 -> 4、>= 8 -> 5
+ * - 其他竞赛（跨度 1~6 题）：Math.min(5, count)（1 -> 1, 2 -> 2, 3 -> 3, 4 -> 4, >= 5 -> 5）
+ */
+export function hotspotFlameCount(key: string, count: number): number {
+    if (!count || count <= 0) return 0;
+    const n = Math.floor(count);
+    if (key === 'GESP') {
+        if (n <= 0) return 0;
+        if (n === 1) return 1;
+        if (n <= 3) return 2;
+        if (n <= 5) return 3;
+        if (n <= 7) return 4;
+        return 5;
+    }
+    return Math.min(5, Math.max(1, n));
+}
+
+/**
+ * 聚合章节热点纯函数：多重身份分行展示，无真题返回空数组 []
+ */
+export function buildChapterHotspots(counts: Record<string, number>): ChapterHotspotRow[] {
+    if (!counts) return [];
+    const rows: ChapterHotspotRow[] = [];
+    for (const key of hotspotIdentityOrder) {
+        const count = counts[key] || 0;
+        if (count > 0) {
+            rows.push({
+                key,
+                label: hotspotLabelByKey[key] || `${key}热点`,
+                count,
+                flames: hotspotFlameCount(key, count),
+                tone: hotspotToneByKey[key] || 'gesp',
+            });
+        }
+    }
+    return rows;
+}
+
 export type Gesp1TheoryTopicId = 'computer' | 'syntax' | 'types' | 'operators' | 'conditions' | 'loops' | 'patterns' | 'numbers';
 
 export const gesp1TheoryTopics: Array<{ id: Gesp1TheoryTopicId, name: string, description: string }> = [

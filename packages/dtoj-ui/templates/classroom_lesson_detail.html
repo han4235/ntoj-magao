@@ -197,11 +197,10 @@
 
       <div class="dtoj-classroom-layout">
         <main class="dtoj-classroom-main-col">
-          {% if canViewGroupProgress and groupProgress %}
+          {% if canViewGroupProgress and groupProgress and (problems.length or not joycodeCount) %}
           <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-progress-title">
             <header class="dtoj-classroom-card-head"><h2 id="dtoj-classroom-progress-title">练习进度</h2><span class="dtoj-classroom-count">{{ groupMemberCount }} 人</span></header>
-            <p class="dtoj-classroom-progress-note">按每位组员在本节题目与乐叮岛关卡上的最新状态统计，包含课堂前的完成记录。</p>
-            {% if joycodeCount and not joycodeAvailable %}<p class="dtoj-classroom-progress-note">乐叮岛进度服务暂不可用，目前只计入 Hydro 题目统计。</p>{% endif %}
+            <p class="dtoj-classroom-progress-note">按每位组员在本节题目上的最新状态统计，包含课堂前的完成记录。</p>
             {% if groupProgress.rows.length %}
             <div class="dtoj-classroom-card-body is-flush">
               <table class="dtoj-classroom-table">
@@ -212,9 +211,42 @@
                     <td>
                       {% if groupProgress.udict[row.uid] %}{{ user.render_inline(groupProgress.udict[row.uid], badge=false) }}{% else %}#{{ row.uid }}{% endif %}
                       {% if groupProgress.studentNotes[row.uid] %}<span class="dtoj-classroom-note">（{{ groupProgress.studentNotes[row.uid] }}）</span>{% endif %}
-                      {% if row.joycodeLinked === false %}<span class="dtoj-classroom-state" data-state="soon">未关联乐叮岛</span>{% endif %}
                     </td>
                     <td>{% if row.total %}<span class="dtoj-classroom-done{{ ' is-full' if row.done >= row.total }}"><b>{{ row.done }}</b> / {{ row.total }}</span>{% else %}<span class="dtoj-classroom-note">暂无可统计内容</span>{% endif %}</td>
+                    <td class="is-muted">{% if row.lastAt %}{{ datetimeSpan(row.lastAt)|safe }}{% else %}-{% endif %}</td>
+                  </tr>
+                {% endfor %}
+                </tbody>
+              </table>
+            </div>
+            {% else %}<div class="dtoj-classroom-card-body"><p class="dtoj-classroom-empty">小组里还没有可统计的成员。</p></div>{% endif %}
+          </section>
+          {% endif %}
+
+          {% if canViewGroupProgress and groupProgress and joycodeGroupProgress %}
+          <section class="dtoj-classroom-card" aria-labelledby="dtoj-classroom-joycode-progress-title">
+            <header class="dtoj-classroom-card-head">
+              <h2 id="dtoj-classroom-joycode-progress-title">乐叮岛进度</h2>
+              <div class="dtoj-classroom-paper-actions">
+                {% if joycodeLangLabel and joycodeLangLabel != '任意语言' %}<span class="dtoj-classroom-count">{{ joycodeLangLabel }}</span>{% endif %}
+                <span class="dtoj-classroom-count">{{ groupMemberCount }} 人</span>
+              </div>
+            </header>
+            <p class="dtoj-classroom-progress-note">按每位组员在本节乐叮岛关卡上的最新状态统计，包含课堂前的通关记录。</p>
+            {% if not joycodeAvailable %}<p class="dtoj-classroom-progress-note">乐叮岛进度服务暂不可用，暂无法统计闯关进度。</p>{% endif %}
+            {% if joycodeGroupProgress.rows.length %}
+            <div class="dtoj-classroom-card-body is-flush">
+              <table class="dtoj-classroom-table">
+                <thead><tr><th>同学</th><th>通关</th><th>最后尝试</th></tr></thead>
+                <tbody>
+                {% for row in joycodeGroupProgress.rows %}
+                  <tr>
+                    <td>
+                      {% if groupProgress.udict[row.uid] %}{{ user.render_inline(groupProgress.udict[row.uid], badge=false) }}{% else %}#{{ row.uid }}{% endif %}
+                      {% if groupProgress.studentNotes[row.uid] %}<span class="dtoj-classroom-note">（{{ groupProgress.studentNotes[row.uid] }}）</span>{% endif %}
+                      {% if row.linked === false %}<span class="dtoj-hw-state" data-state="soon">未关联乐叮岛</span>{% endif %}
+                    </td>
+                    <td>{% if not joycodeAvailable %}<span class="dtoj-classroom-note">-</span>{% elif row.total %}<span class="dtoj-classroom-done{{ ' is-full' if row.done >= row.total }}"><b>{{ row.done }}</b> / {{ row.total }}</span>{% else %}<span class="dtoj-classroom-note">暂无可统计内容</span>{% endif %}</td>
                     <td class="is-muted">{% if row.lastAt %}{{ datetimeSpan(row.lastAt)|safe }}{% else %}-{% endif %}</td>
                   </tr>
                 {% endfor %}
@@ -390,9 +422,16 @@
               </dl>
               <div class="dtoj-classroom-summary" aria-label="{{ '小组练习进度' if canViewGroupProgress else '个人练习进度' }}">
                 {% if canViewGroupProgress and groupProgress %}
-                <div class="dtoj-classroom-summary-top"><span>小组通过进度</span><strong>{{ groupProgress.acceptedCount }} / {{ groupProgress.totalCount }}</strong></div>
+                {% if problems.length or not joycodeGroupProgress %}
+                <div class="dtoj-classroom-summary-top"><span>{{ '小组题目进度' if joycodeGroupProgress else '小组通过进度' }}</span><strong>{{ groupProgress.acceptedCount }} / {{ groupProgress.totalCount }}</strong></div>
                 <div class="dtoj-classroom-track" role="progressbar" aria-label="小组题目通过比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ groupProgress.progress }}"><span style="width: {{ groupProgress.progress }}%"></span></div>
                 <div class="dtoj-classroom-summary-note"><span>{{ groupMemberCount }} 位组员</span><span>{{ groupProgress.attemptedCount }} 次题目有提交</span></div>
+                {% endif %}
+                {% if joycodeGroupProgress %}
+                <div class="dtoj-classroom-summary-top"{% if problems.length %} style="margin-top: 14px"{% endif %}><span>小组乐叮岛进度</span><strong>{% if joycodeAvailable %}{{ joycodeGroupProgress.acceptedCount }} / {{ joycodeGroupProgress.totalCount }}{% else %}-{% endif %}</strong></div>
+                <div class="dtoj-classroom-track" role="progressbar" aria-label="小组乐叮岛通关比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ joycodeGroupProgress.progress if joycodeAvailable else 0 }}"><span style="width: {{ joycodeGroupProgress.progress if joycodeAvailable else 0 }}%"></span></div>
+                <div class="dtoj-classroom-summary-note"><span>{{ groupMemberCount }} 位组员</span><span>{% if joycodeAvailable %}{{ joycodeGroupProgress.attemptedCount }} 次关卡有尝试{% else %}服务暂不可用{% endif %}</span></div>
+                {% endif %}
                 {% else %}
                 <div class="dtoj-classroom-summary-top"><span>我的练习进度</span><strong>{{ acceptedCount }} / {{ total }}</strong></div>
                 <div class="dtoj-classroom-track" role="progressbar" aria-label="已通过题目比例" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ progress }}"><span style="width: {{ progress }}%"></span></div>

@@ -1248,14 +1248,6 @@ class DtojContestIntegrityHandler extends DtojDataHandler {
         }
         this.back();
     }
-
-    @param('tid', Types.ObjectId)
-    @param('ojUid', Types.String, true)
-    @param('status', Types.String, true)
-    @param('note', Types.String, true)
-    async post(domainId: string, tid: ObjectId, ojUid = '', status = '', note = '') {
-        await this.postReview(domainId, tid, ojUid, status, note);
-    }
 }
 
 const titles = {

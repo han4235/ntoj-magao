@@ -41,8 +41,9 @@ _COMPETITION_TAGS = _ADVANCED_COMP_TAGS | _CSP_J_TAGS
 
 _SUBTASK_RE = re.compile(
     r'Subtask\s*\d+|子任务|特殊性质|'
-    r'对于\s*(?!100\s*%)(?:\d+\s*%|前\s*\d+\s*个|第\s*\d+\s*[~～-]\s*\d+\s*个)|'
-    r'测试点\s*\d+\s*[~～-]\s*\d+',
+    r'对于\s*(?!100\s*%)(?:\d+\s*%|前\s*\d+\s*个|第\s*\d+\s*(?:[~～-]|\\sim)\s*\d+\s*个)|'
+    r'测试点\s*\$?\s*\d+\s*(?:[~～-]|\\sim)\s*\d+|'
+    r'\|\s*测试点(?:编号)?\s*\|',
     re.I,
 )
 _SPECIAL_PROP_LABEL_RE = re.compile(r'特殊性质\s*([A-Za-z0-9]+)')

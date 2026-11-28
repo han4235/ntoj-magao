@@ -305,6 +305,21 @@ class ProblemSolutionHumanizeTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(out, draft)
         self.assertTrue(any('改动了代码块' in x for x in logs))
 
+    def test_extract_subtask_info_detects_markdown_testcase_table(self):
+        from app.skills.problem_solution import extract_subtask_info
+
+        stmt = '\n'.join([
+            '#### 数据范围',
+            '| 测试点编号 | $n\\le$ | $\\max a_i\\le$ |',
+            '| :-: | :-: | :-: |',
+            '| $1$ | $1$ | $5$ |',
+            '| $2\\sim4$ | $2$ | $5$ |',
+        ])
+        has_subtasks, props = extract_subtask_info(stmt)
+        self.assertTrue(has_subtasks)
+        self.assertEqual(props, [])
+        self.assertEqual(select_solution_mode(stmt, 2, ['CSP-J']), ('heavy', False))
+
 
 if __name__ == '__main__':
     unittest.main()

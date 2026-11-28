@@ -6,7 +6,6 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 
 from app.auth import check
-from app.homework_review import humanize_homework_review
 from app.cursor_agent import (
     CursorAgentDisabled,
     CursorAgentError,
@@ -273,14 +272,21 @@ def homework_review(
         raise HTTPException(503, 'AI 服务尚未配置可用模型')
     try:
         text = client.chat([
-            {'role': 'system', 'content': '你是作业批改助手。严格按照用户消息中的评审要求，使用简体中文，给出可核对的批改建议；客观题按要求详细分题分析，编程题结合代码片段注释定位问题，并在算法或题意理解错误时给出算法分析。'},
+            {
+                'role': 'system',
+                'content': (
+                    '你是作业批改助手。严格按照用户消息中的评审要求，使用简体中文，给出可核对的批改建议；'
+                    '客观题按要求详细分题分析，编程题结合代码片段注释定位问题，并在算法或题意理解错误时给出算法分析。'
+                    '表达保持自然、平实、直接，删掉套话、空泛鼓励与机械连接词；'
+                    '不称呼阅读者，不使用「学生」「同学」「学员」等身份称谓，直接陈述作答结果或代码问题。'
+                ),
+            },
             {'role': 'user', 'content': prompt},
         ], model=model or None).strip()
     except Exception as e:
         raise HTTPException(502, 'AI 批改请求失败，请稍后重试') from e
     if not text:
         raise HTTPException(502, 'AI 没有返回批改建议')
-    text = humanize_homework_review(client, text)
     if len(text) > MAX_HOMEWORK_REVIEW_FEEDBACK_CHARS:
         marker = '\n\n【分析内容过长，后续部分未显示；请分批分析剩余错题。】'
         text = text[:MAX_HOMEWORK_REVIEW_FEEDBACK_CHARS - len(marker)].rstrip() + marker

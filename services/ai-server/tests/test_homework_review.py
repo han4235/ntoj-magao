@@ -28,7 +28,7 @@ class HomeworkReviewTests(unittest.TestCase):
 
         self.assertEqual(result, {'text': '建议结论：需订正'})
         llm.assert_called_once_with(model)
-        self.assertEqual(llm.return_value.chat.call_count, 2)
+        self.assertEqual(llm.return_value.chat.call_count, 1)
 
     def test_review_rejects_a_signature_for_a_different_model(self):
         prompt = '题目和答案核对材料'

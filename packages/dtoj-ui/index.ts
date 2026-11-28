@@ -1361,13 +1361,13 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 group: canViewGroupProgress ? (byJoycodeLevel[lv.levelId] || null) : null,
             };
         });
-        const mergedGroupRows = groupProgress
-            ? groupProgress.rows.map((row) => {
-                if (!resolvedJc.length) return { ...row, joycodeLinked: null as boolean | null };
-                let done = row.done;
-                let submitted = row.submitted;
-                let lastAt = row.lastAt;
-                const jcStudent = jcProgress?.students?.[String(row.uid)];
+        const ojGroupRows = groupProgress ? groupProgress.rows : null;
+        const joycodeGroupRows = groupProgress && resolvedJc.length
+            ? rosterUids.map((uid) => {
+                let done = 0;
+                let submitted = 0;
+                let lastAt: Date | null = null;
+                const jcStudent = jcProgress?.students?.[String(uid)];
                 for (const lv of resolvedJc) {
                     const ev = evaluateJoycodeLevel(
                         jcStudent, lv.levelId, jcLang, jcProgress?.thresholds?.[lv.levelId] ?? lv.minStarsToPass,
@@ -1377,12 +1377,12 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                     if (ev.lastPlayedAt && (!lastAt || ev.lastPlayedAt > lastAt)) lastAt = ev.lastPlayedAt;
                 }
                 return {
-                    ...row,
+                    uid,
                     done,
                     submitted,
-                    total: row.total + resolvedJc.length,
+                    total: resolvedJc.length,
                     lastAt,
-                    joycodeLinked: jcProgress ? !!jcStudent?.linked : null,
+                    linked: jcProgress ? !!jcStudent?.linked : null,
                 };
             }).sort((a, b) => (a.done - b.done) || (a.uid - b.uid))
             : null;
@@ -1396,9 +1396,12 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
         const attemptedCount = personalProblems.filter((problem) => problem.state !== 'todo').length
             + joycodeLevels.filter((lv) => lv.attempted).length;
         const total = problems.length + joycodeLevels.length;
-        const groupAcceptedCount = mergedGroupRows?.reduce((sum, row) => sum + row.done, 0) || 0;
-        const groupAttemptedCount = mergedGroupRows?.reduce((sum, row) => sum + row.submitted, 0) || 0;
-        const groupTotalCount = mergedGroupRows?.reduce((sum, row) => sum + row.total, 0) || 0;
+        const groupAcceptedCount = ojGroupRows?.reduce((sum, row) => sum + row.done, 0) || 0;
+        const groupAttemptedCount = ojGroupRows?.reduce((sum, row) => sum + row.submitted, 0) || 0;
+        const groupTotalCount = ojGroupRows?.reduce((sum, row) => sum + row.total, 0) || 0;
+        const joycodeGroupAcceptedCount = joycodeGroupRows?.reduce((sum, row) => sum + row.done, 0) || 0;
+        const joycodeGroupAttemptedCount = joycodeGroupRows?.reduce((sum, row) => sum + row.submitted, 0) || 0;
+        const joycodeGroupTotalCount = joycodeGroupRows?.reduce((sum, row) => sum + row.total, 0) || 0;
         const tz = this.user.timeZone || 'Asia/Shanghai';
         const now = new Date();
 
@@ -1434,9 +1437,9 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             groupMemberCount: rosterUids.length,
             canAssignProblems: !!managedGroup && (managesAllGroups(this.user) || lesson.owner === this.user._id),
             problemMembers: rosterUids.map((uid) => ({ uid, name: progressUsers[uid]?.uname || String(uid) })),
-            groupProgress: groupProgress && mergedGroupRows ? {
+            groupProgress: groupProgress && ojGroupRows ? {
                 ...groupProgress,
-                rows: mergedGroupRows,
+                rows: ojGroupRows,
                 byJoycodeLevel,
                 udict: progressUsers,
                 studentNotes,
@@ -1444,6 +1447,13 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 attemptedCount: groupAttemptedCount,
                 totalCount: groupTotalCount,
                 progress: groupTotalCount ? Math.round(groupAcceptedCount * 100 / groupTotalCount) : 0,
+            } : null,
+            joycodeGroupProgress: joycodeGroupRows ? {
+                rows: joycodeGroupRows,
+                acceptedCount: joycodeGroupAcceptedCount,
+                attemptedCount: joycodeGroupAttemptedCount,
+                totalCount: joycodeGroupTotalCount,
+                progress: joycodeGroupTotalCount ? Math.round(joycodeGroupAcceptedCount * 100 / joycodeGroupTotalCount) : 0,
             } : null,
             trainingId: lesson.trainingId,
             scoreboardUrl: this.url('dtoj_classroom_scoreboard', { id }),

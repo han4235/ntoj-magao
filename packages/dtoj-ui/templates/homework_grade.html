@@ -175,7 +175,7 @@
               <div class="dtoj-hg-problem-head">
                 <a href="{{ problem.problemUrl }}">{{ loop.index }}. {{ problem.title }}</a>
                 <span class="dtoj-hg-status{{ ' is-history' if priorSubmission else (' is-pass' if problem.isAccepted else (' is-wait' if problem.isPending else '')) }}">{{ '历史已提交' if priorSubmission else problem.statusText }}</span>
-                {% if problem.historicalCredit %}<span class="dtoj-hg-status is-pass">历史通过 · 已计入成绩</span>{% endif %}
+                {% if problem.historicalCredit %}{% if problem.historicalCredit.status == STATUS.STATUS_ACCEPTED %}<span class="dtoj-hg-status is-pass">历史通过 · 已计入成绩</span>{% else %}<span class="dtoj-hg-status">历史已提交 · {{ problem.historicalCredit.score or 0 }} 分</span>{% endif %}{% endif %}
                 {% if problem.review %}
                 <span class="dtoj-hg-status{{ ' is-pass' if problem.review.outcome == 'accepted' else '' }}">{{ '教师确认通过' if problem.review.outcome == 'accepted' else '教师要求订正' }}</span>
                 {% endif %}

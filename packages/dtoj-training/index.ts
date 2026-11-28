@@ -1026,7 +1026,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
         }
         const doneNids = new Set<number>();
         const now = Date.now();
-        const newProblemWindowMs = 15 * 24 * 60 * 60 * 1000;
+        const newProblemWindowMs = 30 * 24 * 60 * 60 * 1000;
         const chapters = dag.map((node, index) => {
             const total = (node.pids || []).length;
             const nodeLessons = lessonsByNode.get(+node._id) || [];

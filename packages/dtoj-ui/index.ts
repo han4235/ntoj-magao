@@ -51,7 +51,7 @@ export { suggestArtworkReview };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
 
 const TRAINING_LUOGU_LEVELS = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
-const NEW_PROBLEM_WINDOW_MS = 15 * 24 * 60 * 60 * 1000;
+const NEW_PROBLEM_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 function trainingProblemBadges(pdoc: any, nowMs: number) {
     if (!pdoc?.docId) {

@@ -4,6 +4,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 
@@ -26,6 +27,9 @@ FALLBACK_FLASH_LITE_MODELS = ('gemini-3.1-flash-lite',)
 
 REQUEST_TIMEOUT_SECONDS = 180
 RETRYABLE_HTTP_CODES = (404, 429, 500, 502, 503, 504)
+MODEL_COOLDOWN_SECONDS = 300
+_MODEL_COOLDOWN_UNTIL: dict[str, float] = {}
+DEFAULT_HOMEWORK_MODEL = 'gemini-3.6-flash'
 IMAGE_MODEL = 'gemini-nano-banana-2.1'
 IMAGE_FALLBACKS = ('gemini-3.1-flash-image', 'gemini-3.1-flash-lite-image', 'gemini-2.5-flash-image')
 REFINE_IMAGE_MODEL = 'gemini-3-pro-image'
@@ -47,7 +51,8 @@ def gemini_base_url() -> str:
 
 def resolve_gemini_api_model(model: str) -> str:
     if model == HOMEWORK_MODEL_ALIAS:
-        return FALLBACK_FLASH_MODELS[0]
+        value = os.environ.get('GEMINI_HOMEWORK_MODEL', DEFAULT_HOMEWORK_MODEL).strip()
+        return value or DEFAULT_HOMEWORK_MODEL
     if model == MODEL_ALIAS:
         value = os.environ.get('GEMINI_FLASH_MODEL', DEFAULT_FLASH_MODEL).strip()
         return value or DEFAULT_FLASH_MODEL
@@ -55,6 +60,30 @@ def resolve_gemini_api_model(model: str) -> str:
         value = os.environ.get('GEMINI_FLASH_LITE_MODEL', DEFAULT_FLASH_LITE_MODEL).strip()
         return value or DEFAULT_FLASH_LITE_MODEL
     return model
+
+
+def _mark_model_cooldown(api_model: str, seconds: float = MODEL_COOLDOWN_SECONDS) -> None:
+    if seconds > 0:
+        _MODEL_COOLDOWN_UNTIL[api_model] = time.monotonic() + seconds
+
+
+def _clear_model_cooldown(api_model: str) -> None:
+    _MODEL_COOLDOWN_UNTIL.pop(api_model, None)
+
+
+def _prioritize_by_cooldown(candidates: list[str]) -> list[str]:
+    now = time.monotonic()
+    healthy: list[str] = []
+    cooling: list[str] = []
+    for m in candidates:
+        until = _MODEL_COOLDOWN_UNTIL.get(m, 0.0)
+        if until > now:
+            cooling.append(m)
+        else:
+            if until:
+                _MODEL_COOLDOWN_UNTIL.pop(m, None)
+            healthy.append(m)
+    return healthy + cooling
 
 
 def resolve_gemini_candidate_chain(model: str) -> list[str]:
@@ -115,7 +144,7 @@ class GeminiClient:
         if not key:
             raise RuntimeError('未配置 GEMINI_API_KEY')
         use = model or self.model
-        candidates = resolve_gemini_candidate_chain(use)
+        candidates = _prioritize_by_cooldown(resolve_gemini_candidate_chain(use))
         base = gemini_base_url().rstrip('/')
         last_err: Exception | None = None
         for idx, api_model in enumerate(candidates):
@@ -136,6 +165,7 @@ class GeminiClient:
                 except (KeyError, IndexError, TypeError):
                     content = None
                 if isinstance(content, str) and content.strip():
+                    _clear_model_cooldown(api_model)
                     return content
                 last_err = RuntimeError(f'Gemini ({api_model}) 返回里没有文本')
                 if use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) and has_next:
@@ -146,6 +176,8 @@ class GeminiClient:
             except urllib.error.HTTPError as e:
                 detail = e.read().decode('utf-8', 'replace')[:300]
                 last_err = RuntimeError(f'Gemini ({api_model}) HTTP {e.code}: {detail}')
+                if e.code in RETRYABLE_HTTP_CODES:
+                    _mark_model_cooldown(api_model)
                 # Flash 按候选顺序尝试，Lite 保留原有重试条件。
                 if has_next and (use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) or idx == 0 or e.code in RETRYABLE_HTTP_CODES):
                     continue
@@ -153,6 +185,7 @@ class GeminiClient:
             except (urllib.error.URLError, TimeoutError) as e:
                 if self.cancel_token and self.cancel_token.cancelled:
                     raise JobCancelledError('任务已取消') from e
+                _mark_model_cooldown(api_model)
                 reason = getattr(e, 'reason', e)
                 last_err = RuntimeError(f'连不上 Gemini API ({api_model}): {reason}')
                 if has_next:

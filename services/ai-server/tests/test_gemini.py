@@ -9,7 +9,10 @@ from unittest.mock import patch
 from app.gemini import (
     DEFAULT_FLASH_LITE_MODEL,
     DEFAULT_FLASH_MODEL,
+    DEFAULT_HOMEWORK_MODEL,
+    HOMEWORK_MODEL_ALIAS,
     GeminiClient,
+    _MODEL_COOLDOWN_UNTIL,
     image_bytes_from_payload,
     resolve_gemini_api_model,
     resolve_gemini_candidate_chain,
@@ -19,6 +22,11 @@ from app.main import ALLOWED_MODELS
 
 
 class GeminiTests(unittest.TestCase):
+    def setUp(self):
+        _MODEL_COOLDOWN_UNTIL.clear()
+
+    def tearDown(self):
+        _MODEL_COOLDOWN_UNTIL.clear()
     def test_allowed_model(self):
         self.assertIn('gemini-flash', ALLOWED_MODELS)
         self.assertIn('gemini-flash-lite', ALLOWED_MODELS)
@@ -94,6 +102,16 @@ class GeminiTests(unittest.TestCase):
                 called_models,
                 ['gemini-4-hydrogen', 'gemini-3.8-flash', 'gemini-3.6-flash', 'gemini-3-flash-preview'],
             )
+            # Subsequent request should skip models currently in cooldown and hit healthy fallback first.
+            called_models.clear()
+            out2 = LlmClient('gemini-flash').chat([{'role': 'user', 'content': 'ping2'}])
+            self.assertEqual(out2, 'fallback-ok')
+            self.assertEqual(called_models, ['gemini-3-flash-preview'])
+
+    def test_homework_model_defaults_to_fast_healthy_flash(self):
+        with patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(resolve_gemini_api_model(HOMEWORK_MODEL_ALIAS), DEFAULT_HOMEWORK_MODEL)
+            self.assertEqual(resolve_gemini_candidate_chain(HOMEWORK_MODEL_ALIAS)[0], 'gemini-3.6-flash')
 
     def test_image_payload_reads_png(self):
         png = b'\x89PNG\r\n\x1a\nrest'

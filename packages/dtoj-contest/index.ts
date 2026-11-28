@@ -1061,12 +1061,17 @@ class DtojContestEditHandler extends DtojDataHandler {
 }
 
 class DtojContestIntegrityHandler extends DtojDataHandler {
-    @param('tid', Types.ObjectId)
-    async get(domainId: string, tid: ObjectId) {
+    private async loadManagedJoycodeContest(domainId: string, tid: ObjectId) {
         if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) this.checkPriv(PRIV.PRIV_USER_PROFILE);
         const tdoc = await ContestModel.get(domainId, tid);
         if (tdoc.rule !== 'joycode') throw new ContestNotFoundError(domainId, tid);
         if (!canManageContestIntegrity(this.user, tdoc)) throw new PermissionError(PERM.PERM_EDIT_CONTEST);
+        return tdoc;
+    }
+
+    @param('tid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId) {
+        const tdoc = await this.loadManagedJoycodeContest(domainId, tid);
 
         const contestKey = `${domainId}:${tid.toHexString()}`;
         const rawTimelineUid = queryOf(this, 'timelineUid').trim();
@@ -1186,33 +1191,30 @@ class DtojContestIntegrityHandler extends DtojDataHandler {
     }
 
     @param('tid', Types.ObjectId)
-    @param('operation', Types.String, true)
+    async postToggleReveal(domainId: string, tid: ObjectId) {
+        const tdoc = await this.loadManagedJoycodeContest(domainId, tid);
+        const wantsJson = String(this.request.headers.accept || '').includes('application/json');
+        const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
+        const nextRevealed = !guard.metricsRevealed;
+        await ContestModel.edit(domainId, tid, {
+            joycodeGuard: { ...guard, metricsRevealed: nextRevealed },
+        } as any);
+        if (wantsJson) {
+            this.response.type = 'application/json';
+            this.response.body = { ok: true, metricsRevealed: nextRevealed };
+            this.response.template = '';
+            return;
+        }
+        this.back();
+    }
+
+    @param('tid', Types.ObjectId)
     @param('ojUid', Types.String, true)
     @param('status', Types.String, true)
     @param('note', Types.String, true)
-    async post(domainId: string, tid: ObjectId, operation = '', ojUid = '', status = '', note = '') {
-        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) this.checkPriv(PRIV.PRIV_USER_PROFILE);
-        const tdoc = await ContestModel.get(domainId, tid);
-        if (tdoc.rule !== 'joycode') throw new ContestNotFoundError(domainId, tid);
-        if (!canManageContestIntegrity(this.user, tdoc)) throw new PermissionError(PERM.PERM_EDIT_CONTEST);
-
+    async postReview(domainId: string, tid: ObjectId, ojUid = '', status = '', note = '') {
+        await this.loadManagedJoycodeContest(domainId, tid);
         const wantsJson = String(this.request.headers.accept || '').includes('application/json');
-        if (operation === 'toggle_reveal') {
-            const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
-            const nextRevealed = !guard.metricsRevealed;
-            await ContestModel.edit(domainId, tid, {
-                joycodeGuard: { ...guard, metricsRevealed: nextRevealed },
-            } as any);
-            if (wantsJson) {
-                this.response.type = 'application/json';
-                this.response.body = { ok: true, metricsRevealed: nextRevealed };
-                this.response.template = '';
-                return;
-            }
-            this.back();
-            return;
-        }
-
         const cleanStatus: JoycodeIntegrityReviewStatus = status === 'confirmed' || status === 'dismissed'
             ? status
             : 'pending';
@@ -1245,6 +1247,14 @@ class DtojContestIntegrityHandler extends DtojDataHandler {
             return;
         }
         this.back();
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('ojUid', Types.String, true)
+    @param('status', Types.String, true)
+    @param('note', Types.String, true)
+    async post(domainId: string, tid: ObjectId, ojUid = '', status = '', note = '') {
+        await this.postReview(domainId, tid, ojUid, status, note);
     }
 }
 

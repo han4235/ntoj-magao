@@ -108,6 +108,65 @@ export interface JoycodeContestStudentSummary {
     solvedCount: number;
 }
 
+export type JoycodeGuardMode = 'off' | 'standard' | 'strict';
+
+export interface JoycodeGuardConfig {
+    mode: JoycodeGuardMode;
+    switchWarn: number;
+    switchDanger: number;
+    pasteWarn: number;
+    pasteDanger: number;
+    metricsRevealed: boolean;
+}
+
+export interface JoycodeContestStatusLike {
+    attend?: number;
+    startAt?: Date | string | null;
+    endAt?: Date | string | null;
+    pauseAt?: Date | string | null;
+    pausedTotal?: number;
+}
+
+export type JoycodeIntegrityReviewStatus = 'pending' | 'confirmed' | 'dismissed';
+export type JoycodeProfileSignal = 'none' | 'warn' | 'corroborated';
+export type JoycodeIntegrityLevel = 'none' | 'yellow' | 'red';
+
+export interface JoycodeIntegrityStudentRecord {
+    ojUid: number;
+    userId?: string;
+    linked?: boolean;
+    nickname?: string;
+    switchCount: number;
+    hiddenCount: number;
+    blurCount: number;
+    focusLossMs: number;
+    pasteBlockCount: number;
+    dropBlockCount: number;
+    tabConflictCount: number;
+    multiSessionCount: number;
+    heartbeatGapCount: number;
+    profileSignal: JoycodeProfileSignal;
+    profileSummary?: string;
+    reviewStatus: JoycodeIntegrityReviewStatus;
+    reviewNote?: string;
+    reviewBy?: number | null;
+    reviewByName?: string;
+    reviewedAt?: string | null;
+    lastEventAt?: string | null;
+    lastHeartbeatAt?: string | null;
+}
+
+export interface JoycodeIntegrityResponse {
+    contestKey: string;
+    students: Record<string, JoycodeIntegrityStudentRecord>;
+}
+
+export interface JoycodeIntegrityEvaluation {
+    rawLevel: JoycodeIntegrityLevel;
+    badgeLevel: JoycodeIntegrityLevel;
+    reasons: string[];
+}
+
 export const CONTEST_ID_RE = /^[0-9a-fA-F]{24}$/;
 export const DOMAIN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -308,6 +367,170 @@ export function compareJoycodeContestSummaries(
     if (a.totalSteps !== b.totalSteps) return a.totalSteps - b.totalSteps;
     if (a.totalInstructions !== b.totalInstructions) return a.totalInstructions - b.totalInstructions;
     return a.totalTimeSec - b.totalTimeSec;
+}
+
+/** 严格防作弊赛中仅按总星数排名（同星并列，不暴露步数顺序）。 */
+export function compareJoycodeContestStarsOnly(
+    a: Pick<JoycodeContestStudentSummary, 'totalStars'>,
+    b: Pick<JoycodeContestStudentSummary, 'totalStars'>,
+): number {
+    return b.totalStars - a.totalStars;
+}
+
+function clampThreshold(raw: unknown, min: number, max: number, fallback: number): number {
+    const parsed = Math.floor(Number(raw));
+    if (!Number.isFinite(parsed) || parsed < 1) return fallback;
+    if (parsed < min) return min;
+    return Math.min(max, parsed);
+}
+
+export function normalizeJoycodeGuardMode(raw: unknown): JoycodeGuardMode {
+    const val = String(raw ?? '').trim().toLowerCase();
+    if (val === 'off' || val === 'standard' || val === 'strict') return val;
+    return 'standard';
+}
+
+export function normalizeJoycodeGuard(raw: unknown): JoycodeGuardConfig {
+    const src = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+    const mode = normalizeJoycodeGuardMode(src.mode);
+    const switchWarn = clampThreshold(src.switchWarn, 1, 99, 3);
+    const switchDanger = clampThreshold(src.switchDanger, switchWarn, 99, Math.max(5, switchWarn));
+    const pasteWarn = clampThreshold(src.pasteWarn, 1, 99, 1);
+    const pasteDanger = clampThreshold(src.pasteDanger, pasteWarn, 99, Math.max(2, pasteWarn));
+    return {
+        mode,
+        switchWarn,
+        switchDanger,
+        pasteWarn,
+        pasteDanger,
+        metricsRevealed: Boolean(src.metricsRevealed),
+    };
+}
+
+export function joycodeGuardModeLabel(mode?: JoycodeGuardMode | string): string {
+    if (mode === 'off') return '关闭';
+    if (mode === 'strict') return '严格（赛中隐藏步数）';
+    return '标准';
+}
+
+function parseEpochMs(raw: Date | string | number | null | undefined): number {
+    if (raw instanceof Date) return raw.getTime();
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : Number.NaN;
+    if (!raw) return Number.NaN;
+    return Date.parse(String(raw));
+}
+
+/** 判断严格等级下是否对非教师公开步数/指令/耗时详情。 */
+export function shouldRevealJoycodeContestMetrics(options: {
+    mode: JoycodeGuardMode;
+    metricsRevealed?: boolean;
+    isStaff?: boolean;
+    endAt?: Date | string | null;
+    allowPause?: boolean;
+    durationHours?: number | null;
+    statuses?: JoycodeContestStatusLike[];
+    now?: Date | number;
+}): boolean {
+    if (options.isStaff) return true;
+    if (options.mode !== 'strict') return true;
+    if (options.metricsRevealed) return true;
+
+    const nowMs = parseEpochMs(options.now ?? Date.now());
+    const windowEndMs = parseEpochMs(options.endAt);
+    if (!Number.isFinite(nowMs) || !Number.isFinite(windowEndMs) || nowMs < windowEndMs) {
+        return false;
+    }
+
+    const attended = (options.statuses || []).filter((item) => Number(item?.attend) > 0);
+    if (!attended.length) return true;
+
+    const durationHours = Number(options.durationHours) || 0;
+    const allowPause = Boolean(options.allowPause);
+
+    return attended.every((st) => {
+        const personalDoneAt = parseEpochMs(st.endAt);
+        if (Number.isFinite(personalDoneAt) && personalDoneAt <= nowMs) return true;
+        if (!allowPause) return true;
+        if (st.pauseAt) return false;
+        const pausedTotal = Math.max(0, Number(st.pausedTotal) || 0);
+        if (durationHours > 0) {
+            const startMs = parseEpochMs(st.startAt);
+            if (!Number.isFinite(startMs)) return false;
+            return nowMs >= startMs + durationHours * 3600000 + pausedTotal;
+        }
+        return nowMs >= windowEndMs + pausedTotal;
+    });
+}
+
+/** 根据 Hydro 阈值计算单名学生的原始风控等级与榜单教师徽章等级。 */
+export function evaluateJoycodeIntegrityLevel(
+    record: Partial<JoycodeIntegrityStudentRecord> | null | undefined,
+    guardInput: JoycodeGuardConfig | unknown,
+): JoycodeIntegrityEvaluation {
+    const guard = normalizeJoycodeGuard(guardInput);
+    if (guard.mode === 'off' || !record) {
+        return { rawLevel: 'none', badgeLevel: 'none', reasons: [] };
+    }
+
+    const switchCount = Math.max(0, Math.floor(Number(record.switchCount) || 0));
+    const pasteCount = Math.max(0, Math.floor(Number(record.pasteBlockCount) || 0))
+        + Math.max(0, Math.floor(Number(record.dropBlockCount) || 0));
+    const tabConflictCount = Math.max(0, Math.floor(Number(record.tabConflictCount) || 0));
+    const multiSessionCount = Math.max(0, Math.floor(Number(record.multiSessionCount) || 0));
+    const heartbeatGapCount = Math.max(0, Math.floor(Number(record.heartbeatGapCount) || 0));
+    const profileSignal: JoycodeProfileSignal = record.profileSignal === 'corroborated' || record.profileSignal === 'warn'
+        ? record.profileSignal
+        : 'none';
+    const reviewStatus: JoycodeIntegrityReviewStatus = record.reviewStatus === 'confirmed' || record.reviewStatus === 'dismissed'
+        ? record.reviewStatus
+        : 'pending';
+
+    const reasons: string[] = [];
+    let hasRed = false;
+    let hasYellow = false;
+
+    if (switchCount >= guard.switchDanger) {
+        hasRed = true;
+        reasons.push(`切屏/失焦 ${switchCount} 次（≥${guard.switchDanger}）`);
+    } else if (switchCount >= guard.switchWarn) {
+        hasYellow = true;
+        reasons.push(`切屏/失焦 ${switchCount} 次（≥${guard.switchWarn}）`);
+    }
+
+    if (pasteCount >= guard.pasteDanger) {
+        hasRed = true;
+        reasons.push(`外部粘贴/拖入拦截 ${pasteCount} 次（≥${guard.pasteDanger}）`);
+    } else if (pasteCount >= guard.pasteWarn) {
+        hasYellow = true;
+        reasons.push(`外部粘贴/拖入拦截 ${pasteCount} 次（≥${guard.pasteWarn}）`);
+    }
+
+    if (multiSessionCount >= 1) {
+        hasRed = true;
+        reasons.push(`并发多会话 ${multiSessionCount} 次`);
+    }
+    if (tabConflictCount >= 1) {
+        hasYellow = true;
+        reasons.push(`同账号多标签页冲突 ${tabConflictCount} 次`);
+    }
+    if (heartbeatGapCount >= 1) {
+        hasYellow = true;
+        reasons.push(`心跳中断 (>60s) ${heartbeatGapCount} 次`);
+    }
+    if (profileSignal === 'corroborated') {
+        hasRed = true;
+        reasons.push(`作答画像异常且伴随同关切屏/粘贴${record.profileSummary ? `（${record.profileSummary}）` : ''}`);
+    } else if (profileSignal === 'warn') {
+        hasYellow = true;
+        reasons.push(`作答画像待关注（仅参考${record.profileSummary ? `：${record.profileSummary}` : ''}）`);
+    }
+
+    const rawLevel: JoycodeIntegrityLevel = hasRed ? 'red' : (hasYellow ? 'yellow' : 'none');
+    const badgeLevel: JoycodeIntegrityLevel = reviewStatus === 'confirmed'
+        ? 'red'
+        : (reviewStatus === 'dismissed' ? 'none' : rawLevel);
+
+    return { rawLevel, badgeLevel, reasons };
 }
 
 export function resolveJoycodeLevels(levelIds: string[], catalog: JoycodeCatalog | null): ResolvedJoycodeLevel[] {

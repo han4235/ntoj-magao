@@ -159,6 +159,11 @@
           <div id="dtoj-jc-contest-box" hidden>
             {% set jcPickerLevels = joycodeLevels|default('') %}
             {% set jcPickerLang = joycodeLang|default('') %}
+            {% set jcGuardMode = joycodeGuardMode|default('standard') %}
+            {% set jcSwitchWarn = joycodeSwitchWarn|default('3') %}
+            {% set jcSwitchDanger = joycodeSwitchDanger|default('5') %}
+            {% set jcPasteWarn = joycodePasteWarn|default('1') %}
+            {% set jcPasteDanger = joycodePasteDanger|default('2') %}
             {% include "partials/joycode_contest_picker.html" %}
           </div>
           <div class="dtoj-race-actions">

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+    compareJoycodeContestStarsOnly,
     compareJoycodeContestSummaries,
     drawRandomJoycodeLevels,
+    evaluateJoycodeIntegrityLevel,
     type JoycodeCatalog,
     joycodeContestLaunchUrl,
     type JoycodeContestStudentProgress,
+    normalizeJoycodeGuard,
     resolveHydroOrigin,
+    shouldRevealJoycodeContestMetrics,
     summarizeJoycodeContestStudent,
 } from './joycodeCoursePure';
 
@@ -199,5 +203,98 @@ describe('joycode contest helpers', () => {
             resolveHydroOrigin('/', '', 'mahao.anosm.com', 'https'),
             'https://mahao.anosm.com',
         );
+    });
+
+    it('ranks stars-only in strict mode with ties regardless of steps/instructions/time', () => {
+        const a = { uid: 1, totalStars: 6, totalSteps: 99, totalInstructions: 99, totalTimeSec: 999, solvedCount: 2 };
+        const b = { uid: 2, totalStars: 6, totalSteps: 5, totalInstructions: 2, totalTimeSec: 10, solvedCount: 2 };
+        const c = { uid: 3, totalStars: 5, totalSteps: 4, totalInstructions: 2, totalTimeSec: 5, solvedCount: 2 };
+        assert.equal(compareJoycodeContestStarsOnly(a, b), 0);
+        assert.ok(compareJoycodeContestStarsOnly(a, c) < 0);
+        assert.ok(compareJoycodeContestStarsOnly(c, b) > 0);
+    });
+
+    it('normalizes guard config and determines strict-mode metric reveal timing accurately', () => {
+        const guard = normalizeJoycodeGuard({
+            mode: 'strict',
+            switchWarn: 2,
+            switchDanger: 1, // clamps up to switchWarn
+            pasteWarn: 2,
+            pasteDanger: 4,
+        });
+        assert.deepEqual(guard, {
+            mode: 'strict',
+            switchWarn: 2,
+            switchDanger: 2,
+            pasteWarn: 2,
+            pasteDanger: 4,
+            metricsRevealed: false,
+        });
+
+        const t0 = Date.parse('2026-11-28T10:00:00Z');
+        // Before window ends: hidden for students, visible for staff
+        assert.equal(shouldRevealJoycodeContestMetrics({
+            mode: 'strict',
+            isStaff: false,
+            endAt: '2026-11-28T12:00:00Z',
+            now: t0,
+        }), false);
+        assert.equal(shouldRevealJoycodeContestMetrics({
+            mode: 'strict',
+            isStaff: true,
+            endAt: '2026-11-28T12:00:00Z',
+            now: t0,
+        }), true);
+        // Manual override reveals immediately
+        assert.equal(shouldRevealJoycodeContestMetrics({
+            mode: 'strict',
+            metricsRevealed: true,
+            isStaff: false,
+            endAt: '2026-11-28T12:00:00Z',
+            now: t0,
+        }), true);
+        // After window ends, if allowPause and one participant is paused or has personal remaining time -> still hidden!
+        assert.equal(shouldRevealJoycodeContestMetrics({
+            mode: 'strict',
+            isStaff: false,
+            endAt: '2026-11-28T12:00:00Z',
+            allowPause: true,
+            durationHours: 1,
+            statuses: [
+                { attend: 1, startAt: '2026-11-28T11:30:00Z', endAt: '2026-11-28T11:50:00Z' },
+                { attend: 1, startAt: '2026-11-28T11:30:00Z', pausedTotal: 20 * 60000 },
+            ],
+            now: Date.parse('2026-11-28T12:10:00Z'),
+        }), false);
+        // Once all attended participants have finished -> auto-reveal
+        assert.equal(shouldRevealJoycodeContestMetrics({
+            mode: 'strict',
+            isStaff: false,
+            endAt: '2026-11-28T12:00:00Z',
+            allowPause: true,
+            durationHours: 1,
+            statuses: [
+                { attend: 1, startAt: '2026-11-28T11:30:00Z', endAt: '2026-11-28T11:50:00Z' },
+                { attend: 1, startAt: '2026-11-28T11:30:00Z', pausedTotal: 20 * 60000, endAt: '2026-11-28T12:15:00Z' },
+            ],
+            now: Date.parse('2026-11-28T12:20:00Z'),
+        }), true);
+    });
+
+    it('evaluates integrity yellow/red levels and teacher review overrides', () => {
+        const guard = normalizeJoycodeGuard({ mode: 'standard', switchWarn: 3, switchDanger: 5, pasteWarn: 1, pasteDanger: 2 });
+        assert.equal(evaluateJoycodeIntegrityLevel({ switchCount: 2 }, guard).badgeLevel, 'none');
+        assert.equal(evaluateJoycodeIntegrityLevel({ switchCount: 3 }, guard).badgeLevel, 'yellow');
+        assert.equal(evaluateJoycodeIntegrityLevel({ switchCount: 5 }, guard).badgeLevel, 'red');
+        assert.equal(evaluateJoycodeIntegrityLevel({ pasteBlockCount: 1 }, guard).badgeLevel, 'yellow');
+        assert.equal(evaluateJoycodeIntegrityLevel({ pasteBlockCount: 1, dropBlockCount: 1 }, guard).badgeLevel, 'red');
+        assert.equal(evaluateJoycodeIntegrityLevel({ tabConflictCount: 1 }, guard).badgeLevel, 'yellow');
+        assert.equal(evaluateJoycodeIntegrityLevel({ multiSessionCount: 1 }, guard).badgeLevel, 'red');
+        // Profile alone maxes out at yellow; corroborated upgrades to red
+        assert.equal(evaluateJoycodeIntegrityLevel({ profileSignal: 'warn' }, guard).badgeLevel, 'yellow');
+        assert.equal(evaluateJoycodeIntegrityLevel({ profileSignal: 'corroborated' }, guard).badgeLevel, 'red');
+        // Teacher review overrides
+        assert.equal(evaluateJoycodeIntegrityLevel({ switchCount: 6, reviewStatus: 'dismissed' }, guard).badgeLevel, 'none');
+        assert.equal(evaluateJoycodeIntegrityLevel({ switchCount: 1, reviewStatus: 'confirmed' }, guard).badgeLevel, 'red');
     });
 });

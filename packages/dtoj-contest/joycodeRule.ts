@@ -1,12 +1,23 @@
 import {
-    compareJoycodeContestSummaries, fetchJoycodeCatalog, fetchJoycodeContestProgress,
+    compareJoycodeContestStarsOnly, compareJoycodeContestSummaries, evaluateJoycodeIntegrityLevel,
+    fetchJoycodeCatalog, fetchJoycodeContestIntegrity, fetchJoycodeContestProgress,
     type JoycodeContestStudentProgress, type JoycodeContestStudentSummary,
-    parseJoycodeLevelIds, resolveJoycodeLevels, summarizeJoycodeContestStudent,
+    type JoycodeIntegrityEvaluation, normalizeJoycodeGuard,
+    parseJoycodeLevelIds, resolveJoycodeLevels, shouldRevealJoycodeContestMetrics,
+    summarizeJoycodeContestStudent,
 } from 'dtoj-ui';
 import { escape } from 'lodash';
 import {
-    ContestModel, type ContestStatusDoc, db, type ScoreboardConfig, type ScoreboardRow, type Tdoc, UserModel,
+    ContestModel, type ContestStatusDoc, db, PERM, type ScoreboardConfig, type ScoreboardRow,
+    type Tdoc, UserModel,
 } from 'hydrooj';
+
+export function canManageContestIntegrity(viewer: any, tdoc: any): boolean {
+    if (!viewer || !tdoc) return false;
+    const owns = typeof viewer.own === 'function' ? viewer.own(tdoc) : viewer._id === tdoc.owner;
+    const canEditPerm = typeof viewer.hasPerm === 'function' ? viewer.hasPerm(PERM.PERM_EDIT_CONTEST) : false;
+    return Boolean(owns || canEditPerm);
+}
 
 type JoycodeRuleStatusDoc = ContestStatusDoc & { detail: Record<string, any>, score: number };
 
@@ -40,7 +51,28 @@ function letterOf(index: number): string {
     return index < 26 ? String.fromCharCode(65 + index) : `T${index + 1}`;
 }
 
-async function loadJoycodeSummaries(tdoc: Tdoc, tsdocs: JoycodeRuleStatusDoc[]) {
+function integrityBadgeHtmlOf(
+    tdoc: Tdoc,
+    uid: number,
+    evaluation: JoycodeIntegrityEvaluation | undefined,
+    reviewStatus?: string,
+): string {
+    if (!evaluation || evaluation.badgeLevel === 'none') return '';
+    const prefix = tdoc.domainId === 'system' ? '' : `/d/${encodeURIComponent(tdoc.domainId)}`;
+    const href = `${prefix}/contest/${tdoc.docId.toHexString()}/integrity#uid-${uid}`;
+    const isRed = evaluation.badgeLevel === 'red';
+    const text = reviewStatus === 'confirmed' ? '已核实' : (isRed ? '红标' : '黄标');
+    const bg = isRed ? '#fee2e2' : '#fef3c7';
+    const fg = isRed ? '#991b1b' : '#92400e';
+    const border = isRed ? '#fca5a5' : '#fcd34d';
+    const tip = escape(evaluation.reasons.join('；') || (isRed ? '高风险作弊信号' : '风控预警'));
+    return `<a href="${href}" target="_blank" rel="noopener" data-tooltip="${tip}" `
+        + 'style="display:inline-flex;align-items:center;margin-left:6px;padding:1px 7px;border-radius:999px;'
+        + `border:1px solid ${border};background:${bg};color:${fg};font-size:11px;font-weight:700;text-decoration:none;vertical-align:middle;">`
+        + `${text}</a>`;
+}
+
+async function loadJoycodeSummaries(tdoc: Tdoc, tsdocs: JoycodeRuleStatusDoc[], revealMetrics: boolean) {
     const levelIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
     const uids = tsdocs.map((item) => item.uid);
     const contestKey = `${tdoc.domainId}:${tdoc.docId.toHexString()}`;
@@ -56,7 +88,11 @@ async function loadJoycodeSummaries(tdoc: Tdoc, tsdocs: JoycodeRuleStatusDoc[]) 
         summaries[doc.uid] = summary;
         return { doc, summary };
     });
-    rows.sort((a, b) => compareJoycodeContestSummaries(a.summary, b.summary) || a.doc.uid - b.doc.uid);
+    rows.sort((a, b) => (
+        revealMetrics
+            ? compareJoycodeContestSummaries(a.summary, b.summary)
+            : compareJoycodeContestStarsOnly(a.summary, b.summary)
+    ) || a.doc.uid - b.doc.uid);
     return {
         levelIds,
         resolved,
@@ -79,6 +115,16 @@ export function registerJoycodeContestRule() {
         stat: () => ({ detail: {}, score: 0 }),
         async scoreboardHeader(config: ScoreboardConfig, _: (s: string) => string, tdoc: Tdoc) {
             const levelIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
+            const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
+            const isStaff = canManageContestIntegrity((config as any).viewer, tdoc);
+            const revealMetrics = shouldRevealJoycodeContestMetrics({
+                mode: guard.mode,
+                metricsRevealed: guard.metricsRevealed,
+                isStaff,
+                endAt: tdoc.endAt,
+                allowPause: Boolean(tdoc.allowPause),
+                durationHours: Number(tdoc.duration) || 0,
+            });
             const columns: ScoreboardRow = [
                 { type: 'rank', value: '#' },
                 { type: 'user', value: _('User') },
@@ -90,7 +136,9 @@ export function registerJoycodeContestRule() {
                 columns.push({ type: 'string', value: _('Student ID') });
             }
             columns.push({ type: 'total_score', value: '总星数' });
-            columns.push({ type: 'time', value: '步数 / 指令 / 耗时' });
+            if (revealMetrics) {
+                columns.push({ type: 'time', value: '步数 / 指令 / 耗时' });
+            }
             for (let i = 0; i < levelIds.length; i++) {
                 columns.push({
                     type: 'problem',
@@ -111,15 +159,25 @@ export function registerJoycodeContestRule() {
                 levelIds?: string[];
                 students?: Record<string, JoycodeContestStudentProgress>;
                 summaries?: Record<number, JoycodeContestStudentSummary>;
+                revealMetrics?: boolean;
+                integrityBadges?: Record<number, string>;
             },
         ) {
             const levelIds = meta?.levelIds || parseJoycodeLevelIds(tdoc.joycodeLevels);
             const studentProgress = meta?.students?.[String(tsdoc.uid)];
             const summary = meta?.summaries?.[tsdoc.uid]
                 || summarizeJoycodeContestStudent(tsdoc.uid, levelIds, studentProgress);
+            const revealMetrics = meta?.revealMetrics !== false;
+            const userCell: any = {
+                type: 'user',
+                value: udoc?.uname || String(tsdoc.uid),
+                raw: tsdoc.uid,
+            };
+            const badgeHtml = meta?.integrityBadges?.[tsdoc.uid];
+            if (badgeHtml) userCell.badgeHtml = badgeHtml;
             const row: ScoreboardRow = [
                 { type: 'rank', value: rank.toString() },
-                { type: 'user', value: udoc?.uname || String(tsdoc.uid), raw: tsdoc.uid },
+                userCell,
             ];
             if (config.isExport && config.showDisplayName) {
                 row.push({ type: 'email', value: udoc?.mail || '' });
@@ -131,19 +189,40 @@ export function registerJoycodeContestRule() {
             row.push({
                 type: 'total_score',
                 value: `${summary.totalStars} ★`,
-                hover: `已得 ${summary.totalStars} / ${maxStars} ★（共通关 ${summary.solvedCount} / ${levelIds.length} 关）`,
+                hover: revealMetrics
+                    ? `已得 ${summary.totalStars} / ${maxStars} ★（共通关 ${summary.solvedCount} / ${levelIds.length} 关）`
+                    : `已得 ${summary.totalStars} / ${maxStars} ★（赛中仅展示星数）`,
             });
-            row.push({
-                type: 'time',
-                value: config.isExport
-                    ? `${summary.totalSteps}步 ${summary.totalInstructions}条 ${formatDurationClock(summary.totalTimeSec)}`
-                    : `${summary.totalSteps} 步 · ${summary.totalInstructions} 条\n${formatDurationClock(summary.totalTimeSec)}`,
-                hover: `有效总步数 ${summary.totalSteps} 步，总指令数 ${summary.totalInstructions} 条，有效总耗时 ${formatDurationClock(summary.totalTimeSec)}`,
-            });
+            if (revealMetrics) {
+                row.push({
+                    type: 'time',
+                    value: config.isExport
+                        ? `${summary.totalSteps}步 ${summary.totalInstructions}条 ${formatDurationClock(summary.totalTimeSec)}`
+                        : `${summary.totalSteps} 步 · ${summary.totalInstructions} 条\n${formatDurationClock(summary.totalTimeSec)}`,
+                    hover: `有效总步数 ${summary.totalSteps} 步，总指令数 ${summary.totalInstructions} 条，有效总耗时 ${formatDurationClock(summary.totalTimeSec)}`,
+                });
+            }
 
             for (const lid of levelIds) {
                 const lv = studentProgress?.levels?.[lid];
                 if (lv && lv.bestStars > 0) {
+                    const starHtml = `<b style="color:${starColor(lv.bestStars)}">${starsLabel(lv.bestStars)}</b>`;
+                    if (!revealMetrics) {
+                        if (config.isExport) {
+                            row.push({
+                                type: 'record',
+                                value: `${lv.bestStars}★`,
+                            });
+                        } else {
+                            row.push({
+                                type: 'record',
+                                score: lv.bestStars >= 3 ? 100 : (lv.bestStars === 2 ? 70 : 40),
+                                value: starHtml,
+                                hover: `${lv.bestStars}★（赛中隐藏步数明细）`,
+                            });
+                        }
+                        continue;
+                    }
                     const steps = lv.bestSteps ?? 0;
                     const instr = lv.bestInstructions ?? 0;
                     const sec = lv.bestElapsedSec ?? 0;
@@ -154,7 +233,6 @@ export function registerJoycodeContestRule() {
                             value: `${lv.bestStars}★ (${steps}步 ${instr}条 ${clock})`,
                         });
                     } else {
-                        const starHtml = `<b style="color:${starColor(lv.bestStars)}">${starsLabel(lv.bestStars)}</b>`;
                         row.push({
                             type: 'record',
                             score: lv.bestStars >= 3 ? 100 : (lv.bestStars === 2 ? 70 : 40),
@@ -163,12 +241,21 @@ export function registerJoycodeContestRule() {
                         });
                     }
                 } else if (lv?.attempted) {
-                    row.push({
-                        type: 'record',
-                        score: 0,
-                        value: config.isExport ? `0★ (尝试${lv.attempts}次)` : `0★\n<small>已试 ${lv.attempts} 次</small>`,
-                        hover: `已尝试 ${lv.attempts} 次，暂未通关`,
-                    });
+                    if (!revealMetrics) {
+                        row.push({
+                            type: 'record',
+                            score: 0,
+                            value: '0★',
+                            hover: '已尝试，暂未通关',
+                        });
+                    } else {
+                        row.push({
+                            type: 'record',
+                            score: 0,
+                            value: config.isExport ? `0★ (尝试${lv.attempts}次)` : `0★\n<small>已试 ${lv.attempts} 次</small>`,
+                            hover: `已尝试 ${lv.attempts} 次，暂未通关`,
+                        });
+                    }
                 } else {
                     row.push({
                         type: 'record',
@@ -180,12 +267,37 @@ export function registerJoycodeContestRule() {
         },
         async scoreboard(config: ScoreboardConfig, _: (s: string) => string, tdoc: Tdoc, pdict: any, cursor: any) {
             const rawStatuses = await cursor.toArray();
+            const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
+            const isStaff = canManageContestIntegrity((config as any).viewer, tdoc);
+            const revealMetrics = shouldRevealJoycodeContestMetrics({
+                mode: guard.mode,
+                metricsRevealed: guard.metricsRevealed,
+                isStaff,
+                endAt: tdoc.endAt,
+                allowPause: Boolean(tdoc.allowPause),
+                durationHours: Number(tdoc.duration) || 0,
+                statuses: rawStatuses,
+            });
+
+            const contestKey = `${tdoc.domainId}:${tdoc.docId.toHexString()}`;
+            const allUids = rawStatuses.map((doc: any) => doc.uid);
+            const [summaryResult, integrityResult] = await Promise.all([
+                loadJoycodeSummaries(tdoc, rawStatuses, revealMetrics),
+                isStaff && !config.isExport && guard.mode !== 'off'
+                    ? fetchJoycodeContestIntegrity(contestKey, allUids)
+                    : Promise.resolve(null),
+            ]);
+
             const {
                 levelIds, resolved, students, summaries, levelStats, rows: sortedRows,
-            } = await loadJoycodeSummaries(tdoc, rawStatuses);
+            } = summaryResult;
             const rankedItems = await db.ranked(
                 sortedRows,
-                (a, b) => compareJoycodeContestSummaries(a.summary, b.summary) === 0,
+                (a, b) => (
+                    revealMetrics
+                        ? compareJoycodeContestSummaries(a.summary, b.summary) === 0
+                        : compareJoycodeContestStarsOnly(a.summary, b.summary) === 0
+                ),
             );
             const uids = rankedItems.map(([, item]) => item.doc.uid);
             const udict = await UserModel.getListForRender(
@@ -193,6 +305,16 @@ export function registerJoycodeContestRule() {
                 uids,
                 config.showDisplayName ? ['displayName'] : [],
             );
+
+            const integrityBadges: Record<number, string> = {};
+            if (isStaff && !config.isExport && guard.mode !== 'off' && integrityResult?.students) {
+                for (const uid of uids) {
+                    const rec = integrityResult.students[String(uid)];
+                    const ev = evaluateJoycodeIntegrityLevel(rec, guard);
+                    const html = integrityBadgeHtmlOf(tdoc, uid, ev, rec?.reviewStatus);
+                    if (html) integrityBadges[uid] = html;
+                }
+            }
 
             const columns: ScoreboardRow = [
                 { type: 'rank', value: '#' },
@@ -205,7 +327,9 @@ export function registerJoycodeContestRule() {
                 columns.push({ type: 'string', value: _('Student ID') });
             }
             columns.push({ type: 'total_score', value: '总星数' });
-            columns.push({ type: 'time', value: '步数 / 指令 / 耗时' });
+            if (revealMetrics) {
+                columns.push({ type: 'time', value: '步数 / 指令 / 耗时' });
+            }
 
             const prefix = tdoc.domainId === 'system' ? '' : `/d/${encodeURIComponent(tdoc.domainId)}`;
             const tidHex = tdoc.docId.toHexString();
@@ -233,7 +357,7 @@ export function registerJoycodeContestRule() {
                 ...await Promise.all(rankedItems.map(
                     ([rank, item]) => this.scoreboardRow(
                         config, _, tdoc, pdict, udict[item.doc.uid], rank, item.doc,
-                        { levelIds, students, summaries },
+                        { levelIds, students, summaries, revealMetrics, integrityBadges },
                     ),
                 )),
             ];
@@ -241,10 +365,24 @@ export function registerJoycodeContestRule() {
         },
         async ranked(tdoc: Tdoc, cursor: any) {
             const rawStatuses = await cursor.toArray();
-            const { rows: sortedRows } = await loadJoycodeSummaries(tdoc, rawStatuses);
+            const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
+            const revealMetrics = shouldRevealJoycodeContestMetrics({
+                mode: guard.mode,
+                metricsRevealed: guard.metricsRevealed,
+                isStaff: false,
+                endAt: tdoc.endAt,
+                allowPause: Boolean(tdoc.allowPause),
+                durationHours: Number(tdoc.duration) || 0,
+                statuses: rawStatuses,
+            });
+            const { rows: sortedRows } = await loadJoycodeSummaries(tdoc, rawStatuses, revealMetrics);
             const rankedItems = await db.ranked(
                 sortedRows,
-                (a, b) => compareJoycodeContestSummaries(a.summary, b.summary) === 0,
+                (a, b) => (
+                    revealMetrics
+                        ? compareJoycodeContestSummaries(a.summary, b.summary) === 0
+                        : compareJoycodeContestStarsOnly(a.summary, b.summary) === 0
+                ),
             );
             return rankedItems.map(([rank, item]) => [rank, item.doc]);
         },

@@ -132,6 +132,41 @@
   </div>
   <p class="dtoj-jc-picker-desc">乐叮岛比赛完全独立于日常闯关，比赛成绩仅在赛场内统计，不影响学生日常进度与等级分。支持按章节随机抽题或手动勾选具体关卡混合组卷。</p>
 
+  <div class="dtoj-jc-box" style="margin-bottom: 12px;">
+    <div class="dtoj-jc-box-title">
+      <span>考场防作弊与排名保护</span>
+      <span style="font-weight:600;color:var(--muted,#5c6b82);font-size:12px;">仅对乐叮岛比赛生效</span>
+    </div>
+    <div class="dtoj-jc-controls" style="margin-bottom: 10px;">
+      <label class="dtoj-jc-lang-wrap">
+        <span>防作弊等级</span>
+        <select name="joycodeGuardMode" class="dtoj-jc-lang-select" data-jc-guard-mode style="min-width: 290px;">
+          <option value="off"{% if jcGuardMode == 'off' %} selected{% endif %}>关闭（不拦截粘贴、不采集切屏与风控）</option>
+          <option value="standard"{% if not jcGuardMode or jcGuardMode == 'standard' %} selected{% endif %}>标准（单标签页 · 外部粘贴拦截 · 切屏警告 · 教师风控）</option>
+          <option value="strict"{% if jcGuardMode == 'strict' %} selected{% endif %}>严格（标准 + 赛中隐藏步数与指令，仅按星数并列排名）</option>
+        </select>
+      </label>
+    </div>
+    <div class="dtoj-jc-rand-bar" data-jc-guard-thresholds{% if jcGuardMode == 'off' %} style="opacity:0.55;"{% endif %}>
+      <label class="dtoj-jc-rand-num">
+        <span>切屏预警(黄)</span>
+        <input type="number" min="1" max="99" name="joycodeSwitchWarn" value="{{ jcSwitchWarn|default('3') }}">
+      </label>
+      <label class="dtoj-jc-rand-num">
+        <span>切屏标红(红)</span>
+        <input type="number" min="1" max="99" name="joycodeSwitchDanger" value="{{ jcSwitchDanger|default('5') }}">
+      </label>
+      <label class="dtoj-jc-rand-num">
+        <span>粘贴拦截预警(黄)</span>
+        <input type="number" min="1" max="99" name="joycodePasteWarn" value="{{ jcPasteWarn|default('1') }}">
+      </label>
+      <label class="dtoj-jc-rand-num">
+        <span>粘贴拦截标红(红)</span>
+        <input type="number" min="1" max="99" name="joycodePasteDanger" value="{{ jcPasteDanger|default('2') }}">
+      </label>
+    </div>
+  </div>
+
   <div class="dtoj-jc-controls" style="margin-bottom: 12px;">
     <label class="dtoj-jc-lang-wrap">
       <span>限定通关语言</span>

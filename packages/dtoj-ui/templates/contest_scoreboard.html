@@ -590,7 +590,7 @@
             <h1 class="dtoj-sb-title">{{ tdoc.title }}</h1>
             <span class="dtoj-sb-state" data-state="{{ contestState }}">{{ _(model.contest.statusText(tdoc)) }}</span>
           </div>
-          <p class="dtoj-sb-sub">{{ _('Scoreboard') }} · {% if tdoc.rule == 'joycode' %}赛题 {{ (tdoc.joycodeLevels|default([]))|length }} 关{% else %}{{ _('Problems') }} {{ tdoc.pids|length }}{% endif %}</p>
+          <p class="dtoj-sb-sub">{{ _('Scoreboard') }} · {% if tdoc.rule == 'joycode' %}赛题 {{ (tdoc.joycodeLevels|default([]))|length }} 关{% if joycodeGuardMode == 'strict' %} · {% if joycodeCanManageIntegrity %}严格排名{% if joycodeMetricsPublic %}（全员可见步数）{% else %}（学生侧赛中仅按星数并列）{% endif %}{% elif joycodeMetricsPublic %}已公开完整步数{% else %}赛中仅按星数并列排名{% endif %}{% endif %}{% else %}{{ _('Problems') }} {{ tdoc.pids|length }}{% endif %}</p>
           <dl class="dtoj-sb-facts">
             <div><dt>参赛人数</dt><dd>{{ tdoc.attend|default(0) }}</dd></div>
             <div><dt>上榜</dt><dd>{{ boardCount }}</dd></div>
@@ -605,6 +605,15 @@
             {% for id, name in availableViews %}{% if not ['html', 'csv', 'default', 'ghost'].includes(id) %}
             <a target="_blank" rel="noopener" href="{{ url(type + '_scoreboard_view', tid=tdoc.docId, view=id) }}"><span class="icon icon-copy"></span> {{ _(name) }}</a>
             {% endif %}{% endfor %}
+            {% if tdoc.rule == 'joycode' and joycodeCanManageIntegrity %}
+            <a href="{{ url('dtoj_contest_integrity', tid=tdoc.docId) }}"><span class="icon icon-warning"></span> 风控记录</a>
+            {% if joycodeGuardMode == 'strict' %}
+            <form method="POST" action="{{ url('dtoj_contest_integrity', tid=tdoc.docId) }}">
+              <input type="hidden" name="operation" value="toggle_reveal">
+              <button type="submit">{{ '恢复赛中隐藏' if joycodeMetricsRevealed else '公开完整步数榜' }}</button>
+            </form>
+            {% endif %}
+            {% endif %}
             {% if contestDone and tdoc.lockAt and handler.user.own(tdoc) and not tdoc.unlocked %}
             <form method="POST"><input type="hidden" name="operation" value="unlock"><button type="submit"><span class="icon icon-feeling-lucky"></span> {{ _('Unlock scoreboard') }}</button></form>
             {% endif %}

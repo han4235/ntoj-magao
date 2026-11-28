@@ -1,16 +1,23 @@
+import {
+    dropEarlierRoutes, DtojDataHandler, evaluateJoycodeIntegrityLevel, fetchJoycodeCatalog,
+    fetchJoycodeContestIntegrity, fetchJoycodeContestProgress, fetchJoycodeContestTimeline,
+    joycodeContestLaunchUrl, joycodeGuardModeLabel, joycodeIntegrationConfigured,
+    type JoycodeIntegrityReviewStatus, joycodeLangLabel,
+    LEVEL_ID_RE, normalizeJoycodeGuard, normalizeJoycodeLang, parseJoycodeLevelIds, pick, queryOf,
+    resolveJoycodeLevels, saveJoycodeContestReview, shouldRevealJoycodeContestMetrics,
+} from 'dtoj-ui';
 import { escapeRegExp } from 'lodash';
 import {
     ContestModel, ContestNotAttendedError, ContestNotFoundError, ContestNotLiveError, ContestPausedError,
-    Context, DomainModel, InvalidTokenError, NotAssignedError, NotFoundError,
-    ObjectId, PERM, PRIV, ProblemModel, StorageModel, Types, UserModel, ValidationError, moment, param,
-} from 'hydrooj';
-import {
-    DtojDataHandler, dropEarlierRoutes, fetchJoycodeCatalog, fetchJoycodeContestProgress,
-    joycodeContestLaunchUrl, joycodeIntegrationConfigured, joycodeLangLabel, LEVEL_ID_RE,
-    normalizeJoycodeLang, parseJoycodeLevelIds, pick, queryOf, resolveJoycodeLevels,
-} from 'dtoj-ui';
+    Context, DomainModel, InvalidTokenError, moment, NotAssignedError, NotFoundError,
+    ObjectId, param,
+    PERM, PermissionError, PRIV, ProblemModel, StorageModel, Types, UserModel, ValidationError } from 'hydrooj';
 import { contestKinds, contestTabs, mockLevels, mockTracks } from './data';
-import { registerJoycodeContestRule } from './joycodeRule';
+import { canManageContestIntegrity, registerJoycodeContestRule } from './joycodeRule';
+
+function prettyHours(raw: string) {
+    return raw.endsWith('.0') ? raw.slice(0, -2) : raw;
+}
 
 function contestHours(tdoc: { beginAt?: Date, endAt?: Date }) {
     const raw = (new Date(tdoc.endAt).getTime() - new Date(tdoc.beginAt).getTime()) / 3600000;
@@ -57,9 +64,9 @@ function clock(ms: number) {
 
 function sortCards(cards: any[], order: string[]) {
     const rank = new Map<string, number>();
-    order.forEach((id, index) => {
+    for (const [index, id] of order.entries()) {
         if (!rank.has(id)) rank.set(id, index);
-    });
+    }
     return cards.slice().sort((a, b) => {
         const ia = rank.get(a.id);
         const ib = rank.get(b.id);
@@ -103,6 +110,7 @@ function contestCard(tdoc: any) {
     const isJoycode = tdoc.rule === 'joycode';
     const jcLevels = isJoycode ? parseJoycodeLevelIds(tdoc.joycodeLevels) : [];
     const jcLang = isJoycode ? normalizeJoycodeLang(tdoc.joycodeLang) : '';
+    const jcGuard = isJoycode ? normalizeJoycodeGuard(tdoc.joycodeGuard) : null;
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
@@ -120,6 +128,8 @@ function contestCard(tdoc: any) {
         isJoycode,
         joycodeLang: jcLang,
         joycodeLangLabel: isJoycode ? joycodeLangLabel(jcLang) : '',
+        joycodeGuardMode: jcGuard ? jcGuard.mode : 'off',
+        joycodeGuardLabel: jcGuard ? joycodeGuardModeLabel(jcGuard.mode) : '',
         people: tdoc.attend || 0,
         rule: rule ? rule.TEXT : '',
         access: tdoc._code ? '邀请码' : '公开',
@@ -287,8 +297,12 @@ class DtojContestHandler extends DtojDataHandler {
         const docs = await ContestModel.getMulti(domainId, filter).sort({ beginAt: -1 }).toArray();
         const order = settings.order;
         const featured = sortCards(docs.filter((tdoc) => contestFeatured(tdoc)).map((tdoc) => contestCard(tdoc)), order);
-        const inTab = docs.filter((tdoc) => (tab === '精选' ? contestFeatured(tdoc) : contestKind(tdoc) === tab)).map((tdoc) => contestCard(tdoc));
-        const picks = sortCards(tab === '模拟赛' ? mockBoard(inTab, track, level, q, sort, settings.tracks, settings.levels).picks : inTab.filter((card) => card.featured), order);
+        const inTab = docs.filter((tdoc) => (tab === '精选' ? contestFeatured(tdoc) : contestKind(tdoc) === tab))
+            .map((tdoc) => contestCard(tdoc));
+        const basePicks = tab === '模拟赛'
+            ? mockBoard(inTab, track, level, q, sort, settings.tracks, settings.levels).picks
+            : inTab.filter((card) => card.featured);
+        const picks = sortCards(basePicks, order);
         const posted = ids.map((id) => String(id || ''));
         const windowIds = picks.map((card) => card.id);
         const same = posted.length === windowIds.length
@@ -341,10 +355,6 @@ class DtojContestHandler extends DtojDataHandler {
         this.response.body = { ok: true };
         this.response.template = '';
     }
-}
-
-function prettyHours(raw: string) {
-    return raw.endsWith('.0') ? raw.slice(0, -2) : raw;
 }
 
 function clockOf(tdoc: any, tsdoc: any) {
@@ -477,6 +487,7 @@ class DtojContestDetailHandler extends DtojDataHandler {
                 exportCode: !isJoycode && recordAccess && ContestModel.canShowRecord.call(contestViewer, tdoc, true),
                 allRecords: !isJoycode && recordAccess,
                 myRecords: !isJoycode && !!tsdoc?.attend && ContestModel.canShowSelfRecord.call(contestViewer, tdoc, true),
+                integrity: isJoycode && canEdit,
                 discussion: this.user.hasPerm(PERM.PERM_VIEW_DISCUSSION),
             },
             part,
@@ -594,7 +605,12 @@ class DtojContestJoycodeLaunchHandler extends DtojDataHandler {
             if (ContestModel.isPaused(tdoc, tsdoc)) throw new ContestPausedError(domainId, tid);
             if (!tsdoc?.attend && !ContestModel.isDone(tdoc, tsdoc)) throw new ContestNotAttendedError(domainId, tid);
         }
-        if (tsdoc?.attend && !ContestModel.isNotStarted(tdoc) && !ContestModel.isPaused(tdoc, tsdoc) && !tsdoc.startAt && ContestModel.isOngoing(tdoc, tsdoc)) {
+        const canStartNow = tsdoc?.attend
+            && !ContestModel.isNotStarted(tdoc)
+            && !ContestModel.isPaused(tdoc, tsdoc)
+            && !tsdoc.startAt
+            && ContestModel.isOngoing(tdoc, tsdoc);
+        if (canStartNow) {
             await ContestModel.setStatus(domainId, tid, this.user._id, { startAt: new Date() });
         }
         const requiredLang = normalizeJoycodeLang(tdoc.joycodeLang);
@@ -663,6 +679,15 @@ class DtojContestEditHandler extends DtojDataHandler {
         const tdoc = this.tdoc;
         const zone = this.user.timeZone || 'Asia/Shanghai';
         const begin = moment(tdoc?.beginAt || Date.now()).tz(zone);
+        const savedGuard = normalizeJoycodeGuard(tdoc?.joycodeGuard);
+        const guard = normalizeJoycodeGuard({
+            mode: body.joycodeGuardMode ?? savedGuard.mode,
+            switchWarn: body.joycodeSwitchWarn ?? savedGuard.switchWarn,
+            switchDanger: body.joycodeSwitchDanger ?? savedGuard.switchDanger,
+            pasteWarn: body.joycodePasteWarn ?? savedGuard.pasteWarn,
+            pasteDanger: body.joycodePasteDanger ?? savedGuard.pasteDanger,
+            metricsRevealed: savedGuard.metricsRevealed,
+        });
         this.view('dtoj_contest_edit', {
             pageName: tdoc ? 'dtoj_contest_edit' : 'dtoj_contest_create',
             rules: rulesOf(),
@@ -693,6 +718,11 @@ class DtojContestEditHandler extends DtojDataHandler {
             joycodeLang: body.joycodeLang !== undefined
                 ? normalizeJoycodeLang(body.joycodeLang)
                 : normalizeJoycodeLang(tdoc?.joycodeLang),
+            joycodeGuardMode: guard.mode,
+            joycodeSwitchWarn: body.joycodeSwitchWarn ?? String(guard.switchWarn),
+            joycodeSwitchDanger: body.joycodeSwitchDanger ?? String(guard.switchDanger),
+            joycodePasteWarn: body.joycodePasteWarn ?? String(guard.pasteWarn),
+            joycodePasteDanger: body.joycodePasteDanger ?? String(guard.pasteDanger),
             code: body.code ?? tdoc?._code ?? '',
             pq: body.pq || '',
             hits: body.hits || [],
@@ -736,6 +766,11 @@ class DtojContestEditHandler extends DtojDataHandler {
             pids: body.pids || '',
             joycodeLevels: body.joycodeLevels || '',
             joycodeLang: body.joycodeLang || '',
+            joycodeGuardMode: body.joycodeGuardMode || '',
+            joycodeSwitchWarn: body.joycodeSwitchWarn || '',
+            joycodeSwitchDanger: body.joycodeSwitchDanger || '',
+            joycodePasteWarn: body.joycodePasteWarn || '',
+            joycodePasteDanger: body.joycodePasteDanger || '',
             code: body.code || '',
             pq: body.pq || '',
         };
@@ -757,6 +792,11 @@ class DtojContestEditHandler extends DtojDataHandler {
     @param('pids', Types.String, true)
     @param('joycodeLevels', Types.String, true)
     @param('joycodeLang', Types.String, true)
+    @param('joycodeGuardMode', Types.String, true)
+    @param('joycodeSwitchWarn', Types.String, true)
+    @param('joycodeSwitchDanger', Types.String, true)
+    @param('joycodePasteWarn', Types.String, true)
+    @param('joycodePasteDanger', Types.String, true)
     @param('code', Types.String, true)
     @param('pq', Types.String, true)
     async postSearch(
@@ -777,6 +817,11 @@ class DtojContestEditHandler extends DtojDataHandler {
         pids = '',
         joycodeLevels = '',
         joycodeLang = '',
+        joycodeGuardMode = '',
+        joycodeSwitchWarn = '',
+        joycodeSwitchDanger = '',
+        joycodePasteWarn = '',
+        joycodePasteDanger = '',
         code = '',
         pq = '',
     ) {
@@ -797,6 +842,11 @@ class DtojContestEditHandler extends DtojDataHandler {
             pids,
             joycodeLevels,
             joycodeLang,
+            joycodeGuardMode,
+            joycodeSwitchWarn,
+            joycodeSwitchDanger,
+            joycodePasteWarn,
+            joycodePasteDanger,
             code,
             pq,
         });
@@ -832,6 +882,11 @@ class DtojContestEditHandler extends DtojDataHandler {
     @param('pids', Types.String, true)
     @param('joycodeLevels', Types.String, true)
     @param('joycodeLang', Types.String, true)
+    @param('joycodeGuardMode', Types.String, true)
+    @param('joycodeSwitchWarn', Types.String, true)
+    @param('joycodeSwitchDanger', Types.String, true)
+    @param('joycodePasteWarn', Types.String, true)
+    @param('joycodePasteDanger', Types.String, true)
     @param('code', Types.String, true)
     @param('pq', Types.String, true)
     async postSave(
@@ -852,6 +907,11 @@ class DtojContestEditHandler extends DtojDataHandler {
         pids = '',
         joycodeLevels = '',
         joycodeLang = '',
+        joycodeGuardMode = '',
+        joycodeSwitchWarn = '',
+        joycodeSwitchDanger = '',
+        joycodePasteWarn = '',
+        joycodePasteDanger = '',
         code = '',
         pq = '',
     ) {
@@ -872,6 +932,11 @@ class DtojContestEditHandler extends DtojDataHandler {
             pids,
             joycodeLevels,
             joycodeLang,
+            joycodeGuardMode,
+            joycodeSwitchWarn,
+            joycodeSwitchDanger,
+            joycodePasteWarn,
+            joycodePasteDanger,
             code,
             pq,
         });
@@ -905,6 +970,31 @@ class DtojContestEditHandler extends DtojDataHandler {
         const isJoycode = rule === 'joycode';
         const nextJoycodeLevels = isJoycode ? parseJoycodeLevelIds(joycodeLevels) : [];
         const nextJoycodeLang = isJoycode ? normalizeJoycodeLang(joycodeLang) : '';
+        const prevRevealed = Boolean((this.tdoc as any)?.joycodeGuard?.metricsRevealed);
+        const swWarnStr = joycodeSwitchWarn.trim();
+        const swDangerStr = joycodeSwitchDanger.trim();
+        const pasteWarnStr = joycodePasteWarn.trim();
+        const pasteDangerStr = joycodePasteDanger.trim();
+        const rawSwWarn = swWarnStr ? Math.floor(Number(swWarnStr)) : Number.NaN;
+        const rawSwDanger = swDangerStr ? Math.floor(Number(swDangerStr)) : Number.NaN;
+        const rawPasteWarn = pasteWarnStr ? Math.floor(Number(pasteWarnStr)) : Number.NaN;
+        const rawPasteDanger = pasteDangerStr ? Math.floor(Number(pasteDangerStr)) : Number.NaN;
+        if (isJoycode && Number.isFinite(rawSwWarn) && Number.isFinite(rawSwDanger) && rawSwDanger < rawSwWarn) {
+            this.form(domainId, { ...draft, error: '切屏标红阈值不能小于预警阈值。' });
+            return;
+        }
+        if (isJoycode && Number.isFinite(rawPasteWarn) && Number.isFinite(rawPasteDanger) && rawPasteDanger < rawPasteWarn) {
+            this.form(domainId, { ...draft, error: '外部粘贴拦截标红阈值不能小于预警阈值。' });
+            return;
+        }
+        const nextJoycodeGuard = isJoycode ? normalizeJoycodeGuard({
+            mode: joycodeGuardMode,
+            switchWarn: joycodeSwitchWarn,
+            switchDanger: joycodeSwitchDanger,
+            pasteWarn: joycodePasteWarn,
+            pasteDanger: joycodePasteDanger,
+            metricsRevealed: prevRevealed,
+        }) : null;
         let nextPids: number[] = [];
         if (isJoycode) {
             if (!nextJoycodeLevels.length) {
@@ -946,6 +1036,7 @@ class DtojContestEditHandler extends DtojDataHandler {
                     allowPause: nextAllowPause,
                     joycodeLevels: nextJoycodeLevels,
                     joycodeLang: nextJoycodeLang,
+                    ...(nextJoycodeGuard ? { joycodeGuard: nextJoycodeGuard } : {}),
                 } as any,
             );
         } else {
@@ -962,9 +1053,198 @@ class DtojContestEditHandler extends DtojDataHandler {
                 allowPause: nextAllowPause,
                 joycodeLevels: nextJoycodeLevels,
                 joycodeLang: nextJoycodeLang,
+                ...(nextJoycodeGuard ? { joycodeGuard: nextJoycodeGuard } : {}),
             } as any);
         }
         this.response.redirect = this.url('dtoj_contest_detail', { tid });
+    }
+}
+
+class DtojContestIntegrityHandler extends DtojDataHandler {
+    @param('tid', Types.ObjectId)
+    async get(domainId: string, tid: ObjectId) {
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'joycode') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageContestIntegrity(this.user, tdoc)) throw new PermissionError(PERM.PERM_EDIT_CONTEST);
+
+        const contestKey = `${domainId}:${tid.toHexString()}`;
+        const rawTimelineUid = queryOf(this, 'timelineUid').trim();
+        if (rawTimelineUid) {
+            if (!/^\d+$/.test(rawTimelineUid)) {
+                this.response.status = 400;
+                this.response.type = 'application/json';
+                this.response.body = { ok: false, message: '无效的用户编号' };
+                this.response.template = '';
+                return;
+            }
+            const timeline = await fetchJoycodeContestTimeline(contestKey, Number(rawTimelineUid));
+            this.response.addHeader('Cache-Control', 'no-store');
+            this.response.type = 'application/json';
+            this.response.body = timeline
+                ? { ok: true, timeline }
+                : { ok: false, message: '风控服务暂不可用，请稍后再试' };
+            this.response.template = '';
+            return;
+        }
+
+        const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
+        const statuses = await ContestModel.getMultiStatus(domainId, { docId: tid, attend: 1 })
+            .sort({ uid: 1 })
+            .toArray();
+        const uids = statuses.map((s) => s.uid);
+        const [udict, integrity] = await Promise.all([
+            uids.length ? UserModel.getListForRender(domainId, uids, ['displayName', 'studentId']) : Promise.resolve({}),
+            uids.length ? fetchJoycodeContestIntegrity(contestKey, uids) : Promise.resolve({ contestKey, students: {} }),
+        ]);
+
+        const serviceUnavailable = integrity === null;
+        const studentsMap = integrity?.students || {};
+        const levelRank: Record<string, number> = { red: 0, yellow: 1, none: 2 };
+        const rows = statuses.map((tsdoc) => {
+            const rec = studentsMap[String(tsdoc.uid)] || {
+                ojUid: tsdoc.uid,
+                switchCount: 0,
+                hiddenCount: 0,
+                blurCount: 0,
+                focusLossMs: 0,
+                pasteBlockCount: 0,
+                dropBlockCount: 0,
+                tabConflictCount: 0,
+                multiSessionCount: 0,
+                heartbeatGapCount: 0,
+                profileSignal: 'none' as const,
+                profileSummary: '',
+                reviewStatus: 'pending' as const,
+                reviewNote: '',
+            };
+            const evalRes = evaluateJoycodeIntegrityLevel(rec, guard);
+            const udoc = (udict as Record<number, any>)[tsdoc.uid] || {};
+            const pasteTotal = (Number(rec.pasteBlockCount) || 0) + (Number(rec.dropBlockCount) || 0);
+            return {
+                uid: tsdoc.uid,
+                uname: udoc.uname || String(tsdoc.uid),
+                displayName: udoc.displayName || '',
+                focusLossSec: Math.round((Number(rec.focusLossMs) || 0) / 1000),
+                switchCount: Number(rec.switchCount) || 0,
+                pasteTotal,
+                tabConflictCount: Number(rec.tabConflictCount) || 0,
+                multiSessionCount: Number(rec.multiSessionCount) || 0,
+                heartbeatGapCount: Number(rec.heartbeatGapCount) || 0,
+                profileSignal: rec.profileSignal || 'none',
+                profileSummary: rec.profileSummary || '',
+                reviewStatus: rec.reviewStatus || 'pending',
+                reviewNote: rec.reviewNote || '',
+                reviewByName: rec.reviewByName || '',
+                reviewedAt: rec.reviewedAt || '',
+                rawLevel: evalRes.rawLevel,
+                badgeLevel: evalRes.badgeLevel,
+                reasons: evalRes.reasons,
+            };
+        });
+
+        rows.sort((a, b) => (
+            (levelRank[a.badgeLevel] ?? 2) - (levelRank[b.badgeLevel] ?? 2)
+            || (levelRank[a.rawLevel] ?? 2) - (levelRank[b.rawLevel] ?? 2)
+            || (b.pasteTotal - a.pasteTotal)
+            || (b.switchCount - a.switchCount)
+            || (a.uid - b.uid)
+        ));
+
+        const metricsPublic = shouldRevealJoycodeContestMetrics({
+            mode: guard.mode,
+            metricsRevealed: guard.metricsRevealed,
+            isStaff: false,
+            endAt: tdoc.endAt,
+            allowPause: Boolean(tdoc.allowPause),
+            durationHours: Number(tdoc.duration) || 0,
+            statuses,
+        });
+
+        const summary = {
+            total: rows.length,
+            red: rows.filter((r) => r.badgeLevel === 'red').length,
+            yellow: rows.filter((r) => r.badgeLevel === 'yellow').length,
+            confirmed: rows.filter((r) => r.reviewStatus === 'confirmed').length,
+            dismissed: rows.filter((r) => r.reviewStatus === 'dismissed').length,
+        };
+
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        this.view('dtoj_contest_integrity', {
+            pageName: 'dtoj_contest_integrity',
+            tdoc,
+            guard,
+            guardLabel: joycodeGuardModeLabel(guard.mode),
+            metricsPublic,
+            serviceUnavailable,
+            rows,
+            summary,
+            integrityUrl: this.url('dtoj_contest_integrity', { tid }),
+            detailUrl: this.url('dtoj_contest_detail', { tid }),
+            scoreboardUrl: this.url('contest_scoreboard', { tid }),
+        });
+    }
+
+    @param('tid', Types.ObjectId)
+    @param('operation', Types.String, true)
+    @param('ojUid', Types.String, true)
+    @param('status', Types.String, true)
+    @param('note', Types.String, true)
+    async post(domainId: string, tid: ObjectId, operation = '', ojUid = '', status = '', note = '') {
+        if (!this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const tdoc = await ContestModel.get(domainId, tid);
+        if (tdoc.rule !== 'joycode') throw new ContestNotFoundError(domainId, tid);
+        if (!canManageContestIntegrity(this.user, tdoc)) throw new PermissionError(PERM.PERM_EDIT_CONTEST);
+
+        const wantsJson = String(this.request.headers.accept || '').includes('application/json');
+        if (operation === 'toggle_reveal') {
+            const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
+            const nextRevealed = !guard.metricsRevealed;
+            await ContestModel.edit(domainId, tid, {
+                joycodeGuard: { ...guard, metricsRevealed: nextRevealed },
+            } as any);
+            if (wantsJson) {
+                this.response.type = 'application/json';
+                this.response.body = { ok: true, metricsRevealed: nextRevealed };
+                this.response.template = '';
+                return;
+            }
+            this.back();
+            return;
+        }
+
+        const cleanStatus: JoycodeIntegrityReviewStatus = status === 'confirmed' || status === 'dismissed'
+            ? status
+            : 'pending';
+        const uidNum = /^\d+$/.test(ojUid.trim()) ? Number(ojUid.trim()) : 0;
+        if (!uidNum) throw new ValidationError('ojUid');
+
+        const contestKey = `${domainId}:${tid.toHexString()}`;
+        const saved = await saveJoycodeContestReview({
+            contestKey,
+            ojUid: uidNum,
+            status: cleanStatus,
+            note: String(note || '').trim().slice(0, 500),
+            operatorUid: Number(this.user._id) || 0,
+            operatorName: String(this.user.displayName || this.user.uname || this.user._id),
+        });
+        if (!saved) {
+            if (wantsJson) {
+                this.response.status = 502;
+                this.response.type = 'application/json';
+                this.response.body = { ok: false, message: '风控服务暂不可用，裁定未保存' };
+                this.response.template = '';
+                return;
+            }
+            throw new ValidationError('status', null, '风控服务暂不可用，裁定未保存');
+        }
+        if (wantsJson) {
+            this.response.type = 'application/json';
+            this.response.body = { ok: true, review: saved };
+            this.response.template = '';
+            return;
+        }
+        this.back();
     }
 }
 
@@ -973,6 +1253,7 @@ const titles = {
     dtoj_contest_detail: '比赛详情',
     dtoj_contest_create: '新建比赛',
     dtoj_contest_edit: '编辑比赛',
+    dtoj_contest_integrity: '风控记录',
 };
 
 export async function apply(ctx: Context) {
@@ -981,6 +1262,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_contest_create', '/contest/create', DtojContestEditHandler);
     ctx.Route('dtoj_contest_detail', '/contest/:tid', DtojContestDetailHandler, PERM.PERM_VIEW_CONTEST);
     ctx.Route('dtoj_contest_edit', '/contest/:tid/edit', DtojContestEditHandler);
+    ctx.Route('dtoj_contest_integrity', '/contest/:tid/integrity', DtojContestIntegrityHandler, PERM.PERM_VIEW_CONTEST);
     ctx.Route('dtoj_contest_joycode_launch', '/contest/:tid/joycode/:levelId', DtojContestJoycodeLaunchHandler, PERM.PERM_VIEW_CONTEST);
     dropEarlierRoutes(ctx, ['/contest', '/contest/create', '/contest/:tid', '/contest/:tid/edit']);
 
@@ -988,6 +1270,7 @@ export async function apply(ctx: Context) {
         const body = that.response.body as Record<string, any> | undefined;
         const tdoc = body?.tdoc;
         if (!body || tdoc?.rule !== 'joycode') return;
+        that.response.addHeader('Cache-Control', 'private, no-store');
         const levelIds = parseJoycodeLevelIds(tdoc.joycodeLevels);
         const jcLang = normalizeJoycodeLang(tdoc.joycodeLang);
         const uid = Number(that.user._id) || 0;
@@ -1014,6 +1297,43 @@ export async function apply(ctx: Context) {
         });
         body.joycodeLangLabel = joycodeLangLabel(jcLang);
         body.joycodeStats = jcProgress?.levelStats || {};
+        if (!canManageContestIntegrity(that.user, tdoc) && body.tdoc?.joycodeGuard) {
+            body.tdoc = {
+                ...body.tdoc,
+                joycodeGuard: { mode: normalizeJoycodeGuard(body.tdoc.joycodeGuard).mode },
+            };
+        }
+    });
+
+    ctx.on('handler/after/ContestScoreboard#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        const tdoc = body?.tdoc;
+        if (!body || tdoc?.rule !== 'joycode') return;
+        that.response.addHeader('Cache-Control', 'private, no-store');
+        const guard = normalizeJoycodeGuard(tdoc.joycodeGuard);
+        const canManage = canManageContestIntegrity(that.user, tdoc);
+        let statuses: any[] = [];
+        if (guard.mode === 'strict' && !guard.metricsRevealed) {
+            statuses = await ContestModel.getMultiStatus(tdoc.domainId, { docId: tdoc.docId, attend: 1 }).toArray();
+        }
+        body.joycodeCanManageIntegrity = canManage;
+        body.joycodeGuardMode = guard.mode;
+        body.joycodeMetricsRevealed = guard.metricsRevealed;
+        body.joycodeMetricsPublic = shouldRevealJoycodeContestMetrics({
+            mode: guard.mode,
+            metricsRevealed: guard.metricsRevealed,
+            isStaff: false,
+            endAt: tdoc.endAt,
+            allowPause: Boolean(tdoc.allowPause),
+            durationHours: Number(tdoc.duration) || 0,
+            statuses,
+        });
+        if (!canManage && body.tdoc?.joycodeGuard) {
+            body.tdoc = {
+                ...body.tdoc,
+                joycodeGuard: { mode: guard.mode },
+            };
+        }
     });
 
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {

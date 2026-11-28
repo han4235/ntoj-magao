@@ -146,6 +146,11 @@
       <li class="menu__item"><a class="menu__link" href="{{ url('contest_edit', tid=tdoc.docId) }}">
         <span class="icon icon-edit"></span> {{ _('Edit Contest') }}
       </a></li>
+      {% if tdoc.rule == 'joycode' %}
+      <li class="menu__item"><a class="menu__link" href="{{ url('dtoj_contest_integrity', tid=tdoc.docId) }}">
+        <span class="icon icon-warning"></span> 风控记录
+      </a></li>
+      {% endif %}
       <li class="menu__item"><a class="menu__link" href="{{ url('contest_manage', tid=tdoc.docId) }}">
         <span class="icon icon-settings"></span> {{ _('Contest Management') }}
       </a></li>

@@ -302,6 +302,7 @@
             {% if sidebar.scoreboard %}<a href="{{ url('contest_scoreboard', tid=contest.id) }}"><span class="icon icon-statistics" aria-hidden="true"></span>成绩表</a>{% endif %}
             {% if canEdit %}
             <a href="{{ url('dtoj_contest_edit', tid=contest.id) }}"><span class="icon icon-edit" aria-hidden="true"></span>编辑比赛</a>
+            {% if sidebar.integrity %}<a href="{{ url('dtoj_contest_integrity', tid=contest.id) }}"><span class="icon icon-warning" aria-hidden="true"></span>风控记录</a>{% endif %}
             <a href="{{ url('contest_manage', tid=contest.id) }}"><span class="icon icon-settings" aria-hidden="true"></span>比赛管理</a>
             {% endif %}
             {% if sidebar.exportCode %}<a href="{{ url('contest_code', tid=contest.id) }}" data-no-instant><span class="icon icon-download" aria-hidden="true"></span>导出所有代码</a>{% endif %}

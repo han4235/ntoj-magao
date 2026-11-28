@@ -6,8 +6,8 @@ import { Logger } from 'hydrooj/src/logger';
 import { myHomeworkGroups } from './homeworkScope';
 import {
     CONTEST_ID_RE, DEFAULT_JOYCODE_ORIGIN, DOMAIN_ID_RE, JoycodeCatalog, JoycodeContestProgressResponse,
-    JoycodeContestStudentProgress, JoycodeProgressResponse, JoycodeStudentProgress,
-    normalizeJoycodeLang, parseJoycodeLevelIds, resolveHydroOrigin,
+    JoycodeContestStudentProgress, JoycodeIntegrityResponse, JoycodeIntegrityReviewStatus, JoycodeProgressResponse,
+    JoycodeStudentProgress, normalizeJoycodeGuard, normalizeJoycodeLang, parseJoycodeLevelIds, resolveHydroOrigin,
 } from './joycodeCoursePure';
 import { canManageGroups } from './userGroups';
 
@@ -185,6 +185,103 @@ export async function fetchJoycodeContestProgress(
         return { contestKey, levelStats, students };
     } catch (err) {
         logger.warn('fetchJoycodeContestProgress failed: %s', err instanceof Error ? err.message : String(err));
+        return null;
+    }
+}
+
+export async function fetchJoycodeContestIntegrity(
+    contestKey: string,
+    ojUids: number[],
+): Promise<JoycodeIntegrityResponse | null> {
+    const config = joycodeIntegrationConfig();
+    if (!config) return null;
+    const cleanUids = [...new Set(ojUids.filter((uid) => Number.isSafeInteger(uid) && uid > 0))];
+    if (!cleanUids.length) return { contestKey, students: {} };
+
+    try {
+        const students: JoycodeIntegrityResponse['students'] = {};
+        for (let u = 0; u < cleanUids.length; u += 500) {
+            const uidChunk = cleanUids.slice(u, u + 500);
+            // eslint-disable-next-line no-await-in-loop
+            const response = await fetch(`${config.publicUrl}/api/oj/contest-integrity`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Accept: 'application/json',
+                    'X-Joycode-SSO-Secret': config.secret,
+                },
+                body: JSON.stringify({ contestKey, ojUids: uidChunk }),
+                signal: AbortSignal.timeout(4000),
+            });
+            if (!response.ok) throw new Error(`HTTP ${response.status}`);
+            // eslint-disable-next-line no-await-in-loop
+            const json: any = await response.json();
+            const data = json?.data;
+            if (!json?.ok || !data || typeof data.students !== 'object') {
+                throw new Error('Invalid Joycode contest-integrity response');
+            }
+            Object.assign(students, data.students);
+        }
+        return { contestKey, students };
+    } catch (err) {
+        logger.warn('fetchJoycodeContestIntegrity failed: %s', err instanceof Error ? err.message : String(err));
+        return null;
+    }
+}
+
+export async function fetchJoycodeContestTimeline(
+    contestKey: string,
+    ojUid: number,
+): Promise<any | null> {
+    const config = joycodeIntegrationConfig();
+    if (!config || !Number.isSafeInteger(ojUid) || ojUid <= 0) return null;
+    try {
+        const qs = new URLSearchParams({ contestKey }).toString();
+        const response = await fetch(`${config.publicUrl}/api/oj/contest-integrity/${ojUid}?${qs}`, {
+            method: 'GET',
+            headers: {
+                Accept: 'application/json',
+                'X-Joycode-SSO-Secret': config.secret,
+            },
+            signal: AbortSignal.timeout(4000),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const json: any = await response.json();
+        if (!json?.ok || !json?.data) throw new Error('Invalid Joycode timeline response');
+        return json.data;
+    } catch (err) {
+        logger.warn('fetchJoycodeContestTimeline failed: %s', err instanceof Error ? err.message : String(err));
+        return null;
+    }
+}
+
+export async function saveJoycodeContestReview(payload: {
+    contestKey: string;
+    ojUid: number;
+    status: JoycodeIntegrityReviewStatus;
+    note: string;
+    operatorUid: number;
+    operatorName: string;
+}): Promise<any | null> {
+    const config = joycodeIntegrationConfig();
+    if (!config) return null;
+    try {
+        const response = await fetch(`${config.publicUrl}/api/oj/contest-review`, {
+            method: 'POST',
+            headers: {
+                'Content-Type': 'application/json',
+                Accept: 'application/json',
+                'X-Joycode-SSO-Secret': config.secret,
+            },
+            body: JSON.stringify(payload),
+            signal: AbortSignal.timeout(4000),
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+        const json: any = await response.json();
+        if (!json?.ok) throw new Error('Invalid Joycode contest-review response');
+        return json.data;
+    } catch (err) {
+        logger.warn('saveJoycodeContestReview failed: %s', err instanceof Error ? err.message : String(err));
         return null;
     }
 }
@@ -427,6 +524,7 @@ export class DtojJoycodeContestContextHandler extends Handler {
         const effectiveEndAt = (personalEnd || tdoc.endAt).toISOString();
         const showBoard = ContestModel.canShowScoreboard.call({ user: udoc, tsdoc }, tdoc, true);
         const canOpenProblemList = (attended || done) && !notStarted && !paused;
+        const guard = normalizeJoycodeGuard((tdoc as any).joycodeGuard);
 
         jsonReply(this, 200, {
             ok: true,
@@ -440,6 +538,10 @@ export class DtojJoycodeContestContextHandler extends Handler {
             title: String(tdoc.title || ''),
             levelIds: parseJoycodeLevelIds(tdoc.joycodeLevels),
             requiredLang: normalizeJoycodeLang(tdoc.joycodeLang),
+            guard: {
+                enabled: guard.mode !== 'off',
+                mode: guard.mode,
+            },
             effectiveStartAt,
             effectiveEndAt,
             pausedMs,

@@ -2702,7 +2702,10 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             const credit = credits?.get(item.pid);
             if (!credit || item.artwork) continue;
             const latest = item.submissions[0];
-            if (latest?.isAccepted && (latest.score ?? 100) >= credit.score) continue;
+            if (latest) {
+                if (credit.status !== STATUS.STATUS_ACCEPTED) continue;
+                if (latest.isAccepted && (latest.score ?? 100) >= credit.score) continue;
+            }
             item.historicalCredit = credit;
         }
         this.view('homework_grade', {

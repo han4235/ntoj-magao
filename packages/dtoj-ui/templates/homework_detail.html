@@ -1062,14 +1062,23 @@
                     <td class="col--submit-at">{% if cell and cell.lastAt %}{{ datetimeSpan(cell.lastAt)|safe }}{% else %}-{% endif %}</td>
                   {% elif handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
                     {% if hwHistoricalCredits and hwHistoricalCredits[pid] %}
+                      {% set hcredit = hwHistoricalCredits[pid] %}
+                      {% if hcredit.status == STATUS.STATUS_ACCEPTED %}
                       <td class="col--status">历史通过</td>
+                      {% else %}
+                      <td class="col--status"><a href="{{ url('record_detail', rid=hcredit.rid) }}">历史已提交{% if hcredit.score or hcredit.score == 0 %}（{{ hcredit.score }} 分）{% endif %}</a></td>
+                      {% endif %}
                       <td class="col--problem col--problem-name">
                         {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {{ render_hw_problem_badges(pid, hwProblemBadges) }}
+                        {% if hcredit.status == STATUS.STATUS_ACCEPTED %}
                         <span class="dtoj-hw-required-note">历史成绩已计入，无需重做</span>
+                        {% else %}
+                        <span class="dtoj-hw-required-note">历史已提交，未通过可继续作答</span>
+                        {% endif %}
                         {{ render_homework_review(pid, hwReviews) }}
                       </td>
-                      <td class="col--submit-at">{{ datetimeSpan(hwHistoricalCredits[pid].rid)|safe }}</td>
+                      <td class="col--submit-at">{{ datetimeSpan(hcredit.rid)|safe }}</td>
                     {% elif psdict[pid] and psdict[pid].rid %}
                       {% set rdoc = rdict[psdict[pid].rid] %}
                       {% if model.contest.canShowSelfRecord.call(handler, tdoc) %}

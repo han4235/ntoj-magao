@@ -691,15 +691,16 @@ const ledo = buildContestRule({
     },
 }, oi);
 
-/** Credit accepted submissions from outside this assignment without modifying their records. */
+/** Credit submissions from outside this assignment (AC preferred, else latest/best non-AC) without modifying their records. */
 export async function homeworkHistoricalCredits(tdoc: Tdoc, uids: number[]) {
     const credits = new Map<number, Map<number, ContestJournalEntry>>();
     if (!uids.length || !tdoc.pids.length) return credits;
     const rows = await RecordModel.getMulti(tdoc.domainId, {
-        uid: { $in: uids }, pid: { $in: tdoc.pids }, status: STATUS.STATUS_ACCEPTED,
+        uid: { $in: uids }, pid: { $in: tdoc.pids },
+        status: { $ne: STATUS.STATUS_CANCELED },
         contest: { $nin: [tdoc.docId, RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
         hackTarget: { $exists: false },
-    }).project({ _id: 1, pid: 1, uid: 1, score: 1, contest: 1 }).sort({ score: -1, _id: -1 }).toArray();
+    }).project({ _id: 1, pid: 1, uid: 1, score: 1, status: 1, contest: 1 }).sort({ _id: -1 }).toArray();
     const sourceIds = [...new Map(rows.filter((row) => row.contest)
         .map((row) => [String(row.contest), row.contest])).values()];
     const sources = sourceIds.length ? await getMulti(tdoc.domainId, {
@@ -712,9 +713,20 @@ export async function homeworkHistoricalCredits(tdoc: Tdoc, uids: number[]) {
         if (assignees?.length && !assignees.includes(row.uid)) continue;
         if (!credits.has(row.uid)) credits.set(row.uid, new Map());
         const byPid = credits.get(row.uid)!;
-        if (!byPid.has(row.pid)) byPid.set(row.pid, {
-            rid: row._id, pid: row.pid, score: row.score, status: STATUS.STATUS_ACCEPTED, historicalCredit: true,
-        });
+        const prev = byPid.get(row.pid);
+        const isAc = row.status === STATUS.STATUS_ACCEPTED;
+        const prevAc = prev?.status === STATUS.STATUS_ACCEPTED;
+        const rowScore = Number(row.score || 0);
+        const prevScore = Number(prev?.score || 0);
+        const better = !prev
+            || (isAc && !prevAc)
+            || (isAc === prevAc && (rowScore > prevScore
+                || (rowScore === prevScore && row._id.getTimestamp().getTime() > prev.rid.getTimestamp().getTime())));
+        if (better) {
+            byPid.set(row.pid, {
+                rid: row._id, pid: row.pid, score: rowScore, status: row.status, historicalCredit: true,
+            });
+        }
     }
     return credits;
 }
@@ -724,7 +736,9 @@ export function homeworkCreditJournal(journal: ContestJournalEntry[], credits?: 
     const latest = new Map(journal.map((entry) => [entry.pid, entry]));
     return [...journal, ...[...credits.values()].filter((entry) => {
         const current = latest.get(entry.pid);
-        return !current || current.status !== STATUS.STATUS_ACCEPTED || current.score < entry.score;
+        if (!current) return true;
+        if (entry.status !== STATUS.STATUS_ACCEPTED) return false;
+        return current.status !== STATUS.STATUS_ACCEPTED || (current.score || 0) < (entry.score || 0);
     })];
 }
 

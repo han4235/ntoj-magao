@@ -38,6 +38,7 @@ import {
 import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeRp } from './joycodeRp';
 import { applyJoycodeSso } from './joycodeSso';
+import { officialExamBadges } from '../dtoj-training/data';
 import { notifyGroupSubmission } from './groupActivity';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObjective';
@@ -48,6 +49,39 @@ import {
 } from './turtleArtwork';
 export { suggestArtworkReview };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
+
+const TRAINING_LUOGU_LEVELS = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
+const NEW_PROBLEM_WINDOW_MS = 15 * 24 * 60 * 60 * 1000;
+
+function trainingProblemBadges(pdoc: any, nowMs: number) {
+    if (!pdoc?.docId) {
+        return {
+            difficulty: null as number | null,
+            level: '',
+            isNew: false,
+            isOfficial: false,
+            problemGespTag: '',
+            examBadges: [] as ReturnType<typeof officialExamBadges>,
+        };
+    }
+    const tags: string[] = Array.isArray(pdoc.tag) ? pdoc.tag : [];
+    const isOfficial = tags.includes('官方真题');
+    const problemGespTag = tags.find((tag) => /^GESP[一二三四五六七八]级$/.test(tag)) || '';
+    const examBadges = isOfficial ? officialExamBadges(tags, !!problemGespTag) : [];
+    const diffNum = Number(pdoc.difficulty);
+    const difficulty = Number.isInteger(diffNum) && diffNum >= 1 && diffNum <= TRAINING_LUOGU_LEVELS.length ? diffNum : null;
+    const level = difficulty ? TRAINING_LUOGU_LEVELS[difficulty - 1] : '';
+    const createdMs = pdoc._id && typeof pdoc._id.getTimestamp === 'function' ? pdoc._id.getTimestamp().getTime() : NaN;
+    const ageMs = Number.isFinite(createdMs) ? nowMs - createdMs : Infinity;
+    return {
+        difficulty,
+        level,
+        isNew: ageMs >= 0 && ageMs <= NEW_PROBLEM_WINDOW_MS,
+        isOfficial,
+        problemGespTag,
+        examBadges,
+    };
+}
 import {
     assignSignature, homeworkMergeGroups, mergeAssignLabel, mergedJoycodeLang, mergedJoycodeLevels,
     mergedPids, mergedWindow, pickMergeTarget,
@@ -1227,6 +1261,7 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
             domainId, contextType: 'classroom', contextId: id, uid: this.user._id, pid: { $in: visiblePids },
         }).sort({ version: -1, _id: -1 }).project({ pid: 1, outcome: 1, createdAt: 1 }).toArray();
         const workByPid = new Map(personalWorks.reverse().map((work) => [work.pid, work]));
+        const nowMs = Date.now();
         const personalProblems = pids.map((pid) => {
             const pdoc = pdict[pid];
             const availableProblem = pdoc?.docId === pid ? pdoc : null;
@@ -1240,10 +1275,12 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 STATUS.STATUS_WAITING, STATUS.STATUS_FETCHED,
                 STATUS.STATUS_COMPILING, STATUS.STATUS_JUDGING,
             ].includes(statusKey);
+            const badgeMeta = trainingProblemBadges(availableProblem, nowMs);
             return {
                 pid,
                 title: availableProblem ? availableProblem.title : '题目当前不可见',
                 url: availableProblem ? this.url('problem_detail', { pid: availableProblem.pid || pid, query: { clid: id } }) : '',
+                ...badgeMeta,
                 statusText: work ? (work.outcome === 'accepted' ? '作品已通过' : work.outcome === 'revise' ? '需要订正' : '等待老师确认')
                     : !status ? '未提交'
                     : isAccepted ? '已通过'
@@ -4787,8 +4824,12 @@ export async function apply(ctx: Context) {
         );
         body.hwCanManage = canManage;
         const problemDocs = await ProblemModel.getMulti(
-            tdoc.domainId, { docId: { $in: tdoc.pids || [] } }, ['docId', 'config', 'pid', 'tag'] as any,
+            tdoc.domainId, { docId: { $in: tdoc.pids || [] } }, ['_id', 'docId', 'config', 'pid', 'tag', 'difficulty'] as any,
         ).toArray();
+        const hwNowMs = Date.now();
+        body.hwProblemBadges = Object.fromEntries(
+            problemDocs.map((pdoc: any) => [pdoc.docId, trainingProblemBadges(pdoc, hwNowMs)]),
+        );
         const objectivePaperPids = new Set(problemDocs.flatMap((pdoc: any) =>
             (pdoc.tag || []).includes('作业理论试卷') ? [pdoc.docId] : []));
         if (canManage) {

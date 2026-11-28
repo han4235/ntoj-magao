@@ -242,6 +242,79 @@
     font-weight: 700;
     white-space: nowrap;
   }
+  .dtoj-hw-view .dtoj-prob-badge {
+    display: inline-flex;
+    align-items: center;
+    margin: 2px 0 2px 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.45;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .dtoj-hw-view .dtoj-prob-badge.is-official { background: #fef3c7; color: #92400e; }
+  .dtoj-hw-view .dtoj-prob-badge.is-new {
+    padding: 0 2px 0 0;
+    color: #b91c1c;
+    font-family: 'STKaiti', 'KaiTi', 'Kaiti SC', Georgia, serif;
+    font-size: 13px;
+    font-style: italic;
+    font-weight: 900;
+    letter-spacing: 0.05em;
+    filter: drop-shadow(0 0 2px #ef444466);
+  }
+  @supports (background-clip: text) {
+    .dtoj-hw-view .dtoj-prob-badge.is-new {
+      background: linear-gradient(120deg, #991b1b, #dc2626, #b91c1c, #991b1b);
+      background-size: 220% 100%;
+      background-clip: text;
+      color: transparent;
+      -webkit-text-stroke: 0.25px #991b1b55;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .dtoj-hw-view .dtoj-prob-badge.is-new { animation: dtoj-new-problem-shimmer 1.25s ease-in-out infinite; }
+  }
+  @keyframes dtoj-new-problem-shimmer {
+    0%, 100% {
+      background-position: 0% 50%;
+      transform: scale(1);
+    }
+    50% {
+      background-position: 100% 50%;
+      transform: scale(1.13);
+      filter: brightness(1.28) drop-shadow(0 0 5px #ef4444b3);
+    }
+  }
+  .dtoj-hw-view .dtoj-prob-badge.is-gesp { background: #e7eefb; color: var(--brand-deep); }
+  .dtoj-hw-view .dtoj-prob-badge.is-csp-j { background: #dcfce7; color: #166534; }
+  .dtoj-hw-view .dtoj-prob-badge.is-csp-s { background: #e0e7ff; color: #3730a3; }
+  .dtoj-hw-view .dtoj-prob-badge.is-noip { background: #ffe4e6; color: #9f1239; }
+  .dtoj-hw-view .dtoj-prob-badge.is-provincial { background: #cffafe; color: #155e75; }
+  .dtoj-hw-view .dtoj-prob-badge.is-noi { background: #f3e8ff; color: #6b21a8; }
+  .dtoj-hw-view .dtoj-diff {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    margin: 2px 0 2px 6px;
+    padding: 0 8px;
+    border-radius: 999px;
+    background: #f4f7fb;
+    color: var(--ink);
+    font-size: 12px;
+    font-weight: 700;
+    vertical-align: 1px;
+    white-space: nowrap;
+  }
+  .dtoj-hw-view .dtoj-diff[data-diff="1"] { background: #fe4c61; color: #1a1a1a; }
+  .dtoj-hw-view .dtoj-diff[data-diff="2"] { background: #f39c11; color: #1a1a1a; }
+  .dtoj-hw-view .dtoj-diff[data-diff="3"] { background: #ffc116; color: #1a1a1a; }
+  .dtoj-hw-view .dtoj-diff[data-diff="4"] { background: #52c41a; color: #1a1a1a; }
+  .dtoj-hw-view .dtoj-diff[data-diff="5"] { background: #3498db; color: #1a1a1a; }
+  .dtoj-hw-view .dtoj-diff[data-diff="6"] { background: #9d3dcf; color: #fff; }
+  .dtoj-hw-view .dtoj-diff[data-diff="7"] { background: #0e1d69; color: #fff; }
   .dtoj-hw-view .dtoj-hw-assignees { margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
   .dtoj-hw-view .dtoj-hw-assignees summary { width: fit-content; cursor: pointer; color: var(--brand-deep); font-weight: 700; }
   .dtoj-hw-view .dtoj-hw-assignees summary:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -930,6 +1003,16 @@
                   {% endif %}
                   </tr>
                 </thead>
+                {%- macro render_hw_problem_badges(pid, badgesMap) -%}
+                {%- set meta = badgesMap[pid] if badgesMap else none -%}
+                {%- if meta -%}
+                  {%- if meta.isNew %}<span class="dtoj-prob-badge is-new" aria-label="新题">new</span>{% endif -%}
+                  {%- if meta.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif -%}
+                  {%- if meta.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ meta.problemGespTag }}</span>{% endif -%}
+                  {%- if meta.examBadges %}{% for b in meta.examBadges %}<span class="dtoj-prob-badge is-{{ b.tone }}">{{ b.label }}</span>{% endfor %}{% endif -%}
+                  {%- if meta.level %}<span class="dtoj-diff" data-diff="{{ meta.difficulty }}">{{ meta.level }}</span>{% endif -%}
+                {%- endif -%}
+                {%- endmacro -%}
                 <tbody{% if canReorderProblems %} data-order-list{% endif %}>
                 {%- for pid in hwVisiblePids -%}
                   <tr id="problem-{{ pid }}"{% if canReorderProblems %} data-order-pid="{{ pid }}"{% endif %}>
@@ -950,6 +1033,7 @@
                     </td>
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
+                      {{ render_hw_problem_badges(pid, hwProblemBadges) }}
                       {{ render_homework_review(pid, hwReviews) }}
                       {{ render_turtle_artwork(pid, hwArtwork) }}
                       {% if hwCanManage %}
@@ -981,6 +1065,7 @@
                       <td class="col--status">历史通过</td>
                       <td class="col--problem col--problem-name">
                         {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
+                        {{ render_hw_problem_badges(pid, hwProblemBadges) }}
                         <span class="dtoj-hw-required-note">历史成绩已计入，无需重做</span>
                         {{ render_homework_review(pid, hwReviews) }}
                       </td>
@@ -998,6 +1083,7 @@
                         {% else %}
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
+                        {{ render_hw_problem_badges(pid, hwProblemBadges) }}
                         {{ render_homework_review(pid, hwReviews) }}
                         {{ render_turtle_artwork(pid, hwArtwork) }}
                         {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
@@ -1011,6 +1097,7 @@
                         {% else %}
                           {{ problem.render_problem_title(pdict[pid], tdoc=tdoc, show_invisible_flag=false, show_tags=false) }}
                         {% endif %}
+                        {{ render_hw_problem_badges(pid, hwProblemBadges) }}
                         {{ render_homework_review(pid, hwReviews) }}
                         {{ render_turtle_artwork(pid, hwArtwork) }}
                         {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}
@@ -1020,6 +1107,7 @@
                   {% else %}
                     <td class="col--problem col--problem-name">
                       {{ problem.render_problem_title(pdict[pid], show_invisible_flag=false, show_tags=false) }}
+                      {{ render_hw_problem_badges(pid, hwProblemBadges) }}
                       {{ render_homework_review(pid, hwReviews) }}
                       {{ render_turtle_artwork(pid, hwArtwork) }}
                       {% if not hwRequiredPids.includes(pid) %}<span class="dtoj-hw-required-note">无需完成</span>{% endif %}

@@ -87,15 +87,25 @@ function testdataSize(pdoc: ProblemDoc, filename?: string) {
 
 type CaseFilePair = { input?: string; output?: string; inputSize?: number; outputSize?: number };
 
+/** 重测或并发上报可能导致 rdoc.testCases 中同一个 (subtaskId, id) 出现多条记录；
+ *  按 (subtaskId, id) 去重并保留最后一条，避免网格重复展示和文件序号偏移越界。 */
+export function dedupeTestCases<T extends { id?: number; subtaskId?: number }>(testCases?: T[]): T[] {
+    const byKey = new Map<string, T>();
+    for (const tc of testCases || []) {
+        byKey.set(`${tc.subtaskId ?? 0}:${tc.id ?? 0}`, tc);
+    }
+    return [...byKey.values()];
+}
+
 /** 子任务模式下 tc.id 只是小组内的序号，直接拿它拼 "3.in"
  *  会串到别的小组第 3 个文件上（于是每个小组的第 1 个点都指向 1.in）。
  *  这里按「小组升序、组内按 id 升序」把测试点换算成全局序号，才对应得上
  *  1.in / 2.in 这种按数据文件顺序的命名。 */
-function buildCaseIndexMap(
+export function buildCaseIndexMap(
     testCases: { id?: number; subtaskId?: number }[],
 ): Map<string, number> {
     const groups = new Map<number, { id?: number; subtaskId?: number }[]>();
-    for (const tc of testCases) {
+    for (const tc of dedupeTestCases(testCases)) {
         const sid = tc.subtaskId ?? 0;
         const list = groups.get(sid);
         if (list) list.push(tc);
@@ -125,7 +135,7 @@ function buildCaseIndexMap(
  */
 export function buildCaseLabelMap(testCases: { id?: number; subtaskId?: number }[]) {
     const groups = new Map<number, { id?: number }[]>();
-    for (const tc of testCases) {
+    for (const tc of dedupeTestCases(testCases)) {
         const sid = tc.subtaskId ?? 0;
         const list = groups.get(sid);
         if (list) list.push(tc);
@@ -188,9 +198,10 @@ export function buildCaseFileUrlMap(
     rdoc: RecordDoc,
 ): Record<string, CaseFileUrls> {
     if (!canViewProblemTestdataFiles(handler, pdoc) || !pdoc) return {};
+    const uniqueCases = dedupeTestCases(rdoc.testCases || []);
     const map: Record<string, CaseFileUrls> = {};
-    const indexMap = buildCaseIndexMap(rdoc.testCases || []);
-    for (const tc of rdoc.testCases || []) {
+    const indexMap = buildCaseIndexMap(uniqueCases);
+    for (const tc of uniqueCases) {
         const key = `${tc.subtaskId ?? 0}:${tc.id ?? 0}`;
         const {
             input, output, inputSize, outputSize,
@@ -219,7 +230,8 @@ export function buildDtojRecordDetailView(
     const statusKey = recordStatusLabel(rdoc.status);
     const statusTone = recordStatusTone(rdoc.status);
     const ge = LIMIT_GE.has(rdoc.status);
-    const cases = (rdoc.testCases || [])
+    const uniqueCases = dedupeTestCases(rdoc.testCases || []);
+    const cases = uniqueCases
         .slice()
         .sort((a, b) => (a.id ?? 0) - (b.id ?? 0))
         .map((tc, i) => ({
@@ -232,11 +244,11 @@ export function buildDtojRecordDetailView(
     const canReadData = canViewProblemTestdataFiles(handler, pdoc);
     const caseFiles = buildCaseFileUrlMap(handler, pdoc, rdoc);
     // 下载列表的编号跟卡片保持一致，见 buildCaseLabelMap
-    const indexMap = buildCaseIndexMap(rdoc.testCases || []);
-    const caseLabels = buildCaseLabelMap(rdoc.testCases || []);
+    const indexMap = buildCaseIndexMap(uniqueCases);
+    const caseLabels = buildCaseLabelMap(uniqueCases);
     const downloads: { num: string; url: string }[] = [];
     if (canReadData && pdoc) {
-        for (const tc of rdoc.testCases || []) {
+        for (const tc of uniqueCases) {
             if (tc.status === STATUS.STATUS_ACCEPTED) continue;
             const caseNo = indexMap.get(`${tc.subtaskId ?? 0}:${tc.id ?? 0}`) ?? tc.id ?? 0;
             const filename = caseFilenames(pdoc, indexMap, tc).input || findTestdataFile(pdoc, caseNo);

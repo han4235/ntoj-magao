@@ -21,7 +21,7 @@ import {
 } from 'dtoj-ui';
 import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
-    canViewProblemTestdataFiles, recordStatusTone,
+    canViewProblemTestdataFiles, dedupeTestCases, recordStatusTone,
 } from './dtojRecordDetail';
 
 function memoryText(kb: number) {
@@ -758,6 +758,9 @@ class DtojRecordDetailHandler extends RecordDetailHandler {
                 compilerTexts: this.rdoc.compilerTexts,
             };
         }
+        if (Array.isArray(body.rdoc?.testCases)) {
+            body.rdoc = { ...body.rdoc, testCases: dedupeTestCases(body.rdoc.testCases) };
+        }
         Object.assign(body, buildDtojRecordDetailView(this, {
             rdoc: body.rdoc,
             pdoc: body.pdoc,
@@ -787,16 +790,19 @@ class DtojRecordDetailConnectionHandler extends RecordDetailConnectionHandler {
             this.send({ rdoc });
             return;
         }
+        const displayRdoc = Array.isArray(rdoc.testCases)
+            ? { ...rdoc, testCases: dedupeTestCases(rdoc.testCases) }
+            : rdoc;
         this.send({
-            status: rdoc.status,
+            status: displayRdoc.status,
             status_html: await this.renderHTML('dtoj_record_detail_status.html', {
-                rdoc,
+                rdoc: displayRdoc,
                 pdoc: this.pdoc,
-                caseFiles: buildCaseFileUrlMap(this as any, this.pdoc, rdoc),
-                caseLabels: buildCaseLabelMap(rdoc.testCases || []),
+                caseFiles: buildCaseFileUrlMap(this as any, this.pdoc, displayRdoc),
+                caseLabels: buildCaseLabelMap(displayRdoc.testCases || []),
                 canViewCaseFiles: canViewProblemTestdataFiles(this as any, this.pdoc),
             }),
-            summary_html: await this.renderHTML('dtoj_record_detail_summary.html', { rdoc, pdoc: this.pdoc }),
+            summary_html: await this.renderHTML('dtoj_record_detail_summary.html', { rdoc: displayRdoc, pdoc: this.pdoc }),
         });
     }
 }

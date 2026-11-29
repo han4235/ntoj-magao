@@ -4,9 +4,11 @@ from __future__ import annotations
 import base64
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 from app.cancel import CancelToken, JobCancelledError, open_cancellable
 
@@ -40,8 +42,48 @@ def is_gemini_model(model: str) -> bool:
     return model in GEMINI_MODELS or model in (HOMEWORK_MODEL_ALIAS, SCREENSHOT_FALLBACK_MODEL)
 
 
+KEY_SWITCH_HTTP_CODES = (401, 403, 429, 500, 502, 503, 504)
+
+
+def _split_api_keys(raw: str) -> list[str]:
+    return [part.strip() for part in re.split(r'[\s,;]+', raw or '') if part.strip()]
+
+
+def gemini_api_keys() -> list[str]:
+    """按优先级返回去重后的 Gemini API Key 列表（主 Key -> 环境变量备用 Key -> 持久化备用 Key 文件）。"""
+    keys: list[str] = []
+    seen: set[str] = set()
+
+    def add_many(items: list[str]) -> None:
+        for item in items:
+            if item and item not in seen:
+                seen.add(item)
+                keys.append(item)
+
+    for env_name in ('GEMINI_API_KEY', 'GEMINI_API_KEY_FALLBACK', 'GEMINI_FALLBACK_API_KEY', 'GEMINI_API_KEYS'):
+        add_many(_split_api_keys(os.environ.get(env_name, '')))
+
+    keys_file = os.environ.get('GEMINI_FALLBACK_KEYS_FILE', '').strip()
+    if not keys_file:
+        job_dir = os.environ.get('JOB_DATA_DIR', '').strip()
+        if job_dir:
+            keys_file = str(Path(job_dir) / 'gemini-fallback-keys.txt')
+    if keys_file:
+        try:
+            text = Path(keys_file).read_text(encoding='utf-8')
+        except OSError:
+            text = ''
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith('#'):
+                continue
+            add_many(_split_api_keys(stripped))
+    return keys
+
+
 def gemini_api_key() -> str:
-    return os.environ.get('GEMINI_API_KEY', '').strip()
+    keys = gemini_api_keys()
+    return keys[0] if keys else ''
 
 
 def gemini_base_url() -> str:
@@ -140,57 +182,68 @@ class GeminiClient:
         return gemini_configured()
 
     def chat(self, messages: list[dict], model: str | None = None, timeout: int | None = None) -> str:
-        key = gemini_api_key()
-        if not key:
+        keys = gemini_api_keys()
+        if not keys:
             raise RuntimeError('未配置 GEMINI_API_KEY')
         use = model or self.model
         candidates = _prioritize_by_cooldown(resolve_gemini_candidate_chain(use))
         base = gemini_base_url().rstrip('/')
         last_err: Exception | None = None
         for idx, api_model in enumerate(candidates):
-            if self.cancel_token:
-                self.cancel_token.raise_if_cancelled()
-            has_next = idx + 1 < len(candidates)
-            try:
-                payload = _post_chat(
-                    base,
-                    key,
-                    api_model,
-                    messages,
-                    None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS),
-                    cancel_token=self.cancel_token,
-                )
+            has_next_model = idx + 1 < len(candidates)
+            model_had_retryable_err = False
+            for k_idx, key in enumerate(keys):
+                if self.cancel_token:
+                    self.cancel_token.raise_if_cancelled()
+                has_next_key = k_idx + 1 < len(keys)
                 try:
-                    content = payload['choices'][0]['message']['content']
-                except (KeyError, IndexError, TypeError):
-                    content = None
-                if isinstance(content, str) and content.strip():
-                    _clear_model_cooldown(api_model)
-                    return content
-                last_err = RuntimeError(f'Gemini ({api_model}) 返回里没有文本')
-                if use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) and has_next:
-                    continue
-                raise last_err
-            except JobCancelledError:
-                raise
-            except urllib.error.HTTPError as e:
-                detail = e.read().decode('utf-8', 'replace')[:300]
-                last_err = RuntimeError(f'Gemini ({api_model}) HTTP {e.code}: {detail}')
-                if e.code in RETRYABLE_HTTP_CODES:
-                    _mark_model_cooldown(api_model)
-                # Flash 按候选顺序尝试，Lite 保留原有重试条件。
-                if has_next and (use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) or idx == 0 or e.code in RETRYABLE_HTTP_CODES):
-                    continue
-                raise last_err from e
-            except (urllib.error.URLError, TimeoutError) as e:
-                if self.cancel_token and self.cancel_token.cancelled:
-                    raise JobCancelledError('任务已取消') from e
+                    payload = _post_chat(
+                        base,
+                        key,
+                        api_model,
+                        messages,
+                        None if timeout == 0 else (timeout or REQUEST_TIMEOUT_SECONDS),
+                        cancel_token=self.cancel_token,
+                    )
+                    try:
+                        content = payload['choices'][0]['message']['content']
+                    except (KeyError, IndexError, TypeError):
+                        content = None
+                    if isinstance(content, str) and content.strip():
+                        _clear_model_cooldown(api_model)
+                        return content
+                    last_err = RuntimeError(f'Gemini ({api_model}) 返回里没有文本')
+                    if has_next_key:
+                        continue
+                    if use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) and has_next_model:
+                        break
+                    raise last_err
+                except JobCancelledError:
+                    raise
+                except urllib.error.HTTPError as e:
+                    detail = e.read().decode('utf-8', 'replace')[:300]
+                    last_err = RuntimeError(f'Gemini ({api_model}) HTTP {e.code}: {detail}')
+                    if e.code in KEY_SWITCH_HTTP_CODES and has_next_key:
+                        continue
+                    if e.code in RETRYABLE_HTTP_CODES:
+                        model_had_retryable_err = True
+                    # Flash 按候选顺序尝试，Lite 保留原有重试条件。
+                    if has_next_model and (use in (MODEL_ALIAS, HOMEWORK_MODEL_ALIAS) or idx == 0 or e.code in RETRYABLE_HTTP_CODES):
+                        break
+                    raise last_err from e
+                except (urllib.error.URLError, TimeoutError) as e:
+                    if self.cancel_token and self.cancel_token.cancelled:
+                        raise JobCancelledError('任务已取消') from e
+                    if has_next_key:
+                        continue
+                    model_had_retryable_err = True
+                    reason = getattr(e, 'reason', e)
+                    last_err = RuntimeError(f'连不上 Gemini API ({api_model}): {reason}')
+                    if has_next_model:
+                        break
+                    raise last_err from e
+            if model_had_retryable_err:
                 _mark_model_cooldown(api_model)
-                reason = getattr(e, 'reason', e)
-                last_err = RuntimeError(f'连不上 Gemini API ({api_model}): {reason}')
-                if has_next:
-                    continue
-                raise last_err from e
         raise last_err or RuntimeError('Gemini 调用失败')
 
     def generate_image(self, prompt: str, background: str = 'auto', timeout: int | None = None) -> bytes:
@@ -294,38 +347,49 @@ def _post_image(
     timeout: int,
     cancel_token: CancelToken | None = None,
 ) -> bytes:
-    key = gemini_api_key()
-    if not key:
+    keys = gemini_api_keys()
+    if not keys:
         raise RuntimeError('未配置 GEMINI_API_KEY')
     body = json.dumps({
         'contents': [{'role': 'user', 'parts': parts}],
         'generationConfig': {'responseModalities': ['IMAGE']},
     }).encode()
-    request = urllib.request.Request(
-        gemini_native_base().rstrip('/') + f'/models/{model}:generateContent',
-        data=body,
-        method='POST',
-        headers={
-            'x-goog-api-key': key,
-            'Content-Type': 'application/json',
-        },
-    )
-    try:
-        with open_cancellable(request, timeout=timeout, cancel_token=cancel_token) as response:
-            payload = json.loads(response.read().decode())
-    except JobCancelledError:
-        raise
-    except urllib.error.HTTPError as exc:
-        detail = exc.read().decode('utf-8', 'replace')[:200]
-        if exc.code == 429:
-            error = RuntimeError('Gemini 出图额度用完了，请等额度恢复或在 Google AI Studio 开通计费。')
-        else:
-            error = RuntimeError(f'Gemini ({model}) HTTP {exc.code}: {detail}')
-        error.code = exc.code
-        raise error from exc
-    except (urllib.error.URLError, TimeoutError) as exc:
-        if cancel_token and cancel_token.cancelled:
-            raise JobCancelledError('任务已取消') from exc
-        reason = getattr(exc, 'reason', exc)
-        raise RuntimeError(f'连不上 Gemini API ({model}): {reason}') from exc
-    return image_bytes_from_payload(payload)
+    url = gemini_native_base().rstrip('/') + f'/models/{model}:generateContent'
+    last_err: Exception | None = None
+    for k_idx, key in enumerate(keys):
+        has_next_key = k_idx + 1 < len(keys)
+        request = urllib.request.Request(
+            url,
+            data=body,
+            method='POST',
+            headers={
+                'x-goog-api-key': key,
+                'Content-Type': 'application/json',
+            },
+        )
+        try:
+            with open_cancellable(request, timeout=timeout, cancel_token=cancel_token) as response:
+                payload = json.loads(response.read().decode())
+            return image_bytes_from_payload(payload)
+        except JobCancelledError:
+            raise
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode('utf-8', 'replace')[:200]
+            if exc.code == 429:
+                error = RuntimeError('Gemini 出图额度用完了，请等额度恢复或在 Google AI Studio 开通计费。')
+            else:
+                error = RuntimeError(f'Gemini ({model}) HTTP {exc.code}: {detail}')
+            error.code = exc.code
+            last_err = error
+            if exc.code in KEY_SWITCH_HTTP_CODES and has_next_key:
+                continue
+            raise error from exc
+        except (urllib.error.URLError, TimeoutError) as exc:
+            if cancel_token and cancel_token.cancelled:
+                raise JobCancelledError('任务已取消') from exc
+            reason = getattr(exc, 'reason', exc)
+            last_err = RuntimeError(f'连不上 Gemini API ({model}): {reason}')
+            if has_next_key:
+                continue
+            raise last_err from exc
+    raise last_err or RuntimeError('Gemini 出图失败')

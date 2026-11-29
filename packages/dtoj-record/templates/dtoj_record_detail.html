@@ -342,17 +342,33 @@
 
   // 复制整段文本。超限的样例在页面上只渲染了开头，这里给的是取回来的全文
   function copyFullText(text, btn) {
-    var label = btn.textContent;
+    var label = btn.getAttribute('data-label') || btn.textContent;
+    btn.setAttribute('data-label', label);
     function flash(msg) {
       btn.textContent = msg;
       setTimeout(function () { btn.textContent = label; }, 2000);
     }
-    if (text && navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(text).then(function () { flash('已复制'); },
-        function () { flash('复制失败，请下载'); });
+    if (!text) {
+      flash('无可复制内容');
       return;
     }
-    flash('复制失败，请下载');
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { flash('已复制'); },
+        function () { flash('复制失败'); });
+      return;
+    }
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      flash(document.execCommand('copy') ? '已复制' : '复制失败');
+    } catch (_) {
+      flash('复制失败');
+    }
+    ta.remove();
   }
 
   function buildSampleNotice(text, url) {
@@ -394,11 +410,19 @@
     modal.className = 'dtoj-case-sample-modal';
     modal.innerHTML = '<div class="dtoj-case-sample-modal__panel" role="dialog" aria-modal="true">'
       + '<div class="dtoj-case-sample-modal__head"><span></span>'
-      + '<button type="button" class="dtoj-btn dtoj-btn--ghost" data-close>关闭</button></div>'
+      + '<div style="display:inline-flex;align-items:center;gap:8px">'
+      + '<button type="button" class="dtoj-btn dtoj-btn--ghost" data-copy>复制</button>'
+      + '<button type="button" class="dtoj-btn dtoj-btn--ghost" data-close>关闭</button>'
+      + '</div></div>'
       + '<pre class="dtoj-case-sample-modal__body"></pre></div>';
     var panel = modal.querySelector('.dtoj-case-sample-modal__panel');
     var body = modal.querySelector('.dtoj-case-sample-modal__body');
+    var copyBtn = modal.querySelector('[data-copy]');
     modal.querySelector('.dtoj-case-sample-modal__head span').textContent = title;
+    if (copyBtn) {
+      copyBtn.disabled = !text;
+      copyBtn.addEventListener('click', function () { copyFullText(text, copyBtn); });
+    }
     if (text && text.length > SAMPLE_PREVIEW_LIMIT) {
       // 截到上限前的最后一个换行，别把一行切一半
       var cut = text.lastIndexOf('\n', SAMPLE_PREVIEW_LIMIT);

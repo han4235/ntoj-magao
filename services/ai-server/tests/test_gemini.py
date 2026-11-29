@@ -113,6 +113,39 @@ class GeminiTests(unittest.TestCase):
             self.assertEqual(resolve_gemini_api_model(HOMEWORK_MODEL_ALIAS), DEFAULT_HOMEWORK_MODEL)
             self.assertEqual(resolve_gemini_candidate_chain(HOMEWORK_MODEL_ALIAS)[0], 'gemini-3.6-flash')
 
+    def test_fallback_api_key_on_429(self):
+        import tempfile
+        from pathlib import Path
+
+        class OkResponse:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return None
+
+            def read(self):
+                return b'{"choices":[{"message":{"content":"backup-key-ok"}}]}'
+
+        seen_auth = []
+
+        def fake_urlopen(req, timeout=180):
+            auth = req.get_header('Authorization')
+            seen_auth.append(auth)
+            if auth == 'Bearer primary-key':
+                raise urllib.error.HTTPError(
+                    req.full_url, 429, 'Too Many Requests', {}, io.BytesIO(b'quota exceeded'),
+                )
+            return OkResponse()
+
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, 'gemini-fallback-keys.txt').write_text('# backup\nbackup-key\n', encoding='utf-8')
+            with patch.dict(os.environ, {'GEMINI_API_KEY': 'primary-key', 'JOB_DATA_DIR': tmp}, clear=True), \
+                    patch('urllib.request.urlopen', side_effect=fake_urlopen):
+                out = LlmClient('gemini-flash').chat([{'role': 'user', 'content': 'ping'}])
+                self.assertEqual(out, 'backup-key-ok')
+                self.assertEqual(seen_auth, ['Bearer primary-key', 'Bearer backup-key'])
+
     def test_image_payload_reads_png(self):
         png = b'\x89PNG\r\n\x1a\nrest'
         payload = {'candidates': [{'content': {'parts': [

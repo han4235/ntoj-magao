@@ -842,7 +842,8 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                     : ContestModel.isDone(tdoc) ? 'done'
                         : ContestModel.isNotStarted(tdoc) ? 'soon'
                             : 'in-progress';
-                const status = clock === 'in-progress' && (tdoc.homeworkCompletedAt || completed.has(String(tdoc.docId)))
+                const status = tdoc.homeworkCompletedAt
+                    || (clock === 'in-progress' && completed.has(String(tdoc.docId)))
                     ? 'finished'
                     : clock;
                 return homeworkStatus.includes(status);

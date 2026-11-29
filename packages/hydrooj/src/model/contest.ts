@@ -866,17 +866,33 @@ const homework = buildContestRule({
             }
         }
         for (const pid of tdoc.pids) {
+            const assignees = tdoc.problemAssignees?.[pid] ?? tdoc.problemAssignees?.[String(pid)];
+            const required = !assignees?.length || assignees.includes(tsdoc.uid);
             const rid = tsddict[pid]?.rid;
             const colScore = (tsddict[pid]?.penaltyScore ?? '').toString();
             const colOriginalScore = (tsddict[pid]?.score ?? '').toString();
             const colTime = (tsddict[pid]?.time || '').toString();
             const colTimeStr = colTime ? formatSeconds(colTime, false) : '';
             if (config.isExport) {
-                row.push(
-                    { type: 'string', value: colScore },
-                    { type: 'string', value: colOriginalScore },
-                    { type: 'time', value: colTime },
-                );
+                if (!required) {
+                    row.push(
+                        { type: 'string', value: '无需完成' },
+                        { type: 'string', value: '' },
+                        { type: 'time', value: '' },
+                    );
+                } else {
+                    row.push(
+                        { type: 'string', value: colScore },
+                        { type: 'string', value: colOriginalScore },
+                        { type: 'time', value: colTime },
+                    );
+                }
+            } else if (!required) {
+                row.push({
+                    type: 'string',
+                    value: '无需完成',
+                    style: 'color:#8a96a8;font-size:12px;font-weight:700;',
+                });
             } else {
                 row.push({
                     type: 'record',

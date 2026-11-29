@@ -264,7 +264,7 @@
                     </td>
                     {% else %}<td><span class="dtoj-classroom-status{% if problem.state == 'accepted' %} is-accepted{% elif problem.state == 'pending' %} is-pending{% elif problem.state == 'attempted' %} is-attempted{% endif %}">{{ problem.statusText }}</span></td>{% endif %}
                     <td class="dtoj-classroom-problem">
-                      {% if problem.url %}<a href="{{ problem.url }}">{{ problem.title }}</a>{% else %}{{ problem.title }}{% endif %}
+                      {% if problem.url %}<a href="{{ problem.url }}" target="_blank" rel="noopener">{{ problem.title }}</a>{% else %}{{ problem.title }}{% endif %}
                       {% if problem.isNew %}<span class="dtoj-prob-badge is-new" aria-label="新题">new</span>{% endif -%}
                       {% if problem.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif -%}
                       {% if problem.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ problem.problemGespTag }}</span>{% endif -%}

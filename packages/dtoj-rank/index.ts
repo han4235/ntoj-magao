@@ -154,7 +154,8 @@ class DtojRankHandler extends DtojDataHandler {
         await refreshJoycodeRpForDomain(domainId);
         const pageSize = Number(this.ctx.setting.get('pagination.ranking')) || 20;
         const offset = (page - 1) * pageSize;
-        const sortDays = sort === '7' ? 7 : sort === '30' ? 30 : null;
+        const sortBy: 'rp' | '7' | '30' = sort === '7' ? '7' : sort === '30' ? '30' : 'rp';
+        const sortDays = sortBy === '7' ? 7 : sortBy === '30' ? 30 : null;
         const ascending = order === 'asc';
         const rankedUsers = { uid: { $gt: 1 }, rp: { $gt: 0 }, join: true };
         const historical = await getHistoricalRpBaseline(domainId);
@@ -212,7 +213,7 @@ class DtojRankHandler extends DtojDataHandler {
             dudocs = allDocs.slice(offset, offset + pageSize);
         } else {
             const [pagedDocs, pages] = await this.paginate(
-                DomainModel.getMultiUserInDomain(domainId, rankedUsers).sort({ rp: -1, uid: 1 }),
+                DomainModel.getMultiUserInDomain(domainId, rankedUsers).sort({ rp: ascending ? 1 : -1, uid: 1 }),
                 page,
                 'ranking',
             );
@@ -258,7 +259,7 @@ class DtojRankHandler extends DtojDataHandler {
             const rpInfo = ((udoc as any)?.rpInfo ?? (dudoc as any).rpInfo ?? {}) as Record<string, unknown>;
             const [c7, c30] = changesByUid.get(dudoc.uid) ?? [0, 0];
             return {
-                rank: !sortDays && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
+                rank: sortBy === 'rp' && !ascending && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
                 udoc,
                 mainLanguage: languages[0]?.[0],
                 problemRp: formatRpPart(rpInfo.problem),
@@ -271,9 +272,12 @@ class DtojRankHandler extends DtojDataHandler {
                 ],
             };
         });
+        const sortQuery = sortDays
+            ? `sort=${sortDays}&order=${ascending ? 'asc' : 'desc'}`
+            : ascending ? 'sort=rp&order=asc' : '';
         this.view('dtoj_rank', {
-            rows, page, pages: upcount, sortDays, ascending,
-            sortQuery: sortDays ? `sort=${sortDays}&order=${ascending ? 'asc' : 'desc'}` : '',
+            rows, page, pages: upcount, sortBy, sortDays, ascending,
+            sortQuery,
         });
     }
 }

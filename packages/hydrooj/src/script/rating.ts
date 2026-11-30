@@ -4,17 +4,23 @@ import { NumericDictionary, unionWith } from 'lodash';
 import { Filter, ObjectId } from 'mongodb';
 import Schema from 'schemastery';
 import { Counter } from '@hydrooj/utils';
+import { Context } from '../context';
 import { Tdoc, Udoc } from '../interface';
-import difficultyAlgorithm from '../lib/difficulty';
 import rating from '../lib/rating';
+import { calcProblemRpFromRaw, getProblemWeight, sumRpInfo } from '../lib/rpMath';
+import { Logger } from '../logger';
 import { PRIV, STATUS } from '../model/builtin';
 import * as contest from '../model/contest';
 import domain from '../model/domain';
 import problem from '../model/problem';
-import UserModel from '../model/user';
+import UserModel, { deleteUserCache } from '../model/user';
 import db from '../service/db';
 
 export const description = 'Calculate rp of a domain, or all domains';
+
+const logger = new Logger('script/rp');
+const LEVEL_DEBOUNCE_MS = 3000;
+const CONTEST_DEBOUNCE_MS = 3000;
 
 type ND = NumericDictionary<number>;
 type Report = (data: any) => void;
@@ -25,7 +31,9 @@ interface RpDef {
     base: number;
 }
 
-const { log, max, min } = Math;
+const { max, min } = Math;
+
+export { calcProblemRpFromRaw, getProblemWeight, sumRpInfo };
 
 export const RpTypes: Record<string, RpDef> = {
     problem: {
@@ -42,14 +50,13 @@ export const RpTypes: Record<string, RpDef> = {
                         score: { $gt: 0 },
                     },
                 );
-                const difficulty = +pdoc.difficulty || difficultyAlgorithm(pdoc.nSubmit, pdoc.nAccept) || 5;
-                const p = difficulty / 100;
+                const p = getProblemWeight(pdoc);
                 let psdoc;
                 while (psdoc = await cursor.next()) {
                     udict[psdoc.uid] += min(psdoc.score, 100) * p;
                 }
             }
-            for (const key in udict) udict[key] = max(0, min(udict[key], log(udict[key]) / log(1.03)));
+            for (const key in udict) udict[key] = calcProblemRpFromRaw(udict[key]);
         },
         hidden: false,
         base: 0,
@@ -134,6 +141,133 @@ export async function calcLevel(domainId: string, report: Report) {
         bulk.find(query).update({ $set: { level: i } });
     }
     await bulk.execute();
+    deleteUserCache(domainId);
+}
+
+const levelTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const levelRunning = new Set<string>();
+const levelPending = new Set<string>();
+
+export function scheduleCalcLevel(domainId: string, delayMs = LEVEL_DEBOUNCE_MS) {
+    if (!domainId) return;
+    if (levelRunning.has(domainId)) {
+        levelPending.add(domainId);
+        return;
+    }
+    const existing = levelTimers.get(domainId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(async () => {
+        levelTimers.delete(domainId);
+        levelRunning.add(domainId);
+        try {
+            await calcLevel(domainId, () => {});
+        } catch (err) {
+            logger.warn('scheduleCalcLevel(%s) failed: %s', domainId, err instanceof Error ? err.message : String(err));
+        } finally {
+            levelRunning.delete(domainId);
+            if (levelPending.delete(domainId)) scheduleCalcLevel(domainId, delayMs);
+        }
+    }, delayMs);
+    timer.unref?.();
+    levelTimers.set(domainId, timer);
+}
+
+export async function syncUsersRpPart(
+    domainId: string,
+    part: string,
+    updates: Map<number, number>,
+): Promise<number> {
+    if (!domainId || !updates.size) return 0;
+    const uids = [...updates.keys()].filter((uid) => Number.isSafeInteger(uid) && uid > 1);
+    if (!uids.length) return 0;
+    const coll = db.collection('domain.user');
+    const docs = await coll.find({ domainId, uid: { $in: uids } })
+        .project<{ uid: number; rp?: number; rpInfo?: Record<string, number> }>({ uid: 1, rp: 1, rpInfo: 1 })
+        .toArray();
+    const docMap = new Map(docs.map((doc) => [doc.uid, doc]));
+    const bulk = coll.initializeUnorderedBulkOp();
+    let changed = 0;
+    for (const uid of uids) {
+        const udoc = await UserModel.getById(domainId, uid);
+        if (!udoc?.hasPriv(PRIV.PRIV_USER_PROFILE)) continue;
+        const nextVal = updates.get(uid) ?? 0;
+        const existing = docMap.get(uid);
+        const rpInfo: Record<string, number> = { ...(existing?.rpInfo || {}) };
+        const prevVal = Number(rpInfo[part] ?? 0);
+        if (Math.abs(prevVal - nextVal) < 1e-9 && existing?.rpInfo && part in existing.rpInfo) continue;
+        rpInfo[part] = nextVal;
+        const rp = sumRpInfo(rpInfo);
+        bulk.find({ domainId, uid }).upsert().updateOne({ $set: { rp, rpInfo } });
+        deleteUserCache(udoc);
+        changed++;
+    }
+    if (changed) {
+        await bulk.execute();
+        scheduleCalcLevel(domainId);
+    }
+    return changed;
+}
+
+export async function recalcUserProblemRp(domainId: string, uid: number): Promise<number | null> {
+    if (!domainId || !Number.isSafeInteger(uid) || uid <= 1) return null;
+    const udoc = await UserModel.getById(domainId, uid);
+    if (!udoc?.hasPriv(PRIV.PRIV_USER_PROFILE)) return null;
+    const psdocs = await problem.getMultiStatus(domainId, {
+        uid,
+        rid: { $ne: null },
+        score: { $gt: 0 },
+    }).project<{ docId: number; score?: number }>({ docId: 1, score: 1 }).toArray();
+    let raw = 0;
+    if (psdocs.length) {
+        const pids = psdocs.map((doc) => doc.docId);
+        const pdocs = await problem.getMulti('', {
+            domainId,
+            docId: { $in: pids },
+            nAccept: { $gt: 0 },
+            hidden: false,
+        }).project<{ docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
+            docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+        }).toArray();
+        const pmap = new Map(pdocs.map((pdoc) => [pdoc.docId, pdoc]));
+        for (const psdoc of psdocs) {
+            const pdoc = pmap.get(psdoc.docId);
+            if (!pdoc || pdoc.owner === uid) continue;
+            raw += min(Number(psdoc.score) || 0, 100) * getProblemWeight(pdoc);
+        }
+    }
+    const problemRp = calcProblemRpFromRaw(raw);
+    await syncUsersRpPart(domainId, 'problem', new Map([[uid, problemRp]]));
+    return problemRp;
+}
+
+const contestTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export async function recalcDomainContestRp(domainId: string): Promise<void> {
+    if (!domainId) return;
+    const results: ND = new Proxy({}, { get: (self, key) => self[key] || RpTypes.contest.base });
+    await RpTypes.contest.run([domainId], results, () => {});
+    const updates = new Map<number, number>();
+    for (const [uidStr, val] of Object.entries(results)) {
+        const uid = Number(uidStr);
+        if (Number.isSafeInteger(uid) && uid > 1) updates.set(uid, val);
+    }
+    if (updates.size) await syncUsersRpPart(domainId, 'contest', updates);
+}
+
+export function scheduleContestRp(domainId: string, delayMs = CONTEST_DEBOUNCE_MS) {
+    if (!domainId) return;
+    const existing = contestTimers.get(domainId);
+    if (existing) clearTimeout(existing);
+    const timer = setTimeout(async () => {
+        contestTimers.delete(domainId);
+        try {
+            await recalcDomainContestRp(domainId);
+        } catch (err) {
+            logger.warn('scheduleContestRp(%s) failed: %s', domainId, err instanceof Error ? err.message : String(err));
+        }
+    }, delayMs);
+    timer.unref?.();
+    contestTimers.set(domainId, timer);
 }
 
 async function runInDomain(domainId: string, report: Report) {
@@ -183,7 +317,32 @@ export async function run({ domainId }, report: Report) {
     return true;
 }
 
-export const apply = (ctx) => ctx.addScript(
-    'rp', 'Calculate rp of a domain, or all domains',
-    Schema.object({ domainId: Schema.string() }), run,
-);
+export const apply = (ctx: Context) => {
+    ctx.addScript(
+        'rp', 'Calculate rp of a domain, or all domains',
+        Schema.object({ domainId: Schema.string() }), run,
+    );
+    ctx.on('record/judge', async (rdoc, updated) => {
+        if (rdoc.contest?.toString().startsWith('0'.repeat(23))) return;
+        if (rdoc.score > 0 || updated) {
+            recalcUserProblemRp(rdoc.domainId, rdoc.uid).catch((err) => {
+                logger.warn('recalcUserProblemRp(%s, %d) failed: %s', rdoc.domainId, rdoc.uid, err instanceof Error ? err.message : String(err));
+            });
+        }
+        if (rdoc.contest) {
+            contest.get(rdoc.domainId, rdoc.contest).then((tdoc) => {
+                if (tdoc?.rated) scheduleContestRp(rdoc.domainId);
+            }).catch((err) => {
+                logger.warn('contest lookup for rp(%s) failed: %s', rdoc.domainId, err instanceof Error ? err.message : String(err));
+            });
+        }
+    });
+    ctx.on('contest/edit', async (tdoc) => {
+        if (tdoc?.rated) scheduleContestRp(tdoc.domainId);
+    });
+    ctx.on('domain/user-rpdelta' as any, async (domainId: string, uid: number, rpdelta: number) => {
+        syncUsersRpPart(domainId, 'delta', new Map([[uid, Number(rpdelta) || 0]])).catch((err) => {
+            logger.warn('syncUsersRpPart delta(%s, %d) failed: %s', domainId, uid, err instanceof Error ? err.message : String(err));
+        });
+    });
+};

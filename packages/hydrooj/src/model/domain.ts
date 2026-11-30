@@ -265,7 +265,11 @@ class DomainModel {
     static async setUserInDomain(domainId: string, uid: number, params: any) {
         const udoc = await UserModel.getById(domainId, uid);
         deleteUserCache(udoc);
-        return await collUser.updateOne({ domainId, uid }, { $set: params }, { upsert: true });
+        const res = await collUser.updateOne({ domainId, uid }, { $set: params }, { upsert: true });
+        if (params && 'rpdelta' in params) {
+            bus.emit('domain/user-rpdelta' as any, domainId, uid, params.rpdelta);
+        }
+        return res;
     }
 
     static async updateUserInDomain(domainId: string, uid: number, update: any) {

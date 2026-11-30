@@ -95,6 +95,7 @@ import {
     resolveJoycodeLevels,
 } from './joycodeCourse';
 export * from './joycodeCourse';
+export { loadJoycodeBaselineMap, refreshJoycodeRpForDomain, resolveJoycodeBaseline } from './joycodeRp';
 import {
     emptyHomeworks, hasHomeworkSubmission, homeworkRosterStats, homeworkHasAcceptedPids,
     myAttendedHomeworkIds, myCompletedHomeworks, classCompletedHomeworks, myHomeworkGroups,

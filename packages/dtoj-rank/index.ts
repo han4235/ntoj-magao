@@ -1,7 +1,27 @@
+import { ObjectId } from 'mongodb';
 import {
-    Context, DomainModel, PERM, RecordModel, SettingModel, Types, UserModel, db, param,
+    ContestModel, Context, DomainModel, PERM, ProblemModel, RecordModel, SettingModel, Types, UserModel, db, param,
 } from 'hydrooj';
-import { DtojDataHandler } from 'dtoj-ui';
+import rating from 'hydrooj/src/lib/rating';
+import {
+    calcProblemRpFromRaw, formatRpChange, getProblemWeight, roundRpChange,
+} from 'hydrooj/src/lib/rpMath';
+import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const BASELINE_CACHE_TTL_MS = 60 * 1000;
+
+interface HistoricalRpCacheEntry {
+    expiresAt: number;
+    cutoff7Ms: number;
+    cutoff30Ms: number;
+    problem7: Map<number, number>;
+    problem30: Map<number, number>;
+    contest7: Map<number, number>;
+    contest30: Map<number, number>;
+}
+
+const historicalCache = new Map<string, HistoricalRpCacheEntry>();
 
 function formatRpPart(value: unknown): string {
     const n = Number(value);
@@ -9,56 +29,201 @@ function formatRpPart(value: unknown): string {
     return Number(n.toFixed(1)).toString();
 }
 
+export { formatRpChange, roundRpChange };
+
+async function computeHistoricalProblemRp(
+    domainId: string,
+    cutoff7Ms: number,
+    cutoff30Ms: number,
+): Promise<{ problem7: Map<number, number>; problem30: Map<number, number> }> {
+    const problems = await ProblemModel.getMulti('', {
+        domainId,
+        nAccept: { $gt: 0 },
+        hidden: false,
+    }).project<{ docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
+        docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+    }).toArray();
+    const problem7 = new Map<number, number>();
+    const problem30 = new Map<number, number>();
+    if (!problems.length) return { problem7, problem30 };
+
+    const pmap = new Map(problems.map((pdoc) => [pdoc.docId, {
+        owner: pdoc.owner,
+        weight: getProblemWeight(pdoc),
+    }]));
+    const oid7End = ObjectId.createFromTime(Math.floor(cutoff7Ms / 1000) + 1);
+    const oid30End = ObjectId.createFromTime(Math.floor(cutoff30Ms / 1000) + 1);
+    const rows = await RecordModel.coll.aggregate<{
+        _id: { uid: number; pid: number };
+        score7: number;
+        score30: number;
+    }>([
+        { $match: {
+            domainId,
+            _id: { $lt: oid7End },
+            score: { $gt: 0 },
+            contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+        } },
+        { $group: {
+            _id: { uid: '$uid', pid: '$pid' },
+            score7: { $max: '$score' },
+            score30: { $max: { $cond: [{ $lt: ['$_id', oid30End] }, '$score', 0] } },
+        } },
+    ]).toArray();
+
+    const raw7 = new Map<number, number>();
+    const raw30 = new Map<number, number>();
+    for (const row of rows) {
+        const uid = row._id.uid;
+        const pinfo = pmap.get(row._id.pid);
+        if (!pinfo || pinfo.owner === uid) continue;
+        if (row.score7 > 0) {
+            raw7.set(uid, (raw7.get(uid) ?? 0) + Math.min(row.score7, 100) * pinfo.weight);
+        }
+        if (row.score30 > 0) {
+            raw30.set(uid, (raw30.get(uid) ?? 0) + Math.min(row.score30, 100) * pinfo.weight);
+        }
+    }
+    for (const [uid, raw] of raw7) problem7.set(uid, calcProblemRpFromRaw(raw));
+    for (const [uid, raw] of raw30) problem30.set(uid, calcProblemRpFromRaw(raw));
+    return { problem7, problem30 };
+}
+
+async function computeHistoricalContestRp(domainId: string, cutoffMs: number): Promise<Map<number, number>> {
+    const result = new Map<number, number>();
+    const contests = await ContestModel.getMulti('', {
+        domainId,
+        rated: true,
+        endAt: { $lte: new Date(cutoffMs) },
+    }).limit(10).toArray();
+    if (!contests.length) return result;
+
+    const udict: Record<number, number> = {};
+    for (const tdoc of contests.reverse()) {
+        const query = { docId: tdoc.docId, journal: { $ne: null } };
+        // eslint-disable-next-line no-await-in-loop
+        if (!await ContestModel.countStatus(tdoc.domainId, query)) continue;
+        const rule = ContestModel.RULES[tdoc.rule];
+        if (!rule) continue;
+        const cursor = ContestModel.getMultiStatus(tdoc.domainId, query).sort(rule.statusSort);
+        // eslint-disable-next-line no-await-in-loop
+        const rankedTsdocs = await rule.ranked(tdoc, cursor);
+        const users = rankedTsdocs.map((item) => ({
+            uid: item[1].uid,
+            rank: item[0],
+            old: udict[item[1].uid] ?? 1500,
+        }));
+        for (const u of rating(users)) udict[u.uid] = u.new;
+    }
+    for (const [uidStr, val] of Object.entries(udict)) {
+        result.set(Number(uidStr), Math.max(1, val / 4 - 375));
+    }
+    return result;
+}
+
+async function getHistoricalRpBaseline(domainId: string): Promise<HistoricalRpCacheEntry> {
+    const nowMs = Date.now();
+    const cached = historicalCache.get(domainId);
+    if (cached && cached.expiresAt > nowMs) return cached;
+
+    const cutoff7Ms = nowMs - 7 * DAY_MS;
+    const cutoff30Ms = nowMs - 30 * DAY_MS;
+    const [{ problem7, problem30 }, contest7, contest30] = await Promise.all([
+        computeHistoricalProblemRp(domainId, cutoff7Ms, cutoff30Ms),
+        computeHistoricalContestRp(domainId, cutoff7Ms),
+        computeHistoricalContestRp(domainId, cutoff30Ms),
+    ]);
+    const entry: HistoricalRpCacheEntry = {
+        expiresAt: nowMs + BASELINE_CACHE_TTL_MS,
+        cutoff7Ms,
+        cutoff30Ms,
+        problem7,
+        problem30,
+        contest7,
+        contest30,
+    };
+    historicalCache.set(domainId, entry);
+    return entry;
+}
+
 class DtojRankHandler extends DtojDataHandler {
     @param('page', Types.PositiveInt, true)
     @param('sort', Types.String, true)
     @param('order', Types.String, true)
     async get(domainId: string, page = 1, sort = '', order = '') {
+        await refreshJoycodeRpForDomain(domainId);
         const pageSize = Number(this.ctx.setting.get('pagination.ranking')) || 20;
         const offset = (page - 1) * pageSize;
         const sortDays = sort === '7' ? 7 : sort === '30' ? 30 : null;
         const ascending = order === 'asc';
         const rankedUsers = { uid: { $gt: 1 }, rp: { $gt: 0 }, join: true };
-        const baselineDay = new Date();
-        baselineDay.setUTCHours(0, 0, 0, 0);
-        const baselineDays = [7, 30].map((days) => {
-            const day = new Date(baselineDay);
-            day.setUTCDate(day.getUTCDate() - days);
-            return day;
-        });
-        const sortDay = sortDays === 7 ? baselineDays[0] : baselineDays[1];
-        const [dudocs, upcount] = sortDays ? await (async () => {
-            const users = db.collection('domain.user');
-            const match = { domainId, ...rankedUsers };
-            const [docs, count] = await Promise.all([
-                users.aggregate<{ uid: number; rp: number; rank?: number; rpInfo?: Record<string, number> }>([
-                    { $match: match },
-                    { $set: { snapshotId: { $concat: [domainId, ':', { $toString: '$uid' }, ':', String(sortDay.getTime())] } } },
-                    { $lookup: { from: 'domain.rp.snapshot', localField: 'snapshotId', foreignField: '_id', as: 'baseline' } },
-                    { $set: { previous: { $arrayElemAt: ['$baseline.rp', 0] } } },
-                    { $set: {
-                        missingBaseline: { $eq: [{ $ifNull: ['$previous', null] }, null] },
-                        change: { $subtract: [
-                            { $floor: { $add: ['$rp', 0.5] } },
-                            { $floor: { $add: ['$previous', 0.5] } },
-                        ] },
-                    } },
-                    { $sort: { missingBaseline: 1, change: ascending ? 1 : -1, rp: -1, uid: 1 } },
-                    { $skip: offset },
-                    { $limit: pageSize },
-                    { $project: { uid: 1, rp: 1, rank: 1, rpInfo: 1 } },
-                ]).toArray(),
-                users.countDocuments(match),
-            ]);
-            return [docs, Math.ceil(count / pageSize)] as const;
-        })() : await this.paginate(
-            DomainModel.getMultiUserInDomain(domainId, rankedUsers).sort({ rp: -1, uid: 1 }),
-            page,
-            'ranking',
-        );
+        const historical = await getHistoricalRpBaseline(domainId);
+
+        const computeChangesForDocs = async (
+            docs: Array<{ uid: number; rp?: number; rpInfo?: Record<string, unknown> }>,
+        ) => {
+            const uids = docs.map(({ uid }) => uid);
+            const currentJoycodeByUid = new Map(
+                docs.map((doc) => [doc.uid, Number(doc.rpInfo?.joycode) || 0]),
+            );
+            const joycodeBaselines = await loadJoycodeBaselineMap(
+                uids,
+                [historical.cutoff7Ms, historical.cutoff30Ms],
+                currentJoycodeByUid,
+            );
+            const map = new Map<number, [number, number]>();
+            for (const doc of docs) {
+                const nowRp = Number(doc.rp) || 0;
+                const deltaRp = Number(doc.rpInfo?.delta) || 0;
+                const [joy7, joy30] = joycodeBaselines.get(doc.uid) ?? [0, 0];
+                const prev7 = (historical.problem7.get(doc.uid) ?? 0) + (historical.contest7.get(doc.uid) ?? 0) + joy7 + deltaRp;
+                const prev30 = (historical.problem30.get(doc.uid) ?? 0) + (historical.contest30.get(doc.uid) ?? 0) + joy30 + deltaRp;
+                map.set(doc.uid, [
+                    roundRpChange(nowRp - prev7),
+                    roundRpChange(nowRp - prev30),
+                ]);
+            }
+            return map;
+        };
+
+        let dudocs: Array<{ uid: number; rp?: number; rank?: number; rpInfo?: Record<string, number> }>;
+        let upcount: number;
+        let changesByUid: Map<number, [number, number]>;
+
+        if (sortDays) {
+            const allDocs = await db.collection('domain.user')
+                .find({ domainId, ...rankedUsers })
+                .project<{ uid: number; rp?: number; rank?: number; rpInfo?: Record<string, number> }>({
+                    uid: 1, rp: 1, rank: 1, rpInfo: 1,
+                })
+                .toArray();
+            changesByUid = await computeChangesForDocs(allDocs);
+            const idx = sortDays === 7 ? 0 : 1;
+            allDocs.sort((a, b) => {
+                const ca = changesByUid.get(a.uid)?.[idx] ?? 0;
+                const cb = changesByUid.get(b.uid)?.[idx] ?? 0;
+                if (ca !== cb) return ascending ? ca - cb : cb - ca;
+                const ra = Number(a.rp) || 0;
+                const rb = Number(b.rp) || 0;
+                if (ra !== rb) return rb - ra;
+                return a.uid - b.uid;
+            });
+            upcount = Math.ceil(allDocs.length / pageSize);
+            dudocs = allDocs.slice(offset, offset + pageSize);
+        } else {
+            const [pagedDocs, pages] = await this.paginate(
+                DomainModel.getMultiUserInDomain(domainId, rankedUsers).sort({ rp: -1, uid: 1 }),
+                page,
+                'ranking',
+            );
+            dudocs = pagedDocs as any;
+            upcount = pages;
+            changesByUid = await computeChangesForDocs(dudocs);
+        }
+
         const uids = dudocs.map(({ uid }) => uid);
         const filter = { domainId, uid: { $in: uids } };
-        const [udict, submissions, scratchWorks, snapshots] = await Promise.all([
+        const [udict, submissions, scratchWorks] = await Promise.all([
             UserModel.getList(domainId, uids),
             RecordModel.coll.aggregate<{ _id: { uid: number; lang: string }; count: number }>([
                 { $match: {
@@ -72,10 +237,7 @@ class DtojRankHandler extends DtojDataHandler {
                 { $match: { ...filter, status: 'submitted' } },
                 { $group: { _id: '$uid', count: { $sum: 1 } } },
             ]).toArray(),
-            db.collection('domain.rp.snapshot').find({ ...filter, day: { $in: baselineDays } })
-                .project<{ uid: number; rp: number; day: Date }>({ uid: 1, rp: 1, day: 1 }).toArray(),
         ]);
-        const baseline = new Map(snapshots.map(({ uid, rp, day }) => [`${uid}:${day.getTime()}`, rp]));
         const languageCounts = new Map<number, Map<string, number>>();
         for (const { _id: uid, count } of scratchWorks) {
             languageCounts.set(uid, new Map([['Scratch', count]]));
@@ -94,10 +256,7 @@ class DtojRankHandler extends DtojDataHandler {
             languages.sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
             const now = Math.round(Number(dudoc.rp) || 0);
             const rpInfo = ((udoc as any)?.rpInfo ?? (dudoc as any).rpInfo ?? {}) as Record<string, unknown>;
-            const changes = baselineDays.map((day) => {
-                const previous = baseline.get(`${dudoc.uid}:${day.getTime()}`);
-                return previous === undefined ? null : now - Math.round(previous);
-            });
+            const [c7, c30] = changesByUid.get(dudoc.uid) ?? [0, 0];
             return {
                 rank: !sortDays && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
                 udoc,
@@ -106,7 +265,10 @@ class DtojRankHandler extends DtojDataHandler {
                 joycodeRp: formatRpPart(rpInfo.joycode),
                 contestRp: formatRpPart(rpInfo.contest),
                 now,
-                changes,
+                changes: [
+                    { value: c7, text: formatRpChange(c7) },
+                    { value: c30, text: formatRpChange(c30) },
+                ],
             };
         });
         this.view('dtoj_rank', {
@@ -117,9 +279,6 @@ class DtojRankHandler extends DtojDataHandler {
 }
 
 export async function apply(ctx: Context) {
-    await db.ensureIndexes(db.collection('domain.rp.snapshot'),
-        { key: { domainId: 1, day: 1, uid: 1 } },
-        { name: 'rp_snapshot_retention_60d', key: { day: 1 }, expireAfterSeconds: 60 * 24 * 60 * 60 });
     ctx.Route('dtoj_rank', '/rank', DtojRankHandler, PERM.PERM_VIEW_RANKING);
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, { dtoj_rank: '等级分' });

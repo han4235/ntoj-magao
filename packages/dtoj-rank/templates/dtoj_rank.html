@@ -144,6 +144,14 @@
     font-size: 15px;
     font-variant-numeric: tabular-nums;
   }
+  .dtoj-rank__change.is-up {
+    color: #15803d;
+    font-weight: 700;
+  }
+  .dtoj-rank__change.is-down {
+    color: #dc2626;
+    font-weight: 700;
+  }
   .dtoj-rank__empty {
     padding: 40px 24px !important;
     color: var(--muted);
@@ -187,7 +195,7 @@
       <header class="dtoj-page-head dtoj-rank__head">
         <div>
           <h1>等级分</h1>
-          <p>按当前 RP 从高到低排列，由题目、乐叮岛 3 星闯关与计分比赛组成，每日更新。「—」表示暂无记录。</p>
+          <p>按当前 RP 从高到低排列，由题目、乐叮岛 3 星闯关与计分比赛组成，实时更新。「—」表示暂无记录。</p>
         </div>
         <span class="dtoj-rank__freshness">仅显示 RP 大于 0 的用户</span>
       </header>
@@ -232,13 +240,13 @@
                     <span class="dtoj-rank__parts-inline">题 {{ row.problemRp }} · 闯 {{ row.joycodeRp }} · 赛 {{ row.contestRp }}</span>
                   </td>
                   {% for change in row.changes %}
-                  <td class="col--change"><span class="dtoj-rank__change">{% if change == null %}—{% elif change > 0 %}+{{ change }}{% else %}{{ change }}{% endif %}</span></td>
+                  <td class="col--change"><span class="dtoj-rank__change{% if change.value > 0 %} is-up{% elif change.value < 0 %} is-down{% endif %}">{{ change.text }}</span></td>
                   {% endfor %}
                 </tr>
                 {% endfor %}
               {% else %}
                 <tr>
-                  <td class="dtoj-rank__empty" colspan="8">还没有 RP 大于 0 的用户。完成题目、乐叮岛 3 星闯关或参加计分比赛后，榜单会在每日计算后更新。</td>
+                  <td class="dtoj-rank__empty" colspan="8">还没有 RP 大于 0 的用户。完成题目、乐叮岛 3 星闯关或参加计分比赛后，榜单会实时更新。</td>
                 </tr>
               {% endif %}
             </tbody>

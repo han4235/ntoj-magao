@@ -287,12 +287,55 @@
   .dtoj-rank__weights td { color: var(--ink); }
   .dtoj-rank__weights tr:last-child td { border-bottom: 0; }
   .dtoj-rank__weights .num { text-align: right; }
+  .dtoj-rank__levels {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 8px 12px;
+    margin-top: 10px;
+  }
+  .dtoj-rank__level-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    font-size: 12px;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__level-item .user-profile-badge {
+    margin: 0;
+    pointer-events: none;
+  }
+  .dtoj-rank__ref-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    margin-top: 10px;
+  }
+  .dtoj-rank__ref-box {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
+  }
+  .dtoj-rank__ref-box h3 {
+    margin: 0 0 6px;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 800;
+  }
   @media (max-width: 900px) {
     .dtoj-rank .dtoj-rank__table { min-width: 680px; }
     .dtoj-rank__table .col--part { display: none; }
     .dtoj-rank__table col.col--rp { width: 124px; }
     .dtoj-rank__parts-inline { display: block; }
     .dtoj-rank__guide-body { grid-template-columns: 1fr; }
+    .dtoj-rank__ref-grid { grid-template-columns: 1fr; }
   }
   @media (max-width: 640px) {
     .dtoj-rank .dtoj-shell { gap: 18px; }
@@ -331,7 +374,7 @@
         <summary class="dtoj-rank__guide-summary">
           <div class="dtoj-rank__guide-title">
             <strong>等级分（RP）计算规则说明</strong>
-            <span>包含题目难度权重、前期 1:1 / 后期对数衰减规则、闯关与比赛计分及近 7/30 天实时变化口径</span>
+            <span>包含题目难度权重、衰减规则、闯关与比赛计分、LV 徽章色系及 GESP / CSP 估分参考</span>
           </div>
           <span class="dtoj-rank__guide-toggle">规则详情</span>
         </summary>
@@ -382,6 +425,72 @@
               <li><strong>乐叮岛 3 星闯关</strong>：按乐叮岛已核验的 3 星主线闯关进度自动汇总同步。</li>
               <li><strong>计分比赛</strong>：取最近 10 场已结束的计分（Rated）比赛，按赛后 Elo 等级分换算 <code>max(1, rating / 4 - 375)</code>。</li>
             </ul>
+          </div>
+          <div class="dtoj-rank__guide-card is-wide">
+            <h2>5. 等级徽章（LV 0 ~ LV 10）与站内排名对照</h2>
+            <p>用户名本身统一为蓝色，名字旁的 <code>LV</code> 徽章颜色按<strong>站内有 RP 用户的排名百分比</strong>动态划分，随榜单实时更新：</p>
+            <div class="dtoj-rank__levels" aria-label="等级徽章与排名百分比对照">
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv10">LV 10</span><span>前 1%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv9">LV 9</span><span>前 1% ~ 2%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv8">LV 8</span><span>前 2% ~ 5%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv7">LV 7</span><span>前 5% ~ 10%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv6">LV 6</span><span>前 10% ~ 20%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv5">LV 5</span><span>前 20% ~ 30%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv4">LV 4</span><span>前 30% ~ 40%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv3">LV 3</span><span>前 40% ~ 55%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv2">LV 2</span><span>前 55% ~ 70%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv1">LV 1</span><span>前 70% ~ 90%</span></div>
+              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv0">LV 0</span><span>后 10% / 无 RP</span></div>
+            </div>
+          </div>
+          <div class="dtoj-rank__guide-card is-wide">
+            <h2>6. 题目 RP 与 GESP / CSP-J/S 水平参考对照</h2>
+            <p>以下按<strong>纯题目 RP</strong>（不含乐叮岛闯关）结合常规有效训练量估算，仅供日常学习进度自测；高段位可叠加计分模拟赛检验实战上限：</p>
+            <div class="dtoj-rank__ref-grid">
+              <div class="dtoj-rank__ref-box">
+                <h3>GESP 1 ~ 8 级参考区间</h3>
+                <table class="dtoj-rank__weights" aria-label="GESP 等级与题目 RP 参考对照">
+                  <thead>
+                    <tr>
+                      <th>等级</th>
+                      <th>核心训练方向</th>
+                      <th class="num">纯题目 RP</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>GESP 1 级</td><td>顺序 / 分支 / 简单循环</td><td class="num">15 ~ 30</td></tr>
+                    <tr><td>GESP 2 级</td><td>嵌套循环 / 数位 / 简单模拟</td><td class="num">45 ~ 80</td></tr>
+                    <tr><td>GESP 3 级</td><td>一维数组 / 字符串 / 进制位运算</td><td class="num">90 ~ 150</td></tr>
+                    <tr><td>GESP 4 级</td><td>二维数组 / 函数 / 排序 / 递推</td><td class="num">170 ~ 189</td></tr>
+                    <tr><td>GESP 5 级</td><td>数论 / 高精度 / 二分 / 贪心</td><td class="num">191 ~ 207</td></tr>
+                    <tr><td>GESP 6 级</td><td>基础 DP / 树 / DFS / BFS</td><td class="num">207 ~ 219</td></tr>
+                    <tr><td>GESP 7 级</td><td>复杂 DP / 图论 / 最短路 / MST</td><td class="num">219 ~ 232</td></tr>
+                    <tr><td>GESP 8 级</td><td>组合数学 / 树上算法 / 高级图论</td><td class="num">232 ~ 245</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="dtoj-rank__ref-box">
+                <h3>CSP-J / CSP-S 获奖参考区间</h3>
+                <table class="dtoj-rank__weights" aria-label="CSP-J/S 获奖与 RP 参考对照">
+                  <thead>
+                    <tr>
+                      <th>赛事与奖项</th>
+                      <th class="num">纯题目 RP</th>
+                      <th class="num">含计分赛估算</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr><td>CSP-J 三等奖</td><td class="num">120 ~ 182</td><td class="num">130 ~ 200</td></tr>
+                    <tr><td>CSP-J 二等奖</td><td class="num">182 ~ 203</td><td class="num">200 ~ 230</td></tr>
+                    <tr><td>CSP-J 一等奖</td><td class="num">203 ~ 224</td><td class="num">240 ~ 285</td></tr>
+                    <tr><td>CSP-S 三等奖</td><td class="num">210 ~ 226</td><td class="num">245 ~ 285</td></tr>
+                    <tr><td>CSP-S 二等奖</td><td class="num">226 ~ 243</td><td class="num">280 ~ 335</td></tr>
+                    <tr><td>CSP-S 一等奖</td><td class="num">243 ~ 265+</td><td class="num">325 ~ 400+</td></tr>
+                  </tbody>
+                </table>
+                <p style="margin-top: 8px; font-size: 12px;">注：<code>174</code> 分以下为 1:1 线性涨分区，可直接对应 GESP 1~4 级进度；超过 <code>174.6</code> 分进入对数衰减区，建议通过计分模拟赛拉开高段位区分度。</p>
+              </div>
+            </div>
           </div>
         </div>
       </details>

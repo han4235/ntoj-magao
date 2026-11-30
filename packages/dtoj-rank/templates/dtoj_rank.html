@@ -176,11 +176,123 @@
   }
   .dtoj-rank__pagination { padding: 12px 16px 16px; border-top: 1px solid var(--line); }
   .dtoj-rank__pagination:empty { display: none; }
+  .dtoj-rank__guide {
+    border-radius: 18px;
+    overflow: hidden;
+  }
+  .dtoj-rank__guide-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    padding: 15px 20px;
+    background: #f4f7fb;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .dtoj-rank__guide-summary::-webkit-details-marker { display: none; }
+  .dtoj-rank__guide-summary:hover { background: #eef4fb; }
+  .dtoj-rank__guide-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+  }
+  .dtoj-rank__guide-title strong {
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .dtoj-rank__guide-title span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .dtoj-rank__guide-toggle {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-rank__guide-toggle::after {
+    content: "▾";
+    display: inline-block;
+    transition: transform 160ms ease;
+  }
+  .dtoj-rank__guide[open] .dtoj-rank__guide-summary { border-bottom: 1px solid var(--line); }
+  .dtoj-rank__guide[open] .dtoj-rank__guide-toggle::after { transform: rotate(180deg); }
+  .dtoj-rank__guide-body {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+    padding: 18px 20px 20px;
+    background: #fff;
+  }
+  .dtoj-rank__guide-card {
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #f8fafc;
+  }
+  .dtoj-rank__guide-card.is-wide { grid-column: 1 / -1; }
+  .dtoj-rank__guide-card h2 {
+    margin: 0 0 8px;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 800;
+  }
+  .dtoj-rank__guide-card p,
+  .dtoj-rank__guide-card li {
+    margin: 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.7;
+  }
+  .dtoj-rank__guide-card ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+  }
+  .dtoj-rank__guide-card li + li { margin-top: 4px; }
+  .dtoj-rank__guide-card code {
+    padding: 1px 5px;
+    border-radius: 5px;
+    background: #e7eefb;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .dtoj-rank .dtoj-rank__weights {
+    width: 100%;
+    min-width: 0;
+    margin-top: 8px;
+    border-collapse: collapse;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__weights th,
+  .dtoj-rank__weights td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--line);
+    text-align: left;
+  }
+  .dtoj-rank__weights th {
+    color: var(--muted);
+    font-weight: 700;
+  }
+  .dtoj-rank__weights td { color: var(--ink); }
+  .dtoj-rank__weights tr:last-child td { border-bottom: 0; }
+  .dtoj-rank__weights .num { text-align: right; }
   @media (max-width: 900px) {
     .dtoj-rank .dtoj-rank__table { min-width: 680px; }
     .dtoj-rank__table .col--part { display: none; }
     .dtoj-rank__table col.col--rp { width: 124px; }
     .dtoj-rank__parts-inline { display: block; }
+    .dtoj-rank__guide-body { grid-template-columns: 1fr; }
   }
   @media (max-width: 640px) {
     .dtoj-rank .dtoj-shell { gap: 18px; }
@@ -215,6 +327,64 @@
         </div>
         <span class="dtoj-rank__freshness">仅显示 RP 大于 0 的用户</span>
       </header>
+      <details class="dtoj-sheet dtoj-rank__guide">
+        <summary class="dtoj-rank__guide-summary">
+          <div class="dtoj-rank__guide-title">
+            <strong>等级分（RP）计算规则说明</strong>
+            <span>包含题目难度权重、前期 1:1 / 后期对数衰减规则、闯关与比赛计分及近 7/30 天实时变化口径</span>
+          </div>
+          <span class="dtoj-rank__guide-toggle">规则详情</span>
+        </summary>
+        <div class="dtoj-rank__guide-body">
+          <div class="dtoj-rank__guide-card is-wide">
+            <h2>1. 总分构成与实时更新</h2>
+            <ul>
+              <li><strong>总分公式</strong>：<code>当前 RP = 题目 RP + 乐叮岛 3 星闯关 RP + 计分比赛 RP</code>（若存在管理员调整项会一并计入）。</li>
+              <li><strong>实时更新</strong>：提交评测、闯关同步或比赛结算后实时更新当前 RP；榜单支持点击「当前 RP」「近 7 天 RP 变化」「近 30 天 RP 变化」列头进行升序 / 降序排序。</li>
+              <li><strong>近 7 天 / 近 30 天变化</strong>：按当前时刻往前滚动推算 <code>7 × 24</code> 小时 / <code>30 × 24</code> 小时的实时增减量。</li>
+            </ul>
+          </div>
+          <div class="dtoj-rank__guide-card">
+            <h2>2. 题目难度权重</h2>
+            <p>每题仅取历史最高分（上限 100 分，自己创建的题目不计分），累计原始分：<code>raw = Σ(min(score, 100) × 难度 / 100)</code>。</p>
+            <table class="dtoj-rank__weights" aria-label="题目难度权重对照表">
+              <thead>
+                <tr>
+                  <th>难度标签</th>
+                  <th class="num">数值</th>
+                  <th class="num">权重</th>
+                  <th class="num">满分原始分</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>入门</td><td class="num">1</td><td class="num">0.01</td><td class="num">+1</td></tr>
+                <tr><td>普及−</td><td class="num">2</td><td class="num">0.02</td><td class="num">+2</td></tr>
+                <tr><td>普及/提高−</td><td class="num">3</td><td class="num">0.03</td><td class="num">+3</td></tr>
+                <tr><td>普及+/提高</td><td class="num">4</td><td class="num">0.04</td><td class="num">+4</td></tr>
+                <tr><td>提高+/省选−</td><td class="num">5</td><td class="num">0.05</td><td class="num">+5</td></tr>
+                <tr><td>省选/NOI−</td><td class="num">6</td><td class="num">0.06</td><td class="num">+6</td></tr>
+                <tr><td>NOI/NOI+/CTSC</td><td class="num">7</td><td class="num">0.07</td><td class="num">+7</td></tr>
+                <tr><td>未设置（—）</td><td class="num">1~10*</td><td class="num">0.01~0.10</td><td class="num">+1~+10</td></tr>
+              </tbody>
+            </table>
+            <p style="margin-top: 6px; font-size: 12px;">* 未设置难度的题目按提交通过率估算数值（1~10），无提交记录时默认按 5 计算。</p>
+          </div>
+          <div class="dtoj-rank__guide-card">
+            <h2>3. 题目 RP 折算与防刷水题机制</h2>
+            <p>题目最终 RP 取直线与对数曲线的较小值：<code>题目 RP = max(0, min(raw, log₁.₀₃(raw)))</code>，按累计原始分 <code>raw</code> 分为三个阶段：</p>
+            <ul>
+              <li><strong>起步门槛（<code>raw ≤ 1</code>）</strong>：题目 RP 为 <code>0</code>；至少超过 1 分原始分（如 AC 2 道「入门」或 1 道「普及−」）后开始计分。</li>
+              <li><strong>线性涨分区（<code>1.03 &lt; raw ≤ 174.6</code>）</strong>：<strong>1:1 实打实涨分</strong>，刷多少原始分就涨多少题目 RP（例如 AC 一道「普及/提高−」直接 +3 RP）。</li>
+              <li><strong>对数衰减区（<code>raw &gt; 174.6</code>）</strong>：每多涨 1 RP 需要累计原始分在当前基础上多刷 3%，防止靠狂刷简单题无限涨分。参考：<code>raw = 200</code> 约 <code>179.3</code>、<code>raw = 300</code> 约 <code>192.9</code>、<code>raw = 500</code> 约 <code>210.2</code>、<code>raw = 1000</code> 约 <code>233.7</code>。</li>
+            </ul>
+            <h2 style="margin-top: 14px;">4. 闯关与计分比赛</h2>
+            <ul>
+              <li><strong>乐叮岛 3 星闯关</strong>：按乐叮岛已核验的 3 星主线闯关进度自动汇总同步。</li>
+              <li><strong>计分比赛</strong>：取最近 10 场已结束的计分（Rated）比赛，按赛后 Elo 等级分换算 <code>max(1, rating / 4 - 375)</code>。</li>
+            </ul>
+          </div>
+        </div>
+      </details>
       <section class="dtoj-sheet dtoj-rank__sheet" aria-label="等级分排行榜">
         <div class="dtoj-rank__table-scroll" role="region" aria-label="等级分列表" tabindex="0">
           <table class="dtoj-rank__table">

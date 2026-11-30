@@ -33,7 +33,7 @@
   .dtoj-rank__table-scroll { overflow-x: auto; overscroll-behavior-x: contain; }
   .dtoj-rank .dtoj-rank__table {
     width: 100%;
-    min-width: 964px;
+    min-width: 1120px;
     border-collapse: collapse;
     table-layout: fixed;
   }
@@ -94,14 +94,20 @@
   }
   .dtoj-rank__user .user-profile-name {
     min-width: 0;
+    overflow: hidden;
     color: var(--brand-deep);
     font-size: 15px;
     font-weight: 800;
-    overflow-wrap: anywhere;
     text-decoration: none;
+    text-overflow: ellipsis;
     text-underline-offset: 3px;
+    white-space: nowrap;
   }
   .dtoj-rank__user .user-profile-name:hover { text-decoration: underline; }
+  .dtoj-rank__user .user-profile-badge {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
   .dtoj-rank__language {
     flex-shrink: 0;
     background: #e7eefb;
@@ -330,7 +336,7 @@
     font-weight: 800;
   }
   @media (max-width: 900px) {
-    .dtoj-rank .dtoj-rank__table { min-width: 680px; }
+    .dtoj-rank .dtoj-rank__table { min-width: 760px; }
     .dtoj-rank__table .col--part { display: none; }
     .dtoj-rank__table col.col--rp { width: 124px; }
     .dtoj-rank__parts-inline { display: block; }
@@ -342,7 +348,7 @@
     .dtoj-rank__head { display: block; }
     .dtoj-rank__freshness { display: inline-flex; margin-top: 14px; }
     .dtoj-rank__sheet { border-radius: 16px; }
-    .dtoj-rank .dtoj-rank__table { min-width: 540px; }
+    .dtoj-rank .dtoj-rank__table { min-width: 580px; }
     .dtoj-rank__table col.col--rank { width: 48px; }
     .dtoj-rank__table col.col--rp { width: 112px; }
     .dtoj-rank__table col.col--change { width: 128px; }

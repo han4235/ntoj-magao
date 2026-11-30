@@ -1,11 +1,19 @@
+import { ObjectId } from 'mongodb';
 import { Context, db } from 'hydrooj';
+import { resolveJoycodeBaseline, roundTwoDecimals } from 'hydrooj/src/lib/rpMath';
 import { Logger } from 'hydrooj/src/logger';
-import { RpTypes } from 'hydrooj/src/script/rating';
+import { RpTypes, syncUsersRpPart } from 'hydrooj/src/script/rating';
 import { joycodeIntegrationConfig } from './joycodeCourse';
 
+export { resolveJoycodeBaseline };
+
 export const JOYCODE_RP_CACHE_COLL = 'dtoj_joycode_rp_cache';
+export const JOYCODE_RP_HISTORY_COLL = 'dtoj_joycode_rp_history';
 const BATCH_UID_LIMIT = 1000;
 const FETCH_TIMEOUT_MS = 8000;
+const DEFAULT_REFRESH_TTL_MS = 3 * 60 * 1000;
+const DEFAULT_DOMAIN_WAIT_MS = 1500;
+const DEFAULT_USER_WAIT_MS = 1000;
 const logger = new Logger('dtoj-joycode-rp');
 
 export interface JoycodeRpStudentSummary {
@@ -22,16 +30,18 @@ export interface JoycodeRpCacheDoc {
     updatedAt: Date;
 }
 
+export interface JoycodeRpHistoryDoc {
+    _id?: ObjectId;
+    uid: number;
+    rp: number;
+    recordedAt: Date;
+}
+
 declare module 'hydrooj' {
     interface Collections {
         dtoj_joycode_rp_cache: JoycodeRpCacheDoc;
+        dtoj_joycode_rp_history: JoycodeRpHistoryDoc;
     }
-}
-
-function roundTwoDecimals(value: unknown): number {
-    const num = Number(value);
-    if (!Number.isFinite(num) || num <= 0) return 0;
-    return Math.round(num * 100) / 100;
 }
 
 function sanitizeTiers(raw: unknown): Record<string, number> {
@@ -94,6 +104,190 @@ export async function fetchJoycodeRpSummary(
     }
 }
 
+async function persistJoycodeRpAndHistory(
+    memberUids: number[],
+    fetched: Record<string, JoycodeRpStudentSummary>,
+    now = new Date(),
+): Promise<{ updates: Map<number, number>; nonzero: number }> {
+    const cacheColl = db.collection(JOYCODE_RP_CACHE_COLL);
+    const historyColl = db.collection(JOYCODE_RP_HISTORY_COLL);
+    const [existingCaches, existingHistoryUids] = await Promise.all([
+        cacheColl.find({ _id: { $in: memberUids } }).toArray(),
+        historyColl.distinct('uid', { uid: { $in: memberUids } }),
+    ]);
+    const prevMap = new Map(existingCaches.map((doc) => [doc._id, doc]));
+    const hasHistory = new Set<number>(existingHistoryUids.map((uid) => Number(uid)));
+    const updates = new Map<number, number>();
+    const historyDocs: JoycodeRpHistoryDoc[] = [];
+    let nonzero = 0;
+
+    const ops = memberUids.map((uid) => {
+        const entry = fetched[String(uid)];
+        const rp = roundTwoDecimals(entry?.rp);
+        const totalThreeStars = Math.max(0, Math.floor(Number(entry?.totalThreeStars) || 0));
+        const tiers = sanitizeTiers(entry?.tiers);
+        const prev = prevMap.get(uid);
+        updates.set(uid, rp);
+        if (rp > 0) nonzero++;
+
+        if (!hasHistory.has(uid)) {
+            if (prev && Math.abs(roundTwoDecimals(prev.rp) - rp) >= 1e-9 && prev.updatedAt && prev.updatedAt.getTime() < now.getTime()) {
+                historyDocs.push({ uid, rp: roundTwoDecimals(prev.rp), recordedAt: prev.updatedAt });
+                historyDocs.push({ uid, rp, recordedAt: now });
+            } else {
+                historyDocs.push({ uid, rp, recordedAt: prev?.updatedAt || now });
+            }
+        } else if (!prev || Math.abs(roundTwoDecimals(prev.rp) - rp) >= 1e-9) {
+            historyDocs.push({ uid, rp, recordedAt: now });
+        }
+
+        return {
+            updateOne: {
+                filter: { _id: uid },
+                update: { $set: { rp, totalThreeStars, tiers, updatedAt: now } },
+                upsert: true,
+            },
+        };
+    });
+
+    if (ops.length) await cacheColl.bulkWrite(ops);
+    if (historyDocs.length) await historyColl.insertMany(historyDocs);
+    return { updates, nonzero };
+}
+
+export async function loadJoycodeBaselineMap(
+    uids: number[],
+    cutoffMsList: number[],
+    currentJoycodeRpByUid: Map<number, number>,
+): Promise<Map<number, number[]>> {
+    const result = new Map<number, number[]>();
+    if (!uids.length) return result;
+    const historyColl = db.collection(JOYCODE_RP_HISTORY_COLL);
+    const docs = await historyColl
+        .find({ uid: { $in: uids } })
+        .sort({ uid: 1, recordedAt: 1 })
+        .project<{ uid: number; rp: number; recordedAt: Date }>({ uid: 1, rp: 1, recordedAt: 1 })
+        .toArray();
+    const byUid = new Map<number, Array<{ recordedAt: Date; rp: number }>>();
+    for (const doc of docs) {
+        let list = byUid.get(doc.uid);
+        if (!list) {
+            list = [];
+            byUid.set(doc.uid, list);
+        }
+        list.push({ recordedAt: doc.recordedAt, rp: doc.rp });
+    }
+    for (const uid of uids) {
+        const list = byUid.get(uid) || [];
+        const currentRp = currentJoycodeRpByUid.get(uid) ?? 0;
+        result.set(uid, cutoffMsList.map((cutoffMs) => resolveJoycodeBaseline(list, cutoffMs, currentRp)));
+    }
+    return result;
+}
+
+const lastDomainRefreshAt = new Map<string, number>();
+const inFlightDomainRefresh = new Map<string, Promise<void>>();
+const lastUserRefreshAt = new Map<string, number>();
+const inFlightUserRefresh = new Map<string, Promise<void>>();
+
+function waitWithCap(promise: Promise<void>, waitMs: number): Promise<void> {
+    if (waitMs <= 0) return Promise.resolve();
+    return new Promise((resolve) => {
+        let settled = false;
+        const timer = setTimeout(() => {
+            if (!settled) {
+                settled = true;
+                resolve();
+            }
+        }, waitMs);
+        timer.unref?.();
+        promise.finally(() => {
+            clearTimeout(timer);
+            if (!settled) {
+                settled = true;
+                resolve();
+            }
+        });
+    });
+}
+
+export async function refreshJoycodeRpForDomain(
+    domainId: string,
+    options: { ttlMs?: number; waitMs?: number } = {},
+): Promise<void> {
+    if (!domainId || !joycodeIntegrationConfig()) return;
+    const ttlMs = options.ttlMs ?? DEFAULT_REFRESH_TTL_MS;
+    const waitMs = options.waitMs ?? DEFAULT_DOMAIN_WAIT_MS;
+    const nowMs = Date.now();
+    const existing = inFlightDomainRefresh.get(domainId);
+    if (existing) {
+        await waitWithCap(existing, waitMs);
+        return;
+    }
+    if (nowMs - (lastDomainRefreshAt.get(domainId) || 0) < ttlMs) return;
+
+    const job = (async () => {
+        try {
+            const members = await db.collection('domain.user')
+                .find({ domainId, join: true, uid: { $gt: 1 } })
+                .project<{ uid: number }>({ uid: 1 })
+                .toArray();
+            const memberUids = [...new Set(
+                members.map((doc) => Number(doc.uid)).filter((uid) => Number.isSafeInteger(uid) && uid > 1),
+            )];
+            if (!memberUids.length) {
+                lastDomainRefreshAt.set(domainId, Date.now());
+                return;
+            }
+            const fetched = await fetchJoycodeRpSummary(memberUids);
+            lastDomainRefreshAt.set(domainId, Date.now());
+            if (fetched === null) return;
+            const { updates } = await persistJoycodeRpAndHistory(memberUids, fetched, new Date());
+            await syncUsersRpPart(domainId, 'joycode', updates);
+        } catch (err) {
+            logger.warn('refreshJoycodeRpForDomain(%s) failed: %s', domainId, err instanceof Error ? err.message : String(err));
+        } finally {
+            inFlightDomainRefresh.delete(domainId);
+        }
+    })();
+    inFlightDomainRefresh.set(domainId, job);
+    await waitWithCap(job, waitMs);
+}
+
+export async function refreshJoycodeRpForUser(
+    domainId: string,
+    uid: number,
+    options: { ttlMs?: number; waitMs?: number } = {},
+): Promise<void> {
+    if (!domainId || !Number.isSafeInteger(uid) || uid <= 1 || !joycodeIntegrationConfig()) return;
+    const ttlMs = options.ttlMs ?? DEFAULT_REFRESH_TTL_MS;
+    const waitMs = options.waitMs ?? DEFAULT_USER_WAIT_MS;
+    const key = `${domainId}:${uid}`;
+    const nowMs = Date.now();
+    const existing = inFlightUserRefresh.get(key);
+    if (existing) {
+        await waitWithCap(existing, waitMs);
+        return;
+    }
+    if (nowMs - (lastUserRefreshAt.get(key) || 0) < ttlMs) return;
+
+    const job = (async () => {
+        try {
+            const fetched = await fetchJoycodeRpSummary([uid]);
+            lastUserRefreshAt.set(key, Date.now());
+            if (fetched === null) return;
+            const { updates } = await persistJoycodeRpAndHistory([uid], fetched, new Date());
+            await syncUsersRpPart(domainId, 'joycode', updates);
+        } catch (err) {
+            logger.warn('refreshJoycodeRpForUser(%s, %d) failed: %s', domainId, uid, err instanceof Error ? err.message : String(err));
+        } finally {
+            inFlightUserRefresh.delete(key);
+        }
+    })();
+    inFlightUserRefresh.set(key, job);
+    await waitWithCap(job, waitMs);
+}
+
 export async function runJoycodeRp(
     domainIds: string[],
     udict: Record<string, number>,
@@ -119,26 +313,10 @@ export async function runJoycodeRp(
     const cacheColl = db.collection(JOYCODE_RP_CACHE_COLL);
 
     if (fetched !== null) {
-        const now = new Date();
-        let nonzero = 0;
-        const ops = memberUids.map((uid) => {
-            const entry = fetched[String(uid)];
-            const rp = roundTwoDecimals(entry?.rp);
-            const totalThreeStars = Math.max(0, Math.floor(Number(entry?.totalThreeStars) || 0));
-            const tiers = sanitizeTiers(entry?.tiers);
-            if (rp > 0) {
-                udict[uid] = rp;
-                nonzero++;
-            }
-            return {
-                updateOne: {
-                    filter: { _id: uid },
-                    update: { $set: { rp, totalThreeStars, tiers, updatedAt: now } },
-                    upsert: true,
-                },
-            };
-        });
-        if (ops.length) await cacheColl.bulkWrite(ops);
+        const { updates, nonzero } = await persistJoycodeRpAndHistory(memberUids, fetched, new Date());
+        for (const [uid, rp] of updates) {
+            if (rp > 0) udict[uid] = rp;
+        }
         await report({ message: `Joycode RP synced: ${nonzero}/${memberUids.length} users in ${domainIds[0]}` });
         return;
     }
@@ -169,6 +347,15 @@ export function applyJoycodeRp(ctx: Context): void {
     };
     register();
     ctx.on('app/started', register);
+    ctx.on('app/started', async () => {
+        await db.ensureIndexes(
+            db.collection(JOYCODE_RP_HISTORY_COLL),
+            { name: 'joycode_rp_history_uid_time', key: { uid: 1, recordedAt: 1 } },
+        );
+    });
+    ctx.on('user/detail/before' as any, async (domainId: string, uid: number) => {
+        await refreshJoycodeRpForUser(domainId, uid);
+    });
 
     ctx.i18n.load('zh', { rpDetailText_joycode: '闯关' });
     ctx.i18n.load('zh_TW', { rpDetailText_joycode: '闖關' });

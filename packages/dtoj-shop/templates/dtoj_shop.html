@@ -407,7 +407,7 @@
                     data-tier-name="{{ tier.name }}"
                   >申领此礼物</button>
                   {% else %}
-                  <span class="shop-card__lock">前 {{ maxAwardRank }} 名解锁</span>
+                  <span class="shop-card__lock">{% if tier.rankEnd == 1 %}第 1 名解锁{% else %}前 {{ tier.rankEnd }} 名解锁{% endif %}</span>
                   {% endif %}
                 </div>
               </div>

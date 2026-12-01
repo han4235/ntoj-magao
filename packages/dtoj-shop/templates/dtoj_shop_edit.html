@@ -1,0 +1,462 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .shop-edit-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .shop-edit-nav { display: flex; gap: 10px; flex-wrap: wrap; }
+  .shop-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 700;
+    text-decoration: none; cursor: pointer; border: 1px solid var(--line);
+    background: #fff; color: var(--ink);
+  }
+  .shop-btn:hover { border-color: var(--brand); color: var(--brand-deep); }
+  .shop-btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .shop-btn--primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+  .shop-btn--danger { color: #b91c1c; border-color: #fecaca; background: #fff; }
+  .shop-btn--danger:hover { background: #fef2f2; border-color: #ef4444; color: #991b1b; }
+  .shop-btn--sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+  .shop-flash { padding: 12px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; }
+  .shop-flash--ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+  .shop-flash--err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+
+  .shop-edit-section h2 { margin: 0 0 6px; font-size: 18px; font-weight: 700; }
+  .shop-edit-desc { margin: 0 0 16px; font-size: 13px; color: var(--muted); }
+  .shop-form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 12px; }
+  .shop-field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; font-weight: 700; }
+  .shop-field input, .shop-field select {
+    padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-weight: 400; background: #fff;
+  }
+  .shop-tier-row {
+    border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: #fafcff;
+  }
+  .shop-actions-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .shop-sync-meta { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .shop-sync-meta--err { color: #b91c1c; }
+  .shop-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #f4f6f8; }
+  .shop-pill { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; background: #eef2f6; color: var(--ink); }
+  .shop-pill--pin { background: #fef3c7; color: #92400e; }
+  .shop-pill--manual { background: #e0f2fe; color: #075985; }
+  .shop-inline-form { display: inline; }
+  .shop-section-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .shop-section-top .shop-edit-desc { margin-bottom: 0; }
+  .shop-cat-picker {
+    margin: 4px 0 12px; padding: 10px 12px; border: 1px dashed var(--line);
+    border-radius: 10px; background: #fff;
+  }
+  .shop-cat-picker summary {
+    cursor: pointer; font-size: 12px; font-weight: 700; color: var(--brand-deep);
+    user-select: none; list-style: none;
+  }
+  .shop-cat-picker summary::-webkit-details-marker { display: none; }
+  .shop-cat-picker__body { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .shop-cat-group { display: flex; align-items: flex-start; gap: 8px; flex-wrap: wrap; }
+  .shop-cat-group__label {
+    font-size: 12px; font-weight: 700; color: var(--muted); min-width: 78px; padding-top: 4px;
+  }
+  .shop-cat-chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1; }
+  .shop-cat-chip {
+    padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line);
+    background: #f8fafc; color: var(--ink); font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.12s ease;
+  }
+  .shop-cat-chip:hover { border-color: var(--brand); color: var(--brand-deep); }
+  .shop-cat-chip.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
+</style>
+
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head">
+        <div class="shop-edit-head">
+          <div>
+            <h1>配置橱窗与同步</h1>
+            <p>管理月榜礼物档位、联盟商品自动同步数据源，以及手动上架/置顶商品池。</p>
+          </div>
+          <div class="shop-edit-nav">
+            <a class="shop-btn" href="{{ url('dtoj_shop') }}">返回神秘商店</a>
+            <a class="shop-btn shop-btn--primary" href="{{ url('dtoj_shop_claims') }}">发奖核销台</a>
+          </div>
+        </div>
+      </header>
+
+      {% if flashSuccess %}
+      <div class="shop-flash shop-flash--ok">{{ flashSuccess }}</div>
+      {% endif %}
+      {% if flashError %}
+      <div class="shop-flash shop-flash--err">{{ flashError }}</div>
+      {% endif %}
+
+      <section class="dtoj-sheet dtoj-sheet-pad shop-edit-section">
+        <div class="shop-section-top">
+          <div>
+            <h2>1. 礼物档位与榜单排除</h2>
+            <p class="shop-edit-desc">设置月度 RP 增量榜的名次区间与礼物预算区间。域管理员默认自动排除，不占用获奖名额。</p>
+          </div>
+          <form method="post" id="preset-form" class="shop-inline-form">
+            <input type="hidden" name="action" value="apply_student_preset">
+            <button type="submit" class="shop-btn">一键套用中小学生热门预设</button>
+          </form>
+        </div>
+        <form method="post" id="tiers-form">
+          <input type="hidden" name="action" value="save_config">
+          <div id="tiers-list">
+            {% for tier in config.tiers %}
+            <div class="shop-tier-row">
+              <div class="shop-form-grid">
+                <label class="shop-field">档位标识 (ID)
+                  <input name="tier_id" value="{{ tier.id }}" maxlength="32" required>
+                </label>
+                <label class="shop-field">档位名称
+                  <input name="tier_name" value="{{ tier.name }}" maxlength="30" required>
+                </label>
+                <label class="shop-field">起始名次
+                  <input type="number" name="tier_rankStart" value="{{ tier.rankStart }}" min="1" max="100" required>
+                </label>
+                <label class="shop-field">结束名次
+                  <input type="number" name="tier_rankEnd" value="{{ tier.rankEnd }}" min="1" max="100" required>
+                </label>
+                <label class="shop-field">最低价 (元)
+                  <input type="number" name="tier_minPrice" value="{{ tier.minPrice }}" min="1" max="9999" required>
+                </label>
+                <label class="shop-field">最高价 (元)
+                  <input type="number" name="tier_maxPrice" value="{{ tier.maxPrice }}" min="1" max="9999" required>
+                </label>
+              </div>
+              <div class="shop-form-grid">
+                <label class="shop-field">推荐品类（勾选下方 6 大精准标准类目，按京东官方类目严格分类，也可逗号补充自定义严格关键词）
+                  <input name="tier_categories" value="{{ tier.categoriesText }}">
+                </label>
+              </div>
+              <details class="shop-cat-picker">
+                <summary>热门品类快速点选（点击展开/收起，点标签切换选中）</summary>
+                <div class="shop-cat-picker__body">
+                  {% for grp in studentCategoryGroups %}
+                  <div class="shop-cat-group">
+                    <span class="shop-cat-group__label">{{ grp.group }}</span>
+                    <div class="shop-cat-chips">
+                      {% for cat in grp.categories %}
+                      <button type="button" class="shop-cat-chip js-cat-chip" data-cat="{{ cat }}">{{ cat }}</button>
+                      {% endfor %}
+                    </div>
+                  </div>
+                  {% endfor %}
+                </div>
+              </details>
+              <button type="button" class="shop-btn shop-btn--danger shop-btn--sm js-del-tier">删除该档位</button>
+            </div>
+            {% endfor %}
+          </div>
+
+          <div class="shop-form-grid">
+            <label class="shop-field">额外排除 UID（逗号分隔，如：102, 105）
+              <input name="excludeUids" value="{{ excludeUidsText }}" placeholder="留空表示仅自动排除域管理员">
+            </label>
+          </div>
+
+          <div class="shop-actions-bar">
+            <button type="button" class="shop-btn" id="add-tier-btn">+ 新增档位</button>
+            <button type="submit" class="shop-btn shop-btn--primary">保存档位与排除配置</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="dtoj-sheet dtoj-sheet-pad shop-edit-section">
+        <h2>2. 联盟 API 数据源与自动同步</h2>
+        <p class="shop-edit-desc">接入大淘客（淘宝联盟）或京东联盟后，系统会按档位价位与品类自动拉取高销量商品；未配置 API 时完全使用下方手动商品池。</p>
+        <form method="post">
+          <input type="hidden" name="action" value="save_provider">
+          <div class="shop-form-grid">
+            <label class="shop-field">数据源类型
+              <select name="providerType">
+                <option value="none" {% if config.provider.type == 'none' %}selected{% endif %}>关闭（仅使用手动商品池）</option>
+                <option value="dataoke" {% if config.provider.type == 'dataoke' %}selected{% endif %}>大淘客（淘宝联盟）</option>
+                <option value="jd_union" {% if config.provider.type == 'jd_union' %}selected{% endif %}>京东联盟</option>
+              </select>
+            </label>
+            <label class="shop-field">AppKey
+              <input name="appKey" value="{{ config.provider.appKey }}" autocomplete="off" maxlength="120">
+            </label>
+            <label class="shop-field">AppSecret
+              <input type="password" name="appSecret" value="" autocomplete="new-password" maxlength="200" placeholder="{% if hasAppSecret %}已配置，留空保持不变{% else %}请输入 AppSecret{% endif %}">
+            </label>
+            <label class="shop-field">推广位 PID（可选）
+              <input name="pid" value="{{ config.provider.pid or '' }}" autocomplete="off" maxlength="120">
+            </label>
+            <label class="shop-field">每品类最多保留商品数（0 表示不限）
+              <input type="number" name="maxItemsPerCategory" value="{{ config.provider.maxItemsPerCategory if config.provider.maxItemsPerCategory is defined else 12 }}" min="0" step="1">
+            </label>
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;">
+            <input type="checkbox" name="enabled" value="1" {% if config.provider.enabled %}checked{% endif %}>
+            启用定时自动同步（每 12 小时自动更新一次）
+          </label>
+          <div class="shop-actions-bar">
+            <button type="submit" class="shop-btn shop-btn--primary">保存数据源配置</button>
+          </div>
+        </form>
+
+        <div class="shop-actions-bar" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);">
+          <form method="post" class="shop-inline-form">
+            <input type="hidden" name="action" value="sync_now">
+            <button type="submit" class="shop-btn">立即同步商品</button>
+          </form>
+          <form method="post" class="shop-inline-form" id="reset-sync-form">
+            <input type="hidden" name="action" value="reset_sync">
+            <button type="submit" class="shop-btn shop-btn--danger">清空缓存并重拉</button>
+          </form>
+          {% if config.provider.lastSyncAt %}
+          <span class="shop-sync-meta">上次同步：{{ config.provider.lastSyncAt }}</span>
+          {% endif %}
+          {% if config.provider.lastSyncError %}
+          <span class="shop-sync-meta shop-sync-meta--err">上次错误：{{ config.provider.lastSyncError }}</span>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="dtoj-sheet dtoj-sheet-pad shop-edit-section">
+        <h2>3. 手动商品池管理</h2>
+        <p class="shop-edit-desc">手动添加的礼物永久保留，不会被 API 自动同步覆盖；置顶商品会优先排在对应档位前排。</p>
+        <form method="post" style="margin-bottom:20px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fafcff;">
+          <input type="hidden" name="action" value="add_item">
+          <div class="shop-form-grid">
+            <label class="shop-field">所属档位
+              <select name="tierId" required>
+                {% for tier in config.tiers %}
+                <option value="{{ tier.id }}">{{ tier.name }}（¥{{ tier.minPrice }}–{{ tier.maxPrice }}）</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label class="shop-field">商品标题
+              <input name="title" maxlength="80" required placeholder="例如：罗技 G102 游戏鼠标">
+            </label>
+            <label class="shop-field">参考价格 (元)
+              <input type="number" step="0.01" min="0.01" name="price" required placeholder="89">
+            </label>
+            <label class="shop-field">品类标签
+              <input name="category" maxlength="20" required placeholder="键鼠 / 文具 / 书籍">
+            </label>
+            <label class="shop-field">平台
+              <select name="platform">
+                <option value="taobao">淘宝</option>
+                <option value="jd">京东</option>
+              </select>
+            </label>
+          </div>
+          <div class="shop-form-grid">
+            <label class="shop-field">商品头图 URL (https://...)
+              <input name="image" maxlength="500" required placeholder="https://...">
+            </label>
+            <label class="shop-field">商品链接 URL (https://...)
+              <input name="link" maxlength="500" required placeholder="https://...">
+            </label>
+          </div>
+          <div class="shop-actions-bar">
+            <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:600;">
+              <input type="checkbox" name="pinned" value="1"> 置顶推荐
+            </label>
+            <button type="submit" class="shop-btn shop-btn--primary">+ 添加商品</button>
+          </div>
+        </form>
+
+        {% if items.length %}
+        <div class="dtoj-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>头图</th>
+                <th>商品</th>
+                <th>档位</th>
+                <th>品类 / 平台</th>
+                <th>价格</th>
+                <th>来源</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for item in items %}
+              <tr>
+                <td><img class="shop-thumb" src="{{ item.image }}" alt="" loading="lazy" referrerpolicy="no-referrer"></td>
+                <td>
+                  <a href="{{ item.link }}" target="_blank" rel="noopener noreferrer">{{ item.title }} ↗</a>
+                  {% if item.pinned %} <span class="shop-pill shop-pill--pin">置顶</span>{% endif %}
+                </td>
+                <td>{{ item.tierName }}</td>
+                <td>{{ item.category }} · {% if item.platform == 'jd' %}京东{% else %}淘宝{% endif %}</td>
+                <td>¥{{ item.price }}</td>
+                <td><span class="shop-pill{% if item.source == 'manual' %} shop-pill--manual{% endif %}">{% if item.source == 'manual' %}手动{% else %}同步{% endif %}</span></td>
+                <td>
+                  <form method="post" class="shop-inline-form">
+                    <input type="hidden" name="action" value="toggle_pin">
+                    <input type="hidden" name="itemId" value="{{ item._id }}">
+                    <button type="submit" class="shop-btn shop-btn--sm">{% if item.pinned %}取消置顶{% else %}置顶{% endif %}</button>
+                  </form>
+                  <form method="post" class="shop-inline-form">
+                    <input type="hidden" name="action" value="delete_item">
+                    <input type="hidden" name="itemId" value="{{ item._id }}">
+                    <button type="submit" class="shop-btn shop-btn--danger shop-btn--sm">删除</button>
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="dtoj-muted">当前商品池为空，请在上方添加手动商品或触发联盟同步。</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+
+<template id="cat-picker-tpl">
+  <details class="shop-cat-picker" open>
+    <summary>热门品类快速点选（点击展开/收起，点标签切换选中）</summary>
+    <div class="shop-cat-picker__body">
+      {% for grp in studentCategoryGroups %}
+      <div class="shop-cat-group">
+        <span class="shop-cat-group__label">{{ grp.group }}</span>
+        <div class="shop-cat-chips">
+          {% for cat in grp.categories %}
+          <button type="button" class="shop-cat-chip js-cat-chip" data-cat="{{ cat }}">{{ cat }}</button>
+          {% endfor %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+</template>
+
+<script>
+(function () {
+  var list = document.getElementById('tiers-list');
+  var addBtn = document.getElementById('add-tier-btn');
+  var form = document.getElementById('tiers-form');
+  var presetForm = document.getElementById('preset-form');
+  var pickerTpl = document.getElementById('cat-picker-tpl');
+
+  function parseCats(raw) {
+    var out = [];
+    var seen = Object.create(null);
+    String(raw || '').split(/[,，]+/).forEach(function (part) {
+      var s = part.trim();
+      if (!s || seen[s]) return;
+      seen[s] = true;
+      out.push(s);
+    });
+    return out;
+  }
+
+  function syncChipsForRow(row) {
+    if (!row) return;
+    var input = row.querySelector('[name="tier_categories"]');
+    if (!input) return;
+    var active = Object.create(null);
+    parseCats(input.value).forEach(function (c) { active[c] = true; });
+    row.querySelectorAll('.js-cat-chip').forEach(function (chip) {
+      chip.classList.toggle('is-active', Boolean(active[chip.dataset.cat || '']));
+    });
+  }
+
+  function makeTierRow(idx) {
+    var div = document.createElement('div');
+    div.className = 'shop-tier-row';
+    div.innerHTML =
+      '<div class="shop-form-grid">'
+      + '<label class="shop-field">档位标识 (ID)<input name="tier_id" value="tier-' + idx + '" maxlength="32" required></label>'
+      + '<label class="shop-field">档位名称<input name="tier_name" value="自定义档位" maxlength="30" required></label>'
+      + '<label class="shop-field">起始名次<input type="number" name="tier_rankStart" value="' + idx + '" min="1" max="100" required></label>'
+      + '<label class="shop-field">结束名次<input type="number" name="tier_rankEnd" value="' + idx + '" min="1" max="100" required></label>'
+      + '<label class="shop-field">最低价 (元)<input type="number" name="tier_minPrice" value="20" min="1" max="9999" required></label>'
+      + '<label class="shop-field">最高价 (元)<input type="number" name="tier_maxPrice" value="50" min="1" max="9999" required></label>'
+      + '</div>'
+      + '<div class="shop-form-grid"><label class="shop-field">推荐品类（勾选下方 6 大精准标准类目，按京东官方类目严格分类，也可逗号补充自定义严格关键词）<input name="tier_categories" value="外设数码, 图书读物, 文具水杯, 益智潮玩, 运动户外, 休闲零食"></label></div>';
+    if (pickerTpl && pickerTpl.content) {
+      div.appendChild(pickerTpl.content.cloneNode(true));
+    }
+    var delBtn = document.createElement('button');
+    delBtn.type = 'button';
+    delBtn.className = 'shop-btn shop-btn--danger shop-btn--sm js-del-tier';
+    delBtn.textContent = '删除该档位';
+    div.appendChild(delBtn);
+    syncChipsForRow(div);
+    return div;
+  }
+
+  list.querySelectorAll('.shop-tier-row').forEach(syncChipsForRow);
+
+  if (presetForm) {
+    presetForm.addEventListener('submit', function (e) {
+      if (!window.confirm('确认将当前档位替换为中小学生热门 3 档预设？（联盟 API 密钥与排除名单会完整保留；如已启用自动同步将立即刷新商品）')) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  var resetSyncForm = document.getElementById('reset-sync-form');
+  if (resetSyncForm) {
+    resetSyncForm.addEventListener('submit', function (e) {
+      if (!window.confirm('确认清空非置顶的 API 缓存商品并全量重新拉取？（不会影响手动添加或已置顶的商品）')) {
+        e.preventDefault();
+      }
+    });
+  }
+
+  addBtn.addEventListener('click', function () {
+    var nextIdx = list.querySelectorAll('.shop-tier-row').length + 1;
+    list.appendChild(makeTierRow(nextIdx));
+  });
+
+  list.addEventListener('click', function (e) {
+    if (e.target.classList.contains('js-cat-chip')) {
+      var chip = e.target;
+      var row = chip.closest('.shop-tier-row');
+      var input = row && row.querySelector('[name="tier_categories"]');
+      var cat = chip.dataset.cat || '';
+      if (!input || !cat) return;
+      var cats = parseCats(input.value);
+      var idx = cats.indexOf(cat);
+      if (idx >= 0) {
+        cats.splice(idx, 1);
+      } else {
+        cats.push(cat);
+      }
+      input.value = cats.join(', ');
+      syncChipsForRow(row);
+      return;
+    }
+    if (e.target.classList.contains('js-del-tier')) {
+      var rows = list.querySelectorAll('.shop-tier-row');
+      if (rows.length <= 1) return;
+      e.target.closest('.shop-tier-row').remove();
+    }
+  });
+
+  list.addEventListener('input', function (e) {
+    if (e.target && e.target.name === 'tier_categories') {
+      syncChipsForRow(e.target.closest('.shop-tier-row'));
+    }
+  });
+
+  form.addEventListener('submit', function () {
+    form.querySelectorAll('input[data-gen="1"]').forEach(function (n) { n.remove(); });
+    var rows = list.querySelectorAll('.shop-tier-row');
+    var count = document.createElement('input');
+    count.type = 'hidden';
+    count.name = 'tierCount';
+    count.value = String(rows.length);
+    count.dataset.gen = '1';
+    form.appendChild(count);
+    rows.forEach(function (row, i) {
+      ['id', 'name', 'rankStart', 'rankEnd', 'minPrice', 'maxPrice', 'categories'].forEach(function (field) {
+        var el = row.querySelector('[name="tier_' + field + '"]');
+        if (el) el.name = 'tier_' + i + '_' + field;
+      });
+    });
+  });
+})();
+</script>
+{% endblock %}

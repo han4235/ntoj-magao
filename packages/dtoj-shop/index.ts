@@ -1,6 +1,188 @@
-import { Context } from 'hydrooj';
-import { DtojPageHandler } from 'dtoj-ui';
+import { Context, PERM, PRIV } from 'hydrooj';
+import { DtojDataHandler, DtojPageHandler } from 'dtoj-ui';
 import { places } from './data';
+import {
+    getDefaultShopTiers,
+    getEligibleTierIds,
+    loadShopConfig,
+    maskProviderConfig,
+    saveShopConfig,
+    STUDENT_CATEGORY_GROUPS,
+    type ShopConfig,
+    type ShopProviderType,
+    type ShopTier,
+} from './config';
+import {
+    computeMonthlyDeltaLeaderboard,
+    getCurrentMonthKey,
+    getMonthAwards,
+    getPreviousMonthKey,
+    getUserAvailableAwards,
+    registerMonthlySettlementJob,
+    revokeAwardAndPromote,
+    settleMonthAwards,
+    type ShopAwardDoc,
+    type ShopAwardStatus,
+} from './monthly';
+import { registerProductSyncJob, resetAndSyncShopProducts, syncShopProducts } from './provider';
+import {
+    cancelUserPendingClaim,
+    createClaim,
+    deleteShopItem,
+    hasNewShopItems,
+    listDomainClaims,
+    listShopItems,
+    listUserClaims,
+    togglePinShopItem,
+    updateClaimStatus,
+    upsertManualItem,
+    type ShopClaimDoc,
+    type ShopClaimStatus,
+} from './store';
+
+const AWARD_STATUS_LABELS: Record<ShopAwardStatus, string> = {
+    available: '待领奖',
+    claimed: '已申领',
+    expired: '已过期',
+    revoked: '已撤销',
+};
+
+const CLAIM_STATUS_LABELS: Record<ShopClaimStatus, string> = {
+    pending: '待采购',
+    ordered: '已下单',
+    fulfilled: '已发放',
+    cancelled: '已取消',
+};
+
+const FLASH_SUCCESS_MAP: Record<string, string> = {
+    claimed: '领奖申请已提交，等待老师采购发放！',
+    claim_cancelled: '已撤回申领并退回领奖资格，你可以重新挑选礼物！',
+    config_saved: '档位与榜单排除配置已保存。',
+    preset_applied: '已一键套用中小学生热门三档预设。',
+    preset_synced: '已套用中小学生热门预设并完成商品同步。',
+    provider_saved: '数据源配置已保存。',
+    synced: '商品同步已完成。',
+    item_added: '手动商品已添加到橱窗。',
+    item_pinned: '商品置顶状态已更新。',
+    item_deleted: '商品已删除。',
+    claim_updated: '申领核销状态已更新。',
+    month_settled: '月度榜单结算已完成。',
+    award_revoked: '已撤销该用户获奖资格并尝试顺延下一名。',
+};
+
+const FLASH_ERROR_MAP: Record<string, string> = {
+    login_required: '请先登录后再申领礼物。',
+    invalid_params: '提交参数不完整或格式无效，请检查后重试。',
+    claim_failed: '申领失败：该获奖资格可能已被使用、已过期或与商品档位不匹配。',
+    cancel_failed: '撤回失败：仅未下单的待采购申领可自行撤回。',
+    preview_mode: '当前为管理员预览模式，不会真实提交领奖申请。',
+    sync_failed: '同步失败：请检查联盟 API 配置或查看下方错误信息。',
+    invalid_item: '商品信息不完整（标题、价格及 https:// 链接和头图均为必填）。',
+    action_failed: '操作未能完成，请刷新页面后重试。',
+};
+
+function clip(v: unknown, n: number): string {
+    return String(v ?? '').trim().slice(0, n);
+}
+
+function formatDateTimeCN(date: Date | string | undefined): string {
+    if (!date) return '—';
+    const d = date instanceof Date ? date : new Date(date);
+    if (Number.isNaN(d.getTime())) return '—';
+    const shifted = new Date(d.getTime() + 8 * 3600 * 1000);
+    const y = shifted.getUTCFullYear();
+    const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    const day = String(shifted.getUTCDate()).padStart(2, '0');
+    const hh = String(shifted.getUTCHours()).padStart(2, '0');
+    const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
+    return `${y}-${m}-${day} ${hh}:${mm}`;
+}
+
+function formatDateCN(date: Date | string | undefined): string {
+    const full = formatDateTimeCN(date);
+    return full === '—' ? full : full.slice(0, 10);
+}
+
+function formatSales(sales: number | undefined): string {
+    const n = Number(sales) || 0;
+    if (n <= 0) return '';
+    if (n >= 10000) return `${(n / 10000).toFixed(1)}万+`;
+    return `${n}+`;
+}
+
+function parseMonthParam(raw: unknown, fallback: string): string {
+    const s = clip(raw, 7);
+    return /^\d{4}-\d{2}$/.test(s) ? s : fallback;
+}
+
+function parseStatusFilter(raw: unknown): ShopClaimStatus | '' {
+    const s = clip(raw, 20);
+    if (s === 'pending' || s === 'ordered' || s === 'fulfilled' || s === 'cancelled') return s;
+    return '';
+}
+
+function parseExcludeUids(raw: unknown): number[] {
+    const parts = String(raw ?? '').split(/[,，\s]+/);
+    const set = new Set<number>();
+    for (const p of parts) {
+        const n = Math.floor(Number(p));
+        if (Number.isFinite(n) && n > 0) set.add(n);
+    }
+    return [...set];
+}
+
+function parseTiersFromBody(body: Record<string, unknown>, fallback: ShopTier[]): ShopTier[] {
+    const count = Math.min(12, Math.max(0, Math.floor(Number(body.tierCount) || 0)));
+    const out: ShopTier[] = [];
+    for (let i = 0; i < count; i++) {
+        const id = clip(body[`tier_${i}_id`], 32) || `tier-${i + 1}`;
+        const name = clip(body[`tier_${i}_name`], 30);
+        if (!name) continue;
+        const rankStart = Math.max(1, Math.floor(Number(body[`tier_${i}_rankStart`]) || 1));
+        const rankEnd = Math.max(rankStart, Math.floor(Number(body[`tier_${i}_rankEnd`]) || rankStart));
+        const minPrice = Math.max(1, Math.round(Number(body[`tier_${i}_minPrice`]) || 1));
+        const maxPrice = Math.max(minPrice, Math.round(Number(body[`tier_${i}_maxPrice`]) || minPrice));
+        const categories = String(body[`tier_${i}_categories`] ?? '')
+            .split(/[,，]+/)
+            .map((s) => s.trim().slice(0, 20))
+            .filter(Boolean);
+        out.push({ id, name, rankStart, rankEnd, minPrice, maxPrice, categories });
+    }
+    return out.length ? out : fallback;
+}
+
+function findTierForRank(tiers: ShopTier[], rank: number): ShopTier | undefined {
+    return tiers.find((t) => rank >= t.rankStart && rank <= t.rankEnd);
+}
+
+function formatClaimView(c: ShopClaimDoc) {
+    return {
+        _id: String(c._id),
+        month: c.month,
+        uid: c.uid,
+        uname: c.uname,
+        rank: c.rank,
+        tierName: c.tierName,
+        itemTitle: c.itemSnapshot?.title || '未知商品',
+        itemPrice: c.itemSnapshot?.price ?? 0,
+        itemLink: c.itemSnapshot?.link || '#',
+        itemPlatform: c.itemSnapshot?.platform || 'taobao',
+        studentNote: c.studentNote || '',
+        status: c.status,
+        statusLabel: CLAIM_STATUS_LABELS[c.status] || c.status,
+        trackingNo: c.trackingNo || '',
+        adminNote: c.adminNote || '',
+        createdAtText: formatDateTimeCN(c.createdAt),
+    };
+}
+
+function formatAwardView(a: ShopAwardDoc) {
+    return {
+        ...a,
+        statusLabel: AWARD_STATUS_LABELS[a.status] || a.status,
+        expiresAtText: formatDateCN(a.expiresAt),
+    };
+}
 
 class DtojPlaceHandler extends DtojPageHandler {
     place = 'shop';
@@ -11,14 +193,493 @@ class DtojPlaceHandler extends DtojPageHandler {
     }
 }
 
-class DtojShopHandler extends DtojPlaceHandler {
-    place = 'shop';
-    pageName = 'dtoj_shop';
+class DtojShopHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const base = places.shop;
+        const config = await loadShopConfig(domainId);
+        const currMonthKey = getCurrentMonthKey();
+        const prevMonthKey = getPreviousMonthKey();
+        const currentUid = this.user?._id ? Number(this.user._id) : 0;
+
+        let prevAwards = await getMonthAwards(domainId, prevMonthKey);
+        if (!prevAwards.length) {
+            prevAwards = await settleMonthAwards(domainId, prevMonthKey, config.tiers, config.excludeUids);
+        }
+
+        const [items, sprintAll, availableAwards, myClaims] = await Promise.all([
+            listShopItems(domainId),
+            computeMonthlyDeltaLeaderboard(domainId, currMonthKey, config.excludeUids),
+            currentUid ? getUserAvailableAwards(domainId, currentUid) : Promise.resolve([] as ShopAwardDoc[]),
+            currentUid ? listUserClaims(domainId, currentUid) : Promise.resolve([] as ShopClaimDoc[]),
+        ]);
+
+        const maxAwardRank = config.tiers.reduce((m, t) => Math.max(m, t.rankEnd), 0) || 5;
+        const sprintTop10 = sprintAll.slice(0, 10).map((r) => ({
+            ...r,
+            tierName: findTierForRank(config.tiers, r.rank)?.name || '',
+        }));
+
+        let mySprint: {
+            rank: number;
+            rpDelta: number;
+            cutoffRank: number;
+            inAwardZone: boolean;
+            gapToCutoff: number;
+        } | null = null;
+        if (currentUid) {
+            const myRow = sprintAll.find((r) => r.uid === currentUid);
+            const cutoffRow = sprintAll[maxAwardRank - 1];
+            const inAwardZone = Boolean(myRow && myRow.rank <= maxAwardRank);
+            const gapToCutoff = inAwardZone
+                ? 0
+                : cutoffRow
+                    ? Math.max(1, cutoffRow.rpDelta - (myRow?.rpDelta ?? 0) + 1)
+                    : 1;
+            mySprint = {
+                rank: myRow?.rank || 0,
+                rpDelta: myRow?.rpDelta || 0,
+                cutoffRank: maxAwardRank,
+                inAwardZone,
+                gapToCutoff,
+            };
+        }
+
+        const canEdit = this.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const isPreviewMode = Boolean(canEdit && query.preview_award === '1');
+        const firstTier = config.tiers[0];
+        const displayAwards = isPreviewMode
+            ? [{
+                _id: '__preview__',
+                domainId,
+                month: prevMonthKey,
+                uid: currentUid,
+                uname: this.user.uname || '预览管理员',
+                rank: 1,
+                rpDelta: 100,
+                tierId: firstTier?.id || 'tier-1',
+                tierName: firstTier?.name || '第 1 名专属',
+                minPrice: firstTier?.minPrice ?? 80,
+                maxPrice: firstTier?.maxPrice ?? 150,
+                status: 'available' as ShopAwardStatus,
+                statusLabel: AWARD_STATUS_LABELS.available,
+                expiresAtText: '次月月底（预览示例）',
+            }]
+            : availableAwards.map(formatAwardView);
+
+        // Map each tier to the best matching available award (exact tier first, then downward-eligible)
+        const newCutoffMs = Date.now() - 48 * 3600 * 1000;
+        const tiersView = config.tiers.map((tier, idx) => {
+            const tierItems = items
+                .filter((it) => it.tierId === tier.id)
+                .map((it) => {
+                    const createdMs = it.createdAt instanceof Date
+                        ? it.createdAt.getTime()
+                        : (typeof it._id?.getTimestamp === 'function' ? it._id.getTimestamp().getTime() : 0);
+                    return {
+                        _id: String(it._id),
+                        title: it.title,
+                        price: it.price,
+                        image: it.image,
+                        link: it.link,
+                        platform: it.platform,
+                        category: it.category,
+                        pinned: it.pinned,
+                        isNew: createdMs > newCutoffMs,
+                        salesText: formatSales(it.sales),
+                        dedupKey: it.externalId || it.link || it.title,
+                    };
+                });
+            const uniqueCount = new Set(tierItems.map((it) => it.dedupKey)).size;
+            const populatedCats = new Set(tierItems.map((it) => it.category).filter(Boolean));
+            const newCats = new Set(tierItems.filter((it) => it.isNew).map((it) => it.category).filter(Boolean));
+            const catSet = new Set<string>();
+            for (const c of tier.categories) if (c && populatedCats.has(c)) catSet.add(c);
+            for (const c of populatedCats) catSet.add(c);
+            const exactAward = displayAwards.find((a) => a.tierId === tier.id);
+            const fallbackAward = displayAwards.find((a) =>
+                getEligibleTierIds(config.tiers, a.tierId).includes(tier.id));
+            return {
+                ...tier,
+                items: tierItems,
+                uniqueCount,
+                hasNew: newCats.size > 0,
+                filterCategories: [...catSet].map((name) => ({ name, isNew: newCats.has(name) })),
+                hasLowerTier: idx < config.tiers.length - 1,
+                claimAward: exactAward || fallbackAward || null,
+            };
+        });
+
+        const flashSuccess = query.claimed === '1'
+            ? FLASH_SUCCESS_MAP.claimed
+            : (FLASH_SUCCESS_MAP[clip(query.ok, 30)] || '');
+        const flashError = FLASH_ERROR_MAP[clip(query.err, 30)] || '';
+
+        this.view('dtoj_shop', {
+            ...base,
+            pageName: 'dtoj_shop',
+            canEdit,
+            isPreviewMode,
+            maxAwardRank,
+            currentUid,
+            currMonthKey,
+            prevMonthKey,
+            prevAwards: prevAwards.map(formatAwardView),
+            sprintTop10,
+            mySprint,
+            availableAwards: displayAwards,
+            tiers: tiersView,
+            myClaims: myClaims.map(formatClaimView),
+            flashSuccess,
+            flashError,
+        });
+    }
 }
+
+class DtojShopAwardBadgeHandler extends DtojDataHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const uid = this.user?._id ? Number(this.user._id) : 0;
+        this.response.type = 'application/json';
+        this.response.addHeader('Cache-Control', 'no-store');
+        try {
+            const [awards, hasNew] = await Promise.all([
+                uid ? getUserAvailableAwards(domainId, uid) : Promise.resolve([]),
+                hasNewShopItems(domainId, 48),
+            ]);
+            this.response.body = { count: awards.length, hasNew };
+        } catch {
+            this.response.body = { count: 0, hasNew: false };
+        }
+    }
+}
+
+class DtojShopClaimHandler extends DtojDataHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const uid = this.user?._id ? Number(this.user._id) : 0;
+        if (!uid) {
+            this.response.redirect = `${this.url('dtoj_shop')}?err=login_required`;
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const awardId = clip(body.awardId, 120);
+        const itemId = clip(body.itemId, 64);
+        const studentNote = clip(body.studentNote, 200);
+        if (awardId === '__preview__') {
+            this.response.redirect = `${this.url('dtoj_shop')}?preview_award=1&err=preview_mode`;
+            return;
+        }
+        if (!awardId || !itemId) {
+            this.response.redirect = `${this.url('dtoj_shop')}?err=invalid_params`;
+            return;
+        }
+        try {
+            await createClaim(domainId, uid, this.user.uname || `User#${uid}`, awardId, itemId, studentNote);
+            this.response.redirect = `${this.url('dtoj_shop')}?claimed=1`;
+        } catch {
+            this.response.redirect = `${this.url('dtoj_shop')}?err=claim_failed`;
+        }
+    }
+}
+
+class DtojShopClaimCancelHandler extends DtojDataHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const uid = this.user?._id ? Number(this.user._id) : 0;
+        if (!uid) {
+            this.response.redirect = `${this.url('dtoj_shop')}?err=login_required`;
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const claimId = clip(body.claimId, 64);
+        if (!claimId) {
+            this.response.redirect = `${this.url('dtoj_shop')}?err=invalid_params`;
+            return;
+        }
+        try {
+            const cancelled = await cancelUserPendingClaim(domainId, uid, claimId);
+            this.response.redirect = cancelled
+                ? `${this.url('dtoj_shop')}?ok=claim_cancelled`
+                : `${this.url('dtoj_shop')}?err=cancel_failed`;
+        } catch {
+            this.response.redirect = `${this.url('dtoj_shop')}?err=cancel_failed`;
+        }
+    }
+}
+
+class DtojShopEditHandler extends DtojDataHandler {
+    async get() {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const domainId = String(this.args.domainId || 'system');
+        const [config, items] = await Promise.all([
+            loadShopConfig(domainId),
+            listShopItems(domainId),
+        ]);
+        const maskedProvider = maskProviderConfig(config.provider);
+        const tierNameMap = new Map(config.tiers.map((t) => [t.id, t.name]));
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const okKey = clip(query.ok, 30);
+        const syncedCount = Number(query.n);
+        const flashSuccess = okKey === 'synced' && Number.isFinite(syncedCount)
+            ? `商品同步已完成，共同步 ${syncedCount} 件商品。`
+            : okKey === 'preset_synced' && Number.isFinite(syncedCount)
+                ? `已套用中小学生热门预设并同步 ${syncedCount} 件商品。`
+                : okKey === 'config_synced' && Number.isFinite(syncedCount)
+                    ? `档位配置已保存，并已自动同步 ${syncedCount} 条商品记录。`
+                    : okKey === 'reset_synced' && Number.isFinite(syncedCount)
+                        ? `已清空非置顶 API 缓存并重新同步 ${syncedCount} 条商品记录。`
+                        : (FLASH_SUCCESS_MAP[okKey] || '');
+        const flashError = FLASH_ERROR_MAP[clip(query.err, 30)] || '';
+
+        this.view('dtoj_shop_edit', {
+            pageName: 'dtoj_shop_edit',
+            config: {
+                tiers: config.tiers.map((t) => ({ ...t, categoriesText: t.categories.join(', ') })),
+                provider: maskedProvider,
+                excludeUids: config.excludeUids,
+            },
+            studentCategoryGroups: STUDENT_CATEGORY_GROUPS,
+            hasAppSecret: maskedProvider.hasSecret,
+            excludeUidsText: config.excludeUids.join(', '),
+            items: items.map((it) => ({
+                ...it,
+                _id: String(it._id),
+                tierName: tierNameMap.get(it.tierId) || it.tierId,
+            })),
+            flashSuccess,
+            flashError,
+        });
+    }
+
+    async post() {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const action = clip(body.action, 30);
+        const editUrl = this.url('dtoj_shop_edit');
+
+        try {
+            if (action === 'save_config') {
+                const current = await loadShopConfig(domainId);
+                const nextConfig: ShopConfig = {
+                    tiers: parseTiersFromBody(body, current.tiers),
+                    provider: current.provider,
+                    excludeUids: parseExcludeUids(body.excludeUids),
+                };
+                await saveShopConfig(domainId, nextConfig);
+                if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
+                    const res = await syncShopProducts(domainId, nextConfig);
+                    this.response.redirect = res.error
+                        ? `${editUrl}?err=sync_failed`
+                        : `${editUrl}?ok=config_synced&n=${res.synced}`;
+                    return;
+                }
+                this.response.redirect = `${editUrl}?ok=config_saved`;
+                return;
+            }
+
+            if (action === 'apply_student_preset') {
+                const current = await loadShopConfig(domainId);
+                const nextConfig: ShopConfig = {
+                    ...current,
+                    tiers: getDefaultShopTiers(),
+                };
+                await saveShopConfig(domainId, nextConfig);
+                if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
+                    const res = await resetAndSyncShopProducts(domainId, nextConfig);
+                    this.response.redirect = res.error
+                        ? `${editUrl}?err=sync_failed`
+                        : `${editUrl}?ok=preset_synced&n=${res.synced}`;
+                    return;
+                }
+                this.response.redirect = `${editUrl}?ok=preset_applied`;
+                return;
+            }
+
+            if (action === 'save_provider') {
+                const current = await loadShopConfig(domainId);
+                const rawType = clip(body.providerType, 20);
+                const type: ShopProviderType = (rawType === 'dataoke' || rawType === 'jd_union') ? rawType : 'none';
+                const rawSecret = clip(body.appSecret, 200);
+                const rawMax = String(body.maxItemsPerCategory ?? '').trim();
+                const parsedMax = rawMax === '' ? 12 : Math.floor(Number(rawMax));
+                const maxItemsPerCategory = (Number.isFinite(parsedMax) && parsedMax >= 0) ? parsedMax : 12;
+                const nextConfig: ShopConfig = {
+                    ...current,
+                    provider: {
+                        ...current.provider,
+                        type,
+                        appKey: clip(body.appKey, 120),
+                        appSecret: rawSecret || current.provider.appSecret,
+                        pid: clip(body.pid, 120),
+                        enabled: body.enabled === '1' || body.enabled === 'on' || body.enabled === true,
+                        maxItemsPerCategory,
+                    },
+                };
+                await saveShopConfig(domainId, nextConfig);
+                if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
+                    const res = await syncShopProducts(domainId, nextConfig);
+                    this.response.redirect = res.error
+                        ? `${editUrl}?err=sync_failed`
+                        : `${editUrl}?ok=synced&n=${res.synced}`;
+                    return;
+                }
+                this.response.redirect = `${editUrl}?ok=provider_saved`;
+                return;
+            }
+
+            if (action === 'sync_now') {
+                const res = await syncShopProducts(domainId);
+                this.response.redirect = res.error
+                    ? `${editUrl}?err=sync_failed`
+                    : `${editUrl}?ok=synced&n=${res.synced}`;
+                return;
+            }
+
+            if (action === 'reset_sync') {
+                const res = await resetAndSyncShopProducts(domainId);
+                this.response.redirect = res.error
+                    ? `${editUrl}?err=sync_failed`
+                    : `${editUrl}?ok=reset_synced&n=${res.synced}`;
+                return;
+            }
+
+            if (action === 'add_item') {
+                const price = Number(body.price);
+                const title = clip(body.title, 80);
+                const image = clip(body.image, 500);
+                const link = clip(body.link, 500);
+                if (!title || !Number.isFinite(price) || price <= 0 || !/^https?:\/\//.test(image) || !/^https?:\/\//.test(link)) {
+                    this.response.redirect = `${editUrl}?err=invalid_item`;
+                    return;
+                }
+                await upsertManualItem(domainId, {
+                    tierId: clip(body.tierId, 32),
+                    category: clip(body.category, 20) || '精选',
+                    platform: body.platform === 'jd' ? 'jd' : 'taobao',
+                    title,
+                    price,
+                    image,
+                    link,
+                    pinned: body.pinned === '1' || body.pinned === 'on' || body.pinned === true,
+                });
+                this.response.redirect = `${editUrl}?ok=item_added`;
+                return;
+            }
+
+            if (action === 'toggle_pin') {
+                await togglePinShopItem(domainId, clip(body.itemId, 64));
+                this.response.redirect = `${editUrl}?ok=item_pinned`;
+                return;
+            }
+
+            if (action === 'delete_item') {
+                await deleteShopItem(domainId, clip(body.itemId, 64));
+                this.response.redirect = `${editUrl}?ok=item_deleted`;
+                return;
+            }
+
+            this.response.redirect = `${editUrl}?err=invalid_params`;
+        } catch {
+            this.response.redirect = `${editUrl}?err=action_failed`;
+        }
+    }
+}
+
+class DtojShopClaimsHandler extends DtojDataHandler {
+    async get() {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const domainId = String(this.args.domainId || 'system');
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const selectedMonth = parseMonthParam(query.month, getPreviousMonthKey());
+        const statusFilter = parseStatusFilter(query.status);
+
+        const [monthAwards, claims] = await Promise.all([
+            getMonthAwards(domainId, selectedMonth),
+            listDomainClaims(domainId, statusFilter ? { status: statusFilter } : undefined),
+        ]);
+
+        const statusFilters = [
+            { value: '', label: '全部' },
+            { value: 'pending', label: '待采购' },
+            { value: 'ordered', label: '已下单' },
+            { value: 'fulfilled', label: '已发放' },
+            { value: 'cancelled', label: '已取消' },
+        ];
+
+        this.view('dtoj_shop_claims', {
+            pageName: 'dtoj_shop_claims',
+            selectedMonth,
+            statusFilter,
+            statusFilters,
+            monthAwards: monthAwards.map(formatAwardView),
+            claims: claims.map(formatClaimView),
+            flashSuccess: FLASH_SUCCESS_MAP[clip(query.ok, 30)] || '',
+            flashError: FLASH_ERROR_MAP[clip(query.err, 30)] || '',
+        });
+    }
+
+    async post() {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const action = clip(body.action, 30);
+        const month = parseMonthParam(body.month, getPreviousMonthKey());
+        const statusFilter = parseStatusFilter(body.statusFilter);
+        const baseQs = `month=${encodeURIComponent(month)}&status=${encodeURIComponent(statusFilter)}`;
+        const claimsUrl = this.url('dtoj_shop_claims');
+
+        try {
+            if (action === 'update_claim') {
+                const claimId = clip(body.claimId, 64);
+                const status = parseStatusFilter(body.status);
+                if (!claimId || !status) {
+                    this.response.redirect = `${claimsUrl}?${baseQs}&err=invalid_params`;
+                    return;
+                }
+                await updateClaimStatus(domainId, claimId, {
+                    status,
+                    trackingNo: clip(body.trackingNo, 80),
+                    adminNote: clip(body.adminNote, 200),
+                });
+                this.response.redirect = `${claimsUrl}?${baseQs}&ok=claim_updated`;
+                return;
+            }
+
+            if (action === 'settle_month') {
+                const config = await loadShopConfig(domainId);
+                const force = body.force === '1' || body.force === 'on' || body.force === true;
+                await settleMonthAwards(domainId, month, config.tiers, config.excludeUids, { force });
+                this.response.redirect = `${claimsUrl}?${baseQs}&ok=month_settled`;
+                return;
+            }
+
+            if (action === 'revoke_award') {
+                const targetUid = Math.floor(Number(body.targetUid) || 0);
+                if (!targetUid) {
+                    this.response.redirect = `${claimsUrl}?${baseQs}&err=invalid_params`;
+                    return;
+                }
+                const config = await loadShopConfig(domainId);
+                await revokeAwardAndPromote(domainId, month, targetUid, config.tiers, config.excludeUids);
+                this.response.redirect = `${claimsUrl}?${baseQs}&ok=award_revoked`;
+                return;
+            }
+
+            this.response.redirect = `${claimsUrl}?${baseQs}&err=invalid_params`;
+        } catch {
+            this.response.redirect = `${claimsUrl}?${baseQs}&err=action_failed`;
+        }
+    }
+}
+
 class DtojThemeHandler extends DtojPlaceHandler {
     place = 'theme';
     pageName = 'dtoj_theme';
 }
+
 class DtojCardHandler extends DtojPlaceHandler {
     place = 'card';
     pageName = 'dtoj_card';
@@ -27,14 +688,28 @@ class DtojCardHandler extends DtojPlaceHandler {
 const titles = {
     dtoj_place: '说明',
     dtoj_shop: '神秘商店',
+    dtoj_shop_edit: '配置商店橱窗',
+    dtoj_shop_claims: '发奖核销台',
     dtoj_theme: '主题商店',
     dtoj_card: '闪卡',
 };
 
 export async function apply(ctx: Context) {
     ctx.Route('dtoj_shop', '/coin/shop', DtojShopHandler);
+    ctx.Route('dtoj_shop_award_badge', '/coin/shop/award-badge', DtojShopAwardBadgeHandler);
+    ctx.Route('dtoj_shop_claim', '/coin/shop/claim', DtojShopClaimHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_shop_claim_cancel', '/coin/shop/claim/cancel', DtojShopClaimCancelHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_shop_edit', '/coin/shop/edit', DtojShopEditHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_shop_claims', '/coin/shop/claims', DtojShopClaimsHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_theme', '/coin/theme', DtojThemeHandler);
     ctx.Route('dtoj_card', '/coin/cards', DtojCardHandler);
+
+    registerMonthlySettlementJob(ctx, async (domainId) => {
+        const config = await loadShopConfig(domainId);
+        return { tiers: config.tiers, excludeUids: config.excludeUids };
+    });
+    registerProductSyncJob(ctx);
+
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, titles);
     }

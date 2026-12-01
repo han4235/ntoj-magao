@@ -110,12 +110,12 @@
   }
   /* 站内消息未读：挂在入口右上角的一枚计数角标。
      必须绝对定位 —— 它是活的，收到消息随时会冒出来，留在流里会让后面几个导航项跟着左右跳。
-     空档交给 :has 预留，角标就不会压到「站内消息」四个字上。 */
-  .nav__list-item:has(.dtoj-nav-dot) > .nav__item { padding-right: 34px; }
+     不额外撑大右侧 padding，保持「站内消息」胶囊宽度、文字居中与顶部高亮条和其他导航项完全一致。 */
   .dtoj-nav-dot {
     position: absolute;
-    top: 5px;
-    right: 5px;
+    top: 4px;
+    right: -2px;
+    pointer-events: none;
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -488,7 +488,7 @@
     {% if item.name == 'dtoj_joycode' %}<span class="dtoj-joycode-title">{% for letter in item.args.displayName %}<span class="dtoj-joycode-letter">{{ letter }}</span>{% endfor %}</span>{% else %}{{ _(item.displayName or item.name) }}{% endif %}
   </a>
   {%- else -%}
-  <a href="{{ url(item.name, item.args, query=item.args.query(handler) if typeof(item.args.query) == 'function' else item.args.query or {}) }}" class="nav__item{% if page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
+  <a href="{{ url(item.name, item.args, query=item.args.query(handler) if typeof(item.args.query) == 'function' else item.args.query or {}) }}"{% if item.name == 'dtoj_shop' %} id="dtoj-nav-shop"{% endif %} class="nav__item{% if page_name.startsWith(item.args.prefix) %} nav--active{% endif %}">
     {{ _(item.displayName or item.name) }}{% if isMsg %}<span class="dtoj-nav-dot{{ '' if navDot else ' is-empty' }}" id="dtoj-nav-unread">{{ navDot }}</span>{% endif %}
   </a>
   {%- endif -%}
@@ -528,7 +528,7 @@
             </a>
           </div>
         </li>
-        {% elif item.name != 'homework_main' and (item.name != 'contest_main' or not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)) and item.name != 'discussion_main' and item.name != 'dtoj_shop' %}
+        {% elif item.name != 'homework_main' and (item.name != 'contest_main' or not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)) and item.name != 'discussion_main' %}
         {{ nav_item(item) }}
         {% endif %}
       {% endif %}{%- endfor -%}
@@ -625,8 +625,8 @@
             </a>
           </li>
           <li class="menu__seperator"></li>
-          <li class="menu__item dtoj-nav-drop{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_wiki') %} is-on{% endif %}">
-            <button type="button" class="menu__link dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_shop') or page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-community-user">
+          <li class="menu__item dtoj-nav-drop{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_wiki') %} is-on{% endif %}">
+            <button type="button" class="menu__link dtoj-nav-drop-btn{% if page_name.startsWith('dtoj_community') or page_name.startsWith('dtoj_discuss') or page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" aria-expanded="false" aria-controls="dtoj-nav-community-user">
               社区 <span class="dtoj-nav-caret" aria-hidden="true"></span>
             </button>
             <div class="dtoj-nav-panel dtoj-user-dropdown__panel" id="dtoj-nav-community-user" hidden>
@@ -639,9 +639,6 @@
               </a>
               <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_wiki') %} is-on{% endif %}" href="{{ url('wiki_main') }}">
                 <strong>Wiki</strong><small>浏览本地教程与知识文章</small>
-              </a>
-              <a class="dtoj-nav-link{% if page_name.startsWith('dtoj_shop') %} is-on{% endif %}" href="{{ url('dtoj_shop') }}">
-                <strong>神秘商店</strong><small>查看商品与订单</small>
               </a>
             </div>
           </li>
@@ -877,5 +874,77 @@
     });
 
     connect();
+  }());
+</script>
+<style>
+  .dtoj-shop-nav-dot {
+    position: absolute;
+    top: 11px;
+    right: 4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ef4444;
+    pointer-events: none;
+    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75);
+    animation: dtoj-shop-blink 1.4s ease-in-out infinite;
+  }
+  #menu-nav-more .dtoj-shop-nav-dot {
+    position: static;
+    display: inline-block;
+    margin-left: 6px;
+    vertical-align: middle;
+  }
+  @keyframes dtoj-shop-blink {
+    0%, 100% {
+      opacity: 1;
+      transform: scale(1);
+      box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75);
+    }
+    50% {
+      opacity: 0.45;
+      transform: scale(0.88);
+      box-shadow: 0 0 0 6px rgba(239, 68, 68, 0);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-shop-nav-dot { animation: none; }
+  }
+</style>
+<script>
+  (function () {
+    var CACHE_KEY = 'dtoj_shop_nav_badge_v2';
+    var TTL_MS = 60000;
+    function renderBadge(count, hasNew) {
+      if (!(count > 0) && !hasNew) return;
+      var shopNav = document.getElementById('dtoj-nav-shop') || document.querySelector('a.nav__item[href*="/coin/shop"]');
+      if (shopNav && !shopNav.querySelector('.dtoj-shop-nav-dot')) {
+        var dot = document.createElement('span');
+        dot.className = 'dtoj-shop-nav-dot';
+        var label = count > 0 ? '你有待领取的月度奖品' : '神秘商店有新品上架';
+        dot.setAttribute('aria-label', label);
+        dot.setAttribute('title', label);
+        shopNav.appendChild(dot);
+      }
+    }
+    try {
+      var raw = sessionStorage.getItem(CACHE_KEY);
+      if (raw) {
+        var cached = JSON.parse(raw);
+        if (cached && typeof cached.count === 'number' && typeof cached.hasNew === 'boolean' && (Date.now() - cached.ts) < TTL_MS) {
+          renderBadge(cached.count, cached.hasNew);
+          return;
+        }
+      }
+    } catch (e) {}
+    fetch('{{ url("dtoj_shop_award_badge") }}', { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (data) {
+        var count = (data && typeof data.count === 'number') ? data.count : 0;
+        var hasNew = Boolean(data && data.hasNew);
+        try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ count: count, hasNew: hasNew, ts: Date.now() })); } catch (e) {}
+        renderBadge(count, hasNew);
+      })
+      .catch(function () {});
   }());
 </script>

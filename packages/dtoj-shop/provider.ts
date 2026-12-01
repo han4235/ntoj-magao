@@ -1,0 +1,629 @@
+import crypto from 'node:crypto';
+import { Context, db } from 'hydrooj';
+import { loadShopConfig, saveShopConfig, ShopConfig, ShopProviderConfig } from './config';
+import { cleanupApiItems, clearUnpinnedApiItems, ShopPlatform, upsertApiItems } from './store';
+
+export interface ProviderItem {
+    externalId: string;
+    platform: ShopPlatform;
+    title: string;
+    price: number;
+    sales: number;
+    image: string;
+    link: string;
+    category: string;
+}
+
+export interface FetchHotItemsParams {
+    keyword: string;
+    minPrice: number;
+    maxPrice: number;
+    limit: number;
+}
+
+export interface ShopProductProvider {
+    readonly platform: ShopPlatform;
+    fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]>;
+}
+
+const FETCH_TIMEOUT_MS = 8000;
+const DAILY_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_ITEMS_PER_CATEGORY = 12;
+const UNLIMITED_FETCH_LIMIT = 100;
+
+const K12_BLACKLIST_RE = /(电饭煲|电饭锅|空气炸锅|炒锅|平底锅|油烟机|洗衣机|冰箱|空调|扫地|拖把|微波炉|破壁机|电热水壶|烧水壶|养生壶|插座|插线板|排插|内衣|秋衣|秋裤|保暖衣|文胸|内裤|袜子|拖鞋|睡衣|丝袜|女鞋|男鞋|中老年|送长辈|奶粉|纸尿裤|尿不湿|拉拉裤|新生儿|婴幼儿|婴儿|宝宝|满月|连体衣|哈衣|爬服|奶瓶|安抚奶嘴|卫生巾|护垫|烟|酒|茅台|白酒|啤酒|红酒|医药|保健品|褪黑素|钙片|鱼油|洗洁精|洗衣液|柔顺剂|洗发水|沐浴露|牙膏|抽纸|卷纸|卫生纸|垃圾袋|猫粮|狗粮|猫砂|宠物|生鲜|猪肉|牛肉|鸡蛋|大米|食用油|酱油|蚝油|调料|燕麦片|麦片|机油|轮胎|汽车|监控|摄像头)/i;
+
+const BLOCKED_CID1_NAMES = new Set<string>([
+    '母婴', '家用电器', '厨具', '粮油调味', '生鲜', '水饮冲调', '传统滋补',
+    '营养保健', '医药', '医疗保健', '个人护理', '美妆护肤', '家庭清洁/纸品',
+    '宠物生活', '宠物健康', '汽车用品', '摩托车/电动车', '家装建材', '家具',
+    '服饰内衣', '鞋靴', '农资园艺', '工业品', '五金/工具', '酒类',
+    '二手商品', '本地生活/旅游出行',
+]);
+
+const STANDARD_CHANNELS: Record<string, number[]> = {
+    外设数码: [24, 23, 109, 22, 41],
+    图书读物: [30, 31, 129, 153, 210, 22],
+    文具水杯: [40, 109, 315, 22, 238, 15, 32],
+    益智潮玩: [26, 22, 32, 33, 41],
+    运动户外: [22, 33, 41, 1, 108, 153],
+    休闲零食: [4, 1, 10, 33, 315, 25],
+};
+
+const CUSTOM_KEYWORD_CHANNELS = [24, 23, 26, 30, 40, 109, 315, 4, 22, 33];
+
+const CUSTOM_SYNONYMS: Record<string, string[]> = {
+    机械键盘: ['机械键盘', '键盘'],
+    电竞鼠标: ['电竞鼠标', '游戏鼠标', '无线鼠标'],
+    蓝牙耳机: ['蓝牙耳机', '耳机', '耳麦'],
+    护眼台灯: ['护眼台灯', '护眼灯', '台灯'],
+    拼装积木: ['拼装积木', '积木', '乐高'],
+    盲盒手办: ['盲盒', '手办', '潮玩'],
+    磁力魔方: ['磁力魔方', '魔方'],
+    保温水杯: ['保温杯', '保温水杯', '水杯'],
+    护脊书包: ['护脊书包', '书包', '双肩包'],
+    零食大礼包: ['零食大礼包', '零食礼盒'],
+};
+
+const STATIONERY_CUP_WHITELIST_CID1 = new Set<string>(['生活日用', '灯饰照明', '箱包皮具', '厨具']);
+
+function getChannelsForCategory(keyword: string): number[] {
+    const kw = keyword.trim();
+    return STANDARD_CHANNELS[kw] || CUSTOM_KEYWORD_CHANNELS;
+}
+
+function matchesJdTaxonomy(keyword: string, row: any): boolean {
+    const kw = keyword.trim();
+    if (!kw || !row || typeof row !== 'object') return false;
+    if (isBlacklistedRow(row)) return false;
+
+    const cid1 = String(row.categoryInfo?.cid1Name || '').trim();
+    const cid2 = String(row.categoryInfo?.cid2Name || '').trim();
+    const cid3 = String(row.categoryInfo?.cid3Name || '').trim();
+    const skuName = String(row.skuName || '').trim();
+    const brandName = String(row.brandName || '').trim();
+    const cid23 = `${cid2} ${cid3}`;
+    const titleAndCid = `${skuName} ${cid2} ${cid3}`;
+
+    if (kw === '外设数码') {
+        if (BLOCKED_CID1_NAMES.has(cid1)) return false;
+        if (/办公用纸|打印纸|打印|硒鼓|墨盒|监控|摄像头|安防|摄像机|插座|插线板|路由器/.test(titleAndCid)) {
+            return false;
+        }
+        if (cid1 === '数码') return true;
+        if (cid1 === '电脑、办公' && /外设产品|游戏设备|电脑配件|电脑整机/.test(cid2)) return true;
+        if (cid1 === '手机通讯' && /手机配件/.test(cid2) && /耳机|耳麦|充电宝|移动电源|音箱|音响|蓝牙|u盘|存储卡/i.test(skuName)) {
+            return true;
+        }
+        return false;
+    }
+
+    if (kw === '图书读物') {
+        return cid1 === '图书';
+    }
+
+    if (kw === '文具水杯') {
+        if (cid1 === '文教文化用品') {
+            return !/打印纸|复印纸|办公用纸|收银纸|热敏纸|点钞机|碎纸机/.test(titleAndCid);
+        }
+        if (cid1 === '电脑、办公' || cid1 === '数码' || cid1 === '图书') return false;
+        if (BLOCKED_CID1_NAMES.has(cid1) && !STATIONERY_CUP_WHITELIST_CID1.has(cid1)) return false;
+        if (cid1 === '厨具' && !/保温杯|水杯|水壶|水具|塑料杯|吸管杯/.test(cid23)) return false;
+        if (/酒具|一次|电热水壶|烧水壶|养生壶|茶具|咖啡|吊灯|吸顶灯|浴霸/.test(titleAndCid)) return false;
+        return /保温杯|水杯|水壶|水具|塑料杯|吸管杯|书包|双肩包|台灯|护眼灯/.test(cid23);
+    }
+
+    if (kw === '益智潮玩') {
+        if (cid1 === '母婴' || BLOCKED_CID1_NAMES.has(cid1)) return false;
+        if (/新生儿|婴幼儿|婴儿|宝宝|早教|摇铃|牙胶|爬行垫|学步|奶瓶|健身架/.test(titleAndCid)) return false;
+        if (cid1 === '玩具乐器') return true;
+        return /潮玩|盲盒|手办|动漫周边|桌游|魔方|积木|拼装模型/.test(cid23);
+    }
+
+    if (kw === '运动户外') {
+        if (cid1 !== '运动户外') return false;
+        return !/鞋靴|内衣|女鞋|男鞋|运动鞋|跑鞋|板鞋|拖鞋|凉鞋/.test(titleAndCid);
+    }
+
+    if (kw === '休闲零食') {
+        if (cid1 !== '休闲食品') return false;
+        return !/中老年|送长辈|燕麦|代餐|酒|槟榔/.test(titleAndCid);
+    }
+
+    // Custom non-standard keyword: strict exact match only, zero macro-group fallback
+    if (BLOCKED_CID1_NAMES.has(cid1)) return false;
+    const kwLower = kw.toLowerCase();
+    const matchers = CUSTOM_SYNONYMS[kw] || CUSTOM_SYNONYMS[kwLower] || [kwLower];
+    const target = `${skuName} ${brandName} ${cid2} ${cid3}`.toLowerCase();
+    return matchers.some((m) => target.includes(m.toLowerCase()));
+}
+
+function buildRowHaystack(row: any): string {
+    return [
+        row?.skuName,
+        row?.dtitle,
+        row?.title,
+        row?.brandName,
+        row?.categoryInfo?.cid1Name,
+        row?.categoryInfo?.cid2Name,
+        row?.categoryInfo?.cid3Name,
+    ].filter(Boolean).join(' ').toLowerCase();
+}
+
+export function isBlacklistedText(text: string): boolean {
+    return K12_BLACKLIST_RE.test(String(text || ''));
+}
+
+function isBlacklistedRow(row: any): boolean {
+    return isBlacklistedText(buildRowHaystack(row));
+}
+
+let dailySyncTimer: NodeJS.Timeout | null = null;
+
+function md5Upper(input: string): string {
+    return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
+}
+
+function normalizeImageUrl(raw: unknown): string {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    if (s.startsWith('//')) return `https:${s}`;
+    return /^https?:\/\//i.test(s) ? s : '';
+}
+
+function normalizeLinkUrl(raw: unknown): string {
+    const s = String(raw ?? '').trim();
+    if (!s) return '';
+    if (s.startsWith('//')) return `https:${s}`;
+    return /^https?:\/\//i.test(s) ? s : '';
+}
+
+async function fetchJsonWithTimeout(url: string, init?: RequestInit): Promise<any> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+        const res = await fetch(url, { ...init, signal: controller.signal });
+        if (!res.ok) {
+            throw new Error(`HTTP ${res.status} ${res.statusText}`);
+        }
+        return await res.json();
+    } catch (err: any) {
+        if (err?.name === 'AbortError') {
+            throw new Error(`请求超时（>${FETCH_TIMEOUT_MS / 1000}s）`);
+        }
+        throw err;
+    } finally {
+        clearTimeout(timer);
+    }
+}
+
+export class DataokeProvider implements ShopProductProvider {
+    readonly platform: ShopPlatform = 'taobao';
+
+    constructor(
+        private readonly appKey: string,
+        private readonly appSecret: string,
+        private readonly pid?: string,
+    ) {}
+
+    private sign(params: Record<string, string>): string {
+        const sorted = Object.keys(params)
+            .filter((k) => params[k] !== '' && params[k] !== undefined)
+            .sort()
+            .map((k) => `${k}=${params[k]}`)
+            .join('&');
+        return md5Upper(`${sorted}&key=${this.appSecret}`);
+    }
+
+    async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
+        if (!this.appKey || !this.appSecret) {
+            throw new Error('大淘客凭据未配置（缺少 appKey 或 appSecret）');
+        }
+
+        const queryParams: Record<string, string> = {
+            appKey: this.appKey,
+            version: 'v2.1.2',
+            pageId: '1',
+            pageSize: String(Math.min(Math.max(params.limit * 2, 20), 50)),
+            keyWords: params.keyword,
+            priceLowerLimit: String(params.minPrice),
+            priceUpperLimit: String(params.maxPrice),
+            sort: '2',
+        };
+        if (this.pid) queryParams.pid = this.pid;
+        queryParams.sign = this.sign(queryParams);
+
+        const qs = new URLSearchParams(queryParams).toString();
+        const url = `https://openapi.dataoke.com/api/goods/get-dtk-search-goods?${qs}`;
+        const json = await fetchJsonWithTimeout(url);
+
+        if (json?.code !== 0) {
+            throw new Error(`大淘客接口返回错误：${json?.msg || `code=${json?.code}`}`);
+        }
+
+        const list = Array.isArray(json?.data?.list) ? json.data.list : [];
+        const items: ProviderItem[] = [];
+        for (const row of list) {
+            if (!row || typeof row !== 'object') continue;
+            if (isBlacklistedRow(row)) continue;
+            const externalId = String(row.goodsId || row.id || '').trim();
+            const title = String(row.dtitle || row.title || '').trim();
+            const price = Number(row.actualPrice ?? row.originalPrice ?? NaN);
+            const sales = Math.max(0, Math.floor(Number(row.monthSales ?? 0) || 0));
+            const image = normalizeImageUrl(row.mainPic || row.marketingMainPic);
+            const link = normalizeLinkUrl(
+                row.itemLink || (externalId ? `https://detail.tmall.com/item.htm?id=${encodeURIComponent(externalId)}` : ''),
+            );
+            if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
+            if (price < params.minPrice || price > params.maxPrice) continue;
+            items.push({
+                externalId,
+                platform: 'taobao',
+                title,
+                price: Math.round(price * 100) / 100,
+                sales,
+                image,
+                link,
+                category: params.keyword,
+            });
+        }
+
+        return items
+            .sort((a, b) => b.sales - a.sales)
+            .slice(0, params.limit);
+    }
+}
+
+export class JdUnionProvider implements ShopProductProvider {
+    readonly platform: ShopPlatform = 'jd';
+    private goodsQueryForbidden = false;
+    private jingfenCache = new Map<number, any[]>();
+    private jingfenChannelErrors = new Map<number, string>();
+
+    constructor(
+        private readonly appKey: string,
+        private readonly appSecret: string,
+        private readonly pid?: string,
+    ) {}
+
+    private sign(params: Record<string, string>): string {
+        const concat = Object.keys(params)
+            .sort()
+            .map((k) => `${k}${params[k]}`)
+            .join('');
+        return md5Upper(`${this.appSecret}${concat}${this.appSecret}`);
+    }
+
+    private formatTimestamp(date: Date): string {
+        const pad = (n: number) => String(n).padStart(2, '0');
+        const utc8 = new Date(date.getTime() + 8 * 3600 * 1000);
+        return `${utc8.getUTCFullYear()}-${pad(utc8.getUTCMonth() + 1)}-${pad(utc8.getUTCDate())} `
+            + `${pad(utc8.getUTCHours())}:${pad(utc8.getUTCMinutes())}:${pad(utc8.getUTCSeconds())}`;
+    }
+
+    private async callJdApi(method: string, payload: Record<string, unknown>, respKey: string): Promise<any> {
+        const sysParams: Record<string, string> = {
+            method,
+            app_key: this.appKey,
+            timestamp: this.formatTimestamp(new Date()),
+            format: 'json',
+            v: '1.0',
+            sign_method: 'md5',
+            '360buy_param_json': JSON.stringify(payload),
+        };
+        sysParams.sign = this.sign(sysParams);
+
+        const body = new URLSearchParams(sysParams).toString();
+        const json = await fetchJsonWithTimeout('https://api.jd.com/routerjson', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+            body,
+        });
+
+        if (json?.error_response) {
+            throw new Error(`京东联盟接口返回错误：${json.error_response.zh_desc || json.error_response.en_desc || '未知错误'}`);
+        }
+        const respRaw = json?.[respKey]?.queryResult;
+        return typeof respRaw === 'string' ? JSON.parse(respRaw) : respRaw;
+    }
+
+    private extractExternalId(row: any): string {
+        const skuId = String(row?.skuId ?? '').trim();
+        if (/^\d+$/.test(skuId)) return skuId;
+        const name = String(row?.skuName || '').trim();
+        if (!name) return '';
+        const img = normalizeImageUrl(row?.imageInfo?.imageList?.[0]?.url || row?.imageInfo?.whiteImage)
+            .replace(/^https?:\/\//i, '');
+        return `jd_${md5Upper(`${name}|${img}`).slice(0, 24)}`;
+    }
+
+    private mapRows(list: any[], params: FetchHotItemsParams): ProviderItem[] {
+        const items: ProviderItem[] = [];
+        for (const row of list) {
+            if (!row || typeof row !== 'object') continue;
+            if (isBlacklistedRow(row)) continue;
+            const externalId = this.extractExternalId(row);
+            const title = String(row.skuName || '').trim();
+            const price = Number(row.priceInfo?.lowestCouponPrice ?? row.priceInfo?.lowestPrice ?? row.priceInfo?.price ?? NaN);
+            const sales = Math.max(0, Math.floor(Number(row.inOrderCount30Days ?? 0) || 0));
+            const image = normalizeImageUrl(row.imageInfo?.imageList?.[0]?.url || row.imageInfo?.whiteImage);
+            const rawUrl = row.materialUrl ? (String(row.materialUrl).startsWith('http') ? row.materialUrl : `https://${row.materialUrl}`) : '';
+            const link = normalizeLinkUrl(rawUrl || (row.skuId ? `https://item.jd.com/${encodeURIComponent(String(row.skuId))}.html` : ''));
+            if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
+            if (price < params.minPrice || price > params.maxPrice) continue;
+            items.push({
+                externalId,
+                platform: 'jd',
+                title,
+                price: Math.round(price * 100) / 100,
+                sales,
+                image,
+                link,
+                category: params.keyword,
+            });
+        }
+        return items;
+    }
+
+    private async fetchJingfenChannel(eliteId: number): Promise<any[]> {
+        const cached = this.jingfenCache.get(eliteId);
+        if (cached) return cached;
+        const all: any[] = [];
+        const pageSize = 50;
+        for (let pageIndex = 1; pageIndex <= 5; pageIndex++) {
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                const parsed = await this.callJdApi(
+                    'jd.union.open.goods.jingfen.query',
+                    { goodsReq: { eliteId, pageIndex, pageSize, sortName: 'inOrderCount30Days', sort: 'desc' } },
+                    'jd_union_open_goods_jingfen_query_responce',
+                );
+                if (parsed?.code !== 200) {
+                    if (pageIndex === 1) {
+                        this.jingfenChannelErrors.set(
+                            eliteId,
+                            `京东京粉频道(${eliteId})查询失败：${parsed?.message || `code=${parsed?.code}`}`,
+                        );
+                    }
+                    break;
+                }
+                const rows = Array.isArray(parsed?.data) ? parsed.data : [];
+                if (!rows.length) break;
+                all.push(...rows);
+                if (rows.length < pageSize) break;
+            } catch (err: any) {
+                if (pageIndex === 1) {
+                    this.jingfenChannelErrors.set(
+                        eliteId,
+                        `京东京粉频道(${eliteId})请求失败：${err?.message || String(err)}`,
+                    );
+                }
+                break;
+            }
+        }
+        this.jingfenCache.set(eliteId, all);
+        return all;
+    }
+
+    async prefetchChannels(eliteIds: number[], concurrency = 4): Promise<void> {
+        const queue = Array.from(new Set(eliteIds)).filter((id) => !this.jingfenCache.has(id));
+        if (!queue.length) return;
+        const workerCount = Math.min(Math.max(1, concurrency), queue.length);
+        let cursor = 0;
+        const workers = Array.from({ length: workerCount }, async () => {
+            while (cursor < queue.length) {
+                const eliteId = queue[cursor++];
+                // eslint-disable-next-line no-await-in-loop
+                await this.fetchJingfenChannel(eliteId);
+            }
+        });
+        await Promise.all(workers);
+    }
+
+    private async fetchViaJingfen(params: FetchHotItemsParams): Promise<ProviderItem[]> {
+        const eliteIds = getChannelsForCategory(params.keyword);
+        const seen = new Set<string>();
+        const matchedRows: any[] = [];
+        let failedChannels = 0;
+        let firstError = '';
+
+        for (const eliteId of eliteIds) {
+            // eslint-disable-next-line no-await-in-loop
+            const rows = await this.fetchJingfenChannel(eliteId);
+            if (!rows.length && this.jingfenChannelErrors.has(eliteId)) {
+                failedChannels++;
+                if (!firstError) firstError = this.jingfenChannelErrors.get(eliteId) || '';
+            }
+            for (const row of rows) {
+                const skuId = this.extractExternalId(row);
+                if (!skuId || seen.has(skuId)) continue;
+                seen.add(skuId);
+
+                if (matchesJdTaxonomy(params.keyword, row)) {
+                    matchedRows.push(row);
+                }
+            }
+        }
+
+        if (failedChannels === eliteIds.length && firstError) {
+            throw new Error(firstError);
+        }
+
+        return this.mapRows(matchedRows, params)
+            .sort((a, b) => b.sales - a.sales)
+            .slice(0, params.limit);
+    }
+
+    async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
+        if (!this.appKey || !this.appSecret) {
+            throw new Error('京东联盟凭据未配置（缺少 appKey 或 appSecret）');
+        }
+
+        if (!this.goodsQueryForbidden) {
+            const reqPayload: Record<string, unknown> = {
+                goodsReqDTO: {
+                    keyword: params.keyword,
+                    pricefrom: params.minPrice,
+                    priceto: params.maxPrice,
+                    sortName: 'inOrderCount30Days',
+                    sort: 'desc',
+                    pageIndex: 1,
+                    pageSize: Math.min(Math.max(params.limit * 2, 20), 30),
+                    ...(this.pid ? { pid: this.pid } : {}),
+                },
+            };
+            const parsed = await this.callJdApi(
+                'jd.union.open.goods.query',
+                reqPayload,
+                'jd_union_open_goods_query_responce',
+            );
+            if (parsed?.code === 200) {
+                const list = Array.isArray(parsed?.data) ? parsed.data : [];
+                return this.mapRows(list, params)
+                    .sort((a, b) => b.sales - a.sales)
+                    .slice(0, params.limit);
+            }
+            if (parsed?.code === 403 || String(parsed?.message || '').includes('无访问权限')) {
+                this.goodsQueryForbidden = true;
+            } else {
+                throw new Error(`京东联盟查询失败：${parsed?.message || `code=${parsed?.code}`}`);
+            }
+        }
+
+        return this.fetchViaJingfen(params);
+    }
+}
+
+export function createShopProvider(provider: ShopProviderConfig): ShopProductProvider | null {
+    if (!provider.enabled || provider.type === 'none') return null;
+    if (provider.type === 'dataoke') {
+        return new DataokeProvider(provider.appKey, provider.appSecret, provider.pid);
+    }
+    if (provider.type === 'jd_union') {
+        return new JdUnionProvider(provider.appKey, provider.appSecret, provider.pid);
+    }
+    return null;
+}
+
+export async function syncShopProducts(
+    domainId: string,
+    configInput?: ShopConfig,
+    options?: { reset?: boolean },
+): Promise<{ synced: number; error?: string }> {
+    const config = configInput || await loadShopConfig(domainId);
+    const { provider } = config;
+
+    if (!provider.enabled || provider.type === 'none' || !provider.appKey) {
+        return { synced: 0, error: '未启用外部商品数据源或缺少 AppKey' };
+    }
+
+    const client = createShopProvider(provider);
+    if (!client) {
+        return { synced: 0, error: '不支持的商品数据源类型' };
+    }
+
+    if (options?.reset) {
+        await clearUnpinnedApiItems(domainId);
+    }
+
+    if (client instanceof JdUnionProvider) {
+        const eliteIds = new Set<number>();
+        for (const tier of config.tiers) {
+            for (const category of tier.categories) {
+                for (const id of getChannelsForCategory(category)) {
+                    eliteIds.add(id);
+                }
+            }
+        }
+        await client.prefetchChannels(Array.from(eliteIds), 4);
+    }
+
+    const maxPerCategory = typeof provider.maxItemsPerCategory === 'number' && provider.maxItemsPerCategory >= 0
+        ? Math.floor(provider.maxItemsPerCategory)
+        : DEFAULT_MAX_ITEMS_PER_CATEGORY;
+    const fetchLimit = maxPerCategory > 0 ? maxPerCategory : UNLIMITED_FETCH_LIMIT;
+
+    let synced = 0;
+    let succeededBatches = 0;
+    const errors: string[] = [];
+
+    for (const tier of config.tiers) {
+        for (const category of tier.categories) {
+            try {
+                const fetched = await client.fetchHotItems({
+                    keyword: category,
+                    minPrice: tier.minPrice,
+                    maxPrice: tier.maxPrice,
+                    limit: fetchLimit,
+                });
+                succeededBatches++;
+                const items = fetched.slice(0, fetchLimit);
+                if (items.length) {
+                    synced += await upsertApiItems(domainId, tier.id, category, items, maxPerCategory);
+                }
+            } catch (err: any) {
+                errors.push(`${tier.name}/${category}: ${err?.message || String(err)}`);
+            }
+        }
+    }
+
+    if (succeededBatches > 0) {
+        await cleanupApiItems(domainId, config, isBlacklistedText, 7);
+    }
+
+    const error = errors.length ? errors.slice(0, 3).join('；') : undefined;
+    const updatedConfig: ShopConfig = {
+        ...config,
+        provider: {
+            ...provider,
+            lastSyncAt: new Date().toISOString(),
+            lastSyncError: error,
+        },
+    };
+    await saveShopConfig(domainId, updatedConfig);
+
+    return { synced, error };
+}
+
+export async function resetAndSyncShopProducts(
+    domainId: string,
+    configInput?: ShopConfig,
+): Promise<{ synced: number; error?: string }> {
+    return syncShopProducts(domainId, configInput, { reset: true });
+}
+
+export function registerProductSyncJob(ctx: Context): void {
+    if (dailySyncTimer) return;
+
+    const run = async () => {
+        try {
+            const domains = await db.collection('domain')
+                .find({ 'dtojShopConfig.provider.enabled': true } as any)
+                .project({ _id: 1 })
+                .toArray();
+            for (const doc of domains) {
+                const domainId = String(doc._id || '');
+                if (!domainId) continue;
+                try {
+                    await syncShopProducts(domainId);
+                } catch (err) {
+                    console.error('[dtoj-shop] daily product sync failed for domain:', domainId, err);
+                }
+            }
+        } catch (err) {
+            console.error('[dtoj-shop] daily product sync scan failed:', err);
+        }
+    };
+
+    dailySyncTimer = setInterval(() => {
+        void run();
+    }, DAILY_SYNC_INTERVAL_MS);
+    dailySyncTimer.unref();
+
+    (ctx as any)?.on?.('dispose', () => {
+        if (dailySyncTimer) {
+            clearInterval(dailySyncTimer);
+            dailySyncTimer = null;
+        }
+    });
+}

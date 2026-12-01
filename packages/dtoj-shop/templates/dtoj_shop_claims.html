@@ -1,0 +1,227 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .shop-claims-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .shop-claims-nav { display: flex; gap: 10px; flex-wrap: wrap; }
+  .shop-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 700;
+    text-decoration: none; cursor: pointer; border: 1px solid var(--line);
+    background: #fff; color: var(--ink);
+  }
+  .shop-btn:hover { border-color: var(--brand); color: var(--brand-deep); }
+  .shop-btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .shop-btn--primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+  .shop-btn--danger { color: #b91c1c; border-color: #fecaca; background: #fff; }
+  .shop-btn--danger:hover { background: #fef2f2; border-color: #ef4444; color: #991b1b; }
+  .shop-btn--sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+  .shop-flash { padding: 12px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; }
+  .shop-flash--ok { background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; }
+  .shop-flash--err { background: #fef2f2; border: 1px solid #fecaca; color: #991b1b; }
+
+  .shop-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .shop-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; }
+  .shop-filter-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .shop-filter-pill {
+    padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: #fff; color: var(--muted); font-size: 12px; font-weight: 700; text-decoration: none;
+  }
+  .shop-filter-pill.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
+
+  .shop-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+  .shop-status--available, .shop-status--pending { background: #fef3c7; color: #92400e; }
+  .shop-status--claimed, .shop-status--ordered { background: #dbeafe; color: #1e40af; }
+  .shop-status--fulfilled { background: #dcfce7; color: #166534; }
+  .shop-status--expired, .shop-status--cancelled, .shop-status--revoked { background: #f1f5f9; color: #64748b; }
+
+  .shop-claim-form { display: flex; flex-direction: column; gap: 6px; min-width: 220px; }
+  .shop-claim-form input, .shop-claim-form select {
+    padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 12px; background: #fff;
+  }
+  .shop-claim-form__row { display: flex; gap: 6px; align-items: center; }
+  .shop-month-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
+  .shop-month-bar input[type="month"] { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
+  .shop-inline-form { display: inline-flex; gap: 8px; align-items: center; }
+</style>
+
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head">
+        <div class="shop-claims-head">
+          <div>
+            <h1>发奖核销台</h1>
+            <p>核对学生申领记录、一键跳转淘宝/京东采购并录入快递单号；按月查看或调整获奖快照。</p>
+          </div>
+          <div class="shop-claims-nav">
+            <a class="shop-btn" href="{{ url('dtoj_shop') }}">返回神秘商店</a>
+            <a class="shop-btn" href="{{ url('dtoj_shop_edit') }}">配置橱窗与同步</a>
+          </div>
+        </div>
+      </header>
+
+      {% if flashSuccess %}
+      <div class="shop-flash shop-flash--ok">{{ flashSuccess }}</div>
+      {% endif %}
+      {% if flashError %}
+      <div class="shop-flash shop-flash--err">{{ flashError }}</div>
+      {% endif %}
+
+      <section class="dtoj-sheet dtoj-sheet-pad">
+        <div class="shop-section-head">
+          <h2>1. 学生领奖申领列表（{{ claims.length }}）</h2>
+          <div class="shop-filter-bar">
+            {% for opt in statusFilters %}
+            <a class="shop-filter-pill{% if statusFilter == opt.value %} is-active{% endif %}"
+               href="{{ url('dtoj_shop_claims') }}?month={{ selectedMonth }}&status={{ opt.value }}">{{ opt.label }}</a>
+            {% endfor %}
+          </div>
+        </div>
+
+        {% if claims.length %}
+        <div class="dtoj-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>月份 / 学生</th>
+                <th>申领商品</th>
+                <th>学生备注</th>
+                <th>当前状态</th>
+                <th>核销操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in claims %}
+              <tr>
+                <td>
+                  <div><strong>{{ c.month }}</strong></div>
+                  <div><a href="{{ url('user_detail', { uid: c.uid }) }}">{{ c.uname }}</a> <span class="dtoj-muted">#{{ c.uid }}</span></div>
+                  <div class="dtoj-muted" style="font-size:12px;">{{ c.createdAtText }}</div>
+                </td>
+                <td>
+                  <div><strong>{{ c.itemTitle }}</strong></div>
+                  <div style="font-size:12px;margin:2px 0 6px;">¥{{ c.itemPrice }} · {% if c.itemPlatform == 'jd' %}京东{% else %}淘宝{% endif %}</div>
+                  <a class="shop-btn shop-btn--sm" href="{{ c.itemLink }}" target="_blank" rel="noopener noreferrer">
+                    去{% if c.itemPlatform == 'jd' %}京东{% else %}淘宝{% endif %}采购 ↗
+                  </a>
+                </td>
+                <td style="max-width:200px;word-break:break-word;">{{ c.studentNote or '—' }}</td>
+                <td><span class="shop-status shop-status--{{ c.status }}">{{ c.statusLabel }}</span></td>
+                <td>
+                  <form method="post" class="shop-claim-form">
+                    <input type="hidden" name="action" value="update_claim">
+                    <input type="hidden" name="claimId" value="{{ c._id }}">
+                    <input type="hidden" name="month" value="{{ selectedMonth }}">
+                    <input type="hidden" name="statusFilter" value="{{ statusFilter }}">
+                    <div class="shop-claim-form__row">
+                      <select name="status">
+                        <option value="pending" {% if c.status == 'pending' %}selected{% endif %}>待采购</option>
+                        <option value="ordered" {% if c.status == 'ordered' %}selected{% endif %}>已下单</option>
+                        <option value="fulfilled" {% if c.status == 'fulfilled' %}selected{% endif %}>已发放</option>
+                        <option value="cancelled" {% if c.status == 'cancelled' %}selected{% endif %}>已取消（退回资格）</option>
+                      </select>
+                      <button type="submit" class="shop-btn shop-btn--primary shop-btn--sm">更新</button>
+                    </div>
+                    <input name="trackingNo" value="{{ c.trackingNo or '' }}" maxlength="80" placeholder="快递单号 / 领取方式">
+                    <input name="adminNote" value="{{ c.adminNote or '' }}" maxlength="200" placeholder="老师备注（选填）">
+                  </form>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="dtoj-muted">当前筛选条件下暂无领奖申领记录。</p>
+        {% endif %}
+      </section>
+
+      <section class="dtoj-sheet dtoj-sheet-pad">
+        <div class="shop-section-head">
+          <h2>2. 月榜结算快照与异常剔除（{{ selectedMonth }}）</h2>
+        </div>
+        <div class="shop-month-bar">
+          <form method="get" class="shop-inline-form">
+            <label style="font-size:13px;font-weight:700;">切换月份：
+              <input type="month" name="month" value="{{ selectedMonth }}">
+            </label>
+            <input type="hidden" name="status" value="{{ statusFilter }}">
+            <button type="submit" class="shop-btn shop-btn--sm">查看</button>
+          </form>
+
+          <form method="post" class="shop-inline-form">
+            <input type="hidden" name="action" value="settle_month">
+            <input type="hidden" name="month" value="{{ selectedMonth }}">
+            <input type="hidden" name="statusFilter" value="{{ statusFilter }}">
+            <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;">
+              <input type="checkbox" name="force" value="1"> 强制重算未领奖名额
+            </label>
+            <button type="submit" class="shop-btn shop-btn--primary shop-btn--sm">手动结算 {{ selectedMonth }}</button>
+          </form>
+        </div>
+
+        {% if monthAwards.length %}
+        <div class="dtoj-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>名次</th>
+                <th>学生</th>
+                <th>当月 RP 增量</th>
+                <th>礼物档位</th>
+                <th>状态</th>
+                <th>有效期至</th>
+                <th>异常管理</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for a in monthAwards %}
+              <tr>
+                <td>#{{ a.rank }}</td>
+                <td><a href="{{ url('user_detail', { uid: a.uid }) }}">{{ a.uname }}</a> <span class="dtoj-muted">#{{ a.uid }}</span></td>
+                <td>+{{ a.rpDelta }}</td>
+                <td>{{ a.tierName }}（¥{{ a.minPrice }}–{{ a.maxPrice }}）</td>
+                <td><span class="shop-status shop-status--{{ a.status }}">{{ a.statusLabel }}</span></td>
+                <td>{{ a.expiresAtText }}</td>
+                <td>
+                  {% if a.status != 'revoked' %}
+                  <form method="post" class="shop-inline-form js-revoke-form" data-uname="{{ a.uname }}">
+                    <input type="hidden" name="action" value="revoke_award">
+                    <input type="hidden" name="month" value="{{ selectedMonth }}">
+                    <input type="hidden" name="statusFilter" value="{{ statusFilter }}">
+                    <input type="hidden" name="targetUid" value="{{ a.uid }}">
+                    <button type="submit" class="shop-btn shop-btn--danger shop-btn--sm">剔除并顺延</button>
+                  </form>
+                  {% else %}
+                  <span class="dtoj-muted">已撤销</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="dtoj-muted">{{ selectedMonth }} 尚未结算或暂无获奖记录，可点击上方「手动结算」。</p>
+        {% endif %}
+      </section>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  document.querySelectorAll('.js-revoke-form').forEach(function (f) {
+    f.addEventListener('submit', function (e) {
+      var uname = f.dataset.uname || '';
+      if (!window.confirm('确认撤销「' + uname + '」的获奖资格，并自动顺延下一名同学？')) {
+        e.preventDefault();
+      }
+    });
+  });
+})();
+</script>
+{% endblock %}

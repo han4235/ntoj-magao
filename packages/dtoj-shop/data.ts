@@ -1,8 +1,8 @@
 export const places: Record<string, { title: string, about: string, reward: string }> = {
     shop: {
         title: '神秘商店',
-        about: '用练习站里的羊币兑换外观和道具。这一期只说明商店是做什么的。',
-        reward: '示例奖励：主题券 × 1，闪卡包 × 1。没有库存，也不能结算。',
+        about: '每月按 RP 增量排名解锁专属礼物档位，上榜同学可在本页免费挑选心仪好礼并提交申领，由老师统一采购发放。',
+        reward: '每月 1 日自动结算上月增量榜，获奖资格保留至次月底。',
     },
     theme: {
         title: '主题商店',

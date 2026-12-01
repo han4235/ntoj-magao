@@ -1,0 +1,685 @@
+{% set page_name = pageName %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .shop-head-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .shop-admin-links { display: flex; gap: 10px; flex-wrap: wrap; }
+  .shop-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 16px; border-radius: 10px; font-size: 13px; font-weight: 700;
+    text-decoration: none; cursor: pointer; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); transition: all 0.15s ease;
+  }
+  .shop-btn:hover { border-color: var(--brand); color: var(--brand-deep); background: #f8fbff; }
+  .shop-btn--primary { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .shop-btn--primary:hover { background: var(--brand-deep); border-color: var(--brand-deep); color: #fff; }
+  .shop-btn--gold { background: linear-gradient(135deg, #c79a3b, #a97c24); border-color: transparent; color: #fff; }
+  .shop-btn--gold:hover { filter: brightness(1.05); color: #fff; }
+  .shop-btn--sm { padding: 6px 12px; font-size: 12px; border-radius: 8px; }
+
+  .shop-flash { padding: 12px 16px; border-radius: 12px; font-size: 14px; font-weight: 600; border: 1px solid transparent; }
+  .shop-flash--ok { background: #ecfdf5; border-color: #a7f3d0; color: #065f46; }
+  .shop-flash--err { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+
+  .shop-award-banner {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 1px solid #f5d08a; border-radius: 16px; padding: 18px 22px;
+    display: flex; flex-direction: column; gap: 12px;
+  }
+  .shop-award-banner__title { margin: 0; font-size: 16px; font-weight: 800; color: #78350f; display: flex; align-items: center; gap: 8px; }
+  .shop-award-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: rgba(255, 255, 255, 0.85); border: 1px solid rgba(217, 119, 6, 0.22);
+    border-radius: 12px; padding: 12px 16px;
+  }
+  .shop-award-item__meta { font-size: 14px; color: #451a03; }
+  .shop-award-item__meta strong { color: #92400e; }
+  .shop-award-item__exp { font-size: 12px; color: #92400e; margin-top: 2px; }
+
+  .shop-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .shop-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); }
+  .shop-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .shop-tab {
+    padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line);
+    background: #fff; color: var(--muted); font-size: 13px; font-weight: 700;
+    cursor: pointer; transition: all 0.15s ease; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .shop-tab:hover { border-color: var(--brand); color: var(--ink); }
+  .shop-tab.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .shop-tab__badge {
+    font-size: 11px; padding: 1px 6px; border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22); color: inherit;
+  }
+  .shop-tab:not(.is-active) .shop-tab__badge { background: #eef2f6; color: var(--muted); }
+  .shop-tab__badge--eligible { background: #f59e0b !important; color: #fff !important; }
+
+  .shop-sprint-hint {
+    margin: 0 0 14px; padding: 10px 14px; border-radius: 10px;
+    background: #f0f6ff; border: 1px solid #cfe0fc; color: #1e3a8a; font-size: 13px;
+  }
+  .shop-rank-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 28px; height: 24px; padding: 0 8px; border-radius: 999px;
+    font-size: 12px; font-weight: 800; background: #eef2f6; color: var(--ink);
+  }
+  .shop-rank-badge--1 { background: #fef3c7; color: #92400e; }
+  .shop-rank-badge--2 { background: #e2e8f0; color: #334155; }
+  .shop-rank-badge--3 { background: #ffedd5; color: #9a3412; }
+  .shop-rp-delta { font-weight: 800; color: #15803d; font-variant-numeric: tabular-nums; }
+  .shop-row-me { background: #f0f7ff !important; }
+
+  .shop-status {
+    display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;
+  }
+  .shop-status--available, .shop-status--pending { background: #fef3c7; color: #92400e; }
+  .shop-status--claimed, .shop-status--ordered { background: #dbeafe; color: #1e40af; }
+  .shop-status--fulfilled { background: #dcfce7; color: #166534; }
+  .shop-status--expired, .shop-status--cancelled, .shop-status--revoked { background: #f1f5f9; color: #64748b; }
+
+  .shop-cat-pills { display: flex; gap: 10px 8px; flex-wrap: wrap; margin: 0 0 16px; padding-top: 8px; }
+  .shop-cat-pill {
+    position: relative; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
+    background: #fff; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .shop-cat-pill.is-active { background: #1e293b; border-color: #1e293b; color: #fff; }
+  .shop-new-tag {
+    position: absolute; top: -9px; right: -8px;
+    display: inline-flex; align-items: center; gap: 2px;
+    padding: 1px 5px; border-radius: 999px;
+    background: linear-gradient(135deg, #ff4d4f 0%, #dc2626 100%);
+    color: #fff; font-size: 10px; font-weight: 800; line-height: 1.3;
+    letter-spacing: 0.02em; white-space: nowrap; pointer-events: none;
+    box-shadow: 0 2px 6px rgba(220, 38, 38, 0.45);
+    animation: shopNewBlink 1.5s ease-in-out infinite;
+  }
+  .shop-new-dot {
+    display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    background: #ef4444; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.7);
+    animation: shopNewDotPulse 1.6s ease-out infinite;
+    vertical-align: middle;
+  }
+  .shop-badge--new {
+    background: linear-gradient(135deg, #ff4d4f 0%, #dc2626 100%);
+    color: #fff; box-shadow: 0 2px 6px rgba(220, 38, 38, 0.4);
+    animation: shopNewBlink 1.5s ease-in-out infinite;
+  }
+  @keyframes shopNewBlink {
+    0%, 100% { transform: scale(1); opacity: 1; box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.65); }
+    50% { transform: scale(1.08); opacity: 0.84; box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+  }
+  @keyframes shopNewDotPulse {
+    0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.75); }
+    70% { box-shadow: 0 0 0 6px rgba(239, 68, 68, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .shop-new-tag, .shop-new-dot, .shop-badge--new { animation: none; }
+  }
+
+  .shop-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
+  .shop-card {
+    display: flex; flex-direction: column; border: 1px solid var(--line);
+    border-radius: 14px; overflow: hidden; background: #fff;
+    transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .shop-card:hover { border-color: var(--brand); box-shadow: 0 8px 22px rgba(37, 99, 235, 0.08); transform: translateY(-2px); }
+  .shop-card__media { position: relative; aspect-ratio: 1; background: #f4f6f8; overflow: hidden; }
+  .shop-card__img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .shop-card__badges { position: absolute; top: 8px; left: 8px; right: 8px; display: flex; justify-content: space-between; gap: 6px; pointer-events: none; }
+  .shop-badge { font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+  .shop-badge--taobao { background: #fff3ed; color: #ff5000; }
+  .shop-badge--jd { background: #fff0ef; color: #e2231a; }
+  .shop-badge--pin { background: #1e293b; color: #fbbf24; }
+  .shop-card__body { padding: 12px; display: flex; flex-direction: column; gap: 8px; flex: 1; }
+  .shop-card__title {
+    margin: 0; font-size: 13px; font-weight: 700; line-height: 1.4; color: var(--ink);
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .shop-card__meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: auto; }
+  .shop-card__price { font-size: 16px; font-weight: 800; color: #dc2626; font-variant-numeric: tabular-nums; }
+  .shop-card__sales { font-size: 11px; color: var(--muted); }
+  .shop-card__actions { display: flex; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); align-items: center; }
+  .shop-card__actions > * { flex: 1; text-align: center; }
+  .shop-card__lock {
+    display: inline-flex; align-items: center; justify-content: center;
+    padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600;
+    background: #f1f5f9; color: #64748b; border: 1px dashed #cbd5e1;
+  }
+  .shop-preview-pill {
+    padding: 8px 12px; border-radius: 10px; font-size: 12px; font-weight: 700;
+    background: rgba(146, 64, 14, 0.1); color: #78350f;
+  }
+  .shop-unlock-hint {
+    margin: 0 0 14px; padding: 10px 14px; border-radius: 10px;
+    background: #f8fafc; border: 1px solid var(--line); color: var(--muted); font-size: 13px;
+  }
+  .shop-inline-form { display: inline; }
+
+  .shop-empty { margin: 12px 0; font-size: 13px; color: var(--muted); }
+  .shop-pager {
+    display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+    gap: 8px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line);
+  }
+  .shop-pager__btn {
+    min-width: 34px; height: 34px; padding: 0 10px; border-radius: 8px;
+    border: 1px solid var(--line); background: #fff; color: var(--ink);
+    font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.14s ease;
+  }
+  .shop-pager__btn:hover:not(:disabled) { border-color: var(--brand); color: var(--brand); }
+  .shop-pager__btn.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .shop-pager__btn:disabled { opacity: 0.45; cursor: not-allowed; }
+  .shop-pager__info { font-size: 12px; color: var(--muted); margin-left: 6px; }
+  .shop-panel { display: none; }
+  .shop-panel.is-active { display: block; }
+
+  .shop-modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.5);
+    display: none; align-items: center; justify-content: center; padding: 16px; z-index: 2000;
+  }
+  .shop-modal-backdrop.is-open { display: flex; }
+  .shop-modal {
+    width: 100%; max-width: 460px; background: #fff; border-radius: 16px;
+    padding: 20px 22px; box-shadow: 0 20px 50px rgba(15, 23, 42, 0.25);
+  }
+  .shop-modal h3 { margin: 0 0 8px; font-size: 18px; font-weight: 700; }
+  .shop-modal__summary {
+    margin: 0 0 14px; padding: 10px 12px; border-radius: 10px;
+    background: #f8fafc; border: 1px solid var(--line); font-size: 13px; color: var(--ink);
+  }
+  .shop-modal label { display: block; font-size: 13px; font-weight: 700; margin-bottom: 6px; }
+  .shop-modal textarea {
+    width: 100%; box-sizing: border-box; min-height: 88px; padding: 10px 12px;
+    border: 1px solid var(--line); border-radius: 10px; font: inherit; font-size: 13px; resize: vertical;
+  }
+  .shop-modal__actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+
+  @media (max-width: 640px) {
+    .shop-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  }
+</style>
+
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home">
+    <div class="dtoj-shell">
+      <header class="dtoj-page-head">
+        <div class="shop-head-row">
+          <div>
+            <h1>{{ title }}</h1>
+            <p>{{ about }}</p>
+          </div>
+          {% if canEdit %}
+          <div class="shop-admin-links">
+            {% if isPreviewMode %}
+            <a class="shop-btn shop-btn--gold" href="{{ url('dtoj_shop') }}">退出获奖视角</a>
+            {% else %}
+            <a class="shop-btn" href="{{ url('dtoj_shop') }}?preview_award=1">预览获奖视角</a>
+            {% endif %}
+            <a class="shop-btn" href="{{ url('dtoj_shop_edit') }}">配置橱窗与同步</a>
+            <a class="shop-btn shop-btn--primary" href="{{ url('dtoj_shop_claims') }}">发奖核销台</a>
+          </div>
+          {% endif %}
+        </div>
+      </header>
+
+      {% if flashSuccess %}
+      <div class="shop-flash shop-flash--ok">{{ flashSuccess }}</div>
+      {% endif %}
+      {% if flashError %}
+      <div class="shop-flash shop-flash--err">{{ flashError }}</div>
+      {% endif %}
+
+      {% if availableAwards.length %}
+      <section class="shop-award-banner" aria-label="可领奖通知">
+        <h2 class="shop-award-banner__title">🎉 恭喜！你有 {{ availableAwards.length }} 份月榜礼物待申领</h2>
+        {% if isPreviewMode %}
+        <div class="shop-preview-pill">管理员预览模式：以下为获奖学生真实看到的领奖界面，演示提交不会真实落库。</div>
+        {% endif %}
+        {% for award in availableAwards %}
+        <div class="shop-award-item">
+          <div>
+            <div class="shop-award-item__meta">
+              <strong>{{ award.month }}</strong> 月度 RP 增量榜 <strong>第 {{ award.rank }} 名</strong>
+              · 可任选「<strong>{{ award.tierName }}</strong>」档位礼物（¥{{ award.minPrice }}–{{ award.maxPrice }}）
+            </div>
+            <div class="shop-award-item__exp">有效截止：{{ award.expiresAtText }}（逾期资格自动失效）</div>
+          </div>
+          <button type="button" class="shop-btn shop-btn--gold shop-btn--sm js-jump-tier" data-tier-id="{{ award.tierId }}">去挑礼物 ↓</button>
+        </div>
+        {% endfor %}
+      </section>
+      {% endif %}
+
+      <section class="dtoj-sheet dtoj-sheet-pad" aria-label="月度增量榜">
+        <div class="shop-section-head">
+          <h2>月度 RP 增量榜</h2>
+          <div class="shop-tabs" role="tablist">
+            <button type="button" class="shop-tab is-active js-board-tab" data-board="prev">
+              上月获奖名单（已锁定 · {{ prevMonthKey }}）
+            </button>
+            <button type="button" class="shop-tab js-board-tab" data-board="curr">
+              本月实时冲刺榜（Top 10 · {{ currMonthKey }}）
+            </button>
+          </div>
+        </div>
+
+        <div class="shop-panel is-active" data-board-panel="prev">
+          {% if prevAwards.length %}
+          <div class="dtoj-table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>名次</th>
+                  <th>同学</th>
+                  <th>当月 RP 增量</th>
+                  <th>对应礼物档位</th>
+                  <th>领奖状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for a in prevAwards %}
+                <tr{% if currentUid and a.uid == currentUid %} class="shop-row-me"{% endif %}>
+                  <td><span class="shop-rank-badge shop-rank-badge--{{ a.rank }}">#{{ a.rank }}</span></td>
+                  <td><a href="{{ url('user_detail', { uid: a.uid }) }}">{{ a.uname }}</a></td>
+                  <td class="shop-rp-delta">+{{ a.rpDelta }}</td>
+                  <td>{{ a.tierName }}（¥{{ a.minPrice }}–{{ a.maxPrice }}）</td>
+                  <td><span class="shop-status shop-status--{{ a.status }}">{{ a.statusLabel }}</span></td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p class="shop-empty">{{ prevMonthKey }} 暂无产生增量获奖记录。</p>
+          {% endif %}
+        </div>
+
+        <div class="shop-panel" data-board-panel="curr">
+          {% if mySprint %}
+          <div class="shop-sprint-hint">
+            {% if mySprint.rank %}
+              你本月当前排名 <strong>第 {{ mySprint.rank }} 名</strong>（本月 RP 增量 <strong>+{{ mySprint.rpDelta }}</strong>）。
+              {% if mySprint.inAwardZone %}
+                已进入前 {{ mySprint.cutoffRank }} 名领奖区，继续保持！
+              {% else %}
+                距离第 {{ mySprint.cutoffRank }} 名领奖线仅差 <strong>{{ mySprint.gapToCutoff }}</strong> RP，加油冲刺！
+              {% endif %}
+            {% else %}
+              你本月尚未产生 RP 增量，刷题或参加比赛即可登上本月冲刺榜（前 {{ mySprint.cutoffRank }} 名可免费领礼）。
+            {% endif %}
+          </div>
+          {% endif %}
+
+          {% if sprintTop10.length %}
+          <div class="dtoj-table-scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>实时名次</th>
+                  <th>同学</th>
+                  <th>本月 RP 增量</th>
+                  <th>当前总 RP</th>
+                  <th>预计档位</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for r in sprintTop10 %}
+                <tr{% if currentUid and r.uid == currentUid %} class="shop-row-me"{% endif %}>
+                  <td><span class="shop-rank-badge shop-rank-badge--{{ r.rank }}">#{{ r.rank }}</span></td>
+                  <td><a href="{{ url('user_detail', { uid: r.uid }) }}">{{ r.uname }}</a></td>
+                  <td class="shop-rp-delta">+{{ r.rpDelta }}</td>
+                  <td>{{ r.currentRp }}</td>
+                  <td>{% if r.tierName %}{{ r.tierName }}{% else %}<span class="dtoj-muted">冲刺中</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p class="shop-empty">{{ currMonthKey }} 暂无同学产生 RP 增量，快来抢占榜首！</p>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="dtoj-sheet dtoj-sheet-pad" id="shop-showcase" aria-label="分档礼物橱窗">
+        {% if not availableAwards.length %}
+        <div class="shop-unlock-hint">每月 1 日自动结算上月 RP 增量榜前 {{ maxAwardRank }} 名，上榜同学可直接点击下方商品卡片的「申领此礼物」免费兑换心仪好物。</div>
+        {% endif %}
+        <div class="shop-section-head">
+          <h2>分档礼物橱窗</h2>
+          <div class="shop-tabs" role="tablist">
+            {% for tier in tiers %}
+            <button type="button" class="shop-tab{% if loop.first %} is-active{% endif %} js-tier-tab" data-tier-id="{{ tier.id }}">
+              {{ tier.name }}（¥{{ tier.minPrice }}–{{ tier.maxPrice }}）
+              <span class="shop-tab__badge">{{ tier.uniqueCount }}</span>
+              {% if tier.hasNew %}<span class="shop-new-dot" title="近 48 小时有新商品上线"></span>{% endif %}
+              {% if tier.claimAward %}<span class="shop-tab__badge shop-tab__badge--eligible">可申领</span>{% endif %}
+            </button>
+            {% endfor %}
+          </div>
+        </div>
+
+        {% for tier in tiers %}
+        <div class="shop-panel{% if loop.first %} is-active{% endif %}" data-tier-panel="{{ tier.id }}">
+          {% if tier.filterCategories.length > 1 %}
+          <div class="shop-cat-pills">
+            <button type="button" class="shop-cat-pill is-active js-cat-pill" data-tier-id="{{ tier.id }}" data-cat="">全部{% if tier.hasNew %}<span class="shop-new-tag">上新</span>{% endif %}</button>
+            {% for cat in tier.filterCategories %}
+            <button type="button" class="shop-cat-pill js-cat-pill" data-tier-id="{{ tier.id }}" data-cat="{{ cat.name }}">{{ cat.name }}{% if cat.isNew %}<span class="shop-new-tag">上新</span>{% endif %}</button>
+            {% endfor %}
+          </div>
+          {% endif %}
+          {% if tier.hasLowerTier %}
+          <p class="shop-tier-hint" style="margin:0 0 14px;font-size:12px;color:var(--muted);">提示：获得本档位资格的同学，也可切换右侧低价档位挑选益智潮玩、零食与更多好物。</p>
+          {% endif %}
+
+          {% if tier.items.length %}
+          <div class="shop-grid" data-tier-grid="{{ tier.id }}">
+            {% for item in tier.items %}
+            <article class="shop-card" data-cat="{{ item.category }}" data-dedup="{{ item.dedupKey }}">
+              <div class="shop-card__media">
+                <img class="shop-card__img" src="{{ item.image }}" alt="{{ item.title }}" loading="lazy" referrerpolicy="no-referrer">
+                <div class="shop-card__badges">
+                  <span class="shop-badge shop-badge--{{ item.platform }}">{% if item.platform == 'jd' %}京东{% else %}淘宝{% endif %}</span>
+                  <span style="display:inline-flex;gap:4px;">
+                    {% if item.isNew %}<span class="shop-badge shop-badge--new">上新</span>{% endif %}
+                    {% if item.pinned %}<span class="shop-badge shop-badge--pin">置顶推荐</span>{% endif %}
+                  </span>
+                </div>
+              </div>
+              <div class="shop-card__body">
+                <h3 class="shop-card__title" title="{{ item.title }}">{{ item.title }}</h3>
+                <div class="shop-card__meta">
+                  <span class="shop-card__price">¥{{ item.price }}</span>
+                  {% if item.salesText %}<span class="shop-card__sales">月销 {{ item.salesText }}</span>{% endif %}
+                </div>
+                <div class="shop-card__actions">
+                  <a class="shop-btn shop-btn--sm" href="{{ item.link }}" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                  {% if tier.claimAward %}
+                  <button
+                    type="button"
+                    class="shop-btn shop-btn--primary shop-btn--sm js-open-claim"
+                    data-award-id="{{ tier.claimAward._id }}"
+                    data-item-id="{{ item._id }}"
+                    data-item-title="{{ item.title }}"
+                    data-item-price="{{ item.price }}"
+                    data-tier-name="{{ tier.name }}"
+                  >申领此礼物</button>
+                  {% else %}
+                  <span class="shop-card__lock">前 {{ maxAwardRank }} 名解锁</span>
+                  {% endif %}
+                </div>
+              </div>
+            </article>
+            {% endfor %}
+          </div>
+          <div class="shop-pager" data-tier-pager="{{ tier.id }}" style="display:none;"></div>
+          {% else %}
+          <p class="shop-empty">该档位暂未上架商品，请联系老师在后台同步或添加。</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </section>
+
+      {% if currentUid %}
+      <section class="dtoj-sheet dtoj-sheet-pad" aria-label="我的领奖记录">
+        <div class="shop-section-head">
+          <h2>我的领奖记录</h2>
+        </div>
+        {% if myClaims.length %}
+        <div class="dtoj-table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th>获奖月份</th>
+                <th>申领礼物</th>
+                <th>参考价</th>
+                <th>备注信息</th>
+                <th>状态</th>
+                <th>快递 / 发放信息</th>
+                <th>提交时间</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for c in myClaims %}
+              <tr>
+                <td>{{ c.month }}</td>
+                <td><a href="{{ c.itemLink }}" target="_blank" rel="noopener noreferrer">{{ c.itemTitle }} ↗</a></td>
+                <td>¥{{ c.itemPrice }}</td>
+                <td>{{ c.studentNote or '—' }}</td>
+                <td><span class="shop-status shop-status--{{ c.status }}">{{ c.statusLabel }}</span></td>
+                <td>{{ c.trackingNo or c.adminNote or '等待处理' }}</td>
+                <td>{{ c.createdAtText }}</td>
+                <td>
+                  {% if c.status == 'pending' %}
+                  <form method="post" action="{{ url('dtoj_shop_claim_cancel') }}" class="shop-inline-form js-cancel-claim-form">
+                    <input type="hidden" name="claimId" value="{{ c._id }}">
+                    <button type="submit" class="shop-btn shop-btn--sm">撤回重选</button>
+                  </form>
+                  {% else %}
+                  <span class="dtoj-muted">—</span>
+                  {% endif %}
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% else %}
+        <p class="shop-empty">你还没有领奖记录。冲进月度 RP 增量榜即可免费挑选心仪礼物！</p>
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+  </div>
+</div>
+
+<div class="shop-modal-backdrop" id="claim-modal" role="dialog" aria-modal="true" aria-labelledby="claim-modal-title">
+  <div class="shop-modal">
+    <h3 id="claim-modal-title">确认申领礼物</h3>
+    <div class="shop-modal__summary" id="claim-modal-summary"></div>
+    <form method="post" action="{{ url('dtoj_shop_claim') }}">
+      <input type="hidden" name="awardId" id="claim-award-id" value="">
+      <input type="hidden" name="itemId" id="claim-item-id" value="">
+      <label for="claim-student-note">填写备注（颜色/尺码/型号偏好，以及课堂领取或邮寄方式）</label>
+      <textarea id="claim-student-note" name="studentNote" maxlength="200" placeholder="例如：黑色、机械青轴，周末课堂自取"></textarea>
+      <div class="shop-modal__actions">
+        <button type="button" class="shop-btn" id="claim-cancel">取消</button>
+        <button type="submit" class="shop-btn shop-btn--primary">提交申领</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  function activateBoard(key) {
+    document.querySelectorAll('.js-board-tab').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.dataset.board === key);
+    });
+    document.querySelectorAll('[data-board-panel]').forEach(function (panel) {
+      panel.classList.toggle('is-active', panel.dataset.boardPanel === key);
+    });
+  }
+  document.querySelectorAll('.js-board-tab').forEach(function (btn) {
+    btn.addEventListener('click', function () { activateBoard(btn.dataset.board); });
+  });
+
+  function activateTier(tierId) {
+    document.querySelectorAll('.js-tier-tab').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.dataset.tierId === tierId);
+    });
+    document.querySelectorAll('[data-tier-panel]').forEach(function (panel) {
+      panel.classList.toggle('is-active', panel.dataset.tierPanel === tierId);
+    });
+  }
+  document.querySelectorAll('.js-tier-tab').forEach(function (btn) {
+    btn.addEventListener('click', function () { activateTier(btn.dataset.tierId); });
+  });
+  document.querySelectorAll('.js-jump-tier').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      activateTier(btn.dataset.tierId);
+      var el = document.getElementById('shop-showcase');
+      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  });
+
+  var PAGE_SIZE = 18;
+  var tierState = Object.create(null);
+
+  function renderPager(tierId, totalItems, page, totalPages) {
+    var pager = document.querySelector('[data-tier-pager="' + tierId + '"]');
+    if (!pager) return;
+    if (totalPages <= 1) {
+      pager.style.display = 'none';
+      pager.innerHTML = '';
+      return;
+    }
+    pager.style.display = 'flex';
+    pager.innerHTML = '';
+
+    function makeBtn(label, targetPage, disabled, active) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-pager__btn' + (active ? ' is-active' : '');
+      btn.textContent = label;
+      btn.disabled = Boolean(disabled);
+      if (!disabled && !active) {
+        btn.addEventListener('click', function () {
+          var st = tierState[tierId] || { cat: '', page: 1 };
+          applyCategoryFilter(tierId, st.cat, targetPage);
+          var el = document.getElementById('shop-showcase');
+          if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+      }
+      return btn;
+    }
+
+    pager.appendChild(makeBtn('上一页', page - 1, page <= 1, false));
+    var start = Math.max(1, page - 2);
+    var end = Math.min(totalPages, start + 4);
+    start = Math.max(1, end - 4);
+    if (start > 1) {
+      pager.appendChild(makeBtn('1', 1, false, false));
+      if (start > 2) {
+        var dots1 = document.createElement('span');
+        dots1.className = 'shop-pager__info';
+        dots1.textContent = '...';
+        pager.appendChild(dots1);
+      }
+    }
+    for (var p = start; p <= end; p++) {
+      pager.appendChild(makeBtn(String(p), p, false, p === page));
+    }
+    if (end < totalPages) {
+      if (end < totalPages - 1) {
+        var dots2 = document.createElement('span');
+        dots2.className = 'shop-pager__info';
+        dots2.textContent = '...';
+        pager.appendChild(dots2);
+      }
+      pager.appendChild(makeBtn(String(totalPages), totalPages, false, false));
+    }
+    pager.appendChild(makeBtn('下一页', page + 1, page >= totalPages, false));
+
+    var info = document.createElement('span');
+    info.className = 'shop-pager__info';
+    info.textContent = '第 ' + page + ' / ' + totalPages + ' 页 · 共 ' + totalItems + ' 件';
+    pager.appendChild(info);
+  }
+
+  function applyCategoryFilter(tierId, cat, page) {
+    var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
+    if (!grid) return;
+    var cards = Array.prototype.slice.call(grid.querySelectorAll('.shop-card'));
+    var matched = [];
+    if (!cat) {
+      var seen = Object.create(null);
+      cards.forEach(function (card) {
+        var key = card.dataset.dedup || '';
+        if (key && seen[key]) {
+          card.style.display = 'none';
+        } else {
+          if (key) seen[key] = true;
+          matched.push(card);
+        }
+      });
+    } else {
+      cards.forEach(function (card) {
+        if (card.dataset.cat === cat) {
+          matched.push(card);
+        } else {
+          card.style.display = 'none';
+        }
+      });
+    }
+
+    var totalPages = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
+    var currentPage = Math.min(Math.max(1, Number(page) || 1), totalPages);
+    tierState[tierId] = { cat: cat || '', page: currentPage };
+
+    var startIdx = (currentPage - 1) * PAGE_SIZE;
+    var endIdx = startIdx + PAGE_SIZE;
+    matched.forEach(function (card, idx) {
+      card.style.display = (idx >= startIdx && idx < endIdx) ? '' : 'none';
+    });
+    renderPager(tierId, matched.length, currentPage, totalPages);
+  }
+
+  document.querySelectorAll('[data-tier-grid]').forEach(function (grid) {
+    applyCategoryFilter(grid.dataset.tierGrid, '', 1);
+  });
+
+  document.querySelectorAll('.js-cat-pill').forEach(function (pill) {
+    pill.addEventListener('click', function () {
+      var tierId = pill.dataset.tierId;
+      var cat = pill.dataset.cat;
+      document.querySelectorAll('.js-cat-pill[data-tier-id="' + tierId + '"]').forEach(function (p) {
+        p.classList.toggle('is-active', p === pill);
+      });
+      applyCategoryFilter(tierId, cat, 1);
+    });
+  });
+
+  var modal = document.getElementById('claim-modal');
+  var modalForm = modal ? modal.querySelector('form') : null;
+  var summary = document.getElementById('claim-modal-summary');
+  var awardInput = document.getElementById('claim-award-id');
+  var itemInput = document.getElementById('claim-item-id');
+  var noteInput = document.getElementById('claim-student-note');
+
+  try { sessionStorage.removeItem('dtoj_shop_award_badge'); } catch (e) {}
+
+  function closeModal() { modal.classList.remove('is-open'); }
+  document.querySelectorAll('.js-open-claim').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      awardInput.value = btn.dataset.awardId || '';
+      itemInput.value = btn.dataset.itemId || '';
+      summary.textContent = '档位：' + (btn.dataset.tierName || '') + ' ｜ 礼物：' + (btn.dataset.itemTitle || '') + '（¥' + (btn.dataset.itemPrice || '') + '）';
+      noteInput.value = '';
+      modal.classList.add('is-open');
+      noteInput.focus();
+    });
+  });
+  if (modalForm) {
+    modalForm.addEventListener('submit', function (e) {
+      if (awardInput.value === '__preview__') {
+        e.preventDefault();
+        window.alert('当前为管理员预览模式，真实获奖同学提交后会立即生成待下单申领单。');
+        closeModal();
+      }
+    });
+  }
+  document.querySelectorAll('.js-cancel-claim-form').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.confirm('确认撤回此申领并退回领奖资格，以便重新挑选礼物？')) {
+        e.preventDefault();
+      }
+    });
+  });
+  document.getElementById('claim-cancel').addEventListener('click', closeModal);
+  modal.addEventListener('click', function (e) { if (e.target === modal) closeModal(); });
+})();
+</script>
+{% endblock %}

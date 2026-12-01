@@ -29,7 +29,9 @@
     padding: 5px 12px; border-radius: 999px; border: 1px solid var(--line);
     background: #fff; color: var(--muted); font-size: 12px; font-weight: 700; text-decoration: none;
   }
-  .shop-filter-pill.is-active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .shop-filter-pill.is-active,
+  a.shop-filter-pill.is-active,
+  a.shop-filter-pill.is-active:visited { background: var(--brand, #2563eb); border-color: var(--brand, #2563eb); color: #fff !important; }
 
   .shop-status { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; }
   .shop-status--available, .shop-status--pending { background: #fef3c7; color: #92400e; }
@@ -42,9 +44,28 @@
     padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 12px; background: #fff;
   }
   .shop-claim-form__row { display: flex; gap: 6px; align-items: center; }
-  .shop-month-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
-  .shop-month-bar input[type="month"] { padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px; font: inherit; font-size: 13px; }
-  .shop-inline-form { display: inline-flex; gap: 8px; align-items: center; }
+  .shop-month-bar {
+    display: flex; justify-content: space-between; align-items: center;
+    gap: 12px 18px; flex-wrap: wrap;
+    padding: 12px 16px; margin-bottom: 16px;
+    border-radius: 12px; background: #f8fafc; border: 1px solid var(--line);
+  }
+  .shop-inline-form { display: inline-flex; gap: 10px; align-items: center; flex-wrap: wrap; margin: 0; }
+  .shop-month-label {
+    display: inline-flex; align-items: center; margin: 0 !important;
+    font-size: 13px; font-weight: 700; color: var(--ink); white-space: nowrap;
+  }
+  .shop-month-bar input[type="month"] {
+    height: 36px; padding: 0 12px; margin: 0 !important;
+    border: 1px solid var(--line); border-radius: 8px; background: #fff;
+    font: inherit; font-size: 13px; color: var(--ink); box-sizing: border-box;
+  }
+  .shop-month-bar .shop-btn--sm { height: 36px; padding: 0 14px; margin: 0; font-size: 13px; }
+  .shop-check-label {
+    display: inline-flex; align-items: center; gap: 6px; margin: 0 !important;
+    font-size: 13px; color: var(--muted); cursor: pointer; white-space: nowrap;
+  }
+  .shop-check-label input[type="checkbox"] { width: 15px; height: 15px; margin: 0 !important; cursor: pointer; }
 </style>
 
 <div class="row">
@@ -145,9 +166,8 @@
         </div>
         <div class="shop-month-bar">
           <form method="get" class="shop-inline-form">
-            <label style="font-size:13px;font-weight:700;">切换月份：
-              <input type="month" name="month" value="{{ selectedMonth }}">
-            </label>
+            <label for="shop-month-input" class="shop-month-label">切换月份</label>
+            <input id="shop-month-input" type="month" name="month" value="{{ selectedMonth }}">
             <input type="hidden" name="status" value="{{ statusFilter }}">
             <button type="submit" class="shop-btn shop-btn--sm">查看</button>
           </form>
@@ -156,8 +176,9 @@
             <input type="hidden" name="action" value="settle_month">
             <input type="hidden" name="month" value="{{ selectedMonth }}">
             <input type="hidden" name="statusFilter" value="{{ statusFilter }}">
-            <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px;">
-              <input type="checkbox" name="force" value="1"> 强制重算未领奖名额
+            <label class="shop-check-label">
+              <input type="checkbox" name="force" value="1">
+              <span>强制重算未领奖名额</span>
             </label>
             <button type="submit" class="shop-btn shop-btn--primary shop-btn--sm">手动结算 {{ selectedMonth }}</button>
           </form>

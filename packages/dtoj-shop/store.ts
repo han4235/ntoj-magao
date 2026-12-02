@@ -308,12 +308,13 @@ export async function upsertApiItems(
     category: string,
     items: ApiShopItemInput[],
     maxPerCategory = 12,
-): Promise<number> {
+): Promise<{ synced: number; added: number }> {
     await ensureIndexes();
-    if (!items.length) return 0;
+    if (!items.length) return { synced: 0, added: 0 };
 
     const now = new Date();
     let synced = 0;
+    let added = 0;
 
     for (const item of items) {
         const externalId = clip(item.externalId, 128);
@@ -326,7 +327,7 @@ export async function upsertApiItems(
             : 0;
         if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
 
-        await db.collection(ITEMS_COLL).updateOne(
+        const res = await db.collection(ITEMS_COLL).updateOne(
             { domainId, tierId, category, source: 'api', externalId },
             {
                 $set: {
@@ -352,6 +353,9 @@ export async function upsertApiItems(
             { upsert: true },
         );
         synced++;
+        if (res.upsertedCount > 0 || Boolean(res.upsertedId)) {
+            added++;
+        }
     }
 
     if (maxPerCategory > 0) {
@@ -373,7 +377,7 @@ export async function upsertApiItems(
         }
     }
 
-    return synced;
+    return { synced, added };
 }
 
 export async function cleanupApiItems(

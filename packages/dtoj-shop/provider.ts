@@ -549,17 +549,17 @@ export async function syncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
     options?: { reset?: boolean },
-): Promise<{ synced: number; error?: string }> {
+): Promise<{ synced: number; added: number; error?: string }> {
     const config = configInput || await loadShopConfig(domainId);
     const { provider } = config;
 
     if (!provider.enabled || provider.type === 'none' || !provider.appKey) {
-        return { synced: 0, error: '未启用外部商品数据源或缺少 AppKey' };
+        return { synced: 0, added: 0, error: '未启用外部商品数据源或缺少 AppKey' };
     }
 
     const client = createShopProvider(provider);
     if (!client) {
-        return { synced: 0, error: '不支持的商品数据源类型' };
+        return { synced: 0, added: 0, error: '不支持的商品数据源类型' };
     }
 
     if (options?.reset) {
@@ -584,6 +584,7 @@ export async function syncShopProducts(
     const fetchLimit = maxPerCategory > 0 ? maxPerCategory : UNLIMITED_FETCH_LIMIT;
 
     let synced = 0;
+    let added = 0;
     let succeededBatches = 0;
     const errors: string[] = [];
 
@@ -599,7 +600,9 @@ export async function syncShopProducts(
                 succeededBatches++;
                 const items = fetched.slice(0, fetchLimit);
                 if (items.length) {
-                    synced += await upsertApiItems(domainId, tier.id, category, items, maxPerCategory);
+                    const upsertRes = await upsertApiItems(domainId, tier.id, category, items, maxPerCategory);
+                    synced += upsertRes.synced;
+                    added += upsertRes.added;
                 }
             } catch (err: any) {
                 errors.push(`${tier.name}/${category}: ${err?.message || String(err)}`);
@@ -622,13 +625,13 @@ export async function syncShopProducts(
     };
     await saveShopConfig(domainId, updatedConfig);
 
-    return { synced, error };
+    return { synced, added, error };
 }
 
 export async function resetAndSyncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
-): Promise<{ synced: number; error?: string }> {
+): Promise<{ synced: number; added: number; error?: string }> {
     return syncShopProducts(domainId, configInput, { reset: true });
 }
 

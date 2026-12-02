@@ -16,6 +16,8 @@ describe('guest access rules', () => {
             '/homework',
             '/homework/65f000000000000000000001',
             '/classroom/65f000000000000000000001',
+            '/study',
+            '/study/mistakes',
         ]) {
             assert.equal(isGuestLoginRequiredPath(path), true, `expected login required for ${path}`);
         }
@@ -42,6 +44,7 @@ describe('guest access rules', () => {
         assert.equal(isGuestHiddenNav('dtoj_problems'), true);
         assert.equal(isGuestHiddenNav('training_main'), true);
         assert.equal(isGuestHiddenNav('homework_main'), true);
+        assert.equal(isGuestHiddenNav('dtoj_study'), true);
         assert.equal(isGuestHiddenNav('homepage'), false);
         assert.equal(isGuestHiddenNav('contest_main'), false);
         assert.equal(isGuestHiddenNav('dtoj_rank'), false);

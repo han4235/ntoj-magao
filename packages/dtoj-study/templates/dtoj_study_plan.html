@@ -1,0 +1,652 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+{% set curLang = (activePlan and activePlan.language) or 'cpp' %}
+{% set curTrack = (activePlan and activePlan.examTrack) or 'GESP' %}
+{% set curLevel = (activePlan and activePlan.examLevel) or '1' %}
+{% set curScope = (activePlan and activePlan.examScope) or 'both' %}
+{% set curDate = (activePlan and activePlan.examDateInput) or '' %}
+{% set curQuotaCode = activePlan.weeklyQuota.code if (activePlan and activePlan.weeklyQuota and activePlan.weeklyQuota.code is number) else 5 %}
+{% set curQuotaTheory = activePlan.weeklyQuota.theory if (activePlan and activePlan.weeklyQuota and activePlan.weeklyQuota.theory is number) else 10 %}
+{% set curQuotaReview = activePlan.weeklyQuota.review if (activePlan and activePlan.weeklyQuota and activePlan.weeklyQuota.review is number) else 5 %}
+{% set curFocusStr = (activePlan.focusChapters | join(', ')) if (activePlan and activePlan.focusChapters and activePlan.focusChapters.length) else '' %}
+{% set curNotes = (activePlan and activePlan.notes) or '' %}
+{% set curLinkedIds = (activePlan and activePlan.linkedTrainingIds) or [] %}
+
+<header class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">
+      {% if shell.isSelf %}学习规划与考级目标{% else %}{{ shell.targetName }} 的学习规划与考级目标{% endif %}
+    </h1>
+    <p class="study-page-header__sub">设定目标考级 / 竞赛路线、每周训练配额与关联课程，自动驱动考纲覆盖矩阵与近期训练方向。</p>
+  </div>
+  <div class="study-page-header__actions">
+    <a class="study-btn study-btn--accent-soft" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">查看考纲进度与训练方向 →</a>
+  </div>
+</header>
+
+{# 当前生效规划总览卡片 #}
+{% if activePlan %}
+<section class="study-card study-plan-hero" aria-label="当前生效学习规划">
+  <div class="study-plan-hero__head">
+    <div style="display:flex; flex-direction:column; gap:7px; min-width:0;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="study-badge study-badge--solid">当前生效</span>
+        <span class="study-badge study-badge--accent" style="font-size:13px;">{{ activePlan.badgeText }}</span>
+        <span class="study-badge study-badge--neutral">{{ activePlan.configuredByRoleLabel or ('教师规划' if activePlan.configuredByRole == 'teacher' else '自主规划') }}</span>
+        {% if activePlan.templateName %}
+        <span class="study-chip study-chip--gesp">模板：{{ activePlan.templateName }}</span>
+        {% endif %}
+      </div>
+      <div class="study-plan-hero__meta">
+        <span>配置人：<strong>{{ activePlan.configuredByName }}</strong></span>
+        <span>·</span>
+        {% if activePlan.examDateText %}
+        <span>目标考试日：<strong>{{ activePlan.examDateText }}</strong></span>
+        {% else %}
+        <span>目标考试日：未设定</span>
+        {% endif %}
+        {% if activePlan.daysRemaining is number %}
+          {% if activePlan.daysRemaining >= 0 %}
+          <span class="study-countdown-pill{% if activePlan.daysRemaining <= 14 %} study-countdown-pill--urgent{% endif %}">距考试 {{ activePlan.daysRemaining }} 天</span>
+          {% else %}
+          <span class="study-countdown-pill study-countdown-pill--past">已过目标日</span>
+          {% endif %}
+        {% endif %}
+        <span>·</span>
+        <span>更新于 {{ activePlan.updatedAtText }}</span>
+      </div>
+    </div>
+
+    <div class="study-chips">
+      <span class="study-chip study-chip--folder">编程 {{ activePlan.weeklyQuota.code }} 题/周</span>
+      <span class="study-chip study-chip--folder">理论 {{ activePlan.weeklyQuota.theory }} 题/周</span>
+      <span class="study-chip study-chip--folder">错题消化 {{ activePlan.weeklyQuota.review }} 题/周</span>
+    </div>
+  </div>
+
+  {% if activePlan.linkedTrainings and activePlan.linkedTrainings.length %}
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span class="study-card__sub" style="font-weight:700;">关联课程：</span>
+    <div class="study-chips">
+      {% for tr in activePlan.linkedTrainings %}
+      <span class="study-chip">{{ tr.title }}{% if tr.gespBadge %} · {{ tr.gespBadge }}{% endif %}</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if activePlan.focusChapters and activePlan.focusChapters.length %}
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span class="study-card__sub" style="font-weight:700;">重点关注章节：</span>
+    <div class="study-chips">
+      {% for ch in activePlan.focusChapters %}
+      <span class="study-badge study-badge--focus">★ {{ ch }}</span>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if activePlan.notes %}
+  <div class="study-plan-hero__notes">
+    <strong style="color:var(--study-muted); font-size:12px;">备考备注：</strong>{{ activePlan.notes }}
+  </div>
+  {% endif %}
+</section>
+{% endif %}
+
+{# 规划配置表单（具备编辑权限时展示可编辑表单，否则只读提示） #}
+{% if canEditPlan %}
+<section class="study-card" aria-label="配置学习规划">
+  <div class="study-card__head">
+    <h2 class="study-card__title">{{ '调整当前学习规划' if activePlan else '创建个人学习规划' }}</h2>
+    <span class="study-card__sub">保存后将立即更新考纲进度矩阵与本周训练方向</span>
+  </div>
+
+  <form method="post" action="{{ url('dtoj_study_plan_save') }}" class="js-plan-form">
+    {% if not shell.isSelf %}
+    <input type="hidden" name="uid" value="{{ shell.targetUid }}">
+    {% endif %}
+
+    {# Row 1: 主攻语言 / 考级体系 / 目标级别 #}
+    <div class="study-form-grid-3" style="margin-bottom:14px;">
+      <div class="study-field" style="margin-bottom:0;">
+        <label class="study-field__label" for="plan-language">主攻语言</label>
+        <select id="plan-language" name="language" class="study-select">
+          {% for opt in (languageOptions or []) %}
+          {% set v = opt.value or opt.key %}
+          <option value="{{ v }}"{% if curLang == v %} selected{% endif %}>{{ opt.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="study-field" style="margin-bottom:0;">
+        <label class="study-field__label" for="plan-track">考级 / 赛事体系</label>
+        <select id="plan-track" name="examTrack" class="study-select js-plan-track">
+          {% for opt in (trackOptions or []) %}
+          {% set v = opt.value or opt.key %}
+          <option value="{{ v }}"{% if curTrack == v %} selected{% endif %}>{{ opt.label }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="study-field" style="margin-bottom:0;">
+        <label class="study-field__label" for="plan-level">目标级别</label>
+        <select id="plan-level" name="examLevel" class="study-select js-plan-level" data-initial-level="{{ curLevel }}">
+          <option value="{{ curLevel }}" selected>{{ (activePlan and activePlan.examLevelLabel) or curLevel }}</option>
+        </select>
+      </div>
+    </div>
+
+    {# Row 2: 考核内容 / 目标考试日期 #}
+    <div class="study-form-grid-2" style="margin-bottom:14px;">
+      <div class="study-field" style="margin-bottom:0;">
+        <div class="study-field__label">
+          <span>考核内容</span>
+          <span class="study-field__hint">决定考纲章节范围</span>
+        </div>
+        <div class="study-radio-group" role="radiogroup" aria-label="考核内容">
+          {% if scopeOptions and scopeOptions.length %}
+            {% for opt in scopeOptions %}
+            {% set v = opt.value or opt.key %}
+            <label class="study-radio-pill">
+              <input type="radio" name="examScope" value="{{ v }}"{% if curScope == v %} checked{% endif %}>
+              <span class="study-radio-pill__text">{{ opt.label }}</span>
+            </label>
+            {% endfor %}
+          {% else %}
+            <label class="study-radio-pill">
+              <input type="radio" name="examScope" value="both"{% if curScope == 'both' %} checked{% endif %}>
+              <span class="study-radio-pill__text">编程 + 理论综合</span>
+            </label>
+            <label class="study-radio-pill">
+              <input type="radio" name="examScope" value="code"{% if curScope == 'code' %} checked{% endif %}>
+              <span class="study-radio-pill__text">仅编程实操</span>
+            </label>
+            <label class="study-radio-pill">
+              <input type="radio" name="examScope" value="theory"{% if curScope == 'theory' %} checked{% endif %}>
+              <span class="study-radio-pill__text">仅理论客观题</span>
+            </label>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="study-field" style="margin-bottom:0;">
+        <label class="study-field__label" for="plan-exam-date">
+          <span>目标考试日期</span>
+          <span class="study-field__hint">可选，用于展示倒计时提醒</span>
+        </label>
+        <input id="plan-exam-date" type="date" name="examDate" value="{{ curDate }}" class="study-input">
+      </div>
+    </div>
+
+    {# Row 3: 每周训练配额 #}
+    <div class="study-field">
+      <div class="study-field__label">
+        <span>每周训练配额</span>
+        <span class="study-field__hint">每周一自动重置统计周期</span>
+      </div>
+      <div class="study-quota-grid">
+        <div class="study-quota-card">
+          <label class="study-quota-card__label" for="plan-quota-code">每周新刷编程题</label>
+          <div class="study-quota-card__input-row">
+            <input id="plan-quota-code" type="number" name="quotaCode" min="0" max="50" value="{{ curQuotaCode }}" class="study-input">
+            <span class="study-quota-card__unit">题 / 周（0~50）</span>
+          </div>
+        </div>
+        <div class="study-quota-card">
+          <label class="study-quota-card__label" for="plan-quota-theory">每周理论客观题</label>
+          <div class="study-quota-card__input-row">
+            <input id="plan-quota-theory" type="number" name="quotaTheory" min="0" max="100" value="{{ curQuotaTheory }}" class="study-input">
+            <span class="study-quota-card__unit">题 / 周（0~100）</span>
+          </div>
+        </div>
+        <div class="study-quota-card">
+          <label class="study-quota-card__label" for="plan-quota-review">每周消化错题数</label>
+          <div class="study-quota-card__input-row">
+            <input id="plan-quota-review" type="number" name="quotaReview" min="0" max="50" value="{{ curQuotaReview }}" class="study-input">
+            <span class="study-quota-card__unit">题 / 周（0~50）</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    {# Row 4: 关联站内训练课程 #}
+    <div class="study-field">
+      <div class="study-field__label">
+        <span>关联站内训练课程</span>
+        <span class="study-field__hint">关联后将自动合并课程题单至考纲练习池</span>
+      </div>
+      {% if trainingOptions and trainingOptions.length %}
+      <div class="study-training-picker js-training-picker">
+        <div class="study-training-picker__bar">
+          <input
+            type="search"
+            class="study-input js-training-search"
+            style="height:32px; flex:1; min-width:160px; max-width:260px; font-size:12.5px;"
+            placeholder="快速筛选训练课程名称或考级标签…"
+            aria-label="筛选训练课程"
+          >
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="study-btn study-btn--sm study-btn--accent-soft js-training-scope-toggle" data-only-matched="1">仅看当前级别相关</button>
+            <button type="button" class="study-btn study-btn--sm js-training-select-matched">全选推荐</button>
+            <span class="study-card__sub js-training-count">已选 0 门</span>
+          </div>
+        </div>
+        <div class="study-card__sub js-training-scope-hint" style="font-size:12px;"></div>
+        <div class="study-training-grid js-training-grid">
+          {% for tr in trainingOptions %}
+          {% set isChecked = tr.selected or (tr.id in curLinkedIds) %}
+          <label
+            class="study-training-opt js-training-opt{% if isChecked %} is-checked{% endif %}"
+            data-search-text="{{ (tr.title ~ ' ' ~ (tr.gespBadge or '')) | lower }}"
+            data-lang="{{ tr.language or 'cpp' }}"
+            data-gesp-levels="{{ (tr.gespLevels or []) | join(',') }}"
+            data-tracks="{{ (tr.tracks or []) | join(',') }}"
+          >
+            <input type="checkbox" name="linkedTrainingIds" value="{{ tr.id }}"{% if isChecked %} checked{% endif %}>
+            <span class="study-training-opt__body">
+              <span class="study-training-opt__title">{{ tr.title }}</span>
+              <span class="study-training-opt__meta">
+                <span class="study-badge study-badge--mastered js-match-pill" hidden style="font-size:10px; padding:0 5px;">匹配当前级别</span>
+                {% if tr.gespBadge %}<span class="study-chip study-chip--gesp" style="font-size:10.5px; padding:0 5px;">{{ tr.gespBadge }}</span>{% endif %}
+                <span>{{ tr.chapterCount or 0 }} 章 · {{ tr.problemCount or 0 }} 题</span>
+              </span>
+            </span>
+          </label>
+          {% endfor %}
+        </div>
+      </div>
+      {% else %}
+      <div class="study-empty study-empty--compact">
+        <p class="study-empty__desc">当前站点暂无可关联的训练课程，可直接按下方官方考纲章节推进。</p>
+      </div>
+      {% endif %}
+    </div>
+
+    {# Row 5: 重点关注章节 #}
+    <div class="study-field">
+      <label class="study-field__label" for="plan-focus-chapters">
+        <span>重点关注章节</span>
+        <span class="study-field__hint">逗号分隔，标星章节将在训练方向中优先推荐</span>
+      </label>
+      <input
+        id="plan-focus-chapters"
+        type="text"
+        name="focusChapters"
+        value="{{ curFocusStr }}"
+        class="study-input js-focus-input"
+        style="width:100%;"
+        placeholder="例如：指针与结构体, 递推, 排序（点击下方章节芯片快速勾选）"
+      >
+      <div class="study-focus-chips js-focus-chips" aria-label="快捷选择考纲推荐章节">
+        {% for ch in (suggestedChapters or []) %}
+        {% set chName = ch.name if (ch and ch.name is defined) else ch %}
+        {% set chHot = ch.isHotspot if (ch and ch.isHotspot is defined) else false %}
+        <button type="button" class="study-focus-chip" data-chapter="{{ chName }}">{% if chHot %}🔥 {% endif %}{{ chName }}</button>
+        {% endfor %}
+      </div>
+    </div>
+
+    {# Row 6: 备考备注与阶段目标 #}
+    <div class="study-field">
+      <label class="study-field__label" for="plan-notes">
+        <span>备考备注与阶段目标</span>
+        <span class="study-field__hint">可选</span>
+      </label>
+      <textarea
+        id="plan-notes"
+        name="notes"
+        rows="3"
+        class="study-textarea"
+        placeholder="记录本阶段冲刺目标、薄弱专题突破安排或考前模拟计划…"
+      >{{ curNotes }}</textarea>
+    </div>
+
+    <div style="display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding-top:4px;">
+      {% if activePlan %}
+      <button type="submit" name="createNew" value="1" class="study-btn">归档旧规划并开启新阶段</button>
+      {% endif %}
+      <button type="submit" class="study-btn study-btn--primary">保存当前规划</button>
+    </div>
+  </form>
+</section>
+{% elif not activePlan %}
+<section class="study-empty" aria-label="尚未配置学习规划">
+  <p class="study-empty__title">该学生尚未配置学习规划</p>
+  <p class="study-empty__desc">目前处于只读查看模式，暂无法代为修改该学生的备考规划。</p>
+</section>
+{% endif %}
+
+{# 历史归档规划列表 #}
+{% if archivedPlans and archivedPlans.length %}
+<section class="study-card" aria-label="历史阶段规划">
+  <div class="study-card__head">
+    <h2 class="study-card__title">
+      历史阶段规划
+      <span class="study-badge study-badge--neutral">{{ archivedPlans.length }}</span>
+    </h2>
+    <span class="study-card__sub">可随时重新启用历史阶段目标</span>
+  </div>
+
+  <div class="study-archive-list">
+    {% for p in archivedPlans %}
+    <article class="study-archive-item">
+      <div class="study-archive-item__main">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="study-badge study-badge--accent">{{ p.badgeText }}</span>
+          <span class="study-badge study-badge--neutral">{{ p.configuredByRoleLabel or ('教师规划' if p.configuredByRole == 'teacher' else '自主规划') }}</span>
+          {% if p.templateName %}
+          <span class="study-chip study-chip--gesp">模板：{{ p.templateName }}</span>
+          {% endif %}
+        </div>
+        <div class="study-plan-hero__meta">
+          <span>周期：{{ p.createdAtText }} ~ {{ p.updatedAtText }}</span>
+          {% if p.examDateText %}<span>· 目标日 {{ p.examDateText }}</span>{% endif %}
+          <span>· 每周 编程 {{ p.weeklyQuota.code }} / 理论 {{ p.weeklyQuota.theory }} / 复盘 {{ p.weeklyQuota.review }}</span>
+        </div>
+        {% if p.notes %}
+        <div class="study-card__sub" style="max-width:72ch;">备注：{{ p.notes }}</div>
+        {% endif %}
+      </div>
+
+      {% if canEditPlan %}
+      <div class="study-archive-item__actions">
+        <form method="post" action="{{ url('dtoj_study_plan_activate', { id: p.id }) }}" class="study-inline-form">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          <button type="submit" class="study-btn study-btn--accent-soft study-btn--sm">重新启用</button>
+        </form>
+        <form method="post" action="{{ url('dtoj_study_plan_delete', { id: p.id }) }}" class="study-inline-form js-confirm-form" data-confirm="确认删除该历史规划记录吗？删除后不可恢复。">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          <button type="submit" class="study-btn study-btn--danger study-btn--sm">删除</button>
+        </form>
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+
+<script type="application/json" id="study-level-options">{{ (levelOptionsJson or '{}') | safe }}</script>
+<script type="application/json" id="study-chapter-presets">{{ (chapterPresetsJson or '{}') | safe }}</script>
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+(function () {
+  function parseJsonEl(id) {
+    var el = document.getElementById(id);
+    if (!el) return {};
+    try {
+      var parsed = JSON.parse(el.textContent || '{}');
+      return typeof parsed === 'string' ? JSON.parse(parsed) : (parsed || {});
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function splitChapters(str) {
+    return String(str || '')
+      .split(/[,，、;\n]+/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+  }
+
+  function resolvePresets(presets, track, level) {
+    if (!presets || typeof presets !== 'object') return [];
+    var raw = presets[track + ':' + level]
+      || presets[track + '_' + level]
+      || presets[track + '-' + level]
+      || (Array.isArray(presets[track]) ? presets[track] : null)
+      || (presets[track] && typeof presets[track] === 'object' ? (presets[track][level] || presets[track].default || presets[track].all) : null);
+    if (!Array.isArray(raw)) return [];
+    return raw.map(function (item) {
+      if (typeof item === 'string') return { name: item, isHotspot: false };
+      return { name: String(item.name || item.label || item.title || ''), isHotspot: !!item.isHotspot };
+    }).filter(function (x) { return !!x.name; });
+  }
+
+  var levelMap = parseJsonEl('study-level-options');
+  var presetMap = parseJsonEl('study-chapter-presets');
+
+  var trackSel = document.querySelector('.js-plan-track');
+  var levelSel = document.querySelector('.js-plan-level');
+  var focusInput = document.querySelector('.js-focus-input');
+  var chipsHost = document.querySelector('.js-focus-chips');
+
+  function syncChipStates() {
+    if (!chipsHost || !focusInput) return;
+    var selected = splitChapters(focusInput.value);
+    chipsHost.querySelectorAll('.study-focus-chip').forEach(function (btn) {
+      var name = btn.getAttribute('data-chapter') || '';
+      btn.classList.toggle('is-selected', selected.indexOf(name) !== -1);
+    });
+  }
+
+  if (chipsHost && focusInput) {
+    chipsHost.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.study-focus-chip') : null;
+      if (!btn) return;
+      var name = btn.getAttribute('data-chapter') || '';
+      if (!name) return;
+      var list = splitChapters(focusInput.value);
+      var idx = list.indexOf(name);
+      if (idx === -1) list.push(name);
+      else list.splice(idx, 1);
+      focusInput.value = list.join(', ');
+      syncChipStates();
+    });
+  }
+
+  function renderFocusChips(track, level, isInit) {
+    if (!chipsHost) return;
+    var hasPresetMap = presetMap && typeof presetMap === 'object' && Object.keys(presetMap).length > 0;
+    var items = resolvePresets(presetMap, track, level);
+    if (!items.length) {
+      if (hasPresetMap && !isInit) chipsHost.innerHTML = '';
+      syncChipStates();
+      return;
+    }
+    chipsHost.innerHTML = '';
+    items.forEach(function (item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'study-focus-chip';
+      btn.setAttribute('data-chapter', item.name);
+      btn.textContent = (item.isHotspot ? '🔥 ' : '') + item.name;
+      chipsHost.appendChild(btn);
+    });
+    syncChipStates();
+  }
+
+  function populateLevels(track, preferredLevel) {
+    if (!levelSel) return;
+    var opts = Array.isArray(levelMap[track]) ? levelMap[track] : [];
+    if (!opts.length) return;
+    levelSel.innerHTML = '';
+    var matched = false;
+    opts.forEach(function (opt) {
+      var el = document.createElement('option');
+      el.value = opt.value;
+      el.textContent = opt.label;
+      if (preferredLevel && String(opt.value) === String(preferredLevel)) {
+        el.selected = true;
+        matched = true;
+      }
+      levelSel.appendChild(el);
+    });
+    if (!matched && levelSel.options.length) {
+      levelSel.options[0].selected = true;
+    }
+  }
+
+  if (trackSel && levelSel) {
+    var initLevel = levelSel.getAttribute('data-initial-level') || levelSel.value;
+    populateLevels(trackSel.value, initLevel);
+    renderFocusChips(trackSel.value, levelSel.value, true);
+
+    trackSel.addEventListener('change', function () {
+      populateLevels(trackSel.value, '');
+      renderFocusChips(trackSel.value, levelSel.value, false);
+      if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+    });
+    levelSel.addEventListener('change', function () {
+      renderFocusChips(trackSel.value, levelSel.value, false);
+      if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+    });
+  } else {
+    syncChipStates();
+  }
+
+  var langSel = document.getElementById('plan-language');
+  if (langSel) {
+    langSel.addEventListener('change', function () {
+      if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+    });
+  }
+
+  if (focusInput) {
+    focusInput.addEventListener('input', syncChipStates);
+  }
+
+  // 关联训练课程：按「语言 + 考级体系 + 目标级别」自动联动过滤 + 搜索 + 选中态同步
+  var picker = document.querySelector('.js-training-picker');
+  var syncTrainingFilter = null;
+  if (picker) {
+    var searchEl = picker.querySelector('.js-training-search');
+    var countEl = picker.querySelector('.js-training-count');
+    var toggleBtn = picker.querySelector('.js-training-scope-toggle');
+    var selectMatchedBtn = picker.querySelector('.js-training-select-matched');
+    var scopeHintEl = picker.querySelector('.js-training-scope-hint');
+    var gridEl = picker.querySelector('.js-training-grid');
+    var optLabels = Array.prototype.slice.call(picker.querySelectorAll('.js-training-opt'));
+    var onlyMatched = true;
+
+    function isCourseMatched(lbl, lang, track, level) {
+      var cLang = lbl.getAttribute('data-lang') || 'cpp';
+      if (lang && cLang !== lang) return false;
+      if (!track || track === 'CUSTOM') return true;
+      var levels = (lbl.getAttribute('data-gesp-levels') || '').split(',').filter(Boolean);
+      var tracks = (lbl.getAttribute('data-tracks') || '').split(',').filter(Boolean);
+      var text = lbl.getAttribute('data-search-text') || '';
+      if (track === 'GESP') {
+        if (level && levels.indexOf(level) !== -1) return true;
+        var cnMap = { '1': '一', '2': '二', '3': '三', '4': '四', '5': '五', '6': '六', '7': '七', '8': '八' };
+        var cn = cnMap[level] || '';
+        return !!(level && (text.indexOf('gesp' + level) !== -1 || text.indexOf('gesp ' + level) !== -1 || (cn && text.indexOf('gesp' + cn + '级') !== -1)));
+      }
+      if (track === 'CIE') {
+        return tracks.indexOf('CIE') !== -1 || text.indexOf('cie') !== -1;
+      }
+      return tracks.indexOf(track) !== -1;
+    }
+
+    function updateTrainingCount() {
+      var cnt = 0;
+      optLabels.forEach(function (lbl) {
+        var cb = lbl.querySelector('input[type="checkbox"]');
+        var checked = !!(cb && cb.checked);
+        lbl.classList.toggle('is-checked', checked);
+        if (checked) cnt += 1;
+      });
+      if (countEl) countEl.textContent = '已选 ' + cnt + ' 门';
+    }
+
+    syncTrainingFilter = function () {
+      var lang = langSel ? langSel.value : 'cpp';
+      var track = trackSel ? trackSel.value : '';
+      var level = levelSel ? levelSel.value : '';
+      var needle = searchEl ? String(searchEl.value || '').trim().toLowerCase() : '';
+      var matchedList = [];
+      var unmatchedList = [];
+
+      optLabels.forEach(function (lbl) {
+        var matched = isCourseMatched(lbl, lang, track, level);
+        lbl.setAttribute('data-matched', matched ? '1' : '0');
+        var pill = lbl.querySelector('.js-match-pill');
+        if (pill) pill.hidden = !matched;
+        if (matched) matchedList.push(lbl);
+        else unmatchedList.push(lbl);
+      });
+
+      if (gridEl) {
+        matchedList.concat(unmatchedList).forEach(function (lbl) { gridEl.appendChild(lbl); });
+      }
+
+      var effectiveOnlyMatched = onlyMatched && matchedList.length > 0 && !needle;
+      optLabels.forEach(function (lbl) {
+        var text = lbl.getAttribute('data-search-text') || '';
+        var cb = lbl.querySelector('input[type="checkbox"]');
+        var checked = !!(cb && cb.checked);
+        var matched = lbl.getAttribute('data-matched') === '1';
+        var searchOk = !needle || text.indexOf(needle) !== -1;
+        var scopeOk = !effectiveOnlyMatched || matched || checked;
+        lbl.style.display = (searchOk && scopeOk) ? '' : 'none';
+      });
+
+      if (toggleBtn) {
+        if (onlyMatched && matchedList.length > 0) {
+          toggleBtn.textContent = '仅看当前级别 (' + matchedList.length + ') · 点此看全部';
+          toggleBtn.classList.add('study-btn--accent-soft');
+        } else {
+          toggleBtn.textContent = '显示全部 (' + optLabels.length + ') · 切回当前级别';
+          toggleBtn.classList.remove('study-btn--accent-soft');
+        }
+      }
+      if (selectMatchedBtn) {
+        selectMatchedBtn.disabled = matchedList.length === 0;
+        selectMatchedBtn.textContent = matchedList.length ? ('全选匹配课程 (' + matchedList.length + ')') : '暂无匹配课程';
+      }
+      if (scopeHintEl) {
+        if (matchedList.length > 0) {
+          scopeHintEl.textContent = effectiveOnlyMatched
+            ? ('已按上方所选级别自动筛出 ' + matchedList.length + ' 门相关课程（已勾选课程始终保留显示）')
+            : ('已将 ' + matchedList.length + ' 门匹配当前级别的课程置顶展示');
+        } else {
+          scopeHintEl.textContent = '当前级别暂无精确匹配标签的站内课程，已展示全部课程供自由勾选';
+        }
+      }
+    };
+
+    optLabels.forEach(function (lbl) {
+      var cb = lbl.querySelector('input[type="checkbox"]');
+      if (cb) cb.addEventListener('change', function () {
+        updateTrainingCount();
+        syncTrainingFilter();
+      });
+    });
+
+    if (searchEl) searchEl.addEventListener('input', syncTrainingFilter);
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        onlyMatched = !onlyMatched;
+        syncTrainingFilter();
+      });
+    }
+    if (selectMatchedBtn) {
+      selectMatchedBtn.addEventListener('click', function () {
+        optLabels.forEach(function (lbl) {
+          if (lbl.getAttribute('data-matched') === '1') {
+            var cb = lbl.querySelector('input[type="checkbox"]');
+            if (cb) cb.checked = true;
+          }
+        });
+        updateTrainingCount();
+        syncTrainingFilter();
+      });
+    }
+    updateTrainingCount();
+    syncTrainingFilter();
+  }
+
+  // 安全确认弹窗
+  document.querySelectorAll('.js-confirm-form').forEach(function (f) {
+    f.addEventListener('submit', function (ev) {
+      var msg = f.getAttribute('data-confirm') || '确认执行该操作吗？';
+      if (!window.confirm(msg)) ev.preventDefault();
+    });
+  });
+})();
+</script>
+{% endblock %}

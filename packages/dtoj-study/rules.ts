@@ -1,0 +1,797 @@
+import * as yaml from 'js-yaml';
+import { STATUS, STATUS_SHORT_TEXTS } from '@hydrooj/common';
+import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
+import { tagFamily } from '../dtoj-ui/problemTag';
+import { chapterGespLevel, gesp1TheoryTopics, gespLevelLabel } from '../dtoj-training/data';
+import {
+    ERROR_REASON_MAP,
+    MISTAKE_KIND_LABELS,
+    tagFamilyLabel,
+} from './types';
+import type {
+    DistributionBar,
+    ErrorReasonKey,
+    ExtractedObjectiveResult,
+    MistakeCardView,
+    MistakeKind,
+    MistakeStatus,
+    ObjectiveSubMistake,
+    ProblemStudyMeta,
+    StudyMistakeDoc,
+    StudyOverviewStats,
+    WeakTopicRow,
+    WeeklyTrendPoint,
+} from './types';
+
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+const UTC8_OFFSET_MS = 8 * 3_600_000;
+
+const GESP_TAG_RE = /^GESP\s*([一二三四五六七八1-8])级$/i;
+const GESP_CN_TO_NUM: Record<string, string> = {
+    一: '1',
+    二: '2',
+    三: '3',
+    四: '4',
+    五: '5',
+    六: '6',
+    七: '7',
+    八: '8',
+};
+const GESP_LEVEL_ORDER = ['1', '2', '3', '4', '5', '6', '7', '8', 'adv'];
+
+const THEORY_TOPIC_LOOKUP = new Map<string, string>();
+for (const topic of gesp1TheoryTopics) {
+    THEORY_TOPIC_LOOKUP.set(topic.id.toLowerCase(), topic.id);
+    THEORY_TOPIC_LOOKUP.set(topic.name.trim().toLowerCase(), topic.id);
+}
+
+/** 噪音过滤后的有效编程失败状态（排除 CE、待评测、系统异常及 Hack 状态） */
+const NOISE_FREE_FAILURE_STATUSES = new Set<number>([
+    STATUS.STATUS_WRONG_ANSWER,
+    STATUS.STATUS_TIME_LIMIT_EXCEEDED,
+    STATUS.STATUS_MEMORY_LIMIT_EXCEEDED,
+    STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED,
+    STATUS.STATUS_RUNTIME_ERROR,
+]);
+
+/** 永远不自动收入错题本的状态（AC、CE、评测中、系统/忽略/格式/Hack 评测记录） */
+const NON_CAPTURABLE_STATUSES = new Set<number>([
+    STATUS.STATUS_ACCEPTED,
+    STATUS.STATUS_COMPILE_ERROR,
+    STATUS.STATUS_WAITING,
+    STATUS.STATUS_FETCHED,
+    STATUS.STATUS_COMPILING,
+    STATUS.STATUS_JUDGING,
+    STATUS.STATUS_SYSTEM_ERROR,
+    STATUS.STATUS_CANCELED,
+    STATUS.STATUS_IGNORED,
+    STATUS.STATUS_ETC,
+    STATUS.STATUS_FORMAT_ERROR,
+    STATUS.STATUS_HACK_SUCCESSFUL,
+    STATUS.STATUS_HACK_UNSUCCESSFUL,
+]);
+
+const OBJECTIVE_CASE_MESSAGES = new Set(['Correct', 'Incorrect', 'Partially Correct', 'No answer']);
+
+function isPlainObject(value: unknown): value is Record<string, any> {
+    return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function toTimestampMs(value: unknown): number {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim()) {
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) ? ms : NaN;
+    }
+    return NaN;
+}
+
+/** 解析题目 config（兼容已解析对象与 YAML 字符串），识别是否为客观题并提取标准答案映射。 */
+export function parseObjectiveConfig(config: unknown): { isObjective: boolean; answers: Record<string, unknown> } {
+    let parsed: unknown = config;
+    if (typeof config === 'string') {
+        if (!config.trim()) return { isObjective: false, answers: {} };
+        try {
+            parsed = yaml.load(config);
+        } catch {
+            return { isObjective: false, answers: {} };
+        }
+    }
+    if (!isPlainObject(parsed)) return { isObjective: false, answers: {} };
+    const isObjective = String(parsed.type || '').trim().toLowerCase() === 'objective';
+    if (!isObjective) return { isObjective: false, answers: {} };
+    const answers = isPlainObject(parsed.answers) ? parsed.answers : {};
+    return { isObjective: true, answers };
+}
+
+/** 判断题目是否为客观理论题。 */
+export function isObjectiveProblem(pdoc: any): boolean {
+    if (!pdoc) return false;
+    return parseObjectiveConfig(pdoc.config).isObjective;
+}
+
+/** 将 Hydro 客观题标准答案或作答值格式化为人类可读字符串（如 `"A"`、`"A, B"`）。 */
+export function formatObjectiveAnswer(ans: unknown): string {
+    if (ans === null || ans === undefined) return '';
+    if (Array.isArray(ans)) {
+        // Hydro 标准答案格式：[stdAns, score]，其中第二项为分值数字
+        if (ans.length === 2 && typeof ans[1] === 'number') {
+            return formatObjectiveAnswer(ans[0]);
+        }
+        return ans
+            .map((item) => formatObjectiveAnswer(item))
+            .filter(Boolean)
+            .join(', ');
+    }
+    if (isPlainObject(ans)) {
+        // Hydro 选项分值映射格式：{ A: 2, B: 0 }
+        return Object.entries(ans)
+            .filter(([, score]) => Number(score) > 0)
+            .map(([option]) => String(option).trim())
+            .filter(Boolean)
+            .join(', ');
+    }
+    return String(ans).trim();
+}
+
+/** 按 hydrojudge 客观题判题规则直接比对作答与标准答案（用于 testCases 缺失时的兜底）。 */
+function isObjectiveAnswerCorrect(stdInfo: unknown, studentVal: unknown): boolean {
+    if (studentVal === undefined || studentVal === null) return false;
+    if (Array.isArray(studentVal) && !studentVal.length) return false;
+    const rawStudentText = Array.isArray(studentVal)
+        ? studentVal.map((v) => String(v ?? '').trim()).filter(Boolean).join(',')
+        : String(studentVal).trim();
+    if (!rawStudentText) return false;
+
+    if (Array.isArray(stdInfo)) {
+        const stdAns = (stdInfo.length === 2 && typeof stdInfo[1] === 'number') ? stdInfo[0] : stdInfo;
+        if (Array.isArray(stdAns)) {
+            const stdSet = new Set(stdAns.map((v) => String(v ?? '').trim()).filter(Boolean));
+            const usrArr = Array.isArray(studentVal) ? studentVal : [studentVal];
+            const usrSet = new Set(usrArr.map((v) => String(v ?? '').trim()).filter(Boolean));
+            if (stdSet.size !== usrSet.size) return false;
+            for (const item of usrSet) {
+                if (!stdSet.has(item)) return false;
+            }
+            return stdSet.size > 0;
+        }
+        return String(stdAns ?? '').trim() === rawStudentText;
+    }
+    if (isPlainObject(stdInfo)) {
+        return Number(stdInfo[rawStudentText]) > 0;
+    }
+    return String(stdInfo ?? '').trim() === rawStudentText;
+}
+
+/** 从客观题评测记录中拆分各小题的正误详情与题干片段。 */
+export function extractObjectiveMistakes(pdoc: any, rdoc: any): ExtractedObjectiveResult {
+    const parsed = parseObjectiveConfig(pdoc?.config);
+    if (!parsed.isObjective) {
+        return { isObjective: false, wrongItems: [], correctKeys: [] };
+    }
+    const answers = parsed.answers;
+    const answerKeys = Object.keys(answers);
+    if (!answerKeys.length) {
+        return { isObjective: true, wrongItems: [], correctKeys: [] };
+    }
+
+    // 解析学生提交的 YAML 答案映射
+    let submitted: Record<string, unknown> = {};
+    if (typeof rdoc?.code === 'string' && rdoc.code.trim()) {
+        try {
+            const loaded = yaml.load(rdoc.code);
+            if (isPlainObject(loaded)) submitted = loaded;
+        } catch {
+            submitted = {};
+        }
+    } else if (isPlainObject(rdoc?.code)) {
+        submitted = rdoc.code;
+    }
+
+    // 按 hydrojudge/src/judge/objective.ts 规则从 testCases 还原每道小题的评测状态
+    const tcStatusByKey = new Map<string, number>();
+    const testCases = Array.isArray(rdoc?.testCases) ? rdoc.testCases : [];
+    for (const tc of testCases) {
+        if (!tc || tc.subtaskId === undefined || tc.subtaskId === null) continue;
+        const answerKey = tc.id ? `${tc.subtaskId}-${tc.id}` : String(tc.subtaskId);
+        if (typeof tc.status === 'number') {
+            tcStatusByKey.set(answerKey, tc.status);
+        }
+    }
+
+    // 尝试拆分题面获取各小题题号、预览与 Markdown，题面非标准时安全降级
+    const splitMap = new Map<string, { number: number; preview: string; markdown: string }>();
+    if (typeof pdoc?.content === 'string' && pdoc.content.trim()) {
+        try {
+            const questions = splitObjectiveQuestions(pdoc.content, answers);
+            for (const q of questions) {
+                const md = q.content.zh || q.content.en || Object.values(q.content)[0] || '';
+                splitMap.set(q.answerKey, {
+                    number: q.number,
+                    preview: q.preview,
+                    markdown: md,
+                });
+            }
+        } catch {
+            // 非标准题面格式允许静默降级
+        }
+    }
+
+    const fallbackTitle = String(pdoc?.title || '理论题').trim() || '理论题';
+    const hasSubmitted = Object.keys(submitted).length > 0;
+    const wrongItems: ObjectiveSubMistake[] = [];
+    const correctKeys: string[] = [];
+
+    for (const [index, answerKey] of answerKeys.entries()) {
+        let isCorrect: boolean;
+        if (tcStatusByKey.has(answerKey)) {
+            isCorrect = tcStatusByKey.get(answerKey) === STATUS.STATUS_ACCEPTED;
+        } else if (!tcStatusByKey.size && !hasSubmitted && rdoc?.status === STATUS.STATUS_ACCEPTED) {
+            isCorrect = true;
+        } else {
+            isCorrect = isObjectiveAnswerCorrect(answers[answerKey], submitted[answerKey]);
+        }
+
+        if (isCorrect) {
+            correctKeys.push(answerKey);
+            continue;
+        }
+
+        const split = splitMap.get(answerKey);
+        wrongItems.push({
+            answerKey,
+            questionNumber: split?.number ?? (index + 1),
+            preview: split?.preview || fallbackTitle,
+            studentAnswer: formatObjectiveAnswer(submitted[answerKey]),
+            correctAnswer: formatObjectiveAnswer(answers[answerKey]),
+            markdown: split?.markdown || '',
+        });
+    }
+
+    wrongItems.sort((a, b) => a.questionNumber - b.questionNumber);
+    return { isObjective: true, wrongItems, correctKeys };
+}
+
+/** 仅对有学习价值的编程题失败状态（WA / TLE / MLE / RE / OLE）返回 true。 */
+export function isNoiseFreeProgrammingFailure(status: number): boolean {
+    return NOISE_FREE_FAILURE_STATUSES.has(status);
+}
+
+/** 判断编程题提交是否应自动收录进错题本（排除 CE 与非终态/系统异常）。 */
+export function shouldAutoCaptureProgramming(rdoc: any, isContestOrHomework: boolean): boolean {
+    if (!rdoc || typeof rdoc.status !== 'number') return false;
+    if (NON_CAPTURABLE_STATUSES.has(rdoc.status)) return false;
+    if (isNoiseFreeProgrammingFailure(rdoc.status)) return true;
+    if (isContestOrHomework) {
+        const score = typeof rdoc.score === 'number' ? rdoc.score : 0;
+        return score < 100;
+    }
+    return false;
+}
+
+/** 提取题目的规范标签族、GESP 等级、理论专项与难度元信息。 */
+export function extractProblemMeta(pdoc: any): ProblemStudyMeta {
+    const tags: string[] = Array.isArray(pdoc?.tag)
+        ? pdoc.tag.map((t: unknown) => String(t ?? '').trim()).filter(Boolean)
+        : [];
+
+    const builtinFamilies: string[] = [];
+    const rawFamilies: string[] = [];
+    const seenBuiltin = new Set<string>();
+    const seenRaw = new Set<string>();
+    const gespSet = new Set<string>();
+    let theoryTopic = '';
+
+    for (const tag of tags) {
+        const gespMatch = tag.match(GESP_TAG_RE);
+        if (gespMatch) {
+            const rawLevel = gespMatch[1];
+            const normalized = GESP_CN_TO_NUM[rawLevel] || rawLevel;
+            if (normalized) gespSet.add(normalized);
+        }
+
+        const chapterLevel = chapterGespLevel(tag);
+        if (chapterLevel) gespSet.add(chapterLevel);
+
+        if (!theoryTopic) {
+            const matchedTopic = THEORY_TOPIC_LOOKUP.get(tag.toLowerCase());
+            if (matchedTopic) theoryTopic = matchedTopic;
+        }
+
+        if (gespMatch) continue;
+        const family = tagFamily(tag);
+        if (!family) continue;
+        if (family.startsWith('raw:')) {
+            if (!seenRaw.has(family)) {
+                seenRaw.add(family);
+                rawFamilies.push(family);
+            }
+        } else if (!seenBuiltin.has(family)) {
+            seenBuiltin.add(family);
+            builtinFamilies.push(family);
+        }
+    }
+
+    const tagFamilies = [...builtinFamilies, ...rawFamilies].slice(0, 4);
+    const gespLevels = GESP_LEVEL_ORDER.filter((lv) => gespSet.has(lv));
+    const difficulty = Number(pdoc?.difficulty) || 0;
+
+    return {
+        tagFamilies,
+        gespLevels,
+        theoryTopic,
+        difficulty,
+    };
+}
+
+/** 清洗并校验错因标签列表（支持数组或逗号分隔字符串，去重后最多保留 3 项）。 */
+export function sanitizeErrorReasons(raw: unknown): ErrorReasonKey[] {
+    let tokens: string[] = [];
+    if (Array.isArray(raw)) {
+        tokens = raw.flatMap((item) => String(item ?? '').split(/[,，\r\n]+/));
+    } else if (typeof raw === 'string') {
+        tokens = raw.split(/[,，\r\n]+/);
+    } else {
+        return [];
+    }
+
+    const result: ErrorReasonKey[] = [];
+    const seen = new Set<string>();
+    for (const token of tokens) {
+        const key = token.trim();
+        if (!key || seen.has(key)) continue;
+        if (!Object.hasOwn(ERROR_REASON_MAP, key)) continue;
+        seen.add(key);
+        result.push(key as ErrorReasonKey);
+        if (result.length >= 3) break;
+    }
+    return result;
+}
+
+/** 清洗自定义错题分组名称（支持数组或中英文逗号/换行分隔，单项最多 20 字，去重最多 5 个）。 */
+export function sanitizeFolders(raw: unknown): string[] {
+    let tokens: string[] = [];
+    if (Array.isArray(raw)) {
+        tokens = raw.flatMap((item) => String(item ?? '').split(/[,，\r\n]+/));
+    } else if (typeof raw === 'string') {
+        tokens = raw.split(/[,，\r\n]+/);
+    } else {
+        return [];
+    }
+
+    const result: string[] = [];
+    const seen = new Set<string>();
+    for (const token of tokens) {
+        const name = token.trim().slice(0, 20).trim();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        result.push(name);
+        if (result.length >= 5) break;
+    }
+    return result;
+}
+
+/** 原题再次作答后的状态流转计算（含比赛/作业场景下的已掌握复发）。 */
+export function computeStatusAfterOwnAttempt(
+    current: MistakeStatus,
+    accepted: boolean,
+    isContestOrHomework: boolean,
+): { nextStatus: MistakeStatus; relapsed: boolean } {
+    if (accepted) {
+        if (current === 'unmastered') {
+            return { nextStatus: 'consolidating', relapsed: false };
+        }
+        return { nextStatus: current, relapsed: false };
+    }
+    if (current === 'mastered' && isContestOrHomework) {
+        return { nextStatus: 'unmastered', relapsed: true };
+    }
+    return { nextStatus: current, relapsed: false };
+}
+
+/** 巩固迁移题作答后的状态流转计算（仅在待巩固状态下生效）。 */
+export function computeStatusAfterConsolidationAttempt(
+    current: MistakeStatus,
+    accepted: boolean,
+): { nextStatus: MistakeStatus; passed: boolean } {
+    if (current !== 'consolidating') {
+        return { nextStatus: current, passed: false };
+    }
+    if (accepted) {
+        return { nextStatus: 'pending_review', passed: true };
+    }
+    return { nextStatus: 'consolidating', passed: false };
+}
+
+/** 计算给定时间戳所在 UTC+8 自然周的周一 00:00:00 对应 UTC 毫秒数。 */
+function startOfWeekUtc8(nowMs: number): number {
+    const shifted = new Date(nowMs + UTC8_OFFSET_MS);
+    const dayOfWeek = (shifted.getUTCDay() + 6) % 7; // 周一=0 .. 周日=6
+    return Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate() - dayOfWeek,
+    ) - UTC8_OFFSET_MS;
+}
+
+/** 聚合错题本总览统计：KPI、多维分布、近 4 周趋势与薄弱专题排行。 */
+export function computeOverviewStats(mistakes: StudyMistakeDoc[], nowMs?: number): StudyOverviewStats {
+    const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : Date.now();
+    const active = (mistakes || []).filter((item) => !item?.archived);
+    const totalActive = active.length;
+
+    let unmasteredCount = 0;
+    let consolidatingCount = 0;
+    let pendingReviewCount = 0;
+    let masteredCount = 0;
+
+    const weekStart = now - WEEK_MS;
+    const prevWeekStart = now - 2 * WEEK_MS;
+    let weekNewCount = 0;
+    let prevWeekNewCount = 0;
+    let weekMasteredCount = 0;
+    let prevWeekMasteredCount = 0;
+
+    const familyStats = new Map<string, { total: number; unmastered: number; consolidating: number }>();
+    const reasonStats = new Map<string, { count: number; unmastered: number }>();
+    const kindStats = new Map<MistakeKind, { count: number; unmastered: number }>();
+    const gespStats = new Map<string, { count: number; unmastered: number }>();
+
+    // 近 4 周（UTC+8 周一为界）趋势桶
+    const thisWeekStart = startOfWeekUtc8(now);
+    const trendLabels = ['3周前', '2周前', '上周', '本周'];
+    const trendStarts = [0, 1, 2, 3].map((i) => thisWeekStart - (3 - i) * WEEK_MS);
+    const weeklyTrend: WeeklyTrendPoint[] = trendStarts.map((start, i) => ({
+        label: trendLabels[i],
+        startIso: new Date(start + UTC8_OFFSET_MS).toISOString().slice(0, 10),
+        added: 0,
+        mastered: 0,
+    }));
+
+    for (const item of active) {
+        const isUnmastered = item.status === 'unmastered';
+        const isConsolidating = item.status === 'consolidating';
+        if (isUnmastered) unmasteredCount += 1;
+        else if (isConsolidating) consolidatingCount += 1;
+        else if (item.status === 'pending_review') pendingReviewCount += 1;
+        else if (item.status === 'mastered') masteredCount += 1;
+
+        const createdMs = toTimestampMs(item.createdAt);
+        if (Number.isFinite(createdMs)) {
+            if (createdMs >= weekStart && createdMs <= now) weekNewCount += 1;
+            else if (createdMs >= prevWeekStart && createdMs < weekStart) prevWeekNewCount += 1;
+
+            for (let i = 0; i < 4; i += 1) {
+                if (createdMs >= trendStarts[i] && createdMs < trendStarts[i] + WEEK_MS) {
+                    weeklyTrend[i].added += 1;
+                    break;
+                }
+            }
+        }
+
+        if (item.status === 'mastered') {
+            const masteredMs = toTimestampMs(item.verifiedAt ?? item.updatedAt);
+            if (Number.isFinite(masteredMs)) {
+                if (masteredMs >= weekStart && masteredMs <= now) weekMasteredCount += 1;
+                else if (masteredMs >= prevWeekStart && masteredMs < weekStart) prevWeekMasteredCount += 1;
+
+                for (let i = 0; i < 4; i += 1) {
+                    if (masteredMs >= trendStarts[i] && masteredMs < trendStarts[i] + WEEK_MS) {
+                        weeklyTrend[i].mastered += 1;
+                        break;
+                    }
+                }
+            }
+        }
+
+        for (const family of new Set(item.tagFamilies || [])) {
+            if (!family) continue;
+            const entry = familyStats.get(family) || { total: 0, unmastered: 0, consolidating: 0 };
+            entry.total += 1;
+            if (isUnmastered) entry.unmastered += 1;
+            if (isConsolidating) entry.consolidating += 1;
+            familyStats.set(family, entry);
+        }
+
+        for (const reason of new Set(item.errorReasons || [])) {
+            if (!reason || !Object.hasOwn(ERROR_REASON_MAP, reason)) continue;
+            const entry = reasonStats.get(reason) || { count: 0, unmastered: 0 };
+            entry.count += 1;
+            if (isUnmastered) entry.unmastered += 1;
+            reasonStats.set(reason, entry);
+        }
+
+        const kind: MistakeKind = item.kind === 'objective' || item.kind === 'artwork' ? item.kind : 'code';
+        const kindEntry = kindStats.get(kind) || { count: 0, unmastered: 0 };
+        kindEntry.count += 1;
+        if (isUnmastered) kindEntry.unmastered += 1;
+        kindStats.set(kind, kindEntry);
+
+        const validLevels = [...new Set(item.gespLevels || [])].filter((lv) => GESP_LEVEL_ORDER.includes(lv));
+        if (validLevels.length) {
+            for (const lv of validLevels) {
+                const entry = gespStats.get(lv) || { count: 0, unmastered: 0 };
+                entry.count += 1;
+                if (isUnmastered) entry.unmastered += 1;
+                gespStats.set(lv, entry);
+            }
+        } else {
+            const entry = gespStats.get('none') || { count: 0, unmastered: 0 };
+            entry.count += 1;
+            if (isUnmastered) entry.unmastered += 1;
+            gespStats.set('none', entry);
+        }
+    }
+
+    const toPercent = (count: number) => (totalActive > 0 ? Math.min(100, Math.round((count / totalActive) * 100)) : 0);
+
+    const byFamily: DistributionBar[] = [...familyStats.entries()]
+        .sort((a, b) => b[1].total - a[1].total || b[1].unmastered - a[1].unmastered || a[0].localeCompare(b[0]))
+        .slice(0, 8)
+        .map(([family, stat]) => ({
+            key: family,
+            label: tagFamilyLabel(family),
+            count: stat.total,
+            unmastered: stat.unmastered,
+            percent: toPercent(stat.total),
+            filterParam: 'family',
+            filterValue: family,
+        }));
+
+    const byReason: DistributionBar[] = [...reasonStats.entries()]
+        .sort((a, b) => b[1].count - a[1].count || b[1].unmastered - a[1].unmastered || a[0].localeCompare(b[0]))
+        .slice(0, 7)
+        .map(([reason, stat]) => ({
+            key: reason,
+            label: ERROR_REASON_MAP[reason]?.shortLabel || reason,
+            count: stat.count,
+            unmastered: stat.unmastered,
+            percent: toPercent(stat.count),
+            filterParam: 'reason',
+            filterValue: reason,
+        }));
+
+    const kindOrder: MistakeKind[] = ['code', 'objective', 'artwork'];
+    const byKind: DistributionBar[] = kindOrder
+        .filter((kind) => (kindStats.get(kind)?.count || 0) > 0)
+        .map((kind) => {
+            const stat = kindStats.get(kind)!;
+            return {
+                key: kind,
+                label: MISTAKE_KIND_LABELS[kind],
+                count: stat.count,
+                unmastered: stat.unmastered,
+                percent: toPercent(stat.count),
+                filterParam: 'kind',
+                filterValue: kind,
+            };
+        });
+
+    const gespOrder = [...GESP_LEVEL_ORDER, 'none'];
+    const byGespLevel: DistributionBar[] = gespOrder
+        .filter((lv) => (gespStats.get(lv)?.count || 0) > 0)
+        .map((lv) => {
+            const stat = gespStats.get(lv)!;
+            const label = lv === 'none' ? '未分级' : gespLevelLabel(lv);
+            return {
+                key: lv,
+                label,
+                count: stat.count,
+                unmastered: stat.unmastered,
+                percent: toPercent(stat.count),
+                filterParam: 'q',
+                filterValue: lv === 'none' ? '' : label,
+            };
+        });
+
+    const weakTopics: WeakTopicRow[] = [...familyStats.entries()]
+        .filter(([, stat]) => stat.unmastered + stat.consolidating > 0)
+        .map(([family, stat]) => ({
+            family,
+            label: tagFamilyLabel(family),
+            total: stat.total,
+            unmastered: stat.unmastered,
+            consolidating: stat.consolidating,
+            weakRate: stat.total > 0 ? Math.round(((stat.unmastered + stat.consolidating) / stat.total) * 100) : 0,
+        }))
+        .sort((a, b) => (b.unmastered * 2 + b.consolidating) - (a.unmastered * 2 + a.consolidating)
+            || b.weakRate - a.weakRate
+            || b.total - a.total
+            || a.family.localeCompare(b.family))
+        .slice(0, 5);
+
+    const masteryRate = totalActive > 0 ? Math.round((masteredCount / totalActive) * 100) : 0;
+    const reviewProgressRate = totalActive > 0
+        ? Math.round(((consolidatingCount + pendingReviewCount + masteredCount) / totalActive) * 100)
+        : 0;
+
+    return {
+        totalActive,
+        unmasteredCount,
+        consolidatingCount,
+        pendingReviewCount,
+        masteredCount,
+        weekNewCount,
+        weekNewDelta: weekNewCount - prevWeekNewCount,
+        weekMasteredCount,
+        weekMasteredDelta: weekMasteredCount - prevWeekMasteredCount,
+        masteryRate,
+        reviewProgressRate,
+        byFamily,
+        byReason,
+        byKind,
+        byGespLevel,
+        weeklyTrend,
+        weakTopics,
+    };
+}
+
+/** 将错题卡片按专题 / 错因 / GESP 等级分组展示。 */
+export function groupMistakes(
+    cards: MistakeCardView[],
+    mode: 'topic' | 'reason' | 'gesp',
+): Array<{ key: string; label: string; count: number; unmastered: number; items: MistakeCardView[] }> {
+    const groups = new Map<string, { key: string; label: string; count: number; unmastered: number; items: MistakeCardView[] }>();
+
+    const pushToGroup = (key: string, label: string, card: MistakeCardView) => {
+        let group = groups.get(key);
+        if (!group) {
+            group = {
+                key,
+                label,
+                count: 0,
+                unmastered: 0,
+                items: [],
+            };
+            groups.set(key, group);
+        }
+        group.items.push(card);
+        group.count += 1;
+        if (card.status === 'unmastered') group.unmastered += 1;
+    };
+
+    for (const card of cards || []) {
+        if (mode === 'topic') {
+            const primary = card.tagFamilies?.[0];
+            if (primary?.id) {
+                pushToGroup(primary.id, primary.label || tagFamilyLabel(primary.id), card);
+            } else {
+                pushToGroup('unclassified', '未分类专题', card);
+            }
+        } else if (mode === 'reason') {
+            const primary = card.errorReasons?.[0];
+            if (primary?.key) {
+                pushToGroup(primary.key, primary.label || primary.shortLabel || primary.key, card);
+            } else {
+                pushToGroup('unclassified', '未标记错因', card);
+            }
+        } else {
+            const primary = (card.gespLevels || []).find((lv) => GESP_LEVEL_ORDER.includes(lv));
+            if (primary) {
+                pushToGroup(primary, gespLevelLabel(primary), card);
+            } else {
+                pushToGroup('unclassified', '未分级', card);
+            }
+        }
+    }
+
+    const list = [...groups.values()];
+    if (mode === 'gesp') {
+        const orderIndex = (key: string) => {
+            const idx = GESP_LEVEL_ORDER.indexOf(key);
+            return idx >= 0 ? idx : GESP_LEVEL_ORDER.length;
+        };
+        list.sort((a, b) => orderIndex(a.key) - orderIndex(b.key));
+    } else {
+        list.sort((a, b) => {
+            if (a.key === 'unclassified' && b.key !== 'unclassified') return 1;
+            if (b.key === 'unclassified' && a.key !== 'unclassified') return -1;
+            return b.unmastered - a.unmastered || b.count - a.count || a.label.localeCompare(b.label);
+        });
+    }
+    return list;
+}
+
+/** 生成评测测试点的简洁中文摘要（编程题/客观题分别适配）。 */
+export function summarizeFailedCases(rdoc: any): string {
+    if (!rdoc) return '';
+    const testCases = Array.isArray(rdoc.testCases) ? rdoc.testCases : [];
+    const isObjectiveRecord = rdoc.lang === '_'
+        || (testCases.length > 0 && testCases.every((tc: any) => OBJECTIVE_CASE_MESSAGES.has(String(tc?.message || ''))));
+
+    if (testCases.length > 0) {
+        const total = testCases.length;
+        const passed = testCases.filter((tc: any) => tc?.status === STATUS.STATUS_ACCEPTED).length;
+        if (isObjectiveRecord) {
+            return `答对 ${passed}/${total} 题`;
+        }
+        const firstFailIdx = testCases.findIndex((tc: any) => tc?.status !== STATUS.STATUS_ACCEPTED);
+        if (firstFailIdx < 0) {
+            return `通过 ${passed}/${total} 个测试点`;
+        }
+        const firstFail = testCases[firstFailIdx];
+        const caseNo = (typeof firstFail?.id === 'number' && firstFail.id > 0)
+            ? firstFail.id
+            : (firstFailIdx + 1);
+        const verdict = STATUS_SHORT_TEXTS[firstFail?.status as STATUS] || 'WA';
+        return `通过 ${passed}/${total} 个测试点，首个出错：#${caseNo} ${verdict}`;
+    }
+
+    if (typeof rdoc.score === 'number') {
+        const verdict = typeof rdoc.status === 'number' ? (STATUS_SHORT_TEXTS[rdoc.status as STATUS] || '') : '';
+        return verdict ? `得分 ${rdoc.score}（${verdict}）` : `得分 ${rdoc.score}`;
+    }
+    return '';
+}
+
+export type ProblemLanguageTrack = 'cpp' | 'python' | 'scratch' | 'neutral';
+
+const ARTWORK_OR_TEACHING_TAG_RE = /(?:教学题|作品题|海龟绘图|turtle|scratch)/i;
+const SCRATCH_TAG_RE = /scratch/i;
+const PYTHON_TAG_RE = /(?:python|海龟|turtle|cie等考|教学题)/i;
+const CPP_TAG_RE = /(?:c\+\+|cpp|noip|csp-[js]|省选|noi|ioi)/i;
+
+/** 判断题目是否为 Scratch / 海龟 / 作品教学题（不应用于普通算法迁移巩固推荐）。 */
+export function isArtworkOrTeachingProblem(pdoc: any): boolean {
+    if (!pdoc) return false;
+    const pidText = String(pdoc.pid || '').trim();
+    if (/^(?:SCWORK|SCRATCH)/i.test(pidText)) return true;
+    const tags = Array.isArray(pdoc.tag) ? pdoc.tag : [];
+    return tags.some((t: unknown) => ARTWORK_OR_TEACHING_TAG_RE.test(String(t || '')));
+}
+
+/** 根据题目标签、题号前缀与允许语言配置推断所属语言体系。 */
+export function inferProblemLanguageTrack(pdoc: any): ProblemLanguageTrack {
+    if (!pdoc) return 'neutral';
+    const pidText = String(pdoc.pid || '').trim();
+    const tags = (Array.isArray(pdoc.tag) ? pdoc.tag : []).map((t: unknown) => String(t || '').trim());
+
+    if (/^(?:SCWORK|SCRATCH)/i.test(pidText) || tags.some((t) => SCRATCH_TAG_RE.test(t))) {
+        return 'scratch';
+    }
+    const hasPython = tags.some((t) => PYTHON_TAG_RE.test(t));
+    const hasCpp = tags.some((t) => CPP_TAG_RE.test(t));
+    if (hasPython && !hasCpp) return 'python';
+    if (hasCpp && !hasPython) return 'cpp';
+
+    // 兜底检查 config.langs 是否仅限定单一语言族
+    const langs: string[] = Array.isArray(pdoc?.config?.langs) ? pdoc.config.langs : [];
+    if (langs.length) {
+        const families = new Set<string>();
+        for (const l of langs) {
+            const prefix = String(l || '').trim().toLowerCase().split('.')[0];
+            if (['cc', 'cpp', 'c++'].includes(prefix)) families.add('cpp');
+            else if (['py', 'python', 'python3'].includes(prefix)) families.add('python');
+            else if (prefix === 'scratch') families.add('scratch');
+        }
+        if (families.size === 1) {
+            const only = families.values().next().value;
+            if (only === 'cpp' || only === 'python' || only === 'scratch') return only;
+        }
+    }
+    return 'neutral';
+}
+
+/** 校验候选推荐题是否与目标语言体系兼容（防止 C++ 错题推 Python/Scratch 课程题，反之亦然）。 */
+export function isLanguageCompatibleCandidate(
+    targetLanguage: 'cpp' | 'python' | 'scratch',
+    candPdoc: any,
+): boolean {
+    if (!candPdoc) return false;
+    const track = inferProblemLanguageTrack(candPdoc);
+    if (targetLanguage === 'scratch') {
+        return track === 'scratch';
+    }
+    // 非 Scratch 体系一律排除 Scratch 与作品/海龟教学题
+    if (track === 'scratch' || isArtworkOrTeachingProblem(candPdoc)) {
+        return false;
+    }
+    if (targetLanguage === 'cpp') {
+        // C++ 体系严格排除带 Python 课程标签的题目，保留 C++ 与通用算法题
+        return track !== 'python';
+    }
+    // Python 体系排除纯 C++ 竞赛专有题，保留 Python 与通用算法题
+    return track !== 'cpp';
+}

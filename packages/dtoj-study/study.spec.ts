@@ -1,0 +1,613 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { STATUS } from '@hydrooj/common';
+import {
+    computeOverviewStats,
+    computeStatusAfterConsolidationAttempt,
+    computeStatusAfterOwnAttempt,
+    extractObjectiveMistakes,
+    extractProblemMeta,
+    formatObjectiveAnswer,
+    groupMistakes,
+    inferProblemLanguageTrack,
+    isLanguageCompatibleCandidate,
+    isNoiseFreeProgrammingFailure,
+    isObjectiveProblem,
+    parseObjectiveConfig,
+    sanitizeErrorReasons,
+    sanitizeFolders,
+    shouldAutoCaptureProgramming,
+    summarizeFailedCases,
+} from './rules';
+import { ERROR_REASON_MAP } from './types';
+import type { MistakeCardView, MistakeStatus, StudyMistakeDoc } from './types';
+
+function makeMistake(overrides: Partial<StudyMistakeDoc> = {}): StudyMistakeDoc {
+    const now = new Date('2026-12-02T04:00:00Z');
+    return {
+        _id: '000000000000000000000001' as any,
+        domainId: 'system',
+        uid: 1001,
+        mistakeKey: 'p:101',
+        kind: 'code',
+        pid: 101,
+        source: 'auto_fail',
+        status: 'unmastered',
+        wrongCount: 1,
+        errorReasons: [],
+        folders: [],
+        studentNote: '',
+        teacherNotes: [],
+        consolidation: {
+            pids: [],
+            assignedBy: 'auto',
+            passedPids: [],
+            passedRids: [],
+            retryCount: 0,
+        },
+        tagFamilies: [],
+        gespLevels: [],
+        difficulty: 2,
+        createdAt: now,
+        updatedAt: now,
+        ...overrides,
+    };
+}
+
+function makeCard(overrides: Partial<MistakeCardView> = {}): MistakeCardView {
+    return {
+        id: '1',
+        mistakeKey: 'p:101',
+        kind: 'code',
+        kindLabel: '编程题',
+        pid: 101,
+        problemSlug: 'P101',
+        problemTitle: '测试题',
+        problemUrl: '/p/P101',
+        detailUrl: '/study/mistakes/1',
+        subKey: '',
+        questionNumber: 0,
+        questionPreview: '',
+        source: 'auto_fail',
+        sourceLabel: '日常刷题',
+        status: 'unmastered',
+        statusLabel: '未掌握',
+        statusTone: 'unmastered',
+        statusStep: 1,
+        wrongCount: 1,
+        relapseCount: 0,
+        lastVerdictLabel: 'WA',
+        lastVerdictTone: 'fail',
+        difficulty: 2,
+        difficultyText: '普及−',
+        tagFamilies: [],
+        gespLevels: [],
+        errorReasons: [],
+        folders: [],
+        studentNoteExcerpt: '',
+        hasStudentNote: false,
+        teacherNoteCount: 0,
+        consolidationTotal: 0,
+        consolidationPassed: 0,
+        primaryConsolidationUrl: '',
+        primaryConsolidationTitle: '',
+        updatedAtText: '刚刚',
+        createdAtText: '刚刚',
+        archived: false,
+        ...overrides,
+    };
+}
+
+describe('programming capture rules', () => {
+    it('identifies only noise-free programming failure statuses', () => {
+        const expectedTrue = [
+            STATUS.STATUS_WRONG_ANSWER,
+            STATUS.STATUS_TIME_LIMIT_EXCEEDED,
+            STATUS.STATUS_MEMORY_LIMIT_EXCEEDED,
+            STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED,
+            STATUS.STATUS_RUNTIME_ERROR,
+        ];
+        const expectedFalse = [
+            STATUS.STATUS_ACCEPTED,
+            STATUS.STATUS_COMPILE_ERROR,
+            STATUS.STATUS_WAITING,
+            STATUS.STATUS_FETCHED,
+            STATUS.STATUS_COMPILING,
+            STATUS.STATUS_JUDGING,
+            STATUS.STATUS_SYSTEM_ERROR,
+            STATUS.STATUS_CANCELED,
+            STATUS.STATUS_IGNORED,
+            STATUS.STATUS_ETC,
+            STATUS.STATUS_FORMAT_ERROR,
+            STATUS.STATUS_HACKED,
+            STATUS.STATUS_HACK_SUCCESSFUL,
+            STATUS.STATUS_HACK_UNSUCCESSFUL,
+        ];
+
+        for (const s of expectedTrue) assert.equal(isNoiseFreeProgrammingFailure(s), true, `status ${s}`);
+        for (const s of expectedFalse) assert.equal(isNoiseFreeProgrammingFailure(s), false, `status ${s}`);
+    });
+
+    it('captures meaningful failures while skipping CE, AC, pending and system statuses', () => {
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_WRONG_ANSWER, score: 0 }, false), true);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_TIME_LIMIT_EXCEEDED, score: 60 }, false), true);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_RUNTIME_ERROR, score: 20 }, true), true);
+
+        // CE / AC / pending / system 均不收录
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_COMPILE_ERROR, score: 0 }, false), false);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_COMPILE_ERROR, score: 0 }, true), false);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_ACCEPTED, score: 100 }, true), false);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_SYSTEM_ERROR, score: 0 }, true), false);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_JUDGING, score: 0 }, true), false);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_IGNORED, score: 0 }, true), false);
+
+        // 比赛/作业中其他非系统未满分状态（如 HACKED）也会收录，日常刷题则不收
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_HACKED, score: 40 }, false), false);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_HACKED, score: 40 }, true), true);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_HACKED, score: 100 }, true), false);
+        assert.equal(shouldAutoCaptureProgramming(null, true), false);
+    });
+});
+
+describe('objective config parsing, answer formatting, and subquestion extraction', () => {
+    it('parses both YAML string and parsed object objective configs safely', () => {
+        const yamlCfg = [
+            'type: objective',
+            'answers:',
+            "  '1': [A, 2]",
+            "  '2': [[B, C], 4]",
+        ].join('\n');
+
+        const parsedYaml = parseObjectiveConfig(yamlCfg);
+        assert.equal(parsedYaml.isObjective, true);
+        assert.deepEqual(parsedYaml.answers, { 1: ['A', 2], 2: [['B', 'C'], 4] });
+        assert.equal(isObjectiveProblem({ config: yamlCfg }), true);
+
+        const objCfg = { type: 'objective', answers: { 1: { A: 2, B: 0 } } };
+        assert.equal(parseObjectiveConfig(objCfg).isObjective, true);
+        assert.equal(isObjectiveProblem({ config: objCfg }), true);
+
+        assert.equal(parseObjectiveConfig('type: default\ntime: 1000ms').isObjective, false);
+        assert.equal(parseObjectiveConfig(':::invalid:yaml:::[').isObjective, false);
+        assert.equal(isObjectiveProblem(null), false);
+    });
+
+    it('formats Hydro standard answers and student answers cleanly', () => {
+        assert.equal(formatObjectiveAnswer(['A', 2]), 'A');
+        assert.equal(formatObjectiveAnswer([['A', 'B'], 4]), 'A, B');
+        assert.equal(formatObjectiveAnswer({ A: 2, B: 0 }), 'A');
+        assert.equal(formatObjectiveAnswer({ A: 0, B: 2, C: 2 }), 'B, C');
+        assert.equal(formatObjectiveAnswer('T'), 'T');
+        assert.equal(formatObjectiveAnswer(['A', 'C']), 'A, C');
+        assert.equal(formatObjectiveAnswer([42, 2]), '42');
+        assert.equal(formatObjectiveAnswer(null), '');
+        assert.equal(formatObjectiveAnswer(undefined), '');
+    });
+
+    it('splits multi-question objective paper mistakes using testCases and compound keys', () => {
+        const config = [
+            'type: objective',
+            'answers:',
+            "  '1': [A, 2]",
+            "  '2': [[A, C], 4]",
+            "  '3-1': [T, 2]",
+        ].join('\n');
+        const content = JSON.stringify({
+            zh: [
+                '### 第1题',
+                '以下哪个设备属于输入设备？',
+                '{{ select(1) }}',
+                '',
+                '### 第2题',
+                '下面哪些是合法变量名？',
+                '{{ multiselect(2) }}',
+                '',
+                '### 第3题',
+                '表达式 5 % 2 的结果是 1。',
+                '{{ select(3-1) }}',
+            ].join('\n'),
+        });
+        const rdoc = {
+            lang: '_',
+            status: STATUS.STATUS_WRONG_ANSWER,
+            code: ["'1': A", "'2':", '  - A', '  - B', "'3-1': F"].join('\n'),
+            testCases: [
+                { subtaskId: 1, status: STATUS.STATUS_ACCEPTED, message: 'Correct' },
+                { subtaskId: 2, status: STATUS.STATUS_WRONG_ANSWER, message: 'Incorrect' },
+                { subtaskId: 3, id: 1, status: STATUS.STATUS_WRONG_ANSWER, message: 'Incorrect' },
+            ],
+        };
+
+        const res = extractObjectiveMistakes({ title: 'GESP 一级真题卷', config, content }, rdoc);
+        assert.equal(res.isObjective, true);
+        assert.deepEqual(res.correctKeys, ['1']);
+        assert.equal(res.wrongItems.length, 2);
+
+        assert.equal(res.wrongItems[0].answerKey, '2');
+        assert.equal(res.wrongItems[0].questionNumber, 2);
+        assert.match(res.wrongItems[0].preview, /合法变量名/);
+        assert.equal(res.wrongItems[0].studentAnswer, 'A, B');
+        assert.equal(res.wrongItems[0].correctAnswer, 'A, C');
+        assert.match(res.wrongItems[0].markdown, /第2题/);
+
+        assert.equal(res.wrongItems[1].answerKey, '3-1');
+        assert.equal(res.wrongItems[1].questionNumber, 3);
+        assert.equal(res.wrongItems[1].studentAnswer, 'F');
+        assert.equal(res.wrongItems[1].correctAnswer, 'T');
+    });
+
+    it('falls back gracefully when markdown is non-standard or testCases are missing', () => {
+        const config = {
+            type: 'objective',
+            answers: {
+                1: ['B', 2],
+                2: [['A', 'C'], 4],
+                3: { T: 2, F: 0 },
+            },
+        };
+        const pdoc = {
+            title: '非标准理论试卷',
+            config,
+            content: '没有规范题号和 marker 的题面文本',
+        };
+        const rdoc = {
+            lang: '_',
+            status: STATUS.STATUS_WRONG_ANSWER,
+            code: ["'1': B", "'2': [C, A]", "'3': F"].join('\n'),
+            // testCases 缺失，走答案直接比对兜底
+        };
+
+        const res = extractObjectiveMistakes(pdoc, rdoc);
+        assert.equal(res.isObjective, true);
+        assert.deepEqual(res.correctKeys, ['1', '2']);
+        assert.equal(res.wrongItems.length, 1);
+        assert.deepEqual(res.wrongItems[0], {
+            answerKey: '3',
+            questionNumber: 3,
+            preview: '非标准理论试卷',
+            studentAnswer: 'F',
+            correctAnswer: 'T',
+            markdown: '',
+        });
+
+        const nonObj = extractObjectiveMistakes({ config: 'type: default' }, rdoc);
+        assert.deepEqual(nonObj, { isObjective: false, wrongItems: [], correctKeys: [] });
+    });
+});
+
+describe('problem metadata and sanitization helpers', () => {
+    it('extracts deduplicated tag families (built-in first, capped at 4), GESP levels, theoryTopic and difficulty', () => {
+        const meta = extractProblemMeta({
+            difficulty: 4,
+            tag: [
+                '自定义标签A',
+                'GESP三级',
+                'GESP 5级',
+                '动态规划',
+                '01背包',
+                'Dijkstra最短路',
+                '贪心',
+                '模拟',
+                '字符串',
+                '计算机基础与开发环境',
+            ],
+        });
+
+        assert.deepEqual(meta.tagFamilies, ['dp', 'greedy', 'enumerate', 'string']);
+        assert.deepEqual(meta.gespLevels, ['3', '5', '6', '8']);
+        assert.equal(meta.theoryTopic, 'computer');
+        assert.equal(meta.difficulty, 4);
+
+        const metaRaw = extractProblemMeta({
+            difficulty: 1,
+            tag: ['自定义考点', 'DP', '线段树基础', 'loops'],
+        });
+        assert.equal(metaRaw.tagFamilies[0], 'dp');
+        assert.ok(metaRaw.tagFamilies.includes('raw:自定义考点'));
+        assert.deepEqual(metaRaw.gespLevels, ['adv']);
+        assert.equal(metaRaw.theoryTopic, 'loops');
+    });
+
+    it('sanitizes error reasons and folders safely', () => {
+        assert.deepEqual(
+            sanitizeErrorReasons('misread, edge_overflow, invalid, toString, misread, algorithm, careless'),
+            ['misread', 'edge_overflow', 'algorithm'],
+        );
+        assert.deepEqual(
+            sanitizeErrorReasons(['concept', 'careless']),
+            ['concept', 'careless'],
+        );
+        assert.deepEqual(sanitizeErrorReasons(null), []);
+
+        assert.deepEqual(
+            sanitizeFolders('期中冲刺，高频错题\n期中冲刺,  DP专题 , 1234567890123456789012345, 图论, 数学, 多余项'),
+            ['期中冲刺', '高频错题', 'DP专题', '12345678901234567890', '图论'],
+        );
+        assert.deepEqual(sanitizeFolders(['  A  ', '', 'B']), ['A', 'B']);
+    });
+});
+
+describe('4-state mistake lifecycle transitions', () => {
+    it('computes status transitions on original problem attempt including contest/homework relapse', () => {
+        assert.deepEqual(computeStatusAfterOwnAttempt('unmastered', true, false), {
+            nextStatus: 'consolidating',
+            relapsed: false,
+        });
+        for (const s of ['consolidating', 'pending_review', 'mastered'] as MistakeStatus[]) {
+            assert.deepEqual(computeStatusAfterOwnAttempt(s, true, false), {
+                nextStatus: s,
+                relapsed: false,
+            });
+        }
+
+        // 已掌握后在比赛/作业中再次出错触发复发，日常刷题不复发
+        assert.deepEqual(computeStatusAfterOwnAttempt('mastered', false, true), {
+            nextStatus: 'unmastered',
+            relapsed: true,
+        });
+        assert.deepEqual(computeStatusAfterOwnAttempt('mastered', false, false), {
+            nextStatus: 'mastered',
+            relapsed: false,
+        });
+
+        for (const s of ['unmastered', 'consolidating', 'pending_review'] as MistakeStatus[]) {
+            assert.deepEqual(computeStatusAfterOwnAttempt(s, false, true), {
+                nextStatus: s,
+                relapsed: false,
+            });
+        }
+    });
+
+    it('promotes consolidating mistake to pending_review only when consolidation attempt is AC', () => {
+        assert.deepEqual(computeStatusAfterConsolidationAttempt('consolidating', true), {
+            nextStatus: 'pending_review',
+            passed: true,
+        });
+        assert.deepEqual(computeStatusAfterConsolidationAttempt('consolidating', false), {
+            nextStatus: 'consolidating',
+            passed: false,
+        });
+        for (const s of ['unmastered', 'pending_review', 'mastered'] as MistakeStatus[]) {
+            assert.deepEqual(computeStatusAfterConsolidationAttempt(s, true), {
+                nextStatus: s,
+                passed: false,
+            });
+        }
+    });
+});
+
+describe('overview stats, grouping, and failed case summary', () => {
+    it('computes KPIs, deltas, distributions, UTC+8 weeklyTrend, and weakTopics accurately', () => {
+        // 基准时间：2026-12-02 12:00:00 UTC+8 (周三，本周一 UTC+8 为 2026-11-30 00:00:00+08:00)
+        const nowMs = Date.parse('2026-12-02T04:00:00Z');
+        const mistakes: StudyMistakeDoc[] = [
+            // 本周新增，未掌握
+            makeMistake({
+                pid: 1,
+                kind: 'code',
+                status: 'unmastered',
+                tagFamilies: ['dp', 'greedy'],
+                gespLevels: ['6'],
+                errorReasons: ['algorithm', 'edge_overflow'],
+                createdAt: new Date('2026-12-01T10:00:00Z'),
+            }),
+            // 本周新增（UTC+8 周一凌晨 00:30，对应 UTC 周日 16:30，应归入本周），未掌握
+            makeMistake({
+                pid: 2,
+                kind: 'code',
+                status: 'unmastered',
+                tagFamilies: ['dp'],
+                gespLevels: ['6'],
+                errorReasons: ['algorithm'],
+                createdAt: new Date('2026-11-29T16:30:00Z'),
+            }),
+            // 上周新增（UTC+8 周日 23:30，对应 UTC 周日 15:30，应归入上周），待巩固
+            makeMistake({
+                pid: 3,
+                kind: 'objective',
+                status: 'consolidating',
+                tagFamilies: ['basic'],
+                gespLevels: ['1'],
+                errorReasons: ['concept'],
+                createdAt: new Date('2026-11-29T15:30:00Z'),
+            }),
+            // 2周前新增，待验收
+            makeMistake({
+                pid: 4,
+                kind: 'code',
+                status: 'pending_review',
+                tagFamilies: ['graph'],
+                gespLevels: ['adv'],
+                errorReasons: ['complexity'],
+                createdAt: new Date('2026-11-18T08:00:00Z'),
+            }),
+            // 3周前新增，本周已掌握（verifiedAt 在近 7 天内）
+            makeMistake({
+                pid: 5,
+                kind: 'artwork',
+                status: 'mastered',
+                tagFamilies: ['basic'],
+                gespLevels: [],
+                errorReasons: ['careless'],
+                createdAt: new Date('2026-11-10T08:00:00Z'),
+                verifiedAt: new Date('2026-12-01T08:00:00Z'),
+                updatedAt: new Date('2026-12-01T08:00:00Z'),
+            }),
+            // 上周前新增并上周已掌握
+            makeMistake({
+                pid: 6,
+                kind: 'code',
+                status: 'mastered',
+                tagFamilies: ['math'],
+                gespLevels: ['5'],
+                errorReasons: ['misread'],
+                createdAt: new Date('2026-11-20T08:00:00Z'),
+                verifiedAt: new Date('2026-11-23T08:00:00Z'),
+                updatedAt: new Date('2026-11-23T08:00:00Z'),
+            }),
+            // 已归档，不计入活跃统计
+            makeMistake({
+                pid: 99,
+                archived: true,
+                status: 'unmastered',
+                tagFamilies: ['dp'],
+                createdAt: new Date('2026-12-01T08:00:00Z'),
+            }),
+        ];
+
+        const stats = computeOverviewStats(mistakes, nowMs);
+        assert.equal(stats.totalActive, 6);
+        assert.equal(stats.unmasteredCount, 2);
+        assert.equal(stats.consolidatingCount, 1);
+        assert.equal(stats.pendingReviewCount, 1);
+        assert.equal(stats.masteredCount, 2);
+        assert.equal(stats.masteryRate, 33); // 2/6
+        assert.equal(stats.reviewProgressRate, 67); // 4/6
+
+        // 近 7 天：2026-11-25 12:00+08 ~ 2026-12-02 12:00+08 -> pid 1, 2, 3 共 3 条新增；前 7 天 -> pid 4, 6 共 2 条新增
+        assert.equal(stats.weekNewCount, 3);
+        assert.equal(stats.weekNewDelta, 1);
+        // 近 7 天掌握：pid 5 (1 条)；前 7 天掌握：pid 6 (1 条)
+        assert.equal(stats.weekMasteredCount, 1);
+        assert.equal(stats.weekMasteredDelta, 0);
+
+        // 分布维度校验
+        assert.equal(stats.byFamily[0].key, 'dp');
+        assert.equal(stats.byFamily[0].count, 2);
+        assert.equal(stats.byFamily[0].filterParam, 'family');
+        assert.equal(stats.byReason[0].key, 'algorithm');
+        assert.equal(stats.byReason[0].filterParam, 'reason');
+        assert.deepEqual(stats.byKind.map((k) => [k.key, k.count]), [
+            ['code', 4],
+            ['objective', 1],
+            ['artwork', 1],
+        ]);
+        assert.deepEqual(stats.byGespLevel.map((g) => g.key), ['1', '5', '6', 'adv', 'none']);
+
+        // UTC+8 近 4 周趋势校验
+        assert.deepEqual(stats.weeklyTrend.map((w) => [w.label, w.startIso, w.added, w.mastered]), [
+            ['3周前', '2026-11-09', 1, 0],
+            ['2周前', '2026-11-16', 2, 0],
+            ['上周', '2026-11-23', 1, 1],
+            ['本周', '2026-11-30', 2, 1],
+        ]);
+
+        // 薄弱专题：dp (unmastered=2, score=4) > greedy (unmastered=1, score=2) > basic (consolidating=1, score=1)
+        assert.deepEqual(stats.weakTopics.map((t) => [t.family, t.weakRate]), [
+            ['dp', 100],
+            ['greedy', 100],
+            ['basic', 50],
+        ]);
+    });
+
+    it('handles empty mistake list safely in computeOverviewStats', () => {
+        const stats = computeOverviewStats([], Date.parse('2026-12-02T04:00:00Z'));
+        assert.equal(stats.totalActive, 0);
+        assert.equal(stats.masteryRate, 0);
+        assert.equal(stats.reviewProgressRate, 0);
+        assert.equal(stats.weeklyTrend.length, 4);
+        assert.deepEqual(stats.byFamily, []);
+        assert.deepEqual(stats.weakTopics, []);
+    });
+
+    it('groups mistake cards cleanly by topic, reason, and gesp level', () => {
+        const cards: MistakeCardView[] = [
+            makeCard({
+                id: '1',
+                status: 'unmastered',
+                tagFamilies: [{ id: 'dp', label: '动态规划' }],
+                errorReasons: [ERROR_REASON_MAP.algorithm],
+                gespLevels: ['6'],
+            }),
+            makeCard({
+                id: '2',
+                status: 'mastered',
+                tagFamilies: [{ id: 'dp', label: '动态规划' }],
+                errorReasons: [ERROR_REASON_MAP.misread],
+                gespLevels: ['1'],
+            }),
+            makeCard({
+                id: '3',
+                status: 'unmastered',
+                tagFamilies: [],
+                errorReasons: [],
+                gespLevels: [],
+            }),
+        ];
+
+        const byTopic = groupMistakes(cards, 'topic');
+        assert.deepEqual(byTopic.map((g) => [g.key, g.count, g.unmastered]), [
+            ['dp', 2, 1],
+            ['unclassified', 1, 1],
+        ]);
+
+        const byReason = groupMistakes(cards, 'reason');
+        assert.deepEqual(byReason.map((g) => [g.key, g.count, g.unmastered]), [
+            ['algorithm', 1, 1],
+            ['misread', 1, 0],
+            ['unclassified', 1, 1],
+        ]);
+
+        const byGesp = groupMistakes(cards, 'gesp');
+        assert.deepEqual(byGesp.map((g) => [g.key, g.label, g.count]), [
+            ['1', 'GESP一级', 1],
+            ['6', 'GESP六级', 1],
+            ['unclassified', '未分级', 1],
+        ]);
+    });
+
+    it('summarizes failed test cases for both programming and objective records', () => {
+        const progRecord = {
+            lang: 'cc.cc17o2',
+            status: STATUS.STATUS_WRONG_ANSWER,
+            testCases: [
+                { id: 1, status: STATUS.STATUS_ACCEPTED },
+                { id: 2, status: STATUS.STATUS_ACCEPTED },
+                { id: 3, status: STATUS.STATUS_WRONG_ANSWER },
+                { id: 4, status: STATUS.STATUS_ACCEPTED },
+                { id: 5, status: STATUS.STATUS_ACCEPTED },
+                { id: 6, status: STATUS.STATUS_ACCEPTED },
+                { id: 7, status: STATUS.STATUS_TIME_LIMIT_EXCEEDED },
+                { id: 8, status: STATUS.STATUS_ACCEPTED },
+                { id: 9, status: STATUS.STATUS_ACCEPTED },
+                { id: 10, status: STATUS.STATUS_WRONG_ANSWER },
+            ],
+        };
+        assert.equal(summarizeFailedCases(progRecord), '通过 7/10 个测试点，首个出错：#3 WA');
+
+        const objRecord = {
+            lang: '_',
+            status: STATUS.STATUS_WRONG_ANSWER,
+            testCases: Array.from({ length: 25 }, (_, i) => ({
+                subtaskId: i + 1,
+                status: i < 21 ? STATUS.STATUS_ACCEPTED : STATUS.STATUS_WRONG_ANSWER,
+                message: i < 21 ? 'Correct' : 'Incorrect',
+            })),
+        };
+        assert.equal(summarizeFailedCases(objRecord), '答对 21/25 题');
+
+        assert.equal(
+            summarizeFailedCases({ status: STATUS.STATUS_TIME_LIMIT_EXCEEDED, score: 40, testCases: [] }),
+            '得分 40（TLE）',
+        );
+    });
+
+    it('isolates language tracks so C++ consolidation never recommends Python or Scratch problems', () => {
+        const pyIntro = { docId: 1000, pid: 'P1000', tag: ['顺序与输入输出', '基础语法', 'Python语言入门'] };
+        const cppGesp = { docId: 4041, pid: 'P4041', tag: ['顺序与输入输出', '基础语法', 'GESP'] };
+        const scratchWork = { docId: 9001, pid: 'SCWORK1', tag: ['Scratch作品题'] };
+        const turtleWork = { docId: 9002, pid: 'P9002', tag: ['海龟绘图', '教学题'] };
+
+        assert.equal(inferProblemLanguageTrack(pyIntro), 'python');
+        assert.equal(inferProblemLanguageTrack(cppGesp), 'neutral');
+        assert.equal(inferProblemLanguageTrack(scratchWork), 'scratch');
+
+        assert.equal(isLanguageCompatibleCandidate('cpp', pyIntro), false);
+        assert.equal(isLanguageCompatibleCandidate('cpp', scratchWork), false);
+        assert.equal(isLanguageCompatibleCandidate('cpp', turtleWork), false);
+        assert.equal(isLanguageCompatibleCandidate('cpp', cppGesp), true);
+        assert.equal(isLanguageCompatibleCandidate('python', pyIntro), true);
+        assert.equal(isLanguageCompatibleCandidate('python', turtleWork), false);
+        assert.equal(isLanguageCompatibleCandidate('python', scratchWork), false);
+    });
+});

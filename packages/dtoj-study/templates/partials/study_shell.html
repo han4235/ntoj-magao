@@ -1,0 +1,3509 @@
+{% set page_name = pageName or 'dtoj_study' %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  /* 学习中心 · 错题工作台作用域样式（严格对齐 Hydro-magao 浅色学术风） */
+  .study-root {
+    --study-surface: #ffffff;
+    --study-subtle: #f7f9fb;
+    --study-hover: #f1f5f9;
+    --study-border: #d8e1ea;
+    --study-border-strong: #c0cedb;
+    --study-ink: #1c2833;
+    --study-muted: #526375;
+    --study-accent: #2f5d82;
+    --study-accent-deep: #214561;
+    --study-accent-soft: #eaf2f8;
+    --study-accent-border: #bed3e3;
+
+    /* 四态掌握闭环语义色 */
+    --st-unmastered-fg: #c94a38;
+    --st-unmastered-bg: #fff2f0;
+    --st-unmastered-bd: #f6c9c2;
+
+    --st-consolidating-fg: #b86e00;
+    --st-consolidating-bg: #fff8eb;
+    --st-consolidating-bd: #f4d79c;
+
+    --st-pending-fg: #3f51b5;
+    --st-pending-bg: #eef0ff;
+    --st-pending-bd: #c6cef7;
+
+    --st-mastered-fg: #1b7a4c;
+    --st-mastered-bg: #ecf8f1;
+    --st-mastered-bd: #b5e3cb;
+
+    color: var(--study-ink);
+    font-size: 14px;
+    line-height: 1.6;
+    gap: 0;
+  }
+
+  /* 覆盖 Foundation 表单与表格默认外边距，防止工具栏错位 */
+  .study-root input,
+  .study-root select,
+  .study-root textarea {
+    margin: 0 !important;
+    box-sizing: border-box;
+    font-family: inherit;
+    color: var(--study-ink);
+  }
+  .study-root label {
+    margin: 0;
+    font-size: inherit;
+    line-height: inherit;
+    color: inherit;
+  }
+  .study-root button {
+    font-family: inherit;
+    margin: 0;
+  }
+  .study-root table {
+    width: 100%;
+    margin: 0;
+    border-collapse: collapse;
+    background: transparent;
+    border: 0;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-root table thead,
+  .study-root table tbody,
+  .study-root table tr,
+  .study-root table tr:nth-of-type(even) {
+    background: transparent;
+  }
+  .study-root pre.study-code-pre {
+    max-width: none !important;
+    margin: 0;
+    padding: 14px 16px;
+    background: #f6f8fa;
+    border: 1px solid var(--study-border);
+    border-radius: 8px;
+    font-family: var(--dtoj-code-font);
+    font-size: 13px;
+    line-height: 1.55;
+    overflow-x: auto;
+    color: var(--study-ink);
+  }
+  .study-root pre.study-code-pre code {
+    font-family: var(--dtoj-code-font);
+    background: transparent;
+    border: 0;
+    padding: 0;
+    color: inherit;
+  }
+
+  .study-container {
+    width: 100%;
+    max-width: 1280px;
+    margin: 0 auto;
+    padding: 8px 0 36px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* 教师查看学生工作台顶部提示条 */
+  .study-context-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+    padding: 12px 18px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #eaf2f8 0%, #f3f7fb 100%);
+    border: 1px solid var(--study-accent-border);
+    color: var(--study-accent-deep);
+    box-shadow: 0 1px 3px rgba(47, 93, 130, 0.08);
+  }
+  .study-context-banner__info {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .study-context-banner__dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--study-accent);
+    flex-shrink: 0;
+  }
+  .study-context-banner__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 左右分栏主体 */
+  .study-layout {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    gap: 20px;
+    align-items: start;
+  }
+
+  .study-sidebar {
+    position: sticky;
+    top: 68px;
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 12px;
+    padding: 14px 10px 12px;
+    box-shadow: 0 1px 3px rgba(28, 40, 51, 0.04);
+  }
+  .study-sidebar__head {
+    padding: 4px 10px 12px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #edf2f6;
+  }
+  .study-sidebar__title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--study-ink);
+    letter-spacing: -0.01em;
+  }
+  .study-sidebar__student {
+    margin-top: 8px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--study-accent-soft);
+    border: 1px solid var(--study-accent-border);
+    color: var(--study-accent-deep);
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .study-sidebar__student-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .study-nav {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .study-nav__item,
+  a.study-nav__item,
+  a.study-nav__item:visited {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 9px 10px;
+    border-radius: 8px;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--study-ink) !important;
+    text-decoration: none;
+    transition: background 0.14s ease, color 0.14s ease;
+    border-left: 3px solid transparent;
+  }
+  a.study-nav__item:hover {
+    background: var(--study-hover);
+    color: var(--study-accent-deep) !important;
+  }
+  a.study-nav__item.is-active,
+  a.study-nav__item.is-active:visited {
+    background: var(--study-accent-soft);
+    color: var(--study-accent-deep) !important;
+    border-left-color: var(--study-accent);
+    font-weight: 700;
+  }
+  .study-nav__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .study-nav__icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    opacity: 0.78;
+  }
+  a.study-nav__item.is-active .study-nav__icon {
+    opacity: 1;
+    color: var(--study-accent);
+  }
+  .study-nav__pill {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 22px;
+    height: 20px;
+    padding: 0 6px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    background: #eef2f6;
+    color: var(--study-muted);
+    flex-shrink: 0;
+  }
+  .study-nav__pill--warn {
+    background: var(--st-unmastered-bg);
+    color: var(--st-unmastered-fg);
+    border: 1px solid var(--st-unmastered-bd);
+  }
+  .study-nav__pill--pending {
+    background: var(--st-pending-fg);
+    color: #ffffff;
+  }
+  .study-nav__pill--phase {
+    background: #f1f5f9;
+    color: #6b7c8f;
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+  }
+  .study-nav__divider {
+    height: 1px;
+    background: #edf2f6;
+    margin: 10px 8px 8px;
+  }
+  .study-nav__group-title {
+    margin: 0 0 4px;
+    padding: 0 10px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--study-muted);
+    letter-spacing: 0.06em;
+  }
+
+  .study-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  /* Flash 通知条 */
+  .study-flash {
+    padding: 11px 16px;
+    border-radius: 10px;
+    font-size: 13.5px;
+    font-weight: 600;
+    border: 1px solid transparent;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .study-flash--ok {
+    background: var(--st-mastered-bg);
+    border-color: var(--st-mastered-bd);
+    color: var(--st-mastered-fg);
+  }
+  .study-flash--err {
+    background: var(--st-unmastered-bg);
+    border-color: var(--st-unmastered-bd);
+    color: var(--st-unmastered-fg);
+  }
+
+  /* 通用页头与卡片 */
+  .study-page-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+  }
+  .study-page-header > div:first-child {
+    min-width: 0;
+    flex: 1 1 320px;
+  }
+  .study-page-header__title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--study-ink);
+    letter-spacing: -0.02em;
+    line-height: 1.25;
+  }
+  .study-page-header__sub {
+    margin: 4px 0 0;
+    font-size: 13.5px;
+    color: var(--study-muted);
+  }
+  .study-page-header__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+  .study-select--compact {
+    max-width: 195px;
+  }
+  @media (max-width: 720px) {
+    .study-page-header__actions {
+      flex-wrap: wrap;
+    }
+  }
+
+  .study-card {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 12px;
+    padding: 18px 20px;
+    box-shadow: 0 1px 2px rgba(28, 40, 51, 0.03);
+  }
+  .study-card--compact {
+    padding: 14px 16px;
+  }
+  .study-card--accent-top {
+    border-top: 3px solid var(--study-accent);
+  }
+  .study-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .study-card__title {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .study-card__sub {
+    font-size: 12.5px;
+    color: var(--study-muted);
+  }
+
+  /* 按钮体系（显式覆盖全局 a:visited 变色） */
+  .study-btn,
+  a.study-btn,
+  a.study-btn:visited {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1;
+    text-decoration: none;
+    cursor: pointer;
+    border: 1px solid var(--study-border);
+    background: #ffffff;
+    color: var(--study-ink) !important;
+    white-space: nowrap;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+  .study-btn:hover,
+  a.study-btn:hover {
+    background: #f7fafc;
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep) !important;
+  }
+  .study-btn--primary,
+  a.study-btn--primary,
+  a.study-btn--primary:visited {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    color: #ffffff !important;
+  }
+  .study-btn--primary:hover,
+  a.study-btn--primary:hover {
+    background: var(--study-accent-deep);
+    border-color: var(--study-accent-deep);
+    color: #ffffff !important;
+  }
+  .study-btn--success,
+  a.study-btn--success,
+  a.study-btn--success:visited {
+    background: var(--st-mastered-fg);
+    border-color: var(--st-mastered-fg);
+    color: #ffffff !important;
+  }
+  .study-btn--success:hover,
+  a.study-btn--success:hover {
+    background: #14633c;
+    border-color: #14633c;
+    color: #ffffff !important;
+  }
+  .study-btn--danger,
+  a.study-btn--danger,
+  a.study-btn--danger:visited {
+    background: var(--st-unmastered-bg);
+    border-color: var(--st-unmastered-bd);
+    color: var(--st-unmastered-fg) !important;
+  }
+  .study-btn--danger:hover,
+  a.study-btn--danger:hover {
+    background: #ffe4e0;
+    border-color: var(--st-unmastered-fg);
+    color: #a63728 !important;
+  }
+  .study-btn--accent-soft,
+  a.study-btn--accent-soft,
+  a.study-btn--accent-soft:visited {
+    background: var(--study-accent-soft);
+    border-color: var(--study-accent-border);
+    color: var(--study-accent-deep) !important;
+  }
+  .study-btn--accent-soft:hover,
+  a.study-btn--accent-soft:hover {
+    background: #dceaf5;
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep) !important;
+  }
+  .study-btn--ghost,
+  a.study-btn--ghost,
+  a.study-btn--ghost:visited {
+    background: transparent;
+    border-color: transparent;
+    color: var(--study-muted) !important;
+  }
+  .study-btn--ghost:hover,
+  a.study-btn--ghost:hover {
+    background: var(--study-hover);
+    color: var(--study-ink) !important;
+  }
+  .study-btn--sm,
+  a.study-btn--sm {
+    height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+    border-radius: 7px;
+  }
+  .study-inline-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+
+  /* 语义状态徽章与标签胶囊 */
+  .study-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.45;
+    white-space: nowrap;
+    border: 1px solid transparent;
+  }
+  .study-badge--unmastered {
+    background: var(--st-unmastered-bg);
+    color: var(--st-unmastered-fg);
+    border-color: var(--st-unmastered-bd);
+  }
+  .study-badge--consolidating {
+    background: var(--st-consolidating-bg);
+    color: var(--st-consolidating-fg);
+    border-color: var(--st-consolidating-bd);
+  }
+  .study-badge--pending-review,
+  .study-badge--pending_review {
+    background: var(--st-pending-bg);
+    color: var(--st-pending-fg);
+    border-color: var(--st-pending-bd);
+  }
+  .study-badge--mastered {
+    background: var(--st-mastered-bg);
+    color: var(--st-mastered-fg);
+    border-color: var(--st-mastered-bd);
+  }
+  .study-badge--neutral {
+    background: #f1f5f9;
+    color: var(--study-muted);
+    border-color: #dde5ee;
+  }
+  .study-badge--accent {
+    background: var(--study-accent-soft);
+    color: var(--study-accent-deep);
+    border-color: var(--study-accent-border);
+  }
+  .study-badge--kind-code {
+    background: #edf4fa;
+    color: #214561;
+    border-color: #c8dced;
+  }
+  .study-badge--kind-objective {
+    background: #f3effc;
+    color: #553c9a;
+    border-color: #d8cef5;
+  }
+  .study-badge--kind-artwork {
+    background: #fef3e8;
+    color: #9c4a12;
+    border-color: #f3d2b0;
+  }
+
+  .study-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 8px;
+    border-radius: 6px;
+    font-size: 11.5px;
+    font-weight: 600;
+    line-height: 1.5;
+    background: #f3f6f9;
+    color: var(--study-muted);
+    border: 1px solid #e1e8ef;
+    white-space: nowrap;
+  }
+  .study-chip--reason {
+    background: #fff6f5;
+    color: #a83c2c;
+    border-color: #f5d2cc;
+  }
+  .study-chip--folder {
+    background: #f2f6fa;
+    color: #2f5d82;
+    border-color: #cfe0ed;
+  }
+  .study-chip--gesp {
+    background: #f5f3ff;
+    color: #4c3b99;
+    border-color: #dad4f7;
+  }
+  .study-chip--relapse {
+    background: #fff2f0;
+    color: #c94a38;
+    border-color: #f6c9c2;
+  }
+  .study-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+
+  /* 链接颜色保护 */
+  a.study-link,
+  a.study-link:visited {
+    color: var(--study-accent);
+    text-decoration: none;
+    font-weight: 600;
+  }
+  a.study-link:hover {
+    color: var(--study-accent-deep);
+    text-decoration: underline;
+  }
+  a.study-title-link,
+  a.study-title-link:visited {
+    color: var(--study-ink);
+    text-decoration: none;
+    font-weight: 700;
+  }
+  a.study-title-link:hover {
+    color: var(--study-accent);
+  }
+
+  /* 表单控件 */
+  .study-input,
+  .study-select,
+  .study-textarea {
+    border: 1px solid var(--study-border);
+    border-radius: 8px;
+    background: #ffffff;
+    font-size: 13px;
+    color: var(--study-ink);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .study-input,
+  .study-select {
+    height: 36px;
+    padding: 0 11px;
+  }
+  .study-select {
+    width: auto;
+    max-width: 100%;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+  .study-select--compact {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    max-width: 220px;
+  }
+  .study-textarea {
+    width: 100%;
+    padding: 10px 12px;
+    line-height: 1.6;
+    resize: vertical;
+  }
+  .study-input:focus,
+  .study-select:focus,
+  .study-textarea:focus {
+    outline: none;
+    border-color: var(--study-accent);
+    box-shadow: 0 0 0 3px rgba(47, 93, 130, 0.14);
+  }
+  label.study-check,
+  .study-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    width: auto;
+    margin: 0;
+    font-size: 13px;
+    color: var(--study-muted);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    line-height: 1.2;
+  }
+  .study-check input[type="checkbox"] {
+    width: 15px;
+    height: 15px;
+    margin: 0;
+    flex-shrink: 0;
+    accent-color: var(--study-accent);
+    cursor: pointer;
+  }
+
+  /* KPI 指标网格 */
+  .study-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .study-kpi {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    position: relative;
+    overflow: hidden;
+    box-shadow: 0 1px 2px rgba(28, 40, 51, 0.03);
+  }
+  .study-kpi::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: var(--study-accent);
+  }
+  .study-kpi--unmastered::before { background: var(--st-unmastered-fg); }
+  .study-kpi--progress::before { background: var(--st-consolidating-fg); }
+  .study-kpi--pending::before { background: var(--st-pending-fg); }
+  .study-kpi--mastered::before { background: var(--st-mastered-fg); }
+  .study-kpi--rate::before { background: var(--study-accent); }
+  .study-kpi__label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--study-muted);
+  }
+  .study-kpi__value {
+    font-size: 28px;
+    font-weight: 800;
+    line-height: 1.1;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--study-ink);
+  }
+  .study-kpi--unmastered .study-kpi__value { color: var(--st-unmastered-fg); }
+  .study-kpi--mastered .study-kpi__value { color: var(--st-mastered-fg); }
+  .study-kpi--rate .study-kpi__value { color: var(--study-accent); }
+  .study-kpi__split {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .study-kpi__split-num {
+    font-size: 26px;
+    font-weight: 800;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-kpi__split-num--amber { color: var(--st-consolidating-fg); }
+  .study-kpi__split-num--indigo { color: var(--st-pending-fg); }
+  .study-kpi__split-sep { color: #b5c3d1; font-weight: 400; font-size: 20px; }
+  .study-kpi__foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--study-muted);
+    margin-top: auto;
+  }
+  .study-delta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: #f1f5f9;
+    color: var(--study-muted);
+  }
+  .study-delta-pill--up-bad { background: var(--st-unmastered-bg); color: var(--st-unmastered-fg); }
+  .study-delta-pill--down-good { background: var(--st-mastered-bg); color: var(--st-mastered-fg); }
+  .study-delta-pill--up-good { background: var(--st-mastered-bg); color: var(--st-mastered-fg); }
+  .study-kpi__dot {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .study-kpi__dot--amber { background: var(--st-consolidating-fg); }
+  .study-kpi__dot--indigo { background: var(--st-pending-fg); }
+
+  /* 通用进度条 */
+  .study-progress-track {
+    width: 100%;
+    height: 6px;
+    border-radius: 999px;
+    background: #e9eff5;
+    overflow: hidden;
+  }
+  .study-progress-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--study-accent);
+    transition: width 0.25s ease;
+  }
+  .study-progress-fill--mastered { background: var(--st-mastered-fg); }
+  .study-progress-fill--weak { background: var(--st-unmastered-fg); }
+
+  /* 2x2 学情分析图表区 */
+  .study-analytics-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .study-pill-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+  }
+  .study-pill-tab {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--study-border);
+    background: #ffffff;
+    color: var(--study-muted);
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .study-pill-tab:hover {
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep);
+  }
+  .study-pill-tab.is-active {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    color: #ffffff;
+  }
+  .study-chart-panel { display: none; }
+  .study-chart-panel.is-active { display: block; }
+
+  /* 水平柱状分布图 */
+  .study-bar-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  a.study-bar-row,
+  a.study-bar-row:visited {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) 74px;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 8px;
+    margin: 0 -8px;
+    border-radius: 8px;
+    text-decoration: none;
+    color: var(--study-ink) !important;
+    transition: background 0.12s ease;
+  }
+  a.study-bar-row:hover {
+    background: var(--study-subtle);
+  }
+  .study-bar-row__label {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--study-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .study-bar-row__track {
+    position: relative;
+    height: 18px;
+    border-radius: 6px;
+    background: #eef3f7;
+    overflow: hidden;
+  }
+  .study-bar-row__fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    border-radius: 6px;
+    background: #6a94b5;
+    min-width: 4px;
+  }
+  .study-bar-row__fill--unmastered {
+    background: var(--st-unmastered-fg);
+    opacity: 0.85;
+  }
+  .study-bar-row__val {
+    text-align: right;
+    font-size: 12px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: var(--study-ink);
+    white-space: nowrap;
+  }
+  .study-bar-row__val small {
+    font-weight: 500;
+    color: var(--study-muted);
+  }
+  .study-bar-legend {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid #eef2f6;
+    font-size: 11.5px;
+    color: var(--study-muted);
+  }
+  .study-legend-swatch {
+    display: inline-block;
+    width: 10px;
+    height: 10px;
+    border-radius: 3px;
+    vertical-align: -1px;
+    margin-right: 4px;
+  }
+
+  /* 环形图布局 */
+  .study-donut-wrap {
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding: 4px 0;
+  }
+  .study-donut-svg {
+    width: 168px;
+    height: 168px;
+    flex-shrink: 0;
+  }
+  .study-donut-legend {
+    flex: 1;
+    min-width: 180px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  a.study-donut-row,
+  a.study-donut-row:visited {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid #edf2f6;
+    text-decoration: none;
+    color: var(--study-ink) !important;
+    font-size: 13px;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  a.study-donut-row:hover {
+    border-color: var(--study-accent-border);
+    background: var(--study-subtle);
+  }
+  .study-donut-row__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+  }
+  .study-donut-row__dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+  .study-donut-row__right {
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+  }
+  .study-donut-row__right small {
+    font-weight: 500;
+    color: var(--study-muted);
+    margin-left: 4px;
+  }
+
+  /* 折线趋势图 */
+  .study-trend-host {
+    width: 100%;
+    min-height: 185px;
+  }
+  .study-trend-host svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
+  .study-trend-legend {
+    display: inline-flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 12px;
+    color: var(--study-muted);
+  }
+
+  /* 薄弱知识点 TOP 5 */
+  .study-weak-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  a.study-weak-item,
+  a.study-weak-item:visited {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #edf2f6;
+    text-decoration: none;
+    color: var(--study-ink) !important;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  a.study-weak-item:hover {
+    border-color: var(--study-accent-border);
+    background: var(--study-subtle);
+  }
+  .study-weak-item__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .study-weak-item__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .study-rank {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    height: 20px;
+    padding: 0 5px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    background: #eef2f6;
+    color: var(--study-muted);
+  }
+  .study-rank--1,
+  .study-rank--2 {
+    background: var(--st-unmastered-bg);
+    color: var(--st-unmastered-fg);
+  }
+  .study-rank--3 {
+    background: var(--st-consolidating-bg);
+    color: var(--st-consolidating-fg);
+  }
+  .study-weak-item__name {
+    font-weight: 700;
+    font-size: 13.5px;
+    color: var(--study-ink);
+  }
+  .study-weak-item__meta {
+    font-size: 12px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 通用数据表格与横向滚动容器 */
+  .dtoj-table-scroll {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .study-table {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .study-table th {
+    padding: 10px 12px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--study-muted);
+    text-align: left;
+    border-bottom: 1px solid var(--study-border);
+    background: #f8fafc;
+    white-space: nowrap;
+  }
+  .study-table td {
+    padding: 12px;
+    border-bottom: 1px solid #edf2f6;
+    vertical-align: middle;
+    font-size: 13px;
+  }
+  .study-table--compact th {
+    padding: 9px 10px;
+  }
+  .study-table--compact td {
+    padding: 10px 10px;
+  }
+  .study-teacher-filter-form {
+    flex-wrap: nowrap;
+  }
+  @media (max-width: 780px) {
+    .study-teacher-filter-form {
+      flex-wrap: wrap;
+    }
+  }
+  .study-table tbody tr:last-child td {
+    border-bottom: 0;
+  }
+  .study-table tbody tr:hover td {
+    background: #fafcfd;
+  }
+  .study-table th.is-sortable {
+    cursor: pointer;
+    user-select: none;
+  }
+  .study-table th.is-sortable:hover {
+    color: var(--study-accent-deep);
+  }
+
+  /* 筛选工具栏与分段视图切换 */
+  .study-filter-card {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 12px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .study-filter-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .study-filter-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 240px;
+    flex-wrap: wrap;
+  }
+  .study-filter-search .study-input {
+    flex: 1;
+    min-width: 180px;
+    max-width: 340px;
+  }
+  .study-filter-controls {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-filter-controls.study-teacher-filter-form {
+    flex-wrap: nowrap;
+  }
+  .study-filter-controls.study-teacher-filter-form .study-select {
+    width: auto;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+  .study-filter-controls.study-teacher-filter-form .study-input {
+    width: 185px;
+    min-width: 150px;
+    flex: 0 1 185px;
+    margin: 0;
+  }
+  @media (max-width: 780px) {
+    .study-filter-controls.study-teacher-filter-form {
+      flex-wrap: wrap;
+    }
+  }
+  .study-filter-controls .study-select {
+    height: 34px;
+    font-size: 12.5px;
+    padding: 0 9px;
+  }
+  .study-segmented {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px;
+    border-radius: 9px;
+    background: #eef3f7;
+    border: 1px solid #dde6ee;
+    gap: 2px;
+    flex-wrap: wrap;
+  }
+  .study-seg__btn,
+  a.study-seg__btn,
+  a.study-seg__btn:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 28px;
+    padding: 0 11px;
+    border-radius: 6px;
+    border: 0;
+    background: transparent;
+    color: var(--study-muted) !important;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .study-seg__btn:hover,
+  a.study-seg__btn:hover {
+    color: var(--study-ink) !important;
+  }
+  .study-seg__btn.is-active,
+  a.study-seg__btn.is-active,
+  a.study-seg__btn.is-active:visited {
+    background: var(--study-accent);
+    color: #ffffff !important;
+    box-shadow: 0 1px 2px rgba(47, 93, 130, 0.25);
+  }
+  .study-seg__btn.is-active .study-nav__pill {
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+  }
+
+  /* 错题卡片列表与分组面板 */
+  .study-mistake-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-mistake-item {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 11px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .study-mistake-item:hover {
+    border-color: var(--study-accent-border);
+    box-shadow: 0 3px 10px rgba(28, 40, 51, 0.05);
+  }
+  .study-mistake-item.is-archived {
+    opacity: 0.78;
+    background: #fafbfc;
+  }
+  .study-mistake-item__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .study-mistake-item__main {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+  }
+  .study-mistake-item__title-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-mistake-item__title {
+    font-size: 15px;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  .study-mistake-item__subq {
+    font-size: 12.5px;
+    color: var(--study-muted);
+    background: #f7f9fb;
+    border-left: 3px solid #9db4c8;
+    padding: 4px 10px;
+    border-radius: 0 6px 6px 0;
+    max-width: 72ch;
+  }
+  .study-mistake-item__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .study-mistake-item__note {
+    font-size: 12.5px;
+    color: var(--study-muted);
+    background: #f8fafc;
+    border: 1px solid #edf2f6;
+    border-radius: 7px;
+    padding: 6px 10px;
+  }
+  .study-mistake-item__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid #edf2f6;
+  }
+  .study-mistake-item__meta {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--study-muted);
+  }
+  .study-mistake-item__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  /* 折叠分组 */
+  .study-group {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .study-group__summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    background: #f7fafc;
+    border-bottom: 1px solid transparent;
+    cursor: pointer;
+    user-select: none;
+  }
+  .study-group__summary::-webkit-details-marker { display: none; }
+  .study-group[open] .study-group__summary {
+    border-bottom-color: var(--study-border);
+  }
+  .study-group__left {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-group__chevron {
+    display: inline-block;
+    transition: transform 0.16s ease;
+    color: var(--study-muted);
+    font-size: 12px;
+  }
+  .study-group[open] .study-group__chevron {
+    transform: rotate(90deg);
+  }
+  .study-group__body {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    background: #fbfcfd;
+  }
+
+  /* 详情页：4 步闭环步骤条 */
+  .study-stepper {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .study-step {
+    position: relative;
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid #e6edf3;
+    background: #f9fbfc;
+    color: var(--study-muted);
+  }
+  .study-step__num {
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    background: #e2eaf1;
+    color: var(--study-muted);
+    flex-shrink: 0;
+  }
+  .study-step__title {
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.3;
+    color: inherit;
+  }
+  .study-step__desc {
+    font-size: 11.5px;
+    margin-top: 2px;
+    opacity: 0.85;
+  }
+  .study-step.is-done {
+    background: var(--st-mastered-bg);
+    border-color: var(--st-mastered-bd);
+    color: var(--st-mastered-fg);
+  }
+  .study-step.is-done .study-step__num {
+    background: var(--st-mastered-fg);
+    color: #ffffff;
+  }
+  .study-step.is-current {
+    background: var(--study-accent-soft);
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep);
+    box-shadow: 0 0 0 2px rgba(47, 93, 130, 0.12);
+  }
+  .study-step.is-current .study-step__num {
+    background: var(--study-accent);
+    color: #ffffff;
+  }
+  .study-step.is-current--unmastered {
+    background: var(--st-unmastered-bg);
+    border-color: var(--st-unmastered-fg);
+    color: var(--st-unmastered-fg);
+    box-shadow: 0 0 0 2px rgba(201, 74, 56, 0.12);
+  }
+  .study-step.is-current--unmastered .study-step__num { background: var(--st-unmastered-fg); }
+  .study-step.is-current--consolidating {
+    background: var(--st-consolidating-bg);
+    border-color: var(--st-consolidating-fg);
+    color: var(--st-consolidating-fg);
+    box-shadow: 0 0 0 2px rgba(184, 110, 0, 0.12);
+  }
+  .study-step.is-current--consolidating .study-step__num { background: var(--st-consolidating-fg); }
+  .study-step.is-current--pending {
+    background: var(--st-pending-bg);
+    border-color: var(--st-pending-fg);
+    color: var(--st-pending-fg);
+    box-shadow: 0 0 0 2px rgba(63, 81, 181, 0.12);
+  }
+  .study-step.is-current--pending .study-step__num { background: var(--st-pending-fg); }
+
+  /* 详情页两列主布局 */
+  .study-detail-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .study-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    min-width: 0;
+  }
+
+  /* 教师验收条 */
+  .study-verify-banner {
+    background: var(--st-pending-bg);
+    border: 1px solid var(--st-pending-bd);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .study-verify-banner--subtle {
+    background: var(--study-surface);
+    border-color: var(--study-border);
+  }
+  .study-verify-banner__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .study-verify-banner__title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--st-pending-fg);
+  }
+  .study-verify-banner--subtle .study-verify-banner__title {
+    color: var(--study-ink);
+  }
+  .study-verify-banner__desc {
+    margin: 2px 0 0;
+    font-size: 13px;
+    color: var(--study-muted);
+  }
+
+  /* 迁移巩固题卡片 */
+  .study-rule-note {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: var(--study-accent-soft);
+    border: 1px solid var(--study-accent-border);
+    color: var(--study-accent-deep);
+    font-size: 13px;
+    margin-bottom: 12px;
+  }
+  .study-consol-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-consol-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--study-border);
+    background: #fbfcfd;
+  }
+  .study-consol-item.is-passed {
+    background: var(--st-mastered-bg);
+    border-color: var(--st-mastered-bd);
+  }
+  .study-consol-item__info {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1;
+  }
+  .study-consol-item__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .study-consol-admin {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px dashed var(--study-border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .study-consol-custom-form {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1;
+    min-width: 240px;
+    flex-wrap: wrap;
+  }
+  .study-consol-custom-form .study-input {
+    flex: 1;
+    min-width: 170px;
+    height: 32px;
+    font-size: 12.5px;
+  }
+
+  /* 理论题与代码对比区 */
+  .study-objective-stem {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid var(--study-border);
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 14px;
+    line-height: 1.7;
+    color: var(--study-ink);
+  }
+  .study-answer-compare {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    margin-top: 12px;
+  }
+  .study-answer-box {
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid transparent;
+  }
+  .study-answer-box--wrong {
+    background: var(--st-unmastered-bg);
+    border-color: var(--st-unmastered-bd);
+    color: var(--st-unmastered-fg);
+  }
+  .study-answer-box--correct {
+    background: var(--st-mastered-bg);
+    border-color: var(--st-mastered-bd);
+    color: var(--st-mastered-fg);
+  }
+  .study-answer-box__label {
+    font-size: 12px;
+    font-weight: 700;
+    opacity: 0.9;
+    margin-bottom: 4px;
+  }
+  .study-answer-box__val {
+    font-family: var(--dtoj-code-font);
+    font-size: 16px;
+    font-weight: 700;
+    word-break: break-word;
+  }
+  .study-code-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+    font-size: 12.5px;
+    color: var(--study-muted);
+  }
+  .study-code-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .study-code-split__col {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .study-code-split__head {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--study-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  /* 错因多选胶囊 */
+  .study-reason-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+  }
+  .study-reason-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+  }
+  .study-reason-pill input {
+    position: absolute;
+    opacity: 0;
+    width: 1px;
+    height: 1px;
+  }
+  .study-reason-pill__text {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: 1px solid var(--study-border);
+    background: #ffffff;
+    color: var(--study-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    transition: all 0.14s ease;
+  }
+  .study-reason-pill:hover .study-reason-pill__text {
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep);
+  }
+  .study-reason-pill input:checked + .study-reason-pill__text {
+    background: var(--st-unmastered-bg);
+    border-color: var(--st-unmastered-fg);
+    color: var(--st-unmastered-fg);
+    font-weight: 700;
+  }
+  .study-reason-pill input:focus-visible + .study-reason-pill__text {
+    outline: 2px solid var(--study-accent);
+    outline-offset: 2px;
+  }
+
+  .study-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .study-field:last-of-type {
+    margin-bottom: 12px;
+  }
+  .study-field__label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-field__hint {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--study-muted);
+  }
+  .study-folder-quick {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 4px;
+  }
+  .study-folder-quick__btn {
+    padding: 2px 9px;
+    border-radius: 999px;
+    border: 1px dashed #b9cad8;
+    background: #f8fbfd;
+    color: var(--study-accent);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .study-folder-quick__btn:hover {
+    background: var(--study-accent-soft);
+    border-style: solid;
+  }
+
+  /* 教师批注与作业评语卡片 */
+  .study-note-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-note-item {
+    padding: 11px 13px;
+    border-radius: 9px;
+    background: #f8fafc;
+    border: 1px solid #e6edf3;
+  }
+  .study-note-item__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 5px;
+    font-size: 12px;
+  }
+  .study-note-item__author {
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-note-item__time {
+    color: var(--study-muted);
+  }
+  .study-note-item__body {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 13px;
+    color: var(--study-ink);
+  }
+
+  /* 教师验收队列卡片 */
+  .study-proof-chip,
+  a.study-proof-chip,
+  a.study-proof-chip:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: var(--st-mastered-bg);
+    border: 1px solid var(--st-mastered-bd);
+    color: var(--st-mastered-fg) !important;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+  }
+  a.study-proof-chip:hover {
+    background: #ddf3e6;
+    border-color: var(--st-mastered-fg);
+  }
+  .study-reject-box {
+    margin-top: 10px;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #fff9f8;
+    border: 1px solid var(--st-unmastered-bd);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .study-reject-details > summary {
+    list-style: none;
+    cursor: pointer;
+    display: inline-flex;
+  }
+  .study-reject-details > summary::-webkit-details-marker { display: none; }
+
+  /* 空状态 */
+  .study-empty {
+    text-align: center;
+    padding: 36px 20px;
+    border: 1px dashed var(--study-border-strong);
+    border-radius: 12px;
+    background: #fafcfd;
+    color: var(--study-muted);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8px;
+  }
+  .study-empty--compact {
+    padding: 20px 14px;
+  }
+  .study-empty__title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-empty__desc {
+    margin: 0;
+    max-width: 48ch;
+    font-size: 13px;
+    color: var(--study-muted);
+  }
+
+  /* 占位预览卡片 */
+  .study-placeholder-card {
+    max-width: 720px;
+    padding: 28px 30px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .study-planned-list {
+    list-style: none;
+    margin: 0;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e6edf3;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-planned-list li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    font-size: 13.5px;
+    color: var(--study-ink);
+  }
+  .study-planned-dot {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: var(--study-accent-soft);
+    border: 1px solid var(--study-accent-border);
+    color: var(--study-accent);
+    font-size: 11px;
+    font-weight: 800;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    margin-top: 2px;
+  }
+
+  /* ================= Phase 2: 学习规划、考纲进度与班级模板样式 ================= */
+
+  /* 覆盖 Foundation 对新表单单选/多选与分组网格的默认样式 */
+  .study-root input[type="radio"],
+  .study-root input[type="checkbox"] {
+    width: auto !important;
+    margin: 0 !important;
+  }
+  .study-form-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px 14px;
+  }
+  .study-form-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 14px;
+  }
+  .study-form-grid-3 .study-select,
+  .study-form-grid-3 .study-input,
+  .study-form-grid-2 .study-select,
+  .study-form-grid-2 .study-input {
+    width: 100%;
+    max-width: none;
+  }
+
+  /* 分段单选胶囊（考核内容选择） */
+  .study-radio-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  label.study-radio-pill {
+    position: relative;
+    display: inline-flex !important;
+    width: auto !important;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+  }
+  label.study-radio-pill input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 1px !important;
+    height: 1px;
+    pointer-events: none;
+  }
+  .study-radio-pill__text {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0 12px;
+    border-radius: 8px;
+    border: 1px solid var(--study-border);
+    background: #ffffff;
+    color: var(--study-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+  label.study-radio-pill:hover .study-radio-pill__text {
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep);
+  }
+  label.study-radio-pill input[type="radio"]:checked + .study-radio-pill__text {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(47, 93, 130, 0.22);
+  }
+  label.study-radio-pill input[type="radio"]:focus-visible + .study-radio-pill__text {
+    outline: 2px solid var(--study-accent);
+    outline-offset: 2px;
+  }
+
+  /* 考纲状态徽章 & 高频/重点标识 */
+  .study-badge--unstarted {
+    background: #f1f5f9;
+    color: #64748b;
+    border-color: #dce3eb;
+  }
+  .study-badge--weak {
+    background: var(--st-unmastered-bg);
+    color: var(--st-unmastered-fg);
+    border-color: var(--st-unmastered-bd);
+  }
+  .study-badge--progressing {
+    background: var(--st-consolidating-bg);
+    color: var(--st-consolidating-fg);
+    border-color: var(--st-consolidating-bd);
+  }
+  .study-badge--solid {
+    background: var(--st-mastered-bg);
+    color: var(--st-mastered-fg);
+    border-color: var(--st-mastered-bd);
+  }
+  .study-badge--hotspot {
+    background: #fff4ed;
+    color: #c2410c;
+    border-color: #fed7aa;
+  }
+  .study-badge--focus {
+    background: #fefce8;
+    color: #a16207;
+    border-color: #fde68a;
+  }
+  .study-badge--fresh {
+    background: var(--study-accent-soft);
+    color: var(--study-accent-deep);
+    border-color: var(--study-accent-border);
+  }
+  .study-countdown-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #edf4fa;
+    color: var(--study-accent-deep);
+    border: 1px solid var(--study-accent-border);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-countdown-pill--urgent {
+    background: var(--st-unmastered-bg);
+    color: var(--st-unmastered-fg);
+    border-color: var(--st-unmastered-bd);
+  }
+  .study-countdown-pill--past {
+    background: #f1f5f9;
+    color: #64748b;
+    border-color: #d8e1ea;
+  }
+
+  /* 总览页：当前备考规划横幅 */
+  .study-plan-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px 18px;
+    flex-wrap: wrap;
+    padding: 14px 18px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #f2f7fb 0%, #ffffff 68%, #f8fbfd 100%);
+    border: 1px solid var(--study-accent-border);
+    border-left: 4px solid var(--study-accent);
+    box-shadow: 0 1px 3px rgba(47, 93, 130, 0.06);
+  }
+  .study-plan-banner--empty {
+    background: #fafcfd;
+    border: 1px dashed var(--study-accent-border);
+    border-left: 4px solid #9db7cc;
+    padding: 12px 16px;
+  }
+  .study-plan-banner__main {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+    flex: 1 1 460px;
+  }
+  .study-plan-banner__top {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-plan-banner__eyebrow {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--study-accent-deep);
+    letter-spacing: 0.02em;
+  }
+  .study-plan-banner__progress {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .study-plan-banner__bar {
+    width: 112px;
+    flex-shrink: 0;
+  }
+  .study-plan-banner__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .study-plan-banner__prompt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 13.5px;
+    color: var(--study-muted);
+    min-width: 0;
+  }
+
+  /* 规划页：当前生效规划概览卡 & 配额三列卡 */
+  .study-plan-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    border-top: 3px solid var(--study-accent);
+  }
+  .study-plan-hero__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .study-plan-hero__meta {
+    display: flex;
+    align-items: center;
+    gap: 8px 14px;
+    flex-wrap: wrap;
+    font-size: 12.5px;
+    color: var(--study-muted);
+  }
+  .study-plan-hero__notes {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #e6edf3;
+    font-size: 13px;
+    color: var(--study-ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .study-quota-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .study-quota-card {
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e2eaf1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .study-quota-card__label {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-quota-card__input-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .study-quota-card__input-row .study-input {
+    width: 88px;
+    text-align: center;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-quota-card__unit {
+    font-size: 12px;
+    color: var(--study-muted);
+    white-space: nowrap;
+  }
+  .study-quota-mini {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 2px;
+  }
+  .study-quota-mini__row {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .study-quota-mini__val {
+    text-align: right;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+
+  /* 关联训练课程多选器 */
+  .study-training-picker {
+    border: 1px solid var(--study-border);
+    border-radius: 10px;
+    background: #fbfcfd;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-training-picker__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-training-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    max-height: 216px;
+    overflow-y: auto;
+    padding-right: 2px;
+  }
+  .study-root label.study-training-opt {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    width: 100% !important;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid #e1e9f0;
+    background: #ffffff;
+    cursor: pointer;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .study-root label.study-training-opt[hidden] {
+    display: none !important;
+  }
+  label.study-training-opt:hover {
+    border-color: var(--study-accent-border);
+    background: #f8fbfd;
+  }
+  label.study-training-opt.is-checked {
+    border-color: var(--study-accent);
+    background: var(--study-accent-soft);
+  }
+  label.study-training-opt input[type="checkbox"] {
+    margin-top: 3px !important;
+    width: 15px !important;
+    height: 15px;
+    flex-shrink: 0;
+    accent-color: var(--study-accent);
+    cursor: pointer;
+  }
+  .study-training-opt__body {
+    min-width: 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+  .study-training-opt__title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+    line-height: 1.35;
+    word-break: break-word;
+  }
+  .study-training-opt__meta {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-size: 11.5px;
+    color: var(--study-muted);
+  }
+
+  /* 重点章节快捷切换芯片 */
+  .study-focus-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+  }
+  .study-focus-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    border: 1px dashed #b9cad8;
+    background: #f8fbfd;
+    color: var(--study-accent-deep);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.14s ease;
+  }
+  .study-focus-chip:hover {
+    background: var(--study-accent-soft);
+    border-color: var(--study-accent);
+    border-style: solid;
+  }
+  .study-focus-chip.is-selected {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    border-style: solid;
+    color: #ffffff;
+  }
+
+  /* 历史归档规划列表 */
+  .study-archive-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-archive-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 10px;
+    border: 1px solid #e4ebf2;
+    background: #fafcfd;
+  }
+  .study-archive-item__main {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 0;
+    flex: 1 1 320px;
+  }
+  .study-archive-item__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+
+  /* 学情与考纲：无规划引导卡 */
+  .study-plan-callout {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+    padding: 18px 20px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #eaf2f8 0%, #f7fafc 100%);
+    border: 1px solid var(--study-accent-border);
+  }
+  .study-plan-callout__title {
+    margin: 0 0 4px;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--study-accent-deep);
+  }
+  .study-plan-callout__desc {
+    margin: 0;
+    font-size: 13px;
+    color: var(--study-muted);
+    max-width: 66ch;
+  }
+
+  /* 近期训练方向推荐卡片 */
+  .study-direction-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .study-direction-card {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-left: 4px solid var(--study-accent);
+    border-radius: 11px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    box-shadow: 0 1px 2px rgba(28, 40, 51, 0.03);
+  }
+  .study-direction-card--high { border-left-color: var(--st-unmastered-fg); }
+  .study-direction-card--medium { border-left-color: var(--st-consolidating-fg); }
+  .study-direction-card--normal { border-left-color: var(--study-accent); }
+  .study-direction-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .study-direction-card__title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .study-dir-rank {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: var(--study-accent);
+    color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .study-direction-card--high .study-dir-rank { background: var(--st-unmastered-fg); }
+  .study-direction-card--medium .study-dir-rank { background: var(--st-consolidating-fg); }
+  .study-direction-card__title {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-direction-card__reason {
+    margin: 0;
+    font-size: 13px;
+    color: var(--study-muted);
+    line-height: 1.55;
+  }
+  .study-pitfall-box {
+    padding: 9px 12px;
+    border-radius: 8px;
+    background: #fffbeb;
+    border: 1px solid #f6dfa0;
+    color: #8c5300;
+    font-size: 12.5px;
+    line-height: 1.55;
+  }
+  .study-dir-problems {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .study-dir-prob {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: 8px;
+    border: 1px solid #e5edf4;
+    background: #fafcfd;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .study-dir-prob:hover {
+    border-color: var(--study-accent-border);
+    background: #f4f8fc;
+  }
+  .study-dir-prob__left {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    min-width: 0;
+    flex: 1 1 300px;
+  }
+  a.study-dir-prob__title,
+  a.study-dir-prob__title:visited {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--study-ink) !important;
+    text-decoration: none;
+  }
+  a.study-dir-prob__title:hover {
+    color: var(--study-accent) !important;
+    text-decoration: underline;
+  }
+  .study-dir-prob__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* 考纲知识点掌握矩阵 */
+  .study-syllabus-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .study-chapter-card {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-radius: 10px;
+    padding: 13px 14px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .study-chapter-card:hover {
+    border-color: var(--study-accent-border);
+    box-shadow: 0 3px 8px rgba(28, 40, 51, 0.05);
+  }
+  .study-chapter-card--weak { border-top: 3px solid var(--st-unmastered-fg); }
+  .study-chapter-card--progressing { border-top: 3px solid var(--st-consolidating-fg); }
+  .study-chapter-card--solid { border-top: 3px solid var(--st-mastered-fg); }
+  .study-chapter-card--unstarted { border-top: 3px solid #cbd5e1; }
+  .study-chapter-card__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .study-chapter-card__name {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--study-ink);
+    line-height: 1.35;
+  }
+  .study-chapter-card__stats {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+    margin-bottom: 5px;
+  }
+  .study-chapter-card__foot {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid #edf2f6;
+  }
+  .study-progress-fill--unstarted { background: #cbd5e1; }
+  .study-progress-fill--progressing { background: var(--st-consolidating-fg); }
+  .study-progress-fill--solid { background: var(--st-mastered-fg); }
+
+  /* 难度阶梯双条图 & 题型对比 & 错因洞察 */
+  .study-ladder-list {
+    display: flex;
+    flex-direction: column;
+    gap: 9px;
+  }
+  .study-ladder-row {
+    display: grid;
+    grid-template-columns: 92px minmax(0, 1fr) 88px;
+    align-items: center;
+    gap: 10px;
+  }
+  .study-ladder-row__label {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--study-ink);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .study-ladder-row__bars {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .study-ladder-track {
+    position: relative;
+    height: 8px;
+    border-radius: 4px;
+    background: #eef3f7;
+    overflow: hidden;
+  }
+  .study-ladder-fill {
+    position: absolute;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    border-radius: 4px;
+  }
+  .study-ladder-fill--solved { background: var(--study-accent); }
+  .study-ladder-fill--mistake { background: #e69d91; }
+  .study-ladder-fill--unmastered { background: var(--st-unmastered-fg); }
+  .study-ladder-row__val {
+    text-align: right;
+    font-size: 11.5px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .study-ladder-row__val strong {
+    color: var(--study-ink);
+  }
+  .study-kind-compare {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #edf2f6;
+  }
+  .study-kind-tile {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f8fafc;
+    border: 1px solid #e5edf4;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .study-kind-tile__title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-kind-tile__nums {
+    font-size: 12px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .study-reason-insights {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #edf2f6;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+  }
+  .study-reason-insight {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 10px;
+    border-radius: 7px;
+    background: #fff9f8;
+    border: 1px solid #f5dfdb;
+    font-size: 12px;
+  }
+  .study-reason-insight__main {
+    min-width: 0;
+    color: var(--study-muted);
+  }
+  .study-reason-insight__main strong {
+    color: #9e3425;
+    margin-right: 6px;
+  }
+
+  /* 教师工作台：名下学生概览紧凑表（确保 1440×900 零横向裁切） */
+  .study-table--students th {
+    padding: 8px 6px;
+    font-size: 11.5px;
+  }
+  .study-table--students td {
+    padding: 8px 6px;
+    font-size: 12.5px;
+  }
+  .study-plan-cell {
+    max-width: 132px;
+  }
+  .study-plan-cell__badge {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--study-accent-deep);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 126px;
+  }
+  .study-plan-cell__meta {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+
+  /* 教师工作台：班级规划模板两栏布局与卡片 */
+  .study-template-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .study-template-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .study-template-card {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-top: 3px solid var(--study-accent);
+    border-radius: 11px;
+    padding: 15px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    box-shadow: 0 1px 2px rgba(28, 40, 51, 0.03);
+  }
+  .study-template-card__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-template-card__name {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-template-apply-box {
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: #f5f9fc;
+    border: 1px solid #d5e3ef;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .study-template-apply-box__groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    align-items: center;
+  }
+  .study-template-apply-box__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-template-card__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding-top: 8px;
+    border-top: 1px solid #edf2f6;
+  }
+
+  /* ================= Phase 3: AI 启发式错因诊断、Markdown 排版与学情报告样式 ================= */
+
+  .study-root [hidden] {
+    display: none !important;
+  }
+  .study-btn:disabled,
+  .study-btn[disabled] {
+    opacity: 0.55;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  .study-btn--primary:disabled:hover,
+  .study-btn--primary[disabled]:hover {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    color: #ffffff !important;
+  }
+
+  /* AI 启发式错因诊断卡片 */
+  .study-ai-card {
+    border-top: 3px solid var(--study-accent);
+    background: linear-gradient(180deg, #fafdff 0%, #ffffff 72px);
+  }
+  .study-ai-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    margin-bottom: 14px;
+    border-bottom: 1px solid #edf2f6;
+  }
+  .study-ai-head__left,
+  .study-ai-head__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-ai-icon {
+    width: 17px;
+    height: 17px;
+    color: var(--study-accent);
+    flex-shrink: 0;
+  }
+  .study-ai-quota {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    font-variant-numeric: tabular-nums;
+    background: #f1f5f9;
+    color: var(--study-muted);
+    border: 1px solid #d8e1ea;
+    white-space: nowrap;
+  }
+  .study-ai-quota--unlimited {
+    background: var(--study-accent-soft);
+    color: var(--study-accent-deep);
+    border-color: var(--study-accent-border);
+  }
+  .study-ai-quota--low {
+    background: var(--st-unmastered-bg);
+    color: var(--st-unmastered-fg);
+    border-color: var(--st-unmastered-bd);
+  }
+  .study-ai-loading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 14px;
+    margin-bottom: 12px;
+    border-radius: 9px;
+    background: #f2f7fb;
+    border: 1px solid var(--study-accent-border);
+    color: var(--study-accent-deep);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .study-ai-spinner {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    border: 2px solid #bdd2e3;
+    border-top-color: var(--study-accent);
+    animation: study-ai-spin 0.75s linear infinite;
+    flex-shrink: 0;
+  }
+  @keyframes study-ai-spin {
+    to { transform: rotate(360deg); }
+  }
+  .study-ai-error {
+    padding: 10px 13px;
+    margin-bottom: 12px;
+    border-radius: 9px;
+    background: var(--st-unmastered-bg);
+    border: 1px solid var(--st-unmastered-bd);
+    color: var(--st-unmastered-fg);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .study-ai-empty {
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: #f8fbfd;
+    border: 1px dashed #c4d6e6;
+    color: var(--study-muted);
+    font-size: 13px;
+  }
+  .study-ai-empty__lead {
+    margin: 0 0 8px;
+    font-weight: 600;
+    color: var(--study-ink);
+  }
+  .study-ai-empty__list {
+    margin: 0;
+    padding-left: 18px;
+    list-style-type: disc;
+  }
+  .study-ai-empty__list li {
+    margin: 4px 0;
+    line-height: 1.6;
+  }
+  .study-ai-empty__list strong {
+    color: var(--study-accent-deep);
+  }
+  .study-ai-timestamp {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed #e2eaf1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: var(--study-muted);
+  }
+  .study-ai-foot {
+    margin-top: 14px;
+    padding-top: 12px;
+    border-top: 1px solid #edf2f6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+  }
+
+  /* 学术风 Markdown 内容排版（供 AI 诊断与学情报告复用） */
+  .study-md {
+    font-size: 13.5px;
+    line-height: 1.72;
+    color: var(--study-ink);
+    word-break: break-word;
+  }
+  .study-md > :first-child {
+    margin-top: 0;
+  }
+  .study-md > :last-child {
+    margin-bottom: 0;
+  }
+  .study-md .study-md-h,
+  .study-md h1,
+  .study-md h2,
+  .study-md h3,
+  .study-md h4 {
+    margin: 16px 0 8px;
+    padding-left: 9px;
+    border-left: 3px solid var(--study-accent);
+    font-size: 14.5px;
+    font-weight: 700;
+    line-height: 1.38;
+    color: var(--study-accent-deep);
+  }
+  .study-md p {
+    margin: 0 0 9px;
+    line-height: 1.72;
+    color: var(--study-ink);
+  }
+  .study-md ul,
+  .study-md ol {
+    margin: 0 0 10px;
+    padding-left: 20px;
+  }
+  .study-md ul { list-style-type: disc; }
+  .study-md ol { list-style-type: decimal; }
+  .study-md li {
+    margin: 4px 0;
+    line-height: 1.68;
+  }
+  .study-md li > p {
+    margin-bottom: 4px;
+  }
+  .study-md strong {
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .study-md blockquote {
+    margin: 8px 0 10px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--study-accent-border);
+    border-radius: 0 8px 8px 0;
+    background: #f7fafc;
+    color: var(--study-muted);
+  }
+  .study-md hr {
+    border: 0;
+    border-top: 1px solid #e6edf3;
+    margin: 14px 0;
+  }
+  .study-md :not(pre) > code {
+    padding: 1px 6px;
+    border-radius: 5px;
+    background: #eef3f7;
+    border: 1px solid #dbe5ef;
+    font-family: var(--dtoj-code-font);
+    font-size: 12.5px;
+    color: #1f3b52;
+  }
+  .study-md pre.study-md-code,
+  .study-md pre {
+    max-width: none !important;
+    margin: 8px 0 12px;
+    padding: 12px 14px;
+    background: #f6f8fa;
+    border: 1px solid var(--study-border);
+    border-radius: 8px;
+    overflow-x: auto;
+    font-family: var(--dtoj-code-font);
+    font-size: 12.5px;
+    line-height: 1.55;
+    color: var(--study-ink);
+  }
+  .study-md pre.study-md-code code,
+  .study-md pre code {
+    background: transparent;
+    border: 0;
+    padding: 0;
+    font-size: inherit;
+    color: inherit;
+  }
+
+  /* 语义徽章扩展（AI 状态与教师寄语） */
+  .study-badge--ai {
+    background: #edf3fb;
+    color: #244b7a;
+    border-color: #c2d6ee;
+  }
+  .study-badge--fallback {
+    background: var(--st-consolidating-bg);
+    color: var(--st-consolidating-fg);
+    border-color: var(--st-consolidating-bd);
+  }
+  .study-badge--remark {
+    background: #fef7e6;
+    color: #9a6400;
+    border-color: #f0d592;
+  }
+
+  /* 学情报告生成面板 */
+  .study-report-gen-card {
+    border-top: 3px solid var(--study-accent);
+    background: linear-gradient(180deg, #fafdff 0%, #ffffff 52%);
+  }
+  .study-report-gen-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .study-period-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+  }
+  label.study-period-pill {
+    position: relative;
+    display: inline-flex;
+    width: auto;
+    align-items: center;
+    cursor: pointer;
+    user-select: none;
+  }
+  label.study-period-pill input[type="radio"] {
+    position: absolute;
+    opacity: 0;
+    width: 1px !important;
+    height: 1px;
+    pointer-events: none;
+  }
+  .study-period-pill__text {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 36px;
+    padding: 0 14px;
+    border-radius: 8px;
+    border: 1px solid var(--study-border);
+    background: #ffffff;
+    color: var(--study-muted);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+    transition: all 0.14s ease;
+  }
+  label.study-period-pill:hover .study-period-pill__text {
+    border-color: var(--study-accent);
+    color: var(--study-accent-deep);
+  }
+  label.study-period-pill input[type="radio"]:checked + .study-period-pill__text {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    color: #ffffff;
+    box-shadow: 0 1px 2px rgba(47, 93, 130, 0.22);
+  }
+  label.study-period-pill input[type="radio"]:focus-visible + .study-period-pill__text {
+    outline: 2px solid var(--study-accent);
+    outline-offset: 2px;
+  }
+  .study-custom-range {
+    display: flex;
+    align-items: flex-end;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 10px;
+    background: #f7fafc;
+    border: 1px solid #e2eaf1;
+  }
+  .study-custom-range__field {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    min-width: 155px;
+  }
+  .study-custom-range__field label {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--study-muted);
+  }
+  .study-report-gen-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 16px;
+    flex-wrap: wrap;
+    padding-top: 12px;
+    border-top: 1px solid #edf2f6;
+  }
+  .study-report-gen-opt {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  .study-report-gen-opt .study-check {
+    white-space: normal;
+    color: var(--study-ink);
+    font-weight: 500;
+  }
+
+  /* 学情报告归档卡片网格 */
+  .study-report-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .study-report-card {
+    background: var(--study-surface);
+    border: 1px solid var(--study-border);
+    border-top: 3px solid var(--study-accent);
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 1px 2px rgba(28, 40, 51, 0.03);
+    transition: border-color 0.14s ease, box-shadow 0.14s ease;
+  }
+  .study-report-card:hover {
+    border-color: var(--study-accent-border);
+    box-shadow: 0 4px 12px rgba(28, 40, 51, 0.06);
+  }
+  .study-report-card__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px 12px;
+    flex-wrap: wrap;
+  }
+  .study-report-card__title-wrap {
+    min-width: 0;
+    flex: 1 1 180px;
+  }
+  a.study-report-card__title,
+  a.study-report-card__title:visited {
+    display: inline-block;
+    font-size: 15.5px;
+    font-weight: 700;
+    color: var(--study-ink) !important;
+    text-decoration: none;
+    line-height: 1.35;
+  }
+  a.study-report-card__title:hover {
+    color: var(--study-accent) !important;
+  }
+  .study-report-card__range {
+    margin-top: 2px;
+    font-size: 12.5px;
+    color: var(--study-muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .study-report-card__badges {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .study-report-stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px 12px;
+    border-radius: 9px;
+    background: #f8fafc;
+    border: 1px solid #e8eff5;
+  }
+  .study-report-stat {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+  }
+  .study-report-stat__label {
+    font-size: 11.5px;
+    color: var(--study-muted);
+    white-space: nowrap;
+  }
+  .study-report-stat__val {
+    font-size: 17px;
+    font-weight: 800;
+    color: var(--study-ink);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .study-report-stat__val--accent { color: var(--study-accent); }
+  .study-report-stat__val--mastered { color: var(--st-mastered-fg); }
+  .study-report-stat__val--warn { color: var(--st-unmastered-fg); }
+  .study-report-card__foot {
+    margin-top: auto;
+    padding-top: 10px;
+    border-top: 1px solid #edf2f6;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 10px;
+    flex-wrap: wrap;
+  }
+  .study-report-card__meta {
+    font-size: 12px;
+    color: var(--study-muted);
+  }
+  .study-report-card__actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  /* 教师寄语高亮卡片 */
+  .study-remark-box {
+    background: linear-gradient(135deg, #fffdf5 0%, #fff8e7 100%);
+    border: 1px solid #f0da9e;
+    border-left: 4px solid #c98a1a;
+    border-radius: 12px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    box-shadow: 0 1px 3px rgba(184, 110, 0, 0.06);
+  }
+  .study-remark-box--empty {
+    background: #fcfcfd;
+    border-color: var(--study-border);
+    border-left-color: #d6b065;
+    box-shadow: none;
+  }
+  .study-remark-box__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    flex-wrap: wrap;
+  }
+  .study-remark-box__title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: #8a5600;
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .study-remark-box--empty .study-remark-box__title {
+    color: var(--study-ink);
+  }
+  .study-remark-box__meta {
+    font-size: 12px;
+    color: #8f6b24;
+  }
+  .study-remark-box__body {
+    margin: 0;
+    padding: 10px 14px;
+    border-radius: 9px;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid #f2e2b5;
+    font-size: 14px;
+    line-height: 1.72;
+    color: var(--study-ink);
+    white-space: pre-wrap;
+    word-break: break-word;
+  }
+  .study-remark-form {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding-top: 10px;
+    border-top: 1px dashed #ead59d;
+  }
+  .study-remark-box--empty .study-remark-form {
+    padding-top: 0;
+    border-top: 0;
+  }
+
+  /* 报告详情证据两栏与代表性错题列表 */
+  .study-report-evidence-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .study-report-weak-item {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 9px 11px;
+    border-radius: 9px;
+    background: #fafcfd;
+    border: 1px solid #e8eff5;
+  }
+  .study-report-mistake-list {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .study-report-mistake-item {
+    padding: 11px 13px;
+    border-radius: 10px;
+    background: #fafcfd;
+    border: 1px solid #e5edf4;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    transition: border-color 0.14s ease, background 0.14s ease;
+  }
+  .study-report-mistake-item:hover {
+    border-color: var(--study-accent-border);
+    background: #f4f8fc;
+  }
+  .study-report-mistake-item__top {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+
+  /* 响应式断点 */
+  @media (max-width: 1140px) {
+    .study-template-layout { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 1100px) {
+    .study-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .study-detail-grid { grid-template-columns: minmax(0, 1fr); }
+    .study-stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .study-syllabus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 960px) {
+    .study-layout {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 14px;
+    }
+    .study-sidebar {
+      position: static;
+      padding: 12px 12px 10px;
+    }
+    .study-sidebar__head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 0 2px 10px;
+      margin-bottom: 10px;
+    }
+    .study-sidebar__student { margin-top: 0; }
+    .study-nav {
+      flex-direction: row;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      gap: 6px;
+      padding-bottom: 2px;
+      -webkit-overflow-scrolling: touch;
+    }
+    .study-nav__item,
+    a.study-nav__item {
+      flex: 0 0 auto;
+      white-space: nowrap;
+      border-left: 0;
+      border-bottom: 2px solid transparent;
+      padding: 7px 11px;
+    }
+    a.study-nav__item.is-active {
+      border-left-color: transparent;
+      border-bottom-color: var(--study-accent);
+    }
+    .study-nav__divider,
+    .study-nav__group-title {
+      display: none;
+    }
+    .study-analytics-grid,
+    .study-report-evidence-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 820px) {
+    .study-report-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 720px) {
+    .study-form-grid-3,
+    .study-form-grid-2,
+    .study-quota-grid,
+    .study-training-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 640px) {
+    .study-kpi-grid,
+    .study-stepper,
+    .study-answer-compare,
+    .study-code-split,
+    .study-syllabus-grid,
+    .study-kind-compare {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .study-report-stats {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .study-card { padding: 14px; }
+    a.study-bar-row { grid-template-columns: 84px minmax(0, 1fr) 64px; }
+    .study-ladder-row { grid-template-columns: 78px minmax(0, 1fr) 76px; }
+  }
+</style>
+
+{% set pendingPracticeCount = (shell.counts.unmastered or 0) + (shell.counts.consolidating or 0) %}
+
+<div class="row">
+  <div class="medium-12 columns dtoj-page study-root">
+    <div class="study-container">
+      {% if not shell.isSelf %}
+      <div class="study-context-banner" role="region" aria-label="学生视角提示">
+        <div class="study-context-banner__info">
+          <span class="study-context-banner__dot" aria-hidden="true"></span>
+          <span>当前正在查看学生：<strong>{{ shell.targetName }}</strong>（{{ shell.targetUname }}）的个人错题工作台</span>
+        </div>
+        <div class="study-context-banner__actions">
+          {% if shell.canManageAnyStudent %}
+          <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_teacher') }}">返回班级工作台</a>
+          {% endif %}
+          <a class="study-btn study-btn--sm" href="{{ url('dtoj_study') }}">回到本人学习中心</a>
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="study-layout">
+        <aside class="study-sidebar" aria-label="学习中心导航">
+          <div class="study-sidebar__head">
+            <h2 class="study-sidebar__title">学习中心 · 错题工作台</h2>
+            <div class="study-sidebar__student" title="{{ shell.targetName }} ({{ shell.targetUname }})">
+              <span class="study-sidebar__student-name">{{ shell.targetName }}</span>
+            </div>
+          </div>
+
+          <nav class="study-nav">
+            <a class="study-nav__item{% if shell.activeSection == 'overview' %} is-active{% endif %}" href="{{ url('dtoj_study') }}{{ shell.uidQuery }}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="3" width="7" height="7" rx="1.5"></rect>
+                  <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
+                  <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
+                </svg>
+                <span>学习总览</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'mistakes' %} is-active{% endif %}" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+                  <path d="M9 7h6M9 11h6"></path>
+                </svg>
+                <span>错题本</span>
+              </span>
+              <span class="study-nav__pill{% if pendingPracticeCount > 0 %} study-nav__pill--warn{% endif %}" title="未掌握 + 待巩固">{{ pendingPracticeCount }}</span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'analytics' %} is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"></path>
+                  <path d="m7 15 4-4 3 3 5-6"></path>
+                </svg>
+                <span>学情与考纲</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'plan' %} is-active{% endif %}" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+                  <path d="M16 2v4M8 2v4M3 10h18"></path>
+                </svg>
+                <span>学习规划</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'reports' %} is-active{% endif %}" href="{{ url('dtoj_study_reports') }}{{ shell.uidQuery }}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+                  <polyline points="14 2 14 8 20 8"></polyline>
+                  <line x1="8" y1="13" x2="16" y2="13"></line>
+                  <line x1="8" y1="17" x2="13" y2="17"></line>
+                </svg>
+                <span>学情报告</span>
+              </span>
+            </a>
+
+            {% if shell.canManageAnyStudent %}
+            <div class="study-nav__divider" aria-hidden="true"></div>
+            <p class="study-nav__group-title">教师工作台</p>
+            <a class="study-nav__item{% if shell.activeSection == 'teacher' %} is-active{% endif %}" href="{{ url('dtoj_study_teacher') }}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
+                  <circle cx="9" cy="7" r="4"></circle>
+                  <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
+                  <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
+                </svg>
+                <span>班级验收与学情</span>
+              </span>
+              {% if shell.counts.teacherPending and shell.counts.teacherPending > 0 %}
+              <span class="study-nav__pill study-nav__pill--pending" title="待验收掌握错题">{{ shell.counts.teacherPending }}</span>
+              {% endif %}
+            </a>
+            {% endif %}
+          </nav>
+        </aside>
+
+        <main class="study-main">
+          {% if flashOk %}
+          <div class="study-flash study-flash--ok" role="status">✓ {{ flashOk }}</div>
+          {% endif %}
+          {% if flashErr %}
+          <div class="study-flash study-flash--err" role="alert">! {{ flashErr }}</div>
+          {% endif %}
+
+          {% block study_content %}{% endblock %}
+        </main>
+      </div>
+    </div>
+  </div>
+</div>
+{% block study_scripts %}{% endblock %}
+{% endblock %}

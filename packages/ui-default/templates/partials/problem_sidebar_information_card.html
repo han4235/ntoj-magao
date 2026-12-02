@@ -212,4 +212,59 @@
   </div>
   {% endif %}
   {% endif %}
+  {% if studyMistake %}
+  <div class="dtoj-side-study" data-study-widget style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line,#d5dde4);">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+      <span style="font-size:13px;font-weight:600;color:var(--ink,#1c2833);">个人错题本</span>
+      {% if studyMistake.inBook %}
+      <span style="font-size:12px;padding:2px 8px;border-radius:999px;background:#e7f0f6;color:#2f5d82;font-weight:600;" data-study-status>{{ studyMistake.statusLabel }}</span>
+      {% else %}
+      <span style="font-size:12px;color:var(--muted,#52606d);" data-study-status>未收录</span>
+      {% endif %}
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      {% if studyMistake.inBook %}
+      <a href="{{ studyMistake.detailUrl }}" style="flex:1;text-align:center;font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;background:#2f5d82;color:#fff !important;text-decoration:none;">查看错题与批注</a>
+      {% else %}
+      <button type="button" data-study-toggle data-endpoint="{{ studyMistake.toggleUrl }}" data-pid="{{ studyMistake.pid }}" style="flex:1;cursor:pointer;font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;border:1px solid #2f5d82;background:#fff;color:#2f5d82;">+ 收入错题本</button>
+      {% endif %}
+    </div>
+  </div>
+  <script>
+  (function () {
+    var btn = document.querySelector('[data-study-widget] [data-study-toggle]');
+    if (!btn) return;
+    btn.addEventListener('click', function () {
+      btn.disabled = true;
+      btn.textContent = '收录中...';
+      var fd = new URLSearchParams();
+      fd.set('pid', btn.getAttribute('data-pid') || '');
+      fd.set('action', 'add');
+      fetch(btn.getAttribute('data-endpoint'), {
+        method: 'POST',
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: fd.toString(),
+        credentials: 'same-origin'
+      }).then(function (r) { return r.json(); }).then(function (res) {
+        if (res && res.ok && res.detailUrl) {
+          var box = btn.parentNode;
+          var badge = document.querySelector('[data-study-widget] [data-study-status]');
+          if (badge) { badge.textContent = res.statusLabel || '未掌握'; badge.style.background = '#e7f0f6'; badge.style.color = '#2f5d82'; badge.style.padding = '2px 8px'; badge.style.borderRadius = '999px'; }
+          var link = document.createElement('a');
+          link.href = res.detailUrl;
+          link.textContent = '查看错题与批注';
+          link.style.cssText = 'flex:1;text-align:center;font-size:12px;font-weight:600;padding:6px 10px;border-radius:8px;background:#2f5d82;color:#fff !important;text-decoration:none;';
+          box.replaceChild(link, btn);
+        } else {
+          btn.disabled = false;
+          btn.textContent = '+ 收入错题本';
+        }
+      }).catch(function () {
+        btn.disabled = false;
+        btn.textContent = '+ 收入错题本';
+      });
+    });
+  })();
+  </script>
+  {% endif %}
 </section>

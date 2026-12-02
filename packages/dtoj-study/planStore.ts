@@ -1,0 +1,1231 @@
+import {
+    db,
+    ForbiddenError,
+    Logger,
+    NotFoundError,
+    ObjectId,
+    ProblemModel,
+    RecordModel,
+    STATUS,
+    TrainingModel,
+    UserModel,
+    ValidationError,
+    type Handler,
+} from 'hydrooj';
+import { courseGespSummary } from '../dtoj-training/data';
+import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
+import { isLanguageCompatibleCandidate, isObjectiveProblem } from './rules';
+import { ensureUserBackfill, formatStudyDateTime, getTeacherManagedStudents } from './store';
+import {
+    buildSyllabusSpec,
+    computeDaysRemaining,
+    computeDifficultyLadder,
+    computeGrowthTrend8Weeks,
+    computeSyllabusMatrix,
+    computeTrainingDirections,
+    computeWeeklyQuotaProgress,
+    formatDateInput,
+    formatExamLevelLabel,
+    formatPlanBadge,
+    sanitizePlanInput,
+} from './syllabus';
+import {
+    ERROR_REASON_MAP,
+    EXAM_SCOPE_LABELS,
+    EXAM_TRACK_LABELS,
+    STUDY_LANGUAGE_LABELS,
+    STUDY_MISTAKE_COLL,
+    STUDY_PLAN_COLL,
+    STUDY_PLAN_TEMPLATE_COLL,
+    type ActivePlanOverviewSummary,
+    type ErrorReasonKey,
+    type ExamTrack,
+    type LinkedTrainingOption,
+    type StudyAnalyticsView,
+    type StudyLanguage,
+    type StudyMistakeDoc,
+    type StudyPlanDoc,
+    type StudyPlanTemplateDoc,
+    type StudyPlanTemplateView,
+    type StudyPlanView,
+    type SyllabusChapterRow,
+    type SyllabusChapterSpec,
+    type WeeklyQuotaProgress,
+} from './types';
+
+declare module 'hydrooj' {
+    interface Collections {
+        dtoj_study_plan: StudyPlanDoc;
+        dtoj_study_plan_template: StudyPlanTemplateDoc;
+    }
+}
+
+const logger = new Logger('dtoj-study-plan-store');
+const DAY_MS = 86_400_000;
+const WEEK_MS = 7 * DAY_MS;
+const TZ_OFFSET_MS = 8 * 3_600_000;
+const ANALYTICS_PROBLEM_PROJECTION = [
+    'docId',
+    'pid',
+    'title',
+    'tag',
+    'difficulty',
+    'config',
+    'nSubmit',
+    'nAccept',
+] as any;
+
+type UrlBuilder = Pick<Handler, 'url'>;
+
+interface GroupActorLike {
+    _id: number;
+    hasPerm(...perms: bigint[]): boolean;
+}
+
+let planIndexPromise: Promise<void> | null = null;
+
+function planColl() {
+    return db.collection(STUDY_PLAN_COLL);
+}
+
+function templateColl() {
+    return db.collection(STUDY_PLAN_TEMPLATE_COLL);
+}
+
+function mistakeColl() {
+    return db.collection(STUDY_MISTAKE_COLL);
+}
+
+/** 计算给定时间戳所在 UTC+8 自然周周一 00:00:00 对应的 UTC 毫秒数。 */
+function startOfWeekUtc8(nowMs: number): number {
+    const shifted = new Date(nowMs + TZ_OFFSET_MS);
+    const dayOfWeek = (shifted.getUTCDay() + 6) % 7; // 周一=0 .. 周日=6
+    return Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate() - dayOfWeek,
+    ) - TZ_OFFSET_MS;
+}
+
+function toTimestampMs(value: unknown): number {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === 'number' && Number.isFinite(value)) return value;
+    if (typeof value === 'string' && value.trim()) {
+        const ms = Date.parse(value);
+        return Number.isFinite(ms) ? ms : NaN;
+    }
+    return NaN;
+}
+
+function userNameOf(udict: Record<number, any>, uid?: number): string {
+    if (!uid) return '';
+    const u = udict[uid];
+    return u?.displayName || u?.uname || `#${uid}`;
+}
+
+function parseObjectIds(ids: string[]): ObjectId[] {
+    const out: ObjectId[] = [];
+    const seen = new Set<string>();
+    for (const raw of ids || []) {
+        const s = String(raw || '').trim();
+        if (!ObjectId.isValid(s)) continue;
+        const lower = s.toLowerCase();
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+        out.push(new ObjectId(s));
+    }
+    return out;
+}
+
+function parseGroupNames(raw: unknown): string[] {
+    if (raw === undefined || raw === null || raw === '') return [];
+    const tokens = Array.isArray(raw)
+        ? raw.flatMap((v) => String(v ?? '').split(/[,，\r\n]+/))
+        : String(raw).split(/[,，\r\n]+/);
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const token of tokens) {
+        const name = token.trim().slice(0, 64);
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        out.push(name);
+    }
+    return out;
+}
+
+function trainingIdHex(tdoc: any): string {
+    const id = tdoc?.docId || tdoc?._id;
+    return id instanceof ObjectId ? id.toHexString() : String(id || '');
+}
+
+function countUniqueTrainingPids(tdoc: any): number {
+    const dag = Array.isArray(tdoc?.dag) ? tdoc.dag : [];
+    const pidSet = new Set<number>();
+    for (const node of dag) {
+        for (const rawPid of node?.pids || []) {
+            const num = Number(rawPid);
+            if (Number.isSafeInteger(num) && num > 0) pidSet.add(num);
+        }
+    }
+    return pidSet.size;
+}
+
+function inferTrainingLanguage(tdoc: any): StudyLanguage {
+    const rawLang = String(tdoc?.dtoj?.language || tdoc?.language || '').trim().toLowerCase();
+    if (rawLang === 'scratch' || rawLang === 'python' || rawLang === 'cpp') return rawLang;
+    const title = String(tdoc?.title || '');
+    const tags = Array.isArray(tdoc?.tag) ? tdoc.tag.map((t: unknown) => String(t || '')).join(' ') : '';
+    const hay = `${title} ${tags}`;
+    if (/scratch/i.test(hay) || tdoc?.dtoj?.scratchTask) return 'scratch';
+    if (/(?:python|海龟|turtle|cie等考)/i.test(hay)) return 'python';
+    return 'cpp';
+}
+
+function inferTrainingTracks(tdoc: any, gespLevels: string[]): string[] {
+    const tracks = new Set<string>();
+    const title = String(tdoc?.title || '');
+    const tags = Array.isArray(tdoc?.tag) ? tdoc.tag.map((t: unknown) => String(t || '')).join(' ') : '';
+    const hay = `${title} ${tags}`;
+    if (gespLevels.some((lv) => /^[1-8]$/.test(lv)) || /gesp/i.test(hay)) tracks.add('GESP');
+    if (/csp-?j|普及/i.test(hay) || gespLevels.some((lv) => ['3', '4', '5', '6'].includes(lv))) tracks.add('CSP-J');
+    if (/csp-?s|提高/i.test(hay) || gespLevels.some((lv) => ['6', '7', '8', 'adv'].includes(lv))) tracks.add('CSP-S');
+    if (/noip|省选|noi/i.test(hay) || gespLevels.includes('adv') || gespLevels.includes('7') || gespLevels.includes('8')) tracks.add('NOIP');
+    if (/cie/i.test(hay)) tracks.add('CIE');
+    return [...tracks];
+}
+
+function toLinkedTrainingOption(tdoc: any, selectedSet?: Set<string>): LinkedTrainingOption {
+    const id = trainingIdHex(tdoc);
+    const dag = Array.isArray(tdoc?.dag) ? tdoc.dag : [];
+    const gespInfo = courseGespSummary(tdoc);
+    const gespBadge = gespInfo.badge || '';
+    const gespLevels = Array.isArray(gespInfo.levels) ? gespInfo.levels.map(String) : [];
+    const language = inferTrainingLanguage(tdoc);
+    const tracks = inferTrainingTracks(tdoc, gespLevels);
+    return {
+        id,
+        title: String(tdoc?.title || '未命名训练课程').trim(),
+        chapterCount: dag.length,
+        problemCount: countUniqueTrainingPids(tdoc),
+        gespBadge,
+        gespLevels,
+        language,
+        tracks,
+        ...(selectedSet ? { selected: selectedSet.has(id.toLowerCase()) } : {}),
+    };
+}
+
+async function loadTrainingsByIds(domainId: string, ids: ObjectId[]): Promise<any[]> {
+    const uniqueMap = new Map<string, ObjectId>();
+    for (const id of ids || []) {
+        if (id instanceof ObjectId) uniqueMap.set(id.toHexString(), id);
+    }
+    const uniqueIds = [...uniqueMap.values()];
+    if (!uniqueIds.length) return [];
+    const docs = await TrainingModel.getMulti(domainId, {
+        $or: [
+            { docId: { $in: uniqueIds } },
+            { _id: { $in: uniqueIds } },
+        ],
+    } as any).toArray();
+    const byId = new Map<string, any>();
+    for (const tdoc of docs) {
+        byId.set(trainingIdHex(tdoc), tdoc);
+    }
+    return uniqueIds.map((id) => byId.get(id.toHexString())).filter(Boolean);
+}
+
+/** 根据规划语言与目标赛道自动推荐最多 2 门站内匹配训练课程（仅用于新建规划且未手动选择时）。 */
+async function suggestMatchingTrainingIds(
+    domainId: string,
+    language: StudyLanguage,
+    examTrack: ExamTrack,
+    examLevel: string,
+): Promise<ObjectId[]> {
+    if (examTrack === 'CUSTOM') return [];
+    const docs = await TrainingModel.getMulti(domainId, {})
+        .sort({ pin: -1, _id: -1 })
+        .limit(120)
+        .toArray();
+    if (!docs.length) return [];
+
+    const cnMap: Record<string, string> = {
+        1: '一', 2: '二', 3: '三', 4: '四', 5: '五', 6: '六', 7: '七', 8: '八',
+    };
+    const trackUpper = examTrack.toUpperCase();
+    const scored: Array<{ id: ObjectId; score: number; pin: number }> = [];
+
+    for (const tdoc of docs) {
+        const courseLang = String((tdoc as any)?.dtoj?.language || 'cpp').trim().toLowerCase();
+        if (courseLang && courseLang !== language) continue;
+
+        const title = String(tdoc?.title || '');
+        const titleUpper = title.toUpperCase();
+        const direction = String((tdoc as any)?.dtoj?.direction || '').trim().toUpperCase();
+        const summary = courseGespSummary(tdoc);
+        let score = 0;
+
+        if (examTrack === 'GESP') {
+            if (summary.levels.includes(examLevel as any)) score += 6;
+            const cn = cnMap[examLevel];
+            if (titleUpper.includes(`GESP ${examLevel}级`) || titleUpper.includes(`GESP${examLevel}级`) || (cn && title.includes(`GESP${cn}级`))) {
+                score += 8;
+            }
+            if (summary.levels.length === 1 && summary.levels[0] === examLevel) score += 3;
+        } else if (examTrack === 'CSP-J' || examTrack === 'CSP-S' || examTrack === 'NOIP') {
+            if (direction === trackUpper) score += 8;
+            if (titleUpper.includes(trackUpper)) score += 8;
+        } else if (examTrack === 'CIE') {
+            const cn = cnMap[examLevel];
+            if (titleUpper.includes('CIE') || title.includes('电子学会')) {
+                score += 5;
+                if (title.includes(`${examLevel}级`) || (cn && title.includes(`${cn}级`))) score += 5;
+            }
+        }
+
+        if (score > 0) {
+            const oid = (tdoc.docId || tdoc._id) as ObjectId;
+            if (oid instanceof ObjectId) {
+                scored.push({ id: oid, score, pin: Number((tdoc as any)?.pin) || 0 });
+            }
+        }
+    }
+
+    scored.sort((a, b) => b.score - a.score || b.pin - a.pin);
+    return scored.slice(0, 2).map((item) => item.id);
+}
+
+function toStudyPlanView(
+    doc: StudyPlanDoc,
+    trainingMap: Map<string, LinkedTrainingOption>,
+    udict: Record<number, any>,
+    nowMs?: number,
+): StudyPlanView {
+    const linkedIds = (doc.linkedTrainingIds || [])
+        .map((id) => (id instanceof ObjectId ? id.toHexString() : String(id)))
+        .filter(Boolean);
+    const linkedTrainings = linkedIds
+        .map((id) => trainingMap.get(id))
+        .filter((item): item is LinkedTrainingOption => Boolean(item));
+    const dateStr = formatDateInput(doc.examDate);
+    const role: 'student' | 'teacher' = doc.configuredByRole === 'teacher' ? 'teacher' : 'student';
+
+    return {
+        id: doc._id.toHexString(),
+        active: Boolean(doc.active),
+        language: doc.language,
+        languageLabel: STUDY_LANGUAGE_LABELS[doc.language] || doc.language,
+        examTrack: doc.examTrack,
+        examTrackLabel: EXAM_TRACK_LABELS[doc.examTrack] || doc.examTrack,
+        examLevel: doc.examLevel,
+        examLevelLabel: formatExamLevelLabel(doc.examTrack, doc.examLevel),
+        examScope: doc.examScope,
+        examScopeLabel: EXAM_SCOPE_LABELS[doc.examScope] || doc.examScope,
+        badgeText: formatPlanBadge(doc),
+        examDateInput: dateStr,
+        examDateText: dateStr,
+        daysRemaining: computeDaysRemaining(doc.examDate, nowMs),
+        weeklyQuota: {
+            code: Number(doc.weeklyQuota?.code ?? 5),
+            theory: Number(doc.weeklyQuota?.theory ?? 10),
+            review: Number(doc.weeklyQuota?.review ?? 5),
+        },
+        linkedTrainingIds: linkedIds,
+        linkedTrainings,
+        focusChapters: Array.isArray(doc.focusChapters) ? doc.focusChapters : [],
+        notes: doc.notes || '',
+        templateName: doc.templateName || '',
+        configuredByName: userNameOf(udict, doc.configuredBy),
+        configuredByRole: role,
+        configuredByRoleLabel: role === 'teacher' ? '教师规划' : '自主规划',
+        updatedAtText: formatStudyDateTime(doc.updatedAt),
+        createdAtText: formatStudyDateTime(doc.createdAt),
+    };
+}
+
+/** 幂等建立学习规划与班级模板集合索引。 */
+export async function ensurePlanIndexes(): Promise<void> {
+    if (planIndexPromise) return planIndexPromise;
+    planIndexPromise = Promise.all([
+        planColl().createIndex({ domainId: 1, uid: 1, active: 1, updatedAt: -1 }),
+        templateColl().createIndex({ domainId: 1, ownerUid: 1, updatedAt: -1 }),
+    ]).then(() => undefined).catch((err) => {
+        planIndexPromise = null;
+        throw err;
+    });
+    return planIndexPromise;
+}
+
+/** 列出当前域可供学习规划关联的训练课程（最多 120 门，附带 GESP 徽章与题量）。 */
+export async function listDomainTrainingsForPlan(
+    domainId: string,
+    selectedIds?: string[],
+): Promise<LinkedTrainingOption[]> {
+    const selectedSet = new Set((selectedIds || []).map((id) => String(id).trim().toLowerCase()).filter(Boolean));
+    const docs = await TrainingModel.getMulti(domainId, {})
+        .sort({ pin: -1, _id: -1 })
+        .limit(120)
+        .toArray();
+    return docs.map((tdoc) => toLinkedTrainingOption(tdoc, selectedSet));
+}
+
+/** 获取指定用户的当前生效规划与历史归档规划列表。 */
+export async function getUserPlans(
+    domainId: string,
+    uid: number,
+): Promise<{ activePlan: StudyPlanView | null; archivedPlans: StudyPlanView[] }> {
+    await ensurePlanIndexes();
+    const docs = await planColl()
+        .find({ domainId, uid })
+        .sort({ active: -1, updatedAt: -1 })
+        .limit(50)
+        .toArray();
+    if (!docs.length) {
+        return { activePlan: null, archivedPlans: [] };
+    }
+
+    const trainingIds: ObjectId[] = [];
+    const uidSet = new Set<number>();
+    for (const doc of docs) {
+        if (doc.configuredBy) uidSet.add(doc.configuredBy);
+        for (const tid of doc.linkedTrainingIds || []) {
+            if (tid instanceof ObjectId) trainingIds.push(tid);
+        }
+    }
+
+    const [trainingDocs, udict] = await Promise.all([
+        loadTrainingsByIds(domainId, trainingIds),
+        uidSet.size ? UserModel.getList(domainId, [...uidSet]) : Promise.resolve({} as Record<number, any>),
+    ]);
+
+    const trainingMap = new Map<string, LinkedTrainingOption>();
+    for (const tdoc of trainingDocs) {
+        const opt = toLinkedTrainingOption(tdoc);
+        trainingMap.set(opt.id, opt);
+    }
+
+    const nowMs = Date.now();
+    let activePlan: StudyPlanView | null = null;
+    const archivedPlans: StudyPlanView[] = [];
+    for (const doc of docs) {
+        const view = toStudyPlanView(doc, trainingMap, udict, nowMs);
+        if (doc.active && !activePlan) activePlan = view;
+        else archivedPlans.push(view);
+    }
+
+    return { activePlan, archivedPlans };
+}
+
+/** 保存或新建学生学习规划（支持原位更新或归档旧规划开启新阶段）。 */
+export async function saveStudentPlan(
+    domainId: string,
+    uid: number,
+    rawInput: Record<string, unknown>,
+    actor: {
+        uid: number;
+        role: 'student' | 'teacher';
+        createNew?: boolean;
+        templateId?: ObjectId;
+        templateName?: string;
+    },
+): Promise<StudyPlanDoc> {
+    await ensurePlanIndexes();
+    const cleaned = sanitizePlanInput(rawInput);
+    const existingActive = await planColl().findOne(
+        { domainId, uid, active: true },
+        { sort: { updatedAt: -1 } },
+    );
+
+    let linkedTrainingIds = parseObjectIds(cleaned.linkedTrainingIds);
+    // 新建规划且未显式勾选训练课程时，自动推荐最多 2 门与赛道级别匹配的站内课程
+    if (!linkedTrainingIds.length && (!existingActive || actor.createNew)) {
+        try {
+            linkedTrainingIds = await suggestMatchingTrainingIds(
+                domainId,
+                cleaned.language,
+                cleaned.examTrack,
+                cleaned.examLevel,
+            );
+        } catch (err) {
+            logger.warn('suggestMatchingTrainingIds failed: %o', err);
+        }
+    }
+
+    const now = new Date();
+    if (actor.createNew || !existingActive) {
+        await planColl().updateMany(
+            { domainId, uid, active: true },
+            { $set: { active: false, updatedAt: now } },
+        );
+        const doc: StudyPlanDoc = {
+            _id: new ObjectId(),
+            domainId,
+            uid,
+            active: true,
+            language: cleaned.language,
+            examTrack: cleaned.examTrack,
+            examLevel: cleaned.examLevel,
+            examScope: cleaned.examScope,
+            examDate: cleaned.examDate,
+            weeklyQuota: cleaned.weeklyQuota,
+            linkedTrainingIds,
+            focusChapters: cleaned.focusChapters,
+            notes: cleaned.notes,
+            ...(actor.templateId ? { templateId: actor.templateId } : {}),
+            ...(actor.templateName ? { templateName: actor.templateName } : {}),
+            configuredBy: actor.uid,
+            configuredByRole: actor.role,
+            createdAt: now,
+            updatedAt: now,
+        };
+        await planColl().insertOne(doc);
+        return doc;
+    }
+
+    const updateSet: Record<string, any> = {
+        language: cleaned.language,
+        examTrack: cleaned.examTrack,
+        examLevel: cleaned.examLevel,
+        examScope: cleaned.examScope,
+        examDate: cleaned.examDate,
+        weeklyQuota: cleaned.weeklyQuota,
+        linkedTrainingIds,
+        focusChapters: cleaned.focusChapters,
+        notes: cleaned.notes,
+        configuredBy: actor.uid,
+        configuredByRole: actor.role,
+        updatedAt: now,
+    };
+    const updateUnset: Record<string, 1> = {};
+    if (actor.templateId) {
+        updateSet.templateId = actor.templateId;
+        if (actor.templateName) updateSet.templateName = actor.templateName;
+    } else {
+        updateUnset.templateId = 1;
+        updateUnset.templateName = 1;
+    }
+
+    await planColl().updateOne(
+        { _id: existingActive._id, domainId, uid },
+        {
+            $set: updateSet,
+            ...(Object.keys(updateUnset).length ? { $unset: updateUnset } : {}),
+        },
+    );
+
+    return {
+        ...existingActive,
+        ...updateSet,
+        templateId: actor.templateId,
+        templateName: actor.templateId ? actor.templateName : undefined,
+    };
+}
+
+/** 重新启用一条历史归档规划，并将其余规划置为归档。 */
+export async function activateArchivedPlan(
+    domainId: string,
+    uid: number,
+    planId: ObjectId,
+): Promise<boolean> {
+    await ensurePlanIndexes();
+    const target = await planColl().findOne({ _id: planId, domainId, uid });
+    if (!target) return false;
+
+    const now = new Date();
+    await planColl().updateMany(
+        { domainId, uid, active: true, _id: { $ne: planId } },
+        { $set: { active: false } },
+    );
+    await planColl().updateOne(
+        { _id: planId, domainId, uid },
+        { $set: { active: true, updatedAt: now } },
+    );
+    return true;
+}
+
+/** 删除一条规划记录；若删掉的是当前生效规划，则自动提升最近更新的剩余规划为生效。 */
+export async function deleteArchivedPlan(
+    domainId: string,
+    uid: number,
+    planId: ObjectId,
+): Promise<boolean> {
+    await ensurePlanIndexes();
+    const target = await planColl().findOne({ _id: planId, domainId, uid });
+    if (!target) return false;
+
+    await planColl().deleteOne({ _id: planId, domainId, uid });
+    if (target.active) {
+        const latest = await planColl().findOne(
+            { domainId, uid },
+            { sort: { updatedAt: -1 } },
+        );
+        if (latest) {
+            await planColl().updateOne(
+                { _id: latest._id, domainId, uid },
+                { $set: { active: true } },
+            );
+        }
+    }
+    return true;
+}
+
+/** 列出教师/管理员有权查看与管理的班级规划模板。 */
+export async function listPlanTemplates(
+    domainId: string,
+    actor: GroupActorLike,
+): Promise<StudyPlanTemplateView[]> {
+    if (!canManageGroups(actor)) return [];
+    await ensurePlanIndexes();
+
+    let docs: StudyPlanTemplateDoc[];
+    if (managesAllGroups(actor)) {
+        docs = await templateColl()
+            .find({ domainId })
+            .sort({ updatedAt: -1 })
+            .limit(100)
+            .toArray();
+    } else {
+        const groups = await manageableGroups(domainId, actor);
+        const managedNames = groups.map((g) => g.name).filter(Boolean);
+        const orClause: any[] = [{ ownerUid: actor._id }];
+        if (managedNames.length) {
+            orClause.push({ groupNames: { $in: managedNames } });
+        }
+        docs = await templateColl()
+            .find({ domainId, $or: orClause })
+            .sort({ updatedAt: -1 })
+            .limit(100)
+            .toArray();
+    }
+
+    if (!docs.length) return [];
+
+    const ownerUids = [...new Set(docs.map((d) => d.ownerUid).filter((u) => Number.isSafeInteger(u) && u > 0))];
+    const udict = ownerUids.length ? await UserModel.getList(domainId, ownerUids) : {};
+
+    return docs.map((doc) => {
+        const dateStr = formatDateInput(doc.examDate);
+        return {
+            id: doc._id.toHexString(),
+            name: doc.name,
+            groupNames: Array.isArray(doc.groupNames) ? doc.groupNames : [],
+            language: doc.language,
+            languageLabel: STUDY_LANGUAGE_LABELS[doc.language] || doc.language,
+            examTrack: doc.examTrack,
+            examLevel: doc.examLevel,
+            examScope: doc.examScope,
+            examScopeLabel: EXAM_SCOPE_LABELS[doc.examScope] || doc.examScope,
+            badgeText: formatPlanBadge(doc),
+            examDateInput: dateStr,
+            examDateText: dateStr,
+            weeklyQuota: {
+                code: Number(doc.weeklyQuota?.code ?? 5),
+                theory: Number(doc.weeklyQuota?.theory ?? 10),
+                review: Number(doc.weeklyQuota?.review ?? 5),
+            },
+            linkedTrainingIds: (doc.linkedTrainingIds || []).map((id) => (
+                id instanceof ObjectId ? id.toHexString() : String(id)
+            )),
+            focusChapters: Array.isArray(doc.focusChapters) ? doc.focusChapters : [],
+            notes: doc.notes || '',
+            appliedCount: Number(doc.appliedCount || 0),
+            lastAppliedText: doc.lastAppliedAt ? formatStudyDateTime(doc.lastAppliedAt) : '',
+            ownerName: userNameOf(udict, doc.ownerUid),
+        };
+    });
+}
+
+/** 新建或更新班级规划模板（校验名称与非管理员的小组权限边界）。 */
+export async function savePlanTemplate(
+    domainId: string,
+    ownerUid: number,
+    rawInput: Record<string, unknown>,
+    allowedGroupNames: Set<string> | null,
+): Promise<StudyPlanTemplateDoc> {
+    await ensurePlanIndexes();
+    const name = String(rawInput.name ?? '').trim().slice(0, 60);
+    if (!name) {
+        throw new ValidationError('name', null, '模板名称不能为空');
+    }
+
+    const cleaned = sanitizePlanInput(rawInput);
+    const linkedTrainingIds = parseObjectIds(cleaned.linkedTrainingIds);
+    const rawGroups = parseGroupNames(rawInput.groupNames ?? rawInput.groups);
+    const groupNames = allowedGroupNames === null
+        ? rawGroups
+        : rawGroups.filter((g) => allowedGroupNames.has(g));
+
+    const now = new Date();
+    const rawTemplateId = String(rawInput.templateId ?? rawInput.id ?? '').trim();
+    if (rawTemplateId && ObjectId.isValid(rawTemplateId)) {
+        const tid = new ObjectId(rawTemplateId);
+        const existing = await templateColl().findOne({ _id: tid, domainId });
+        if (!existing) throw new NotFoundError('StudyPlanTemplate');
+        // 非全域管理员仅允许编辑本人创建的模板
+        if (allowedGroupNames !== null && existing.ownerUid !== ownerUid) {
+            throw new ForbiddenError();
+        }
+        const updateSet = {
+            name,
+            groupNames,
+            language: cleaned.language,
+            examTrack: cleaned.examTrack,
+            examLevel: cleaned.examLevel,
+            examScope: cleaned.examScope,
+            examDate: cleaned.examDate,
+            weeklyQuota: cleaned.weeklyQuota,
+            linkedTrainingIds,
+            focusChapters: cleaned.focusChapters,
+            notes: cleaned.notes,
+            updatedAt: now,
+        };
+        await templateColl().updateOne({ _id: tid, domainId }, { $set: updateSet });
+        return { ...existing, ...updateSet };
+    }
+
+    const doc: StudyPlanTemplateDoc = {
+        _id: new ObjectId(),
+        domainId,
+        ownerUid,
+        name,
+        groupNames,
+        language: cleaned.language,
+        examTrack: cleaned.examTrack,
+        examLevel: cleaned.examLevel,
+        examScope: cleaned.examScope,
+        examDate: cleaned.examDate,
+        weeklyQuota: cleaned.weeklyQuota,
+        linkedTrainingIds,
+        focusChapters: cleaned.focusChapters,
+        notes: cleaned.notes,
+        appliedCount: 0,
+        createdAt: now,
+        updatedAt: now,
+    };
+    await templateColl().insertOne(doc);
+    return doc;
+}
+
+/** 删除班级规划模板（管理员或模板创建者本人可执行）。 */
+export async function deletePlanTemplate(
+    domainId: string,
+    templateId: ObjectId,
+    actor: GroupActorLike,
+): Promise<boolean> {
+    if (!canManageGroups(actor)) throw new ForbiddenError();
+    await ensurePlanIndexes();
+    const doc = await templateColl().findOne({ _id: templateId, domainId });
+    if (!doc) return false;
+    if (!managesAllGroups(actor) && doc.ownerUid !== actor._id) {
+        throw new ForbiddenError();
+    }
+    await templateColl().deleteOne({ _id: templateId, domainId });
+    return true;
+}
+
+/** 将班级规划模板批量下发到指定小组（默认保护学生已有自主规划，可选强制覆盖）。 */
+export async function applyTemplateToGroups(
+    domainId: string,
+    templateId: ObjectId,
+    actor: GroupActorLike,
+    options?: { groupNames?: string[]; overwriteStudentPlan?: boolean },
+): Promise<{ appliedCount: number; skippedCount: number; totalTargets: number }> {
+    if (!canManageGroups(actor)) throw new ForbiddenError();
+    await ensurePlanIndexes();
+
+    const tpl = await templateColl().findOne({ _id: templateId, domainId });
+    if (!tpl) throw new NotFoundError('StudyPlanTemplate');
+
+    const requestedGroups = options?.groupNames !== undefined
+        ? parseGroupNames(options.groupNames)
+        : (tpl.groupNames || []);
+    if (!requestedGroups.length) {
+        throw new ValidationError('groupNames', null, '请至少选择一个要下发的班级小组');
+    }
+
+    const { groups } = await getTeacherManagedStudents(domainId, actor);
+    const groupUidMap = new Map<string, number[]>(groups.map((g) => [g.name, g.uids]));
+
+    const isAdmin = managesAllGroups(actor);
+    const allowedTargetGroups: string[] = [];
+    for (const gName of requestedGroups) {
+        if (groupUidMap.has(gName)) {
+            allowedTargetGroups.push(gName);
+        } else if (!isAdmin) {
+            throw new ForbiddenError();
+        }
+    }
+    if (!allowedTargetGroups.length) {
+        throw new ValidationError('groupNames', null, '所选班级小组不存在或无权管理');
+    }
+
+    const targetUidSet = new Set<number>();
+    for (const gName of allowedTargetGroups) {
+        for (const uid of groupUidMap.get(gName) || []) {
+            if (Number.isSafeInteger(uid) && uid > 0) targetUidSet.add(uid);
+        }
+    }
+    const targetUids = [...targetUidSet];
+    const now = new Date();
+
+    if (!targetUids.length) {
+        await templateColl().updateOne(
+            { _id: tpl._id, domainId },
+            { $set: { lastAppliedAt: now, updatedAt: now } },
+        );
+        return { appliedCount: 0, skippedCount: 0, totalTargets: 0 };
+    }
+
+    const overwrite = Boolean(options?.overwriteStudentPlan);
+    const existingActivePlans = await planColl()
+        .find({ domainId, uid: { $in: targetUids }, active: true })
+        .project<{ uid: number; configuredByRole?: 'student' | 'teacher' }>({ uid: 1, configuredByRole: 1 })
+        .toArray();
+    const studentOwnedSet = new Set<number>();
+    for (const p of existingActivePlans) {
+        if (p.configuredByRole === 'student') studentOwnedSet.add(p.uid);
+    }
+
+    const applyUids: number[] = [];
+    let skippedCount = 0;
+    for (const uid of targetUids) {
+        if (!overwrite && studentOwnedSet.has(uid)) {
+            skippedCount += 1;
+            continue;
+        }
+        applyUids.push(uid);
+    }
+
+    if (applyUids.length) {
+        await planColl().updateMany(
+            { domainId, uid: { $in: applyUids }, active: true },
+            { $set: { active: false, updatedAt: now } },
+        );
+        const newDocs: StudyPlanDoc[] = applyUids.map((uid) => ({
+            _id: new ObjectId(),
+            domainId,
+            uid,
+            active: true,
+            language: tpl.language,
+            examTrack: tpl.examTrack,
+            examLevel: tpl.examLevel,
+            examScope: tpl.examScope,
+            examDate: tpl.examDate ?? null,
+            weeklyQuota: {
+                code: Number(tpl.weeklyQuota?.code ?? 5),
+                theory: Number(tpl.weeklyQuota?.theory ?? 10),
+                review: Number(tpl.weeklyQuota?.review ?? 5),
+            },
+            linkedTrainingIds: Array.isArray(tpl.linkedTrainingIds) ? [...tpl.linkedTrainingIds] : [],
+            focusChapters: Array.isArray(tpl.focusChapters) ? [...tpl.focusChapters] : [],
+            notes: tpl.notes || '',
+            templateId: tpl._id,
+            templateName: tpl.name,
+            configuredBy: actor._id,
+            configuredByRole: 'teacher',
+            createdAt: now,
+            updatedAt: now,
+        }));
+        await planColl().insertMany(newDocs);
+    }
+
+    await templateColl().updateOne(
+        { _id: tpl._id, domainId },
+        {
+            $inc: { appliedCount: applyUids.length },
+            $set: { lastAppliedAt: now, updatedAt: now },
+        },
+    );
+
+    return {
+        appliedCount: applyUids.length,
+        skippedCount,
+        totalTargets: targetUids.length,
+    };
+}
+
+/** 构造「学情与考纲进度」完整分析视图模型（无规划时仍提供难度阶梯、趋势、题型对比与错题训练方向）。 */
+export async function buildStudyAnalyticsView(
+    domainId: string,
+    uid: number,
+    handler: UrlBuilder,
+    uidQuery = '',
+): Promise<StudyAnalyticsView> {
+    await Promise.all([
+        ensurePlanIndexes(),
+        ensureUserBackfill(domainId, uid, 'recent90'),
+    ]);
+
+    const nowMs = Date.now();
+    const thisWeekStartMs = startOfWeekUtc8(nowMs);
+    const eightWeeksAgoMs = thisWeekStartMs - 7 * WEEK_MS;
+    const eightWeeksAgoOid = ObjectId.createFromTime(Math.max(0, Math.floor((eightWeeksAgoMs - 1000) / 1000)));
+
+    const [activePlanDoc, allMistakes, rawSolvedPids, recentAcRecords] = await Promise.all([
+        planColl().findOne({ domainId, uid, active: true }, { sort: { updatedAt: -1 } }),
+        mistakeColl().find({ domainId, uid }).sort({ updatedAt: -1 }).toArray(),
+        RecordModel.coll.distinct('pid', { domainId, uid, status: STATUS.STATUS_ACCEPTED }) as Promise<unknown[]>,
+        RecordModel.coll
+            .find({
+                domainId,
+                uid,
+                status: STATUS.STATUS_ACCEPTED,
+                _id: { $gte: eightWeeksAgoOid },
+            })
+            .sort({ _id: -1 })
+            .project<{ _id: ObjectId; pid: number }>({ _id: 1, pid: 1 })
+            .limit(800)
+            .toArray(),
+    ]);
+
+    const activeMistakes = allMistakes.filter((m) => !m.archived);
+    const solvedPids = [...new Set(
+        (rawSolvedPids || []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0),
+    )];
+    const solvedPidSet = new Set<number>(solvedPids);
+
+    let planView: StudyPlanView | null = null;
+    let specs: SyllabusChapterSpec[] = [];
+
+    if (activePlanDoc) {
+        const [linkedTrainingDocs, udict] = await Promise.all([
+            loadTrainingsByIds(domainId, activePlanDoc.linkedTrainingIds || []),
+            activePlanDoc.configuredBy
+                ? UserModel.getList(domainId, [activePlanDoc.configuredBy])
+                : Promise.resolve({} as Record<number, any>),
+        ]);
+        const trainingMap = new Map<string, LinkedTrainingOption>();
+        for (const tdoc of linkedTrainingDocs) {
+            const opt = toLinkedTrainingOption(tdoc);
+            trainingMap.set(opt.id, opt);
+        }
+        planView = toStudyPlanView(activePlanDoc, trainingMap, udict, nowMs);
+        specs = buildSyllabusSpec(activePlanDoc, linkedTrainingDocs);
+    }
+
+    const neededPidSet = new Set<number>(solvedPids);
+    for (const m of activeMistakes) {
+        if (Number.isSafeInteger(m.pid) && m.pid > 0) neededPidSet.add(m.pid);
+        for (const cpid of m.consolidation?.pids || []) {
+            if (Number.isSafeInteger(cpid) && cpid > 0) neededPidSet.add(cpid);
+        }
+    }
+    for (const spec of specs) {
+        for (const pid of spec.trainingPids || []) {
+            if (Number.isSafeInteger(pid) && pid > 0) neededPidSet.add(pid);
+        }
+    }
+    for (const rec of recentAcRecords) {
+        const pid = Number(rec?.pid);
+        if (Number.isSafeInteger(pid) && pid > 0) neededPidSet.add(pid);
+    }
+
+    const neededPids = [...neededPidSet];
+    const [neededPdocs, rawCandidatePool] = await Promise.all([
+        neededPids.length
+            ? ProblemModel.getMulti(domainId, { docId: { $in: neededPids } }, ANALYTICS_PROBLEM_PROJECTION).toArray()
+            : Promise.resolve([] as any[]),
+        ProblemModel.getMulti(domainId, { hidden: false }, ANALYTICS_PROBLEM_PROJECTION)
+            .sort({ nAccept: -1, docId: -1 })
+            .limit(240)
+            .toArray(),
+    ]);
+    const targetLanguage = activePlanDoc?.language || 'cpp';
+    const candidatePool = rawCandidatePool.filter((pdoc: any) => isLanguageCompatibleCandidate(targetLanguage, pdoc));
+
+    const pdictByDocId: Record<number, any> = {};
+    for (const pdoc of candidatePool) {
+        const docId = Number(pdoc?.docId);
+        if (Number.isSafeInteger(docId) && docId > 0) pdictByDocId[docId] = pdoc;
+    }
+    for (const pdoc of neededPdocs) {
+        const docId = Number(pdoc?.docId);
+        if (Number.isSafeInteger(docId) && docId > 0) pdictByDocId[docId] = pdoc;
+    }
+
+    const solvedPdocs = solvedPids.map((pid) => pdictByDocId[pid]).filter(Boolean);
+
+    // 统计本周配额进度（本周自然周编程 AC 去重数、理论 AC 去重数、错题订正/巩固/掌握数）
+    let quotaProgress: WeeklyQuotaProgress | null = null;
+    if (activePlanDoc) {
+        const weekCodePids = new Set<number>();
+        const weekTheoryPids = new Set<number>();
+        for (const rec of recentAcRecords) {
+            const atMs = rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN;
+            if (!Number.isFinite(atMs) || atMs < thisWeekStartMs) continue;
+            const pid = Number(rec.pid);
+            if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+            const pdoc = pdictByDocId[pid];
+            if (isObjectiveProblem(pdoc)) weekTheoryPids.add(pid);
+            else weekCodePids.add(pid);
+        }
+
+        let weekMistakesReviewed = 0;
+        for (const m of activeMistakes) {
+            const masteredMs = m.status === 'mastered' ? toTimestampMs(m.verifiedAt ?? m.updatedAt) : NaN;
+            const fixedMs = toTimestampMs(m.fixedAt);
+            const passedMs = toTimestampMs(m.consolidation?.passedAt);
+            if (
+                (Number.isFinite(masteredMs) && masteredMs >= thisWeekStartMs)
+                || (Number.isFinite(fixedMs) && fixedMs >= thisWeekStartMs)
+                || (Number.isFinite(passedMs) && passedMs >= thisWeekStartMs)
+            ) {
+                weekMistakesReviewed += 1;
+            }
+        }
+
+        quotaProgress = computeWeeklyQuotaProgress(activePlanDoc.weeklyQuota, {
+            weekCodeSolved: weekCodePids.size,
+            weekTheorySolved: weekTheoryPids.size,
+            weekMistakesReviewed,
+        });
+    }
+
+    const mistakesBaseUrl = handler.url('dtoj_study_mistakes');
+    const problemUrlOf = (pdoc: any) => handler.url('problem_detail', { pid: pdoc?.pid || pdoc?.docId });
+    const mistakeDetailUrlOf = (id: string) => `${handler.url('dtoj_study_mistake_detail', { id })}${uidQuery}`;
+
+    let syllabusSummary: StudyAnalyticsView['syllabusSummary'] = {
+        totalChapters: 0,
+        solidCount: 0,
+        progressingCount: 0,
+        weakCount: 0,
+        unstartedCount: 0,
+        coveragePct: 0,
+        hotspotGapCount: 0,
+    };
+    let chapters: SyllabusChapterRow[] = [];
+
+    if (activePlanDoc && specs.length) {
+        const matrix = computeSyllabusMatrix({
+            specs,
+            solvedPdocs,
+            activeMistakes,
+            focusChapters: activePlanDoc.focusChapters || [],
+            mistakesBaseUrl,
+            uidQuery,
+            problemUrlOf,
+            pdictByDocId,
+        });
+        syllabusSummary = matrix.summary;
+        chapters = matrix.chapters;
+    }
+
+    const directions = computeTrainingDirections({
+        plan: activePlanDoc
+            ? { examDate: activePlanDoc.examDate ?? null, focusChapters: activePlanDoc.focusChapters || [] }
+            : null,
+        chapters,
+        specs,
+        activeMistakes,
+        solvedPidSet,
+        candidatePool,
+        pdictByDocId,
+        mistakesBaseUrl,
+        uidQuery,
+        problemUrlOf,
+        mistakeDetailUrlOf,
+        nowMs,
+    });
+
+    const difficultyLadder = computeDifficultyLadder(solvedPdocs, activeMistakes);
+
+    const solvedEvents = recentAcRecords
+        .map((rec) => ({
+            atMs: rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN,
+            pid: Number(rec?.pid),
+        }))
+        .filter((ev) => Number.isFinite(ev.atMs) && Number.isSafeInteger(ev.pid) && ev.pid > 0);
+    const growthTrend = computeGrowthTrend8Weeks(solvedEvents, activeMistakes, nowMs);
+
+    let codeSolved = 0;
+    let theorySolved = 0;
+    for (const pdoc of solvedPdocs) {
+        if (isObjectiveProblem(pdoc)) theorySolved += 1;
+        else codeSolved += 1;
+    }
+
+    let codeMistakes = 0;
+    let codeUnmastered = 0;
+    let theoryMistakes = 0;
+    let theoryUnmastered = 0;
+    const reasonCounts = new Map<ErrorReasonKey, number>();
+
+    for (const m of activeMistakes) {
+        if (m.kind === 'objective') {
+            theoryMistakes += 1;
+            if (m.status === 'unmastered') theoryUnmastered += 1;
+        } else if (m.kind === 'code') {
+            codeMistakes += 1;
+            if (m.status === 'unmastered') codeUnmastered += 1;
+        }
+        for (const r of new Set(m.errorReasons || [])) {
+            if (!Object.hasOwn(ERROR_REASON_MAP, r)) continue;
+            reasonCounts.set(r, (reasonCounts.get(r) || 0) + 1);
+        }
+    }
+
+    const topErrorReasons = [...reasonCounts.entries()]
+        .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+        .slice(0, 4)
+        .map(([key, count]) => ({
+            key,
+            label: ERROR_REASON_MAP[key].label,
+            count,
+            hint: ERROR_REASON_MAP[key].hint,
+        }));
+
+    return {
+        plan: planView,
+        quotaProgress,
+        syllabusSummary,
+        chapters,
+        directions,
+        difficultyLadder,
+        growthTrend,
+        kindComparison: {
+            codeSolved,
+            codeMistakes,
+            codeUnmastered,
+            theorySolved,
+            theoryMistakes,
+            theoryUnmastered,
+        },
+        topErrorReasons,
+    };
+}
+
+/** 为 `/study` 总览页提供轻量生效规划摘要（无生效规划时立即返回 null，避免额外查询）。 */
+export async function getActivePlanSummary(
+    domainId: string,
+    uid: number,
+    handler: UrlBuilder,
+    uidQuery = '',
+): Promise<ActivePlanOverviewSummary | null> {
+    await ensurePlanIndexes();
+    const exists = await planColl().findOne(
+        { domainId, uid, active: true },
+        { projection: { _id: 1 } },
+    );
+    if (!exists) return null;
+
+    const analytics = await buildStudyAnalyticsView(domainId, uid, handler, uidQuery);
+    if (!analytics.plan || !analytics.quotaProgress) return null;
+
+    return {
+        plan: analytics.plan,
+        quotaProgress: analytics.quotaProgress,
+        syllabusCoveragePct: analytics.syllabusSummary.coveragePct,
+        hotspotGapCount: analytics.syllabusSummary.hotspotGapCount,
+        topDirections: analytics.directions.slice(0, 2),
+    };
+}
+
+/** 批量汇总班级学生的规划摘要与本周配额达成率（O(1) 次聚合查询）。 */
+export async function getBatchStudentPlanMetrics(
+    domainId: string,
+    uids: number[],
+): Promise<Record<number, { planBadge: string; planDaysRemaining: number | null; weeklyProgressPct: number | null }>> {
+    const cleanUids = [...new Set((uids || []).filter((u) => Number.isSafeInteger(u) && u > 0))];
+    if (!cleanUids.length) return {};
+
+    await ensurePlanIndexes();
+    const plans = await planColl()
+        .find({ domainId, uid: { $in: cleanUids }, active: true })
+        .sort({ updatedAt: -1 })
+        .toArray();
+    if (!plans.length) return {};
+
+    const planByUid = new Map<number, StudyPlanDoc>();
+    for (const p of plans) {
+        if (!planByUid.has(p.uid)) planByUid.set(p.uid, p);
+    }
+    const planUids = [...planByUid.keys()];
+
+    const nowMs = Date.now();
+    const thisWeekStartMs = startOfWeekUtc8(nowMs);
+    const weekStartDate = new Date(thisWeekStartMs);
+    const weekStartOid = ObjectId.createFromTime(Math.max(0, Math.floor((thisWeekStartMs - 1000) / 1000)));
+
+    const [weekAcRecords, weekReviewedMistakes] = await Promise.all([
+        RecordModel.coll
+            .find({
+                domainId,
+                uid: { $in: planUids },
+                status: STATUS.STATUS_ACCEPTED,
+                _id: { $gte: weekStartOid },
+            })
+            .project<{ _id: ObjectId; uid: number; pid: number }>({ _id: 1, uid: 1, pid: 1 })
+            .toArray(),
+        mistakeColl()
+            .find({
+                domainId,
+                uid: { $in: planUids },
+                archived: { $ne: true },
+                $or: [
+                    { status: 'mastered', verifiedAt: { $gte: weekStartDate } },
+                    { status: 'mastered', verifiedAt: { $exists: false }, updatedAt: { $gte: weekStartDate } },
+                    { fixedAt: { $gte: weekStartDate } },
+                    { 'consolidation.passedAt': { $gte: weekStartDate } },
+                ],
+            })
+            .project<{ uid: number }>({ uid: 1 })
+            .toArray(),
+    ]);
+
+    const acPidSet = new Set<number>();
+    const validAcRecords: Array<{ uid: number; pid: number }> = [];
+    for (const rec of weekAcRecords) {
+        const atMs = rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN;
+        if (!Number.isFinite(atMs) || atMs < thisWeekStartMs) continue;
+        const pid = Number(rec.pid);
+        if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+        acPidSet.add(pid);
+        validAcRecords.push({ uid: rec.uid, pid });
+    }
+
+    const objectivePidSet = new Set<number>();
+    if (acPidSet.size) {
+        const pdocs = await ProblemModel.getMulti(
+            domainId,
+            { docId: { $in: [...acPidSet] } },
+            ['docId', 'config'] as any,
+        ).toArray();
+        for (const pdoc of pdocs) {
+            if (isObjectiveProblem(pdoc)) objectivePidSet.add(Number(pdoc.docId));
+        }
+    }
+
+    const weekCodeByUid = new Map<number, Set<number>>();
+    const weekTheoryByUid = new Map<number, Set<number>>();
+    for (const rec of validAcRecords) {
+        const targetMap = objectivePidSet.has(rec.pid) ? weekTheoryByUid : weekCodeByUid;
+        let set = targetMap.get(rec.uid);
+        if (!set) {
+            set = new Set<number>();
+            targetMap.set(rec.uid, set);
+        }
+        set.add(rec.pid);
+    }
+
+    const weekReviewedByUid = new Map<number, number>();
+    for (const m of weekReviewedMistakes) {
+        weekReviewedByUid.set(m.uid, (weekReviewedByUid.get(m.uid) || 0) + 1);
+    }
+
+    const result: Record<number, { planBadge: string; planDaysRemaining: number | null; weeklyProgressPct: number | null }> = {};
+    for (const [uid, plan] of planByUid.entries()) {
+        const qp = computeWeeklyQuotaProgress(plan.weeklyQuota, {
+            weekCodeSolved: weekCodeByUid.get(uid)?.size || 0,
+            weekTheorySolved: weekTheoryByUid.get(uid)?.size || 0,
+            weekMistakesReviewed: weekReviewedByUid.get(uid) || 0,
+        });
+        result[uid] = {
+            planBadge: formatPlanBadge(plan),
+            planDaysRemaining: computeDaysRemaining(plan.examDate, nowMs),
+            weeklyProgressPct: qp.overallPct,
+        };
+    }
+
+    return result;
+}

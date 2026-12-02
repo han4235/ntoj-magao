@@ -1,0 +1,728 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import {
+    buildChapterPresetsMap,
+    buildSyllabusSpec,
+    computeDaysRemaining,
+    computeDifficultyLadder,
+    computeGrowthTrend8Weeks,
+    computeSyllabusMatrix,
+    computeTrainingDirections,
+    computeWeeklyQuotaProgress,
+    defaultFocusChapterSuggestions,
+    formatDateInput,
+    formatExamLevelLabel,
+    formatPlanBadge,
+    sanitizePlanInput,
+} from './syllabus';
+import { DIFFICULTY_LABELS } from './types';
+import type { StudyMistakeDoc } from './types';
+
+function makeMistake(overrides: Partial<StudyMistakeDoc> = {}): StudyMistakeDoc {
+    const now = new Date('2026-12-02T04:00:00Z');
+    return {
+        _id: '000000000000000000000001' as any,
+        domainId: 'system',
+        uid: 1001,
+        mistakeKey: 'p:101',
+        kind: 'code',
+        pid: 101,
+        source: 'auto_fail',
+        status: 'unmastered',
+        wrongCount: 1,
+        errorReasons: [],
+        folders: [],
+        studentNote: '',
+        teacherNotes: [],
+        consolidation: {
+            pids: [],
+            assignedBy: 'auto',
+            passedPids: [],
+            passedRids: [],
+            retryCount: 0,
+        },
+        tagFamilies: [],
+        gespLevels: [],
+        difficulty: 2,
+        createdAt: now,
+        updatedAt: now,
+        ...overrides,
+    };
+}
+
+function makeProblem(docId: number, overrides: Record<string, any> = {}) {
+    return {
+        docId,
+        pid: `P${docId}`,
+        title: `题目 ${docId}`,
+        tag: [],
+        difficulty: 2,
+        nAccept: 50,
+        ...overrides,
+    };
+}
+
+describe('plan formatting & date utilities', () => {
+    it('formats exam level labels and plan badges accurately', () => {
+        assert.equal(formatExamLevelLabel('GESP', '4'), '四级');
+        assert.equal(formatExamLevelLabel('CSP-J', 'second'), '复赛（上机编程）');
+        assert.equal(formatExamLevelLabel('CIE', '3'), '三级');
+
+        assert.equal(
+            formatPlanBadge({ language: 'cpp', examTrack: 'GESP', examLevel: '4', examScope: 'both' }),
+            'C++ · GESP四级 · 编程+理论',
+        );
+        assert.equal(
+            formatPlanBadge({ language: 'cpp', examTrack: 'CSP-J', examLevel: 'second', examScope: 'code' }),
+            'C++ · CSP-J 复赛 · 仅编程',
+        );
+        assert.equal(
+            formatPlanBadge({ language: 'python', examTrack: 'CIE', examLevel: '3', examScope: 'both' }),
+            'Python · CIE三级 · 编程+理论',
+        );
+        assert.equal(
+            formatPlanBadge({ language: 'cpp', examTrack: 'NOIP', examLevel: 'standard', examScope: 'code' }),
+            'C++ · NOIP 联赛 · 仅编程',
+        );
+        assert.equal(
+            formatPlanBadge({ language: 'scratch', examTrack: 'CUSTOM', examLevel: 'custom', examScope: 'code' }),
+            'Scratch · 自定义目标 · 仅编程',
+        );
+    });
+
+    it('computes UTC+8 calendar days remaining and formats date inputs cleanly', () => {
+        const sanitized = sanitizePlanInput({ examDate: '2026-12-20' });
+        assert.ok(sanitized.examDate instanceof Date);
+        assert.equal(formatDateInput(sanitized.examDate), '2026-12-20');
+
+        // 2026-12-20 23:50:00+08:00 == 2026-12-20T15:50:00Z -> 考试当天为 0
+        const examDayLateMs = Date.parse('2026-12-20T15:50:00Z');
+        assert.equal(computeDaysRemaining(sanitized.examDate, examDayLateMs), 0);
+
+        // 2026-12-19 23:50:00+08:00 == 2026-12-19T15:50:00Z -> 还剩 1 天
+        const dayBeforeLateMs = Date.parse('2026-12-19T15:50:00Z');
+        assert.equal(computeDaysRemaining(sanitized.examDate, dayBeforeLateMs), 1);
+
+        // 2026-12-22 00:10:00+08:00 == 2026-12-21T16:10:00Z -> 已过 2 天
+        const twoDaysPastMs = Date.parse('2026-12-21T16:10:00Z');
+        assert.equal(computeDaysRemaining(sanitized.examDate, twoDaysPastMs), -2);
+
+        assert.equal(computeDaysRemaining(null, examDayLateMs), null);
+        assert.equal(formatDateInput(null), '');
+    });
+});
+
+describe('sanitizePlanInput', () => {
+    it('clamps invalid values, validates dates/ObjectIds, and dedupes focus chapters', () => {
+        const validId1 = '65f0a1b2c3d4e5f60718293a';
+        const validId2 = '65F0A1B2C3D4E5F60718293B';
+        const longChapter = '超长章节标题'.repeat(10); // > 30 chars
+        const chapters = Array.from({ length: 15 }, (_, i) => `章节${i + 1}`);
+        chapters.splice(1, 0, '章节1', longChapter);
+
+        const clean = sanitizePlanInput({
+            language: 'rust',
+            examTrack: 'INVALID_TRACK',
+            examLevel: '99',
+            examScope: 'invalid',
+            examDate: '2026-02-30', // 不存在的日期 -> null
+            weeklyQuota: { code: 99, theory: -5, review: 0 },
+            linkedTrainingIds: `${validId1}, not-an-id, ${validId1.toUpperCase()}, ${validId2}`,
+            focusChapters: `${chapters.slice(0, 6).join('，')}\n${chapters.slice(6).join(',')}`,
+            notes: `  ${'备考冲刺'.repeat(200)}  `,
+        });
+
+        assert.equal(clean.language, 'cpp');
+        assert.equal(clean.examTrack, 'GESP');
+        assert.equal(clean.examLevel, '1');
+        assert.equal(clean.examScope, 'both');
+        assert.equal(clean.examDate, null);
+        assert.deepEqual(clean.weeklyQuota, { code: 50, theory: 0, review: 0 });
+        assert.deepEqual(clean.linkedTrainingIds, [validId1, validId2]);
+        assert.equal(clean.focusChapters.length, 12);
+        assert.equal(clean.focusChapters[0], '章节1');
+        assert.equal(clean.focusChapters[1].length, 30);
+        assert.equal(clean.notes.length, 500);
+    });
+
+    it('falls back to default weekly quotas and valid track defaults', () => {
+        const clean = sanitizePlanInput({
+            language: 'python',
+            examTrack: 'CSP-J',
+            examLevel: 'bogus',
+            examScope: 'code',
+            examDate: '2026-10-24',
+        });
+
+        assert.equal(clean.language, 'python');
+        assert.equal(clean.examTrack, 'CSP-J');
+        assert.equal(clean.examLevel, 'first');
+        assert.equal(clean.examScope, 'code');
+        assert.equal(formatDateInput(clean.examDate), '2026-10-24');
+        assert.deepEqual(clean.weeklyQuota, { code: 5, theory: 10, review: 5 });
+    });
+});
+
+describe('buildSyllabusSpec & presets', () => {
+    it('builds GESP:4 syllabus without legacy duplicates and merges linked trainings', () => {
+        const specs = buildSyllabusSpec(
+            { language: 'cpp', examTrack: 'GESP', examLevel: '4', examScope: 'both' },
+            [
+                {
+                    title: 'GESP四级冲刺班',
+                    dag: [
+                        { title: '第1章 基础排序', pids: [401, 402, 403, 404, 405, 406] },
+                        { title: '第2章 真题压轴综合', pids: [490, 491] },
+                    ],
+                },
+            ],
+        );
+
+        const codeSpecs = specs.filter((s) => s.kind === 'code');
+        const theorySpecs = specs.filter((s) => s.kind === 'theory');
+        const names = codeSpecs.map((s) => s.name);
+
+        // GESP 四级官方 12 章 + 1 额外关联训练章节
+        assert.equal(codeSpecs.length, 13);
+        assert.equal(theorySpecs.length, 4);
+        assert.ok(names.includes('二维数组'));
+        assert.ok(names.includes('结构体排序'));
+        assert.ok(names.includes('真题压轴综合'));
+        // 不包含历史迁移别名
+        assert.ok(!names.includes('一维数组'));
+        assert.ok(!names.includes('线性DP'));
+
+        const basicSort = codeSpecs.find((s) => s.name === '基础排序');
+        assert.ok(basicSort);
+        assert.equal(basicSort!.isHotspot, true);
+        assert.deepEqual(basicSort!.trainingPids, [401, 402, 403, 404, 405, 406]);
+        assert.equal(basicSort!.targetCount, 6);
+
+        const extra = codeSpecs.find((s) => s.name === '真题压轴综合');
+        assert.ok(extra);
+        assert.deepEqual(extra!.trainingPids, [490, 491]);
+        assert.equal(extra!.targetCount, 3); // 下限 3
+    });
+
+    it('builds GESP:1 theory-only syllabus from gesp1TheoryTopics', () => {
+        const specs = buildSyllabusSpec({
+            language: 'cpp',
+            examTrack: 'GESP',
+            examLevel: '1',
+            examScope: 'theory',
+        });
+
+        assert.equal(specs.length, 8);
+        assert.ok(specs.every((s) => s.kind === 'theory'));
+        assert.ok(specs.some((s) => s.name === '循环结构与程序跟踪' && s.keywords.includes('loops')));
+        assert.ok(specs.some((s) => s.name === '计算机基础与开发环境' && s.keywords.includes('computer')));
+    });
+
+    it('caps GESP:5 both-scope syllabus at 24 chapters while preserving hotspots, focus and theory', () => {
+        const specs = buildSyllabusSpec({
+            language: 'cpp',
+            examTrack: 'GESP',
+            examLevel: '5',
+            examScope: 'both',
+            focusChapters: ['高精度运算'],
+        });
+
+        assert.ok(specs.length <= 24);
+        assert.equal(specs.filter((s) => s.kind === 'theory').length, 4);
+        const names = new Set(specs.map((s) => s.name));
+        assert.ok(names.has('排序贪心'));
+        assert.ok(names.has('质数与素数筛'));
+        assert.ok(names.has('唯一分解与约数'));
+        assert.ok(names.has('高精度运算'));
+    });
+
+    it('builds CSP-J, CSP-S, NOIP, CIE and CUSTOM + linkedTrainings specs cleanly', () => {
+        const cspJ = buildSyllabusSpec({ language: 'cpp', examTrack: 'CSP-J', examLevel: 'all', examScope: 'both' });
+        assert.ok(cspJ.some((s) => s.kind === 'code' && s.name.includes('二分')));
+        assert.ok(cspJ.some((s) => s.kind === 'theory' && s.name.includes('初赛')));
+
+        const cspS = buildSyllabusSpec({ language: 'cpp', examTrack: 'CSP-S', examLevel: 'second', examScope: 'code' });
+        assert.ok(cspS.every((s) => s.kind === 'code'));
+        assert.ok(cspS.some((s) => s.name.includes('线段树')));
+        assert.ok(cspS.some((s) => s.name.includes('LCA')));
+
+        const cie3Py = buildSyllabusSpec({ language: 'python', examTrack: 'CIE', examLevel: '3', examScope: 'both' });
+        assert.equal(cie3Py.filter((s) => s.kind === 'code').length, 6);
+        assert.equal(cie3Py.filter((s) => s.kind === 'theory').length, 2);
+
+        const customLinked = buildSyllabusSpec(
+            { language: 'cpp', examTrack: 'CUSTOM', examLevel: 'custom', examScope: 'code' },
+            [
+                {
+                    title: '校内提高集训',
+                    dag: [
+                        { title: '第一章 并查集与最小生成树', pids: [801, 802, 803, 804] },
+                        { title: '第二章 树形DP入门', pids: [810, 811] },
+                    ],
+                },
+            ],
+        );
+        assert.equal(customLinked.length, 2);
+        assert.equal(customLinked[0].name, '并查集与最小生成树');
+        assert.deepEqual(customLinked[0].trainingPids, [801, 802, 803, 804]);
+        assert.equal(customLinked[0].targetCount, 4);
+        assert.equal(customLinked[1].name, '树形DP入门');
+
+        const customEmpty = buildSyllabusSpec({
+            language: 'scratch',
+            examTrack: 'CUSTOM',
+            examLevel: 'custom',
+            examScope: 'code',
+        });
+        assert.equal(customEmpty.length, 6);
+
+        const presets = buildChapterPresetsMap();
+        assert.ok(Array.isArray(presets['GESP:4']) && presets['GESP:4'].length >= 12);
+        assert.ok(Array.isArray(presets['CSP-J:all']) && presets['CSP-J:all'].length > 0);
+        assert.ok(Array.isArray(presets['CSP-S:all']) && presets['CSP-S:all'].length > 0);
+        assert.ok(Array.isArray(presets['NOIP:standard']) && presets['NOIP:standard'].length > 0);
+        assert.ok(Array.isArray(presets['CIE:3']) && presets['CIE:3'].length >= 6);
+
+        const suggestions = defaultFocusChapterSuggestions('cpp', 'GESP', '4', 'code');
+        assert.equal(suggestions.length, 6);
+        assert.ok(suggestions.slice(0, 3).includes('基础排序'));
+    });
+});
+
+describe('computeWeeklyQuotaProgress', () => {
+    it('computes per-dimension clamped percentages and excludes zero-target dimensions', () => {
+        const progress = computeWeeklyQuotaProgress(
+            { code: 5, theory: 10, review: 0 },
+            { weekCodeSolved: 8, weekTheorySolved: 5, weekMistakesReviewed: 0 },
+        );
+        assert.equal(progress.codePct, 100);
+        assert.equal(progress.theoryPct, 50);
+        assert.equal(progress.reviewPct, 0);
+        assert.equal(progress.overallPct, 75);
+
+        const allZeroWithWork = computeWeeklyQuotaProgress(
+            { code: 0, theory: 0, review: 0 },
+            { weekCodeSolved: 1, weekTheorySolved: 0, weekMistakesReviewed: 0 },
+        );
+        assert.equal(allZeroWithWork.overallPct, 100);
+
+        const allZeroNoWork = computeWeeklyQuotaProgress(
+            { code: 0, theory: 0, review: 0 },
+            { weekCodeSolved: 0, weekTheorySolved: 0, weekMistakesReviewed: 0 },
+        );
+        assert.equal(allZeroNoWork.overallPct, 0);
+    });
+});
+
+describe('computeSyllabusMatrix', () => {
+    it('classifies unstarted, weak, progressing and solid chapters with accurate summary stats', () => {
+        const specs = [
+            {
+                key: 'ch:solid',
+                name: '基础排序',
+                kind: 'code' as const,
+                isHotspot: true,
+                tagFamilies: ['sort'],
+                keywords: ['基础排序', '冒泡排序'],
+                trainingPids: [1, 2, 3, 4],
+                targetCount: 3,
+            },
+            {
+                key: 'ch:progressing',
+                name: '一维前缀和',
+                kind: 'code' as const,
+                isHotspot: false,
+                tagFamilies: ['prefix'],
+                keywords: ['一维前缀和', '前缀和'],
+                trainingPids: [10, 11, 12],
+                targetCount: 4,
+            },
+            {
+                key: 'ch:weak',
+                name: '二维矩阵模拟',
+                kind: 'code' as const,
+                isHotspot: true,
+                tagFamilies: ['array', 'enumerate'],
+                keywords: ['二维矩阵模拟', '矩阵模拟'],
+                trainingPids: [20, 21, 22],
+                targetCount: 5,
+            },
+            {
+                key: 'ch:unstarted',
+                name: '循环结构与程序跟踪',
+                kind: 'theory' as const,
+                isHotspot: true,
+                tagFamilies: ['basic'],
+                keywords: ['loops', '循环结构与程序跟踪'],
+                trainingPids: [],
+                targetCount: 3,
+            },
+        ];
+
+        const pdictByDocId: Record<number, any> = {
+            1: makeProblem(1, { title: '冒泡排序', tag: ['基础排序'] }),
+            2: makeProblem(2, { title: '选择排序', tag: ['基础排序'] }),
+            3: makeProblem(3, { title: '插入排序', tag: ['基础排序'] }),
+            4: makeProblem(4, { title: '排序巩固', tag: ['基础排序'] }),
+            10: makeProblem(10, { title: '区间求和', tag: ['前缀和'] }),
+            11: makeProblem(11, { title: '前缀和练习', tag: ['前缀和'] }),
+            12: makeProblem(12, { title: '前缀和进阶', tag: ['前缀和'] }),
+            20: makeProblem(20, { title: '蛇形矩阵', tag: ['二维矩阵模拟'] }),
+            21: makeProblem(21, { title: '矩阵旋转', tag: ['二维矩阵模拟'] }),
+            22: makeProblem(22, { title: '扫雷地图', tag: ['二维矩阵模拟'] }),
+        };
+
+        const solvedPdocs = [pdictByDocId[1], pdictByDocId[2], pdictByDocId[3], pdictByDocId[10], pdictByDocId[11], pdictByDocId[20]];
+        const activeMistakes: StudyMistakeDoc[] = [
+            makeMistake({ _id: 'm1' as any, pid: 21, status: 'unmastered', tagFamilies: ['array'] }),
+            makeMistake({ _id: 'm2' as any, pid: 22, status: 'unmastered', tagFamilies: ['enumerate'] }),
+        ];
+
+        const { summary, chapters } = computeSyllabusMatrix({
+            specs,
+            solvedPdocs,
+            activeMistakes,
+            focusChapters: ['二维矩阵模拟'],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '?uid=42',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId,
+        });
+
+        const byKey = Object.fromEntries(chapters.map((c) => [c.key, c]));
+        assert.equal(byKey['ch:solid'].status, 'solid');
+        assert.equal(byKey['ch:solid'].masteryPct, 100);
+        assert.equal(byKey['ch:solid'].practiceUrl, '/p/P4'); // 第一个未做训练题
+        assert.equal(byKey['ch:solid'].mistakeFilterUrl, '/study/mistakes?family=sort&uid=42');
+
+        assert.equal(byKey['ch:progressing'].status, 'progressing');
+        assert.equal(byKey['ch:progressing'].masteryPct, 50);
+
+        assert.equal(byKey['ch:weak'].status, 'weak');
+        assert.equal(byKey['ch:weak'].isFocused, true);
+        assert.equal(byKey['ch:weak'].unmasteredCount, 2);
+
+        assert.equal(byKey['ch:unstarted'].status, 'unstarted');
+        assert.equal(byKey['ch:unstarted'].masteryPct, 0);
+        assert.equal(byKey['ch:unstarted'].mistakeFilterUrl, '/study/mistakes?kind=objective&uid=42');
+        assert.ok(byKey['ch:unstarted'].practiceUrl.startsWith('/dtoj/p?q='));
+
+        assert.equal(summary.totalChapters, 4);
+        assert.equal(summary.solidCount, 1);
+        assert.equal(summary.progressingCount, 1);
+        assert.equal(summary.weakCount, 1);
+        assert.equal(summary.unstartedCount, 1);
+        assert.equal(summary.coveragePct, Math.round((1 + 0.5) / 4 * 100)); // 38
+        assert.equal(summary.hotspotGapCount, 2); // ch:weak + ch:unstarted
+    });
+
+    it('matches objective theory problems by theoryTopic and avoids sibling keyword bleed', () => {
+        const gesp1Specs = buildSyllabusSpec({ language: 'cpp', examTrack: 'GESP', examLevel: '1', examScope: 'theory' });
+        const gesp4Specs = buildSyllabusSpec({ language: 'cpp', examTrack: 'GESP', examLevel: '4', examScope: 'code' });
+
+        const objProblem = makeProblem(1001, {
+            title: 'GESP1 理论真题',
+            tag: ['循环结构与程序跟踪', 'GESP一级'],
+            config: "type: objective\nanswers:\n  '1': ['A', 2]",
+        });
+        const objMistake = makeMistake({
+            _id: 'obj1' as any,
+            kind: 'objective',
+            pid: 1001,
+            subKey: '1',
+            questionNumber: 1,
+            status: 'unmastered',
+            theoryTopic: 'loops',
+            tagFamilies: ['basic'],
+        });
+
+        const theoryRes = computeSyllabusMatrix({
+            specs: gesp1Specs,
+            solvedPdocs: [objProblem],
+            activeMistakes: [objMistake],
+            focusChapters: [],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId: { 1001: objProblem },
+        });
+        const loopsRow = theoryRes.chapters.find((c) => c.name === '循环结构与程序跟踪');
+        const computerRow = theoryRes.chapters.find((c) => c.name === '计算机基础与开发环境');
+        assert.ok(loopsRow);
+        assert.ok(computerRow);
+        assert.equal(loopsRow!.solvedCount, 1);
+        assert.equal(loopsRow!.unmasteredCount, 1);
+        assert.equal(computerRow!.solvedCount, 0);
+        assert.equal(computerRow!.unmasteredCount, 0);
+
+        // GESP4 明确标注「结构体排序」的题不应误计入同族兄弟章节「桶排与计数排序」
+        const structSortProb = makeProblem(2001, { title: '成绩排名', tag: ['结构体排序', 'GESP四级'] });
+        const codeRes = computeSyllabusMatrix({
+            specs: gesp4Specs,
+            solvedPdocs: [structSortProb],
+            activeMistakes: [],
+            focusChapters: [],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId: { 2001: structSortProb },
+        });
+        const structRow = codeRes.chapters.find((c) => c.name === '结构体排序');
+        const bucketRow = codeRes.chapters.find((c) => c.name === '桶排与计数排序');
+        assert.ok(structRow);
+        assert.ok(bucketRow);
+        assert.equal(structRow!.solvedCount, 1);
+        assert.equal(bucketRow!.solvedCount, 0);
+    });
+});
+
+describe('computeDifficultyLadder & computeGrowthTrend8Weeks', () => {
+    it('aggregates 7 difficulty tiers while deduplicating solved problems', () => {
+        const ladder = computeDifficultyLadder(
+            [
+                makeProblem(1, { difficulty: 1 }),
+                makeProblem(1, { difficulty: 1 }), // 重复 docId 去重
+                makeProblem(2, { difficulty: 3 }),
+                makeProblem(3, { difficulty: 99 }), // 越界忽略
+            ],
+            [
+                makeMistake({ pid: 10, difficulty: 3, status: 'unmastered' }),
+                makeMistake({ pid: 11, difficulty: 3, status: 'mastered' }),
+                makeMistake({ pid: 12, difficulty: 3, status: 'unmastered', archived: true }),
+            ],
+        );
+
+        assert.equal(ladder.length, 7);
+        assert.equal(ladder[0].label, DIFFICULTY_LABELS[0]);
+        assert.equal(ladder[0].solvedCount, 1);
+        assert.equal(ladder[2].solvedCount, 1);
+        assert.equal(ladder[2].mistakeCount, 2);
+        assert.equal(ladder[2].unmasteredCount, 1);
+    });
+
+    it('buckets 8 weeks of unique solved events and mistake additions/masteries in UTC+8', () => {
+        // 2026-12-02 (周三) 12:00+08:00 == 2026-12-02T04:00:00Z，本周周一为 2026-11-30 00:00+08:00
+        const nowMs = Date.parse('2026-12-02T04:00:00Z');
+        const thisWeekMonMs = Date.parse('2026-11-29T16:00:00Z'); // 2026-11-30 00:00+08:00
+        const lastWeekWedMs = Date.parse('2026-11-25T04:00:00Z');
+        const oldMs = Date.parse('2026-08-01T00:00:00Z');
+
+        const trend = computeGrowthTrend8Weeks(
+            [
+                { atMs: thisWeekMonMs + 1000, pid: 100 },
+                { atMs: thisWeekMonMs + 2000, pid: 100 }, // 同周同题去重
+                { atMs: thisWeekMonMs + 3000, pid: 101 },
+                { atMs: lastWeekWedMs, pid: 100 },
+                { atMs: oldMs, pid: 999 }, // 超出 8 周窗口忽略
+            ],
+            [
+                makeMistake({
+                    _id: 'm1' as any,
+                    status: 'mastered',
+                    createdAt: new Date(lastWeekWedMs),
+                    verifiedAt: new Date(thisWeekMonMs + 5000),
+                }),
+                makeMistake({
+                    _id: 'm2' as any,
+                    status: 'unmastered',
+                    createdAt: new Date(thisWeekMonMs + 10_000),
+                }),
+                makeMistake({
+                    _id: 'm3' as any,
+                    status: 'unmastered',
+                    archived: true,
+                    createdAt: new Date(thisWeekMonMs + 10_000),
+                }),
+            ],
+            nowMs,
+        );
+
+        assert.equal(trend.length, 8);
+        assert.equal(trend[7].label, '本周');
+        assert.equal(trend[6].label, '上周');
+        assert.equal(trend[7].solvedCount, 2);
+        assert.equal(trend[7].mistakeAdded, 1);
+        assert.equal(trend[7].mistakeMastered, 1);
+        assert.equal(trend[6].solvedCount, 1);
+        assert.equal(trend[6].mistakeAdded, 1);
+        assert.equal(trend[6].mistakeMastered, 0);
+    });
+});
+
+describe('computeTrainingDirections', () => {
+    it('ranks top chapters by urgency/weakness and selects 3-tier actionable problems in order', () => {
+        const specs = [
+            {
+                key: 'ch:dp',
+                name: '一维线性DP',
+                kind: 'code' as const,
+                isHotspot: true,
+                tagFamilies: ['dp'],
+                keywords: ['一维线性DP', '线性dp', '动态规划'],
+                trainingPids: [501, 502, 503],
+                targetCount: 5,
+            },
+            {
+                key: 'ch:sort',
+                name: '基础排序',
+                kind: 'code' as const,
+                isHotspot: false,
+                tagFamilies: ['sort'],
+                keywords: ['基础排序', '排序'],
+                trainingPids: [601, 602, 603],
+                targetCount: 3,
+            },
+            {
+                key: 'ch:tree',
+                name: '树的存储与遍历',
+                kind: 'code' as const,
+                isHotspot: true,
+                tagFamilies: ['tree'],
+                keywords: ['树的存储与遍历', '树'],
+                trainingPids: [701],
+                targetCount: 5,
+            },
+        ];
+
+        const pdictByDocId: Record<number, any> = {
+            501: makeProblem(501, { title: '爬楼梯', tag: ['一维线性DP'], difficulty: 2 }),
+            502: makeProblem(502, { title: '打家劫舍', tag: ['一维线性DP'], difficulty: 3 }),
+            503: makeProblem(503, { title: '最大子段和', tag: ['一维线性DP'], difficulty: 2 }),
+            504: makeProblem(504, { title: 'DP迁移巩固题', tag: ['动态规划'], difficulty: 3 }),
+            505: makeProblem(505, { title: 'DP额外强化题', tag: ['动态规划'], difficulty: 3 }),
+            506: makeProblem(506, { title: 'DP未做题B', tag: ['一维线性DP'], difficulty: 2 }),
+            601: makeProblem(601, { title: '冒泡排序', tag: ['基础排序'], difficulty: 1 }),
+            602: makeProblem(602, { title: '插入排序', tag: ['基础排序'], difficulty: 1 }),
+            603: makeProblem(603, { title: '选择排序', tag: ['基础排序'], difficulty: 1 }),
+            701: makeProblem(701, { title: '树的遍历', tag: ['树的存储与遍历'], difficulty: 3 }),
+        };
+
+        const activeMistakes: StudyMistakeDoc[] = [
+            makeMistake({
+                _id: 'm_cons' as any,
+                pid: 501,
+                status: 'consolidating',
+                tagFamilies: ['dp'],
+                errorReasons: ['edge_overflow'],
+                consolidation: {
+                    pids: [504],
+                    assignedBy: 'auto',
+                    passedPids: [],
+                    passedRids: [],
+                    retryCount: 0,
+                },
+            }),
+            makeMistake({
+                _id: 'm_unm' as any,
+                pid: 502,
+                status: 'unmastered',
+                wrongCount: 3,
+                tagFamilies: ['dp'],
+                errorReasons: ['edge_overflow', 'algorithm'],
+            }),
+        ];
+
+        const solvedPdocs = [pdictByDocId[501], pdictByDocId[601], pdictByDocId[602], pdictByDocId[603]];
+        const { chapters } = computeSyllabusMatrix({
+            specs,
+            solvedPdocs,
+            activeMistakes,
+            focusChapters: ['一维线性DP'],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId,
+        });
+
+        const nowMs = Date.parse('2026-12-02T04:00:00Z');
+        const directions = computeTrainingDirections({
+            plan: { examDate: new Date('2026-12-20T04:00:00Z'), focusChapters: ['一维线性DP'] },
+            chapters,
+            specs,
+            activeMistakes,
+            solvedPidSet: new Set([501, 601, 602, 603]),
+            candidatePool: [pdictByDocId[505], pdictByDocId[506]],
+            pdictByDocId,
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            mistakeDetailUrlOf: (id) => `/study/mistakes/${id}`,
+            nowMs,
+        });
+
+        assert.equal(directions.length, 2); // ch:sort 已经 solid，跳过只展示非 solid 的 2 个方向
+        assert.equal(directions[0].rank, 1);
+        assert.equal(directions[0].focusChapter, '一维线性DP');
+        assert.equal(directions[0].priorityTone, 'high');
+        assert.ok(directions[0].reasonSummary.includes('距考试仅剩 18 天'));
+        assert.ok(directions[0].errorPitfallHint.includes('边界特判 / 数据溢出'));
+
+        // 验证三级梯度顺序：迁移巩固(504) -> 待订正错题(502) -> 考纲强化(503, 506/505)
+        const dpProblems = directions[0].problems;
+        assert.equal(dpProblems.length, 5);
+        assert.equal(dpProblems[0].docId, 504);
+        assert.equal(dpProblems[0].badgeTone, 'consolidating');
+        assert.equal(dpProblems[0].badgeLabel, '迁移巩固');
+        assert.equal(dpProblems[0].mistakeDetailUrl, '/study/mistakes/m_cons');
+
+        assert.equal(dpProblems[1].docId, 502);
+        assert.equal(dpProblems[1].badgeTone, 'unmastered');
+        assert.equal(dpProblems[1].badgeLabel, '待订正错题');
+        assert.equal(dpProblems[1].mistakeDetailUrl, '/study/mistakes/m_unm');
+
+        assert.equal(dpProblems[2].docId, 503);
+        assert.equal(dpProblems[2].badgeTone, 'fresh');
+        assert.equal(dpProblems[2].badgeLabel, '考纲强化');
+        assert.ok(!dpProblems.some((p) => p.docId === 501)); // 已 AC 原题不重复推荐为考纲强化
+    });
+
+    it('falls back to weak tagFamilies when no plan/chapters exist', () => {
+        const pdictByDocId: Record<number, any> = {
+            901: makeProblem(901, { title: '最短路模板', tag: ['最短路'], difficulty: 4 }),
+            902: makeProblem(902, { title: '最小生成树', tag: ['最小生成树'], difficulty: 4 }),
+            903: makeProblem(903, { title: '图论强化题', tag: ['图论'], difficulty: 4 }),
+        };
+        const mistakes = [
+            makeMistake({ _id: 'g1' as any, pid: 901, status: 'unmastered', tagFamilies: ['graph'], errorReasons: ['complexity'] }),
+            makeMistake({ _id: 'g2' as any, pid: 902, status: 'unmastered', tagFamilies: ['graph'], errorReasons: ['complexity'] }),
+        ];
+
+        const directions = computeTrainingDirections({
+            plan: null,
+            chapters: [],
+            specs: [],
+            activeMistakes: mistakes,
+            solvedPidSet: new Set(),
+            candidatePool: [pdictByDocId[903]],
+            pdictByDocId,
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '?uid=7',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            mistakeDetailUrlOf: (id) => `/study/mistakes/${id}`,
+        });
+
+        assert.equal(directions.length, 1);
+        assert.equal(directions[0].focusChapter, '图论');
+        assert.equal(directions[0].mistakeFilterUrl, '/study/mistakes?family=graph&uid=7');
+        assert.equal(directions[0].problems.length, 3);
+        assert.equal(directions[0].problems[0].badgeTone, 'unmastered');
+        assert.equal(directions[0].problems[2].badgeTone, 'fresh');
+        assert.ok(directions[0].errorPitfallHint.includes('复杂度超限'));
+
+        // 无规划且无错题时返回空数组
+        const empty = computeTrainingDirections({
+            plan: null,
+            chapters: [],
+            specs: [],
+            activeMistakes: [],
+            solvedPidSet: new Set(),
+            candidatePool: [],
+            pdictByDocId: {},
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            mistakeDetailUrlOf: (id) => `/study/mistakes/${id}`,
+        });
+        assert.deepEqual(empty, []);
+    });
+});

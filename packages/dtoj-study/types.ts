@@ -92,6 +92,8 @@ export interface TeacherNoteEntry {
 
 export interface ConsolidationState {
     pids: number[];
+    /** 历史已自动推荐过的巩固题号，用于「换一批」完整轮换避免 A↔B 乒乓循环 */
+    seenPids?: number[];
     assignedBy: 'auto' | 'teacher';
     passedPids: number[];
     passedRids: ObjectId[];

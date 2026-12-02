@@ -1344,3 +1344,39 @@ export function resolveTeacherGroupScope(
         normalizedSelectedGroup,
     };
 }
+
+const MAX_CONSOLIDATION_SEEN_PIDS = 40;
+
+/** 计算「换一批自动推荐」时应排除的历史题号并集，以及换批后新的已看记录（满圈自动重置）。 */
+export function buildConsolidationRefreshExcludes(
+    sourcePid: number,
+    prevPids: number[],
+    existingSeenPids: number[] = [],
+): number[] {
+    const out = new Set<number>();
+    if (Number.isSafeInteger(sourcePid) && sourcePid > 0) out.add(sourcePid);
+    for (const pid of existingSeenPids || []) {
+        if (Number.isSafeInteger(pid) && pid > 0) out.add(pid);
+    }
+    for (const pid of prevPids || []) {
+        if (Number.isSafeInteger(pid) && pid > 0) out.add(pid);
+    }
+    return [...out];
+}
+
+export function mergeConsolidationSeenPids(
+    prevPids: number[],
+    existingSeenPids: number[],
+    nextPids: number[],
+    cycleReset: boolean,
+): number[] {
+    const base = cycleReset ? [...(prevPids || []), ...(nextPids || [])] : [...(existingSeenPids || []), ...(prevPids || []), ...(nextPids || [])];
+    const deduped: number[] = [];
+    const seen = new Set<number>();
+    for (const pid of base) {
+        if (!Number.isSafeInteger(pid) || pid <= 0 || seen.has(pid)) continue;
+        seen.add(pid);
+        deduped.push(pid);
+    }
+    return deduped.slice(-MAX_CONSOLIDATION_SEEN_PIDS);
+}

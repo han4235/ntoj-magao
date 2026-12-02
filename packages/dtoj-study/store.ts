@@ -25,6 +25,7 @@ import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homewo
 import { chapterGespLevel, gespLevelLabel } from '../dtoj-training/data';
 import { matchConsolidationProblems } from './matcher';
 import {
+    buildConsolidationRefreshExcludes,
     computeOverviewStats,
     computeStatusAfterConsolidationAttempt,
     computeStatusAfterOwnAttempt,
@@ -37,6 +38,7 @@ import {
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
     isObjectiveProblem,
+    mergeConsolidationSeenPids,
     normalizeGespLevelCode,
     parseObjectiveConfig,
     resolveTeacherGroupScope,
@@ -1225,6 +1227,7 @@ export async function updateConsolidationPids(
 
     const now = new Date();
     let pids: number[] = [];
+    let nextSeenPids: number[] | null = null;
 
     if (mode === 'custom') {
         pids = await resolveProblemTokens(domainId, rawPids || '', doc.pid);
@@ -1235,10 +1238,21 @@ export async function updateConsolidationPids(
         const pdoc = await ProblemModel.get(domainId, doc.pid, ProblemModel.PROJECTION_PUBLIC, true);
         if (!pdoc) throw new NotFoundError('Problem');
         const prevPids = doc.consolidation?.pids || [];
-        pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid, ...prevPids]);
+        const existingSeenPids = doc.consolidation?.seenPids || [];
+        const historyExcludes = buildConsolidationRefreshExcludes(doc.pid, prevPids, existingSeenPids);
+
+        let cycleReset = false;
+        pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, historyExcludes);
         if (!pids.length) {
+            // 全部符合条件的候选已完整轮换一圈：自动开启新一轮，但仍先排除当前正在展示的 prevPids 避免原地重复
+            cycleReset = true;
+            pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid, ...prevPids]);
+        }
+        if (!pids.length) {
+            // 题库中该考点合适题总数仅剩当前这批时，兜底仅排除原题本身
             pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid]);
         }
+        nextSeenPids = mergeConsolidationSeenPids(prevPids, existingSeenPids, pids, cycleReset);
     }
 
     await mistakeColl().updateOne(
@@ -1246,6 +1260,7 @@ export async function updateConsolidationPids(
         {
             $set: {
                 'consolidation.pids': pids,
+                ...(nextSeenPids ? { 'consolidation.seenPids': nextSeenPids } : {}),
                 'consolidation.assignedBy': actorIsTeacher && mode === 'custom' ? 'teacher' : 'auto',
                 'consolidation.assignedAt': now,
                 updatedAt: now,

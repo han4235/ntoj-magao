@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { STATUS } from '@hydrooj/common';
 import {
+    buildConsolidationRefreshExcludes,
     collapseObjectivePapers,
     collapseTeacherPendingByPaper,
     computeOverviewStats,
@@ -19,6 +20,7 @@ import {
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
     isObjectiveProblem,
+    mergeConsolidationSeenPids,
     parseObjectiveConfig,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
@@ -914,5 +916,37 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.equal(topicMap.get('字符串处理与模拟')?.badge, '编程 · GESP三级');
         assert.equal(topicMap.get('c++基础语法与数据类型')?.badge, '理论专项 · GESP三级');
         assert.equal(topicMap.get('GESP三级综合理论真题')?.badge, '理论真题');
+    });
+
+    it('rotates consolidation refresh across full candidate pool via seenPids before cycling back', () => {
+        const pool = [101, 102, 103, 104, 105, 106];
+        const pickTop2 = (excludes: number[]) => pool.filter((pid) => !excludes.includes(pid)).slice(0, 2);
+
+        // 初始批：[101, 102]
+        let cur = [101, 102];
+        let seen: number[] = [];
+
+        // 第 1 次换一批 -> [103, 104]
+        let excludes = buildConsolidationRefreshExcludes(99, cur, seen);
+        let next = pickTop2(excludes);
+        assert.deepEqual(next, [103, 104]);
+        seen = mergeConsolidationSeenPids(cur, seen, next, false);
+        cur = next;
+
+        // 第 2 次换一批 -> [105, 106]（不再退回 [101, 102] 乒乓循环）
+        excludes = buildConsolidationRefreshExcludes(99, cur, seen);
+        next = pickTop2(excludes);
+        assert.deepEqual(next, [105, 106]);
+        seen = mergeConsolidationSeenPids(cur, seen, next, false);
+        cur = next;
+
+        // 第 3 次换一批 -> 满圈耗尽，重置一轮且排除当前 [105, 106] -> 回到 [101, 102]
+        excludes = buildConsolidationRefreshExcludes(99, cur, seen);
+        next = pickTop2(excludes);
+        assert.deepEqual(next, []);
+        next = pickTop2([99, ...cur]);
+        assert.deepEqual(next, [101, 102]);
+        seen = mergeConsolidationSeenPids(cur, seen, next, true);
+        assert.deepEqual(seen, [105, 106, 101, 102]);
     });
 });

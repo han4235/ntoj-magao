@@ -327,8 +327,7 @@
             <th class="is-sortable" data-sort-col="4" data-sort-type="num" title="点击按待验收数排序">待验收↕</th>
             <th class="is-sortable" data-sort-col="5" data-sort-type="num" title="点击按已掌握数排序">已掌握↕</th>
             <th class="is-sortable" data-sort-col="6" data-sort-type="num" title="点击按掌握率排序">掌握率↕</th>
-            <th>薄弱点</th>
-            <th class="is-sortable" data-sort-col="8" data-sort-type="num" title="点击按本周规划进度排序">备考规划↕</th>
+            <th class="is-sortable" data-sort-col="7" data-sort-type="num" title="点击按本周规划进度排序">备考规划↕</th>
             <th style="text-align:right;">操作</th>
           </tr>
         </thead>
@@ -386,13 +385,6 @@
                 </div>
                 <strong style="font-size:11.5px; min-width:28px; text-align:right;">{{ row.masteryRate or 0 }}%</strong>
               </div>
-            </td>
-            <td style="max-width:86px;">
-              {% if row.topWeakTopic %}
-              <span class="study-chip study-chip--reason" style="font-size:11px; padding:0 5px; max-width:82px; overflow:hidden; text-overflow:ellipsis;" title="{{ row.topWeakTopic }}">{{ row.topWeakTopic }}</span>
-              {% else %}
-              <span class="study-card__sub">—</span>
-              {% endif %}
             </td>
             <td class="study-plan-cell" data-sort-val="{{ row.weeklyProgressPct if (row.weeklyProgressPct is number) else -1 }}">
               {% if row.planBadge %}

@@ -1097,3 +1097,105 @@ export function collapseTeacherPendingByPaper(items: TeacherPendingItem[]): Teac
 
     return entries;
 }
+
+/** 管理员在教师工作台主动查看全站所有已分组学生时使用的特殊 group 筛选值。 */
+export const TEACHER_ALL_GROUPS_VALUE = '__all__';
+
+export interface TeacherGroupLike {
+    name: string;
+    owner?: number;
+    maintainers?: number[];
+    uids?: number[];
+}
+
+export interface NormalizedTeacherGroup {
+    name: string;
+    uids: number[];
+    owned: boolean;
+}
+
+export interface TeacherGroupScopeResult {
+    allGroups: NormalizedTeacherGroup[];
+    ownedGroups: NormalizedTeacherGroup[];
+    otherGroups: NormalizedTeacherGroup[];
+    activeGroups: NormalizedTeacherGroup[];
+    studentUids: number[];
+    groupNamesByUid: Map<number, string[]>;
+    effectiveScope: 'mine' | 'all' | 'group';
+    normalizedSelectedGroup: string;
+}
+
+/**
+ * 解析教师/管理员「名下学生」的小组统计范围（纯函数）：
+ * - 无论普通教师还是管理员，学生始终只按真实小组的成员去重并集统计，不纳入未分组散客；
+ * - 默认（selectedGroup 为空）只统计当前账号自己 owner / maintainers 所属小组；
+ * - 仅当 isAdmin 为 true 时，允许通过 selectedGroup === '__all__' 查看全站所有小组，或指定任意其他小组。
+ */
+export function resolveTeacherGroupScope(
+    rawGroups: TeacherGroupLike[],
+    actorUid: number,
+    isAdmin: boolean,
+    selectedGroup = '',
+    hiddenUids: ReadonlySet<number> = new Set([1, 2]),
+): TeacherGroupScopeResult {
+    const normalized: NormalizedTeacherGroup[] = [];
+    for (const g of rawGroups || []) {
+        const name = String(g?.name || '').trim();
+        if (!name) continue;
+        const owned = g.owner === actorUid || (Array.isArray(g.maintainers) && g.maintainers.includes(actorUid));
+        if (!isAdmin && !owned) continue;
+        const uidSet = new Set<number>();
+        for (const uid of g.uids || []) {
+            if (Number.isSafeInteger(uid) && uid > 0 && !hiddenUids.has(uid)) {
+                uidSet.add(uid);
+            }
+        }
+        normalized.push({ name, uids: [...uidSet], owned });
+    }
+
+    const ownedGroups = normalized
+        .filter((g) => g.owned)
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    const otherGroups = normalized
+        .filter((g) => !g.owned)
+        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    const allGroups = [...ownedGroups, ...otherGroups];
+
+    const picked = String(selectedGroup || '').trim();
+    let effectiveScope: 'mine' | 'all' | 'group' = 'mine';
+    let normalizedSelectedGroup = '';
+    let activeGroups: NormalizedTeacherGroup[] = ownedGroups;
+
+    if (picked === TEACHER_ALL_GROUPS_VALUE && isAdmin) {
+        effectiveScope = 'all';
+        normalizedSelectedGroup = TEACHER_ALL_GROUPS_VALUE;
+        activeGroups = allGroups;
+    } else if (picked) {
+        const hit = allGroups.find((g) => g.name === picked);
+        if (hit) {
+            effectiveScope = 'group';
+            normalizedSelectedGroup = hit.name;
+            activeGroups = [hit];
+        }
+    }
+
+    const groupNamesByUid = new Map<number, string[]>();
+    for (const g of activeGroups) {
+        for (const uid of g.uids) {
+            const list = groupNamesByUid.get(uid);
+            if (list) list.push(g.name);
+            else groupNamesByUid.set(uid, [g.name]);
+        }
+    }
+
+    return {
+        allGroups,
+        ownedGroups,
+        otherGroups,
+        activeGroups,
+        studentUids: [...groupNamesByUid.keys()],
+        groupNamesByUid,
+        effectiveScope,
+        normalizedSelectedGroup,
+    };
+}

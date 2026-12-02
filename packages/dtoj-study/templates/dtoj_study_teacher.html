@@ -20,7 +20,15 @@
   <article class="study-kpi study-kpi--rate">
     <span class="study-kpi__label">名下学生数</span>
     <div class="study-kpi__value">{{ totalStudents }}</div>
-    <div class="study-kpi__foot">当前筛选范围覆盖人数</div>
+    <div class="study-kpi__foot">
+      {% if effectiveGroupScope == 'all' %}
+      全部小组去重人数（共 {{ effectiveGroupCount or 0 }} 组）
+      {% elif effectiveGroupScope == 'group' and selectedGroup %}
+      小组「{{ selectedGroup }}」成员人数
+      {% else %}
+      所属小组去重人数（共 {{ effectiveGroupCount or 0 }} 组）
+      {% endif %}
+    </div>
   </article>
 
   <article class="study-kpi study-kpi--pending">
@@ -69,13 +77,25 @@
     {% if curTab != 'templates' %}
     <form method="get" action="{{ teacherUrl }}" class="study-filter-controls study-teacher-filter-form js-teacher-filter-form">
       <input type="hidden" name="tab" value="{{ curTab }}">
-      <select name="group" class="study-select js-teacher-auto-submit" style="max-width:155px;" aria-label="按小组筛选">
-        <option value="">全部小组</option>
-        {% for grp in (groupOptions or []) %}
-        {% set gVal = grp.value or grp.name or grp %}
-        {% set gLabel = grp.label or grp.name or grp %}
-        <option value="{{ gVal }}"{% if selectedGroup == gVal %} selected{% endif %}>{{ gLabel }}{% if grp.count is defined %} ({{ grp.count }}){% endif %}</option>
-        {% endfor %}
+      <select name="group" class="study-select js-teacher-auto-submit" style="max-width:190px;" aria-label="按小组筛选">
+        <option value=""{% if not selectedGroup %} selected{% endif %}>我的小组（{{ (ownedGroupOptions or []).length }} 组）</option>
+        {% if isAdmin and otherGroupOptions and otherGroupOptions.length %}
+        <option value="__all__"{% if selectedGroup == '__all__' %} selected{% endif %}>全部小组（{{ (groupOptions or []).length }} 组）</option>
+        {% endif %}
+        {% if ownedGroupOptions and ownedGroupOptions.length %}
+        <optgroup label="我的小组">
+          {% for grp in ownedGroupOptions %}
+          <option value="{{ grp.name }}"{% if selectedGroup == grp.name %} selected{% endif %}>{{ grp.label }} ({{ grp.count }})</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
+        {% if isAdmin and otherGroupOptions and otherGroupOptions.length %}
+        <optgroup label="其他小组">
+          {% for grp in otherGroupOptions %}
+          <option value="{{ grp.name }}"{% if selectedGroup == grp.name %} selected{% endif %}>{{ grp.label }} ({{ grp.count }})</option>
+          {% endfor %}
+        </optgroup>
+        {% endif %}
       </select>
       <input
         type="search"
@@ -402,8 +422,16 @@
     {% else %}
     <div style="padding:20px;">
       <div class="study-empty">
+        {% if effectiveGroupScope == 'mine' and (effectiveGroupCount or 0) == 0 and not searchQ %}
+        <p class="study-empty__title">当前账号名下暂无所属小组</p>
+        <p class="study-empty__desc">名下学生数按你负责的小组成员去重统计。{% if isAdmin and otherGroupOptions and otherGroupOptions.length %}你也可以切换查看全站其他小组的学情。{% endif %}</p>
+        {% if isAdmin and otherGroupOptions and otherGroupOptions.length %}
+        <a class="study-btn study-btn--primary study-btn--sm" href="{{ teacherUrl }}?tab={{ curTab }}&group=__all__">查看全部小组（{{ (groupOptions or []).length }} 组）</a>
+        {% endif %}
+        {% else %}
         <p class="study-empty__title">当前筛选条件下暂无学生记录</p>
         <p class="study-empty__desc">请尝试切换小组筛选或清空搜索关键词。</p>
+        {% endif %}
       </div>
     </div>
     {% endif %}

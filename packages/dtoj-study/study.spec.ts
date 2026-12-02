@@ -20,10 +20,12 @@ import {
     isNoiseKnowledgeTag,
     isObjectiveProblem,
     parseObjectiveConfig,
+    resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
     shouldAutoCaptureProgramming,
     summarizeFailedCases,
+    TEACHER_ALL_GROUPS_VALUE,
 } from './rules';
 import { ERROR_REASON_MAP } from './types';
 import type { MistakeCardView, MistakeStatus, StudyMistakeDoc, TeacherPendingItem } from './types';
@@ -821,5 +823,40 @@ describe('overview stats, grouping, and failed case summary', () => {
             syllabusFamilies: new Set(['basic']),
         });
         assert.deepEqual(codeOnly.map((m) => m.pid), [202]);
+    });
+
+    it('counts managed students strictly from teacher owned groups by default and deduplicates members', () => {
+        const groups = [
+            { name: '韩老师一班', owner: 3, uids: [10, 11, 12, 1] },
+            { name: '韩老师二班', owner: 9, maintainers: [3], uids: [12, 13] },
+            { name: '王老师班', owner: 8, uids: [20, 21, 22] },
+            { name: '老组无owner', uids: [30, 31] },
+        ];
+
+        // 管理员（韩老师 uid=3）默认只统计自己所属小组（owner 或 maintainers），自动去重并排除系统隐藏账号 uid=1
+        const adminDefault = resolveTeacherGroupScope(groups, 3, true, '');
+        assert.equal(adminDefault.effectiveScope, 'mine');
+        assert.deepEqual(adminDefault.ownedGroups.map((g) => g.name).sort(), ['韩老师一班', '韩老师二班'].sort());
+        assert.deepEqual(adminDefault.otherGroups.map((g) => g.name).sort(), ['老组无owner', '王老师班'].sort());
+        assert.deepEqual(adminDefault.studentUids.sort((a, b) => a - b), [10, 11, 12, 13]);
+        assert.deepEqual((adminDefault.groupNamesByUid.get(12) || []).slice().sort(), ['韩老师一班', '韩老师二班'].sort());
+
+        // 管理员主动切到全部小组时，统计所有真实小组成员去重并集（不含未分组散客）
+        const adminAll = resolveTeacherGroupScope(groups, 3, true, TEACHER_ALL_GROUPS_VALUE);
+        assert.equal(adminAll.effectiveScope, 'all');
+        assert.deepEqual(adminAll.studentUids.sort((a, b) => a - b), [10, 11, 12, 13, 20, 21, 22, 30, 31]);
+
+        // 管理员可单独切看其他老师的小组
+        const adminOther = resolveTeacherGroupScope(groups, 3, true, '王老师班');
+        assert.equal(adminOther.effectiveScope, 'group');
+        assert.deepEqual(adminOther.studentUids.sort((a, b) => a - b), [20, 21, 22]);
+
+        // 普通老师传 __all__ 或其他老师小组名时，仍严格限制在自己所属小组内
+        const teacherTryAll = resolveTeacherGroupScope(groups, 8, false, TEACHER_ALL_GROUPS_VALUE);
+        assert.equal(teacherTryAll.effectiveScope, 'mine');
+        assert.deepEqual(teacherTryAll.studentUids.sort((a, b) => a - b), [20, 21, 22]);
+        const teacherTryOther = resolveTeacherGroupScope(groups, 8, false, '韩老师一班');
+        assert.equal(teacherTryOther.effectiveScope, 'mine');
+        assert.deepEqual(teacherTryOther.studentUids.sort((a, b) => a - b), [20, 21, 22]);
     });
 });

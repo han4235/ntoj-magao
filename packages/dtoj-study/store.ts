@@ -20,7 +20,6 @@ import {
     manageableGroups,
     managesAllGroups,
 } from '../dtoj-ui/userGroups';
-import { listStudents } from '../dtoj-ui/domainUsers';
 import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homeworkGrading';
 import { gespLevelLabel } from '../dtoj-training/data';
@@ -37,10 +36,12 @@ import {
     isNoiseFreeProgrammingFailure,
     isObjectiveProblem,
     parseObjectiveConfig,
+    resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
     shouldAutoCaptureProgramming,
     summarizeFailedCases,
+    TEACHER_ALL_GROUPS_VALUE,
 } from './rules';
 import {
     BACKFILL_WINDOW_DAYS,
@@ -116,7 +117,13 @@ export interface ManagedStudentInfo {
 }
 
 export interface TeacherWorkspaceData {
-    groupOptions: Array<{ name: string; label: string; count: number }>;
+    groupOptions: Array<{ name: string; label: string; count: number; owned: boolean }>;
+    ownedGroupOptions: Array<{ name: string; label: string; count: number; owned: boolean }>;
+    otherGroupOptions: Array<{ name: string; label: string; count: number; owned: boolean }>;
+    isAdmin: boolean;
+    effectiveGroupScope: 'mine' | 'all' | 'group';
+    effectiveGroupCount: number;
+    selectedGroup: string;
     pendingItems: TeacherPendingItem[];
     studentRows: TeacherStudentSummaryRow[];
     summary: {
@@ -1791,50 +1798,64 @@ export async function getMistakeDetailView(
 }
 
 /**
- * 获取教师/管理员有权管辖的学生范围：
- * - managesAllGroups：域内全体学生（listStudents）+ 全域分组映射；
- * - canManageGroups：仅本人名下小组（manageableGroups）成员并集。
+ * 获取教师/管理员名下小组与学生范围：
+ * - 始终严格按真实小组成员去重统计（不再把全站未分组学生算作名下学生）；
+ * - 默认（selectedGroup 为空）仅统计当前账号本人 owner / maintainers 所属小组；
+ * - 管理员可显式传 selectedGroup='__all__' 或指定任意具体小组名查看全站已分组学生。
  */
 export async function getTeacherManagedStudents(
     domainId: string,
     actor: GroupActorLike,
+    options?: { selectedGroup?: string; includeAllGroups?: boolean },
 ): Promise<{
-    groups: Array<{ name: string; uids: number[] }>;
+    groups: Array<{ name: string; uids: number[]; owned: boolean }>;
+    ownedGroups: Array<{ name: string; uids: number[]; owned: boolean }>;
+    otherGroups: Array<{ name: string; uids: number[]; owned: boolean }>;
+    activeGroups: Array<{ name: string; uids: number[]; owned: boolean }>;
+    effectiveScope: 'mine' | 'all' | 'group';
+    normalizedSelectedGroup: string;
+    isAdmin: boolean;
     students: ManagedStudentInfo[];
 }> {
-    if (!canManageGroups(actor)) return { groups: [], students: [] };
+    const isAdmin = managesAllGroups(actor);
+    if (!canManageGroups(actor)) {
+        return {
+            groups: [],
+            ownedGroups: [],
+            otherGroups: [],
+            activeGroups: [],
+            effectiveScope: 'mine',
+            normalizedSelectedGroup: '',
+            isAdmin,
+            students: [],
+        };
+    }
 
     const groupsRaw = await manageableGroups(domainId, actor);
-    const groups = groupsRaw
-        .map((g) => ({
-            name: g.name,
-            uids: (g.uids || []).filter((uid) => Number.isSafeInteger(uid) && uid > 0 && !HIDDEN_DOMAIN_USER_IDS.has(uid)),
-        }))
-        .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
+    const requestedGroup = options?.includeAllGroups && isAdmin
+        ? TEACHER_ALL_GROUPS_VALUE
+        : String(options?.selectedGroup || '').trim();
+    const scope = resolveTeacherGroupScope(
+        groupsRaw,
+        actor._id,
+        isAdmin,
+        requestedGroup,
+        HIDDEN_DOMAIN_USER_IDS,
+    );
 
-    const groupNamesByUid = new Map<number, string[]>();
-    for (const g of groups) {
-        for (const uid of g.uids) {
-            const list = groupNamesByUid.get(uid);
-            if (list) list.push(g.name);
-            else groupNamesByUid.set(uid, [g.name]);
-        }
+    const allowedUids = scope.studentUids;
+    if (!allowedUids.length) {
+        return {
+            groups: scope.allGroups,
+            ownedGroups: scope.ownedGroups,
+            otherGroups: scope.otherGroups,
+            activeGroups: scope.activeGroups,
+            effectiveScope: scope.effectiveScope,
+            normalizedSelectedGroup: scope.normalizedSelectedGroup,
+            isAdmin,
+            students: [],
+        };
     }
-
-    if (managesAllGroups(actor)) {
-        const domainStudents = await listStudents(domainId);
-        const students: ManagedStudentInfo[] = domainStudents.map((s) => ({
-            uid: s.uid,
-            uname: s.uname,
-            name: s.name,
-            note: s.note,
-            groupNames: groupNamesByUid.get(s.uid) || [],
-        }));
-        return { groups, students };
-    }
-
-    const allowedUids = [...groupNamesByUid.keys()];
-    if (!allowedUids.length) return { groups, students: [] };
 
     const [udict, notes] = await Promise.all([
         UserModel.getList(domainId, allowedUids),
@@ -1848,11 +1869,20 @@ export async function getTeacherManagedStudents(
             uname: udict[uid].uname,
             name: udict[uid].displayName || udict[uid].uname,
             note: notes[uid] || '',
-            groupNames: groupNamesByUid.get(uid) || [],
+            groupNames: scope.groupNamesByUid.get(uid) || [],
         }))
         .sort((a, b) => a.name.localeCompare(b.name, 'zh-Hans-CN'));
 
-    return { groups, students };
+    return {
+        groups: scope.allGroups,
+        ownedGroups: scope.ownedGroups,
+        otherGroups: scope.otherGroups,
+        activeGroups: scope.activeGroups,
+        effectiveScope: scope.effectiveScope,
+        normalizedSelectedGroup: scope.normalizedSelectedGroup,
+        isAdmin,
+        students,
+    };
 }
 
 /** 快速统计当前教师管辖学生中处于「待验收」状态的错题总数。 */
@@ -1885,19 +1915,29 @@ export async function listTeacherWorkspaceData(
 ): Promise<TeacherWorkspaceData> {
     await ensureStudyIndexes();
 
-    const { groups, students } = await getTeacherManagedStudents(domainId, actor);
-    const groupOptions = groups.map((g) => ({
+    const {
+        groups,
+        ownedGroups,
+        otherGroups,
+        activeGroups,
+        effectiveScope,
+        normalizedSelectedGroup,
+        isAdmin,
+        students,
+    } = await getTeacherManagedStudents(domainId, actor, { selectedGroup: filters.group });
+
+    const toGroupOption = (g: { name: string; uids: number[]; owned: boolean }) => ({
         name: g.name,
         label: g.name,
         count: g.uids.length,
-    }));
+        owned: g.owned,
+    });
+    const groupOptions = groups.map(toGroupOption);
+    const ownedGroupOptions = ownedGroups.map(toGroupOption);
+    const otherGroupOptions = otherGroups.map(toGroupOption);
 
-    const selectedGroup = String(filters.group || '').trim();
     const needle = String(filters.q || '').trim().toLowerCase();
-
-    const groupStudents = selectedGroup
-        ? students.filter((s) => s.groupNames.includes(selectedGroup))
-        : students;
+    const groupStudents = students;
 
     const studentMatchesQuery = (s: ManagedStudentInfo) => !needle
         || s.name.toLowerCase().includes(needle)
@@ -2100,6 +2140,12 @@ export async function listTeacherWorkspaceData(
 
     return {
         groupOptions,
+        ownedGroupOptions,
+        otherGroupOptions,
+        isAdmin,
+        effectiveGroupScope: effectiveScope,
+        effectiveGroupCount: activeGroups.length,
+        selectedGroup: normalizedSelectedGroup,
         pendingItems,
         studentRows,
         summary: {

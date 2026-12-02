@@ -128,6 +128,7 @@ describe('sanitizePlanInput', () => {
             examDate: '2026-02-30', // 不存在的日期 -> null
             weeklyQuota: { code: 99, theory: -5, review: 0 },
             linkedTrainingIds: `${validId1}, not-an-id, ${validId1.toUpperCase()}, ${validId2}`,
+            linkedRoadmapChapters: `${validId1}:7, bad:1, ${validId1.toUpperCase()}:7, ${validId2}:10`,
             focusChapters: `${chapters.slice(0, 6).join('，')}\n${chapters.slice(6).join(',')}`,
             notes: `  ${'备考冲刺'.repeat(200)}  `,
         });
@@ -139,6 +140,7 @@ describe('sanitizePlanInput', () => {
         assert.equal(clean.examDate, null);
         assert.deepEqual(clean.weeklyQuota, { code: 50, theory: 0, review: 0 });
         assert.deepEqual(clean.linkedTrainingIds, [validId1, validId2]);
+        assert.deepEqual(clean.linkedRoadmapChapters, [`${validId1.toLowerCase()}:7`, `${validId2.toLowerCase()}:10`]);
         assert.equal(clean.focusChapters.length, 12);
         assert.equal(clean.focusChapters[0], '章节1');
         assert.equal(clean.focusChapters[1].length, 30);
@@ -164,6 +166,51 @@ describe('sanitizePlanInput', () => {
 });
 
 describe('buildSyllabusSpec & presets', () => {
+    it('builds exact GESP roadmap chapter specs without mixing other levels from the same course', () => {
+        const syntaxId = '65a1b2c3d4e5f60718293a4b';
+        const theoryId = '65a1b2c3d4e5f60718293a4c';
+        const specs = buildSyllabusSpec(
+            {
+                language: 'cpp',
+                examTrack: 'GESP',
+                examLevel: '2',
+                examScope: 'both',
+                linkedTrainingIds: [theoryId],
+                linkedRoadmapChapters: [`${syntaxId}:2`, `${syntaxId}:3`],
+            },
+            [
+                {
+                    docId: syntaxId,
+                    title: '语法入门',
+                    dag: [
+                        { title: '1. 顺序结构', pids: [101, 102, 103] }, // GESP 1 级，不应混入
+                        { title: '7. 嵌套循环', pids: [201, 202] },
+                        { title: '8. 图形输出', pids: [203, 204, 205] },
+                    ],
+                },
+                {
+                    docId: theoryId,
+                    title: 'GESP二级理论专项训练',
+                    dag: [
+                        { title: '专题1', pids: [901, 902] },
+                    ],
+                },
+            ],
+        );
+
+        assert.equal(specs.length, 3);
+        assert.equal(specs[0].name, '7. 嵌套循环');
+        assert.equal(specs[0].courseTitle, '语法入门');
+        assert.deepEqual(specs[0].trainingPids, [201, 202]);
+        assert.equal(specs[0].targetCount, 2);
+        assert.ok(specs[0].roadmapUrl?.includes(`/training/${syntaxId}`) && specs[0].roadmapUrl?.includes('#chapter-2'));
+        assert.equal(specs[1].name, '8. 图形输出');
+        assert.deepEqual(specs[1].trainingPids, [203, 204, 205]);
+        assert.equal(specs[2].name, 'GESP二级理论专项训练');
+        assert.equal(specs[2].kind, 'theory');
+        assert.deepEqual(specs[2].trainingPids, [901, 902]);
+    });
+
     it('builds GESP:4 syllabus without legacy duplicates and merges linked trainings', () => {
         const specs = buildSyllabusSpec(
             { language: 'cpp', examTrack: 'GESP', examLevel: '4', examScope: 'both' },

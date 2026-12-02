@@ -27,14 +27,22 @@ import {
     listUserReports,
     saveReportTeacherRemark,
 } from './reportStore';
-import { collapseObjectivePapers, collapseTeacherPendingByPaper, groupMistakes } from './rules';
+import {
+    collapseObjectivePapers,
+    collapseTeacherPendingByPaper,
+    computeOverviewStats,
+    filterMistakesForPlan,
+    groupMistakes,
+} from './rules';
 import {
     activateArchivedPlan,
     applyTemplateToGroups,
+    buildGespRoadmapCatalog,
     buildStudyAnalyticsView,
     deleteArchivedPlan,
     deletePlanTemplate,
     ensurePlanIndexes,
+    getActivePlanMistakeScope,
     getActivePlanSummary,
     getBatchStudentPlanMetrics,
     getUserPlans,
@@ -399,15 +407,26 @@ function cardMatchesSearch(card: MistakeCardView, needle: string): boolean {
 class DtojStudyOverviewHandler extends DtojPageHandler {
     async get() {
         const target = await resolveStudentTarget(this);
-        const [data, teacherPending, managed, planSummary] = await Promise.all([
+        const [data, teacherPending, managed, planSummary, planScope] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
             target.canManageAnyStudent ? getTeacherManagedStudents(target.domainId, this.user) : Promise.resolve(null),
             getActivePlanSummary(target.domainId, target.targetUid, this, target.uidQuery),
+            getActivePlanMistakeScope(target.domainId, target.targetUid),
         ]);
 
+        const rawScopeParam = clip((this.request.query as Record<string, unknown> | undefined)?.scope, 16);
+        const hasActivePlan = Boolean(planScope);
+        const overviewScope: 'plan' | 'all' = (hasActivePlan && rawScopeParam !== 'all') ? 'plan' : 'all';
+
+        const activeDocs = data.docs.filter((d) => !d.archived);
+        const planScopedDocs = planScope ? filterMistakesForPlan(activeDocs, planScope) : activeDocs;
+        const scopedDocs = overviewScope === 'plan' ? planScopedDocs : activeDocs;
+        const stats = overviewScope === 'plan' ? computeOverviewStats(scopedDocs) : data.stats;
+
+        const scopedIdSet = new Set(scopedDocs.map((d) => d._id.toHexString()));
         const shell = buildShell('overview', target, data.counts, data.backfillInfo, teacherPending);
-        const activeCards = data.cards.filter((c) => !c.archived);
+        const activeCards = data.cards.filter((c) => !c.archived && (overviewScope === 'all' || scopedIdSet.has(c.id)));
         const recentCandidates = [
             ...activeCards.filter((c) => c.status !== 'mastered'),
             ...activeCards.filter((c) => c.status === 'mastered'),
@@ -427,8 +446,12 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
         this.view('dtoj_study_overview', {
             pageName: 'dtoj_study',
             shell,
-            stats: data.stats,
+            stats,
             planSummary,
+            hasActivePlan,
+            overviewScope,
+            allActiveCount: activeDocs.length,
+            planScopedCount: planScopedDocs.length,
             recentEntries,
             recentMistakes,
             teacherSwitchOptions,
@@ -936,12 +959,13 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
         const selectedGroup = clip(query.group, 64);
         const searchQ = clip(query.q, 80);
 
-        const [workspace, ownMeta, totalTeacherPending, templates, trainingOptions] = await Promise.all([
+        const [workspace, ownMeta, totalTeacherPending, templates, trainingOptions, gespRoadmapByLevel] = await Promise.all([
             listTeacherWorkspaceData(domainId, this.user, { group: selectedGroup, q: searchQ }, this),
             getUserMistakesAndMeta(domainId, this.user._id, this, ''),
             countTeacherPending(domainId, this.user),
             listPlanTemplates(domainId, this.user),
             listDomainTrainingsForPlan(domainId),
+            buildGespRoadmapCatalog(domainId),
         ]);
 
         const rowUids = workspace.studentRows.map((r) => r.uid);
@@ -981,6 +1005,8 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
             summary: workspace.summary,
             templates,
             trainingOptions,
+            gespRoadmapByLevel,
+            gespRoadmapJson: safeJsonForScript(gespRoadmapByLevel),
             ...buildPlanFormOptions(),
             flashOk,
             flashErr,
@@ -1119,10 +1145,11 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
 class DtojStudyPlanHandler extends DtojPageHandler {
     async get() {
         const target = await resolveStudentTarget(this);
-        const [metaData, plans, allTrainings, teacherPending] = await Promise.all([
+        const [metaData, plans, allTrainings, gespRoadmapByLevel, teacherPending] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             getUserPlans(target.domainId, target.targetUid),
             listDomainTrainingsForPlan(target.domainId),
+            buildGespRoadmapCatalog(target.domainId),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
         ]);
 
@@ -1151,6 +1178,8 @@ class DtojStudyPlanHandler extends DtojPageHandler {
             canEditPlan,
             ...buildPlanFormOptions(),
             trainingOptions,
+            gespRoadmapByLevel,
+            gespRoadmapJson: safeJsonForScript(gespRoadmapByLevel),
             suggestedChapters,
             flashOk,
             flashErr,

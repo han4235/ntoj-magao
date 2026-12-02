@@ -2,8 +2,10 @@
 
 {% block study_content %}
 {% set mistakesUrl = url('dtoj_study_mistakes') %}
+{% set overviewUrl = url('dtoj_study') %}
 {% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
 {% set totalAct = stats.totalActive or 0 %}
+{% set curOverviewScope = overviewScope or 'all' %}
 
 <header class="study-page-header">
   <div>
@@ -81,6 +83,47 @@
     <a class="study-btn study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">调整规划</a>
   </div>
 </section>
+
+{# 统计口径统一切换条：当前学习规划 vs 全部错题 #}
+{% if hasActivePlan %}
+<section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px;" aria-label="统计口径切换">
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">下方学情统计口径：</span>
+    <div class="study-segmented" role="tablist" aria-label="切换统计范围">
+      <a
+        class="study-seg__btn{% if curOverviewScope == 'plan' %} is-active{% endif %}"
+        href="{{ overviewUrl }}{{ uidAmp }}scope=plan"
+        role="tab"
+        aria-selected="{{ 'true' if curOverviewScope == 'plan' else 'false' }}"
+      >
+        当前规划 · {{ curPlan.badgeText }} ({{ planScopedCount or 0 }})
+      </a>
+      <a
+        class="study-seg__btn{% if curOverviewScope == 'all' %} is-active{% endif %}"
+        href="{{ overviewUrl }}{{ uidAmp }}scope=all"
+        role="tab"
+        aria-selected="{{ 'true' if curOverviewScope == 'all' else 'false' }}"
+      >
+        全部错题 ({{ allActiveCount or 0 }})
+      </a>
+    </div>
+  </div>
+  <span class="study-card__sub">
+    {% if curOverviewScope == 'plan' %}
+      已按已关联路线图题池与目标考级自动聚焦，不混入其他级别历史错题
+    {% else %}
+      当前展示该生历史全部未归档错题统计
+    {% endif %}
+  </span>
+</section>
+
+{% if curOverviewScope == 'plan' and (planScopedCount or 0) == 0 and (allActiveCount or 0) > 0 %}
+<div class="study-flash" style="background:#f4f8fc; border-color:#cfe0ed; color:var(--study-accent-deep); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+  <span>当前学习规划（<strong>{{ curPlan.badgeText }}</strong>）范围内暂无错题记录，历史错题本共有 <strong>{{ allActiveCount }}</strong> 道活跃错题。</span>
+  <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ overviewUrl }}{{ uidAmp }}scope=all">切换到全部错题 →</a>
+</div>
+{% endif %}
+{% endif %}
 {% else %}
 <section class="study-plan-banner study-plan-banner--empty" aria-label="配置学习规划引导">
   <div class="study-plan-banner__prompt">

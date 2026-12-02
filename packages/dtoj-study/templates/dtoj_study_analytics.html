@@ -262,6 +262,9 @@
       <div style="display:flex; flex-direction:column; gap:8px;">
         <div class="study-chapter-card__head">
           <div style="min-width:0;">
+            {% if ch.courseTitle %}
+            <div class="study-chapter-card__course">{{ ch.courseTitle }}</div>
+            {% endif %}
             <h3 class="study-chapter-card__name">{{ ch.name }}</h3>
             <div class="study-chips" style="margin-top:5px;">
               <span class="study-chip">{{ ch.kindLabel or ('编程' if ch.kind == 'code' else '理论') }}</span>

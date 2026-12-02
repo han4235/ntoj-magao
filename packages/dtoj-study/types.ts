@@ -568,6 +568,8 @@ export interface StudyPlanDoc {
     examDate?: Date | null;
     weeklyQuota: WeeklyQuotaConfig;
     linkedTrainingIds: ObjectId[];
+    /** GESP 备考路线图章节级关联（格式：`<trainingHexId>:<1-based chapterIndex>`） */
+    linkedRoadmapChapters?: string[];
     focusChapters: string[];
     notes: string;
     templateId?: ObjectId;
@@ -591,6 +593,8 @@ export interface StudyPlanTemplateDoc {
     examDate?: Date | null;
     weeklyQuota: WeeklyQuotaConfig;
     linkedTrainingIds: ObjectId[];
+    /** GESP 备考路线图章节级关联（格式：`<trainingHexId>:<1-based chapterIndex>`） */
+    linkedRoadmapChapters?: string[];
     focusChapters: string[];
     notes: string;
     appliedCount: number;
@@ -611,6 +615,36 @@ export interface LinkedTrainingOption {
     selected?: boolean;
 }
 
+export interface RoadmapChapterOption {
+    key: string;
+    trainingId: string;
+    courseTitle: string;
+    chapterIndex: number;
+    chapterTitle: string;
+    level: string;
+    problemCount: number;
+    isHotspot: boolean;
+    url: string;
+}
+
+export interface RoadmapTheoryOption {
+    id: string;
+    title: string;
+    level: string;
+    chapterCount: number;
+    problemCount: number;
+    url: string;
+}
+
+export interface GespRoadmapLevelBundle {
+    level: string;
+    label: string;
+    chapters: RoadmapChapterOption[];
+    theoryCourses: RoadmapTheoryOption[];
+    totalCodeProblems: number;
+    totalTheoryProblems: number;
+}
+
 export interface StudyPlanView {
     id: string;
     active: boolean;
@@ -629,6 +663,8 @@ export interface StudyPlanView {
     weeklyQuota: WeeklyQuotaConfig;
     linkedTrainingIds: string[];
     linkedTrainings: LinkedTrainingOption[];
+    linkedRoadmapChapters?: string[];
+    linkedRoadmapChapterViews?: RoadmapChapterOption[];
     focusChapters: string[];
     notes: string;
     templateName: string;
@@ -654,6 +690,7 @@ export interface StudyPlanTemplateView {
     examDateText: string;
     weeklyQuota: WeeklyQuotaConfig;
     linkedTrainingIds: string[];
+    linkedRoadmapChapters?: string[];
     focusChapters: string[];
     notes: string;
     appliedCount: number;
@@ -685,6 +722,10 @@ export interface SyllabusChapterSpec {
     trainingPids: number[];
     /** 目标达标刷题基线（用于算掌握度百分比） */
     targetCount: number;
+    /** 路线图来源课程名称（如「语法入门」） */
+    courseTitle?: string;
+    /** 路线图章节直达链接（如 `/training/<tid>?part=练习&gesp=2#chapter-7`） */
+    roadmapUrl?: string;
 }
 
 export interface SyllabusChapterRow {
@@ -692,6 +733,8 @@ export interface SyllabusChapterRow {
     name: string;
     kind: 'code' | 'theory';
     kindLabel: string;
+    courseTitle?: string;
+    roadmapUrl?: string;
     isHotspot: boolean;
     isFocused: boolean;
     tagFamilies: string[];

@@ -705,6 +705,7 @@ export function sanitizePlanInput(raw: Record<string, unknown>): {
     examDate: Date | null;
     weeklyQuota: WeeklyQuotaConfig;
     linkedTrainingIds: string[];
+    linkedRoadmapChapters: string[];
     focusChapters: string[];
     notes: string;
 } {
@@ -754,6 +755,23 @@ export function sanitizePlanInput(raw: Record<string, unknown>): {
         if (linkedTrainingIds.length >= 20) break;
     }
 
+    const rawRoadmapChapters = input.linkedRoadmapChapters;
+    const roadmapTokens = Array.isArray(rawRoadmapChapters)
+        ? rawRoadmapChapters.flatMap((v) => String(v ?? '').split(/[,，;\s\r\n]+/))
+        : typeof rawRoadmapChapters === 'string'
+            ? rawRoadmapChapters.split(/[,，;\s\r\n]+/)
+            : [];
+    const linkedRoadmapChapters: string[] = [];
+    const seenRoadmap = new Set<string>();
+    const ROADMAP_CHAPTER_KEY_RE = /^[0-9a-f]{24}:[1-9]\d{0,2}$/i;
+    for (const token of roadmapTokens) {
+        const cleaned = token.trim().toLowerCase();
+        if (!ROADMAP_CHAPTER_KEY_RE.test(cleaned) || seenRoadmap.has(cleaned)) continue;
+        seenRoadmap.add(cleaned);
+        linkedRoadmapChapters.push(cleaned);
+        if (linkedRoadmapChapters.length >= 40) break;
+    }
+
     const rawFocus = input.focusChapters;
     const focusTokens = Array.isArray(rawFocus)
         ? rawFocus.flatMap((v) => String(v ?? '').split(/[,，\r\n]+/))
@@ -782,6 +800,7 @@ export function sanitizePlanInput(raw: Record<string, unknown>): {
         examDate,
         weeklyQuota,
         linkedTrainingIds,
+        linkedRoadmapChapters,
         focusChapters,
         notes,
     };
@@ -914,8 +933,11 @@ export function buildSyllabusSpec(
         examLevel: string;
         examScope: ExamScope;
         focusChapters?: string[];
+        linkedTrainingIds?: Array<string | { toHexString?: () => string }>;
+        linkedRoadmapChapters?: string[];
     },
     linkedTrainings?: Array<{
+        docId?: string | { toHexString?: () => string };
         title?: string;
         dag?: Array<{ title?: string; pids?: number[] }>;
     }>,
@@ -923,6 +945,114 @@ export function buildSyllabusSpec(
     const focusSet = new Set((plan.focusChapters || []).map(normalizeChapterTitle).filter(Boolean));
     let codeSpecs: SyllabusChapterSpec[] = [];
     let theorySpecs: SyllabusChapterSpec[] = [];
+
+    const trainingIdOf = (t: any): string => {
+        if (!t?.docId) return '';
+        return typeof t.docId === 'string'
+            ? t.docId.trim().toLowerCase()
+            : typeof t.docId?.toHexString === 'function'
+                ? t.docId.toHexString().toLowerCase()
+                : String(t.docId).trim().toLowerCase();
+    };
+
+    // GESP C++ 路线图章节级精确关联模式：直接按用户勾选的路线图编程章节 + 配套理论训练生成考纲矩阵
+    const roadmapKeys = Array.isArray(plan.linkedRoadmapChapters)
+        ? plan.linkedRoadmapChapters.map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+    const explicitLinkedTrainingIdSet = new Set(
+        (plan.linkedTrainingIds || []).map((id) => (
+            typeof id === 'string'
+                ? id.trim().toLowerCase()
+                : typeof id?.toHexString === 'function'
+                    ? id.toHexString().toLowerCase()
+                    : String(id || '').trim().toLowerCase()
+        )).filter(Boolean),
+    );
+    const isGespCppRoadmapActive = plan.examTrack === 'GESP'
+        && plan.language === 'cpp'
+        && (linkedTrainings?.length || 0) > 0
+        && (roadmapKeys.length > 0 || (plan.examScope === 'theory' && explicitLinkedTrainingIdSet.size > 0));
+
+    if (isGespCppRoadmapActive) {
+        const level = EXAM_LEVEL_OPTIONS.GESP.some((o) => o.value === plan.examLevel) ? plan.examLevel : '1';
+        const trainingById = new Map<string, { docId?: any; title?: string; dag?: Array<{ title?: string; pids?: number[] }> }>();
+        for (const t of linkedTrainings || []) {
+            const tid = trainingIdOf(t);
+            if (tid) trainingById.set(tid, t);
+        }
+
+        const roadmapCodeSpecs: SyllabusChapterSpec[] = [];
+        if (plan.examScope !== 'theory') {
+            for (const key of roadmapKeys) {
+                const [tidHex, idxStr] = key.split(':');
+                const chapterIndex = Number.parseInt(idxStr || '', 10);
+                if (!tidHex || !Number.isFinite(chapterIndex) || chapterIndex < 1) continue;
+                const training = trainingById.get(tidHex);
+                const node = training?.dag?.[chapterIndex - 1];
+                if (!training || !node) continue;
+                const pids = Array.isArray(node.pids)
+                    ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
+                    : [];
+                const rawTitle = String(node.title || '').trim();
+                const cleanedTitle = stripChapterPrefix(rawTitle) || rawTitle || `第 ${chapterIndex} 章`;
+                const sem = inferChapterSemantics(cleanedTitle);
+                const isHotspot = isGespHotspotChapter(rawTitle) || isGespHotspotChapter(cleanedTitle);
+                roadmapCodeSpecs.push({
+                    key: `roadmap:${tidHex}:${chapterIndex}`,
+                    name: rawTitle || cleanedTitle,
+                    kind: 'code',
+                    isHotspot,
+                    tagFamilies: sem.tagFamilies,
+                    keywords: [...new Set([cleanedTitle, ...sem.keywords])],
+                    trainingPids: pids,
+                    targetCount: pids.length > 0 ? pids.length : computeTargetCount(0, isHotspot),
+                    courseTitle: String(training.title || '').trim(),
+                    roadmapUrl: `/training/${tidHex}?part=${encodeURIComponent('练习')}&gesp=${encodeURIComponent(level)}#chapter-${chapterIndex}`,
+                });
+            }
+        }
+
+        const roadmapTheorySpecs: SyllabusChapterSpec[] = [];
+        if (plan.examScope !== 'code') {
+            const matchedTheoryTrainings = (linkedTrainings || []).filter((t) => {
+                const tid = trainingIdOf(t);
+                const title = String(t?.title || '');
+                if (!tid || !/理论/.test(title)) return false;
+                if (explicitLinkedTrainingIdSet.size > 0) return explicitLinkedTrainingIdSet.has(tid);
+                return true;
+            });
+            for (const t of matchedTheoryTrainings) {
+                const tid = trainingIdOf(t);
+                const pids = [...new Set(
+                    (t.dag || []).flatMap((n) => Array.isArray(n?.pids) ? n.pids : [])
+                        .map(Number)
+                        .filter((n) => Number.isSafeInteger(n) && n > 0),
+                )];
+                const title = String(t.title || '配套理论训练').trim();
+                const sem = inferChapterSemantics(title);
+                roadmapTheorySpecs.push({
+                    key: `roadmap:theory:${tid}`,
+                    name: title,
+                    kind: 'theory',
+                    isHotspot: true,
+                    tagFamilies: sem.tagFamilies,
+                    keywords: [...new Set([title, ...sem.keywords])],
+                    trainingPids: pids,
+                    targetCount: pids.length > 0 ? pids.length : computeTargetCount(0, true),
+                    courseTitle: '配套理论训练',
+                    roadmapUrl: `/training/${tid}`,
+                });
+            }
+            if (!roadmapTheorySpecs.length && !roadmapCodeSpecs.length) {
+                roadmapTheorySpecs.push(...buildGespTheorySpecs(level));
+            }
+        }
+
+        const combined = [...roadmapCodeSpecs, ...roadmapTheorySpecs];
+        if (combined.length > 0) {
+            return combined.slice(0, MAX_SYLLABUS_CHAPTERS);
+        }
+    }
 
     const isCustomMode = plan.examTrack === 'CUSTOM' || plan.language === 'scratch';
     if (isCustomMode) {
@@ -1364,20 +1494,25 @@ export function computeSyllabusMatrix(options: {
                 : { q: spec.name };
         const mistakeFilterUrl = buildMistakesFilterUrl(options.mistakesBaseUrl, options.uidQuery, filterParams);
 
-        // 推荐去刷题链接：优先未做关联课程题 -> 首个关联课程题 -> 题库关键词检索
+        // 推荐去刷题链接：路线图直达章节优先 -> 未做关联课程题 -> 首个关联课程题 -> 题库关键词检索
         let practiceUrl = `/dtoj/p?q=${encodeURIComponent(spec.name)}`;
         let practiceTitle = `去题库刷「${spec.name}」`;
-        const unattemptedPid = (spec.trainingPids || []).find((pid) => !solvedPidSet.has(pid) && options.pdictByDocId?.[pid]);
-        const fallbackTrainingPid = (spec.trainingPids || []).find((pid) => options.pdictByDocId?.[pid]);
-        const chosenPid = unattemptedPid ?? fallbackTrainingPid ?? (spec.trainingPids || [])[0];
-        if (chosenPid) {
-            const chosenDoc = options.pdictByDocId?.[chosenPid];
-            if (chosenDoc) {
-                practiceUrl = options.problemUrlOf(chosenDoc);
-                practiceTitle = String(chosenDoc.title || `P${chosenPid}`);
-            } else {
-                practiceUrl = `/p/${chosenPid}`;
-                practiceTitle = `题号 #${chosenPid}`;
+        if (spec.roadmapUrl) {
+            practiceUrl = spec.roadmapUrl;
+            practiceTitle = `前往路线图章节：${spec.courseTitle ? `${spec.courseTitle} · ` : ''}${spec.name}`;
+        } else {
+            const unattemptedPid = (spec.trainingPids || []).find((pid) => !solvedPidSet.has(pid) && options.pdictByDocId?.[pid]);
+            const fallbackTrainingPid = (spec.trainingPids || []).find((pid) => options.pdictByDocId?.[pid]);
+            const chosenPid = unattemptedPid ?? fallbackTrainingPid ?? (spec.trainingPids || [])[0];
+            if (chosenPid) {
+                const chosenDoc = options.pdictByDocId?.[chosenPid];
+                if (chosenDoc) {
+                    practiceUrl = options.problemUrlOf(chosenDoc);
+                    practiceTitle = String(chosenDoc.title || `P${chosenPid}`);
+                } else {
+                    practiceUrl = `/p/${chosenPid}`;
+                    practiceTitle = `题号 #${chosenPid}`;
+                }
             }
         }
 
@@ -1387,6 +1522,8 @@ export function computeSyllabusMatrix(options: {
             name: spec.name,
             kind: spec.kind,
             kindLabel: spec.kind === 'theory' ? '理论专题' : '编程实操',
+            courseTitle: spec.courseTitle,
+            roadmapUrl: spec.roadmapUrl,
             isHotspot: spec.isHotspot,
             isFocused: focusNormSet.has(normalizeChapterTitle(spec.name)),
             tagFamilies: [...spec.tagFamilies],

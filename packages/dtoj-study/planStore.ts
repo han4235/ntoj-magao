@@ -12,9 +12,9 @@ import {
     ValidationError,
     type Handler,
 } from 'hydrooj';
-import { courseGespSummary } from '../dtoj-training/data';
+import { chapterGespLevel, courseGespSummary, gespLevelCnMap, isGespHotspotChapter } from '../dtoj-training/data';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
-import { isLanguageCompatibleCandidate, isObjectiveProblem } from './rules';
+import { isLanguageCompatibleCandidate, isObjectiveProblem, type PlanMistakeScopeContext } from './rules';
 import { ensureUserBackfill, formatStudyDateTime, getTeacherManagedStudents } from './store';
 import {
     buildSyllabusSpec,
@@ -40,7 +40,10 @@ import {
     type ActivePlanOverviewSummary,
     type ErrorReasonKey,
     type ExamTrack,
+    type GespRoadmapLevelBundle,
     type LinkedTrainingOption,
+    type RoadmapChapterOption,
+    type RoadmapTheoryOption,
     type StudyAnalyticsView,
     type StudyLanguage,
     type StudyMistakeDoc,
@@ -300,6 +303,7 @@ function toStudyPlanView(
     trainingMap: Map<string, LinkedTrainingOption>,
     udict: Record<number, any>,
     nowMs?: number,
+    trainingDocMap?: Map<string, any>,
 ): StudyPlanView {
     const linkedIds = (doc.linkedTrainingIds || [])
         .map((id) => (id instanceof ObjectId ? id.toHexString() : String(id)))
@@ -307,6 +311,34 @@ function toStudyPlanView(
     const linkedTrainings = linkedIds
         .map((id) => trainingMap.get(id))
         .filter((item): item is LinkedTrainingOption => Boolean(item));
+    const linkedRoadmapChapters = Array.isArray(doc.linkedRoadmapChapters)
+        ? doc.linkedRoadmapChapters.map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
+        : [];
+    const linkedRoadmapChapterViews: RoadmapChapterOption[] = [];
+    if (linkedRoadmapChapters.length && trainingDocMap) {
+        for (const key of linkedRoadmapChapters) {
+            const [tidHex, idxStr] = key.split(':');
+            const chapterIndex = Number.parseInt(idxStr || '', 10);
+            const tdoc = tidHex ? trainingDocMap.get(tidHex) : null;
+            const node = tdoc?.dag?.[chapterIndex - 1];
+            if (!tdoc || !node) continue;
+            const pids = Array.isArray(node.pids)
+                ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
+                : [];
+            const title = String(node.title || '').trim();
+            linkedRoadmapChapterViews.push({
+                key,
+                trainingId: tidHex,
+                courseTitle: String(tdoc.title || '').trim(),
+                chapterIndex,
+                chapterTitle: title || `第 ${chapterIndex} 章`,
+                level: doc.examLevel || '',
+                problemCount: pids.length,
+                isHotspot: isGespHotspotChapter(title),
+                url: `/training/${tidHex}?part=${encodeURIComponent('练习')}&gesp=${encodeURIComponent(doc.examLevel || '1')}#chapter-${chapterIndex}`,
+            });
+        }
+    }
     const dateStr = formatDateInput(doc.examDate);
     const role: 'student' | 'teacher' = doc.configuredByRole === 'teacher' ? 'teacher' : 'student';
 
@@ -332,6 +364,8 @@ function toStudyPlanView(
         },
         linkedTrainingIds: linkedIds,
         linkedTrainings,
+        linkedRoadmapChapters,
+        linkedRoadmapChapterViews,
         focusChapters: Array.isArray(doc.focusChapters) ? doc.focusChapters : [],
         notes: doc.notes || '',
         templateName: doc.templateName || '',
@@ -354,6 +388,100 @@ export async function ensurePlanIndexes(): Promise<void> {
         throw err;
     });
     return planIndexPromise;
+}
+
+function extractRoadmapTrainingIds(keys: string[]): ObjectId[] {
+    const seen = new Set<string>();
+    const out: ObjectId[] = [];
+    for (const key of keys || []) {
+        const tidHex = String(key || '').split(':')[0]?.trim().toLowerCase();
+        if (!tidHex || seen.has(tidHex) || !ObjectId.isValid(tidHex)) continue;
+        seen.add(tidHex);
+        out.push(new ObjectId(tidHex));
+    }
+    return out;
+}
+
+/** 按「GESP 1~8 级备考路线图」同源规则构造每个级别的编程章节与配套理论训练目录。 */
+export async function buildGespRoadmapCatalog(domainId: string): Promise<Record<string, GespRoadmapLevelBundle>> {
+    const docs = await TrainingModel.getMulti(domainId, {})
+        .sort({ pin: -1, _id: -1 })
+        .limit(120)
+        .toArray();
+    const levels = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
+    const chaptersByLevel = new Map<string, RoadmapChapterOption[]>();
+    const theoryByLevel = new Map<string, RoadmapTheoryOption[]>();
+    for (const lv of levels) {
+        chaptersByLevel.set(lv, []);
+        theoryByLevel.set(lv, []);
+    }
+
+    for (const tdoc of docs) {
+        if (inferTrainingLanguage(tdoc) !== 'cpp') continue;
+        const cid = trainingIdHex(tdoc).toLowerCase();
+        if (!cid) continue;
+        const title = String(tdoc?.title || '').trim();
+        const dag = Array.isArray(tdoc?.dag) ? tdoc.dag : [];
+
+        if (!/理论|初赛|复赛/.test(title)) {
+            for (let i = 0; i < dag.length; i += 1) {
+                const node = dag[i];
+                const pids = Array.isArray(node?.pids)
+                    ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
+                    : [];
+                if (!pids.length) continue;
+                const lv = chapterGespLevel(node?.title || '');
+                if (!lv || lv === 'adv') continue;
+                const bucket = chaptersByLevel.get(lv);
+                if (!bucket) continue;
+                const chTitle = String(node?.title || '').trim();
+                bucket.push({
+                    key: `${cid}:${i + 1}`,
+                    trainingId: cid,
+                    courseTitle: title,
+                    chapterIndex: i + 1,
+                    chapterTitle: chTitle,
+                    level: lv,
+                    problemCount: pids.length,
+                    isHotspot: isGespHotspotChapter(chTitle),
+                    url: `/training/${cid}?part=${encodeURIComponent('练习')}&gesp=${lv}#chapter-${i + 1}`,
+                });
+            }
+        }
+
+        for (const lv of levels) {
+            const cn = gespLevelCnMap[lv];
+            if (cn && title.includes(`GESP${cn}级理论`)) {
+                theoryByLevel.get(lv)!.push({
+                    id: cid,
+                    title,
+                    level: lv,
+                    chapterCount: dag.length,
+                    problemCount: countUniqueTrainingPids(tdoc),
+                    url: `/training/${cid}`,
+                });
+            }
+        }
+    }
+
+    const result: Record<string, GespRoadmapLevelBundle> = {};
+    for (const lv of levels) {
+        const cn = gespLevelCnMap[lv] || lv;
+        const chapters = chaptersByLevel.get(lv) || [];
+        const theoryCourses = (theoryByLevel.get(lv) || []).slice().sort((a, b) => {
+            const rank = (t: string) => (t.includes('理论专项') ? 0 : (t.includes('理论训练') ? 1 : 2));
+            return rank(a.title) - rank(b.title);
+        });
+        result[lv] = {
+            level: lv,
+            label: `GESP${cn}级`,
+            chapters,
+            theoryCourses,
+            totalCodeProblems: chapters.reduce((sum, ch) => sum + ch.problemCount, 0),
+            totalTheoryProblems: theoryCourses.reduce((sum, th) => sum + th.problemCount, 0),
+        };
+    }
+    return result;
 }
 
 /** 列出当前域可供学习规划关联的训练课程（最多 120 门，附带 GESP 徽章与题量）。 */
@@ -391,6 +519,9 @@ export async function getUserPlans(
         for (const tid of doc.linkedTrainingIds || []) {
             if (tid instanceof ObjectId) trainingIds.push(tid);
         }
+        for (const tid of extractRoadmapTrainingIds(doc.linkedRoadmapChapters || [])) {
+            trainingIds.push(tid);
+        }
     }
 
     const [trainingDocs, udict] = await Promise.all([
@@ -399,16 +530,18 @@ export async function getUserPlans(
     ]);
 
     const trainingMap = new Map<string, LinkedTrainingOption>();
+    const trainingDocMap = new Map<string, any>();
     for (const tdoc of trainingDocs) {
         const opt = toLinkedTrainingOption(tdoc);
         trainingMap.set(opt.id, opt);
+        trainingDocMap.set(opt.id.toLowerCase(), tdoc);
     }
 
     const nowMs = Date.now();
     let activePlan: StudyPlanView | null = null;
     const archivedPlans: StudyPlanView[] = [];
     for (const doc of docs) {
-        const view = toStudyPlanView(doc, trainingMap, udict, nowMs);
+        const view = toStudyPlanView(doc, trainingMap, udict, nowMs, trainingDocMap);
         if (doc.active && !activePlan) activePlan = view;
         else archivedPlans.push(view);
     }
@@ -437,17 +570,31 @@ export async function saveStudentPlan(
     );
 
     let linkedTrainingIds = parseObjectIds(cleaned.linkedTrainingIds);
-    // 新建规划且未显式勾选训练课程时，自动推荐最多 2 门与赛道级别匹配的站内课程
-    if (!linkedTrainingIds.length && (!existingActive || actor.createNew)) {
+    let linkedRoadmapChapters = cleaned.linkedRoadmapChapters;
+    // 新建规划且未显式勾选训练课程/路线图章节时，GESP C++ 优先自动绑定本级路线图章节 + 配套理论
+    if (!linkedTrainingIds.length && !linkedRoadmapChapters.length && (!existingActive || actor.createNew)) {
         try {
-            linkedTrainingIds = await suggestMatchingTrainingIds(
-                domainId,
-                cleaned.language,
-                cleaned.examTrack,
-                cleaned.examLevel,
-            );
+            if (cleaned.language === 'cpp' && cleaned.examTrack === 'GESP') {
+                const roadmap = await buildGespRoadmapCatalog(domainId);
+                const bundle = roadmap[cleaned.examLevel];
+                if (bundle) {
+                    if (cleaned.examScope !== 'theory') {
+                        linkedRoadmapChapters = bundle.chapters.map((ch) => ch.key);
+                    }
+                    if (cleaned.examScope !== 'code') {
+                        linkedTrainingIds = parseObjectIds(bundle.theoryCourses.map((th) => th.id));
+                    }
+                }
+            } else {
+                linkedTrainingIds = await suggestMatchingTrainingIds(
+                    domainId,
+                    cleaned.language,
+                    cleaned.examTrack,
+                    cleaned.examLevel,
+                );
+            }
         } catch (err) {
-            logger.warn('suggestMatchingTrainingIds failed: %o', err);
+            logger.warn('auto roadmap/training suggestion failed: %o', err);
         }
     }
 
@@ -469,6 +616,7 @@ export async function saveStudentPlan(
             examDate: cleaned.examDate,
             weeklyQuota: cleaned.weeklyQuota,
             linkedTrainingIds,
+            linkedRoadmapChapters,
             focusChapters: cleaned.focusChapters,
             notes: cleaned.notes,
             ...(actor.templateId ? { templateId: actor.templateId } : {}),
@@ -490,6 +638,7 @@ export async function saveStudentPlan(
         examDate: cleaned.examDate,
         weeklyQuota: cleaned.weeklyQuota,
         linkedTrainingIds,
+        linkedRoadmapChapters,
         focusChapters: cleaned.focusChapters,
         notes: cleaned.notes,
         configuredBy: actor.uid,
@@ -626,6 +775,7 @@ export async function listPlanTemplates(
             linkedTrainingIds: (doc.linkedTrainingIds || []).map((id) => (
                 id instanceof ObjectId ? id.toHexString() : String(id)
             )),
+            linkedRoadmapChapters: Array.isArray(doc.linkedRoadmapChapters) ? doc.linkedRoadmapChapters : [],
             focusChapters: Array.isArray(doc.focusChapters) ? doc.focusChapters : [],
             notes: doc.notes || '',
             appliedCount: Number(doc.appliedCount || 0),
@@ -650,6 +800,7 @@ export async function savePlanTemplate(
 
     const cleaned = sanitizePlanInput(rawInput);
     const linkedTrainingIds = parseObjectIds(cleaned.linkedTrainingIds);
+    const linkedRoadmapChapters = cleaned.linkedRoadmapChapters;
     const rawGroups = parseGroupNames(rawInput.groupNames ?? rawInput.groups);
     const groupNames = allowedGroupNames === null
         ? rawGroups
@@ -675,6 +826,7 @@ export async function savePlanTemplate(
             examDate: cleaned.examDate,
             weeklyQuota: cleaned.weeklyQuota,
             linkedTrainingIds,
+            linkedRoadmapChapters,
             focusChapters: cleaned.focusChapters,
             notes: cleaned.notes,
             updatedAt: now,
@@ -696,6 +848,7 @@ export async function savePlanTemplate(
         examDate: cleaned.examDate,
         weeklyQuota: cleaned.weeklyQuota,
         linkedTrainingIds,
+        linkedRoadmapChapters,
         focusChapters: cleaned.focusChapters,
         notes: cleaned.notes,
         appliedCount: 0,
@@ -817,6 +970,7 @@ export async function applyTemplateToGroups(
                 review: Number(tpl.weeklyQuota?.review ?? 5),
             },
             linkedTrainingIds: Array.isArray(tpl.linkedTrainingIds) ? [...tpl.linkedTrainingIds] : [],
+            linkedRoadmapChapters: Array.isArray(tpl.linkedRoadmapChapters) ? [...tpl.linkedRoadmapChapters] : [],
             focusChapters: Array.isArray(tpl.focusChapters) ? [...tpl.focusChapters] : [],
             notes: tpl.notes || '',
             templateId: tpl._id,
@@ -888,18 +1042,24 @@ export async function buildStudyAnalyticsView(
     let specs: SyllabusChapterSpec[] = [];
 
     if (activePlanDoc) {
+        const allNeededTrainingIds = [
+            ...(activePlanDoc.linkedTrainingIds || []),
+            ...extractRoadmapTrainingIds(activePlanDoc.linkedRoadmapChapters || []),
+        ];
         const [linkedTrainingDocs, udict] = await Promise.all([
-            loadTrainingsByIds(domainId, activePlanDoc.linkedTrainingIds || []),
+            loadTrainingsByIds(domainId, allNeededTrainingIds),
             activePlanDoc.configuredBy
                 ? UserModel.getList(domainId, [activePlanDoc.configuredBy])
                 : Promise.resolve({} as Record<number, any>),
         ]);
         const trainingMap = new Map<string, LinkedTrainingOption>();
+        const trainingDocMap = new Map<string, any>();
         for (const tdoc of linkedTrainingDocs) {
             const opt = toLinkedTrainingOption(tdoc);
             trainingMap.set(opt.id, opt);
+            trainingDocMap.set(opt.id.toLowerCase(), tdoc);
         }
-        planView = toStudyPlanView(activePlanDoc, trainingMap, udict, nowMs);
+        planView = toStudyPlanView(activePlanDoc, trainingMap, udict, nowMs, trainingDocMap);
         specs = buildSyllabusSpec(activePlanDoc, linkedTrainingDocs);
     }
 
@@ -1228,4 +1388,45 @@ export async function getBatchStudentPlanMetrics(
     }
 
     return result;
+}
+
+/** 获取学生当前生效学习规划的错题统计口径（路线图章节/课程题池 + 考纲知识点族）。 */
+export async function getActivePlanMistakeScope(
+    domainId: string,
+    uid: number,
+): Promise<(PlanMistakeScopeContext & { badgeText: string }) | null> {
+    await ensurePlanIndexes();
+    const activePlanDoc = await planColl().findOne(
+        { domainId, uid, active: true },
+        { sort: { updatedAt: -1 } },
+    );
+    if (!activePlanDoc) return null;
+
+    const neededIds = [
+        ...(activePlanDoc.linkedTrainingIds || []),
+        ...extractRoadmapTrainingIds(activePlanDoc.linkedRoadmapChapters || []),
+    ];
+    const linkedTrainingDocs = neededIds.length ? await loadTrainingsByIds(domainId, neededIds) : [];
+    const specs = buildSyllabusSpec(activePlanDoc, linkedTrainingDocs);
+
+    const trainingPidSet = new Set<number>();
+    const syllabusFamilies = new Set<string>();
+    for (const spec of specs) {
+        for (const pid of spec.trainingPids || []) {
+            if (Number.isSafeInteger(pid) && pid > 0) trainingPidSet.add(pid);
+        }
+        for (const fam of spec.tagFamilies || []) {
+            if (fam) syllabusFamilies.add(fam);
+        }
+    }
+
+    return {
+        badgeText: formatPlanBadge(activePlanDoc),
+        language: activePlanDoc.language,
+        examTrack: activePlanDoc.examTrack,
+        examLevel: activePlanDoc.examLevel,
+        examScope: activePlanDoc.examScope,
+        trainingPidSet,
+        syllabusFamilies,
+    };
 }

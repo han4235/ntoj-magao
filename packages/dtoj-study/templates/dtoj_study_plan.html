@@ -12,6 +12,7 @@
 {% set curFocusStr = (activePlan.focusChapters | join(', ')) if (activePlan and activePlan.focusChapters and activePlan.focusChapters.length) else '' %}
 {% set curNotes = (activePlan and activePlan.notes) or '' %}
 {% set curLinkedIds = (activePlan and activePlan.linkedTrainingIds) or [] %}
+{% set curRoadmapChapters = (activePlan and activePlan.linkedRoadmapChapters) or [] %}
 
 <header class="study-page-header">
   <div>
@@ -65,11 +66,14 @@
     </div>
   </div>
 
-  {% if activePlan.linkedTrainings and activePlan.linkedTrainings.length %}
+  {% if (activePlan.linkedRoadmapChapterViews and activePlan.linkedRoadmapChapterViews.length) or (activePlan.linkedTrainings and activePlan.linkedTrainings.length) %}
   <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span class="study-card__sub" style="font-weight:700;">关联课程：</span>
+    <span class="study-card__sub" style="font-weight:700;">关联路线图 / 课程：</span>
     <div class="study-chips">
-      {% for tr in activePlan.linkedTrainings %}
+      {% for ch in (activePlan.linkedRoadmapChapterViews or []) %}
+      <a class="study-chip study-chip--folder" style="text-decoration:none;" href="{{ ch.url }}">{{ ch.courseTitle }} · {{ ch.chapterTitle }} ({{ ch.problemCount }} 题)</a>
+      {% endfor %}
+      {% for tr in (activePlan.linkedTrainings or []) %}
       <span class="study-chip">{{ tr.title }}{% if tr.gespBadge %} · {{ tr.gespBadge }}{% endif %}</span>
       {% endfor %}
     </div>
@@ -211,12 +215,52 @@
       </div>
     </div>
 
-    {# Row 4: 关联站内训练课程 #}
+    {# Row 4: 关联站内训练课程 / GESP 备考路线图 #}
     <div class="study-field">
       <div class="study-field__label">
-        <span>关联站内训练课程</span>
-        <span class="study-field__hint">关联后将自动合并课程题单至考纲练习池</span>
+        <span class="js-link-section-title">关联站内训练课程</span>
+        <span class="study-field__hint js-link-section-hint">关联后将自动合并课程题单至考纲练习池</span>
       </div>
+
+      {# 模式 A：GESP C++ 备考路线图章节级精确关联（与 /training 路线图同源） #}
+      <div
+        class="study-roadmap-picker js-roadmap-picker"
+        style="display:none;"
+        data-has-saved="{{ '1' if activePlan else '0' }}"
+        data-saved-level="{{ curLevel }}"
+        data-saved-chapters="{{ curRoadmapChapters | join(',') }}"
+        data-saved-trainings="{{ curLinkedIds | join(',') }}"
+      >
+        <div class="study-roadmap-picker__head">
+          <div>
+            <span class="study-roadmap-picker__title js-roadmap-title">GESP 备考路线图</span>
+            <span class="study-card__sub js-roadmap-summary" style="margin-left:8px;"></span>
+          </div>
+          <div class="study-roadmap-picker__actions">
+            <button type="button" class="study-btn study-btn--sm study-btn--accent-soft js-roadmap-select-all">全选本级路线图</button>
+            <button type="button" class="study-btn study-btn--sm js-roadmap-clear">清空</button>
+            <span class="study-card__sub js-roadmap-count">已选 0 项</span>
+          </div>
+        </div>
+
+        <div class="js-roadmap-code-wrap" style="display:flex; flex-direction:column; gap:6px;">
+          <div class="study-roadmap-section-label">
+            <span>本级编程章节</span>
+            <span class="study-card__sub js-roadmap-code-sub"></span>
+          </div>
+          <div class="study-roadmap-grid js-roadmap-code-grid"></div>
+        </div>
+
+        <div class="js-roadmap-theory-wrap" style="display:flex; flex-direction:column; gap:6px; padding-top:4px; border-top:1px dashed #dce6f0;">
+          <div class="study-roadmap-section-label">
+            <span>配套理论训练</span>
+            <span class="study-card__sub js-roadmap-theory-sub"></span>
+          </div>
+          <div class="study-roadmap-theory-list js-roadmap-theory-list"></div>
+        </div>
+      </div>
+
+      {# 模式 B：非 GESP / Python / Scratch 整课关联 #}
       {% if trainingOptions and trainingOptions.length %}
       <div class="study-training-picker js-training-picker">
         <div class="study-training-picker__bar">
@@ -370,6 +414,7 @@
 
 <script type="application/json" id="study-level-options">{{ (levelOptionsJson or '{}') | safe }}</script>
 <script type="application/json" id="study-chapter-presets">{{ (chapterPresetsJson or '{}') | safe }}</script>
+<script type="application/json" id="study-gesp-roadmap">{{ (gespRoadmapJson or '{}') | safe }}</script>
 {% endblock %}
 
 {% block study_scripts %}
@@ -409,6 +454,7 @@
 
   var levelMap = parseJsonEl('study-level-options');
   var presetMap = parseJsonEl('study-chapter-presets');
+  var roadmapMap = parseJsonEl('study-gesp-roadmap');
 
   var trackSel = document.querySelector('.js-plan-track');
   var levelSel = document.querySelector('.js-plan-level');
@@ -489,11 +535,11 @@
     trackSel.addEventListener('change', function () {
       populateLevels(trackSel.value, '');
       renderFocusChips(trackSel.value, levelSel.value, false);
-      if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+      if (typeof syncLinkMode === 'function') syncLinkMode(false);
     });
     levelSel.addEventListener('change', function () {
       renderFocusChips(trackSel.value, levelSel.value, false);
-      if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+      if (typeof syncLinkMode === 'function') syncLinkMode(false);
     });
   } else {
     syncChipStates();
@@ -502,17 +548,32 @@
   var langSel = document.getElementById('plan-language');
   if (langSel) {
     langSel.addEventListener('change', function () {
-      if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+      if (typeof syncLinkMode === 'function') syncLinkMode(false);
     });
   }
+
+  document.querySelectorAll('input[name="examScope"]').forEach(function (radio) {
+    radio.addEventListener('change', function () {
+      if (typeof syncLinkMode === 'function') syncLinkMode(false);
+    });
+  });
 
   if (focusInput) {
     focusInput.addEventListener('input', syncChipStates);
   }
 
-  // 关联训练课程：按「语言 + 考级体系 + 目标级别」自动联动过滤 + 搜索 + 选中态同步
+  function getSelectedScope() {
+    var checked = document.querySelector('input[name="examScope"]:checked');
+    return checked ? checked.value : 'both';
+  }
+
+  // GESP C++ 路线图章节级选择器 & 非 GESP 整课选择器联动
+  var roadmapPicker = document.querySelector('.js-roadmap-picker');
+  var sectionTitleEl = document.querySelector('.js-link-section-title');
+  var sectionHintEl = document.querySelector('.js-link-section-hint');
   var picker = document.querySelector('.js-training-picker');
   var syncTrainingFilter = null;
+  var syncLinkMode = null;
   if (picker) {
     var searchEl = picker.querySelector('.js-training-search');
     var countEl = picker.querySelector('.js-training-count');
@@ -638,6 +699,188 @@
     }
     updateTrainingCount();
     syncTrainingFilter();
+  }
+
+  if (roadmapPicker) {
+    var rmTitleEl = roadmapPicker.querySelector('.js-roadmap-title');
+    var rmSummaryEl = roadmapPicker.querySelector('.js-roadmap-summary');
+    var rmCountEl = roadmapPicker.querySelector('.js-roadmap-count');
+    var rmSelectAllBtn = roadmapPicker.querySelector('.js-roadmap-select-all');
+    var rmClearBtn = roadmapPicker.querySelector('.js-roadmap-clear');
+    var rmCodeWrap = roadmapPicker.querySelector('.js-roadmap-code-wrap');
+    var rmCodeSub = roadmapPicker.querySelector('.js-roadmap-code-sub');
+    var rmCodeGrid = roadmapPicker.querySelector('.js-roadmap-code-grid');
+    var rmTheoryWrap = roadmapPicker.querySelector('.js-roadmap-theory-wrap');
+    var rmTheorySub = roadmapPicker.querySelector('.js-roadmap-theory-sub');
+    var rmTheoryList = roadmapPicker.querySelector('.js-roadmap-theory-list');
+
+    var hasSavedPlan = roadmapPicker.getAttribute('data-has-saved') === '1';
+    var savedLevel = roadmapPicker.getAttribute('data-saved-level') || '';
+    var savedChapters = (roadmapPicker.getAttribute('data-saved-chapters') || '').split(',').filter(Boolean);
+    var savedTrainings = (roadmapPicker.getAttribute('data-saved-trainings') || '').split(',').map(function (s) { return s.toLowerCase(); }).filter(Boolean);
+
+    function updateRoadmapCounts() {
+      var chChecked = 0;
+      var thChecked = 0;
+      roadmapPicker.querySelectorAll('input[name="linkedRoadmapChapters"]').forEach(function (cb) {
+        var lbl = cb.closest('label');
+        if (lbl) lbl.classList.toggle('is-checked', cb.checked && !cb.disabled);
+        if (cb.checked && !cb.disabled) chChecked += 1;
+      });
+      roadmapPicker.querySelectorAll('input[name="linkedTrainingIds"]').forEach(function (cb) {
+        var lbl = cb.closest('label');
+        if (lbl) lbl.classList.toggle('is-checked', cb.checked && !cb.disabled);
+        if (cb.checked && !cb.disabled) thChecked += 1;
+      });
+      if (rmCountEl) {
+        rmCountEl.textContent = '已选 ' + chChecked + ' 章 · ' + thChecked + ' 门理论';
+      }
+    }
+
+    function setPickerInputsDisabled(container, disabled) {
+      if (!container) return;
+      container.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+        cb.disabled = disabled;
+      });
+    }
+
+    function renderRoadmapBundle(bundle, scope, isInit) {
+      var useSavedSelection = isInit && hasSavedPlan && String(bundle.level) === String(savedLevel) && (savedChapters.length > 0 || savedTrainings.length > 0);
+      var allowCode = scope !== 'theory';
+      var allowTheory = scope !== 'code';
+
+      if (rmTitleEl) rmTitleEl.textContent = bundle.label + ' 备考路线图';
+      if (rmSummaryEl) {
+        rmSummaryEl.textContent = bundle.chapters.length + ' 个编程章节（' + bundle.totalCodeProblems + ' 题）· ' + bundle.theoryCourses.length + ' 门配套理论（' + bundle.totalTheoryProblems + ' 题）';
+      }
+
+      if (rmCodeGrid) rmCodeGrid.innerHTML = '';
+      if (rmCodeWrap) rmCodeWrap.style.display = (allowCode && bundle.chapters.length) ? 'flex' : 'none';
+      if (rmCodeSub) rmCodeSub.textContent = bundle.chapters.length + ' 章 · ' + bundle.totalCodeProblems + ' 题';
+
+      bundle.chapters.forEach(function (ch) {
+        if (!rmCodeGrid) return;
+        var checked = allowCode && (useSavedSelection ? savedChapters.indexOf(ch.key) !== -1 : true);
+        var lbl = document.createElement('label');
+        lbl.className = 'study-roadmap-opt' + (checked ? ' is-checked' : '');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.name = 'linkedRoadmapChapters';
+        cb.value = ch.key;
+        cb.checked = checked;
+        cb.disabled = !allowCode;
+        cb.addEventListener('change', updateRoadmapCounts);
+
+        var body = document.createElement('span');
+        body.className = 'study-roadmap-opt__body';
+        var courseEl = document.createElement('span');
+        courseEl.className = 'study-roadmap-opt__course';
+        courseEl.textContent = ch.courseTitle;
+        var titleEl = document.createElement('span');
+        titleEl.className = 'study-roadmap-opt__title';
+        titleEl.textContent = ch.chapterTitle;
+        var metaEl = document.createElement('span');
+        metaEl.className = 'study-roadmap-opt__meta';
+        if (ch.isHotspot) {
+          var hot = document.createElement('span');
+          hot.className = 'study-badge study-badge--hotspot';
+          hot.style.fontSize = '10px';
+          hot.style.padding = '0 5px';
+          hot.textContent = '🔥 GESP热点';
+          metaEl.appendChild(hot);
+        }
+        var cnt = document.createElement('span');
+        cnt.textContent = ch.problemCount + ' 题';
+        metaEl.appendChild(cnt);
+
+        body.appendChild(courseEl);
+        body.appendChild(titleEl);
+        body.appendChild(metaEl);
+        lbl.appendChild(cb);
+        lbl.appendChild(body);
+        rmCodeGrid.appendChild(lbl);
+      });
+
+      if (rmTheoryList) rmTheoryList.innerHTML = '';
+      if (rmTheoryWrap) rmTheoryWrap.style.display = (allowTheory && bundle.theoryCourses.length) ? 'flex' : 'none';
+      if (rmTheorySub) rmTheorySub.textContent = bundle.theoryCourses.length + ' 门 · ' + bundle.totalTheoryProblems + ' 题';
+
+      bundle.theoryCourses.forEach(function (th) {
+        if (!rmTheoryList) return;
+        var checked = allowTheory && (useSavedSelection ? savedTrainings.indexOf(th.id.toLowerCase()) !== -1 : true);
+        var lbl = document.createElement('label');
+        lbl.className = 'study-roadmap-theory-opt' + (checked ? ' is-checked' : '');
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.name = 'linkedTrainingIds';
+        cb.value = th.id;
+        cb.checked = checked;
+        cb.disabled = !allowTheory;
+        cb.addEventListener('change', updateRoadmapCounts);
+
+        var titleSpan = document.createElement('span');
+        titleSpan.textContent = th.title;
+        var cntSpan = document.createElement('span');
+        cntSpan.className = 'study-card__sub';
+        cntSpan.textContent = th.problemCount + ' 题';
+
+        lbl.appendChild(cb);
+        lbl.appendChild(titleSpan);
+        lbl.appendChild(cntSpan);
+        rmTheoryList.appendChild(lbl);
+      });
+
+      updateRoadmapCounts();
+    }
+
+    if (rmSelectAllBtn) {
+      rmSelectAllBtn.addEventListener('click', function () {
+        roadmapPicker.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+          if (!cb.disabled) cb.checked = true;
+        });
+        updateRoadmapCounts();
+      });
+    }
+    if (rmClearBtn) {
+      rmClearBtn.addEventListener('click', function () {
+        roadmapPicker.querySelectorAll('input[type="checkbox"]').forEach(function (cb) {
+          cb.checked = false;
+        });
+        updateRoadmapCounts();
+      });
+    }
+
+    syncLinkMode = function (isInit) {
+      var lang = langSel ? langSel.value : 'cpp';
+      var track = trackSel ? trackSel.value : '';
+      var level = levelSel ? levelSel.value : '';
+      var scope = getSelectedScope();
+      var bundle = (lang === 'cpp' && track === 'GESP' && roadmapMap && roadmapMap[level]) ? roadmapMap[level] : null;
+      var hasRoadmap = !!(bundle && ((bundle.chapters && bundle.chapters.length) || (bundle.theoryCourses && bundle.theoryCourses.length)));
+
+      if (hasRoadmap) {
+        roadmapPicker.style.display = 'flex';
+        if (picker) {
+          picker.style.display = 'none';
+          setPickerInputsDisabled(picker, true);
+        }
+        if (sectionTitleEl) sectionTitleEl.textContent = '关联 GESP 备考路线图（章节与配套理论）';
+        if (sectionHintEl) sectionHintEl.textContent = '与训练中心「GESP 1~8 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';
+        renderRoadmapBundle(bundle, scope, isInit);
+      } else {
+        roadmapPicker.style.display = 'none';
+        setPickerInputsDisabled(roadmapPicker, true);
+        if (picker) {
+          picker.style.display = '';
+          setPickerInputsDisabled(picker, false);
+          if (typeof syncTrainingFilter === 'function') syncTrainingFilter();
+        }
+        if (sectionTitleEl) sectionTitleEl.textContent = '关联站内训练课程';
+        if (sectionHintEl) sectionHintEl.textContent = '关联后将自动合并课程题单至考纲练习池';
+      }
+    };
+
+    syncLinkMode(true);
   }
 
   // 安全确认弹窗

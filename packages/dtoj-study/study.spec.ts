@@ -9,6 +9,7 @@ import {
     computeStatusAfterOwnAttempt,
     extractObjectiveMistakes,
     extractProblemMeta,
+    filterMistakesForPlan,
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
@@ -16,6 +17,7 @@ import {
     inferProblemLanguageTrack,
     isLanguageCompatibleCandidate,
     isNoiseFreeProgrammingFailure,
+    isNoiseKnowledgeTag,
     isObjectiveProblem,
     parseObjectiveConfig,
     sanitizeErrorReasons,
@@ -762,5 +764,62 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.equal(entries[0].paper?.itemIdsCsv, 'm6,m11');
         assert.equal(entries[1].entryType, 'single');
         assert.equal(entries[1].single?.id, 'other-stu');
+    });
+
+    it('filters non-knowledge noise tags from overview distribution and scopes mistakes by active plan', () => {
+        assert.equal(isNoiseKnowledgeTag('raw:专项试卷'), true);
+        assert.equal(isNoiseKnowledgeTag('raw:单选题'), true);
+        assert.equal(isNoiseKnowledgeTag('raw:gesp一级理论'), true);
+        assert.equal(isNoiseKnowledgeTag('dp'), false);
+        assert.equal(isNoiseKnowledgeTag('raw:数制表示与计算机编码'), false);
+
+        const g1Theory = makeMistake({
+            pid: 101,
+            kind: 'objective',
+            gespLevels: ['1'],
+            tagFamilies: ['raw:gesp一级理论', 'raw:专项试卷', 'raw:单选题', 'raw:计算机基础与开机'],
+        });
+        const g2Code = makeMistake({
+            pid: 202,
+            kind: 'code',
+            gespLevels: ['2'],
+            tagFamilies: ['basic', 'enumerate'],
+        });
+        const g2PoolHit = makeMistake({
+            pid: 205,
+            kind: 'code',
+            gespLevels: [],
+            tagFamilies: [],
+        });
+
+        // 噪音标签不进入知识点族分布
+        const allStats = computeOverviewStats([g1Theory, g2Code]);
+        const famKeys = allStats.byFamily.map((b) => b.key);
+        assert.equal(famKeys.includes('raw:专项试卷'), false);
+        assert.equal(famKeys.includes('raw:单选题'), false);
+        assert.equal(famKeys.includes('raw:gesp一级理论'), false);
+        assert.equal(famKeys.includes('raw:计算机基础与开机'), true);
+
+        // GESP 二级规划过滤：排除 GESP 一级理论错题，保留二级错题与路线图题池命中项
+        const scoped = filterMistakesForPlan([g1Theory, g2Code, g2PoolHit], {
+            language: 'cpp',
+            examTrack: 'GESP',
+            examLevel: '2',
+            examScope: 'both',
+            trainingPidSet: new Set([205]),
+            syllabusFamilies: new Set(['basic']),
+        });
+        assert.deepEqual(scoped.map((m) => m.pid), [202, 205]);
+
+        // 仅编程实操范围：即使题池包含理论题也排除 objective
+        const codeOnly = filterMistakesForPlan([g1Theory, g2Code], {
+            language: 'cpp',
+            examTrack: 'GESP',
+            examLevel: '1',
+            examScope: 'code',
+            trainingPidSet: new Set([101, 202]),
+            syllabusFamilies: new Set(['basic']),
+        });
+        assert.deepEqual(codeOnly.map((m) => m.pid), [202]);
     });
 });

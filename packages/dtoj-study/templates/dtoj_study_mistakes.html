@@ -410,6 +410,9 @@
         <span class="study-group__left">
           <span class="study-group__chevron" aria-hidden="true">▸</span>
           <span>{{ group.label or group.title or group.key or '未分类' }}</span>
+          {% if group.badge %}
+          <span class="study-chip">{{ group.badge }}</span>
+          {% endif %}
         </span>
         <span class="study-chips">
           <span class="study-badge study-badge--neutral">共 {{ gTotal }} 题</span>

@@ -22,19 +22,22 @@ import {
 } from '../dtoj-ui/userGroups';
 import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homeworkGrading';
-import { gespLevelLabel } from '../dtoj-training/data';
+import { chapterGespLevel, gespLevelLabel } from '../dtoj-training/data';
 import { matchConsolidationProblems } from './matcher';
 import {
     computeOverviewStats,
     computeStatusAfterConsolidationAttempt,
     computeStatusAfterOwnAttempt,
+    extractGespLevelsFromText,
     extractObjectiveMistakes,
     extractProblemMeta,
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
     isNoiseFreeProgrammingFailure,
+    isNoiseKnowledgeTag,
     isObjectiveProblem,
+    normalizeGespLevelCode,
     parseObjectiveConfig,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
@@ -1427,10 +1430,34 @@ function buildMistakeCardView(
         lastVerdictTone,
         difficulty,
         difficultyText: difficultyLabel(difficulty),
-        tagFamilies: (doc.tagFamilies || []).map((id) => ({ id, label: tagFamilyLabel(id) })),
-        gespLevels: Array.isArray(doc.gespLevels)
-            ? doc.gespLevels.map((lv) => gespLevelLabel(lv) || lv).filter(Boolean)
-            : [],
+        tagFamilies: (doc.tagFamilies || [])
+            .filter((id) => id && !isNoiseKnowledgeTag(id))
+            .map((id) => ({ id, label: tagFamilyLabel(id) })),
+        gespLevels: (() => {
+            const codes = new Set<string>();
+            for (const lv of Array.isArray(doc.gespLevels) ? doc.gespLevels : []) {
+                const c = normalizeGespLevelCode(lv);
+                if (c) codes.add(c);
+            }
+            if (!codes.size) {
+                for (const t of Array.isArray(pdoc?.tag) ? pdoc.tag : []) {
+                    const c = normalizeGespLevelCode(t) || chapterGespLevel(String(t || ''));
+                    if (c) codes.add(c);
+                }
+                for (const c of extractGespLevelsFromText(problemTitle)) codes.add(c);
+            }
+            return [...codes].map((c) => gespLevelLabel(c) || c).filter(Boolean);
+        })(),
+        theoryTopic: doc.theoryTopic || '',
+        ...(() => {
+            if (doc.kind === 'objective') return {};
+            const pdocTags: string[] = Array.isArray(pdoc?.tag) ? pdoc.tag.map((t: unknown) => String(t ?? '').trim()).filter(Boolean) : [];
+            const hitTag = pdocTags.find((t) => Boolean(chapterGespLevel(t)));
+            if (hitTag) {
+                return { roadmapChapter: hitTag, roadmapGespLevel: chapterGespLevel(hitTag) || '' };
+            }
+            return {};
+        })(),
         errorReasons: (doc.errorReasons || []).map((k) => ERROR_REASON_MAP[k]).filter(Boolean),
         folders: Array.isArray(doc.folders) ? doc.folders : [],
         studentNoteExcerpt: (doc.studentNote || '').replace(/\s+/g, ' ').trim().slice(0, 90),

@@ -38,6 +38,7 @@ const WEEK_MS = 7 * DAY_MS;
 const UTC8_OFFSET_MS = 8 * 3_600_000;
 
 const GESP_TAG_RE = /^GESP\s*([一二三四五六七八1-8])级$/i;
+const GESP_ANY_TEXT_RE = /GESP(?:\s*\d{4,6})?\s*([一二三四五六七八1-8])级/ig;
 const GESP_CN_TO_NUM: Record<string, string> = {
     一: '1',
     二: '2',
@@ -51,9 +52,34 @@ const GESP_CN_TO_NUM: Record<string, string> = {
 const GESP_LEVEL_ORDER = ['1', '2', '3', '4', '5', '6', '7', '8', 'adv'];
 
 const THEORY_TOPIC_LOOKUP = new Map<string, string>();
+const THEORY_TOPIC_NAME_BY_ID = new Map<string, string>();
 for (const topic of gesp1TheoryTopics) {
     THEORY_TOPIC_LOOKUP.set(topic.id.toLowerCase(), topic.id);
     THEORY_TOPIC_LOOKUP.set(topic.name.trim().toLowerCase(), topic.id);
+    THEORY_TOPIC_NAME_BY_ID.set(topic.id, topic.name.trim());
+}
+
+/** 将数字码（'3'/'adv'）或中文考级文案（'GESP三级'/'GESP202609三级客观题'/'竞赛进阶'）归一化为标准级别码。 */
+export function normalizeGespLevelCode(raw: unknown): string {
+    const text = String(raw ?? '').trim();
+    if (!text) return '';
+    if (GESP_LEVEL_ORDER.includes(text)) return text;
+    if (/竞赛进阶|提高|省选|noip|csp-s/i.test(text)) return 'adv';
+    const m = text.match(/GESP(?:\s*\d{4,6})?\s*([一二三四五六七八1-8])级/i);
+    if (m) return GESP_CN_TO_NUM[m[1]] || m[1];
+    return '';
+}
+
+/** 从任意文本（如题目标题或长标签）中提取所有提及的 GESP 考级码。 */
+export function extractGespLevelsFromText(text: unknown): string[] {
+    const raw = String(text ?? '');
+    if (!raw) return [];
+    const out = new Set<string>();
+    for (const m of raw.matchAll(GESP_ANY_TEXT_RE)) {
+        const num = GESP_CN_TO_NUM[m[1]] || m[1];
+        if (num && GESP_LEVEL_ORDER.includes(num)) out.add(num);
+    }
+    return GESP_LEVEL_ORDER.filter((lv) => out.has(lv));
 }
 
 /** 噪音过滤后的有效编程失败状态（排除 CE、待评测、系统异常及 Hack 状态） */
@@ -300,6 +326,8 @@ export function extractProblemMeta(pdoc: any): ProblemStudyMeta {
             const rawLevel = gespMatch[1];
             const normalized = GESP_CN_TO_NUM[rawLevel] || rawLevel;
             if (normalized) gespSet.add(normalized);
+        } else {
+            for (const lv of extractGespLevelsFromText(tag)) gespSet.add(lv);
         }
 
         const chapterLevel = chapterGespLevel(tag);
@@ -322,6 +350,11 @@ export function extractProblemMeta(pdoc: any): ProblemStudyMeta {
             seenBuiltin.add(family);
             builtinFamilies.push(family);
         }
+    }
+
+    // 标题中明确包含 GESP 级别（如 GESP202609三级客观题 / GESP三级理论专项卷）时补齐考级
+    for (const lv of extractGespLevelsFromText(pdoc?.title)) {
+        gespSet.add(lv);
     }
 
     const tagFamilies = [...builtinFamilies, ...rawFamilies].slice(0, 4);
@@ -638,24 +671,140 @@ export function computeOverviewStats(mistakes: StudyMistakeDoc[], nowMs?: number
     };
 }
 
+function resolveCardGespLevelCode(card: MistakeCardView): string {
+    for (const lv of card.gespLevels || []) {
+        const code = normalizeGespLevelCode(lv);
+        if (code) return code;
+    }
+    if (card.roadmapGespLevel) {
+        const code = normalizeGespLevelCode(card.roadmapGespLevel);
+        if (code) return code;
+    }
+    for (const tf of card.tagFamilies || []) {
+        const fromId = normalizeGespLevelCode(tf?.id);
+        if (fromId) return fromId;
+        const fromLabel = normalizeGespLevelCode(tf?.label);
+        if (fromLabel) return fromLabel;
+        const fromChapter = chapterGespLevel(String(tf?.label || ''));
+        if (fromChapter) return fromChapter;
+    }
+    const fromTitle = extractGespLevelsFromText(card.problemTitle || card.problemDisplayTitle);
+    if (fromTitle.length) return fromTitle[0];
+    return '';
+}
+
+function extractTheoryTopicFromTitle(title: string): string {
+    const raw = String(title || '').trim();
+    if (!raw) return '';
+    // 例：GESP三级理论专项卷 - C++基础语法与数据类型
+    const dashMatch = raw.match(/理论专项(?:卷|训练)?\s*[-—:：·]\s*([^（()）]+?)(?:[（(].*)?$/);
+    if (dashMatch?.[1]) {
+        const topic = dashMatch[1].trim();
+        if (topic && !isNoiseKnowledgeTag(topic)) return topic;
+    }
+    // 例：GESP二级理论专项训练嵌套循环与图形输出(部分)
+    const inlineMatch = raw.match(/理论专项(?:卷|训练)\s*([^（()）\-—:：·]+?)(?:[（(].*)?$/);
+    if (inlineMatch?.[1]) {
+        const topic = inlineMatch[1].trim();
+        if (topic && !isNoiseKnowledgeTag(topic)) return topic;
+    }
+    return '';
+}
+
+function resolveCardTopicGroup(card: MistakeCardView): { key: string; label: string; badge?: string } {
+    const cleanFamilies = (card.tagFamilies || []).filter(
+        (tf) => tf && tf.id && !isNoiseKnowledgeTag(tf.id) && !isNoiseKnowledgeTag(tf.label),
+    );
+    const gespCode = resolveCardGespLevelCode(card);
+    const gespLabel = gespCode ? gespLevelLabel(gespCode) : '';
+
+    if (card.kind === 'objective') {
+        // 理论题优先按理论专项考点归拢
+        if (card.theoryTopic) {
+            const label = THEORY_TOPIC_NAME_BY_ID.get(card.theoryTopic) || card.theoryTopic;
+            return {
+                key: `theory:${label.toLowerCase()}`,
+                label,
+                badge: gespLabel ? `理论专项 · ${gespLabel}` : '理论专项',
+            };
+        }
+        const firstClean = cleanFamilies[0];
+        if (firstClean) {
+            const label = firstClean.label || tagFamilyLabel(firstClean.id);
+            return {
+                key: `theory:${label.toLowerCase()}`,
+                label,
+                badge: gespLabel ? `理论专项 · ${gespLabel}` : '理论专项',
+            };
+        }
+        const fromTitle = extractTheoryTopicFromTitle(card.problemTitle || card.problemDisplayTitle || '');
+        if (fromTitle) {
+            return {
+                key: `theory:${fromTitle.toLowerCase()}`,
+                label: fromTitle,
+                badge: gespLabel ? `理论专项 · ${gespLabel}` : '理论专项',
+            };
+        }
+        if (gespCode) {
+            return {
+                key: `theory_exam:${gespCode}`,
+                label: `${gespLabel}综合理论真题`,
+                badge: '理论真题',
+            };
+        }
+        return { key: 'theory_exam:general', label: '综合理论试卷', badge: '理论真题' };
+    }
+
+    // 编程题 / 作品题：优先按 GESP 路线图章节考点归拢
+    if (card.roadmapChapter) {
+        const lv = card.roadmapGespLevel || chapterGespLevel(card.roadmapChapter) || gespCode;
+        return {
+            key: `roadmap:${card.roadmapChapter}`,
+            label: card.roadmapChapter,
+            badge: lv ? `编程 · ${gespLevelLabel(lv)}` : '编程路线图',
+        };
+    }
+    const roadmapHit = cleanFamilies.find((tf) => Boolean(chapterGespLevel(tf.label)));
+    if (roadmapHit) {
+        const lv = chapterGespLevel(roadmapHit.label) || gespCode;
+        return {
+            key: `roadmap:${roadmapHit.label}`,
+            label: roadmapHit.label,
+            badge: lv ? `编程 · ${gespLevelLabel(lv)}` : '编程路线图',
+        };
+    }
+    const primary = cleanFamilies[0];
+    if (primary?.id) {
+        return {
+            key: primary.id,
+            label: primary.label || tagFamilyLabel(primary.id),
+            badge: gespLabel ? `编程 · ${gespLabel}` : '编程考点',
+        };
+    }
+    return { key: 'unclassified', label: '未分类专题' };
+}
+
 /** 将错题卡片按专题 / 错因 / GESP 等级分组展示。 */
 export function groupMistakes(
     cards: MistakeCardView[],
     mode: 'topic' | 'reason' | 'gesp',
-): Array<{ key: string; label: string; count: number; unmastered: number; items: MistakeCardView[] }> {
-    const groups = new Map<string, { key: string; label: string; count: number; unmastered: number; items: MistakeCardView[] }>();
+): Array<{ key: string; label: string; badge?: string; count: number; unmastered: number; items: MistakeCardView[] }> {
+    const groups = new Map<string, { key: string; label: string; badge?: string; count: number; unmastered: number; items: MistakeCardView[] }>();
 
-    const pushToGroup = (key: string, label: string, card: MistakeCardView) => {
+    const pushToGroup = (key: string, label: string, card: MistakeCardView, badge?: string) => {
         let group = groups.get(key);
         if (!group) {
             group = {
                 key,
                 label,
+                ...(badge ? { badge } : {}),
                 count: 0,
                 unmastered: 0,
                 items: [],
             };
             groups.set(key, group);
+        } else if (!group.badge && badge) {
+            group.badge = badge;
         }
         group.items.push(card);
         group.count += 1;
@@ -664,12 +813,8 @@ export function groupMistakes(
 
     for (const card of cards || []) {
         if (mode === 'topic') {
-            const primary = card.tagFamilies?.[0];
-            if (primary?.id) {
-                pushToGroup(primary.id, primary.label || tagFamilyLabel(primary.id), card);
-            } else {
-                pushToGroup('unclassified', '未分类专题', card);
-            }
+            const topic = resolveCardTopicGroup(card);
+            pushToGroup(topic.key, topic.label, card, topic.badge);
         } else if (mode === 'reason') {
             const primary = card.errorReasons?.[0];
             if (primary?.key) {
@@ -678,7 +823,7 @@ export function groupMistakes(
                 pushToGroup('unclassified', '未标记错因', card);
             }
         } else {
-            const primary = (card.gespLevels || []).find((lv) => GESP_LEVEL_ORDER.includes(lv));
+            const primary = resolveCardGespLevelCode(card);
             if (primary) {
                 pushToGroup(primary, gespLevelLabel(primary), card);
             } else {
@@ -698,7 +843,7 @@ export function groupMistakes(
         list.sort((a, b) => {
             if (a.key === 'unclassified' && b.key !== 'unclassified') return 1;
             if (b.key === 'unclassified' && a.key !== 'unclassified') return -1;
-            return b.unmastered - a.unmastered || b.count - a.count || a.label.localeCompare(b.label);
+            return b.unmastered - a.unmastered || b.count - a.count || a.label.localeCompare(b.label, 'zh-Hans-CN');
         });
     }
     return list;
@@ -897,7 +1042,7 @@ export function filterMistakesForPlan(
     });
 }
 
-const AUTO_GENERATED_SLUG_RE = /^(?:hwpaper[0-9a-f]{12,}|hwq\d+q\d+|paper[0-9a-f]{16,}|ait[0-9a-f]{6,})$/i;
+const AUTO_GENERATED_SLUG_RE = /^(?:hwpaper[0-9a-f]{12,}|clpaper[0-9a-f]{12,}|hwq\d+q\d+|paper[0-9a-f]{16,}|ait[0-9a-f]{6,})$/i;
 
 /** 清洗题目展示标题：自动生成的超长 hwpaper/hwq/ait 随机 slug 不拼接前缀，保留常规题号（如 P1014 · 标题）。 */
 export function formatCleanProblemTitle(slug: string | number | undefined, title: string | undefined): string {

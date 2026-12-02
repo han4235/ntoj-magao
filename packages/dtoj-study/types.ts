@@ -259,6 +259,9 @@ export interface MistakeCardView {
     updatedAtText: string;
     createdAtText: string;
     archived: boolean;
+    theoryTopic?: string;
+    roadmapChapter?: string;
+    roadmapGespLevel?: string;
 }
 
 export interface StudyNavCounts {

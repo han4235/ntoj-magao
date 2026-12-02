@@ -859,4 +859,60 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.equal(teacherTryOther.effectiveScope, 'mine');
         assert.deepEqual(teacherTryOther.studentUids.sort((a, b) => a - b), [20, 21, 22]);
     });
+
+    it('groups by GESP level cleanly even with display labels and aligns topic groups to roadmap/theory topics', () => {
+        assert.equal(
+            formatCleanProblemTitle('clpaper6b004a26861bf7b752fb2bd5', 'GESP二级理论专项训练嵌套循环与图形输出(部分)'),
+            'GESP二级理论专项训练嵌套循环与图形输出(部分)',
+        );
+
+        const cards: MistakeCardView[] = [
+            makeCard({
+                id: 'c1',
+                kind: 'code',
+                status: 'consolidating',
+                problemTitle: '串哈希',
+                tagFamilies: [
+                    { id: 'string', label: '字符串' },
+                    { id: 'raw:字符串处理与模拟', label: '字符串处理与模拟' },
+                ],
+                gespLevels: ['GESP三级'],
+                roadmapChapter: '字符串处理与模拟',
+                roadmapGespLevel: '3',
+            }),
+            makeCard({
+                id: 't1',
+                kind: 'objective',
+                status: 'unmastered',
+                problemTitle: 'GESP三级理论专项卷 - C++基础语法与数据类型',
+                tagFamilies: [
+                    { id: 'raw:gesp', label: 'gesp' },
+                    { id: 'raw:c++基础语法与数据类型', label: 'c++基础语法与数据类型' },
+                ],
+                gespLevels: [],
+            }),
+            makeCard({
+                id: 't2',
+                kind: 'objective',
+                status: 'unmastered',
+                problemTitle: '韩老师 · GESP202609三级客观题 · 秋季班',
+                tagFamilies: [{ id: 'raw:gesp', label: 'gesp' }],
+                gespLevels: [],
+            }),
+        ];
+
+        // 按考级归拢：中文展示标签 'GESP三级' 与标题中的 GESP三级 均能正确归入 GESP三级，不再落入「未分级」
+        const byGesp = groupMistakes(cards, 'gesp');
+        assert.deepEqual(byGesp.map((g) => [g.key, g.label, g.count]), [
+            ['3', 'GESP三级', 3],
+        ]);
+
+        // 按考点归拢：编程题归路线图章节、理论专项归理论专项考点、综合卷归综合理论真题，彻底去除 gesp 噪音组
+        const byTopic = groupMistakes(cards, 'topic');
+        assert.equal(byTopic.some((g) => g.label.toLowerCase() === 'gesp'), false);
+        const topicMap = new Map(byTopic.map((g) => [g.label, g]));
+        assert.equal(topicMap.get('字符串处理与模拟')?.badge, '编程 · GESP三级');
+        assert.equal(topicMap.get('c++基础语法与数据类型')?.badge, '理论专项 · GESP三级');
+        assert.equal(topicMap.get('GESP三级综合理论真题')?.badge, '理论真题');
+    });
 });

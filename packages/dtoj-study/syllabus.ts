@@ -1320,6 +1320,106 @@ function prepareSpecs(specs: SyllabusChapterSpec[]): PreparedSpec[] {
     }));
 }
 
+/** 过于宽泛的通用大类家族：严禁仅凭它们把无关错题或公共杂题归入具体考纲章节（如「图形输出」）。 */
+const BROAD_TAG_FAMILIES = new Set(['basic', 'enumerate']);
+
+export interface ExamDifficultyBand {
+    min: number;
+    max: number;
+    preferred: number;
+    gespLevel?: string;
+}
+
+/**
+ * 解析目标考级 / 竞赛对应的真题标准难度边界（站内 1~7 级难度）：
+ * 1=入门, 2=普及−, 3=普及/提高−, 4=普及+/提高, 5=提高+/省选−, 6=省选/NOI−, 7=NOI/NOI+/CTSC
+ */
+export function resolveExamDifficultyBand(
+    examTrack?: ExamTrack | string | null,
+    examLevel?: string | null,
+): ExamDifficultyBand | null {
+    const track = String(examTrack || '').trim().toUpperCase();
+    const lv = String(examLevel || '').trim();
+    if (!track || track === 'CUSTOM') return null;
+
+    if (track === 'GESP') {
+        const levelMap: Record<string, ExamDifficultyBand> = {
+            '1': { min: 1, max: 1, preferred: 1, gespLevel: '1' },
+            '2': { min: 1, max: 2, preferred: 1, gespLevel: '2' },
+            '3': { min: 1, max: 2, preferred: 2, gespLevel: '3' },
+            '4': { min: 1, max: 3, preferred: 2, gespLevel: '4' },
+            '5': { min: 2, max: 3, preferred: 3, gespLevel: '5' },
+            '6': { min: 2, max: 4, preferred: 3, gespLevel: '6' },
+            '7': { min: 3, max: 4, preferred: 4, gespLevel: '7' },
+            '8': { min: 3, max: 5, preferred: 4, gespLevel: '8' },
+        };
+        return levelMap[lv] || null;
+    }
+    if (track === 'CSP-J') return { min: 1, max: 3, preferred: 2 };
+    if (track === 'CSP-S') return { min: 3, max: 5, preferred: 4 };
+    if (track === 'NOIP') return { min: 4, max: 6, preferred: 5 };
+    if (track === 'CIE') {
+        if (lv === '1' || lv === '2') return { min: 1, max: 2, preferred: 1 };
+        if (lv === '3' || lv === '4') return { min: 2, max: 3, preferred: 2 };
+        if (lv === '5' || lv === '6') return { min: 3, max: 4, preferred: 3 };
+        return { min: 1, max: 3, preferred: 2 };
+    }
+    return null;
+}
+
+function isWithinDifficultyBand(pdoc: any, band: ExamDifficultyBand | null): boolean {
+    if (!band || !pdoc) return true;
+    if (isObjectiveDoc(pdoc)) return true;
+    const diff = Number(pdoc?.difficulty) || 0;
+    if (diff <= 0) return true;
+    return diff >= band.min && diff <= band.max;
+}
+
+/** 严格判断一道题目是否属于指定考纲章节（宁缺毋滥，禁止用 basic/enumerate 宽泛大类强行匹配）。 */
+function scoreProblemForChapterStrict(ps: PreparedSpec, pdoc: any): number {
+    if (!pdoc) return 0;
+    const docId = Number(pdoc?.docId) || 0;
+    if (docId > 0 && ps.pidSet.has(docId)) return 10;
+
+    const pdocKind: 'code' | 'theory' = isObjectiveDoc(pdoc) ? 'theory' : 'code';
+    if (pdocKind !== ps.spec.kind) return 0;
+
+    const meta = extractTagsMeta(pdoc);
+    const normTags = meta.tags.map(normalizeText).filter(Boolean);
+    const normTitle = normalizeText(String(pdoc?.title || ''));
+    const normTopic = normalizeText(meta.theoryTopic);
+
+    let score = 0;
+    if (normTopic && ps.normKeywords.includes(normTopic)) {
+        score += 8;
+    }
+    if (ps.normName && (normTags.some((t) => t === ps.normName) || (ps.normName.length >= 2 && normTitle.includes(ps.normName)))) {
+        score += 7;
+    }
+    for (const kw of ps.normKeywords) {
+        if (kw.length < 2) continue;
+        if (normTags.some((t) => t === kw || t.includes(kw))) {
+            score += 6;
+            break;
+        }
+        if (normTitle.includes(kw)) {
+            score += 4;
+            break;
+        }
+    }
+
+    if (score > 0) return score;
+
+    // 仅当章节属于非宽泛专项家族（如 dp/graph/sort/prefix 等，不含 basic/enumerate）时，允许精准同家族匹配
+    const specificFamilies = [...ps.familySet].filter((f) => !BROAD_TAG_FAMILIES.has(f));
+    if (specificFamilies.length > 0 && specificFamilies.length === ps.familySet.size) {
+        for (const sf of specificFamilies) {
+            if (meta.tagFamilies.includes(sf)) return 3;
+        }
+    }
+    return 0;
+}
+
 function matchItemToSpecKeys(
     prepared: PreparedSpec[],
     item: {
@@ -1366,8 +1466,16 @@ function matchItemToSpecKeys(
 
         if (strongHit) {
             strongKeys.push(ps.spec.key);
-        } else if (item.tagFamilies.some((f) => ps.familySet.has(f))) {
-            familyKeys.push(ps.spec.key);
+        } else {
+            // 严禁仅靠 basic / enumerate 这类宽泛大类把无关错题误归入具体考纲章节（如「图形输出」「嵌套循环」）
+            const specificChapterFamilies = [...ps.familySet].filter((f) => !BROAD_TAG_FAMILIES.has(f));
+            if (
+                specificChapterFamilies.length > 0
+                && specificChapterFamilies.length === ps.familySet.size
+                && item.tagFamilies.some((f) => specificChapterFamilies.includes(f))
+            ) {
+                familyKeys.push(ps.spec.key);
+            }
         }
     }
 
@@ -1715,6 +1823,7 @@ function selectDirectionProblems(options: {
     solvedPidSet: Set<number>;
     candidatePool: any[];
     pdictByDocId: Record<number, any>;
+    difficultyBand: ExamDifficultyBand | null;
     problemUrlOf: (pdoc: any) => string;
     mistakeDetailUrlOf: (id: string) => string;
 }): TrainingDirectionProblem[] {
@@ -1727,6 +1836,45 @@ function selectDirectionProblems(options: {
     }
 
     const resolveDoc = (pid: number) => options.pdictByDocId?.[pid] || candidateByDocId.get(pid) || null;
+    const [preparedSpec] = prepareSpecs([options.spec]);
+    const band = options.difficultyBand;
+
+    // 结合本章节错题本身难度与 GESP 目标真题难度，确定本章节最合适的参考难度
+    const mistakeDiffs = options.chapterMistakes
+        .map((m) => Number(resolveDoc(m.pid)?.difficulty || m.difficulty || 0))
+        .filter((d) => d > 0)
+        .sort((a, b) => a - b);
+    const chapterMistakeDiff = mistakeDiffs.length > 0
+        ? mistakeDiffs[Math.floor(mistakeDiffs.length / 2)]
+        : 0;
+    const targetDiff = chapterMistakeDiff > 0
+        ? (band ? clamp(chapterMistakeDiff, band.min, band.max) : chapterMistakeDiff)
+        : (band?.preferred || 0);
+
+    const gespLevelBonus = (pdoc: any): number => {
+        if (!band?.gespLevel || !pdoc) return 0;
+        const meta = extractTagsMeta(pdoc);
+        const targetLabel = normalizeText(gespLevelLabel(band.gespLevel));
+        const targetShort = normalizeText(gespShortLabel(band.gespLevel));
+        const normTags = meta.tags.map(normalizeText);
+        if (
+            (targetLabel && normTags.some((t) => t === targetLabel || t.includes(targetLabel)))
+            || (targetShort && normTags.some((t) => t === targetShort || t.includes(targetShort)))
+            || normTags.some((t) => t === `gesp${band.gespLevel}` || t === `gesp${band.gespLevel}级`)
+        ) {
+            return 6;
+        }
+        return 0;
+    };
+
+    const difficultyProximityBonus = (pdoc: any, refDiff: number): number => {
+        const candDiff = Number(pdoc?.difficulty) || 0;
+        if (refDiff <= 0 || candDiff <= 0) return 0;
+        const delta = Math.abs(candDiff - refDiff);
+        if (delta === 0) return 5;
+        if (delta === 1) return 2;
+        return 0;
+    };
 
     const pushItem = (
         pid: number,
@@ -1758,18 +1906,39 @@ function selectDirectionProblems(options: {
         });
     };
 
-    // 第 1 梯队：待巩固错题的未通过迁移练习题
+    // 第 1 梯队：待巩固错题的未通过迁移练习题（展示层即时严格校验：必须匹配本章节知识点且落在目标难度边界内）
     const consolidatingMistakes = options.chapterMistakes
         .filter((m) => m.status === 'consolidating')
         .sort((a, b) => toTimestampMs(b.updatedAt) - toTimestampMs(a.updatedAt));
+    const verifiedConsolidations: Array<{ pid: number; detailUrl: string; score: number; diff: number }> = [];
+    const seenConsolPid = new Set<number>();
     for (const m of consolidatingMistakes) {
         const passedSet = new Set(m.consolidation?.passedPids || []);
         const detailUrl = options.mistakeDetailUrlOf(String(m._id));
+        const mistakeDiff = Number(resolveDoc(m.pid)?.difficulty || m.difficulty || targetDiff || 0);
         for (const candPid of m.consolidation?.pids || []) {
-            if (passedSet.has(candPid) || options.solvedPidSet.has(candPid)) continue;
-            pushItem(candPid, '迁移巩固', 'consolidating', undefined, detailUrl);
-            if (selected.length >= MAX_DIRECTION_PROBLEMS) return selected;
+            if (passedSet.has(candPid) || options.solvedPidSet.has(candPid) || seenConsolPid.has(candPid)) continue;
+            const candPdoc = resolveDoc(candPid);
+            if (!candPdoc) continue;
+            const chapterScore = scoreProblemForChapterStrict(preparedSpec, candPdoc);
+            if (chapterScore <= 0) continue;
+            if (!isWithinDifficultyBand(candPdoc, band)) continue;
+            seenConsolPid.add(candPid);
+            const totalScore = chapterScore
+                + difficultyProximityBonus(candPdoc, mistakeDiff)
+                + gespLevelBonus(candPdoc);
+            verifiedConsolidations.push({
+                pid: candPid,
+                detailUrl,
+                score: totalScore,
+                diff: Number(candPdoc?.difficulty) || 9,
+            });
         }
+    }
+    verifiedConsolidations.sort((a, b) => b.score - a.score || a.diff - b.diff || a.pid - b.pid);
+    for (const item of verifiedConsolidations) {
+        pushItem(item.pid, '迁移巩固', 'consolidating', undefined, item.detailUrl);
+        if (selected.length >= MAX_DIRECTION_PROBLEMS) return selected;
     }
 
     // 第 2 梯队：本章节未掌握错题原题
@@ -1782,57 +1951,44 @@ function selectDirectionProblems(options: {
         if (selected.length >= MAX_DIRECTION_PROBLEMS) return selected;
     }
 
-    // 第 3 梯队（A）：关联训练课程章节中尚未 AC 的题目
-    for (const pid of options.spec.trainingPids || []) {
-        if (options.solvedPidSet.has(pid) || usedDocIds.has(pid)) continue;
-        pushItem(pid, '考纲强化', 'fresh');
+    // 第 3 梯队（A）：关联训练课程章节中尚未 AC 的题目（按与错题/目标难度距离就近排序）
+    const trainingCandidates = (options.spec.trainingPids || [])
+        .filter((pid) => Number.isSafeInteger(pid) && pid > 0 && !options.solvedPidSet.has(pid) && !usedDocIds.has(pid))
+        .map((pid, orderIdx) => {
+            const pdoc = resolveDoc(pid);
+            const diff = Number(pdoc?.difficulty) || 0;
+            const prox = difficultyProximityBonus(pdoc, targetDiff);
+            const gesp = gespLevelBonus(pdoc);
+            return { pid, orderIdx, score: prox + gesp, diff: diff || 9 };
+        })
+        .sort((a, b) => b.score - a.score || a.diff - b.diff || a.orderIdx - b.orderIdx);
+
+    for (const tc of trainingCandidates) {
+        pushItem(tc.pid, '考纲强化', 'fresh');
         if (selected.length >= MAX_DIRECTION_PROBLEMS) return selected;
     }
 
-    // 第 3 梯队（B）：候选公共题库中匹配该章节的未做题目
-    const specKeywords = (options.spec.keywords || []).map(normalizeText).filter((k) => k.length >= 2);
-    const specFamilies = options.spec.tagFamilies || [];
+    // 第 3 梯队（B）：候选公共题库中严格匹配本章节且落在 GESP 难度边界内的未做题目（宁缺毋滥，不凑数）
     const scoredCandidates: Array<{ pdoc: any; docId: number; score: number }> = [];
 
     for (const pdoc of options.candidatePool || []) {
         const docId = Number(pdoc?.docId);
         if (!Number.isSafeInteger(docId) || docId <= 0) continue;
         if (options.solvedPidSet.has(docId) || usedDocIds.has(docId)) continue;
-        const pdocKind: 'code' | 'theory' = isObjectiveDoc(pdoc) ? 'theory' : 'code';
-        if (pdocKind !== options.spec.kind) continue;
+        const chapterScore = scoreProblemForChapterStrict(preparedSpec, pdoc);
+        if (chapterScore <= 0) continue;
+        if (!isWithinDifficultyBand(pdoc, band)) continue;
 
-        const meta = extractTagsMeta(pdoc);
-        const normTags = meta.tags.map(normalizeText);
-        const normTitle = normalizeText(String(pdoc?.title || ''));
-        let score = 0;
-
-        for (const kw of specKeywords) {
-            if (normTags.some((t) => t === kw || t.includes(kw))) {
-                score += 4;
-                break;
-            }
-            if (normTitle.includes(kw)) {
-                score += 2;
-                break;
-            }
-        }
-        for (const sf of specFamilies) {
-            let bestRel = 0;
-            for (const cf of meta.tagFamilies) {
-                bestRel = Math.max(bestRel, familyRelation(sf, cf));
-            }
-            if (bestRel >= 1) score += 3;
-            else if (bestRel >= 0.5) score += 1;
-        }
-        if (score > 0) {
-            scoredCandidates.push({ pdoc, docId, score });
-        }
+        const score = chapterScore
+            + gespLevelBonus(pdoc)
+            + difficultyProximityBonus(pdoc, targetDiff);
+        scoredCandidates.push({ pdoc, docId, score });
     }
 
     scoredCandidates.sort((a, b) => (
         b.score - a.score
-        || (Number(b.pdoc?.nAccept) || 0) - (Number(a.pdoc?.nAccept) || 0)
         || (Number(a.pdoc?.difficulty) || 9) - (Number(b.pdoc?.difficulty) || 9)
+        || (Number(b.pdoc?.nAccept) || 0) - (Number(a.pdoc?.nAccept) || 0)
         || a.docId - b.docId
     ));
 
@@ -1846,7 +2002,7 @@ function selectDirectionProblems(options: {
 
 /** 13. 生成 Top 2~3 可落地行动训练方向（含三级梯度推荐题单与错因防坑提示） */
 export function computeTrainingDirections(options: {
-    plan: { examDate?: Date | null; focusChapters: string[] } | null;
+    plan: { examTrack?: ExamTrack; examLevel?: string; examDate?: Date | null; focusChapters: string[] } | null;
     chapters: SyllabusChapterRow[];
     specs: SyllabusChapterSpec[];
     activeMistakes: StudyMistakeDoc[];
@@ -2015,12 +2171,14 @@ export function computeTrainingDirections(options: {
             targetCount: ch.targetCount,
         };
         const chapterMistakes = mistakesByKey.get(ch.key) || [];
+        const difficultyBand = resolveExamDifficultyBand(options.plan?.examTrack, options.plan?.examLevel);
         const problems = selectDirectionProblems({
             spec,
             chapterMistakes,
             solvedPidSet: options.solvedPidSet,
             candidatePool: options.candidatePool,
             pdictByDocId: options.pdictByDocId,
+            difficultyBand,
             problemUrlOf: options.problemUrlOf,
             mistakeDetailUrlOf: options.mistakeDetailUrlOf,
         });

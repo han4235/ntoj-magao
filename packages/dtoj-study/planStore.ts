@@ -1301,7 +1301,12 @@ export async function buildStudyAnalyticsView(
 
     const directions = computeTrainingDirections({
         plan: activePlanDoc
-            ? { examDate: activePlanDoc.examDate ?? null, focusChapters: activePlanDoc.focusChapters || [] }
+            ? {
+                examTrack: activePlanDoc.examTrack,
+                examLevel: activePlanDoc.examLevel,
+                examDate: activePlanDoc.examDate ?? null,
+                focusChapters: activePlanDoc.focusChapters || [],
+            }
             : null,
         chapters,
         specs,

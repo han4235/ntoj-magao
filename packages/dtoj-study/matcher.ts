@@ -9,7 +9,8 @@ import {
     parseObjectiveConfig,
 } from './rules';
 import { MIGRATION_TARGET_COUNT } from './types';
-import type { ProblemStudyMeta } from './types';
+import { resolveExamDifficultyBand } from './syllabus';
+import type { ExamTrack, ProblemStudyMeta } from './types';
 
 const CANDIDATE_LIMIT = 240;
 const OBJECTIVE_CONFIG_RE = /type:\s*['"]?objective['"]?/i;
@@ -107,7 +108,7 @@ export async function matchConsolidationProblems(
     uid: number,
     sourcePdoc: any,
     meta: ProblemStudyMeta,
-    options?: { limit?: number; excludePids?: number[] },
+    options?: { limit?: number; excludePids?: number[]; targetExamTrack?: ExamTrack; targetExamLevel?: string },
 ): Promise<number[]> {
     const limit = Math.max(1, options?.limit ?? MIGRATION_TARGET_COUNT);
 
@@ -212,7 +213,7 @@ export async function matchConsolidationProblems(
         return scored.slice(0, limit).map((item) => item.docId);
     }
 
-    // 编程题模式：排除客观题，优先按难度窗口 [diff-1, diff+1] 检索并向同标签倾斜
+    // 编程题模式：严格要求命中同知识点标签（不再全库无标签凑数），同时结合错题难度与 GESP 真题难度边界
     const nonObjectiveFilter = {
         hidden: false,
         config: { $not: OBJECTIVE_CONFIG_RE },
@@ -220,58 +221,42 @@ export async function matchConsolidationProblems(
     };
     const isProgrammingDoc = isCompatibleProgramming;
     const diff = meta.difficulty || Number(sourcePdoc?.difficulty) || 0;
+    const examBand = resolveExamDifficultyBand(options?.targetExamTrack, options?.targetExamLevel);
 
-    if (diff > 0) {
-        const minDiff = Math.max(1, diff - 1);
-        const maxDiff = Math.min(7, diff + 1);
-        const windowFilter = {
-            ...nonObjectiveFilter,
-            difficulty: { $gte: minDiff, $lte: maxDiff },
-        };
-
-        if (sourceTags.length) {
-            const tagMatched = await queryCandidates(domainId, {
-                ...windowFilter,
-                ...buildExcludeFilter(),
-                tag: { $in: sourceTags },
-            }, Math.floor(CANDIDATE_LIMIT / 2));
-            appendUnique(tagMatched, isProgrammingDoc);
+    const resolveDiffWindow = () => {
+        let minDiff = diff > 0 ? Math.max(1, diff - 1) : (examBand?.min || 1);
+        let maxDiff = diff > 0 ? Math.min(7, diff + 1) : (examBand?.max || 7);
+        if (examBand) {
+            minDiff = Math.max(minDiff, examBand.min);
+            maxDiff = Math.min(maxDiff, examBand.max);
+            if (minDiff > maxDiff) {
+                minDiff = examBand.min;
+                maxDiff = examBand.max;
+            }
         }
+        return { minDiff, maxDiff };
+    };
 
-        if (collected.length < CANDIDATE_LIMIT) {
-            const windowDocs = await queryCandidates(domainId, {
-                ...windowFilter,
-                ...buildExcludeFilter(),
-            }, CANDIDATE_LIMIT - collected.length);
-            appendUnique(windowDocs, isProgrammingDoc);
-        }
-
-        // 窄难度窗口候选不足时逐级放宽，保证尽量给出巩固题
-        if (collected.length < Math.max(limit * 4, 12)) {
-            const widerMin = Math.max(1, diff - 2);
-            const widerMax = Math.min(7, diff + 2);
-            const widerDocs = await queryCandidates(domainId, {
-                ...nonObjectiveFilter,
-                ...buildExcludeFilter(),
-                difficulty: { $gte: widerMin, $lte: widerMax },
-            }, CANDIDATE_LIMIT - collected.length);
-            appendUnique(widerDocs, isProgrammingDoc);
-        }
-    } else if (sourceTags.length) {
+    if (sourceTags.length) {
+        const { minDiff, maxDiff } = resolveDiffWindow();
         const tagMatched = await queryCandidates(domainId, {
             ...nonObjectiveFilter,
             ...buildExcludeFilter(),
             tag: { $in: sourceTags },
-        }, Math.floor(CANDIDATE_LIMIT / 2));
+            ...(diff > 0 || examBand ? { difficulty: { $gte: minDiff, $lte: maxDiff } } : {}),
+        }, CANDIDATE_LIMIT);
         appendUnique(tagMatched, isProgrammingDoc);
-    }
 
-    if (collected.length < Math.max(limit * 4, 12)) {
-        const fallbackDocs = await queryCandidates(domainId, {
-            ...nonObjectiveFilter,
-            ...buildExcludeFilter(),
-        }, CANDIDATE_LIMIT - collected.length);
-        appendUnique(fallbackDocs, isProgrammingDoc);
+        // 若严格难度窗口内同标签题较少，在 GESP 硬边界内适度放宽错题难度窗口，但绝不放开标签约束
+        if (collected.length < Math.max(limit * 2, 6) && examBand) {
+            const bandMatched = await queryCandidates(domainId, {
+                ...nonObjectiveFilter,
+                ...buildExcludeFilter(),
+                tag: { $in: sourceTags },
+                difficulty: { $gte: examBand.min, $lte: examBand.max },
+            }, CANDIDATE_LIMIT - collected.length);
+            appendUnique(bandMatched, isProgrammingDoc);
+        }
     }
 
     if (!collected.length) return [];
@@ -287,6 +272,13 @@ export async function matchConsolidationProblems(
         ? ratedValues.reduce((sum, row) => sum + row.overall, 0) / ratedValues.length
         : 3.6;
 
+    const targetGespLevels = examBand?.gespLevel
+        ? [...new Set([examBand.gespLevel, ...meta.gespLevels])]
+        : meta.gespLevels;
+    const refDiff = diff > 0
+        ? (examBand ? clamp(diff, examBand.min, examBand.max) : diff)
+        : (examBand?.preferred || 0);
+
     const scored = collected.map((cand) => {
         const candMeta = extractProblemMeta(cand);
         const candTagSet = normalizedTagSet(meaningfulTags(cand));
@@ -294,9 +286,9 @@ export async function matchConsolidationProblems(
 
         const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
         const tagOverlap = computeTagOverlapScore(sourceTagSet, candTagSet);
-        const gespScore = computeGespScore(meta.gespLevels, candMeta.gespLevels);
-        const diffScore = (diff > 0 && candDiff > 0)
-            ? Math.exp(-((candDiff - diff) ** 2) / (2 * 0.9 ** 2))
+        const gespScore = computeGespScore(targetGespLevels, candMeta.gespLevels);
+        const diffScore = (refDiff > 0 && candDiff > 0)
+            ? Math.exp(-((candDiff - refDiff) ** 2) / (2 * 0.75 ** 2))
             : 0.35;
         const passScore = computePassRateScore(cand);
 
@@ -305,12 +297,12 @@ export async function matchConsolidationProblems(
         const overall = summary?.overall || 0;
         const qualityScore = clamp(((overall * count) + ratingPrior * 3) / (count + 3) / 5, 0, 1);
 
-        const score = familyScore * 0.38
-            + tagOverlap * 0.20
-            + gespScore * 0.14
-            + diffScore * 0.14
-            + passScore * 0.08
-            + qualityScore * 0.06;
+        const score = tagOverlap * 0.32
+            + familyScore * 0.24
+            + diffScore * 0.20
+            + gespScore * 0.16
+            + passScore * 0.04
+            + qualityScore * 0.04;
 
         return {
             docId: Number(cand.docId),

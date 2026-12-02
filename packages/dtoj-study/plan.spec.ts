@@ -772,4 +772,85 @@ describe('computeTrainingDirections', () => {
         });
         assert.deepEqual(empty, []);
     });
+
+    it('strictly aligns chapter mistakes and recommendations by chapter keywords and GESP difficulty band', () => {
+        const specs: SyllabusChapterSpec[] = [
+            {
+                key: 'code:图形输出',
+                name: '图形输出',
+                kind: 'code',
+                isHotspot: true,
+                tagFamilies: ['basic', 'enumerate'],
+                keywords: ['图形输出', '打印图形', '图案', '字符画'],
+                trainingPids: [801, 802],
+                targetCount: 2,
+            },
+        ];
+
+        const pdictByDocId: Record<number, any> = {
+            801: makeProblem(801, { title: '打印正方形图案', tag: ['图形输出', 'GESP二级'], difficulty: 1 }),
+            802: makeProblem(802, { title: '字符画菱形', tag: ['图形输出', 'GESP二级'], difficulty: 1 }),
+            803: makeProblem(803, { title: '图形输出巩固题', tag: ['图形输出', 'GESP二级'], difficulty: 1 }),
+            804: makeProblem(804, { title: 'abc485c 不同的邻居', tag: ['模拟', '枚举'], difficulty: 2 }),
+            805: makeProblem(805, { title: '数组调整', tag: ['基础语法', '数组'], difficulty: 1 }),
+            806: makeProblem(806, { title: 'ISBN号码', tag: ['模拟', '字符串'], difficulty: 2 }),
+            807: makeProblem(807, { title: '高难图形输出构造', tag: ['图形输出'], difficulty: 4 }),
+        };
+
+        const activeMistakes: StudyMistakeDoc[] = [
+            // 属于图形输出的待巩固错题：旧 consolidation.pids 混入了无关题 804 (abc485c) 和高难题 807
+            makeMistake({
+                _id: 'm801',
+                pid: 801,
+                status: 'consolidating',
+                difficulty: 1,
+                tagFamilies: ['basic', 'enumerate'],
+                consolidation: { pids: [804, 807, 803], assignedBy: 'auto', passedPids: [], passedRids: [], retryCount: 0 },
+            }),
+            // 无关错题（带 basic/enumerate，不应污染「图形输出」章节）
+            makeMistake({ _id: 'm805', pid: 805, status: 'unmastered', difficulty: 1, tagFamilies: ['basic'] }),
+            makeMistake({ _id: 'm806', pid: 806, status: 'unmastered', difficulty: 2, tagFamilies: ['enumerate'] }),
+        ];
+
+        const { chapters } = computeSyllabusMatrix({
+            specs,
+            solvedPdocs: [],
+            activeMistakes,
+            focusChapters: ['图形输出'],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId,
+        });
+
+        // 805/806 不得被宽泛大类 basic/enumerate 归进「图形输出」
+        assert.equal(chapters[0].mistakeCount, 1);
+        assert.equal(chapters[0].consolidatingCount, 1);
+        assert.equal(chapters[0].unmasteredCount, 0);
+
+        const directions = computeTrainingDirections({
+            plan: { examTrack: 'GESP', examLevel: '2', examDate: null, focusChapters: ['图形输出'] },
+            chapters,
+            specs,
+            activeMistakes,
+            solvedPidSet: new Set(),
+            candidatePool: Object.values(pdictByDocId),
+            pdictByDocId,
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            mistakeDetailUrlOf: (id) => `/study/mistakes/${id}`,
+        });
+
+        assert.equal(directions.length, 1);
+        const recPids = directions[0].problems.map((p) => p.docId);
+        // 804 (abc485c)、805 (数组调整)、806 (ISBN号码)、807 (超GESP二级难度) 均不得出现
+        assert.ok(recPids.includes(803), 'valid chapter consolidation 803 should be kept');
+        assert.equal(recPids.includes(804), false);
+        assert.equal(recPids.includes(805), false);
+        assert.equal(recPids.includes(806), false);
+        assert.equal(recPids.includes(807), false);
+        // 宁缺毋滥：只推严格对齐且难度合适的题（803, 801, 802）
+        assert.deepEqual(recPids, [803, 801, 802]);
+    });
 });

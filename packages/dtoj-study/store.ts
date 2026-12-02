@@ -55,6 +55,7 @@ import {
     MISTAKE_STATUS_META,
     STUDY_META_COLL,
     STUDY_MISTAKE_COLL,
+    STUDY_PLAN_COLL,
     tagFamilyLabel,
     type ConsolidationProblemCard,
     type ConsolidationState,
@@ -250,9 +251,15 @@ async function safeMatchConsolidation(
 ): Promise<number[]> {
     try {
         const meta = extractProblemMeta(pdoc);
+        const primaryPlan = await db.collection(STUDY_PLAN_COLL).findOne(
+            { domainId, uid, active: true },
+            { sort: { isPrimary: -1, updatedAt: -1 }, projection: { examTrack: 1, examLevel: 1 } },
+        ).catch(() => null);
         return await matchConsolidationProblems(domainId, uid, pdoc, meta, {
             limit: MIGRATION_TARGET_COUNT,
             excludePids,
+            targetExamTrack: primaryPlan?.examTrack,
+            targetExamLevel: primaryPlan?.examLevel,
         });
     } catch (err) {
         logger.warn('matchConsolidationProblems failed for pid=%s uid=%s: %o', pdoc?.docId, uid, err);

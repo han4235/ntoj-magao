@@ -115,14 +115,14 @@ function matchesJdTaxonomy(keyword: string, row: any): boolean {
 
     if (kw === '益智潮玩') {
         if (cid1 === '母婴' || BLOCKED_CID1_NAMES.has(cid1)) return false;
-        if (/新生儿|婴幼儿|婴儿|宝宝|早教|摇铃|牙胶|爬行垫|学步|奶瓶|健身架/.test(titleAndCid)) return false;
+        if (/新生儿|婴幼儿|婴儿|宝宝|摇铃|牙胶|爬行垫|学步|奶瓶|健身架/.test(titleAndCid)) return false;
         if (cid1 === '玩具乐器') return true;
-        return /潮玩|盲盒|手办|动漫周边|桌游|魔方|积木|拼装模型/.test(cid23);
+        return /潮玩|盲盒|手办|动漫周边|桌游|魔方|积木|拼装模型|毛绒|公仔|玩偶|咕卡|手账|手帐|手工|DIY|贴纸|三丽鸥|库洛米/i.test(titleAndCid);
     }
 
     if (kw === '运动户外') {
         if (cid1 !== '运动户外') return false;
-        return !/鞋靴|内衣|女鞋|男鞋|运动鞋|跑鞋|板鞋|拖鞋|凉鞋/.test(titleAndCid);
+        return !/(运动服饰|户外服饰|户外鞋服|鞋靴|内衣|女鞋|男鞋|运动鞋|跑鞋|板鞋|拖鞋|凉鞋|T恤|短袖|长袖|半袖|速干衣|速干裤|运动裤|休闲裤|长裤|短裤|卫衣|外套|夹克|风衣|冲锋衣|防晒衣|防晒服|皮肤衣|羽绒服|抓绒衣|棉服|背心|马甲|上衣|裤子|男裤|女裤|裙子|运动套装|健身服|瑜伽服|球衣|泳衣|泳裤|运动内衣|袜)/i.test(titleAndCid);
     }
 
     if (kw === '休闲零食') {
@@ -425,6 +425,11 @@ export class JdUnionProvider implements ShopProductProvider {
     }
 }
 
+const ZHETAOKE_CATEGORY_QUERIES: Record<string, string[]> = {
+    运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
+    益智潮玩: ['拼装积木', '磁力魔方', '盲盒手办', '毛绒公仔', '三丽鸥公仔', '咕卡手账', '拼图'],
+};
+
 export class ZhetaokeJdProvider implements ShopProductProvider {
     readonly platform: ShopPlatform = 'jd';
 
@@ -441,65 +446,91 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
             throw new Error('折淘客凭据未配置（缺少京东联盟 ID / unionId）');
         }
 
+        const kw = params.keyword.trim();
+        const searchKeywords = ZHETAOKE_CATEGORY_QUERIES[kw] || [kw];
+        const filterByTaxonomy = kw === '运动户外' || kw === '益智潮玩';
         const pageSize = 20;
-        const maxPages = Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
-        const collected: any[] = [];
+        const maxPages = searchKeywords.length > 1
+            ? 1
+            : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
+        const buckets: ProviderItem[][] = [];
         const seen = new Set<string>();
 
-        for (let pageIndex = 1; pageIndex <= maxPages; pageIndex++) {
-            const qs = new URLSearchParams({
-                appkey: this.appKey,
-                unionId: this.unionId,
-                keyword: params.keyword,
-                pricefrom: String(params.minPrice),
-                priceto: String(params.maxPrice),
-                sortName: 'inOrderCount30Days',
-                sort: 'desc',
-                pageIndex: String(pageIndex),
-                pageSize: String(pageSize),
-            }).toString();
+        for (const searchKw of searchKeywords) {
+            const kwRows: any[] = [];
+            for (let pageIndex = 1; pageIndex <= maxPages; pageIndex++) {
+                const qs = new URLSearchParams({
+                    appkey: this.appKey,
+                    unionId: this.unionId,
+                    keyword: searchKw,
+                    pricefrom: String(params.minPrice),
+                    priceto: String(params.maxPrice),
+                    sortName: 'inOrderCount30Days',
+                    sort: 'desc',
+                    pageIndex: String(pageIndex),
+                    pageSize: String(pageSize),
+                }).toString();
 
-            // eslint-disable-next-line no-await-in-loop
-            const json = await fetchJsonWithTimeout(
-                `http://api.zhetaoke.com:20000/api/open_jing_union_open_goods_query.ashx?${qs}`,
-            );
+                // eslint-disable-next-line no-await-in-loop
+                const json = await fetchJsonWithTimeout(
+                    `http://api.zhetaoke.com:20000/api/open_jing_union_open_goods_query.ashx?${qs}`,
+                );
 
-            if (json?.status !== undefined && Number(json.status) !== 200) {
-                throw new Error(`折淘客接口错误：${json.content || `status=${json.status}`}`);
-            }
-
-            const resp = json?.jd_union_open_goods_query_response || json?.jd_union_open_goods_query_responce;
-            if (resp?.code !== undefined && String(resp.code) !== '0') {
-                throw new Error(`折淘客京东查询错误：${resp.msg || resp.message || `code=${resp.code}`}`);
-            }
-            const rawResult = resp?.result ?? resp?.queryResult;
-            if (!rawResult) {
-                if (pageIndex === 1) {
-                    throw new Error('折淘客接口返回格式异常（缺少 result）');
+                if (json?.status !== undefined && Number(json.status) !== 200) {
+                    throw new Error(`折淘客接口错误：${json.content || `status=${json.status}`}`);
                 }
-                break;
-            }
-            const parsed = typeof rawResult === 'string' ? JSON.parse(rawResult) : rawResult;
-            if (parsed?.code !== 200) {
-                if (pageIndex === 1) {
-                    throw new Error(`折淘客京东查询失败：${parsed?.message || `code=${parsed?.code}`}`);
+
+                const resp = json?.jd_union_open_goods_query_response || json?.jd_union_open_goods_query_responce;
+                if (resp?.code !== undefined && String(resp.code) !== '0') {
+                    throw new Error(`折淘客京东查询错误：${resp.msg || resp.message || `code=${resp.code}`}`);
                 }
-                break;
+                const rawResult = resp?.result ?? resp?.queryResult;
+                if (!rawResult) {
+                    if (pageIndex === 1 && searchKeywords.length === 1) {
+                        throw new Error('折淘客接口返回格式异常（缺少 result）');
+                    }
+                    break;
+                }
+                const parsed = typeof rawResult === 'string' ? JSON.parse(rawResult) : rawResult;
+                if (parsed?.code !== 200) {
+                    if (pageIndex === 1 && searchKeywords.length === 1) {
+                        throw new Error(`折淘客京东查询失败：${parsed?.message || `code=${parsed?.code}`}`);
+                    }
+                    break;
+                }
+                const rows = Array.isArray(parsed?.data) ? parsed.data : [];
+                if (!rows.length) break;
+                for (const row of rows) {
+                    if (filterByTaxonomy && !matchesJdTaxonomy(kw, row)) continue;
+                    const id = extractJdExternalId(row);
+                    if (!id || seen.has(id)) continue;
+                    seen.add(id);
+                    kwRows.push(row);
+                }
+                if (rows.length < pageSize) break;
             }
-            const rows = Array.isArray(parsed?.data) ? parsed.data : [];
-            if (!rows.length) break;
-            for (const row of rows) {
-                const id = extractJdExternalId(row);
-                if (!id || seen.has(id)) continue;
-                seen.add(id);
-                collected.push(row);
-            }
-            if (rows.length < pageSize) break;
+            const mapped = mapJdGoodsRows(kwRows, params).sort((a, b) => b.sales - a.sales);
+            if (mapped.length) buckets.push(mapped);
         }
 
-        return mapJdGoodsRows(collected, params)
-            .sort((a, b) => b.sales - a.sales)
-            .slice(0, params.limit);
+        if (buckets.length <= 1) {
+            return (buckets[0] || []).slice(0, params.limit);
+        }
+
+        // Interleave sub-category buckets so every sub-type is represented evenly
+        const interleaved: ProviderItem[] = [];
+        for (let i = 0; interleaved.length < params.limit; i++) {
+            let added = false;
+            for (const bucket of buckets) {
+                if (i < bucket.length) {
+                    interleaved.push(bucket[i]);
+                    added = true;
+                    if (interleaved.length >= params.limit) break;
+                }
+            }
+            if (!added) break;
+        }
+        return interleaved;
     }
 }
 

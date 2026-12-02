@@ -10,13 +10,14 @@ export interface ShopTier {
     categories: string[];
 }
 
-export type ShopProviderType = 'none' | 'dataoke' | 'jd_union';
+export type ShopProviderType = 'none' | 'jd_union' | 'zhetaoke_jd';
 
 export interface ShopProviderConfig {
     type: ShopProviderType;
     appKey: string;
     appSecret: string;
     pid?: string;
+    unionId?: string;
     enabled: boolean;
     maxItemsPerCategory?: number;
     lastSyncAt?: string;
@@ -27,6 +28,7 @@ export interface MaskedShopProviderConfig {
     type: ShopProviderType;
     appKey: string;
     pid?: string;
+    unionId?: string;
     enabled: boolean;
     maxItemsPerCategory?: number;
     lastSyncAt?: string;
@@ -174,7 +176,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
     const rawProvider = (obj.provider && typeof obj.provider === 'object')
         ? obj.provider as Record<string, unknown>
         : {};
-    const type: ShopProviderType = rawProvider.type === 'dataoke' || rawProvider.type === 'jd_union'
+    const type: ShopProviderType = rawProvider.type === 'jd_union' || rawProvider.type === 'zhetaoke_jd'
         ? rawProvider.type
         : 'none';
     const rawMax = rawProvider.maxItemsPerCategory;
@@ -186,6 +188,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
         appKey: clip(rawProvider.appKey, 128),
         appSecret: clip(rawProvider.appSecret, 256),
         pid: clip(rawProvider.pid, 128) || undefined,
+        unionId: clip(rawProvider.unionId, 64) || undefined,
         enabled: Boolean(rawProvider.enabled) && type !== 'none',
         maxItemsPerCategory,
         lastSyncAt: clip(rawProvider.lastSyncAt, 64) || undefined,
@@ -211,6 +214,7 @@ export function maskProviderConfig(provider: ShopProviderConfig): MaskedShopProv
         type: provider.type,
         appKey: provider.appKey,
         pid: provider.pid,
+        unionId: provider.unionId,
         enabled: provider.enabled,
         maxItemsPerCategory: provider.maxItemsPerCategory,
         lastSyncAt: provider.lastSyncAt,

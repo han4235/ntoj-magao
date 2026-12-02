@@ -501,7 +501,7 @@ class DtojShopEditHandler extends DtojDataHandler {
             if (action === 'save_provider') {
                 const current = await loadShopConfig(domainId);
                 const rawType = clip(body.providerType, 20);
-                const type: ShopProviderType = (rawType === 'dataoke' || rawType === 'jd_union') ? rawType : 'none';
+                const type: ShopProviderType = (rawType === 'jd_union' || rawType === 'zhetaoke_jd') ? rawType : 'none';
                 const rawSecret = clip(body.appSecret, 200);
                 const rawMax = String(body.maxItemsPerCategory ?? '').trim();
                 const parsedMax = rawMax === '' ? 12 : Math.floor(Number(rawMax));
@@ -514,6 +514,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                         appKey: clip(body.appKey, 120),
                         appSecret: rawSecret || current.provider.appSecret,
                         pid: clip(body.pid, 120),
+                        unionId: clip(body.unionId, 64),
                         enabled: body.enabled === '1' || body.enabled === 'on' || body.enabled === true,
                         maxItemsPerCategory,
                     },

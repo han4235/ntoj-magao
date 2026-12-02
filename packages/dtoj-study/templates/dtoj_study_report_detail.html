@@ -14,6 +14,8 @@
       {{ report.periodLabel }}
       {% if report.aiStatus == 'ai' %}
       <span class="study-badge study-badge--ai" style="vertical-align:middle; margin-left:6px;">{{ report.aiStatusLabel }}</span>
+      {% elif report.aiStatus == 'generating' %}
+      <span class="study-badge study-badge--generating" style="vertical-align:middle; margin-left:6px;">{{ report.aiStatusLabel }}…</span>
       {% elif report.aiStatus == 'fallback' %}
       <span class="study-badge study-badge--fallback" style="vertical-align:middle; margin-left:6px;">{{ report.aiStatusLabel }}</span>
       {% else %}
@@ -40,37 +42,72 @@
   </div>
 </header>
 
-{# 4 项数据快照 KPI 卡 #}
+{# AI 润色状态与一键重试提示条 #}
+{% if report.aiStatus == 'generating' %}
+<section class="study-ai-status-bar js-ai-polling-bar" data-status-url="{{ report.statusUrl }}" aria-live="polite">
+  <div>
+    <strong>AI 教练正在后台撰写家长易懂版评述…</strong>
+    <span>下方已先展示完整规则版报告，润色完成后页面将自动刷新升级（无需等待）。</span>
+  </div>
+  <span class="study-badge study-badge--generating">自动刷新中</span>
+</section>
+{% elif (report.aiStatus == 'fallback' or report.aiStatus == 'rule') and canRetryAi %}
+<section class="study-ai-status-bar{% if report.aiStatus == 'fallback' %} study-ai-status-bar--warn{% endif %}">
+  <div>
+    {% if report.aiStatus == 'fallback' %}
+    <strong>当前为规则引擎兜底版：</strong>{{ report.aiError or 'AI 服务暂不可用或响应超时，已展示完整规则版。' }}
+    {% else %}
+    <strong>当前为规则引擎生成版：</strong>你可以随时一键升级为 AI 深度家长版评述（不改变已锁定的数据快照）。
+    {% endif %}
+  </div>
+  <form method="post" action="{{ report.retryAiUrl }}" class="study-inline-form">
+    <button type="submit" class="study-btn study-btn--primary study-btn--sm">重新生成 AI 评述</button>
+  </form>
+</section>
+{% endif %}
+
+{# ================= 上半部分：家长一分钟看懂 ================= #}
+<div class="study-report-part-banner" aria-label="家长阅读区">
+  <span class="study-report-part-banner__title">上半部分 · 家长一分钟看懂</span>
+  <span class="study-report-part-banner__sub">用大白话看清孩子本期进步、卡壳点与在家配合方式</span>
+</div>
+
+{# 4 项大白话数据快照 KPI 卡（0 错题时避免显示冰冷的 0%） #}
 <section class="study-kpi-grid" aria-label="阶段核心指标快照">
   <article class="study-kpi study-kpi--rate">
-    <span class="study-kpi__label">本期新过题</span>
-    <div class="study-kpi__value">{{ m.periodSolvedCount }}</div>
-    <div class="study-kpi__foot">编程 {{ m.periodCodeSolved }} 题 · 理论 {{ m.periodTheorySolved }} 题</div>
+    <span class="study-kpi__label">本期独立做对</span>
+    <div class="study-kpi__value">{{ m.periodSolvedCount }} <span style="font-size:14px; font-weight:600;">题</span></div>
+    <div class="study-kpi__foot">上机编程 {{ m.periodCodeSolved }} 题 · 理论知识 {{ m.periodTheorySolved }} 题</div>
   </article>
 
   <article class="study-kpi study-kpi--unmastered">
-    <span class="study-kpi__label">本期错题闭环</span>
+    <span class="study-kpi__label">难点发现与学会</span>
     <div class="study-kpi__value">+{{ m.periodMistakeAdded }} / ✓{{ m.periodMistakeMastered }}</div>
-    <div class="study-kpi__foot">新增 {{ m.periodMistakeAdded }} 道 · 验收掌握 {{ m.periodMistakeMastered }} 道</div>
+    <div class="study-kpi__foot">新发现难点 {{ m.periodMistakeAdded }} 道 · 已彻底学会 {{ m.periodMistakeMastered }} 道</div>
   </article>
 
   <article class="study-kpi study-kpi--mastered">
-    <span class="study-kpi__label">当前错题掌握率</span>
+    <span class="study-kpi__label">错题消化进度</span>
+    {% if m.totalActiveMistakes > 0 %}
     <div class="study-kpi__value">{{ m.overallMasteryRate }}%</div>
-    <div class="study-kpi__foot">未掌握 {{ m.currentUnmastered }} · 待巩固 {{ m.currentConsolidating }} · 待验收 {{ m.currentPendingReview }}</div>
+    <div class="study-kpi__foot">待订正 {{ m.currentUnmastered }} · 巩固练习中 {{ m.currentConsolidating }} · 等老师把关 {{ m.currentPendingReview }}</div>
+    {% else %}
+    <div class="study-kpi__value" style="font-size:20px; color:var(--st-mastered-fg);">暂无积压</div>
+    <div class="study-kpi__foot">当前错题本清爽，可安心稳步学新内容</div>
+    {% endif %}
   </article>
 
   <article class="study-kpi study-kpi--consolidating">
-    <span class="study-kpi__label">备考目标与考纲</span>
+    <span class="study-kpi__label">备考目标与进度</span>
     {% if m.syllabusCoveragePct is number %}
     <div class="study-kpi__value">{{ m.syllabusCoveragePct }}%</div>
     <div class="study-kpi__foot">
-      {% if m.hotspotGapCount > 0 %}高频缺口 {{ m.hotspotGapCount }} 章{% else %}高频考点均已推进{% endif %}
+      {% if m.hotspotGapCount > 0 %}重点章节待补齐 {{ m.hotspotGapCount }} 章{% else %}考试重点章节推进稳健{% endif %}
       {% if m.examDateText %} · 考期 {{ m.examDateText }}{% endif %}
     </div>
     {% else %}
     <div class="study-kpi__value" style="font-size:18px; color:var(--study-muted);">未配置</div>
-    <div class="study-kpi__foot">配置考级规划后将自动计入考纲覆盖率</div>
+    <div class="study-kpi__foot">设定考级目标后将自动追踪备考进度</div>
     {% endif %}
   </article>
 </section>
@@ -113,13 +150,19 @@
   <div class="study-md">{{ report.summaryHtml | safe }}</div>
 </section>
 
+{# ================= 下半部分：孩子本周行动清单 ================= #}
+<div class="study-report-part-banner study-report-part-banner--child" aria-label="孩子行动清单区">
+  <span class="study-report-part-banner__title">下半部分 · 孩子本周行动清单</span>
+  <span class="study-report-part-banner__sub">照着清单一步步练，点击题目可直接开始订正与巩固</span>
+</div>
+
 {# 证据两栏：薄弱考点与高频错因 + 本期代表性错题 #}
 <section class="study-report-evidence-grid" aria-label="薄弱项与代表性错题">
   <div class="study-stack">
     <article class="study-card">
       <div class="study-card__head">
-        <h2 class="study-card__title">薄弱知识点 TOP</h2>
-        <span class="study-card__sub">按未消化错题权重排序</span>
+        <h2 class="study-card__title">重点加强板块</h2>
+        <span class="study-card__sub">按当前待消化错题排序</span>
       </div>
       {% if m.topWeakTopics and m.topWeakTopics.length %}
       <div class="study-stack" style="gap:8px;">
@@ -127,7 +170,7 @@
         <div class="study-report-weak-item">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
             <strong style="font-size:13.5px; color:var(--study-ink);">{{ loop.index }}. {{ wt.label }}</strong>
-            <span class="study-card__sub">未掌握 {{ wt.unmastered }} · 待巩固 {{ wt.consolidating }} · 薄弱率 {{ wt.weakRate }}%</span>
+            <span class="study-card__sub">待订正 {{ wt.unmastered }} · 巩固中 {{ wt.consolidating }}</span>
           </div>
           <div class="study-progress-track">
             <div class="study-progress-fill" style="width: {{ wt.weakRate }}%; background: var(--st-unmastered-fg);"></div>
@@ -254,5 +297,36 @@
     {% endfor %}
   </div>
 </section>
+{% endif %}
+{% endblock %}
+
+{% block study_scripts %}
+{% if report.aiStatus == 'generating' %}
+<script>
+(function () {
+  var bar = document.querySelector('.js-ai-polling-bar');
+  if (!bar) return;
+  var url = bar.getAttribute('data-status-url');
+  if (!url) return;
+  var attempts = 0;
+  var maxAttempts = 55;
+  var timer = window.setInterval(function () {
+    attempts += 1;
+    if (attempts > maxAttempts) {
+      window.clearInterval(timer);
+      return;
+    }
+    fetch(url, { credentials: 'same-origin', headers: { 'Accept': 'application/json' } })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .then(function (data) {
+        if (data && data.aiStatus && data.aiStatus !== 'generating') {
+          window.clearInterval(timer);
+          window.location.reload();
+        }
+      })
+      .catch(function () {});
+  }, 2500);
+})();
+</script>
 {% endif %}
 {% endblock %}

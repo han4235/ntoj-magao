@@ -299,10 +299,11 @@ describe('buildMistakeDiagnosisPrompt', () => {
 
 describe('buildReportNarrativePrompt & buildRuleBasedReportNarrative', () => {
     const requiredHeadings = [
-        '### 一、阶段整体表现',
-        '### 二、亮点与进步',
-        '### 三、核心失分归因与短板',
-        '### 四、近两周可执行训练计划',
+        '### 一、一句话看懂本周状态',
+        '### 二、孩子的闪光点与进步',
+        '### 三、目前容易卡壳的地方',
+        '### 四、家长在家怎么配合',
+        '### 五、给孩子的本周小目标',
     ];
 
     it('handles empty starter snapshot cleanly for both prompt and rule-based narrative', () => {
@@ -315,11 +316,14 @@ describe('buildReportNarrativePrompt & buildRuleBasedReportNarrative', () => {
             assert.ok(narrative.includes(heading), `narrative missing heading: ${heading}`);
         }
         assert.match(prompt, /严禁编造任何未出现的题号/);
+        assert.match(prompt, /家长大多不懂编程术语/);
         assert.match(narrative, /林同学/);
-        assert.match(narrative, /暂未产生新的通过记录/);
+        assert.match(narrative, /暂未产生新的做对记录/);
+        assert.match(narrative, /错题本清爽无积压/);
+        assert.equal(narrative.includes('掌握率 **0%**'), false);
 
         const html = renderSafeMarkdownHtml(narrative);
-        assert.match(html, /<h3 class="study-md-h">一、阶段整体表现<\/h3>/);
+        assert.match(html, /<h3 class="study-md-h">一、一句话看懂本周状态<\/h3>/);
         assert.match(html, /<ul>/);
         assert.match(html, /<ol>/);
     });
@@ -345,16 +349,16 @@ describe('buildReportNarrativePrompt & buildRuleBasedReportNarrative', () => {
         assert.match(prompt, /\[P1042\] 矩阵边界求和/);
         assert.match(prompt, /二维数组边界与前缀和专项/);
 
-        // 纯规则报告包含同样真实的数字、考前冲刺建议和具体题目
+        // 纯规则报告包含同样真实的数字、家长配合建议与孩子可执行目标
         assert.match(narrative, /陈明轩/);
-        assert.match(narrative, /\*\*26 题\*\*/);
+        assert.match(narrative, /\*\*26 道题\*\*/);
         assert.match(narrative, /\*\*70%\*\*/);
         assert.match(narrative, /\*\*68%\*\*/);
-        assert.match(narrative, /\*\*2 个\*\*高频核心/);
+        assert.match(narrative, /\*\*2 个\*\*考试高频重点/);
         assert.match(narrative, /边界特判 \/ 数据溢出/);
         assert.match(narrative, /`P1042` 矩阵边界求和/);
         assert.match(narrative, /二维数组边界与前缀和专项/);
-        assert.match(narrative, /距离考试仅剩 \*\*18 天\*\*/);
+        assert.match(narrative, /考前倒计时 18 天/);
     });
 });
 

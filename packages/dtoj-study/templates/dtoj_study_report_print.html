@@ -359,24 +359,29 @@
 
     <section class="kpi-grid" aria-label="核心学情数据">
       <div class="kpi-box">
-        <div class="kpi-box__label">本期新过题</div>
+        <div class="kpi-box__label">本期独立做对</div>
         <div class="kpi-box__val">{{ m.periodSolvedCount }} 题</div>
-        <div class="kpi-box__sub">编程 {{ m.periodCodeSolved }} · 理论 {{ m.periodTheorySolved }}</div>
+        <div class="kpi-box__sub">上机编程 {{ m.periodCodeSolved }} · 理论知识 {{ m.periodTheorySolved }}</div>
       </div>
       <div class="kpi-box">
-        <div class="kpi-box__label">错题新增 / 掌握</div>
+        <div class="kpi-box__label">难点发现 / 学会</div>
         <div class="kpi-box__val">+{{ m.periodMistakeAdded }} / ✓{{ m.periodMistakeMastered }}</div>
-        <div class="kpi-box__sub">当前活跃错题 {{ m.totalActiveMistakes }} 道</div>
+        <div class="kpi-box__sub">{% if m.totalActiveMistakes > 0 %}当前错题本在册 {{ m.totalActiveMistakes }} 道{% else %}当前错题本无积压{% endif %}</div>
       </div>
       <div class="kpi-box">
-        <div class="kpi-box__label">错题综合掌握率</div>
+        <div class="kpi-box__label">错题消化进度</div>
+        {% if m.totalActiveMistakes > 0 %}
         <div class="kpi-box__val">{{ m.overallMasteryRate }}%</div>
-        <div class="kpi-box__sub">未掌握 {{ m.currentUnmastered }} · 待巩固 {{ m.currentConsolidating }} · 待验收 {{ m.currentPendingReview }}</div>
+        <div class="kpi-box__sub">待订正 {{ m.currentUnmastered }} · 巩固中 {{ m.currentConsolidating }} · 等把关 {{ m.currentPendingReview }}</div>
+        {% else %}
+        <div class="kpi-box__val" style="font-size:17px; color:#1f7a53;">暂无积压</div>
+        <div class="kpi-box__sub">当前错题本清爽，状态良好</div>
+        {% endif %}
       </div>
       <div class="kpi-box">
-        <div class="kpi-box__label">考纲覆盖进度</div>
+        <div class="kpi-box__label">备考目标与进度</div>
         <div class="kpi-box__val">{% if m.syllabusCoveragePct is number %}{{ m.syllabusCoveragePct }}%{% else %}未配置{% endif %}</div>
-        <div class="kpi-box__sub">{% if m.syllabusCoveragePct is number %}高频缺口 {{ m.hotspotGapCount }} 章{% else %}待设定考级目标{% endif %}</div>
+        <div class="kpi-box__sub">{% if m.syllabusCoveragePct is number %}{% if m.hotspotGapCount > 0 %}重点章节待补齐 {{ m.hotspotGapCount }} 章{% else %}重点章节推进稳健{% endif %}{% else %}待设定考级目标{% endif %}</div>
       </div>
     </section>
 
@@ -390,18 +395,18 @@
     </section>
     {% endif %}
 
-    <section class="sec--flow" aria-label="阶段学情综合评述">
-      <h2 class="sec-title">一、阶段学情综合评述</h2>
+    <section class="sec--flow" aria-label="家长一分钟看懂">
+      <h2 class="sec-title">上半部分 · 家长一分钟看懂</h2>
       <div class="study-md">{{ report.summaryHtml | safe }}</div>
     </section>
 
-    <section class="two-col" aria-label="薄弱知识点与高频错因">
+    <section class="two-col" aria-label="孩子重点加强与错因">
       <div>
-        <h2 class="sec-title">二、薄弱知识点 TOP</h2>
+        <h2 class="sec-title">下半部分 · 重点加强板块</h2>
         {% if m.topWeakTopics and m.topWeakTopics.length %}
         <table class="ptable">
           <thead>
-            <tr><th>知识点</th><th>未掌握</th><th>待巩固</th><th>薄弱率</th></tr>
+            <tr><th>知识板块</th><th>待订正</th><th>巩固中</th></tr>
           </thead>
           <tbody>
             {% for wt in m.topWeakTopics %}
@@ -409,18 +414,17 @@
               <td><strong>{{ wt.label }}</strong></td>
               <td>{{ wt.unmastered }}</td>
               <td>{{ wt.consolidating }}</td>
-              <td>{{ wt.weakRate }}%</td>
             </tr>
             {% endfor %}
           </tbody>
         </table>
         {% else %}
-        <p style="margin:0; font-size:12.5px; color:#526375;">暂无显著薄弱知识点积压。</p>
+        <p style="margin:0; font-size:12.5px; color:#526375;">暂无显著需要集中加强的板块，保持节奏即可。</p>
         {% endif %}
       </div>
 
       <div>
-        <h2 class="sec-title">三、高频错因归类</h2>
+        <h2 class="sec-title">常见丢分原因与提醒</h2>
         {% if m.topErrorReasons and m.topErrorReasons.length %}
         <table class="ptable">
           <thead>

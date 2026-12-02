@@ -22,9 +22,11 @@ import {
     generateStudyReport,
     getAiQuotaStatus,
     getCachedMistakeDiagnosis,
+    getStudyReportAiStatus,
     getStudyReportDetail,
     getStudyReportDoc,
     listUserReports,
+    retryStudyReportAi,
     saveReportTeacherRemark,
 } from './reportStore';
 import {
@@ -131,6 +133,8 @@ const FLASH_OK_MAP: Record<string, string> = {
     template_applied: '班级规划模板已下发。',
     ai_diagnosed: 'AI 启发式错因诊断已生成。',
     report_generated: '阶段学情报告已生成并存档。',
+    report_generated_async: '学情报告已秒速存档！AI 教练正在后台为您润色家长易懂版评述，完成后将自动更新。',
+    report_ai_retrying: '已重新启动 AI 评述润色，完成后页面将自动更新。',
     report_generated_fallback: '阶段学情报告已存档（AI 暂不可用或额度不足，已自动使用规则引擎生成完整评述）。',
     report_remark_saved: '教师寄语已保存到该学情报告。',
     report_deleted: '学情报告已删除。',
@@ -1426,7 +1430,11 @@ class DtojStudyReportGenerateHandler extends DtojPageHandler {
                 target.uidQuery,
             );
             const detailUrl = this.url('dtoj_study_report_detail', { id: res.report._id.toHexString() });
-            const okKey = res.report.aiStatus === 'fallback' ? 'report_generated_fallback' : 'report_generated';
+            const okKey = res.report.aiStatus === 'generating'
+                ? 'report_generated_async'
+                : res.report.aiStatus === 'fallback'
+                    ? 'report_generated_fallback'
+                    : 'report_generated';
             this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, ok: okKey });
         } catch (err) {
             logger.warn('generateStudyReport failed: %o', err);
@@ -1459,6 +1467,7 @@ class DtojStudyReportDetailHandler extends DtojPageHandler {
             shell,
             report,
             canEditRemark: canTeacherAct,
+            canRetryAi: doc.uid === this.user._id || canTeacherAct,
             canDelete: doc.uid === this.user._id || canTeacherAct,
             flashOk,
             flashErr,
@@ -1510,6 +1519,43 @@ class DtojStudyReportRemarkHandler extends DtojPageHandler {
             logger.warn('saveReportTeacherRemark failed: %o', err);
             this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: 'action_failed' });
         }
+    }
+}
+
+/** 13g. 查询学情报告 AI 润色状态（JSON 轮询） `/study/reports/:id/status` */
+class DtojStudyReportStatusHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async get(domainId: string, id: ObjectId) {
+        const doc = await getStudyReportDoc(domainId, id);
+        if (!doc) throw new NotFoundError('StudyReport');
+        await resolveStudentTarget(this, doc.uid);
+        const status = await getStudyReportAiStatus(domainId, id);
+        if (!status) throw new NotFoundError('StudyReport');
+        this.response.body = status;
+    }
+}
+
+/** 13h. 重新触发报告 AI 评述润色 `/study/reports/:id/retry-ai` */
+class DtojStudyReportRetryAiHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getStudyReportDoc(domainId, id);
+        if (!doc) throw new NotFoundError('StudyReport');
+        const isOwner = doc.uid === this.user._id;
+        const isTeacher = await canActAsTeacherFor(domainId, this.user, doc.uid);
+        if (!isOwner && !isTeacher) throw new ForbiddenError();
+
+        const uidParam = isOwner ? undefined : doc.uid;
+        const detailUrl = this.url('dtoj_study_report_detail', { id: id.toHexString() });
+        const res = await retryStudyReportAi(domainId, id, {
+            uid: this.user._id,
+            isTeacher: canManageGroups(this.user),
+        });
+        if (!res.started && res.reason === 'quota_exceeded') {
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: 'ai_quota_exceeded' });
+            return;
+        }
+        this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, ok: 'report_ai_retrying' });
     }
 }
 
@@ -1595,6 +1641,8 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_reports', '/study/reports', DtojStudyReportsHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_generate', '/study/reports/generate', DtojStudyReportGenerateHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_print', '/study/reports/:id/print', DtojStudyReportPrintHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_status', '/study/reports/:id/status', DtojStudyReportStatusHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_retry_ai', '/study/reports/:id/retry-ai', DtojStudyReportRetryAiHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_remark', '/study/reports/:id/remark', DtojStudyReportRemarkHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_delete', '/study/reports/:id/delete', DtojStudyReportDeleteHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_detail', '/study/reports/:id', DtojStudyReportDetailHandler, PRIV.PRIV_USER_PROFILE);

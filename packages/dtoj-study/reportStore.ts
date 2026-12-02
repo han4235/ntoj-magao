@@ -71,10 +71,11 @@ declare module 'hydrooj' {
 }
 
 const logger = new Logger('dtoj-study-report-store');
-const DEFAULT_AI_TIMEOUT_MS = 90_000;
+const DEFAULT_AI_TIMEOUT_MS = 120_000;
 const MAX_REPORT_LIST_LIMIT = 30;
 const MAX_HIGHLIGHT_MISTAKES = 6;
 const MAX_TEACHER_REMARK_CHARS = 1000;
+const inflightReportAi = new Set<string>();
 
 type UrlBuilder = Pick<Handler, 'url'>;
 
@@ -118,8 +119,65 @@ function toTimestampMs(value: unknown): number {
 
 function aiStatusLabelOf(aiStatus: StudyReportDoc['aiStatus']): string {
     if (aiStatus === 'ai') return 'AI 评述';
+    if (aiStatus === 'generating') return 'AI 润色中';
     if (aiStatus === 'fallback') return '规则兜底';
     return '规则引擎';
+}
+
+function formatFriendlyAiError(err: unknown): string {
+    const raw = (err instanceof Error ? err.message : String(err || '')).trim();
+    if (!raw) return 'AI 服务暂时不可用，已展示规则版完整报告';
+    if (/超时|timeout|aborted/i.test(raw)) return 'AI 服务响应超时（>120s），已自动展示规则版，可随时点击「重新生成 AI 评述」';
+    if (/ECONNREFUSED|fetch failed|ENOTFOUND|network/i.test(raw)) return '暂时无法连接到 AI 服务，请稍后重试';
+    return raw.slice(0, 180);
+}
+
+/** 后台异步执行 AI 学情评述润色，避免阻塞 HTTP 请求或触发网关超时。 */
+function dispatchReportAiRefresh(
+    domainId: string,
+    reportId: ObjectId,
+    snapshot: StudyReportMetricsSnapshot,
+    actor: { uid: number; isTeacher: boolean },
+    quotaDayKey: string,
+): void {
+    const key = `${domainId}:${reportId.toHexString()}`;
+    if (inflightReportAi.has(key)) return;
+    inflightReportAi.add(key);
+
+    void (async () => {
+        try {
+            const prompt = buildReportNarrativePrompt(snapshot);
+            const aiText = await callAiWithTimeout(prompt, DEFAULT_AI_TIMEOUT_MS);
+            await reportColl().updateOne(
+                { _id: reportId, domainId },
+                {
+                    $set: {
+                        aiStatus: 'ai',
+                        aiSummaryMarkdown: aiText,
+                        aiError: '',
+                        updatedAt: new Date(),
+                    },
+                },
+            );
+            if (!actor.isTeacher) {
+                await consumeAiQuota(domainId, actor.uid, quotaDayKey);
+            }
+        } catch (err) {
+            logger.warn('generateStudyReport async AI call failed, falling back to rule narrative: %o', err);
+            await reportColl().updateOne(
+                { _id: reportId, domainId },
+                {
+                    $set: {
+                        aiStatus: 'fallback',
+                        aiError: formatFriendlyAiError(err),
+                        updatedAt: new Date(),
+                    },
+                },
+            ).catch(() => undefined);
+        } finally {
+            inflightReportAi.delete(key);
+        }
+    })();
 }
 
 /** 从题目原始 content 中提取中文（或首个可用语言）纯 Markdown 文本。 */
@@ -484,9 +542,11 @@ export async function listUserReports(
             planBadge: snap.planBadge || '',
             aiStatus: doc.aiStatus,
             aiStatusLabel: aiStatusLabelOf(doc.aiStatus),
+            aiError: doc.aiError || '',
             periodSolvedCount: Number(snap.periodSolvedCount || 0),
             periodMistakeAdded: Number(snap.periodMistakeAdded || 0),
             periodMistakeMastered: Number(snap.periodMistakeMastered || 0),
+            totalActiveMistakes: Number(snap.totalActiveMistakes || 0),
             overallMasteryRate: Number(snap.overallMasteryRate || 0),
             hasTeacherRemark: Boolean((doc.teacherRemark || '').trim()),
             generatedByName: userNameOf(udict, doc.generatedBy),
@@ -703,33 +763,26 @@ export async function generateStudyReport(
         recommendedDirections,
     };
 
-    // 始终生成规则引擎版本作为基线或降级兜底
+    // 始终先生成家长友好的规则引擎版本作为秒出基线；启用 AI 时后台异步润色，避免请求超时
     const ruleMd = buildRuleBasedReportNarrative(snapshot);
     let aiStatus: StudyReportDoc['aiStatus'] = 'rule';
-    let aiSummaryMarkdown = ruleMd;
-    let quotaUsed = false;
+    let aiError = '';
+    const aiSummaryMarkdown = ruleMd;
+    const quotaUsed = false;
     let aiFallbackReason: string | undefined;
+    let shouldDispatchAi = false;
+    let quotaDayKey = utc8DateKey();
 
     if (options.withAi !== false) {
         const quota = await getAiQuotaStatus(domainId, actor.uid, actor.isTeacher);
+        quotaDayKey = quota.dayKey;
         if (!actor.isTeacher && quota.remaining <= 0) {
             aiStatus = 'fallback';
             aiFallbackReason = 'quota_exceeded';
+            aiError = `今日 AI 额度已用完（学生每日 ${quota.limit} 次），已生成规则版完整报告`;
         } else {
-            try {
-                const prompt = buildReportNarrativePrompt(snapshot);
-                const aiText = await callAiWithTimeout(prompt, DEFAULT_AI_TIMEOUT_MS);
-                aiStatus = 'ai';
-                aiSummaryMarkdown = aiText;
-                if (!actor.isTeacher) {
-                    await consumeAiQuota(domainId, actor.uid, quota.dayKey);
-                    quotaUsed = true;
-                }
-            } catch (err) {
-                logger.warn('generateStudyReport AI call failed, falling back to rule narrative: %o', err);
-                aiStatus = 'fallback';
-                aiFallbackReason = (err instanceof Error && err.message) ? err.message : 'ai_unavailable';
-            }
+            aiStatus = 'generating';
+            shouldDispatchAi = true;
         }
     }
 
@@ -745,6 +798,7 @@ export async function generateStudyReport(
         generatedBy: actor.uid,
         generatedByRole: actor.role,
         aiStatus,
+        ...(aiError ? { aiError } : {}),
         metricsSnapshot: snapshot,
         aiSummaryMarkdown,
         teacherRemark: '',
@@ -753,7 +807,61 @@ export async function generateStudyReport(
     };
 
     await reportColl().insertOne(report);
+    if (shouldDispatchAi) {
+        dispatchReportAiRefresh(domainId, report._id, snapshot, actor, quotaDayKey);
+    }
     return { report, quotaUsed, aiFallbackReason };
+}
+
+/** 在已有报告快照上重新触发后台 AI 评述润色（无需删除重来）。 */
+export async function retryStudyReportAi(
+    domainId: string,
+    reportId: ObjectId,
+    actor: { uid: number; isTeacher: boolean },
+): Promise<{ started: boolean; reason?: 'not_found' | 'quota_exceeded' | 'already_generating' }> {
+    const doc = await getStudyReportDoc(domainId, reportId);
+    if (!doc) return { started: false, reason: 'not_found' };
+
+    const key = `${domainId}:${reportId.toHexString()}`;
+    if (doc.aiStatus === 'generating' && inflightReportAi.has(key)) {
+        return { started: false, reason: 'already_generating' };
+    }
+
+    const quota = await getAiQuotaStatus(domainId, actor.uid, actor.isTeacher);
+    if (!actor.isTeacher && quota.remaining <= 0) {
+        return { started: false, reason: 'quota_exceeded' };
+    }
+
+    await reportColl().updateOne(
+        { _id: reportId, domainId },
+        {
+            $set: {
+                aiStatus: 'generating',
+                aiError: '',
+                updatedAt: new Date(),
+            },
+        },
+    );
+    dispatchReportAiRefresh(domainId, reportId, doc.metricsSnapshot, actor, quota.dayKey);
+    return { started: true };
+}
+
+/** 查询报告 AI 润色实时状态（供详情页前端轻量轮询）。 */
+export async function getStudyReportAiStatus(
+    domainId: string,
+    reportId: ObjectId,
+): Promise<{ aiStatus: StudyReportDoc['aiStatus']; aiStatusLabel: string; aiError: string } | null> {
+    await ensureReportIndexes();
+    const doc = await reportColl().findOne(
+        { _id: reportId, domainId },
+        { projection: { aiStatus: 1, aiError: 1 } },
+    );
+    if (!doc) return null;
+    return {
+        aiStatus: doc.aiStatus,
+        aiStatusLabel: aiStatusLabelOf(doc.aiStatus),
+        aiError: doc.aiError || '',
+    };
 }
 
 /** 按 ID 读取阶段学情报告原始文档。 */
@@ -808,6 +916,7 @@ export async function getStudyReportDetail(
         periodRangeText: `${doc.metricsSnapshot.periodStartText} ~ ${doc.metricsSnapshot.periodEndText}`,
         aiStatus: doc.aiStatus,
         aiStatusLabel: aiStatusLabelOf(doc.aiStatus),
+        aiError: doc.aiError || '',
         metrics: doc.metricsSnapshot,
         summaryMarkdown: doc.aiSummaryMarkdown || '',
         summaryHtml: renderSafeMarkdownHtml(doc.aiSummaryMarkdown || ''),
@@ -819,6 +928,8 @@ export async function getStudyReportDetail(
         createdAtText: formatStudyDateTime(doc.createdAt),
         detailUrl: `${handler.url('dtoj_study_report_detail', { id })}${uidQuery}`,
         printUrl: `${handler.url('dtoj_study_report_print', { id })}${uidQuery}`,
+        statusUrl: `${handler.url('dtoj_study_report_status', { id })}${uidQuery}`,
+        retryAiUrl: `${handler.url('dtoj_study_report_retry_ai', { id })}${uidQuery}`,
         backListUrl: `${handler.url('dtoj_study_reports')}${uidQuery}`,
         problemUrlMap,
         mistakeUrlMap,

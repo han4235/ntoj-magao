@@ -941,6 +941,8 @@ export interface StudyReportMetricsSnapshot {
     recommendedDirections: StudyReportDirectionSnapshot[];
 }
 
+export type StudyReportAiStatus = 'ai' | 'rule' | 'fallback' | 'generating';
+
 export interface StudyReportDoc {
     _id: ObjectId;
     domainId: string;
@@ -951,7 +953,8 @@ export interface StudyReportDoc {
     periodEnd: Date;
     generatedBy: number;
     generatedByRole: 'student' | 'teacher';
-    aiStatus: 'ai' | 'rule' | 'fallback';
+    aiStatus: StudyReportAiStatus;
+    aiError?: string;
     metricsSnapshot: StudyReportMetricsSnapshot;
     aiSummaryMarkdown: string;
     teacherRemark: string;
@@ -966,11 +969,13 @@ export interface StudyReportListItem {
     periodLabel: string;
     periodRangeText: string;
     planBadge: string;
-    aiStatus: 'ai' | 'rule' | 'fallback';
+    aiStatus: StudyReportAiStatus;
     aiStatusLabel: string;
+    aiError: string;
     periodSolvedCount: number;
     periodMistakeAdded: number;
     periodMistakeMastered: number;
+    totalActiveMistakes: number;
     overallMasteryRate: number;
     hasTeacherRemark: boolean;
     generatedByName: string;
@@ -984,8 +989,9 @@ export interface StudyReportDetailView {
     uid: number;
     periodLabel: string;
     periodRangeText: string;
-    aiStatus: 'ai' | 'rule' | 'fallback';
+    aiStatus: StudyReportAiStatus;
     aiStatusLabel: string;
+    aiError: string;
     metrics: StudyReportMetricsSnapshot;
     summaryMarkdown: string;
     summaryHtml: string;
@@ -997,6 +1003,8 @@ export interface StudyReportDetailView {
     createdAtText: string;
     detailUrl: string;
     printUrl: string;
+    statusUrl: string;
+    retryAiUrl: string;
     backListUrl: string;
     problemUrlMap: Record<number, string>;
     mistakeUrlMap: Record<string, string>;

@@ -107,6 +107,8 @@
         <div class="study-report-card__badges">
           {% if r.aiStatus == 'ai' %}
           <span class="study-badge study-badge--ai">{{ r.aiStatusLabel }}</span>
+          {% elif r.aiStatus == 'generating' %}
+          <span class="study-badge study-badge--generating">{{ r.aiStatusLabel }}…</span>
           {% elif r.aiStatus == 'fallback' %}
           <span class="study-badge study-badge--fallback">{{ r.aiStatusLabel }}</span>
           {% else %}
@@ -120,20 +122,20 @@
 
       <div class="study-report-stats">
         <div class="study-report-stat">
-          <span class="study-report-stat__label">本期新过题</span>
+          <span class="study-report-stat__label">本期独立做对</span>
           <span class="study-report-stat__val study-report-stat__val--accent">{{ r.periodSolvedCount }}</span>
         </div>
         <div class="study-report-stat">
-          <span class="study-report-stat__label">新增错题</span>
+          <span class="study-report-stat__label">本期遇到难点</span>
           <span class="study-report-stat__val study-report-stat__val--warn">{{ r.periodMistakeAdded }}</span>
         </div>
         <div class="study-report-stat">
-          <span class="study-report-stat__label">已掌握</span>
+          <span class="study-report-stat__label">已彻底学会</span>
           <span class="study-report-stat__val study-report-stat__val--mastered">{{ r.periodMistakeMastered }}</span>
         </div>
         <div class="study-report-stat">
-          <span class="study-report-stat__label">综合掌握率</span>
-          <span class="study-report-stat__val">{{ r.overallMasteryRate }}%</span>
+          <span class="study-report-stat__label">错题消化进度</span>
+          <span class="study-report-stat__val">{% if r.totalActiveMistakes > 0 %}{{ r.overallMasteryRate }}%{% else %}暂无积压{% endif %}</span>
         </div>
       </div>
 

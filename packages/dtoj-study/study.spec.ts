@@ -10,6 +10,7 @@ import {
     computeStatusAfterOwnAttempt,
     extractObjectiveMistakes,
     extractProblemMeta,
+    extractSpecificTopicTags,
     filterMistakesForPlan,
     findLaterFixAcRecord,
     formatCleanProblemTitle,
@@ -17,6 +18,7 @@ import {
     formatObjectiveAnswer,
     groupMistakes,
     inferProblemLanguageTrack,
+    isCandidateLevelAllowed,
     isLanguageCompatibleCandidate,
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
@@ -26,6 +28,7 @@ import {
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
+    selectBatchFromQualityPool,
     shouldAutoCaptureProgramming,
     summarizeFailedCases,
     TEACHER_ALL_GROUPS_VALUE,
@@ -972,5 +975,39 @@ describe('overview stats, grouping, and failed case summary', () => {
             findLaterFixAcRecord('6b02c47eec4e2968a0cf086d', STATUS.STATUS_ACCEPTED, [acRec]),
             null,
         );
+    });
+
+    it('locks consolidation matching to fine-grained topic tags without downgrading GESP level and loops inside quality pool', () => {
+        // P4062 寻找倍数：必须剔除「基础语法」「C++」「GESP三级」，严格锁定「数组遍历与统计」
+        const p4062 = { tag: ['数组遍历与统计', '基础语法', 'GESP三级', 'C++', 'GESP'] };
+        const extracted = extractSpecificTopicTags(p4062);
+        assert.equal(extracted.isStrict, true);
+        assert.deepEqual(extracted.primaryTags, ['数组遍历与统计']);
+
+        // 三级错题严禁降级退化到二级（如数位拆解）或一级，允许同三级及无级别通用同考点题，拒绝六级过跨级
+        assert.deepEqual(isCandidateLevelAllowed(['3'], ['2']), { allowed: false, exact: false });
+        assert.deepEqual(isCandidateLevelAllowed(['3'], ['1']), { allowed: false, exact: false });
+        assert.deepEqual(isCandidateLevelAllowed(['3'], ['3']), { allowed: true, exact: true });
+        assert.deepEqual(isCandidateLevelAllowed(['3'], []), { allowed: true, exact: false });
+        assert.deepEqual(isCandidateLevelAllowed(['3'], ['6']), { allowed: false, exact: false });
+
+        // 高质量池仅 2 道未 AC 题时，换一批坚守这 2 道不退化并标记 exhausted=true
+        const smallPoolRes = selectBatchFromQualityPool([301, 302], [301, 302], [301, 302], 2);
+        assert.deepEqual(smallPoolRes.pids, [301, 302]);
+        assert.equal(smallPoolRes.exhausted, true);
+
+        // 高质量池有 5 道未 AC 题时，在池内顺位循环 [1,2] -> [3,4] -> [5,1] -> [2,3]，永不滑落池外
+        const pool = [301, 302, 303, 304, 305];
+        const b1 = selectBatchFromQualityPool(pool, [301, 302], [301, 302], 2);
+        assert.deepEqual(b1.pids, [303, 304]);
+        assert.equal(b1.exhausted, false);
+
+        const b2 = selectBatchFromQualityPool(pool, b1.pids, b1.nextSeenPids, 2);
+        assert.deepEqual(b2.pids, [305, 301]);
+        assert.equal(b2.exhausted, false);
+
+        const b3 = selectBatchFromQualityPool(pool, b2.pids, b2.nextSeenPids, 2);
+        assert.deepEqual(b3.pids, [302, 303]);
+        assert.equal(b3.exhausted, false);
     });
 });

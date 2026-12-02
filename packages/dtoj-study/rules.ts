@@ -1404,3 +1404,150 @@ export function findLaterFixAcRecord<T extends { _id: { toHexString(): string; g
     }
     return null;
 }
+
+/** 过于宽泛的大类/语言标签：只要题目本身带有更细粒度的考点标签，严禁靠这些标签去全库拉无关题。 */
+const BROAD_MATCHER_TAGS = new Set([
+    '基础语法', '语法', '入门', '基础', '基础算法', '算法', '模拟', '简单模拟', '枚举', '暴力枚举',
+    '综合', '综合应用', '数据结构', '数学', '竞赛', '普及', '提高', '省选', 'noi', 'noip',
+    'c++', 'cpp', 'python', 'scratch', 'gesp', '官方真题', '真题', '模拟题', '练习题', '作业题',
+]);
+
+/**
+ * 提取题目的核心细粒度考点标签（用于迁移巩固题检索）：
+ * 1. 优先路线图章节名（如「数组遍历与统计」「图形输出」「数位拆解」）；
+ * 2. 其次为其他细粒度知识点标签（剔除「基础语法」「C++」「GESP三级」等宽泛/形式标签）；
+ * 3. 仅当题目完全没有任何细粒度标签时，才退回非噪音宽泛标签。
+ */
+export function extractSpecificTopicTags(pdoc: any): { primaryTags: string[]; isStrict: boolean } {
+    const rawTags: string[] = Array.isArray(pdoc?.tag)
+        ? pdoc.tag.map((t: unknown) => String(t ?? '').trim()).filter(Boolean)
+        : [];
+    const roadmapTags: string[] = [];
+    const specificTags: string[] = [];
+    const fallbackTags: string[] = [];
+    const seen = new Set<string>();
+
+    for (const tag of rawTags) {
+        const lower = tag.toLowerCase();
+        if (seen.has(lower)) continue;
+        seen.add(lower);
+
+        if (GESP_TAG_RE.test(tag) || isNoiseKnowledgeTag(tag)) continue;
+
+        if (chapterGespLevel(tag)) {
+            roadmapTags.push(tag);
+        } else if (!BROAD_MATCHER_TAGS.has(lower)) {
+            specificTags.push(tag);
+        } else {
+            fallbackTags.push(tag);
+        }
+    }
+
+    if (roadmapTags.length > 0 || specificTags.length > 0) {
+        return { primaryTags: [...roadmapTags, ...specificTags], isStrict: true };
+    }
+    return { primaryTags: fallbackTags, isStrict: false };
+}
+
+/**
+ * 校验候选题的 GESP 级别是否允许作为原题的迁移巩固题（严禁降级退化）：
+ * - 若原题有明确 GESP 数字级别（如三级），严格拒绝明显更低级别（如一级/二级）的候选题，
+ *   同时也避免跨度过大（不超过原题级别 + 1）；
+ * - 候选题未标 GESP 级别（通用同考点题）允许进入低优先级备选层；
+ * - 若原题本身无 GESP 级别，则不加级别限制。
+ */
+export function isCandidateLevelAllowed(sourceLevels: string[], candLevels: string[]): { allowed: boolean; exact: boolean } {
+    const srcNums = (sourceLevels || [])
+        .map((lv) => Number(normalizeGespLevelCode(lv)))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 8);
+    if (!srcNums.length) {
+        return { allowed: true, exact: false };
+    }
+    const minSrc = Math.min(...srcNums);
+    const maxSrc = Math.max(...srcNums);
+
+    const candNums = (candLevels || [])
+        .map((lv) => Number(normalizeGespLevelCode(lv)))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 8);
+    if (!candNums.length) {
+        // 通用无考级标签题允许作为非同级备选（仅在同级池不足时补位）
+        return { allowed: true, exact: false };
+    }
+
+    const exact = candNums.some((c) => srcNums.includes(c));
+    if (exact) return { allowed: true, exact: true };
+
+    // 严禁降级到比原题更低的级别（例如三级错题绝不推二级/一级）；向上最多允许 +1 级
+    const hasValidNonDowngrade = candNums.some((c) => c >= minSrc && c <= maxSrc + 1);
+    return { allowed: hasValidNonDowngrade, exact: false };
+}
+
+/**
+ * 在已锁定的高质量未 AC 候选池内做无退化轮换：
+ * - 优先取池中尚未看过（不在 seenPids ∪ prevPids）的前 limit 题；
+ * - 若池总数 <= limit，说明同考点同级别未 AC 题已全部展示，原样返回并标记 exhausted=true（绝不退化）；
+ * - 若池总数 > limit 且未看题耗尽，在池内自动重置一轮并避开当前展示的 prevPids。
+ */
+export function selectBatchFromQualityPool(
+    poolPids: number[],
+    prevPids: number[],
+    seenPids: number[],
+    limit: number,
+): { pids: number[]; nextSeenPids: number[]; exhausted: boolean } {
+    const cleanPool: number[] = [];
+    const seenInPool = new Set<number>();
+    for (const pid of poolPids || []) {
+        if (Number.isSafeInteger(pid) && pid > 0 && !seenInPool.has(pid)) {
+            seenInPool.add(pid);
+            cleanPool.push(pid);
+        }
+    }
+    if (!cleanPool.length) {
+        return { pids: [], nextSeenPids: [], exhausted: true };
+    }
+
+    const k = Math.max(1, limit);
+    if (cleanPool.length <= k) {
+        const next = cleanPool.slice(0, k);
+        return {
+            pids: next,
+            nextSeenPids: next,
+            exhausted: true,
+        };
+    }
+
+    const prevSet = new Set(prevPids || []);
+    const historySet = new Set([...(seenPids || []), ...(prevPids || [])]);
+    const unseen = cleanPool.filter((pid) => !historySet.has(pid));
+
+    if (unseen.length >= k) {
+        const next = unseen.slice(0, k);
+        return {
+            pids: next,
+            nextSeenPids: mergeConsolidationSeenPids(prevPids, seenPids, next, false),
+            exhausted: false,
+        };
+    }
+
+    // 未看题不足 k 道时：先拿剩余未看题，再用池中排除 prevPids 后的头部补齐，并开启新一轮 seenPids
+    const next = [...unseen];
+    const nextSet = new Set(next);
+    for (const pid of cleanPool) {
+        if (next.length >= k) break;
+        if (nextSet.has(pid) || prevSet.has(pid)) continue;
+        next.push(pid);
+        nextSet.add(pid);
+    }
+    for (const pid of cleanPool) {
+        if (next.length >= k) break;
+        if (nextSet.has(pid)) continue;
+        next.push(pid);
+        nextSet.add(pid);
+    }
+
+    return {
+        pids: next,
+        nextSeenPids: mergeConsolidationSeenPids(prevPids, [], next, true),
+        exhausted: false,
+    };
+}

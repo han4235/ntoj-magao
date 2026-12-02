@@ -23,7 +23,7 @@ import {
 import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homeworkGrading';
 import { chapterGespLevel, gespLevelLabel } from '../dtoj-training/data';
-import { matchConsolidationProblems } from './matcher';
+import { matchConsolidationBatch, matchConsolidationProblems } from './matcher';
 import {
     buildConsolidationRefreshExcludes,
     computeOverviewStats,
@@ -1250,13 +1250,15 @@ export async function updateConsolidationPids(
     mode: 'refresh' | 'custom',
     rawPids?: string,
     actorIsTeacher = false,
-): Promise<{ pids: number[] }> {
+): Promise<{ pids: number[]; exhausted?: boolean; poolSize?: number }> {
     const doc = await mistakeColl().findOne({ _id: mistakeId, domainId });
     if (!doc) throw new NotFoundError('Mistake');
 
     const now = new Date();
     let pids: number[] = [];
     let nextSeenPids: number[] | null = null;
+    let exhausted = false;
+    let poolSize = 0;
 
     if (mode === 'custom') {
         pids = await resolveProblemTokens(domainId, rawPids || '', doc.pid);
@@ -1268,20 +1270,24 @@ export async function updateConsolidationPids(
         if (!pdoc) throw new NotFoundError('Problem');
         const prevPids = doc.consolidation?.pids || [];
         const existingSeenPids = doc.consolidation?.seenPids || [];
-        const historyExcludes = buildConsolidationRefreshExcludes(doc.pid, prevPids, existingSeenPids);
+        const meta = extractProblemMeta(pdoc);
+        const primaryPlan = await db.collection(STUDY_PLAN_COLL).findOne(
+            { domainId, uid: doc.uid, active: true },
+            { sort: { isPrimary: -1, updatedAt: -1 }, projection: { examTrack: 1, examLevel: 1 } },
+        ).catch(() => null);
 
-        let cycleReset = false;
-        pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, historyExcludes);
-        if (!pids.length) {
-            // 全部符合条件的候选已完整轮换一圈：自动开启新一轮，但仍先排除当前正在展示的 prevPids 避免原地重复
-            cycleReset = true;
-            pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid, ...prevPids]);
-        }
-        if (!pids.length) {
-            // 题库中该考点合适题总数仅剩当前这批时，兜底仅排除原题本身
-            pids = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid]);
-        }
-        nextSeenPids = mergeConsolidationSeenPids(prevPids, existingSeenPids, pids, cycleReset);
+        const batch = await matchConsolidationBatch(domainId, doc.uid, pdoc, meta, {
+            limit: MIGRATION_TARGET_COUNT,
+            excludePids: [doc.pid],
+            prevPids,
+            seenPids: existingSeenPids,
+            targetExamTrack: primaryPlan?.examTrack,
+            targetExamLevel: primaryPlan?.examLevel,
+        });
+        pids = batch.pids;
+        nextSeenPids = batch.nextSeenPids;
+        exhausted = batch.exhausted;
+        poolSize = batch.poolSize;
     }
 
     await mistakeColl().updateOne(
@@ -1296,7 +1302,7 @@ export async function updateConsolidationPids(
             },
         },
     );
-    return { pids };
+    return { pids, exhausted, poolSize };
 }
 
 /** 教师验收错题掌握状态（确认掌握 / 退回重新巩固）。 */

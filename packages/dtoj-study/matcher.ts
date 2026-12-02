@@ -3,10 +3,13 @@ import { getProblemRatingSummaries, problemPassRate } from '../dtoj-ui/problemRa
 import { familyRelation } from '../dtoj-ui/problemTag';
 import {
     extractProblemMeta,
+    extractSpecificTopicTags,
     inferProblemLanguageTrack,
+    isCandidateLevelAllowed,
     isLanguageCompatibleCandidate,
     isObjectiveProblem,
     parseObjectiveConfig,
+    selectBatchFromQualityPool,
 } from './rules';
 import { MIGRATION_TARGET_COUNT } from './types';
 import { resolveExamDifficultyBand } from './syllabus';
@@ -102,14 +105,30 @@ async function queryCandidates(
         .toArray();
 }
 
-/** 为错题自动匹配巩固迁移练习题（排除已 AC 题、原题及指定排除题）。 */
-export async function matchConsolidationProblems(
+export interface MatchConsolidationResult {
+    pids: number[];
+    nextSeenPids: number[];
+    exhausted: boolean;
+    poolSize: number;
+}
+
+/**
+ * 为错题匹配高质量同考点同级别巩固题，并在锁定池内轮换（绝不为了换一批而降级或跨考点退化）。
+ */
+export async function matchConsolidationBatch(
     domainId: string,
     uid: number,
     sourcePdoc: any,
     meta: ProblemStudyMeta,
-    options?: { limit?: number; excludePids?: number[]; targetExamTrack?: ExamTrack; targetExamLevel?: string },
-): Promise<number[]> {
+    options?: {
+        limit?: number;
+        excludePids?: number[];
+        prevPids?: number[];
+        seenPids?: number[];
+        targetExamTrack?: ExamTrack;
+        targetExamLevel?: string;
+    },
+): Promise<MatchConsolidationResult> {
     const limit = Math.max(1, options?.limit ?? MIGRATION_TARGET_COUNT);
 
     const solvedPids = uid
@@ -120,15 +139,18 @@ export async function matchConsolidationProblems(
         }) as number[]
         : [];
 
-    const excludeSet = new Set<number>();
+    const hardExcludeSet = new Set<number>();
     for (const pid of solvedPids) {
-        if (Number.isSafeInteger(pid) && pid > 0) excludeSet.add(pid);
+        if (Number.isSafeInteger(pid) && pid > 0) hardExcludeSet.add(pid);
     }
     const sourceDocId = Number(sourcePdoc?.docId);
-    if (Number.isSafeInteger(sourceDocId) && sourceDocId > 0) excludeSet.add(sourceDocId);
+    if (Number.isSafeInteger(sourceDocId) && sourceDocId > 0) hardExcludeSet.add(sourceDocId);
     for (const pid of options?.excludePids || []) {
-        if (Number.isSafeInteger(pid) && pid > 0) excludeSet.add(pid);
+        if (Number.isSafeInteger(pid) && pid > 0) hardExcludeSet.add(pid);
     }
+
+    const prevPids = (options?.prevPids || []).filter((p) => Number.isSafeInteger(p) && p > 0);
+    const seenPids = (options?.seenPids || []).filter((p) => Number.isSafeInteger(p) && p > 0);
 
     const sourceTags = meaningfulTags(sourcePdoc);
     const sourceTagSet = normalizedTagSet(sourceTags);
@@ -143,7 +165,7 @@ export async function matchConsolidationProblems(
     const isCompatibleProgramming = (doc: any) => !isObjectiveProblem(doc) && isLanguageCompatibleCandidate(targetLanguage, doc);
 
     const collected: any[] = [];
-    const seenDocIds = new Set<number>(excludeSet);
+    const seenDocIds = new Set<number>(hardExcludeSet);
     const appendUnique = (docs: any[], predicate: (doc: any) => boolean) => {
         for (const doc of docs) {
             const id = Number(doc?.docId);
@@ -165,55 +187,67 @@ export async function matchConsolidationProblems(
                 { 'config.type': 'objective' },
             ],
         };
-        if (sourceTags.length) {
+        const { primaryTags } = extractSpecificTopicTags(sourcePdoc);
+        const queryTags = primaryTags.length ? primaryTags : sourceTags;
+        if (queryTags.length) {
             const focused = await queryCandidates(domainId, {
                 ...objectiveFilter,
                 ...buildExcludeFilter(),
-                tag: { $in: sourceTags },
+                tag: { $in: queryTags },
             }, CANDIDATE_LIMIT);
             appendUnique(focused, isCompatibleObjective);
         }
-        if (collected.length < Math.max(limit * 6, 30)) {
+        if (collected.length < Math.max(limit * 4, 16) && sourceTags.length) {
             const broader = await queryCandidates(domainId, {
                 ...objectiveFilter,
                 ...buildExcludeFilter(),
+                tag: { $in: sourceTags },
             }, CANDIDATE_LIMIT - collected.length);
             appendUnique(broader, isCompatibleObjective);
         }
 
-        if (!collected.length) return [];
+        if (!collected.length) {
+            return { pids: [], nextSeenPids: [], exhausted: true, poolSize: 0 };
+        }
 
-        const scored = collected.map((cand) => {
-            const candMeta = extractProblemMeta(cand);
-            const candTagSet = normalizedTagSet(meaningfulTags(cand));
-            const topicMatch = (meta.theoryTopic && candMeta.theoryTopic === meta.theoryTopic) ? 1 : 0;
-            const gespScore = computeGespScore(meta.gespLevels, candMeta.gespLevels);
-            const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
-            const tagOverlap = computeTagOverlapScore(sourceTagSet, candTagSet);
-            const passScore = computePassRateScore(cand);
-            const answerCount = Object.keys(parseObjectiveConfig(cand.config).answers).length;
-            // 巩固练习优先匹配精炼的单题/小题组，而非整套 25 题大卷
-            const conciseBonus = answerCount >= 1 && answerCount <= 5 ? 0.35 : 0;
+        const scored = collected
+            .map((cand) => {
+                const candMeta = extractProblemMeta(cand);
+                const levelCheck = isCandidateLevelAllowed(meta.gespLevels, candMeta.gespLevels);
+                if (!levelCheck.allowed) return null;
+                const candTagSet = normalizedTagSet(meaningfulTags(cand));
+                const topicMatch = (meta.theoryTopic && candMeta.theoryTopic === meta.theoryTopic) ? 1 : 0;
+                const gespScore = computeGespScore(meta.gespLevels, candMeta.gespLevels);
+                const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
+                const tagOverlap = computeTagOverlapScore(sourceTagSet, candTagSet);
+                const passScore = computePassRateScore(cand);
+                const answerCount = Object.keys(parseObjectiveConfig(cand.config).answers).length;
+                const conciseBonus = answerCount >= 1 && answerCount <= 5 ? 0.35 : 0;
 
-            const score = topicMatch * 4.0
-                + gespScore * 2.5
-                + familyScore * 1.5
-                + tagOverlap * 1.5
-                + passScore * 0.3
-                + conciseBonus;
+                const score = topicMatch * 4.0
+                    + gespScore * 2.5
+                    + familyScore * 1.5
+                    + tagOverlap * 1.5
+                    + passScore * 0.3
+                    + conciseBonus;
 
-            return {
-                docId: Number(cand.docId),
-                score,
-                nAccept: Number(cand.nAccept) || 0,
-            };
-        });
+                return {
+                    docId: Number(cand.docId),
+                    exact: levelCheck.exact,
+                    score,
+                    nAccept: Number(cand.nAccept) || 0,
+                };
+            })
+            .filter((item): item is NonNullable<typeof item> => item !== null);
 
-        scored.sort((a, b) => b.score - a.score || b.nAccept - a.nAccept || a.docId - b.docId);
-        return scored.slice(0, limit).map((item) => item.docId);
+        scored.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || b.nAccept - a.nAccept || a.docId - b.docId);
+        const exactPool = scored.filter((item) => item.exact);
+        const lockedPool = (exactPool.length >= limit ? exactPool : scored).map((item) => item.docId);
+        const rotated = selectBatchFromQualityPool(lockedPool, prevPids, seenPids, limit);
+        return { ...rotated, poolSize: lockedPool.length };
     }
 
-    // 编程题模式：严格要求命中同知识点标签（不再全库无标签凑数），同时结合错题难度与 GESP 真题难度边界
+    // 编程题模式：锁死细粒度考点（剔除「基础语法」「C++」「GESP」等宽泛标签）+ 原题 GESP 级别不降级保护
     const nonObjectiveFilter = {
         hidden: false,
         config: { $not: OBJECTIVE_CONFIG_RE },
@@ -221,7 +255,15 @@ export async function matchConsolidationProblems(
     };
     const isProgrammingDoc = isCompatibleProgramming;
     const diff = meta.difficulty || Number(sourcePdoc?.difficulty) || 0;
-    const examBand = resolveExamDifficultyBand(options?.targetExamTrack, options?.targetExamLevel);
+
+    // 若原题自身带有明确的 GESP 级别（如 GESP三级），优先使用原题级别对应的真题难度区间，避免被低级规划压低
+    const sourceNumericLevels = meta.gespLevels
+        .map((lv) => Number(lv))
+        .filter((n) => Number.isInteger(n) && n >= 1 && n <= 8);
+    const sourceLevelBand = sourceNumericLevels.length
+        ? resolveExamDifficultyBand('GESP', String(Math.max(...sourceNumericLevels)))
+        : null;
+    const examBand = sourceLevelBand || resolveExamDifficultyBand(options?.targetExamTrack, options?.targetExamLevel);
 
     const resolveDiffWindow = () => {
         let minDiff = diff > 0 ? Math.max(1, diff - 1) : (examBand?.min || 1);
@@ -237,29 +279,32 @@ export async function matchConsolidationProblems(
         return { minDiff, maxDiff };
     };
 
-    if (sourceTags.length) {
+    const { primaryTags } = extractSpecificTopicTags(sourcePdoc);
+    if (primaryTags.length) {
         const { minDiff, maxDiff } = resolveDiffWindow();
         const tagMatched = await queryCandidates(domainId, {
             ...nonObjectiveFilter,
             ...buildExcludeFilter(),
-            tag: { $in: sourceTags },
+            tag: { $in: primaryTags },
             ...(diff > 0 || examBand ? { difficulty: { $gte: minDiff, $lte: maxDiff } } : {}),
         }, CANDIDATE_LIMIT);
         appendUnique(tagMatched, isProgrammingDoc);
 
-        // 若严格难度窗口内同标签题较少，在 GESP 硬边界内适度放宽错题难度窗口，但绝不放开标签约束
+        // 若严格难度窗口内同考点题较少，在同级真题难度区间内放宽单题难度差，绝不放开细粒度考点标签约束
         if (collected.length < Math.max(limit * 2, 6) && examBand) {
             const bandMatched = await queryCandidates(domainId, {
                 ...nonObjectiveFilter,
                 ...buildExcludeFilter(),
-                tag: { $in: sourceTags },
+                tag: { $in: primaryTags },
                 difficulty: { $gte: examBand.min, $lte: examBand.max },
             }, CANDIDATE_LIMIT - collected.length);
             appendUnique(bandMatched, isProgrammingDoc);
         }
     }
 
-    if (!collected.length) return [];
+    if (!collected.length) {
+        return { pids: [], nextSeenPids: [], exhausted: true, poolSize: 0 };
+    }
 
     let ratings: Record<number, { count: number; overall: number }> = {};
     try {
@@ -272,45 +317,76 @@ export async function matchConsolidationProblems(
         ? ratedValues.reduce((sum, row) => sum + row.overall, 0) / ratedValues.length
         : 3.6;
 
-    const targetGespLevels = examBand?.gespLevel
-        ? [...new Set([examBand.gespLevel, ...meta.gespLevels])]
-        : meta.gespLevels;
+    const primaryTagSet = normalizedTagSet(primaryTags);
+    const targetGespLevels = meta.gespLevels.length
+        ? meta.gespLevels
+        : (examBand?.gespLevel ? [examBand.gespLevel] : []);
     const refDiff = diff > 0
         ? (examBand ? clamp(diff, examBand.min, examBand.max) : diff)
         : (examBand?.preferred || 0);
 
-    const scored = collected.map((cand) => {
-        const candMeta = extractProblemMeta(cand);
-        const candTagSet = normalizedTagSet(meaningfulTags(cand));
-        const candDiff = candMeta.difficulty;
+    const scored = collected
+        .map((cand) => {
+            const candMeta = extractProblemMeta(cand);
+            const levelCheck = isCandidateLevelAllowed(meta.gespLevels, candMeta.gespLevels);
+            // 严禁三级错题退化到二级/一级，也避免跨高多级
+            if (!levelCheck.allowed) return null;
 
-        const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
-        const tagOverlap = computeTagOverlapScore(sourceTagSet, candTagSet);
-        const gespScore = computeGespScore(targetGespLevels, candMeta.gespLevels);
-        const diffScore = (refDiff > 0 && candDiff > 0)
-            ? Math.exp(-((candDiff - refDiff) ** 2) / (2 * 0.75 ** 2))
-            : 0.35;
-        const passScore = computePassRateScore(cand);
+            const candTagSet = normalizedTagSet(meaningfulTags(cand));
+            const candDiff = candMeta.difficulty;
 
-        const summary = ratings[Number(cand.docId)];
-        const count = summary?.count || 0;
-        const overall = summary?.overall || 0;
-        const qualityScore = clamp(((overall * count) + ratingPrior * 3) / (count + 3) / 5, 0, 1);
+            const primaryOverlap = computeTagOverlapScore(primaryTagSet, candTagSet);
+            const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
+            const tagOverlap = computeTagOverlapScore(sourceTagSet, candTagSet);
+            const gespScore = computeGespScore(targetGespLevels, candMeta.gespLevels);
+            const diffScore = (refDiff > 0 && candDiff > 0)
+                ? Math.exp(-((candDiff - refDiff) ** 2) / (2 * 0.75 ** 2))
+                : 0.35;
+            const passScore = computePassRateScore(cand);
 
-        const score = tagOverlap * 0.32
-            + familyScore * 0.24
-            + diffScore * 0.20
-            + gespScore * 0.16
-            + passScore * 0.04
-            + qualityScore * 0.04;
+            const summary = ratings[Number(cand.docId)];
+            const count = summary?.count || 0;
+            const overall = summary?.overall || 0;
+            const qualityScore = clamp(((overall * count) + ratingPrior * 3) / (count + 3) / 5, 0, 1);
 
-        return {
-            docId: Number(cand.docId),
-            score,
-            nAccept: Number(cand.nAccept) || 0,
-        };
-    });
+            const score = primaryOverlap * 0.34
+                + tagOverlap * 0.14
+                + familyScore * 0.16
+                + diffScore * 0.18
+                + gespScore * 0.12
+                + passScore * 0.03
+                + qualityScore * 0.03;
 
-    scored.sort((a, b) => b.score - a.score || b.nAccept - a.nAccept || a.docId - b.docId);
-    return scored.slice(0, limit).map((item) => item.docId);
+            return {
+                docId: Number(cand.docId),
+                exact: levelCheck.exact,
+                score,
+                nAccept: Number(cand.nAccept) || 0,
+            };
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+
+    if (!scored.length) {
+        return { pids: [], nextSeenPids: [], exhausted: true, poolSize: 0 };
+    }
+
+    scored.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || b.nAccept - a.nAccept || a.docId - b.docId);
+
+    // 若同考点 + 完全同级别的未 AC 题已足够构成高质量池（>= limit），则严格锁定在该池内轮换，绝不滑落到无级别或低质量尾池
+    const exactPool = scored.filter((item) => item.exact);
+    const lockedPool = (exactPool.length >= limit ? exactPool : scored).map((item) => item.docId);
+    const rotated = selectBatchFromQualityPool(lockedPool, prevPids, seenPids, limit);
+    return { ...rotated, poolSize: lockedPool.length };
+}
+
+/** 为错题自动匹配巩固迁移练习题（兼容调用：直接返回推荐题号数组）。 */
+export async function matchConsolidationProblems(
+    domainId: string,
+    uid: number,
+    sourcePdoc: any,
+    meta: ProblemStudyMeta,
+    options?: { limit?: number; excludePids?: number[]; targetExamTrack?: ExamTrack; targetExamLevel?: string },
+): Promise<number[]> {
+    const res = await matchConsolidationBatch(domainId, uid, sourcePdoc, meta, options);
+    return res.pids;
 }

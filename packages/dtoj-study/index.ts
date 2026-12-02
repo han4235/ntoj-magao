@@ -116,6 +116,7 @@ const FLASH_OK_MAP: Record<string, string> = {
     annotated: '错因标签、文件夹与复盘笔记已保存。',
     teacher_note: '教师批注已添加。',
     consolidation_refreshed: '已重新为你匹配同考点迁移巩固题。',
+    consolidation_pool_exhausted: '当前考点同级别未 AC 题已全部展示（不降级推荐），请先完成当前巩固题或由老师手动指定。',
     consolidation_updated: '已更新该错题的迁移巩固题。',
     verified_confirm: '已确认掌握，错题进入已掌握状态。',
     verified_reject: '已打回至待巩固状态，并更新了迁移巩固题。',
@@ -814,16 +815,21 @@ class DtojStudyMistakeConsolidationHandler extends DtojPageHandler {
         const detailUrl = this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
 
         try {
-            await updateConsolidationPids(
+            const res = await updateConsolidationPids(
                 domainId,
                 id,
                 mode,
                 String(body.pids ?? body.customPids ?? ''),
                 isTeacher,
             );
+            const okKey = mode === 'custom'
+                ? 'consolidation_updated'
+                : res.exhausted
+                    ? 'consolidation_pool_exhausted'
+                    : 'consolidation_refreshed';
             this.response.redirect = withQueryParams(detailUrl, {
                 uid: uidParam,
-                ok: mode === 'custom' ? 'consolidation_updated' : 'consolidation_refreshed',
+                ok: okKey,
             });
         } catch (err) {
             const errKey = err instanceof ValidationError ? 'invalid_pids' : 'action_failed';

@@ -18,13 +18,17 @@ import {
     formatObjectiveAnswer,
     groupMistakes,
     inferProblemLanguageTrack,
+    inferTheoryTopicHintsFromQuestion,
     isCandidateLevelAllowed,
+    isCleanTheorySingleProblem,
     isLanguageCompatibleCandidate,
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
     isObjectiveProblem,
+    isSameObjectiveQuestionText,
     mergeConsolidationSeenPids,
     parseObjectiveConfig,
+    resolveObjectiveSubMistakeStates,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
@@ -1009,5 +1013,101 @@ describe('overview stats, grouping, and failed case summary', () => {
         const b3 = selectBatchFromQualityPool(pool, b2.pids, b2.nextSeenPids, 2);
         assert.deepEqual(b3.pids, [302, 303]);
         assert.equal(b3.exhausted, false);
+    });
+
+    it('extracts objective sub-mistakes from wrong record and advances fixed items to consolidating', () => {
+        const makeRid = (hex: string, ts: number) => ({
+            toHexString: () => hex,
+            getTimestamp: () => new Date(ts),
+        });
+        const pdoc = {
+            title: '韩老师 · 数制表示与计算机编码（理论试卷）',
+            content: '1. 题目一\n\n2. 题目二\n\n3. 题目三\n',
+            config: "type: objective\nanswers:\n  '1': ['A', 2]\n  '2': ['B', 2]\n  '3': ['C', 2]\n",
+        };
+        const wrongRec = {
+            _id: makeRid('6afeeedf1cd3d9a8753fc9e3', Date.parse('2026-11-19T12:43:11Z')),
+            status: STATUS.STATUS_WRONG_ANSWER,
+            code: "'1': A\n'2': D\n'3': A\n",
+        };
+        const partialFixRec = {
+            _id: makeRid('6aff00001cd3d9a8753fc9e4', Date.parse('2026-11-19T13:00:00Z')),
+            status: STATUS.STATUS_WRONG_ANSWER,
+            code: "'1': A\n'2': B\n'3': A\n",
+        };
+        const fullAcRec = {
+            _id: makeRid('6b001aecfbf36b00518078e5', Date.parse('2026-11-20T10:03:24Z')),
+            status: STATUS.STATUS_ACCEPTED,
+            code: "'1': A\n'2': B\n'3': C\n",
+        };
+
+        // 仅部分改对：第 2 题进入待巩固，第 3 题仍为未掌握
+        const partialRes = resolveObjectiveSubMistakeStates(pdoc, wrongRec, [partialFixRec]);
+        assert.deepEqual(
+            partialRes.items.map((i) => [i.sub.answerKey, i.status, i.fixAcRec?._id.toHexString() || null]),
+            [
+                ['2', 'consolidating', '6aff00001cd3d9a8753fc9e4'],
+                ['3', 'unmastered', null],
+            ],
+        );
+
+        // 后续整卷满分 AC：当时错的第 2、3 题均拆出且自动进入待巩固
+        const fullRes = resolveObjectiveSubMistakeStates(pdoc, wrongRec, [partialFixRec, fullAcRec]);
+        assert.deepEqual(
+            fullRes.items.map((i) => [i.sub.answerKey, i.status, i.fixAcRec?._id.toHexString() || null]),
+            [
+                ['2', 'consolidating', '6b001aecfbf36b00518078e5'],
+                ['3', 'consolidating', '6b001aecfbf36b00518078e5'],
+            ],
+        );
+    });
+
+    it('recognizes theory specialization single problems, infers topics from question preview, and avoids duplicate original question', () => {
+        // 识别 G3T / GPY2T 题号前缀的 GESP 级别与语言轨道
+        const cppSpecSingle = {
+            pid: 'G3T02-Q005',
+            title: '补码表示范围（2025年6月认证·第6题）',
+            tag: ['数制表示与计算机编码'],
+            config: "type: objective\nanswers:\n  '1': ['B', 2]\n",
+            content: '在一个特定的计算机系统中，假如 unsigned int 类型需要占用 2 个字节的存储空间，则最大值为？',
+        };
+        const pySpecSingle = {
+            pid: 'GPY2T01-Q001',
+            title: '流程图基本符号',
+            tag: ['计算机基础与流程图'],
+            config: "type: objective\nanswers:\n  '1': ['A', 2]\n",
+        };
+        const bigPaper = {
+            pid: 'G3T02-PAPER',
+            config: "type: objective\nanswers:\n  '1': ['A', 2]\n  '2': ['B', 2]\n",
+        };
+        const tempHwq = {
+            pid: 'hwq1402q2',
+            config: "type: objective\nanswers:\n  '1': ['A', 2]\n",
+        };
+
+        assert.deepEqual(extractProblemMeta(cppSpecSingle).gespLevels, ['3']);
+        assert.equal(inferProblemLanguageTrack(cppSpecSingle), 'cpp');
+        assert.deepEqual(extractProblemMeta(pySpecSingle).gespLevels, ['2']);
+        assert.equal(inferProblemLanguageTrack(pySpecSingle), 'python');
+
+        assert.deepEqual(isCleanTheorySingleProblem(cppSpecSingle), { ok: true, isStandardSpec: true, answerCount: 1 });
+        assert.equal(isCleanTheorySingleProblem(bigPaper).ok, false);
+        assert.equal(isCleanTheorySingleProblem(tempHwq).ok, false);
+
+        // 综合真题卷小题题干反推理论专项考点
+        assert.ok(inferTheoryTopicHintsFromQuestion('计算机中的 2 KB 等于多少 bit（）').includes('数制表示与计算机编码'));
+        assert.ok(inferTheoryTopicHintsFromQuestion('下面关于按位异或运算符 ^ 的说法正确的是').includes('位运算与位掩码'));
+        assert.ok(inferTheoryTopicHintsFromQuestion('下列哪种排序算法是稳定的？').includes('排序算法与稳定性'));
+
+        // 原题题干防重：避免把同一道真题单题推回给原题本身
+        assert.equal(
+            isSameObjectiveQuestionText('第6题 在一个特定的计算机系统中，假如 unsigned int 类型需要占用 2 个字节的存储空间', cppSpecSingle),
+            true,
+        );
+        assert.equal(
+            isSameObjectiveQuestionText('计算机中的 2 KB 等于多少 bit（）', cppSpecSingle),
+            false,
+        );
     });
 });

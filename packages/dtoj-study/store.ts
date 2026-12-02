@@ -42,6 +42,7 @@ import {
     mergeConsolidationSeenPids,
     normalizeGespLevelCode,
     parseObjectiveConfig,
+    resolveObjectiveSubMistakeStates,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
@@ -254,6 +255,7 @@ async function safeMatchConsolidation(
     uid: number,
     pdoc: any,
     excludePids: number[],
+    extra?: { questionPreview?: string; theoryTopic?: string },
 ): Promise<number[]> {
     try {
         const meta = extractProblemMeta(pdoc);
@@ -266,6 +268,8 @@ async function safeMatchConsolidation(
             excludePids,
             targetExamTrack: primaryPlan?.examTrack,
             targetExamLevel: primaryPlan?.examLevel,
+            questionPreview: extra?.questionPreview,
+            theoryTopic: extra?.theoryTopic,
         });
     } catch (err) {
         logger.warn('matchConsolidationProblems failed for pid=%s uid=%s: %o', pdoc?.docId, uid, err);
@@ -557,7 +561,15 @@ export async function ensureUserBackfill(
             if (!pdoc) continue;
 
             const kind = detectProblemKind(pdoc);
-            // 理论题如果已经按小题收录了该题，不再重复插入整卷占位条
+            const metaInfo = extractProblemMeta(pdoc);
+            const ridObj = toObjectId(review.rid);
+            const pidRecords = recordsByPid.get(review.pid) || [];
+            const wrongRec = ridObj
+                ? (pidRecords.find((r) => r._id.toHexString() === ridObj.toHexString())
+                    || await RecordModel.coll.findOne({ domainId, _id: ridObj }))
+                : undefined;
+
+            // 理论试卷：始终尝试从错误提交记录拆出具体错题小题，并检查后续是否已答对推进至「待巩固」
             if (kind === 'objective') {
                 const prefix = `obj:${review.pid}:`;
                 let hasSubMistake = false;
@@ -568,18 +580,105 @@ export async function ensureUserBackfill(
                     }
                 }
                 if (hasSubMistake) continue;
+
+                const laterRecs = ridObj
+                    ? pidRecords.filter((r) => !INTERIM_JUDGE_STATUSES.has(r.status) && r._id.toHexString() > ridObj.toHexString())
+                    : [];
+                const resolvedObj = resolveObjectiveSubMistakeStates(pdoc, wrongRec, laterRecs);
+
+                if (resolvedObj.items.length > 0) {
+                    for (const entry of resolvedObj.items) {
+                        const subKey = entry.sub.answerKey;
+                        const subMistakeKey = buildMistakeKey('objective', review.pid, subKey);
+                        if (seenKeys.has(subMistakeKey)) continue;
+                        seenKeys.add(subMistakeKey);
+
+                        const fixAcRid = entry.fixAcRec ? entry.fixAcRec._id : undefined;
+                        const fixedAt = entry.fixAcRec
+                            ? (entry.fixAcRec.judgeAt instanceof Date ? entry.fixAcRec.judgeAt : entry.fixAcRec._id.getTimestamp())
+                            : undefined;
+
+                        toInsert.push({
+                            _id: new ObjectId(),
+                            domainId,
+                            uid,
+                            mistakeKey: subMistakeKey,
+                            kind: 'objective',
+                            pid: review.pid,
+                            subKey,
+                            questionNumber: entry.sub.questionNumber,
+                            questionPreview: entry.sub.preview,
+                            source: 'homework',
+                            status: entry.status,
+                            archived: false,
+                            wrongCount: 1,
+                            relapseCount: 0,
+                            lastStatus: STATUS.STATUS_WRONG_ANSWER,
+                            firstWrongRid: ridObj,
+                            lastWrongRid: ridObj,
+                            fixAcRid,
+                            fixedAt,
+                            wrongAnswer: entry.sub.studentAnswer,
+                            correctAnswer: entry.sub.correctAnswer,
+                            errorReasons: [],
+                            folders: [],
+                            studentNote: '',
+                            teacherNotes: [],
+                            consolidation: emptyConsolidation(),
+                            tagFamilies: metaInfo.tagFamilies,
+                            gespLevels: metaInfo.gespLevels,
+                            theoryTopic: metaInfo.theoryTopic,
+                            difficulty: metaInfo.difficulty,
+                            createdAt: ridObj ? ridObj.getTimestamp() : (review.createdAt instanceof Date ? review.createdAt : now),
+                            updatedAt: fixedAt || (review.updatedAt instanceof Date ? review.updatedAt : now),
+                        });
+                    }
+                    continue;
+                }
+
+                // 极端情况拆不出小题时才保留兜底占位，但同样按后续是否整卷 AC 判定状态
+                const mistakeKey = buildMistakeKey('objective', review.pid);
+                if (seenKeys.has(mistakeKey)) continue;
+                seenKeys.add(mistakeKey);
+                const wholeFix = resolvedObj.wholePaperFixedBy;
+                const wholeFixAt = wholeFix
+                    ? (wholeFix.judgeAt instanceof Date ? wholeFix.judgeAt : wholeFix._id.getTimestamp())
+                    : undefined;
+                toInsert.push({
+                    _id: new ObjectId(),
+                    domainId,
+                    uid,
+                    mistakeKey,
+                    kind: 'objective',
+                    pid: review.pid,
+                    source: 'homework',
+                    status: wholeFix ? 'consolidating' : 'unmastered',
+                    archived: false,
+                    wrongCount: 1,
+                    relapseCount: 0,
+                    firstWrongRid: ridObj,
+                    lastWrongRid: ridObj,
+                    fixAcRid: wholeFix?._id,
+                    fixedAt: wholeFixAt,
+                    errorReasons: [],
+                    folders: [],
+                    studentNote: '',
+                    teacherNotes: [],
+                    consolidation: emptyConsolidation(),
+                    tagFamilies: metaInfo.tagFamilies,
+                    gespLevels: metaInfo.gespLevels,
+                    theoryTopic: metaInfo.theoryTopic,
+                    difficulty: metaInfo.difficulty,
+                    createdAt: review.createdAt instanceof Date ? review.createdAt : now,
+                    updatedAt: wholeFixAt || (review.updatedAt instanceof Date ? review.updatedAt : now),
+                });
+                continue;
             }
 
             const mistakeKey = buildMistakeKey(kind, review.pid);
             if (seenKeys.has(mistakeKey)) continue;
             seenKeys.add(mistakeKey);
 
-            const metaInfo = extractProblemMeta(pdoc);
-            const ridObj = toObjectId(review.rid);
-            const pidRecords = recordsByPid.get(review.pid) || [];
-            const wrongRec = ridObj
-                ? pidRecords.find((r) => r._id.toHexString() === ridObj.toHexString())
-                : undefined;
             const acRecords = pidRecords.filter((r) => r.status === STATUS.STATUS_ACCEPTED);
             const laterFixAc = (kind === 'code' && ridObj)
                 ? findLaterFixAcRecord(ridObj.toHexString(), wrongRec?.status, acRecords)
@@ -1008,8 +1107,95 @@ export async function handleHomeworkReviewed(payload: HomeworkReviewedPayload): 
     if (!pdoc) return;
 
     const kind = detectProblemKind(pdoc, Boolean(payload.isArtwork));
-    const mistakeKey = buildMistakeKey(kind, pid);
     const meta = extractProblemMeta(pdoc);
+
+    // 理论试卷被作业批改退回时：从对应的错误提交记录拆出真实做错的小题，避免产生无小题空壳记录
+    if (kind === 'objective' && ridObj) {
+        const wrongRec = await RecordModel.coll.findOne({ domainId, _id: ridObj });
+        const laterRecs = await RecordModel.coll
+            .find({ domainId, uid, pid, _id: { $gt: ridObj } })
+            .sort({ _id: 1 })
+            .toArray();
+        const resolvedObj = resolveObjectiveSubMistakeStates(
+            pdoc,
+            wrongRec,
+            laterRecs.filter((r) => !INTERIM_JUDGE_STATUSES.has(r.status)),
+        );
+        if (resolvedObj.items.length > 0) {
+            for (const entry of resolvedObj.items) {
+                const subKey = entry.sub.answerKey;
+                const subMistakeKey = buildMistakeKey('objective', pid, subKey);
+                const fixAcRid = entry.fixAcRec ? entry.fixAcRec._id : undefined;
+                const fixedAt = entry.fixAcRec
+                    ? (entry.fixAcRec.judgeAt instanceof Date ? entry.fixAcRec.judgeAt : entry.fixAcRec._id.getTimestamp())
+                    : undefined;
+                const existingSub = await mistakeColl().findOne({ domainId, uid, mistakeKey: subMistakeKey });
+                if (!existingSub) {
+                    await mistakeColl().updateOne(
+                        { domainId, uid, mistakeKey: subMistakeKey },
+                        {
+                            $setOnInsert: {
+                                _id: new ObjectId(),
+                                domainId,
+                                uid,
+                                mistakeKey: subMistakeKey,
+                                kind: 'objective',
+                                pid,
+                                subKey,
+                                questionNumber: entry.sub.questionNumber,
+                                questionPreview: entry.sub.preview,
+                                source: 'homework',
+                                status: entry.status,
+                                archived: false,
+                                wrongCount: 1,
+                                relapseCount: 0,
+                                lastStatus: STATUS.STATUS_WRONG_ANSWER,
+                                firstWrongRid: ridObj,
+                                lastWrongRid: ridObj,
+                                fixAcRid,
+                                fixedAt,
+                                wrongAnswer: entry.sub.studentAnswer,
+                                correctAnswer: entry.sub.correctAnswer,
+                                errorReasons: [],
+                                folders: [],
+                                studentNote: '',
+                                teacherNotes: [],
+                                consolidation: emptyConsolidation(),
+                                tagFamilies: meta.tagFamilies,
+                                gespLevels: meta.gespLevels,
+                                theoryTopic: meta.theoryTopic,
+                                difficulty: meta.difficulty,
+                                createdAt: now,
+                                updatedAt: fixedAt || now,
+                            },
+                        },
+                        { upsert: true },
+                    );
+                } else {
+                    await mistakeColl().updateOne(
+                        { _id: existingSub._id },
+                        {
+                            $set: {
+                                source: 'homework',
+                                status: entry.status,
+                                archived: false,
+                                lastWrongRid: ridObj,
+                                ...(fixAcRid ? { fixAcRid, fixedAt } : {}),
+                                wrongAnswer: entry.sub.studentAnswer,
+                                correctAnswer: entry.sub.correctAnswer,
+                                updatedAt: now,
+                            },
+                        },
+                    );
+                }
+            }
+            // 移除历史可能遗留的无小题空壳占位条
+            await mistakeColl().deleteOne({ domainId, uid, mistakeKey: buildMistakeKey('objective', pid), subKey: { $exists: false } });
+            return;
+        }
+    }
+
+    const mistakeKey = buildMistakeKey(kind, pid);
     const existing = await mistakeColl().findOne({ domainId, uid, mistakeKey });
 
     if (!existing) {
@@ -1283,6 +1469,8 @@ export async function updateConsolidationPids(
             seenPids: existingSeenPids,
             targetExamTrack: primaryPlan?.examTrack,
             targetExamLevel: primaryPlan?.examLevel,
+            questionPreview: doc.questionPreview,
+            theoryTopic: doc.theoryTopic,
         });
         pids = batch.pids;
         nextSeenPids = batch.nextSeenPids;
@@ -1618,6 +1806,205 @@ async function reconcileUnmasteredCodeMistakes(
     }
 }
 
+/**
+ * 轻量校准存量理论试卷错题（两类）：
+ * 1. 无 subKey 的历史整卷空壳占位条（如作业退回产生的 p:<pid>）：从 lastWrongRid 拆出真实做错的小题，
+ *    结合后续提交判定「未掌握/待巩固」，写入真实小题并清理空壳；
+ * 2. 带有 subKey 但仍停留在「未掌握」的理论小题：若后续已有整卷 AC 或该小题已答对，自动推进为「待巩固」。
+ */
+async function reconcileObjectiveMistakes(
+    domainId: string,
+    uid: number,
+    docs: StudyMistakeDoc[],
+): Promise<void> {
+    const shellDocs = docs.filter(
+        (d) => !d.archived && d.kind === 'objective' && !d.subKey && d.lastWrongRid instanceof ObjectId,
+    );
+    const unmasteredSubDocs = docs.filter(
+        (d) => !d.archived && d.kind === 'objective' && Boolean(d.subKey) && d.status === 'unmastered' && d.lastWrongRid instanceof ObjectId,
+    );
+    if (!shellDocs.length && !unmasteredSubDocs.length) return;
+
+    const involvedPids = [...new Set(
+        [...shellDocs, ...unmasteredSubDocs]
+            .map((d) => d.pid)
+            .filter((p) => Number.isSafeInteger(p) && p > 0),
+    )];
+    const allWrongRids = [...shellDocs, ...unmasteredSubDocs].map((d) => d.lastWrongRid!).filter(Boolean);
+    if (!involvedPids.length || !allWrongRids.length) return;
+
+    const minWrongRid = allWrongRids.reduce((min, cur) => (cur.toHexString() < min.toHexString() ? cur : min));
+
+    // 必须用 ProblemModel.getMulti + 显式 projection 保留 raw config（answers）
+    const [pdocsRaw, allRecs] = await Promise.all([
+        ProblemModel.getMulti(
+            domainId,
+            { docId: { $in: involvedPids } },
+            [...ProblemModel.PROJECTION_PUBLIC, 'config'] as any,
+        ).toArray(),
+        RecordModel.coll
+            .find({
+                domainId,
+                uid,
+                pid: { $in: involvedPids },
+                _id: { $gte: minWrongRid },
+            })
+            .sort({ _id: 1 })
+            .project({ _id: 1, pid: 1, status: 1, code: 1, testCases: 1, judgeAt: 1 })
+            .toArray(),
+    ]);
+
+    const pdocByPid = new Map<number, any>(pdocsRaw.map((p: any) => [Number(p.docId), p]));
+    const recsByPid = new Map<number, any[]>();
+    for (const r of allRecs) {
+        if (INTERIM_JUDGE_STATUSES.has(r.status)) continue;
+        const pid = Number(r.pid);
+        const list = recsByPid.get(pid);
+        if (list) list.push(r);
+        else recsByPid.set(pid, [r]);
+    }
+
+    const now = new Date();
+    const existingKeys = new Set<string>(docs.map((d) => d.mistakeKey));
+    const removedShellIds = new Set<string>();
+    const newlyInserted: StudyMistakeDoc[] = [];
+
+    // 1. 升级无小题整卷空壳占位条为真实错题小题
+    for (const shell of shellDocs) {
+        const pdoc = pdocByPid.get(shell.pid);
+        if (!pdoc) continue;
+        const wrongHex = shell.lastWrongRid!.toHexString();
+        const pidRecs = recsByPid.get(shell.pid) || [];
+        const wrongRec = pidRecs.find((r) => r._id.toHexString() === wrongHex);
+        const laterRecs = pidRecs.filter((r) => r._id.toHexString() > wrongHex);
+        const resolved = resolveObjectiveSubMistakeStates(pdoc, wrongRec, laterRecs);
+
+        if (resolved.items.length > 0) {
+            const metaInfo = extractProblemMeta(pdoc);
+            const batchInsert: StudyMistakeDoc[] = [];
+            for (const entry of resolved.items) {
+                const subKey = entry.sub.answerKey;
+                const subMistakeKey = buildMistakeKey('objective', shell.pid, subKey);
+                if (existingKeys.has(subMistakeKey)) continue;
+                existingKeys.add(subMistakeKey);
+
+                const fixAcRid = entry.fixAcRec ? entry.fixAcRec._id : undefined;
+                const fixedAt = entry.fixAcRec
+                    ? (entry.fixAcRec.judgeAt instanceof Date ? entry.fixAcRec.judgeAt : entry.fixAcRec._id.getTimestamp())
+                    : undefined;
+
+                batchInsert.push({
+                    _id: new ObjectId(),
+                    domainId,
+                    uid,
+                    mistakeKey: subMistakeKey,
+                    kind: 'objective',
+                    pid: shell.pid,
+                    subKey,
+                    questionNumber: entry.sub.questionNumber,
+                    questionPreview: entry.sub.preview,
+                    source: shell.source,
+                    status: entry.status,
+                    archived: false,
+                    wrongCount: shell.wrongCount || 1,
+                    relapseCount: shell.relapseCount || 0,
+                    lastStatus: STATUS.STATUS_WRONG_ANSWER,
+                    firstWrongRid: shell.firstWrongRid || shell.lastWrongRid,
+                    lastWrongRid: shell.lastWrongRid,
+                    fixAcRid,
+                    fixedAt,
+                    wrongAnswer: entry.sub.studentAnswer,
+                    correctAnswer: entry.sub.correctAnswer,
+                    errorReasons: shell.errorReasons || [],
+                    folders: shell.folders || [],
+                    studentNote: shell.studentNote || '',
+                    teacherNotes: shell.teacherNotes || [],
+                    consolidation: emptyConsolidation(),
+                    tagFamilies: metaInfo.tagFamilies.length ? metaInfo.tagFamilies : shell.tagFamilies,
+                    gespLevels: metaInfo.gespLevels.length ? metaInfo.gespLevels : shell.gespLevels,
+                    theoryTopic: metaInfo.theoryTopic || shell.theoryTopic,
+                    difficulty: metaInfo.difficulty || shell.difficulty,
+                    createdAt: shell.createdAt || now,
+                    updatedAt: fixedAt || shell.updatedAt || now,
+                });
+            }
+
+            if (batchInsert.length > 0) {
+                try {
+                    await mistakeColl().insertMany(batchInsert, { ordered: false });
+                } catch (err: any) {
+                    if (err?.code !== 11000 && err?.name !== 'MongoBulkWriteError') throw err;
+                }
+                newlyInserted.push(...batchInsert);
+            }
+            await mistakeColl().deleteOne({ _id: shell._id, domainId }).catch(() => undefined);
+            removedShellIds.add(shell._id.toHexString());
+        } else if (shell.status === 'unmastered' && resolved.wholePaperFixedBy) {
+            const fixedAt = resolved.wholePaperFixedBy.judgeAt instanceof Date
+                ? resolved.wholePaperFixedBy.judgeAt
+                : resolved.wholePaperFixedBy._id.getTimestamp();
+            shell.status = 'consolidating';
+            shell.fixAcRid = resolved.wholePaperFixedBy._id;
+            shell.fixedAt = fixedAt;
+            shell.updatedAt = now;
+            await mistakeColl().updateOne(
+                { _id: shell._id, domainId, status: 'unmastered' },
+                { $set: { status: 'consolidating', fixAcRid: resolved.wholePaperFixedBy._id, fixedAt, updatedAt: now } },
+            ).catch(() => undefined);
+        }
+    }
+
+    // 2. 校准带 subKey 的存量未掌握理论小题（若后续整卷 AC 或该小题已答对，自动推进为待巩固）
+    for (const subDoc of unmasteredSubDocs) {
+        const pdoc = pdocByPid.get(subDoc.pid);
+        const wrongHex = subDoc.lastWrongRid!.toHexString();
+        const laterRecs = (recsByPid.get(subDoc.pid) || []).filter((r) => r._id.toHexString() > wrongHex);
+        if (!laterRecs.length) continue;
+
+        let fixed = false;
+        let fixRec: any = null;
+        for (const rec of laterRecs) {
+            if (rec.status === STATUS.STATUS_ACCEPTED) {
+                fixed = true;
+                fixRec = rec;
+                continue;
+            }
+            if (!pdoc) continue;
+            const extracted = extractObjectiveMistakes(pdoc, rec);
+            if (!extracted.isObjective) continue;
+            if (extracted.correctKeys.includes(subDoc.subKey!)) {
+                fixed = true;
+                fixRec = rec;
+            } else if (extracted.wrongItems.some((w) => w.answerKey === subDoc.subKey)) {
+                fixed = false;
+                fixRec = null;
+            }
+        }
+
+        if (fixed && fixRec) {
+            const fixedAt = fixRec.judgeAt instanceof Date ? fixRec.judgeAt : fixRec._id.getTimestamp();
+            subDoc.status = 'consolidating';
+            subDoc.fixAcRid = fixRec._id;
+            subDoc.fixedAt = fixedAt;
+            subDoc.updatedAt = now;
+            await mistakeColl().updateOne(
+                { _id: subDoc._id, domainId, status: 'unmastered' },
+                { $set: { status: 'consolidating', fixAcRid: fixRec._id, fixedAt, updatedAt: now } },
+            ).catch(() => undefined);
+        }
+    }
+
+    if (removedShellIds.size > 0 || newlyInserted.length > 0) {
+        for (let i = docs.length - 1; i >= 0; i -= 1) {
+            if (removedShellIds.has(docs[i]._id.toHexString())) {
+                docs.splice(i, 1);
+            }
+        }
+        docs.push(...newlyInserted);
+        docs.sort((a, b) => (b.updatedAt?.getTime() || 0) - (a.updatedAt?.getTime() || 0));
+    }
+}
+
 /** 拉取用户全部错题、统计概览、导航角标计数及卡片视图。 */
 export async function getUserMistakesAndMeta(
     domainId: string,
@@ -1640,6 +2027,7 @@ export async function getUserMistakesAndMeta(
     ]);
 
     await reconcileUnmasteredCodeMistakes(domainId, uid, docs);
+    await reconcileObjectiveMistakes(domainId, uid, docs);
 
     const activeDocs = docs.filter((d) => !d.archived);
     const stats = computeOverviewStats(activeDocs);
@@ -1695,12 +2083,18 @@ export async function getMistakeDetailView(
     const doc = await mistakeColl().findOne({ _id: mistakeId, domainId });
     if (!doc) return null;
     await reconcileUnmasteredCodeMistakes(domainId, doc.uid, [doc]);
+    if (doc.kind === 'objective' && doc.subKey && doc.status === 'unmastered') {
+        await reconcileObjectiveMistakes(domainId, doc.uid, [doc]);
+    }
 
     const pdoc = await ProblemModel.get(domainId, doc.pid, ProblemModel.PROJECTION_PUBLIC, true);
 
     // 若处于待巩固状态且尚无推荐迁移题，按需补齐一次
     if (doc.status === 'consolidating' && !(doc.consolidation?.pids?.length) && pdoc) {
-        const matched = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid]);
+        const matched = await safeMatchConsolidation(domainId, doc.uid, pdoc, [doc.pid], {
+            questionPreview: doc.questionPreview,
+            theoryTopic: doc.theoryTopic,
+        });
         if (matched.length) {
             const now = new Date();
             doc.consolidation = {

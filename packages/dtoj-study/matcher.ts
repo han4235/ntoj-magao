@@ -5,9 +5,12 @@ import {
     extractProblemMeta,
     extractSpecificTopicTags,
     inferProblemLanguageTrack,
+    inferTheoryTopicHintsFromQuestion,
     isCandidateLevelAllowed,
+    isCleanTheorySingleProblem,
     isLanguageCompatibleCandidate,
     isObjectiveProblem,
+    isSameObjectiveQuestionText,
     parseObjectiveConfig,
     selectBatchFromQualityPool,
 } from './rules';
@@ -127,6 +130,8 @@ export async function matchConsolidationBatch(
         seenPids?: number[];
         targetExamTrack?: ExamTrack;
         targetExamLevel?: string;
+        questionPreview?: string;
+        theoryTopic?: string;
     },
 ): Promise<MatchConsolidationResult> {
     const limit = Math.max(1, options?.limit ?? MIGRATION_TARGET_COUNT);
@@ -182,67 +187,151 @@ export async function matchConsolidationBatch(
     if (objectiveMode) {
         const objectiveFilter = {
             hidden: false,
+            pid: { $not: /^(?:hwq\d+q\d+|hwpaper|clpaper)/i },
             $or: [
                 { config: OBJECTIVE_CONFIG_RE },
                 { 'config.type': 'objective' },
             ],
         };
         const { primaryTags } = extractSpecificTopicTags(sourcePdoc);
-        const queryTags = primaryTags.length ? primaryTags : sourceTags;
-        if (queryTags.length) {
-            const focused = await queryCandidates(domainId, {
+        const questionTopicHints = inferTheoryTopicHintsFromQuestion(options?.questionPreview);
+        const explicitTopicTags = [
+            ...(options?.theoryTopic ? [options.theoryTopic] : []),
+            ...primaryTags,
+        ];
+        // 若错题来自综合真题卷（卷子本身无单一专项标签），优先使用当前错题小题题干推断的理论专项考点
+        const queryTopicTags = [...new Set(
+            explicitTopicTags.length > 0 && explicitTopicTags.length <= 2
+                ? [...explicitTopicTags, ...questionTopicHints]
+                : (questionTopicHints.length > 0 ? [...questionTopicHints, ...explicitTopicTags] : explicitTopicTags),
+        )];
+        const primaryTopicSet = normalizedTagSet(queryTopicTags);
+
+        const sourceNumericLevels = meta.gespLevels
+            .map((lv) => Number(lv))
+            .filter((n) => Number.isInteger(n) && n >= 1 && n <= 8);
+        const targetLevelNum = sourceNumericLevels.length
+            ? Math.max(...sourceNumericLevels)
+            : (options?.targetExamTrack === 'GESP' && /^[1-8]$/.test(String(options?.targetExamLevel || ''))
+                ? Number(options?.targetExamLevel)
+                : 0);
+        const pidPrefixPattern = targetLevelNum > 0
+            ? (targetLanguage === 'python'
+                ? new RegExp(`^GPY${targetLevelNum}T`, 'i')
+                : new RegExp(`^G${targetLevelNum}T`, 'i'))
+            : (targetLanguage === 'python' ? /^GPY[1-8]T/i : /^(?:G[1-8]T|CSP[JS]TQ)/i);
+
+        const isCleanSingleForLang = (doc: any) => (
+            isCompatibleObjective(doc)
+            && isCleanTheorySingleProblem(doc).ok
+            && !isSameObjectiveQuestionText(options?.questionPreview, doc)
+        );
+
+        const projectionWithContent = [...ProblemModel.PROJECTION_LIST, 'config', 'content'] as any;
+        const queryTheoryCandidates = async (filter: Record<string, any>, maxN: number) => {
+            if (maxN <= 0) return [];
+            return await ProblemModel.getMulti(domainId, filter, projectionWithContent)
+                .sort({ nAccept: -1, docId: -1 })
+                .limit(maxN)
+                .toArray();
+        };
+
+        // 第 1 优先级：同 GESP 级别理论专项单题 + 命中目标专项考点标签
+        if (queryTopicTags.length) {
+            const exactSpecSingles = await queryTheoryCandidates({
                 ...objectiveFilter,
                 ...buildExcludeFilter(),
-                tag: { $in: queryTags },
+                pid: pidPrefixPattern,
+                tag: { $in: queryTopicTags },
             }, CANDIDATE_LIMIT);
-            appendUnique(focused, isCompatibleObjective);
+            appendUnique(exactSpecSingles, isCleanSingleForLang);
         }
-        if (collected.length < Math.max(limit * 4, 16) && sourceTags.length) {
-            const broader = await queryCandidates(domainId, {
+
+        // 第 2 优先级：跨相邻不降级级别的同专项考点理论单题
+        if (collected.length < Math.max(limit * 4, 16) && queryTopicTags.length) {
+            const topicSingles = await queryTheoryCandidates({
                 ...objectiveFilter,
                 ...buildExcludeFilter(),
-                tag: { $in: sourceTags },
+                tag: { $in: queryTopicTags },
             }, CANDIDATE_LIMIT - collected.length);
-            appendUnique(broader, isCompatibleObjective);
+            appendUnique(topicSingles, isCleanSingleForLang);
+        }
+
+        // 第 3 优先级：若综合卷小题题干未能命中显式专项标签，拉取同 GESP 级别理论专项单题池（仍严格 1 题 1 练）
+        if (collected.length < Math.max(limit * 2, 8) && targetLevelNum > 0) {
+            const levelSingles = await queryTheoryCandidates({
+                ...objectiveFilter,
+                ...buildExcludeFilter(),
+                pid: pidPrefixPattern,
+            }, CANDIDATE_LIMIT - collected.length);
+            appendUnique(levelSingles, isCleanSingleForLang);
         }
 
         if (!collected.length) {
             return { pids: [], nextSeenPids: [], exhausted: true, poolSize: 0 };
         }
 
+        const effectiveLevels = meta.gespLevels.length
+            ? meta.gespLevels
+            : (targetLevelNum > 0 ? [String(targetLevelNum)] : []);
+
         const scored = collected
             .map((cand) => {
                 const candMeta = extractProblemMeta(cand);
-                const levelCheck = isCandidateLevelAllowed(meta.gespLevels, candMeta.gespLevels);
+                const levelCheck = isCandidateLevelAllowed(effectiveLevels, candMeta.gespLevels);
                 if (!levelCheck.allowed) return null;
-                const candTagSet = normalizedTagSet(meaningfulTags(cand));
-                const topicMatch = (meta.theoryTopic && candMeta.theoryTopic === meta.theoryTopic) ? 1 : 0;
-                const gespScore = computeGespScore(meta.gespLevels, candMeta.gespLevels);
-                const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
-                const tagOverlap = computeTagOverlapScore(sourceTagSet, candTagSet);
-                const passScore = computePassRateScore(cand);
-                const answerCount = Object.keys(parseObjectiveConfig(cand.config).answers).length;
-                const conciseBonus = answerCount >= 1 && answerCount <= 5 ? 0.35 : 0;
+                const singleInfo = isCleanTheorySingleProblem(cand);
+                if (!singleInfo.ok) return null;
 
-                const score = topicMatch * 4.0
+                const candTags = meaningfulTags(cand);
+                const candTagSet = normalizedTagSet(candTags);
+                const topicOverlap = computeTagOverlapScore(primaryTopicSet, candTagSet);
+                const exactTopicHit = topicOverlap > 0
+                    || (Boolean(meta.theoryTopic) && candMeta.theoryTopic === meta.theoryTopic);
+                const gespScore = computeGespScore(effectiveLevels, candMeta.gespLevels);
+                const familyScore = computeFamilyScore(meta.tagFamilies, candMeta.tagFamilies);
+                const passScore = computePassRateScore(cand);
+
+                const score = (exactTopicHit ? 5.0 : 0)
+                    + topicOverlap * 3.0
+                    + (singleInfo.isStandardSpec ? 2.0 : 0)
                     + gespScore * 2.5
-                    + familyScore * 1.5
-                    + tagOverlap * 1.5
-                    + passScore * 0.3
-                    + conciseBonus;
+                    + familyScore * 1.2
+                    + passScore * 0.3;
 
                 return {
                     docId: Number(cand.docId),
-                    exact: levelCheck.exact,
+                    exactTopicAndLevel: exactTopicHit && levelCheck.exact,
+                    exactLevel: levelCheck.exact,
                     score,
                     nAccept: Number(cand.nAccept) || 0,
                 };
             })
             .filter((item): item is NonNullable<typeof item> => item !== null);
 
-        scored.sort((a, b) => Number(b.exact) - Number(a.exact) || b.score - a.score || b.nAccept - a.nAccept || a.docId - b.docId);
-        const exactPool = scored.filter((item) => item.exact);
-        const lockedPool = (exactPool.length >= limit ? exactPool : scored).map((item) => item.docId);
+        if (!scored.length) {
+            return { pids: [], nextSeenPids: [], exhausted: true, poolSize: 0 };
+        }
+
+        scored.sort((a, b) => (
+            Number(b.exactTopicAndLevel) - Number(a.exactTopicAndLevel)
+            || Number(b.exactLevel) - Number(a.exactLevel)
+            || b.score - a.score
+            || b.nAccept - a.nAccept
+            || a.docId - b.docId
+        ));
+
+        // 优先锁定「同专项考点 + 同 GESP 级别」理论单题池内循环，不足再放宽至同级/同考点单题池（绝不退化为大卷或降级）
+        const tier1 = scored.filter((item) => item.exactTopicAndLevel);
+        const tier2 = scored.filter((item) => item.exactLevel);
+        const lockedPool = (
+            tier1.length >= limit
+                ? tier1
+                : tier2.length >= limit
+                    ? tier2
+                    : scored
+        ).map((item) => item.docId);
+
         const rotated = selectBatchFromQualityPool(lockedPool, prevPids, seenPids, limit);
         return { ...rotated, poolSize: lockedPool.length };
     }

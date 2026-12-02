@@ -39,6 +39,7 @@ const UTC8_OFFSET_MS = 8 * 3_600_000;
 
 const GESP_TAG_RE = /^GESP\s*([一二三四五六七八1-8])级$/i;
 const GESP_ANY_TEXT_RE = /GESP(?:\s*\d{4,6})?\s*([一二三四五六七八1-8])级/ig;
+const GESP_PID_PREFIX_RE = /^(?:G|GPY)([1-8])T\d+/i;
 const GESP_CN_TO_NUM: Record<string, string> = {
     一: '1',
     二: '2',
@@ -352,9 +353,13 @@ export function extractProblemMeta(pdoc: any): ProblemStudyMeta {
         }
     }
 
-    // 标题中明确包含 GESP 级别（如 GESP202609三级客观题 / GESP三级理论专项卷）时补齐考级
+    // 标题中明确包含 GESP 级别（如 GESP202609三级客观题 / GESP三级理论专项卷）或题号前缀（如 G3T03-Q001 / GPY2T01-Q001）时补齐考级
     for (const lv of extractGespLevelsFromText(pdoc?.title)) {
         gespSet.add(lv);
+    }
+    const pidPrefixMatch = String(pdoc?.pid || '').trim().match(GESP_PID_PREFIX_RE);
+    if (pidPrefixMatch?.[1] && GESP_LEVEL_ORDER.includes(pidPrefixMatch[1])) {
+        gespSet.add(pidPrefixMatch[1]);
     }
 
     const tagFamilies = [...builtinFamilies, ...rawFamilies].slice(0, 4);
@@ -905,6 +910,12 @@ export function inferProblemLanguageTrack(pdoc: any): ProblemLanguageTrack {
 
     if (/^(?:SCWORK|SCRATCH)/i.test(pidText) || tags.some((t) => SCRATCH_TAG_RE.test(t))) {
         return 'scratch';
+    }
+    if (/^GPY[1-8]T/i.test(pidText)) {
+        return 'python';
+    }
+    if (/^(?:G[1-8]T|CSP[JS]TQ)/i.test(pidText)) {
+        return 'cpp';
     }
     const hasPython = tags.some((t) => PYTHON_TAG_RE.test(t));
     const hasCpp = tags.some((t) => CPP_TAG_RE.test(t));
@@ -1550,4 +1561,225 @@ export function selectBatchFromQualityPool(
         nextSeenPids: mergeConsolidationSeenPids(prevPids, [], next, true),
         exhausted: false,
     };
+}
+
+export interface ObjectiveSubReconciledItem<T> {
+    sub: ObjectiveSubMistake;
+    status: 'unmastered' | 'consolidating';
+    fixAcRec: T | null;
+}
+
+/**
+ * 从客观题错误提交中拆出真实错题小题，并结合后续提交记录判定每道小题的当前状态：
+ * - 若后续最新提交中整卷 AC 或该小题已答对，状态推进为 'consolidating' 并返回对应的订正记录；
+ * - 若后续从未答对（或答对后最新提交又答错），保持 'unmastered'。
+ */
+export function resolveObjectiveSubMistakeStates<
+    T extends { _id: { toHexString(): string; getTimestamp(): Date }; status?: number; code?: unknown; testCases?: any[] },
+>(
+    pdoc: any,
+    wrongRec: T | null | undefined,
+    laterRecords: T[],
+): { items: Array<ObjectiveSubReconciledItem<T>>; wholePaperFixedBy: T | null } {
+    const orderedLater = [...(laterRecords || [])]
+        .filter((r) => Boolean(r && r._id))
+        .sort((a, b) => a._id.toHexString().localeCompare(b._id.toHexString()));
+
+    let wholePaperFixedBy: T | null = null;
+    for (const rec of orderedLater) {
+        if (rec.status === STATUS.STATUS_ACCEPTED) {
+            wholePaperFixedBy = rec;
+        }
+    }
+
+    if (!pdoc || !wrongRec) {
+        return { items: [], wholePaperFixedBy };
+    }
+    const baseExtracted = extractObjectiveMistakes(pdoc, wrongRec);
+    if (!baseExtracted.isObjective || !baseExtracted.wrongItems.length) {
+        return { items: [], wholePaperFixedBy };
+    }
+
+    const laterExtracted = orderedLater.map((rec) => ({
+        rec,
+        isFullAc: rec.status === STATUS.STATUS_ACCEPTED,
+        extracted: rec.status === STATUS.STATUS_ACCEPTED ? null : extractObjectiveMistakes(pdoc, rec),
+    }));
+
+    const items: Array<ObjectiveSubReconciledItem<T>> = baseExtracted.wrongItems.map((sub) => {
+        let fixed = false;
+        let fixAcRec: T | null = null;
+        for (const entry of laterExtracted) {
+            if (entry.isFullAc) {
+                fixed = true;
+                fixAcRec = entry.rec;
+                continue;
+            }
+            if (!entry.extracted?.isObjective) continue;
+            if (entry.extracted.correctKeys.includes(sub.answerKey)) {
+                fixed = true;
+                fixAcRec = entry.rec;
+            } else if (entry.extracted.wrongItems.some((w) => w.answerKey === sub.answerKey)) {
+                fixed = false;
+                fixAcRec = null;
+            }
+        }
+        return {
+            sub,
+            status: fixed ? 'consolidating' : 'unmastered',
+            fixAcRec,
+        };
+    });
+
+    return { items, wholePaperFixedBy };
+}
+
+const TEMP_OBJECTIVE_PID_RE = /^(?:hwq\d+q\d+|hwpaper[0-9a-f]{12,}|clpaper[0-9a-f]{12,}|paper[0-9a-f]{16,})/i;
+const STANDARD_THEORY_SINGLE_PID_RE = /^(?:G[1-8]T\d+-Q\d+|GPY[1-8]T\d+-Q\d+|CSP[JS]TQ\d+)/i;
+
+/** 判断客观题是否为干净的「1 题 1 练」理论独立单题（排除 15~66 题大卷与临时 hwq 拆题）。 */
+export function isCleanTheorySingleProblem(pdoc: any): { ok: boolean; isStandardSpec: boolean; answerCount: number } {
+    if (!pdoc) return { ok: false, isStandardSpec: false, answerCount: 0 };
+    const parsed = parseObjectiveConfig(pdoc.config);
+    if (!parsed.isObjective) return { ok: false, isStandardSpec: false, answerCount: 0 };
+    const answerCount = Object.keys(parsed.answers).length;
+    const pidText = String(pdoc.pid || '').trim();
+    if (TEMP_OBJECTIVE_PID_RE.test(pidText)) {
+        return { ok: false, isStandardSpec: false, answerCount };
+    }
+    if (answerCount !== 1) {
+        return { ok: false, isStandardSpec: false, answerCount };
+    }
+    return {
+        ok: true,
+        isStandardSpec: STANDARD_THEORY_SINGLE_PID_RE.test(pidText),
+        answerCount,
+    };
+}
+
+const THEORY_QUESTION_TOPIC_RULES: Array<{ re: RegExp; topics: string[] }> = [
+    {
+        re: /二进制|八进制|十六进制|十进制|进制|原码|反码|补码|字节|byte|\bkb\b|\bmb\b|\bgb\b|\bbit\b|编码|ascii|utf-?8|unicode/i,
+        topics: ['数制表示与计算机编码', '数字处理与进制转换', '字符与字符串'],
+    },
+    {
+        re: /按位|位运算|异或|\bxor\b|左移|右移|掩码|<<|>>|&\s*\d|\|\s*\d|\^/i,
+        topics: ['位运算与位掩码'],
+    },
+    {
+        re: /流程图|冯[·•]?诺依曼|cpu|内存|rom|ram|硬盘|外存|操作系统|编译器|解释器|传感器|输入设备|输出设备|ide|断点|计算机基础|图灵|开源/i,
+        topics: ['计算机基础与流程图', '计算机基础与开发环境'],
+    },
+    {
+        re: /时间复杂度|空间复杂度|o\s*\(\s*n|渐近|复杂度|排序算法|稳定性|稳定的|冒泡排序|插入排序|选择排序|归并排序|快速排序|计数排序|桶排序|基数排序|二分查找/i,
+        topics: ['算法复杂度分析', '排序算法与稳定性', '排序与查找'],
+    },
+    {
+        re: /素数|质数|筛法|埃氏筛|欧拉筛|gcd|lcm|最大公约数|最小公倍数|同余|取模|因数|约数|分解质因数/i,
+        topics: ['数论与素数筛', '数字处理与整除'],
+    },
+    {
+        re: /二叉树|前序|中序|后序|层序|哈夫曼|满二叉树|完全二叉树|叶子节点|树的深度/i,
+        topics: ['二叉树结构与遍历'],
+    },
+    {
+        re: /邻接矩阵|邻接表|最短路|dijkstra|floyd|bfs|dfs|广度优先|深度优先|连通|拓扑排序|最小生成树|无向图|有向图/i,
+        topics: ['图论与图搜索'],
+    },
+    {
+        re: /动态规划|状态转移|背包|最长上升|子序列|阶段|无后效性/i,
+        topics: ['动态规划'],
+    },
+    {
+        re: /链表|头指针|尾指针|双向链表|循环链表|线性表/i,
+        topics: ['链表与线性表'],
+    },
+    {
+        re: /栈|队列|先进先出|后进先出|fifo|lifo|入栈|出栈|入队|出队|循环队列/i,
+        topics: ['栈与队列'],
+    },
+    {
+        re: /指针|\*\s*p|&[a-z_]|地址|引用|new\s+|delete\s+|解引用/i,
+        topics: ['指针与地址运算', '函数、指针与程序流程'],
+    },
+    {
+        re: /结构体|struct|class|面向对象|封装|继承|多态|构造函数|析构函数|成员函数|private|public/i,
+        topics: ['结构体与数据组织', '面向对象与 C++ 类'],
+    },
+    {
+        re: /递归|递推|分治|斐波那契|汉诺塔|终止条件|调用栈/i,
+        topics: ['递推、递归与分治'],
+    },
+    {
+        re: /函数|形参|实参|局部变量|全局变量|作用域|返回值|重载/i,
+        topics: ['函数、参数与作用域', '函数、指针与程序流程'],
+    },
+    {
+        re: /字符串|string|substr|strlen|strcmp|回文|子串|char\s+\w+\[/i,
+        topics: ['字符与字符串'],
+    },
+    {
+        re: /二维数组|矩阵|数组|下标|越界|\[\s*\d+\s*\]/i,
+        topics: ['数组与多维数组', '数组'],
+    },
+    {
+        re: /嵌套循环|二重循环|图形|星号|金字塔|菱形/i,
+        topics: ['嵌套循环与图形输出', '循环结构与程序跟踪'],
+    },
+    {
+        re: /for\s*\(|while\s*\(|do\s*\{|break|continue|循环/i,
+        topics: ['循环结构与程序跟踪', '单层循环与流程控制', '分支循环与程序跟踪'],
+    },
+    {
+        re: /if\s*\(|else|switch|条件判断|分支|逻辑运算|&&|\|\|/i,
+        topics: ['运算符与条件判断', '条件判断与分支', '分支循环与程序跟踪'],
+    },
+    {
+        re: /printf|scanf|cin|cout|freopen|fstream|文件读写|异常|try|catch|格式化|占位符/i,
+        topics: ['数据类型与输入输出', '输入输出流与异常处理', 'C++基础、类型与输入输出'],
+    },
+    {
+        re: /优先级|自增|\+\+|--|运算符|表达式|类型转换|sizeof|int|double|bool|变量名|标识符|关键字/i,
+        topics: ['运算符与表达式', 'C++语法与变量', 'C++基础、类型与输入输出', 'C++语言基础与表达式'],
+    },
+];
+
+/** 当理论错题来自整套综合真题卷时，根据该小题题干关键词反推对应的理论专项考点名。 */
+export function inferTheoryTopicHintsFromQuestion(questionText: unknown): string[] {
+    const raw = String(questionText || '').trim();
+    if (!raw) return [];
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const rule of THEORY_QUESTION_TOPIC_RULES) {
+        if (rule.re.test(raw)) {
+            for (const topic of rule.topics) {
+                if (!seen.has(topic)) {
+                    seen.add(topic);
+                    out.push(topic);
+                }
+            }
+        }
+    }
+    return out;
+}
+
+function normalizeQuestionFingerprint(text: unknown): string {
+    return formatCleanQuestionPreview(String(text || ''))
+        .replace(/\{\{\s*select\([^)]*\)\s*\}\}/gi, '')
+        .replace(/```[\s\S]*?```/g, '')
+        .replace(/[^\p{L}\p{N}]+/gu, '')
+        .toLowerCase();
+}
+
+/** 防止把同一道真题原题拆成的理论专项单题推回给原题本身作为迁移巩固题。 */
+export function isSameObjectiveQuestionText(sourcePreview: unknown, candPdoc: any): boolean {
+    const srcFp = normalizeQuestionFingerprint(sourcePreview);
+    if (srcFp.length < 12) return false;
+    const candRaw = typeof candPdoc?.content === 'string'
+        ? candPdoc.content
+        : (typeof candPdoc?.title === 'string' ? candPdoc.title : '');
+    const candFp = normalizeQuestionFingerprint(candRaw);
+    if (candFp.length < 12) return false;
+    const probe = srcFp.slice(0, Math.min(28, srcFp.length));
+    return candFp.includes(probe);
 }

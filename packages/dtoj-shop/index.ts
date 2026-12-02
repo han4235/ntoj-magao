@@ -418,14 +418,17 @@ class DtojShopEditHandler extends DtojDataHandler {
         const query = (this.request.query || {}) as Record<string, unknown>;
         const okKey = clip(query.ok, 30);
         const syncedCount = Number(query.n);
+        const addedCount = Number(query.added);
+        const hasAdded = query.added !== undefined && query.added !== '' && Number.isFinite(addedCount);
+        const addedSuffix = hasAdded ? `，其中新增 ${addedCount} 件` : '';
         const flashSuccess = okKey === 'synced' && Number.isFinite(syncedCount)
-            ? `商品同步已完成，共同步 ${syncedCount} 件商品。`
+            ? `商品同步已完成，共同步 ${syncedCount} 件商品${addedSuffix}。`
             : okKey === 'preset_synced' && Number.isFinite(syncedCount)
-                ? `已套用中小学生热门预设并同步 ${syncedCount} 件商品。`
+                ? `已套用中小学生热门预设并同步 ${syncedCount} 件商品${addedSuffix}。`
                 : okKey === 'config_synced' && Number.isFinite(syncedCount)
-                    ? `档位配置已保存，并已自动同步 ${syncedCount} 条商品记录。`
+                    ? `档位配置已保存，并已自动同步 ${syncedCount} 条商品记录${addedSuffix}。`
                     : okKey === 'reset_synced' && Number.isFinite(syncedCount)
-                        ? `已清空非置顶 API 缓存并重新同步 ${syncedCount} 条商品记录。`
+                        ? `已清空非置顶 API 缓存并重新同步 ${syncedCount} 条商品记录${addedSuffix}。`
                         : (FLASH_SUCCESS_MAP[okKey] || '');
         const flashError = FLASH_ERROR_MAP[clip(query.err, 30)] || '';
 
@@ -464,7 +467,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                     const res = await syncShopProducts(domainId, nextConfig);
                     this.response.redirect = res.error
                         ? `${editUrl}?err=sync_failed`
-                        : `${editUrl}?ok=config_synced&n=${res.synced}`;
+                        : `${editUrl}?ok=config_synced&n=${res.synced}&added=${res.added}`;
                     return;
                 }
                 this.response.redirect = `${editUrl}?ok=config_saved`;
@@ -482,7 +485,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                     const res = await resetAndSyncShopProducts(domainId, nextConfig);
                     this.response.redirect = res.error
                         ? `${editUrl}?err=sync_failed`
-                        : `${editUrl}?ok=preset_synced&n=${res.synced}`;
+                        : `${editUrl}?ok=preset_synced&n=${res.synced}&added=${res.added}`;
                     return;
                 }
                 this.response.redirect = `${editUrl}?ok=preset_applied`;
@@ -515,7 +518,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                     const res = await syncShopProducts(domainId, nextConfig);
                     this.response.redirect = res.error
                         ? `${editUrl}?err=sync_failed`
-                        : `${editUrl}?ok=synced&n=${res.synced}`;
+                        : `${editUrl}?ok=synced&n=${res.synced}&added=${res.added}`;
                     return;
                 }
                 this.response.redirect = `${editUrl}?ok=provider_saved`;
@@ -526,7 +529,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                 const res = await syncShopProducts(domainId);
                 this.response.redirect = res.error
                     ? `${editUrl}?err=sync_failed`
-                    : `${editUrl}?ok=synced&n=${res.synced}`;
+                    : `${editUrl}?ok=synced&n=${res.synced}&added=${res.added}`;
                 return;
             }
 
@@ -534,7 +537,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                 const res = await resetAndSyncShopProducts(domainId);
                 this.response.redirect = res.error
                     ? `${editUrl}?err=sync_failed`
-                    : `${editUrl}?ok=reset_synced&n=${res.synced}`;
+                    : `${editUrl}?ok=reset_synced&n=${res.synced}&added=${res.added}`;
                 return;
             }
 

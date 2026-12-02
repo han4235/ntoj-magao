@@ -221,7 +221,7 @@
 
       <section class="dtoj-sheet dtoj-sheet-pad shop-edit-section">
         <h2>3. 手动商品池管理</h2>
-        <p class="shop-edit-desc">手动添加的礼物永久保留，不会被 API 自动同步覆盖；置顶商品会优先排在对应档位前排。</p>
+        <p class="shop-edit-desc">手动添加的礼物永久保留，不会被 API 自动同步覆盖；商品的置顶与删除请直接在神秘商店展示页的商品头图上操作。</p>
         <form method="post" style="margin-bottom:20px;padding:14px;border:1px solid var(--line);border-radius:12px;background:#fafcff;">
           <input type="hidden" name="action" value="add_item">
           <div class="shop-form-grid">
@@ -263,53 +263,6 @@
             <button type="submit" class="shop-btn shop-btn--primary">+ 添加商品</button>
           </div>
         </form>
-
-        {% if items.length %}
-        <div class="dtoj-table-scroll">
-          <table>
-            <thead>
-              <tr>
-                <th>头图</th>
-                <th>商品</th>
-                <th>档位</th>
-                <th>品类 / 平台</th>
-                <th>价格</th>
-                <th>来源</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {% for item in items %}
-              <tr>
-                <td><img class="shop-thumb" src="{{ item.image }}" alt="" loading="lazy" referrerpolicy="no-referrer"></td>
-                <td>
-                  <a href="{{ item.link }}" target="_blank" rel="noopener noreferrer">{{ item.title }} ↗</a>
-                  {% if item.pinned %} <span class="shop-pill shop-pill--pin">置顶</span>{% endif %}
-                </td>
-                <td>{{ item.tierName }}</td>
-                <td>{{ item.category }} · {% if item.platform == 'jd' %}京东{% else %}淘宝{% endif %}</td>
-                <td>¥{{ item.price }}</td>
-                <td><span class="shop-pill{% if item.source == 'manual' %} shop-pill--manual{% endif %}">{% if item.source == 'manual' %}手动{% else %}同步{% endif %}</span></td>
-                <td>
-                  <form method="post" class="shop-inline-form">
-                    <input type="hidden" name="action" value="toggle_pin">
-                    <input type="hidden" name="itemId" value="{{ item._id }}">
-                    <button type="submit" class="shop-btn shop-btn--sm">{% if item.pinned %}取消置顶{% else %}置顶{% endif %}</button>
-                  </form>
-                  <form method="post" class="shop-inline-form">
-                    <input type="hidden" name="action" value="delete_item">
-                    <input type="hidden" name="itemId" value="{{ item._id }}">
-                    <button type="submit" class="shop-btn shop-btn--danger shop-btn--sm">删除</button>
-                  </form>
-                </td>
-              </tr>
-              {% endfor %}
-            </tbody>
-          </table>
-        </div>
-        {% else %}
-        <p class="dtoj-muted">当前商品池为空，请在上方添加手动商品或触发联盟同步。</p>
-        {% endif %}
       </section>
     </div>
   </div>

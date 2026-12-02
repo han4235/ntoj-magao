@@ -1,0 +1,41 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+<section class="study-card study-card--accent-top study-placeholder-card" aria-label="{{ featureTitle }}">
+  <div>
+    <span class="study-badge study-badge--accent">{{ phaseBadge or 'P2 规划中' }}</span>
+  </div>
+
+  <div>
+    <h1 class="study-page-header__title">{{ featureTitle }}</h1>
+    {% if featureDesc %}
+    <p class="study-page-header__sub" style="margin-top:8px; line-height:1.7;">{{ featureDesc }}</p>
+    {% endif %}
+  </div>
+
+  {% if plannedItems and plannedItems.length %}
+  <div>
+    <div style="font-size:13px; font-weight:700; color:var(--study-muted); margin-bottom:8px;">规划中的核心能力</div>
+    <ul class="study-planned-list">
+      {% for item in plannedItems %}
+      <li>
+        <span class="study-planned-dot" aria-hidden="true">{{ loop.index }}</span>
+        <div>
+          {% if item.title %}
+          <strong>{{ item.title }}</strong>{% if item.desc %}：{{ item.desc }}{% endif %}
+          {% else %}
+          {{ item }}
+          {% endif %}
+        </div>
+      </li>
+      {% endfor %}
+    </ul>
+  </div>
+  {% endif %}
+
+  <div style="display:flex; gap:10px; flex-wrap:wrap; padding-top:4px;">
+    <a class="study-btn study-btn--primary" href="{{ url('dtoj_study') }}{{ shell.uidQuery }}">返回学习总览</a>
+    <a class="study-btn" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}">前往错题本</a>
+  </div>
+</section>
+{% endblock %}

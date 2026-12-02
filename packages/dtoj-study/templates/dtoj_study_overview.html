@@ -1,0 +1,612 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+{% set mistakesUrl = url('dtoj_study_mistakes') %}
+{% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
+{% set totalAct = stats.totalActive or 0 %}
+
+<header class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">
+      {% if shell.isSelf %}学习总览{% else %}{{ shell.targetName }} 的学习总览{% endif %}
+    </h1>
+    <p class="study-page-header__sub">错题闭环追踪：原题订正 AC → 同考点迁移巩固 → 教师验收掌握，定位个人薄弱知识点。</p>
+  </div>
+  <div class="study-page-header__actions">
+    {% if teacherSwitchOptions and teacherSwitchOptions.length %}
+    <select class="study-select study-select--compact js-student-switch" aria-label="切换查看学生">
+      <option value="{{ url('dtoj_study') }}"{% if shell.isSelf %} selected{% endif %}>切换视角：本人工作台</option>
+      {% for opt in teacherSwitchOptions %}
+      {% set optUrl = opt.url or (url('dtoj_study') ~ '?uid=' ~ opt.uid) %}
+      <option value="{{ optUrl }}"{% if not shell.isSelf and shell.targetUid == opt.uid %} selected{% endif %}>
+        {{ opt.label or opt.name or opt.uname }}{% if opt.uname and opt.name and opt.uname != opt.name %} ({{ opt.uname }}){% endif %}
+      </option>
+      {% endfor %}
+    </select>
+    {% endif %}
+
+    {% if (shell.isSelf or shell.isTeacherViewer) and shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}
+    <form method="post" action="{{ url('dtoj_study_backfill') }}" class="study-inline-form">
+      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+      <button type="submit" class="study-btn" title="已默认同步近 90 天提交记录，点击可扫描全部更早历史错题">扫描更早历史</button>
+    </form>
+    {% endif %}
+
+    <a class="study-btn study-btn--primary" href="{{ mistakesUrl }}{{ shell.uidQuery }}">进入错题本</a>
+  </div>
+</header>
+
+{# 当前备考规划横幅 #}
+{% if planSummary and planSummary.plan %}
+{% set curPlan = planSummary.plan %}
+{% set curQp = planSummary.quotaProgress %}
+{% set qpOverall = (curQp and curQp.overallPct) or 0 %}
+{% set qpBarW = 100 if qpOverall > 100 else (0 if qpOverall < 0 else qpOverall) %}
+<section class="study-plan-banner" aria-label="当前备考规划">
+  <div class="study-plan-banner__main">
+    <div class="study-plan-banner__top">
+      <span class="study-plan-banner__eyebrow">当前备考规划</span>
+      <span class="study-badge study-badge--accent">{{ curPlan.badgeText }}</span>
+      <span class="study-badge study-badge--neutral">{{ curPlan.configuredByRoleLabel or ('教师规划' if curPlan.configuredByRole == 'teacher' else '自主规划') }}</span>
+      {% if curPlan.daysRemaining is number %}
+        {% if curPlan.daysRemaining >= 0 %}
+        <span class="study-countdown-pill{% if curPlan.daysRemaining <= 14 %} study-countdown-pill--urgent{% endif %}">距考试 {{ curPlan.daysRemaining }} 天</span>
+        {% else %}
+        <span class="study-countdown-pill study-countdown-pill--past">已过目标日</span>
+        {% endif %}
+      {% endif %}
+      <span class="study-chip study-chip--folder">考纲覆盖 {{ planSummary.syllabusCoveragePct or 0 }}%</span>
+      {% if (planSummary.hotspotGapCount or 0) > 0 %}
+      <span class="study-chip study-chip--relapse">高频缺口 {{ planSummary.hotspotGapCount }} 章</span>
+      {% endif %}
+    </div>
+
+    {% if curQp %}
+    <div class="study-plan-banner__progress">
+      <span>本周计划 <strong style="color:var(--study-ink);">{{ qpOverall }}%</strong></span>
+      <div class="study-progress-track study-plan-banner__bar" aria-hidden="true">
+        <div class="study-progress-fill{% if qpOverall >= 100 %} study-progress-fill--mastered{% endif %}" style="width: {{ qpBarW }}%;"></div>
+      </div>
+      <span>编程 {{ curQp.codeDone or 0 }}/{{ curQp.codeTarget or 0 }}</span>
+      <span>·</span>
+      <span>理论 {{ curQp.theoryDone or 0 }}/{{ curQp.theoryTarget or 0 }}</span>
+      <span>·</span>
+      <span>复盘 {{ curQp.reviewDone or 0 }}/{{ curQp.reviewTarget or 0 }}</span>
+    </div>
+    {% endif %}
+  </div>
+
+  <div class="study-plan-banner__actions">
+    <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">查看考纲与训练方向</a>
+    <a class="study-btn study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">调整规划</a>
+  </div>
+</section>
+{% else %}
+<section class="study-plan-banner study-plan-banner--empty" aria-label="配置学习规划引导">
+  <div class="study-plan-banner__prompt">
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f5d82" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true">
+      <rect x="3" y="4" width="18" height="18" rx="2"></rect>
+      <path d="M16 2v4M8 2v4M3 10h18"></path>
+    </svg>
+    <span>尚未配置个人考级 / 竞赛学习规划 — 设定目标后可自动解锁考纲覆盖矩阵与每周训练方向</span>
+  </div>
+  <div class="study-plan-banner__actions">
+    <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">立即配置规划</a>
+  </div>
+</section>
+{% endif %}
+
+{# 4 个核心 KPI 卡片 #}
+<section class="study-kpi-grid" aria-label="错题核心指标">
+  <article class="study-kpi study-kpi--unmastered">
+    <span class="study-kpi__label">待攻克错题（未掌握）</span>
+    <div class="study-kpi__value">{{ stats.unmasteredCount or 0 }}</div>
+    <div class="study-kpi__foot">
+      <span>本周新增 {{ stats.weekNewCount or 0 }}</span>
+      {% set newDelta = stats.weekNewDelta or 0 %}
+      {% if newDelta > 0 %}
+      <span class="study-delta-pill study-delta-pill--up-bad">↑ +{{ newDelta }} 较上周</span>
+      {% elif newDelta < 0 %}
+      <span class="study-delta-pill study-delta-pill--down-good">↓ {{ newDelta }} 较上周</span>
+      {% else %}
+      <span class="study-delta-pill">较上周持平</span>
+      {% endif %}
+    </div>
+  </article>
+
+  <article class="study-kpi study-kpi--progress">
+    <span class="study-kpi__label">待巩固 / 待验收</span>
+    <div class="study-kpi__split">
+      <span class="study-kpi__split-num study-kpi__split-num--amber">{{ stats.consolidatingCount or 0 }}</span>
+      <span class="study-kpi__split-sep">/</span>
+      <span class="study-kpi__split-num study-kpi__split-num--indigo">{{ stats.pendingReviewCount or 0 }}</span>
+    </div>
+    <div class="study-kpi__foot">
+      <span><i class="study-kpi__dot study-kpi__dot--amber"></i> {{ stats.consolidatingCount or 0 }} 待巩固</span>
+      <span>·</span>
+      <span><i class="study-kpi__dot study-kpi__dot--indigo"></i> {{ stats.pendingReviewCount or 0 }} 待验收</span>
+    </div>
+  </article>
+
+  <article class="study-kpi study-kpi--mastered">
+    <span class="study-kpi__label">已掌握错题</span>
+    <div class="study-kpi__value">{{ stats.masteredCount or 0 }}</div>
+    <div class="study-kpi__foot">
+      <span>本周新增掌握 {{ stats.weekMasteredCount or 0 }}</span>
+      {% set mDelta = stats.weekMasteredDelta or 0 %}
+      {% if mDelta > 0 %}
+      <span class="study-delta-pill study-delta-pill--up-good">↑ +{{ mDelta }} 较上周</span>
+      {% elif mDelta < 0 %}
+      <span class="study-delta-pill">↓ {{ mDelta }} 较上周</span>
+      {% else %}
+      <span class="study-delta-pill">较上周持平</span>
+      {% endif %}
+    </div>
+  </article>
+
+  <article class="study-kpi study-kpi--rate">
+    <span class="study-kpi__label">错题掌握率</span>
+    <div class="study-kpi__value">{{ stats.masteryRate or 0 }}%</div>
+    <div class="study-progress-track" aria-hidden="true">
+      <div class="study-progress-fill study-progress-fill--mastered" style="width: {{ stats.masteryRate or 0 }}%;"></div>
+    </div>
+    <div class="study-kpi__foot">
+      <span>复习推进率 {{ stats.reviewProgressRate or 0 }}%</span>
+      <span>·</span>
+      <span>活跃错题 {{ totalAct }} 道</span>
+    </div>
+  </article>
+</section>
+
+{# 2x2 学情分析图表区 #}
+{% macro render_bar_panel(panelKey, bars, emptyMsg, isActive, mistakesUrl, uidAmp) %}
+<div class="study-chart-panel{% if isActive %} is-active{% endif %}" data-dim-panel="{{ panelKey }}">
+  {% if bars and bars.length %}
+  <div class="study-bar-list">
+    {% for bar in bars %}
+    {% set unmPct = ((bar.unmastered / bar.count) * bar.percent) if bar.count > 0 else 0 %}
+    <a class="study-bar-row" href="{{ mistakesUrl }}{{ uidAmp }}{{ bar.filterParam }}={{ bar.filterValue | urlencode }}" title="点击筛选「{{ bar.label }}」（共 {{ bar.count }} 题，未掌握 {{ bar.unmastered }} 题）">
+      <span class="study-bar-row__label">{{ bar.label }}</span>
+      <span class="study-bar-row__track">
+        <span class="study-bar-row__fill" style="width: {{ bar.percent }}%;"></span>
+        {% if bar.unmastered > 0 %}
+        <span class="study-bar-row__fill study-bar-row__fill--unmastered" style="width: {{ unmPct | round(1) }}%;"></span>
+        {% endif %}
+      </span>
+      <span class="study-bar-row__val">{{ bar.count }} <small>({{ bar.percent }}%)</small></span>
+    </a>
+    {% endfor %}
+  </div>
+  <div class="study-bar-legend">
+    <span><i class="study-legend-swatch" style="background: #c94a38;"></i>未掌握占比</span>
+    <span><i class="study-legend-swatch" style="background: #6a94b5;"></i>其余状态</span>
+    <span style="margin-left: auto;">点击任一条目可直达筛选</span>
+  </div>
+  {% else %}
+  <div class="study-empty study-empty--compact">
+    <p class="study-empty__desc">{{ emptyMsg }}</p>
+  </div>
+  {% endif %}
+</div>
+{% endmacro %}
+
+<section class="study-analytics-grid" aria-label="错题多维分析">
+  {# Card A: 多维错题分布 #}
+  <article class="study-card">
+    <div class="study-card__head">
+      <h2 class="study-card__title">多维错题分布</h2>
+      <div class="study-pill-tabs" role="tablist" aria-label="切换统计维度">
+        <button type="button" class="study-pill-tab is-active js-dim-tab" data-dim="family" role="tab" aria-selected="true">知识点族</button>
+        <button type="button" class="study-pill-tab js-dim-tab" data-dim="reason" role="tab" aria-selected="false">错因标签</button>
+        <button type="button" class="study-pill-tab js-dim-tab" data-dim="kind" role="tab" aria-selected="false">题型</button>
+        <button type="button" class="study-pill-tab js-dim-tab" data-dim="gesp" role="tab" aria-selected="false">考级级别</button>
+      </div>
+    </div>
+    {{ render_bar_panel('family', stats.byFamily, '暂无知识点分布数据，产生错题后将自动按考点汇总。', true, mistakesUrl, uidAmp) }}
+    {{ render_bar_panel('reason', stats.byReason, '尚未标注错因标签，在错题详情页勾选错因后即可查看错因分布。', false, mistakesUrl, uidAmp) }}
+    {{ render_bar_panel('kind', stats.byKind, '暂无题型分布数据。', false, mistakesUrl, uidAmp) }}
+    {{ render_bar_panel('gesp', stats.byGespLevel, '暂无带考级标签的错题记录。', false, mistakesUrl, uidAmp) }}
+  </article>
+
+  {# Card B: 掌握闭环分布（纯内联 SVG 环形图） #}
+  <article class="study-card">
+    <div class="study-card__head">
+      <h2 class="study-card__title">掌握闭环分布</h2>
+      <span class="study-card__sub">共 {{ totalAct }} 题</span>
+    </div>
+    {% set circ = 402.12 %}
+    {% set cntU = stats.unmasteredCount or 0 %}
+    {% set cntC = stats.consolidatingCount or 0 %}
+    {% set cntP = stats.pendingReviewCount or 0 %}
+    {% set cntM = stats.masteredCount or 0 %}
+    <div class="study-donut-wrap">
+      <svg class="study-donut-svg" viewBox="0 0 180 180" role="img" aria-label="错题掌握状态分布环形图，掌握率 {{ stats.masteryRate or 0 }}%">
+        <circle cx="90" cy="90" r="64" fill="none" stroke="#ebf0f5" stroke-width="18"></circle>
+        {% if totalAct > 0 %}
+          {% set lenM = (cntM / totalAct) * circ %}
+          {% set lenP = (cntP / totalAct) * circ %}
+          {% set lenC = (cntC / totalAct) * circ %}
+          {% set lenU = (cntU / totalAct) * circ %}
+          {% if cntM > 0 %}
+          <circle cx="90" cy="90" r="64" fill="none" stroke="#1b7a4c" stroke-width="18"
+            stroke-dasharray="{{ lenM | round(2) }} {{ circ }}" stroke-dashoffset="0"
+            transform="rotate(-90 90 90)"></circle>
+          {% endif %}
+          {% if cntP > 0 %}
+          <circle cx="90" cy="90" r="64" fill="none" stroke="#3f51b5" stroke-width="18"
+            stroke-dasharray="{{ lenP | round(2) }} {{ circ }}" stroke-dashoffset="-{{ lenM | round(2) }}"
+            transform="rotate(-90 90 90)"></circle>
+          {% endif %}
+          {% if cntC > 0 %}
+          <circle cx="90" cy="90" r="64" fill="none" stroke="#b86e00" stroke-width="18"
+            stroke-dasharray="{{ lenC | round(2) }} {{ circ }}" stroke-dashoffset="-{{ (lenM + lenP) | round(2) }}"
+            transform="rotate(-90 90 90)"></circle>
+          {% endif %}
+          {% if cntU > 0 %}
+          <circle cx="90" cy="90" r="64" fill="none" stroke="#c94a38" stroke-width="18"
+            stroke-dasharray="{{ lenU | round(2) }} {{ circ }}" stroke-dashoffset="-{{ (lenM + lenP + lenC) | round(2) }}"
+            transform="rotate(-90 90 90)"></circle>
+          {% endif %}
+        {% endif %}
+        <text x="90" y="86" text-anchor="middle" fill="#1c2833" font-size="24" font-weight="800">{{ stats.masteryRate or 0 }}%</text>
+        <text x="90" y="106" text-anchor="middle" fill="#526375" font-size="12" font-weight="600">已掌握</text>
+      </svg>
+
+      <div class="study-donut-legend">
+        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered">
+          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#c94a38;"></i>未掌握</span>
+          <span class="study-donut-row__right">{{ cntU }}<small>{% if totalAct > 0 %}{{ ((cntU / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
+        </a>
+        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=consolidating">
+          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#b86e00;"></i>待巩固</span>
+          <span class="study-donut-row__right">{{ cntC }}<small>{% if totalAct > 0 %}{{ ((cntC / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
+        </a>
+        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=pending_review">
+          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#3f51b5;"></i>待验收</span>
+          <span class="study-donut-row__right">{{ cntP }}<small>{% if totalAct > 0 %}{{ ((cntP / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
+        </a>
+        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=mastered">
+          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#1b7a4c;"></i>已掌握</span>
+          <span class="study-donut-row__right">{{ cntM }}<small>{% if totalAct > 0 %}{{ ((cntM / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
+        </a>
+      </div>
+    </div>
+  </article>
+
+  {# Card C: 近 4 周新增与掌握趋势（纯内联 SVG 双折线图） #}
+  <article class="study-card">
+    <div class="study-card__head">
+      <h2 class="study-card__title">近 4 周新增与掌握趋势</h2>
+      <div class="study-trend-legend">
+        <span><i class="study-legend-swatch" style="background:#c94a38;"></i>新增错题</span>
+        <span><i class="study-legend-swatch" style="background:#1b7a4c;"></i>已掌握</span>
+      </div>
+    </div>
+    {% if stats.weeklyTrend and stats.weeklyTrend.length %}
+    <div class="study-trend-host js-trend-host" aria-label="近四周新增与掌握趋势图">
+      <div class="js-trend-data" hidden>
+        {% for pt in stats.weeklyTrend %}
+        <span data-label="{{ pt.label }}" data-added="{{ pt.added or 0 }}" data-mastered="{{ pt.mastered or 0 }}"></span>
+        {% endfor %}
+      </div>
+    </div>
+    {% else %}
+    <div class="study-empty study-empty--compact">
+      <p class="study-empty__desc">暂无近 4 周错题趋势数据。</p>
+    </div>
+    {% endif %}
+  </article>
+
+  {# Card D: 薄弱知识点 TOP 5 #}
+  <article class="study-card">
+    <div class="study-card__head">
+      <h2 class="study-card__title">薄弱知识点 TOP 5</h2>
+      <span class="study-card__sub">按未攻克占比排序</span>
+    </div>
+    {% if stats.weakTopics and stats.weakTopics.length %}
+    <div class="study-weak-list">
+      {% for topic in stats.weakTopics %}
+      <a class="study-weak-item" href="{{ mistakesUrl }}{{ uidAmp }}family={{ topic.family | urlencode }}">
+        <div class="study-weak-item__top">
+          <span class="study-weak-item__left">
+            <span class="study-rank study-rank--{{ loop.index }}">#{{ loop.index }}</span>
+            <span class="study-weak-item__name">{{ topic.label }}</span>
+          </span>
+          <span class="study-weak-item__meta">
+            未掌握 {{ topic.unmastered }} · 待巩固 {{ topic.consolidating }} / 共 {{ topic.total }} 题（<strong>{{ topic.weakRate }}%</strong>）
+          </span>
+        </div>
+        <div class="study-progress-track" aria-hidden="true">
+          <div class="study-progress-fill study-progress-fill--weak" style="width: {{ topic.weakRate }}%;"></div>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="study-empty study-empty--compact">
+      <p class="study-empty__desc">暂无明显薄弱知识点，继续保持稳健的刷题节奏！</p>
+    </div>
+    {% endif %}
+  </article>
+</section>
+
+{# 底部：近期错题与待巩固队列 #}
+<section class="study-card" aria-label="近期错题与待巩固队列">
+  <div class="study-card__head">
+    <h2 class="study-card__title">
+      近期错题与待巩固队列
+      <span class="study-badge study-badge--neutral">{{ (recentMistakes or []).length }}</span>
+    </h2>
+    <a class="study-link" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看全部错题 →</a>
+  </div>
+
+  {% if recentMistakes and recentMistakes.length %}
+  <div class="dtoj-table-scroll">
+    <table class="study-table">
+      <thead>
+        <tr>
+          <th>题型</th>
+          <th>题目与小题摘要</th>
+          <th>错因标签</th>
+          <th>知识点</th>
+          <th>状态</th>
+          <th>迁移巩固</th>
+          <th style="text-align:right;">操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for item in recentMistakes %}
+        {% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
+        <tr>
+          <td>
+            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
+              <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
+              <span class="study-card__sub">{{ item.sourceLabel }}</span>
+            </div>
+          </td>
+          <td style="min-width:220px;">
+            <div>
+              <a class="study-title-link" href="{{ itemDetailUrl }}">{{ item.problemSlug }} · {{ item.problemTitle }}</a>
+              {% if item.difficultyText %}
+              <span class="study-chip" style="margin-left:4px;">{{ item.difficultyText }}</span>
+              {% endif %}
+            </div>
+            {% if item.kind == 'objective' and (item.questionNumber or item.questionPreview) %}
+            <div class="study-card__sub" style="margin-top:3px;">
+              {% if item.questionNumber %}<strong>第 {{ item.questionNumber }} 小题</strong>{% endif %}
+              {% if item.questionPreview %} · {{ item.questionPreview }}{% endif %}
+            </div>
+            {% endif %}
+          </td>
+          <td>
+            {% if item.errorReasons and item.errorReasons.length %}
+            <div class="study-chips">
+              {% for r in item.errorReasons %}
+              <span class="study-chip study-chip--reason">{{ r.shortLabel or r.label }}</span>
+              {% endfor %}
+            </div>
+            {% else %}
+            <span class="study-card__sub">待归因</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="study-chips">
+              {% for fam in (item.tagFamilies or []) %}
+              <span class="study-chip">{{ fam.label }}</span>
+              {% endfor %}
+              {% for lv in (item.gespLevels or []) %}
+              <span class="study-chip study-chip--gesp">{{ lv }}</span>
+              {% endfor %}
+              {% if (not item.tagFamilies or not item.tagFamilies.length) and (not item.gespLevels or not item.gespLevels.length) %}
+              <span class="study-card__sub">—</span>
+              {% endif %}
+            </div>
+          </td>
+          <td>
+            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
+              <span class="study-badge study-badge--{{ item.statusTone }}">{{ item.statusLabel }}</span>
+              <span class="study-card__sub">
+                错 {{ item.wrongCount }} 次{% if item.relapseCount and item.relapseCount > 0 %} · 复发 {{ item.relapseCount }}{% endif %}
+              </span>
+            </div>
+          </td>
+          <td>
+            {% if item.status == 'unmastered' %}
+            <span class="study-card__sub">待原题订正</span>
+            {% elif item.consolidationTotal > 0 %}
+            <span class="study-badge {% if item.consolidationPassed > 0 %}study-badge--mastered{% else %}study-badge--neutral{% endif %}">
+              {{ item.consolidationPassed }}/{{ item.consolidationTotal }}
+            </span>
+            {% else %}
+            <span class="study-card__sub">待匹配</span>
+            {% endif %}
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            <div style="display:inline-flex; gap:6px; align-items:center;">
+              {% if item.status == 'unmastered' %}
+              <a class="study-btn study-btn--primary study-btn--sm" href="{{ item.problemUrl }}">去订正</a>
+              {% elif item.status == 'consolidating' and item.primaryConsolidationUrl %}
+              <a class="study-btn study-btn--primary study-btn--sm" href="{{ item.primaryConsolidationUrl }}" title="{{ item.primaryConsolidationTitle }}">做迁移题</a>
+              {% endif %}
+              <a class="study-btn study-btn--sm" href="{{ itemDetailUrl }}">详情批注</a>
+            </div>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <div class="study-empty">
+    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#7d95aa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
+      <path d="m9 11 2 2 4-4"></path>
+    </svg>
+    <p class="study-empty__title">当前没有待处理的错题记录</p>
+    <p class="study-empty__desc">
+      日常刷题、比赛与作业中未通过的编程题及理论小题会自动收录进错题本。{% if shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}也可以点击下方按钮扫描 90 天前的更早提交记录。{% endif %}
+    </p>
+    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
+      {% if (shell.isSelf or shell.isTeacherViewer) and shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}
+      <form method="post" action="{{ url('dtoj_study_backfill') }}" class="study-inline-form">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+        <button type="submit" class="study-btn study-btn--primary study-btn--sm">扫描更早历史</button>
+      </form>
+      {% endif %}
+      <a class="study-btn study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看错题本</a>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+(function () {
+  // 1. 教师快速切换学生视角
+  var switcher = document.querySelector('.js-student-switch');
+  if (switcher) {
+    switcher.addEventListener('change', function () {
+      if (this.value) window.location.href = this.value;
+    });
+  }
+
+  // 2. 多维错题分布标签页切换
+  var dimTabs = document.querySelectorAll('.js-dim-tab');
+  var dimPanels = document.querySelectorAll('[data-dim-panel]');
+  dimTabs.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var dim = btn.getAttribute('data-dim');
+      dimTabs.forEach(function (t) {
+        var on = t === btn;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      dimPanels.forEach(function (p) {
+        p.classList.toggle('is-active', p.getAttribute('data-dim-panel') === dim);
+      });
+    });
+  });
+
+  // 3. 近 4 周新增与掌握趋势：纯内联 SVG 双折线图
+  var host = document.querySelector('.js-trend-host');
+  if (!host) return;
+  var nodes = host.querySelectorAll('.js-trend-data > span');
+  if (!nodes.length) return;
+
+  var pts = Array.prototype.map.call(nodes, function (el) {
+    return {
+      label: el.getAttribute('data-label') || '',
+      added: Number(el.getAttribute('data-added')) || 0,
+      mastered: Number(el.getAttribute('data-mastered')) || 0
+    };
+  });
+
+  var W = 440, H = 196;
+  var padL = 34, padR = 22, padT = 22, padB = 30;
+  var plotW = W - padL - padR;
+  var plotH = H - padT - padB;
+
+  var rawMax = 0;
+  pts.forEach(function (p) {
+    if (p.added > rawMax) rawMax = p.added;
+    if (p.mastered > rawMax) rawMax = p.mastered;
+  });
+  var maxY = Math.max(4, Math.ceil(rawMax / 4) * 4);
+  var ticks = 4;
+
+  function xAt(i) {
+    if (pts.length === 1) return padL + plotW / 2;
+    return padL + (plotW * i) / (pts.length - 1);
+  }
+  function yAt(v) {
+    return padT + plotH - (v / maxY) * plotH;
+  }
+
+  var ns = 'http://www.w3.org/2000/svg';
+  function elSvg(tag, attrs, text) {
+    var el = document.createElementNS(ns, tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
+    }
+    if (text !== undefined) el.textContent = String(text);
+    return el;
+  }
+
+  var svg = elSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
+
+  // 网格线与 Y 轴刻度
+  for (var t = 0; t <= ticks; t++) {
+    var val = Math.round((maxY * t) / ticks);
+    var y = yAt(val);
+    svg.appendChild(elSvg('line', {
+      x1: padL, y1: y.toFixed(1), x2: W - padR, y2: y.toFixed(1),
+      stroke: t === 0 ? '#cdd8e3' : '#e9eff5',
+      'stroke-dasharray': t === 0 ? 'none' : '3 3',
+      'stroke-width': 1
+    }));
+    svg.appendChild(elSvg('text', {
+      x: padL - 8, y: (y + 4).toFixed(1),
+      'text-anchor': 'end', fill: '#6c7d8e', 'font-size': 11
+    }, val));
+  }
+
+  // 已掌握面积浅填
+  if (pts.length > 1) {
+    var areaCoords = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.mastered).toFixed(1); });
+    var baseY = yAt(0).toFixed(1);
+    var dArea = 'M ' + areaCoords[0] + ' L ' + areaCoords.slice(1).join(' L ') +
+      ' L ' + xAt(pts.length - 1).toFixed(1) + ',' + baseY +
+      ' L ' + xAt(0).toFixed(1) + ',' + baseY + ' Z';
+    svg.appendChild(elSvg('path', { d: dArea, fill: 'rgba(27, 122, 76, 0.09)' }));
+  }
+
+  // 双折线
+  if (pts.length > 1) {
+    var addedLine = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.added).toFixed(1); }).join(' ');
+    var masteredLine = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.mastered).toFixed(1); }).join(' ');
+    svg.appendChild(elSvg('polyline', {
+      points: addedLine, fill: 'none', stroke: '#c94a38', 'stroke-width': 2.4,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+    }));
+    svg.appendChild(elSvg('polyline', {
+      points: masteredLine, fill: 'none', stroke: '#1b7a4c', 'stroke-width': 2.4,
+      'stroke-linecap': 'round', 'stroke-linejoin': 'round'
+    }));
+  }
+
+  // 数据点、数值标注与 X 轴标签
+  pts.forEach(function (p, i) {
+    var x = xAt(i);
+    var yA = yAt(p.added);
+    var yM = yAt(p.mastered);
+
+    svg.appendChild(elSvg('text', {
+      x: x.toFixed(1), y: H - 9, 'text-anchor': 'middle', fill: '#526375', 'font-size': 11
+    }, p.label));
+
+    svg.appendChild(elSvg('circle', {
+      cx: x.toFixed(1), cy: yA.toFixed(1), r: 4, fill: '#ffffff', stroke: '#c94a38', 'stroke-width': 2.2
+    }));
+    svg.appendChild(elSvg('circle', {
+      cx: x.toFixed(1), cy: yM.toFixed(1), r: 4, fill: '#ffffff', stroke: '#1b7a4c', 'stroke-width': 2.2
+    }));
+
+    var same = Math.abs(yA - yM) < 13;
+    var labelYA = same ? yA - 12 : yA - 8;
+    var labelYM = same ? yM + 15 : yM - 8;
+    svg.appendChild(elSvg('text', {
+      x: x.toFixed(1), y: Math.max(12, labelYA).toFixed(1),
+      'text-anchor': 'middle', fill: '#c94a38', 'font-size': 11, 'font-weight': 700
+    }, p.added));
+    svg.appendChild(elSvg('text', {
+      x: x.toFixed(1), y: Math.min(H - 24, Math.max(12, labelYM)).toFixed(1),
+      'text-anchor': 'middle', fill: '#1b7a4c', 'font-size': 11, 'font-weight': 700
+    }, p.mastered));
+  });
+
+  host.appendChild(svg);
+})();
+</script>
+{% endblock %}

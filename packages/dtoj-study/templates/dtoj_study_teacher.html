@@ -1,0 +1,968 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+{% set teacherUrl = url('dtoj_study_teacher') %}
+{% set curTab = activeTab or 'pending' %}
+{% set totalStudents = (summary.totalStudents if (summary and summary.totalStudents is defined) else ((summary and summary.studentCount) or 0)) %}
+{% set totalPending = (summary.totalPending if (summary and summary.totalPending is defined) else ((summary and summary.pendingCount) or 0)) %}
+{% set totalUnmastered = (summary.totalUnmastered if (summary and summary.totalUnmastered is defined) else ((summary and summary.unmasteredCount) or 0)) %}
+{% set avgMasteryRate = (summary.avgMasteryRate if (summary and summary.avgMasteryRate is defined) else ((summary and summary.averageMasteryRate) or 0)) %}
+
+<header class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">班级验收与学情工作台</h1>
+    <p class="study-page-header__sub">集中验收名下学生的迁移巩固成果，实时追踪班级错题积压与个人薄弱考点。</p>
+  </div>
+</header>
+
+{# 顶部班级汇总指标条 #}
+<section class="study-kpi-grid" aria-label="班级学情汇总">
+  <article class="study-kpi study-kpi--rate">
+    <span class="study-kpi__label">名下学生数</span>
+    <div class="study-kpi__value">{{ totalStudents }}</div>
+    <div class="study-kpi__foot">当前筛选范围覆盖人数</div>
+  </article>
+
+  <article class="study-kpi study-kpi--pending">
+    <span class="study-kpi__label">待验收错题数</span>
+    <div class="study-kpi__value" style="color:var(--st-pending-fg);">{{ totalPending }}</div>
+    <div class="study-kpi__foot">已完成迁移题 AC，等待确认</div>
+  </article>
+
+  <article class="study-kpi study-kpi--unmastered">
+    <span class="study-kpi__label">未掌握积压</span>
+    <div class="study-kpi__value">{{ totalUnmastered }}</div>
+    <div class="study-kpi__foot">尚未完成原题订正的错题总数</div>
+  </article>
+
+  <article class="study-kpi study-kpi--mastered">
+    <span class="study-kpi__label">平均掌握率</span>
+    <div class="study-kpi__value">{{ avgMasteryRate }}%</div>
+    <div class="study-progress-track" aria-hidden="true">
+      <div class="study-progress-fill study-progress-fill--mastered" style="width: {{ avgMasteryRate }}%;"></div>
+    </div>
+  </article>
+</section>
+
+{# 筛选条 + Tab 切换 #}
+{% set filterParams = '' %}
+{% if selectedGroup %}{% set filterParams = filterParams ~ '&group=' ~ (selectedGroup | urlencode) %}{% endif %}
+{% if searchQ %}{% set filterParams = filterParams ~ '&q=' ~ (searchQ | urlencode) %}{% endif %}
+
+<section class="study-filter-card" aria-label="班级筛选与视图切换">
+  <div class="study-filter-row">
+    <div class="study-segmented" role="tablist" aria-label="教师工作台页签">
+      <a class="study-seg__btn{% if curTab == 'pending' %} is-active{% endif %}" href="{{ teacherUrl }}?tab=pending{{ filterParams }}" role="tab" aria-selected="{{ 'true' if curTab == 'pending' else 'false' }}">
+        待验收掌握队列
+        <span class="study-nav__pill {% if curTab == 'pending' %}study-nav__pill--pending{% endif %}" style="height:18px; min-width:18px; font-size:11px;">{{ totalPending }}</span>
+      </a>
+      <a class="study-seg__btn{% if curTab == 'students' %} is-active{% endif %}" href="{{ teacherUrl }}?tab=students{{ filterParams }}" role="tab" aria-selected="{{ 'true' if curTab == 'students' else 'false' }}">
+        名下学生错题概览
+        <span class="study-nav__pill" style="height:18px; min-width:18px; font-size:11px;">{{ totalStudents }}</span>
+      </a>
+      <a class="study-seg__btn{% if curTab == 'templates' %} is-active{% endif %}" href="{{ teacherUrl }}?tab=templates{{ filterParams }}" role="tab" aria-selected="{{ 'true' if curTab == 'templates' else 'false' }}">
+        班级规划模板
+        <span class="study-nav__pill" style="height:18px; min-width:18px; font-size:11px;">{{ (templates or []).length }}</span>
+      </a>
+    </div>
+
+    {% if curTab != 'templates' %}
+    <form method="get" action="{{ teacherUrl }}" class="study-filter-controls study-teacher-filter-form js-teacher-filter-form">
+      <input type="hidden" name="tab" value="{{ curTab }}">
+      <select name="group" class="study-select js-teacher-auto-submit" style="max-width:155px;" aria-label="按小组筛选">
+        <option value="">全部小组</option>
+        {% for grp in (groupOptions or []) %}
+        {% set gVal = grp.value or grp.name or grp %}
+        {% set gLabel = grp.label or grp.name or grp %}
+        <option value="{{ gVal }}"{% if selectedGroup == gVal %} selected{% endif %}>{{ gLabel }}{% if grp.count is defined %} ({{ grp.count }}){% endif %}</option>
+        {% endfor %}
+      </select>
+      <input
+        type="search"
+        name="q"
+        value="{{ searchQ or '' }}"
+        class="study-input"
+        style="height:34px; width:168px; min-width:135px;"
+        placeholder="搜索学生姓名、备注或题目…"
+        aria-label="搜索学生或题目"
+      >
+      <button type="submit" class="study-btn study-btn--primary study-btn--sm" style="height:34px; padding:0 12px; flex-shrink:0;">筛选</button>
+      {% if selectedGroup or searchQ %}
+      <a class="study-btn study-btn--sm" style="height:34px; flex-shrink:0;" href="{{ teacherUrl }}?tab={{ curTab }}">重置</a>
+      {% endif %}
+    </form>
+    {% else %}
+    <span class="study-card__sub">统一配置班级备考路线与每周配额，支持一键批量下发至小组学生</span>
+    {% endif %}
+  </div>
+</section>
+
+{# Tab 1: 待验收掌握队列 #}
+{% if curTab == 'pending' %}
+  {% if pendingItems and pendingItems.length %}
+  <section class="study-mistake-list" aria-label="待验收掌握队列">
+    {% for item in pendingItems %}
+    {% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
+    <article class="study-mistake-item">
+      <div class="study-mistake-item__top">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:14.5px; color:var(--study-ink);">{{ item.studentName }}</strong>
+          <span class="study-card__sub">({{ item.studentUname }})</span>
+          {% for gn in (item.groupNames or []) %}
+          <span class="study-chip study-chip--folder">{{ gn }}</span>
+          {% endfor %}
+          <a class="study-link" style="font-size:12.5px;" href="{{ item.studentStudyUrl }}">查看该生工作台 ↗</a>
+        </div>
+        <span class="study-card__sub">提交于 {{ item.updatedAtText }}</span>
+      </div>
+
+      <div class="study-mistake-item__main">
+        <div class="study-mistake-item__title-row">
+          <span class="study-badge study-badge--pending-review">待验收</span>
+          <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
+          <a class="study-title-link study-mistake-item__title" href="{{ item.problemUrl }}">
+            {{ item.problemSlug }} · {{ item.problemTitle }}
+          </a>
+          <span class="study-chip">错 {{ item.wrongCount }} 次</span>
+        </div>
+
+        {% if item.kind == 'objective' and (item.questionNumber or item.questionPreview) %}
+        <div class="study-mistake-item__subq">
+          {% if item.questionNumber %}<strong>第 {{ item.questionNumber }} 小题</strong>{% endif %}
+          {% if item.questionPreview %}：{{ item.questionPreview }}{% endif %}
+        </div>
+        {% endif %}
+      </div>
+
+      {% if item.errorReasons and item.errorReasons.length %}
+      <div class="study-chips">
+        {% for r in item.errorReasons %}
+        <span class="study-chip study-chip--reason">{{ r.shortLabel or r.label }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      {% if item.studentNote %}
+      <div class="study-mistake-item__note">
+        <strong>学生复盘笔记：</strong>{{ item.studentNote }}
+      </div>
+      {% endif %}
+
+      {# 迁移巩固通过凭证 #}
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:12px; font-weight:700; color:var(--study-muted);">迁移巩固凭证：</span>
+        {% if item.passedConsolidations and item.passedConsolidations.length %}
+          {% for p in item.passedConsolidations %}
+          <a class="study-proof-chip" href="{{ p.recordUrl or p.url }}" target="_blank" rel="noopener noreferrer" title="点击查看学生在该迁移题上的 AC 提交记录">
+            ✓ {{ p.slug }} {{ p.title }} ↗
+          </a>
+          {% endfor %}
+        {% else %}
+          <span class="study-card__sub">已完成原题订正并进入验收</span>
+        {% endif %}
+      </div>
+
+      <div class="study-mistake-item__foot" style="align-items:flex-start;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: item.id }) }}" class="study-inline-form">
+            <input type="hidden" name="decision" value="confirm">
+            <input type="hidden" name="from" value="teacher">
+            <button type="submit" class="study-btn study-btn--success study-btn--sm">✓ 确认已掌握</button>
+          </form>
+
+          <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ itemDetailUrl }}">查看完整详情</a>
+        </div>
+
+        <details class="study-reject-details" style="flex:1; min-width:220px; max-width:520px;">
+          <summary class="study-btn study-btn--danger study-btn--sm" style="margin-left:auto;">打回重练</summary>
+          <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: item.id }) }}" class="study-reject-box">
+            <input type="hidden" name="decision" value="reject">
+            <input type="hidden" name="from" value="teacher">
+            <textarea name="note" rows="2" class="study-textarea" placeholder="填写打回理由或复习建议（可选）"></textarea>
+            <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+              <input type="text" name="pids" class="study-input" style="flex:1; min-width:170px; height:32px; font-size:12.5px;" placeholder="指定新巩固题号，如 P1001, P1002（可选）">
+              <button type="submit" class="study-btn study-btn--danger study-btn--sm" style="height:32px;">确认打回</button>
+            </div>
+          </form>
+        </details>
+      </div>
+    </article>
+    {% endfor %}
+  </section>
+  {% else %}
+  <section class="study-empty" aria-label="暂无待验收">
+    <p class="study-empty__title">当前没有待验收的错题</p>
+    <p class="study-empty__desc">学生完成原题订正与同考点迁移巩固题 AC 后，待验收项会自动出现在这里。你可以切换到「名下学生错题概览」查看各生进度。</p>
+    <a class="study-btn study-btn--primary study-btn--sm" href="{{ teacherUrl }}?tab=students{{ filterParams }}">查看名下学生错题概览</a>
+  </section>
+  {% endif %}
+
+{# Tab 2: 名下学生错题概览表 #}
+{% elif curTab == 'students' %}
+  <section class="study-card" style="padding:0; overflow:hidden;" aria-label="名下学生错题概览">
+    {% if studentRows and studentRows.length %}
+    <div class="dtoj-table-scroll">
+      <table class="study-table study-table--students js-student-table">
+        <thead>
+          <tr>
+            <th>学生</th>
+            <th>小组</th>
+            <th class="is-sortable" data-sort-col="2" data-sort-type="num" title="点击按未掌握数排序">未掌握↕</th>
+            <th class="is-sortable" data-sort-col="3" data-sort-type="num" title="点击按待巩固数排序">待巩固↕</th>
+            <th class="is-sortable" data-sort-col="4" data-sort-type="num" title="点击按待验收数排序">待验收↕</th>
+            <th class="is-sortable" data-sort-col="5" data-sort-type="num" title="点击按已掌握数排序">已掌握↕</th>
+            <th class="is-sortable" data-sort-col="6" data-sort-type="num" title="点击按掌握率排序">掌握率↕</th>
+            <th>薄弱点</th>
+            <th class="is-sortable" data-sort-col="8" data-sort-type="num" title="点击按本周规划进度排序">备考规划↕</th>
+            <th style="text-align:right;">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in studentRows %}
+          <tr>
+            <td style="white-space:nowrap; max-width:112px;">
+              <div style="display:flex; align-items:center; gap:4px; max-width:112px; overflow:hidden;">
+                <strong style="font-weight:700; color:var(--study-ink); overflow:hidden; text-overflow:ellipsis;" title="{{ row.name }}{% if row.note %} · {{ row.note }}{% endif %}">{{ row.name }}</strong>
+                {% if row.note %}<span class="study-chip" style="font-size:10.5px; padding:0 4px;">{{ row.note }}</span>{% endif %}
+              </div>
+              {% if row.uname and row.uname != row.name %}
+              <div class="study-card__sub" style="font-size:11px; overflow:hidden; text-overflow:ellipsis; max-width:112px;">{{ row.uname }}</div>
+              {% endif %}
+            </td>
+            <td style="max-width:96px;">
+              {% if row.groupNames and row.groupNames.length %}
+              <div class="study-chips" style="gap:3px;">
+                {% for gn in row.groupNames %}
+                <span class="study-chip study-chip--folder" style="font-size:10.5px; padding:0 5px; max-width:86px; overflow:hidden; text-overflow:ellipsis;" title="{{ gn }}">{{ gn }}</span>
+                {% endfor %}
+              </div>
+              {% else %}
+              <span class="study-card__sub">—</span>
+              {% endif %}
+            </td>
+            <td data-sort-val="{{ row.unmastered or 0 }}" style="white-space:nowrap;">
+              {% if row.unmastered > 0 %}
+              <span class="study-badge study-badge--unmastered" style="padding:1px 7px; font-size:11.5px;">{{ row.unmastered }}</span>
+              {% else %}
+              <span class="study-card__sub">0</span>
+              {% endif %}
+            </td>
+            <td data-sort-val="{{ row.consolidating or 0 }}" style="white-space:nowrap;">
+              {% if row.consolidating > 0 %}
+              <span class="study-badge study-badge--consolidating" style="padding:1px 7px; font-size:11.5px;">{{ row.consolidating }}</span>
+              {% else %}
+              <span class="study-card__sub">0</span>
+              {% endif %}
+            </td>
+            <td data-sort-val="{{ row.pendingReview or 0 }}" style="white-space:nowrap;">
+              {% if row.pendingReview > 0 %}
+              <span class="study-badge study-badge--pending-review" style="padding:1px 7px; font-size:11.5px;">{{ row.pendingReview }}</span>
+              {% else %}
+              <span class="study-card__sub">0</span>
+              {% endif %}
+            </td>
+            <td data-sort-val="{{ row.mastered or 0 }}" style="white-space:nowrap;">
+              <strong style="color:var(--st-mastered-fg);">{{ row.mastered or 0 }}</strong>
+            </td>
+            <td data-sort-val="{{ row.masteryRate or 0 }}" style="min-width:80px;">
+              <div style="display:flex; align-items:center; gap:5px;">
+                <div class="study-progress-track" style="flex:1; min-width:34px;">
+                  <div class="study-progress-fill study-progress-fill--mastered" style="width: {{ row.masteryRate or 0 }}%;"></div>
+                </div>
+                <strong style="font-size:11.5px; min-width:28px; text-align:right;">{{ row.masteryRate or 0 }}%</strong>
+              </div>
+            </td>
+            <td style="max-width:86px;">
+              {% if row.topWeakTopic %}
+              <span class="study-chip study-chip--reason" style="font-size:11px; padding:0 5px; max-width:82px; overflow:hidden; text-overflow:ellipsis;" title="{{ row.topWeakTopic }}">{{ row.topWeakTopic }}</span>
+              {% else %}
+              <span class="study-card__sub">—</span>
+              {% endif %}
+            </td>
+            <td class="study-plan-cell" data-sort-val="{{ row.weeklyProgressPct if (row.weeklyProgressPct is number) else -1 }}">
+              {% if row.planBadge %}
+              <div class="study-plan-cell__badge" title="{{ row.planBadge }}">{{ row.planBadge }}</div>
+              {% if row.weeklyProgressPct is number %}
+              <div class="study-plan-cell__meta">
+                <span class="study-chip study-chip--folder" style="font-size:10.5px; padding:0 5px;">周进度 {{ row.weeklyProgressPct }}%</span>
+              </div>
+              {% endif %}
+              {% else %}
+              <span class="study-card__sub">未配置</span>
+              {% endif %}
+            </td>
+            <td style="text-align:right; white-space:nowrap;">
+              <div style="display:inline-flex; gap:4px; align-items:center;">
+                <a class="study-btn study-btn--primary study-btn--sm" style="height:26px; padding:0 7px; font-size:11.5px;" href="{{ row.studyUrl }}">工作台</a>
+                {% if row.mistakesUrl %}
+                <a class="study-btn study-btn--sm" style="height:26px; padding:0 7px; font-size:11.5px;" href="{{ row.mistakesUrl }}">错题本</a>
+                {% endif %}
+              </div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div style="padding:20px;">
+      <div class="study-empty">
+        <p class="study-empty__title">当前筛选条件下暂无学生记录</p>
+        <p class="study-empty__desc">请尝试切换小组筛选或清空搜索关键词。</p>
+      </div>
+    </div>
+    {% endif %}
+  </section>
+
+{# Tab 3: 班级规划模板管理与批量下发 #}
+{% else %}
+  <section class="study-template-layout" aria-label="班级规划模板管理">
+    {# 左/上：已保存的班级规划模板列表 #}
+    <div class="study-stack">
+      {% if templates and templates.length %}
+      <div class="study-template-grid">
+        {% for tpl in templates %}
+        <article class="study-template-card">
+          <div class="study-template-card__head">
+            <div style="display:flex; flex-direction:column; gap:5px; min-width:0;">
+              <h3 class="study-template-card__name">{{ tpl.name }}</h3>
+              <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+                <span class="study-badge study-badge--accent">{{ tpl.badgeText }}</span>
+                {% if tpl.examDateText %}
+                <span class="study-chip">目标日 {{ tpl.examDateText }}</span>
+                {% endif %}
+              </div>
+            </div>
+            <div class="study-chips">
+              <span class="study-chip study-chip--folder">编程 {{ tpl.weeklyQuota.code }}</span>
+              <span class="study-chip study-chip--folder">理论 {{ tpl.weeklyQuota.theory }}</span>
+              <span class="study-chip study-chip--folder">复盘 {{ tpl.weeklyQuota.review }}</span>
+            </div>
+          </div>
+
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="study-card__sub" style="font-weight:700;">默认绑定小组：</span>
+            {% if tpl.groupNames and tpl.groupNames.length %}
+              {% for gn in tpl.groupNames %}
+              <span class="study-chip study-chip--folder">{{ gn }}</span>
+              {% endfor %}
+            {% else %}
+              <span class="study-card__sub">未绑定默认小组</span>
+            {% endif %}
+          </div>
+
+          {% if tpl.focusChapters and tpl.focusChapters.length %}
+          <div class="study-chips">
+            <span class="study-card__sub" style="font-weight:700;">重点章：</span>
+            {% for ch in tpl.focusChapters %}
+            <span class="study-badge study-badge--focus" style="padding:1px 7px; font-size:11px;">★ {{ ch }}</span>
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          {% if tpl.notes %}
+          <div class="study-mistake-item__note" style="margin:0;">{{ tpl.notes }}</div>
+          {% endif %}
+
+          <div class="study-card__sub">
+            累计下发 <strong>{{ tpl.appliedCount or 0 }}</strong> 人次{% if tpl.lastAppliedText %} · 上次 {{ tpl.lastAppliedText }}{% endif %}{% if tpl.ownerName %} · 维护人 {{ tpl.ownerName }}{% endif %}
+          </div>
+
+          {# 内联：一键下发到小组 #}
+          <form method="post" action="{{ url('dtoj_study_template_apply', { id: tpl.id }) }}" class="study-template-apply-box">
+            <div style="font-size:12px; font-weight:700; color:var(--study-accent-deep);">选择下发目标小组</div>
+            {% if groupOptions and groupOptions.length %}
+            <div class="study-template-apply-box__groups">
+              {% for grp in groupOptions %}
+              {% set gVal = grp.value or grp.name or grp %}
+              {% set gLabel = grp.label or grp.name or grp %}
+              <label class="study-check" style="font-size:12.5px; color:var(--study-ink);">
+                <input type="checkbox" name="groupNames" value="{{ gVal }}"{% if tpl.groupNames and (gVal in tpl.groupNames) %} checked{% endif %}>
+                <span>{{ gLabel }}</span>
+              </label>
+              {% endfor %}
+            </div>
+            {% else %}
+            <div class="study-card__sub">暂无可管理的小组，请先在域管理中创建学生小组。</div>
+            {% endif %}
+            <div class="study-template-apply-box__foot">
+              <label class="study-check" style="font-size:12px;">
+                <input type="checkbox" name="overwriteStudentPlan" value="1">
+                <span>覆盖学生已有自主规划</span>
+              </label>
+              <button type="submit" class="study-btn study-btn--primary study-btn--sm">一键下发到小组</button>
+            </div>
+          </form>
+
+          <div class="study-template-card__foot">
+            <button type="button" class="study-btn study-btn--accent-soft study-btn--sm js-tpl-edit" data-tpl-index="{{ loop.index0 }}">加载到右侧编辑</button>
+            <form method="post" action="{{ url('dtoj_study_template_delete', { id: tpl.id }) }}" class="study-inline-form js-confirm-form" data-confirm="确认删除模板「{{ tpl.name }}」吗？已下发给学生的个人规划不受影响。">
+              <button type="submit" class="study-btn study-btn--danger study-btn--sm">删除</button>
+            </form>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <section class="study-empty" aria-label="暂无班级规划模板">
+        <p class="study-empty__title">尚未创建班级规划模板</p>
+        <p class="study-empty__desc">在右侧填写考级目标、每周配额与关联课程后即可保存为模板，随后一键批量下发给整班学生。</p>
+      </section>
+      {% endif %}
+    </div>
+
+    {# 右/下：新建 / 编辑班级规划模板表单 #}
+    <section class="study-card" aria-label="新建或编辑班级规划模板">
+      <div class="study-card__head">
+        <h2 class="study-card__title js-tpl-form-title">新建班级规划模板</h2>
+        <button type="button" class="study-btn study-btn--ghost study-btn--sm js-tpl-reset" style="display:none;">取消编辑，切回新建</button>
+      </div>
+
+      <form method="post" action="{{ url('dtoj_study_template_save') }}" class="js-tpl-form">
+        <input type="hidden" name="id" value="" class="js-tpl-id">
+
+        <div class="study-field">
+          <label class="study-field__label" for="tpl-name">
+            <span>模板名称</span>
+            <span class="study-field__hint">必填，用于区分不同班型与备考阶段</span>
+          </label>
+          <input id="tpl-name" type="text" name="name" required maxlength="60" class="study-input js-tpl-name" style="width:100%;" placeholder="例如：2026 春季 C++ GESP 四级冲刺班">
+        </div>
+
+        <div class="study-field">
+          <div class="study-field__label">
+            <span>默认绑定小组</span>
+            <span class="study-field__hint">下发时默认勾选这些小组</span>
+          </div>
+          {% if groupOptions and groupOptions.length %}
+          <div class="study-template-apply-box__groups" style="padding:8px 10px; border:1px solid var(--study-border); border-radius:8px; background:#fbfcfd;">
+            {% for grp in groupOptions %}
+            {% set gVal = grp.value or grp.name or grp %}
+            {% set gLabel = grp.label or grp.name or grp %}
+            <label class="study-check" style="font-size:12.5px; color:var(--study-ink);">
+              <input type="checkbox" name="groupNames" value="{{ gVal }}" class="js-tpl-group-check">
+              <span>{{ gLabel }}</span>
+            </label>
+            {% endfor %}
+          </div>
+          {% else %}
+          <span class="study-card__sub">暂无可绑定小组</span>
+          {% endif %}
+        </div>
+
+        <div class="study-form-grid-2" style="margin-bottom:14px;">
+          <div class="study-field" style="margin-bottom:0;">
+            <label class="study-field__label" for="tpl-language">主攻语言</label>
+            <select id="tpl-language" name="language" class="study-select js-tpl-lang">
+              {% if languageOptions and languageOptions.length %}
+                {% for opt in languageOptions %}
+                {% set v = opt.value or opt.key %}
+                <option value="{{ v }}">{{ opt.label }}</option>
+                {% endfor %}
+              {% else %}
+                <option value="cpp">C++</option>
+                <option value="python">Python</option>
+                <option value="scratch">Scratch</option>
+              {% endif %}
+            </select>
+          </div>
+
+          <div class="study-field" style="margin-bottom:0;">
+            <label class="study-field__label" for="tpl-track">考级 / 赛事体系</label>
+            <select id="tpl-track" name="examTrack" class="study-select js-plan-track js-tpl-track">
+              {% if trackOptions and trackOptions.length %}
+                {% for opt in trackOptions %}
+                {% set v = opt.value or opt.key %}
+                <option value="{{ v }}">{{ opt.label }}</option>
+                {% endfor %}
+              {% else %}
+                <option value="GESP">CCF GESP 等级认证</option>
+                <option value="CSP-J">CSP-J 入门级（普及组）</option>
+                <option value="CSP-S">CSP-S 提高级（提高组）</option>
+                <option value="NOIP">NOIP 全国联赛</option>
+                <option value="CIE">电子学会 CIE 等考</option>
+                <option value="CUSTOM">自定义阶段目标</option>
+              {% endif %}
+            </select>
+          </div>
+        </div>
+
+        <div class="study-form-grid-2" style="margin-bottom:14px;">
+          <div class="study-field" style="margin-bottom:0;">
+            <label class="study-field__label" for="tpl-level">目标级别</label>
+            <select id="tpl-level" name="examLevel" class="study-select js-plan-level js-tpl-level" data-initial-level="1">
+              <option value="1">一级</option>
+            </select>
+          </div>
+
+          <div class="study-field" style="margin-bottom:0;">
+            <label class="study-field__label" for="tpl-exam-date">目标考试日期</label>
+            <input id="tpl-exam-date" type="date" name="examDate" class="study-input js-tpl-date">
+          </div>
+        </div>
+
+        <div class="study-field">
+          <div class="study-field__label"><span>考核内容</span></div>
+          <div class="study-radio-group" role="radiogroup" aria-label="模板考核内容">
+            {% if scopeOptions and scopeOptions.length %}
+              {% for opt in scopeOptions %}
+              {% set v = opt.value or opt.key %}
+              <label class="study-radio-pill">
+                <input type="radio" name="examScope" value="{{ v }}" class="js-tpl-scope"{% if v == 'both' %} checked{% endif %}>
+                <span class="study-radio-pill__text">{{ opt.label }}</span>
+              </label>
+              {% endfor %}
+            {% else %}
+              <label class="study-radio-pill">
+                <input type="radio" name="examScope" value="both" class="js-tpl-scope" checked>
+                <span class="study-radio-pill__text">编程 + 理论综合</span>
+              </label>
+              <label class="study-radio-pill">
+                <input type="radio" name="examScope" value="code" class="js-tpl-scope">
+                <span class="study-radio-pill__text">仅编程实操</span>
+              </label>
+              <label class="study-radio-pill">
+                <input type="radio" name="examScope" value="theory" class="js-tpl-scope">
+                <span class="study-radio-pill__text">仅理论客观题</span>
+              </label>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="study-field">
+          <div class="study-field__label"><span>每周训练配额</span></div>
+          <div class="study-quota-grid">
+            <div class="study-quota-card" style="padding:10px;">
+              <label class="study-quota-card__label" for="tpl-q-code">编程题/周</label>
+              <input id="tpl-q-code" type="number" name="quotaCode" min="0" max="50" value="5" class="study-input js-tpl-qcode" style="width:100%; text-align:center; font-weight:700;">
+            </div>
+            <div class="study-quota-card" style="padding:10px;">
+              <label class="study-quota-card__label" for="tpl-q-theory">理论题/周</label>
+              <input id="tpl-q-theory" type="number" name="quotaTheory" min="0" max="100" value="10" class="study-input js-tpl-qtheory" style="width:100%; text-align:center; font-weight:700;">
+            </div>
+            <div class="study-quota-card" style="padding:10px;">
+              <label class="study-quota-card__label" for="tpl-q-review">错题消化/周</label>
+              <input id="tpl-q-review" type="number" name="quotaReview" min="0" max="50" value="5" class="study-input js-tpl-qreview" style="width:100%; text-align:center; font-weight:700;">
+            </div>
+          </div>
+        </div>
+
+        <div class="study-field">
+          <div class="study-field__label">
+            <span>关联站内训练课程</span>
+            <span class="study-card__sub js-training-count">已选 0 门</span>
+          </div>
+          {% if trainingOptions and trainingOptions.length %}
+          <div class="study-training-picker js-training-picker">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <input type="search" class="study-input js-training-search" style="height:30px; flex:1; min-width:120px; font-size:12px;" placeholder="筛选训练课程…" aria-label="筛选模板关联课程">
+              <button type="button" class="study-btn study-btn--sm study-btn--accent-soft js-training-scope-toggle" style="height:30px; font-size:11.5px; padding:0 8px;">仅看当前级别</button>
+            </div>
+            <div class="study-training-grid js-training-grid" style="grid-template-columns:minmax(0, 1fr); max-height:165px;">
+              {% for tr in trainingOptions %}
+              <label
+                class="study-training-opt js-training-opt"
+                data-search-text="{{ (tr.title ~ ' ' ~ (tr.gespBadge or '')) | lower }}"
+                data-lang="{{ tr.language or 'cpp' }}"
+                data-gesp-levels="{{ (tr.gespLevels or []) | join(',') }}"
+                data-tracks="{{ (tr.tracks or []) | join(',') }}"
+              >
+                <input type="checkbox" name="linkedTrainingIds" value="{{ tr.id }}" class="js-tpl-training-check">
+                <span class="study-training-opt__body">
+                  <span class="study-training-opt__title">{{ tr.title }}</span>
+                  <span class="study-training-opt__meta">
+                    <span class="study-badge study-badge--mastered js-match-pill" hidden style="font-size:10px; padding:0 5px;">匹配</span>
+                    {% if tr.gespBadge %}<span class="study-chip study-chip--gesp" style="font-size:10.5px; padding:0 5px;">{{ tr.gespBadge }}</span>{% endif %}
+                    <span>{{ tr.chapterCount or 0 }} 章 · {{ tr.problemCount or 0 }} 题</span>
+                  </span>
+                </span>
+              </label>
+              {% endfor %}
+            </div>
+          </div>
+          {% else %}
+          <span class="study-card__sub">当前站点暂无可关联训练课程</span>
+          {% endif %}
+        </div>
+
+        <div class="study-field">
+          <label class="study-field__label" for="tpl-focus-chapters">
+            <span>重点关注章节</span>
+            <span class="study-field__hint">逗号分隔，可点下方芯片勾选</span>
+          </label>
+          <input id="tpl-focus-chapters" type="text" name="focusChapters" class="study-input js-focus-input js-tpl-focus" style="width:100%;" placeholder="例如：指针与结构体, 递推, 排序">
+          <div class="study-focus-chips js-focus-chips" aria-label="快捷选择模板重点章节"></div>
+        </div>
+
+        <div class="study-field">
+          <label class="study-field__label" for="tpl-notes">备考备注与阶段目标</label>
+          <textarea id="tpl-notes" name="notes" rows="3" class="study-textarea js-tpl-notes" placeholder="填写班级共同备考要求、阶段节奏或考前提醒…"></textarea>
+        </div>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="submit" class="study-btn study-btn--primary js-tpl-submit">保存班级规划模板</button>
+        </div>
+      </form>
+    </section>
+  </section>
+
+  <script type="application/json" id="study-tpl-list">{{ (templates or []) | json | safe }}</script>
+  <script type="application/json" id="study-level-options">{{ (levelOptionsJson or '{}') | safe }}</script>
+  <script type="application/json" id="study-chapter-presets">{{ (chapterPresetsJson or '{}') | safe }}</script>
+{% endif %}
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+(function () {
+  var form = document.querySelector('.js-teacher-filter-form');
+  if (form) {
+    form.querySelectorAll('.js-teacher-auto-submit').forEach(function (el) {
+      el.addEventListener('change', function () { form.submit(); });
+    });
+  }
+
+  // 安全确认弹窗
+  document.querySelectorAll('.js-confirm-form').forEach(function (f) {
+    f.addEventListener('submit', function (ev) {
+      var msg = f.getAttribute('data-confirm') || '确认执行该操作吗？';
+      if (!window.confirm(msg)) ev.preventDefault();
+    });
+  });
+
+  // Tab 2: 名下学生概览表轻量客户端数值列排序
+  var table = document.querySelector('.js-student-table');
+  if (table) {
+    var tbody = table.querySelector('tbody');
+    if (tbody) {
+      var sortState = { col: -1, dir: -1 };
+      table.querySelectorAll('th.is-sortable').forEach(function (th) {
+        th.addEventListener('click', function () {
+          var col = Number(th.getAttribute('data-sort-col'));
+          if (sortState.col === col) {
+            sortState.dir = -sortState.dir;
+          } else {
+            sortState.col = col;
+            sortState.dir = -1;
+          }
+          var rows = Array.prototype.slice.call(tbody.querySelectorAll('tr'));
+          rows.sort(function (a, b) {
+            var cellA = a.children[col];
+            var cellB = b.children[col];
+            var vA = Number(cellA && cellA.getAttribute('data-sort-val'));
+            var vB = Number(cellB && cellB.getAttribute('data-sort-val'));
+            if (isNaN(vA)) vA = 0;
+            if (isNaN(vB)) vB = 0;
+            return (vA - vB) * sortState.dir;
+          });
+          rows.forEach(function (r) { tbody.appendChild(r); });
+        });
+      });
+    }
+  }
+
+  // Tab 3: 班级规划模板编辑器（动态级别 / 重点章芯片 / 加载编辑 / 课程筛选）
+  var tplForm = document.querySelector('.js-tpl-form');
+  if (!tplForm) return;
+
+  function parseJsonEl(id, fallback) {
+    var el = document.getElementById(id);
+    if (!el) return fallback;
+    try {
+      var parsed = JSON.parse(el.textContent || 'null');
+      if (typeof parsed === 'string') parsed = JSON.parse(parsed);
+      return parsed !== null && parsed !== undefined ? parsed : fallback;
+    } catch (e) {
+      return fallback;
+    }
+  }
+
+  function splitChapters(str) {
+    return String(str || '')
+      .split(/[,，、;\n]+/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+  }
+
+  function resolvePresets(presets, track, level) {
+    if (!presets || typeof presets !== 'object') return [];
+    var raw = presets[track + ':' + level]
+      || presets[track + '_' + level]
+      || presets[track + '-' + level]
+      || (Array.isArray(presets[track]) ? presets[track] : null)
+      || (presets[track] && typeof presets[track] === 'object' ? (presets[track][level] || presets[track].default || presets[track].all) : null);
+    if (!Array.isArray(raw)) return [];
+    return raw.map(function (item) {
+      if (typeof item === 'string') return { name: item, isHotspot: false };
+      return { name: String(item.name || item.label || item.title || ''), isHotspot: !!item.isHotspot };
+    }).filter(function (x) { return !!x.name; });
+  }
+
+  var templates = parseJsonEl('study-tpl-list', []);
+  var levelMap = parseJsonEl('study-level-options', {});
+  var presetMap = parseJsonEl('study-chapter-presets', {});
+
+  var trackSel = tplForm.querySelector('.js-tpl-track');
+  var levelSel = tplForm.querySelector('.js-tpl-level');
+  var focusInput = tplForm.querySelector('.js-tpl-focus');
+  var chipsHost = tplForm.querySelector('.js-focus-chips');
+  var titleEl = document.querySelector('.js-tpl-form-title');
+  var resetBtn = document.querySelector('.js-tpl-reset');
+  var submitBtn = tplForm.querySelector('.js-tpl-submit');
+
+  function syncChipStates() {
+    if (!chipsHost || !focusInput) return;
+    var selected = splitChapters(focusInput.value);
+    chipsHost.querySelectorAll('.study-focus-chip').forEach(function (btn) {
+      var name = btn.getAttribute('data-chapter') || '';
+      btn.classList.toggle('is-selected', selected.indexOf(name) !== -1);
+    });
+  }
+
+  if (chipsHost && focusInput) {
+    chipsHost.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('.study-focus-chip') : null;
+      if (!btn) return;
+      var name = btn.getAttribute('data-chapter') || '';
+      if (!name) return;
+      var list = splitChapters(focusInput.value);
+      var idx = list.indexOf(name);
+      if (idx === -1) list.push(name);
+      else list.splice(idx, 1);
+      focusInput.value = list.join(', ');
+      syncChipStates();
+    });
+    focusInput.addEventListener('input', syncChipStates);
+  }
+
+  function renderFocusChips(track, level) {
+    if (!chipsHost) return;
+    var items = resolvePresets(presetMap, track, level);
+    chipsHost.innerHTML = '';
+    items.forEach(function (item) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'study-focus-chip';
+      btn.setAttribute('data-chapter', item.name);
+      btn.textContent = (item.isHotspot ? '🔥 ' : '') + item.name;
+      chipsHost.appendChild(btn);
+    });
+    syncChipStates();
+  }
+
+  function populateLevels(track, preferredLevel) {
+    if (!levelSel) return;
+    var opts = Array.isArray(levelMap[track]) ? levelMap[track] : [];
+    if (!opts.length) return;
+    levelSel.innerHTML = '';
+    var matched = false;
+    opts.forEach(function (opt) {
+      var el = document.createElement('option');
+      el.value = opt.value;
+      el.textContent = opt.label;
+      if (preferredLevel && String(opt.value) === String(preferredLevel)) {
+        el.selected = true;
+        matched = true;
+      }
+      levelSel.appendChild(el);
+    });
+    if (!matched && levelSel.options.length) {
+      levelSel.options[0].selected = true;
+    }
+  }
+
+  if (trackSel && levelSel) {
+    populateLevels(trackSel.value, levelSel.getAttribute('data-initial-level') || levelSel.value);
+    renderFocusChips(trackSel.value, levelSel.value);
+    trackSel.addEventListener('change', function () {
+      populateLevels(trackSel.value, '');
+      renderFocusChips(trackSel.value, levelSel.value);
+      if (typeof syncTplTrainingFilter === 'function') syncTplTrainingFilter();
+    });
+    levelSel.addEventListener('change', function () {
+      renderFocusChips(trackSel.value, levelSel.value);
+      if (typeof syncTplTrainingFilter === 'function') syncTplTrainingFilter();
+    });
+  }
+  var tplLangSel = tplForm.querySelector('.js-tpl-lang');
+  if (tplLangSel) {
+    tplLangSel.addEventListener('change', function () {
+      if (typeof syncTplTrainingFilter === 'function') syncTplTrainingFilter();
+    });
+  }
+
+  // 关联课程按级别联动 + 搜索 + 计数
+  var picker = tplForm.querySelector('.js-training-picker');
+  var countEl = tplForm.querySelector('.js-training-count');
+  var trainingLabels = picker ? Array.prototype.slice.call(picker.querySelectorAll('.js-training-opt')) : [];
+  var tplOnlyMatched = true;
+  var syncTplTrainingFilter = null;
+
+  function updateTrainingCount() {
+    var cnt = 0;
+    trainingLabels.forEach(function (lbl) {
+      var cb = lbl.querySelector('input[type="checkbox"]');
+      var checked = !!(cb && cb.checked);
+      lbl.classList.toggle('is-checked', checked);
+      if (checked) cnt += 1;
+    });
+    if (countEl) countEl.textContent = '已选 ' + cnt + ' 门';
+  }
+
+  if (picker) {
+    var searchEl = picker.querySelector('.js-training-search');
+    var toggleBtn = picker.querySelector('.js-training-scope-toggle');
+    var gridEl = picker.querySelector('.js-training-grid');
+
+    function isTplCourseMatched(lbl, lang, track, level) {
+      var cLang = lbl.getAttribute('data-lang') || 'cpp';
+      if (lang && cLang !== lang) return false;
+      if (!track || track === 'CUSTOM') return true;
+      var levels = (lbl.getAttribute('data-gesp-levels') || '').split(',').filter(Boolean);
+      var tracks = (lbl.getAttribute('data-tracks') || '').split(',').filter(Boolean);
+      var text = lbl.getAttribute('data-search-text') || '';
+      if (track === 'GESP') {
+        if (level && levels.indexOf(level) !== -1) return true;
+        var cnMap = { '1': '一', '2': '二', '3': '三', '4': '四', '5': '五', '6': '六', '7': '七', '8': '八' };
+        var cn = cnMap[level] || '';
+        return !!(level && (text.indexOf('gesp' + level) !== -1 || text.indexOf('gesp ' + level) !== -1 || (cn && text.indexOf('gesp' + cn + '级') !== -1)));
+      }
+      if (track === 'CIE') return tracks.indexOf('CIE') !== -1 || text.indexOf('cie') !== -1;
+      return tracks.indexOf(track) !== -1;
+    }
+
+    syncTplTrainingFilter = function () {
+      var lang = tplLangSel ? tplLangSel.value : 'cpp';
+      var track = trackSel ? trackSel.value : '';
+      var level = levelSel ? levelSel.value : '';
+      var needle = searchEl ? String(searchEl.value || '').trim().toLowerCase() : '';
+      var matched = [];
+      var rest = [];
+      trainingLabels.forEach(function (lbl) {
+        var hit = isTplCourseMatched(lbl, lang, track, level);
+        lbl.setAttribute('data-matched', hit ? '1' : '0');
+        var pill = lbl.querySelector('.js-match-pill');
+        if (pill) pill.hidden = !hit;
+        if (hit) matched.push(lbl); else rest.push(lbl);
+      });
+      if (gridEl) matched.concat(rest).forEach(function (lbl) { gridEl.appendChild(lbl); });
+      var effectiveOnly = tplOnlyMatched && matched.length > 0 && !needle;
+      trainingLabels.forEach(function (lbl) {
+        var text = lbl.getAttribute('data-search-text') || '';
+        var cb = lbl.querySelector('input[type="checkbox"]');
+        var checked = !!(cb && cb.checked);
+        var hit = lbl.getAttribute('data-matched') === '1';
+        var ok = (!needle || text.indexOf(needle) !== -1) && (!effectiveOnly || hit || checked);
+        lbl.style.display = ok ? '' : 'none';
+      });
+      if (toggleBtn) {
+        toggleBtn.textContent = (tplOnlyMatched && matched.length > 0)
+          ? ('仅看当前级别 (' + matched.length + ')')
+          : ('全部课程 (' + trainingLabels.length + ')');
+        toggleBtn.classList.toggle('study-btn--accent-soft', tplOnlyMatched && matched.length > 0);
+      }
+    };
+
+    trainingLabels.forEach(function (lbl) {
+      var cb = lbl.querySelector('input[type="checkbox"]');
+      if (cb) cb.addEventListener('change', function () {
+        updateTrainingCount();
+        syncTplTrainingFilter();
+      });
+    });
+    if (searchEl) searchEl.addEventListener('input', syncTplTrainingFilter);
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        tplOnlyMatched = !tplOnlyMatched;
+        syncTplTrainingFilter();
+      });
+    }
+    updateTrainingCount();
+    syncTplTrainingFilter();
+  }
+
+  // 加载模板到右侧表单编辑 / 重置为新建
+  function loadTemplateToForm(tpl) {
+    if (!tpl) return;
+    var idEl = tplForm.querySelector('.js-tpl-id');
+    var nameEl = tplForm.querySelector('.js-tpl-name');
+    var langEl = tplForm.querySelector('.js-tpl-lang');
+    var dateEl = tplForm.querySelector('.js-tpl-date');
+    var qCodeEl = tplForm.querySelector('.js-tpl-qcode');
+    var qTheoryEl = tplForm.querySelector('.js-tpl-qtheory');
+    var qReviewEl = tplForm.querySelector('.js-tpl-qreview');
+    var notesEl = tplForm.querySelector('.js-tpl-notes');
+
+    if (idEl) idEl.value = tpl.id || '';
+    if (nameEl) nameEl.value = tpl.name || '';
+    if (langEl && tpl.language) langEl.value = tpl.language;
+    if (trackSel && tpl.examTrack) {
+      trackSel.value = tpl.examTrack;
+      populateLevels(tpl.examTrack, tpl.examLevel || '');
+    }
+    if (dateEl) dateEl.value = tpl.examDateInput || '';
+
+    var scopeVal = tpl.examScope || 'both';
+    tplForm.querySelectorAll('.js-tpl-scope').forEach(function (r) {
+      r.checked = r.value === scopeVal;
+    });
+
+    var wq = tpl.weeklyQuota || {};
+    if (qCodeEl) qCodeEl.value = typeof wq.code === 'number' ? wq.code : 5;
+    if (qTheoryEl) qTheoryEl.value = typeof wq.theory === 'number' ? wq.theory : 10;
+    if (qReviewEl) qReviewEl.value = typeof wq.review === 'number' ? wq.review : 5;
+
+    var grpSet = Array.isArray(tpl.groupNames) ? tpl.groupNames : [];
+    tplForm.querySelectorAll('.js-tpl-group-check').forEach(function (cb) {
+      cb.checked = grpSet.indexOf(cb.value) !== -1;
+    });
+
+    var trSet = Array.isArray(tpl.linkedTrainingIds) ? tpl.linkedTrainingIds : [];
+    tplForm.querySelectorAll('.js-tpl-training-check').forEach(function (cb) {
+      cb.checked = trSet.indexOf(cb.value) !== -1;
+    });
+    updateTrainingCount();
+
+    if (focusInput) {
+      focusInput.value = Array.isArray(tpl.focusChapters) ? tpl.focusChapters.join(', ') : '';
+    }
+    if (trackSel && levelSel) {
+      renderFocusChips(trackSel.value, levelSel.value);
+    }
+    if (notesEl) notesEl.value = tpl.notes || '';
+
+    if (titleEl) titleEl.textContent = '编辑模板：' + (tpl.name || '');
+    if (resetBtn) resetBtn.style.display = '';
+    if (submitBtn) submitBtn.textContent = '保存模板修改';
+    tplForm.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+
+  function resetTemplateForm() {
+    tplForm.reset();
+    var idEl = tplForm.querySelector('.js-tpl-id');
+    if (idEl) idEl.value = '';
+    if (trackSel && levelSel) {
+      populateLevels(trackSel.value, '');
+      renderFocusChips(trackSel.value, levelSel.value);
+    }
+    updateTrainingCount();
+    if (titleEl) titleEl.textContent = '新建班级规划模板';
+    if (resetBtn) resetBtn.style.display = 'none';
+    if (submitBtn) submitBtn.textContent = '保存班级规划模板';
+  }
+
+  document.querySelectorAll('.js-tpl-edit').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var idx = Number(btn.getAttribute('data-tpl-index'));
+      if (!isNaN(idx) && templates[idx]) {
+        loadTemplateToForm(templates[idx]);
+      }
+    });
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', resetTemplateForm);
+  }
+})();
+</script>
+{% endblock %}

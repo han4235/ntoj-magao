@@ -1,0 +1,190 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+<header class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">
+      {% if shell.isSelf %}学情报告中心{% else %}{{ shell.targetName }} 的学情报告{% endif %}
+      {% if activePlanBadge %}
+      <span class="study-badge study-badge--accent" style="vertical-align:middle; margin-left:6px;">{{ activePlanBadge }}</span>
+      {% endif %}
+    </h1>
+    <p class="study-page-header__sub">按周、按月或自定义周期生成并永久存档学情数据快照，附教练评述与纯净 A4 打印 / PDF 视图（方便分享家长）。</p>
+  </div>
+  <div class="study-page-header__actions">
+    <a class="study-btn" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">查看实时考纲学情</a>
+    <a class="study-btn study-btn--primary" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}">前往错题本</a>
+  </div>
+</header>
+
+{# 生成新学情报告卡片 #}
+{% if canGenerate %}
+<section class="study-card study-report-gen-card" aria-label="生成新的阶段学情报告">
+  <div class="study-card__head">
+    <h2 class="study-card__title">生成阶段学情报告</h2>
+    {% if aiQuota %}
+      {% if aiQuota.unlimited %}
+      <span class="study-ai-quota study-ai-quota--unlimited">教师 AI 评述不限次</span>
+      {% else %}
+      <span class="study-ai-quota{% if aiQuota.remaining <= 0 %} study-ai-quota--low{% endif %}">今日 AI 额度剩余 {{ aiQuota.remaining }}/{{ aiQuota.limit }} 次</span>
+      {% endif %}
+    {% endif %}
+  </div>
+
+  <form method="post" action="{{ url('dtoj_study_report_generate') }}" class="study-report-gen-form js-report-gen-form">
+    {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+
+    <div>
+      <div class="study-field__label" style="margin-bottom:8px;">
+        <span>统计周期</span>
+        <span class="study-field__hint">生成时刻自动锁定数据快照，历史报告不会随后续刷题漂移</span>
+      </div>
+      <div class="study-period-pills" role="radiogroup" aria-label="选择报告周期">
+        <label class="study-period-pill">
+          <input type="radio" name="preset" value="7d" checked class="js-period-radio">
+          <span class="study-period-pill__text">近 7 天周报</span>
+        </label>
+        <label class="study-period-pill">
+          <input type="radio" name="preset" value="30d" class="js-period-radio">
+          <span class="study-period-pill__text">近 30 天月报</span>
+        </label>
+        <label class="study-period-pill">
+          <input type="radio" name="preset" value="month" class="js-period-radio">
+          <span class="study-period-pill__text">本月汇总</span>
+        </label>
+        <label class="study-period-pill">
+          <input type="radio" name="preset" value="custom" class="js-period-radio">
+          <span class="study-period-pill__text">自定义起止日期</span>
+        </label>
+      </div>
+    </div>
+
+    <div class="study-custom-range js-custom-range" hidden>
+      <div class="study-custom-range__field">
+        <label for="report-start-date">开始日期</label>
+        <input id="report-start-date" type="date" name="startDate" value="{{ defaultCustomStart or '' }}" class="study-input">
+      </div>
+      <div class="study-custom-range__field">
+        <label for="report-end-date">结束日期</label>
+        <input id="report-end-date" type="date" name="endDate" value="{{ defaultCustomEnd or '' }}" class="study-input">
+      </div>
+      <span class="study-card__sub" style="padding-bottom:8px;">单份报告跨度最长支持 365 天</span>
+    </div>
+
+    <div class="study-report-gen-foot">
+      <div class="study-report-gen-opt">
+        <label class="study-check">
+          <input type="hidden" name="withAi" value="0">
+          <input type="checkbox" name="withAi" value="1" checked>
+          <span>启用 AI 深度学情评述（生成家长可读建议；若 AI 暂不可用或额度不足，自动降级为规则引擎完整报告）</span>
+        </label>
+      </div>
+      <button type="submit" class="study-btn study-btn--primary js-report-gen-btn">生成并存档学情报告</button>
+    </div>
+  </form>
+</section>
+{% endif %}
+
+{# 历史存档报告列表 #}
+<section class="study-stack" aria-label="已存档学情报告">
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+    <h2 class="study-card__title">
+      已存档学情报告
+      <span class="study-badge study-badge--neutral">{{ (reports and reports.length) or 0 }} 份</span>
+    </h2>
+    <span class="study-card__sub">每份报告均支持独立 A4 打印 / 另存为 PDF</span>
+  </div>
+
+  {% if reports and reports.length %}
+  <div class="study-report-grid">
+    {% for r in reports %}
+    <article class="study-report-card">
+      <div class="study-report-card__head">
+        <div class="study-report-card__title-wrap">
+          <a class="study-report-card__title" href="{{ r.detailUrl }}">{{ r.periodLabel }}</a>
+          <div class="study-report-card__range">{{ r.periodRangeText }}{% if r.planBadge %} · {{ r.planBadge }}{% endif %}</div>
+        </div>
+        <div class="study-report-card__badges">
+          {% if r.aiStatus == 'ai' %}
+          <span class="study-badge study-badge--ai">{{ r.aiStatusLabel }}</span>
+          {% elif r.aiStatus == 'fallback' %}
+          <span class="study-badge study-badge--fallback">{{ r.aiStatusLabel }}</span>
+          {% else %}
+          <span class="study-badge study-badge--neutral">{{ r.aiStatusLabel }}</span>
+          {% endif %}
+          {% if r.hasTeacherRemark %}
+          <span class="study-badge study-badge--remark">含教师寄语</span>
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="study-report-stats">
+        <div class="study-report-stat">
+          <span class="study-report-stat__label">本期新过题</span>
+          <span class="study-report-stat__val study-report-stat__val--accent">{{ r.periodSolvedCount }}</span>
+        </div>
+        <div class="study-report-stat">
+          <span class="study-report-stat__label">新增错题</span>
+          <span class="study-report-stat__val study-report-stat__val--warn">{{ r.periodMistakeAdded }}</span>
+        </div>
+        <div class="study-report-stat">
+          <span class="study-report-stat__label">已掌握</span>
+          <span class="study-report-stat__val study-report-stat__val--mastered">{{ r.periodMistakeMastered }}</span>
+        </div>
+        <div class="study-report-stat">
+          <span class="study-report-stat__label">综合掌握率</span>
+          <span class="study-report-stat__val">{{ r.overallMasteryRate }}%</span>
+        </div>
+      </div>
+
+      <div class="study-report-card__foot">
+        <span class="study-report-card__meta">由 {{ r.generatedByName }} 生成于 {{ r.createdAtText }}</span>
+        <div class="study-report-card__actions">
+          <a class="study-btn study-btn--primary study-btn--sm" href="{{ r.detailUrl }}">查看报告</a>
+          <a class="study-btn study-btn--sm" href="{{ r.printUrl }}" target="_blank" rel="noopener">打印 / PDF</a>
+          {% if canGenerate %}
+          <form method="post" action="{{ url('dtoj_study_report_delete', { id: r.id }) }}" class="study-inline-form" onsubmit="return window.confirm('确定删除这份已存档的学情报告吗？删除后无法恢复。');">
+            {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+            <button type="submit" class="study-btn study-btn--ghost study-btn--sm">删除</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="study-card">
+    <div class="study-empty">
+      <p class="study-empty__title">还没有存档的学情报告</p>
+      <p class="study-empty__desc">在上方选择一个统计周期，点击「生成并存档学情报告」，系统将自动汇总刷题数据、薄弱考点、错因分布与近两周训练清单，并支持一键导出 A4 PDF 分享给家长或老师。</p>
+    </div>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+(function () {
+  var radios = document.querySelectorAll('.js-period-radio');
+  var customBox = document.querySelector('.js-custom-range');
+  function syncCustom() {
+    if (!customBox) return;
+    var active = document.querySelector('.js-period-radio:checked');
+    customBox.hidden = !(active && active.value === 'custom');
+  }
+  radios.forEach(function (r) { r.addEventListener('change', syncCustom); });
+  syncCustom();
+
+  var genForm = document.querySelector('.js-report-gen-form');
+  var genBtn = document.querySelector('.js-report-gen-btn');
+  if (genForm && genBtn) {
+    genForm.addEventListener('submit', function () {
+      genBtn.disabled = true;
+      genBtn.textContent = '正在汇总数据并生成报告…';
+    });
+  }
+})();
+</script>
+{% endblock %}

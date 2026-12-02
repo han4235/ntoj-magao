@@ -1,0 +1,1443 @@
+import {
+    Context,
+    ForbiddenError,
+    Logger,
+    NotFoundError,
+    ObjectId,
+    param,
+    PRIV,
+    ProblemModel,
+    Types,
+    UserModel,
+    ValidationError,
+    type Handler,
+} from 'hydrooj';
+import { DtojPageHandler } from 'dtoj-ui';
+import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
+import { resolveReportPeriod } from './aiPrompts';
+import {
+    deleteStudyReport,
+    ensureReportIndexes,
+    generateMistakeAiDiagnosis,
+    generateStudyReport,
+    getAiQuotaStatus,
+    getCachedMistakeDiagnosis,
+    getStudyReportDetail,
+    getStudyReportDoc,
+    listUserReports,
+    saveReportTeacherRemark,
+} from './reportStore';
+import { groupMistakes } from './rules';
+import {
+    activateArchivedPlan,
+    applyTemplateToGroups,
+    buildStudyAnalyticsView,
+    deleteArchivedPlan,
+    deletePlanTemplate,
+    ensurePlanIndexes,
+    getActivePlanSummary,
+    getBatchStudentPlanMetrics,
+    getUserPlans,
+    listDomainTrainingsForPlan,
+    listPlanTemplates,
+    savePlanTemplate,
+    saveStudentPlan,
+} from './planStore';
+import {
+    buildChapterPresetsMap,
+    defaultFocusChapterSuggestions,
+} from './syllabus';
+import {
+    addTeacherNote,
+    countTeacherPending,
+    ensureStudyIndexes,
+    ensureUserBackfill,
+    getMistakeDetailView,
+    getMistakeDoc,
+    getProblemWidgetData,
+    getTeacherManagedStudents,
+    getUserMistakesAndMeta,
+    handleHomeworkReviewed,
+    handleRecordJudged,
+    listTeacherWorkspaceData,
+    toggleManualMistake,
+    updateConsolidationPids,
+    updateStudentAnnotation,
+    userInAnyGroup,
+    verifyMistakeMastery,
+} from './store';
+import {
+    ERROR_REASONS,
+    EXAM_LEVEL_OPTIONS,
+    EXAM_SCOPE_LABELS,
+    EXAM_TRACK_LABELS,
+    MISTAKE_KIND_LABELS,
+    MISTAKE_SOURCE_LABELS,
+    MISTAKE_STATUS_META,
+    STUDY_LANGUAGE_LABELS,
+    type MistakeCardView,
+    type MistakeStatus,
+    type StudyNavCounts,
+    type StudyShellContext,
+} from './types';
+
+const logger = new Logger('dtoj-study');
+
+const GESP_LEVEL_LABELS: Record<string, string[]> = {
+    gesp1: ['GESP一级', 'GESP 1级', 'GESP1级'],
+    gesp2: ['GESP二级', 'GESP 2级', 'GESP2级'],
+    gesp3: ['GESP三级', 'GESP 3级', 'GESP3级'],
+    gesp4: ['GESP四级', 'GESP 4级', 'GESP4级'],
+    gesp5: ['GESP五级', 'GESP 5级', 'GESP5级'],
+    gesp6: ['GESP六级', 'GESP 6级', 'GESP6级'],
+    gesp7: ['GESP七级', 'GESP 7级', 'GESP7级'],
+    gesp8: ['GESP八级', 'GESP 8级', 'GESP8级'],
+};
+
+const FLASH_OK_MAP: Record<string, string> = {
+    added: '已加入错题本。',
+    restored: '已从归档恢复到错题本。',
+    archived: '已将该错题移出活跃列表（可在「显示已移出」中随时恢复）。',
+    annotated: '错因标签、文件夹与复盘笔记已保存。',
+    teacher_note: '教师批注已添加。',
+    consolidation_refreshed: '已重新为你匹配同考点迁移巩固题。',
+    consolidation_updated: '已更新该错题的迁移巩固题。',
+    verified_confirm: '已确认掌握，错题进入已掌握状态。',
+    verified_reject: '已打回至待巩固状态，并更新了迁移巩固题。',
+    backfill_done: '历史错题扫描已完成。',
+    plan_saved: '学习规划已保存并生效。',
+    plan_activated: '已切换到该历史规划。',
+    plan_deleted: '规划记录已删除。',
+    template_saved: '班级规划模板已保存。',
+    template_deleted: '班级规划模板已删除。',
+    template_applied: '班级规划模板已下发。',
+    ai_diagnosed: 'AI 启发式错因诊断已生成。',
+    report_generated: '阶段学情报告已生成并存档。',
+    report_generated_fallback: '阶段学情报告已存档（AI 暂不可用或额度不足，已自动使用规则引擎生成完整评述）。',
+    report_remark_saved: '教师寄语已保存到该学情报告。',
+    report_deleted: '学情报告已删除。',
+};
+
+const FLASH_ERR_MAP: Record<string, string> = {
+    invalid_params: '提交参数不完整或格式无效，请检查后重试。',
+    not_found: '未找到对应的错题或题目。',
+    empty_note: '批注内容不能为空。',
+    empty_name: '模板名称不能为空。',
+    no_groups: '请至少选择一个要下发的班级小组。',
+    invalid_pids: '未找到有效题号，请输入如 P1001 或 1001 后重试。',
+    forbidden: '你没有权限执行该操作。',
+    action_failed: '操作未能完成，请刷新页面后重试。',
+    ai_quota_exceeded: '今日 AI 诊断额度已用完（学生每日 5 次，已缓存错题重复查看不计次）。',
+    ai_unavailable: 'AI 服务暂时不可用，请稍后重试。',
+};
+
+interface ResolvedTarget {
+    domainId: string;
+    targetUid: number;
+    targetName: string;
+    targetUname: string;
+    isSelf: boolean;
+    isTeacherViewer: boolean;
+    canManageAnyStudent: boolean;
+    uidQuery: string;
+}
+
+function clip(raw: unknown, maxLen: number): string {
+    if (Array.isArray(raw)) return String(raw[0] ?? '').trim().slice(0, maxLen);
+    return String(raw ?? '').trim().slice(0, maxLen);
+}
+
+function safeJsonForScript(value: unknown): string {
+    return JSON.stringify(value).replace(/</g, '\\u003c');
+}
+
+function buildPlanFormOptions() {
+    return {
+        languageOptions: Object.entries(STUDY_LANGUAGE_LABELS).map(([value, label]) => ({
+            key: value,
+            value,
+            label,
+        })),
+        trackOptions: Object.entries(EXAM_TRACK_LABELS).map(([value, label]) => ({
+            key: value,
+            value,
+            label,
+        })),
+        scopeOptions: Object.entries(EXAM_SCOPE_LABELS).map(([value, label]) => ({
+            key: value,
+            value,
+            label,
+        })),
+        levelOptionsJson: safeJsonForScript(EXAM_LEVEL_OPTIONS),
+        chapterPresetsJson: safeJsonForScript(buildChapterPresetsMap()),
+    };
+}
+
+function parseGroupNamesInput(raw: unknown): string[] {
+    if (raw === undefined || raw === null || raw === '') return [];
+    const tokens = Array.isArray(raw)
+        ? raw.flatMap((v) => String(v ?? '').split(/[,，\r\n]+/))
+        : String(raw).split(/[,，\r\n]+/);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const token of tokens) {
+        const name = token.trim();
+        if (!name || seen.has(name)) continue;
+        seen.add(name);
+        out.push(name);
+    }
+    return out;
+}
+
+function isTruthyFlag(raw: unknown): boolean {
+    if (raw === true || raw === 1) return true;
+    const s = String(raw ?? '').trim().toLowerCase();
+    return s === '1' || s === 'true' || s === 'on' || s === 'yes';
+}
+
+function parseWithAiOption(body: Record<string, unknown>): boolean {
+    const mode = clip(body.mode, 20).toLowerCase();
+    if (mode === 'rule') return false;
+    if (mode === 'ai') return true;
+    const raw = body.withAi;
+    if (raw === undefined || raw === null || raw === '') return true;
+    if (Array.isArray(raw)) {
+        return raw.some((v) => isTruthyFlag(v));
+    }
+    return isTruthyFlag(raw);
+}
+
+function domainIdOf(handler: Handler): string {
+    return String(handler.args?.domainId || handler.domain?._id || 'system');
+}
+
+function readFlashMessages(handler: Handler): { flashOk: string; flashErr: string } {
+    const query = (handler.request.query || {}) as Record<string, unknown>;
+    const okKey = clip(query.ok, 40);
+    const errKey = clip(query.err, 40);
+    const nVal = Number(query.n);
+    const skipVal = Number(query.skip);
+    let flashOk = FLASH_OK_MAP[okKey] || '';
+    if (okKey === 'backfill_done' && Number.isFinite(nVal)) {
+        flashOk = `历史错题扫描已完成，新增收录 ${Math.max(0, Math.floor(nVal))} 条错题。`;
+    } else if (okKey === 'template_applied' && Number.isFinite(nVal)) {
+        const applied = Math.max(0, Math.floor(nVal));
+        const skipped = Number.isFinite(skipVal) ? Math.max(0, Math.floor(skipVal)) : 0;
+        flashOk = skipped > 0
+            ? `已向 ${applied} 名学生下发班级规划模板（保留了 ${skipped} 名学生的自主规划）。`
+            : `已向 ${applied} 名学生下发班级规划模板。`;
+    }
+    const flashErr = FLASH_ERR_MAP[errKey] || '';
+    return { flashOk, flashErr };
+}
+
+/** 将相对路径安全拼入查询参数，避免开放重定向并清理旧 flash 参数。 */
+function withQueryParams(basePath: string, params: Record<string, string | number | undefined>): string {
+    const safeBase = basePath.startsWith('/') && !basePath.startsWith('//') ? basePath : '/study/mistakes';
+    const [pathname, rawSearch = ''] = safeBase.split('?');
+    const search = new URLSearchParams(rawSearch);
+    search.delete('ok');
+    search.delete('err');
+    search.delete('n');
+    search.delete('skip');
+    for (const [key, val] of Object.entries(params)) {
+        if (val === undefined || val === '') search.delete(key);
+        else search.set(key, String(val));
+    }
+    const qs = search.toString();
+    return qs ? `${pathname}?${qs}` : pathname;
+}
+
+/** 从提交字段或同源 Referer 提取安全的站内回跳相对路径。 */
+function resolveSafeBackPath(handler: Handler, fallback: string, explicit?: string): string {
+    if (explicit && explicit.startsWith('/') && !explicit.startsWith('//')) {
+        return explicit;
+    }
+    const referer = String(handler.request.headers?.referer || '');
+    if (referer) {
+        try {
+            const parsed = new URL(referer);
+            const pathWithSearch = `${parsed.pathname}${parsed.search}`;
+            if (pathWithSearch.startsWith('/') && !pathWithSearch.startsWith('//')) {
+                return pathWithSearch;
+            }
+        } catch {
+            // Referer 格式异常时回退到默认地址
+        }
+    }
+    return fallback;
+}
+
+function wantsJsonResponse(handler: Handler): boolean {
+    const accept = String(handler.request.headers?.accept || '');
+    const xhr = String(handler.request.headers?.['x-requested-with'] || '');
+    const body = (handler.request.body || {}) as Record<string, unknown>;
+    return body.format === 'json'
+        || xhr.toLowerCase() === 'xmlhttprequest'
+        || (accept.includes('application/json') && !accept.includes('text/html'));
+}
+
+/** 判断当前用户是否具备教师权限以管理目标学生（含管理员全量权限与教师自管小组权限）。 */
+async function canActAsTeacherFor(domainId: string, actor: Handler['user'], studentUid: number): Promise<boolean> {
+    if (!canManageGroups(actor)) return false;
+    if (managesAllGroups(actor)) return true;
+    if (actor._id === studentUid) return true;
+    const groups = await manageableGroups(domainId, actor);
+    return groups.some((g) => Array.isArray(g.uids) && g.uids.includes(studentUid));
+}
+
+/**
+ * 解析当前请求的目标学生视角，并严格校验教师跨账号访问权限：
+ * - 未指定 uid 或等于本人：返回本人视角；
+ * - 指定他人 uid：必须具备 managesAllGroups，或目标 uid 落在本人名下 manageableGroups 中。
+ */
+async function resolveStudentTarget(handler: Handler, overrideUid?: number): Promise<ResolvedTarget> {
+    const domainId = domainIdOf(handler);
+    const selfUid = Number(handler.user._id);
+    const query = (handler.request.query || {}) as Record<string, unknown>;
+    const body = (handler.request.body || {}) as Record<string, unknown>;
+    const rawUid = overrideUid !== undefined ? overrideUid : (query.uid ?? body.uid);
+    const canManage = canManageGroups(handler.user);
+
+    const parsedUid = rawUid !== undefined && rawUid !== null && String(rawUid).trim() !== ''
+        ? Number(rawUid)
+        : selfUid;
+
+    if (!Number.isSafeInteger(parsedUid) || parsedUid <= 0) {
+        throw new ValidationError('uid');
+    }
+
+    if (parsedUid === selfUid) {
+        return {
+            domainId,
+            targetUid: selfUid,
+            targetName: handler.user.displayName || handler.user.uname || `#${selfUid}`,
+            targetUname: handler.user.uname || '',
+            isSelf: true,
+            isTeacherViewer: canManage,
+            canManageAnyStudent: canManage,
+            uidQuery: '',
+        };
+    }
+
+    const allowed = await canActAsTeacherFor(domainId, handler.user, parsedUid);
+    if (!allowed) throw new ForbiddenError();
+
+    const targetUser = await UserModel.getById(domainId, parsedUid);
+    if (!targetUser) throw new NotFoundError('User');
+
+    return {
+        domainId,
+        targetUid: parsedUid,
+        targetName: targetUser.displayName || targetUser.uname || `#${parsedUid}`,
+        targetUname: targetUser.uname || '',
+        isSelf: false,
+        isTeacherViewer: true,
+        canManageAnyStudent: canManage,
+        uidQuery: `?uid=${parsedUid}`,
+    };
+}
+
+function buildShell(
+    activeSection: StudyShellContext['activeSection'],
+    target: ResolvedTarget,
+    counts: StudyNavCounts,
+    backfillInfo: StudyShellContext['backfillInfo'],
+    teacherPending: number,
+): StudyShellContext {
+    return {
+        activeSection,
+        targetUid: target.targetUid,
+        targetName: target.targetName,
+        targetUname: target.targetUname,
+        isSelf: target.isSelf,
+        isTeacherViewer: target.isTeacherViewer,
+        canManageAnyStudent: target.canManageAnyStudent,
+        uidQuery: target.uidQuery,
+        counts: {
+            ...counts,
+            teacherPending,
+        },
+        backfillInfo,
+    };
+}
+
+function cardMatchesGesp(card: MistakeCardView, needle: string): boolean {
+    const lower = needle.trim().toLowerCase();
+    if (!lower) return true;
+    for (const lv of card.gespLevels || []) {
+        if (lv.toLowerCase() === lower || lv.toLowerCase().includes(lower)) return true;
+        const aliases = GESP_LEVEL_LABELS[lv] || [];
+        if (aliases.some((a) => a.toLowerCase().includes(lower) || lower.includes(a.toLowerCase()))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+function cardMatchesSearch(card: MistakeCardView, needle: string): boolean {
+    const lower = needle.trim().toLowerCase();
+    if (!lower) return true;
+    if (String(card.pid).includes(lower)) return true;
+    if (String(card.problemSlug).toLowerCase().includes(lower)) return true;
+    if (card.problemTitle.toLowerCase().includes(lower)) return true;
+    if (card.questionPreview.toLowerCase().includes(lower)) return true;
+    if (card.studentNoteExcerpt.toLowerCase().includes(lower)) return true;
+    if (card.folders.some((f) => f.toLowerCase().includes(lower))) return true;
+    if (card.tagFamilies.some((f) => f.id.toLowerCase().includes(lower) || f.label.toLowerCase().includes(lower))) {
+        return true;
+    }
+    if (cardMatchesGesp(card, lower)) return true;
+    return false;
+}
+
+/** 1. 学习中心总览 `/study` */
+class DtojStudyOverviewHandler extends DtojPageHandler {
+    async get() {
+        const target = await resolveStudentTarget(this);
+        const [data, teacherPending, managed, planSummary] = await Promise.all([
+            getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
+            target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
+            target.canManageAnyStudent ? getTeacherManagedStudents(target.domainId, this.user) : Promise.resolve(null),
+            getActivePlanSummary(target.domainId, target.targetUid, this, target.uidQuery),
+        ]);
+
+        const shell = buildShell('overview', target, data.counts, data.backfillInfo, teacherPending);
+        const activeCards = data.cards.filter((c) => !c.archived);
+        const recentMistakes = [
+            ...activeCards.filter((c) => c.status !== 'mastered'),
+            ...activeCards.filter((c) => c.status === 'mastered'),
+        ].slice(0, 8);
+        const overviewBase = this.url('dtoj_study');
+        const teacherSwitchOptions = (managed?.students || []).map((s) => ({
+            uid: s.uid,
+            name: s.name,
+            uname: s.uname,
+            label: s.note ? `${s.name} · ${s.note}` : s.name,
+            url: `${overviewBase}?uid=${s.uid}`,
+        }));
+
+        const { flashOk, flashErr } = readFlashMessages(this);
+        this.view('dtoj_study_overview', {
+            pageName: 'dtoj_study',
+            shell,
+            stats: data.stats,
+            planSummary,
+            recentMistakes,
+            teacherSwitchOptions,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 2. 错题本列表与多维归拢 `/study/mistakes` */
+class DtojStudyMistakesHandler extends DtojPageHandler {
+    async get() {
+        const target = await resolveStudentTarget(this);
+        const [data, teacherPending] = await Promise.all([
+            getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
+            target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
+        ]);
+
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawView = clip(query.view || query.groupBy, 20);
+        const view: 'list' | 'topic' | 'reason' | 'gesp' = (
+            rawView === 'topic' || rawView === 'reason' || rawView === 'gesp'
+        ) ? rawView : 'list';
+
+        const filters = {
+            q: clip(query.q, 80),
+            kind: clip(query.kind, 20),
+            status: clip(query.status, 24),
+            family: clip(query.family, 40),
+            reason: clip(query.reason, 32),
+            folder: clip(query.folder, 40),
+            source: clip(query.source, 24),
+            gesp: clip(query.gesp, 24),
+            view,
+            showArchived: query.showArchived === '1' || query.showArchived === 'true' || query.status === 'archived',
+        };
+
+        const filtered = data.cards.filter((card) => {
+            if (!filters.showArchived && card.archived) return false;
+            if (filters.status === 'archived') {
+                if (!card.archived) return false;
+            } else if (filters.status && card.status !== filters.status) {
+                return false;
+            }
+            if (filters.kind && card.kind !== filters.kind) return false;
+            if (filters.source && card.source !== filters.source) return false;
+            if (filters.family && !card.tagFamilies.some((f) => f.id === filters.family)) return false;
+            if (filters.reason && !card.errorReasons.some((r) => r.key === filters.reason)) return false;
+            if (filters.folder && !card.folders.includes(filters.folder)) return false;
+            if (filters.gesp && !cardMatchesGesp(card, filters.gesp)) return false;
+            if (filters.q && !cardMatchesSearch(card, filters.q)) return false;
+            return true;
+        });
+
+        const groups = view === 'list' ? [] : groupMistakes(filtered, view);
+
+        // 从当前用户的活跃错题汇总可选知识点族列表（带计数）
+        const familyMap = new Map<string, { id: string; value: string; label: string; count: number }>();
+        for (const card of data.cards) {
+            if (card.archived) continue;
+            for (const fam of card.tagFamilies) {
+                const entry = familyMap.get(fam.id);
+                if (entry) entry.count += 1;
+                else familyMap.set(fam.id, { id: fam.id, value: fam.id, label: fam.label, count: 1 });
+            }
+        }
+        const families = [...familyMap.values()].sort(
+            (a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-Hans-CN'),
+        );
+
+        const statuses: MistakeStatus[] = ['unmastered', 'consolidating', 'pending_review', 'mastered'];
+        const filterOptions = {
+            kinds: Object.entries(MISTAKE_KIND_LABELS).map(([key, label]) => ({ key, value: key, label })),
+            statuses: statuses.map((key) => ({ key, value: key, label: MISTAKE_STATUS_META[key].label })),
+            families,
+            reasons: ERROR_REASONS,
+            folders: data.allFolders,
+            sources: Object.entries(MISTAKE_SOURCE_LABELS).map(([key, label]) => ({ key, value: key, label })),
+        };
+
+        const shell = buildShell('mistakes', target, data.counts, data.backfillInfo, teacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_mistakes', {
+            pageName: 'dtoj_study_mistakes',
+            shell,
+            cards: filtered,
+            groups,
+            filters,
+            filterOptions,
+            totalMatched: filtered.length,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 3. 错题详情与双轨批注页 `/study/mistakes/:id` */
+class DtojStudyMistakeDetailHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async get(domainId: string, id: ObjectId) {
+        const doc = await getMistakeDoc(domainId, id);
+        if (!doc) throw new NotFoundError('Mistake');
+
+        const target = await resolveStudentTarget(this, doc.uid);
+        const isTeacherViewer = canManageGroups(this.user);
+        const [detail, metaData, teacherPending, canTeacherAct, inAnyGroup, aiDiagnosis, aiQuota] = await Promise.all([
+            getMistakeDetailView(domainId, id, this, target.uidQuery),
+            getUserMistakesAndMeta(domainId, doc.uid, this, target.uidQuery),
+            target.canManageAnyStudent ? countTeacherPending(domainId, this.user) : Promise.resolve(0),
+            canActAsTeacherFor(domainId, this.user, doc.uid),
+            doc.uid === this.user._id ? userInAnyGroup(domainId, doc.uid) : Promise.resolve(true),
+            getCachedMistakeDiagnosis(domainId, doc.mistakeKey, doc.lastWrongRid || doc.firstWrongRid),
+            getAiQuotaStatus(domainId, this.user._id, isTeacherViewer),
+        ]);
+        if (!detail) throw new NotFoundError('Mistake');
+
+        const canEditStudent = doc.uid === this.user._id;
+        // 未归属任何教师小组的独立学员，在迁移巩固达标进入 pending_review 后允许自主确认掌握
+        const canSelfConfirmFallback = canEditStudent && !canTeacherAct && !inAnyGroup;
+        const canRunAi = canEditStudent || canTeacherAct;
+        const shell = buildShell('mistakes', target, metaData.counts, metaData.backfillInfo, teacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_mistake_detail', {
+            pageName: 'dtoj_study_mistake_detail',
+            shell,
+            detail,
+            aiDiagnosis,
+            aiQuota,
+            canRunAi,
+            canEditStudent,
+            canTeacherAct,
+            canSelfConfirmFallback,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 4. 手动加入 / 移出 / 恢复错题 `/study/mistakes/toggle` */
+class DtojStudyMistakeToggleHandler extends DtojPageHandler {
+    async post() {
+        const target = await resolveStudentTarget(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const rawId = clip(body.id, 64);
+        const idObj = rawId && ObjectId.isValid(rawId) ? new ObjectId(rawId) : undefined;
+        const mistakeKey = clip(body.mistakeKey, 120) || undefined;
+        const rawRid = clip(body.rid, 64);
+        const ridObj = rawRid && ObjectId.isValid(rawRid) ? new ObjectId(rawRid) : undefined;
+        const subKey = clip(body.subKey, 32) || undefined;
+        const rawAction = clip(body.action, 20);
+        const action = (rawAction === 'add' || rawAction === 'archive' || rawAction === 'restore')
+            ? rawAction
+            : undefined;
+
+        let pid = Number(body.pid);
+        if ((!Number.isSafeInteger(pid) || pid <= 0) && body.pid) {
+            const pdoc = await ProblemModel.get(target.domainId, clip(body.pid, 64), ProblemModel.PROJECTION_LIST);
+            if (pdoc) pid = pdoc.docId;
+        }
+
+        const fallbackUrl = `${this.url('dtoj_study_mistakes')}${target.uidQuery}`;
+        const backPath = resolveSafeBackPath(this, fallbackUrl, clip(body.redirect || body.returnUrl, 400));
+
+        if (!idObj && (!Number.isSafeInteger(pid) || pid <= 0)) {
+            if (wantsJsonResponse(this)) {
+                this.response.type = 'application/json';
+                this.response.body = { ok: false, error: 'invalid_params' };
+                return;
+            }
+            this.response.redirect = withQueryParams(backPath, { err: 'invalid_params' });
+            return;
+        }
+
+        try {
+            const result = await toggleManualMistake(target.domainId, target.targetUid, Number.isSafeInteger(pid) ? pid : 0, {
+                id: idObj,
+                mistakeKey,
+                rid: ridObj,
+                subKey,
+                action,
+            });
+            if (wantsJsonResponse(this)) {
+                this.response.type = 'application/json';
+                this.response.body = {
+                    ok: true,
+                    action: result.action,
+                    inBook: result.action !== 'archived',
+                    mistakeId: result.mistake ? result.mistake._id.toHexString() : '',
+                    status: result.mistake?.status || '',
+                    statusLabel: result.mistake ? MISTAKE_STATUS_META[result.mistake.status].label : '',
+                    detailUrl: result.mistake
+                        ? `${this.url('dtoj_study_mistake_detail', { id: result.mistake._id.toHexString() })}${target.uidQuery}`
+                        : '',
+                };
+                return;
+            }
+            this.response.redirect = withQueryParams(backPath, { ok: result.action });
+        } catch (err) {
+            logger.warn('toggleManualMistake failed: %o', err);
+            if (wantsJsonResponse(this)) {
+                this.response.type = 'application/json';
+                this.response.body = { ok: false, error: 'action_failed' };
+                return;
+            }
+            this.response.redirect = withQueryParams(backPath, { err: 'action_failed' });
+        }
+    }
+}
+
+/** 5. 手动触发更早历史错题扫描 `/study/mistakes/backfill` */
+class DtojStudyBackfillHandler extends DtojPageHandler {
+    async post() {
+        const target = await resolveStudentTarget(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const mode = body.mode === 'recent90' ? 'recent90' : 'all';
+        const fallbackUrl = `${this.url('dtoj_study_mistakes')}${target.uidQuery}`;
+        const backPath = resolveSafeBackPath(this, fallbackUrl, clip(body.redirect, 400));
+
+        try {
+            const { addedCount } = await ensureUserBackfill(target.domainId, target.targetUid, mode);
+            this.response.redirect = withQueryParams(backPath, { ok: 'backfill_done', n: addedCount });
+        } catch (err) {
+            logger.error('ensureUserBackfill failed: %o', err);
+            this.response.redirect = withQueryParams(backPath, { err: 'action_failed' });
+        }
+    }
+}
+
+/** 6. 保存学生错因标签、文件夹与复盘笔记 `/study/mistakes/:id/annotate` */
+class DtojStudyMistakeAnnotateHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getMistakeDoc(domainId, id);
+        if (!doc) throw new NotFoundError('Mistake');
+        if (doc.uid !== this.user._id) throw new ForbiddenError();
+
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const folderParts = [body.folders, body.customFolders, body.newFolder]
+            .flatMap((v) => (Array.isArray(v) ? v : v !== undefined && v !== null ? [v] : []))
+            .map((v) => String(v))
+            .join(',');
+
+        const detailUrl = this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
+        try {
+            await updateStudentAnnotation(domainId, id, this.user._id, {
+                errorReasons: body.errorReasons,
+                folders: folderParts,
+                studentNote: String(body.studentNote ?? ''),
+            });
+            this.response.redirect = withQueryParams(detailUrl, { ok: 'annotated' });
+        } catch (err) {
+            logger.warn('updateStudentAnnotation failed: %o', err);
+            this.response.redirect = withQueryParams(detailUrl, { err: 'action_failed' });
+        }
+    }
+}
+
+/** 7. 教师追加批注 `/study/mistakes/:id/teacher-note` */
+class DtojStudyMistakeTeacherNoteHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getMistakeDoc(domainId, id);
+        if (!doc) throw new NotFoundError('Mistake');
+        if (!(await canActAsTeacherFor(domainId, this.user, doc.uid))) {
+            throw new ForbiddenError();
+        }
+
+        const uidParam = doc.uid === this.user._id ? undefined : doc.uid;
+        const detailUrl = this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const content = String(body.content ?? '').trim();
+
+        if (!content) {
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: 'empty_note' });
+            return;
+        }
+
+        try {
+            await addTeacherNote(domainId, id, this.user._id, content);
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, ok: 'teacher_note' });
+        } catch (err) {
+            logger.warn('addTeacherNote failed: %o', err);
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+/** 8. 刷新或自定义迁移巩固题 `/study/mistakes/:id/consolidation` */
+class DtojStudyMistakeConsolidationHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getMistakeDoc(domainId, id);
+        if (!doc) throw new NotFoundError('Mistake');
+
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const mode = body.mode === 'custom' ? 'custom' : 'refresh';
+        const isOwner = doc.uid === this.user._id;
+        const isTeacher = await canActAsTeacherFor(domainId, this.user, doc.uid);
+
+        if (mode === 'custom' ? !isTeacher : (!isOwner && !isTeacher)) {
+            throw new ForbiddenError();
+        }
+
+        const uidParam = isOwner ? undefined : doc.uid;
+        const detailUrl = this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
+
+        try {
+            await updateConsolidationPids(
+                domainId,
+                id,
+                mode,
+                String(body.pids ?? body.customPids ?? ''),
+                isTeacher,
+            );
+            this.response.redirect = withQueryParams(detailUrl, {
+                uid: uidParam,
+                ok: mode === 'custom' ? 'consolidation_updated' : 'consolidation_refreshed',
+            });
+        } catch (err) {
+            const errKey = err instanceof ValidationError ? 'invalid_pids' : 'action_failed';
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: errKey });
+        }
+    }
+}
+
+/** 9. 教师验收确认掌握 / 打回重练（含无师独立学生自评确认兜底） `/study/mistakes/:id/verify` */
+class DtojStudyMistakeVerifyHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getMistakeDoc(domainId, id);
+        if (!doc) throw new NotFoundError('Mistake');
+
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const decision = body.decision === 'reject' ? 'reject' : 'confirm';
+        const isTeacher = await canActAsTeacherFor(domainId, this.user, doc.uid);
+        const isSelfFallback = !isTeacher
+            && decision === 'confirm'
+            && doc.uid === this.user._id
+            && doc.status === 'pending_review'
+            && !(await userInAnyGroup(domainId, doc.uid));
+
+        if (!isTeacher && !isSelfFallback) {
+            throw new ForbiddenError();
+        }
+
+        const fromTeacherQueue = clip(body.from, 20) === 'teacher';
+        const uidParam = doc.uid === this.user._id ? undefined : doc.uid;
+        const defaultRedirect = fromTeacherQueue
+            ? this.url('dtoj_study_teacher')
+            : this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
+        const redirectTarget = clip(body.redirect, 400) || defaultRedirect;
+
+        try {
+            await verifyMistakeMastery(domainId, id, this.user._id, decision, {
+                note: String(body.note ?? ''),
+                customPids: String(body.pids ?? body.customPids ?? ''),
+            });
+            this.response.redirect = withQueryParams(redirectTarget, {
+                ...(fromTeacherQueue ? {} : { uid: uidParam }),
+                ok: decision === 'confirm' ? 'verified_confirm' : 'verified_reject',
+            });
+        } catch (err) {
+            const errKey = err instanceof ValidationError ? 'invalid_pids' : 'action_failed';
+            this.response.redirect = withQueryParams(redirectTarget, {
+                ...(fromTeacherQueue ? {} : { uid: uidParam }),
+                err: errKey,
+            });
+        }
+    }
+}
+
+/** 9b. 单题 AI 启发式错因诊断 `/study/mistakes/:id/ai-diagnose` */
+class DtojStudyMistakeAiDiagnoseHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getMistakeDoc(domainId, id);
+        if (!doc) throw new NotFoundError('Mistake');
+
+        const isOwner = doc.uid === this.user._id;
+        const isTeacherForStudent = await canActAsTeacherFor(domainId, this.user, doc.uid);
+        if (!isOwner && !isTeacherForStudent) {
+            throw new ForbiddenError();
+        }
+
+        const isTeacher = isTeacherForStudent || canManageGroups(this.user);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        // 仅教师允许强制刷新，学生同记录命中缓存时不重复消耗每日额度
+        const forceRefresh = isTeacher && isTruthyFlag(body.force);
+
+        const result = await generateMistakeAiDiagnosis(
+            domainId,
+            id,
+            { uid: this.user._id, isTeacher },
+            { forceRefresh },
+        );
+
+        if (wantsJsonResponse(this)) {
+            this.response.type = 'application/json';
+            this.response.body = result.ok
+                ? {
+                    ok: true,
+                    diagnosis: result.diagnosis,
+                    fromCache: result.fromCache,
+                    quota: result.quota,
+                }
+                : {
+                    ok: false,
+                    error: result.error,
+                    message: result.message,
+                    quota: result.quota,
+                };
+            return;
+        }
+
+        const uidParam = isOwner ? undefined : doc.uid;
+        const detailUrl = this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
+        if (result.ok) {
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, ok: 'ai_diagnosed' });
+        } else {
+            const errKey = result.error === 'quota_exceeded'
+                ? 'ai_quota_exceeded'
+                : result.error === 'not_found'
+                    ? 'not_found'
+                    : 'ai_unavailable';
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: errKey });
+        }
+    }
+}
+
+/** 10. 教师班级验收与学情工作台 `/study/teacher` */
+class DtojStudyTeacherHandler extends DtojPageHandler {
+    async get() {
+        if (!canManageGroups(this.user)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawTab = clip(query.tab, 20);
+        const activeTab: 'pending' | 'students' | 'templates' = rawTab === 'students'
+            ? 'students'
+            : rawTab === 'templates'
+                ? 'templates'
+                : 'pending';
+        const selectedGroup = clip(query.group, 64);
+        const searchQ = clip(query.q, 80);
+
+        const [workspace, ownMeta, totalTeacherPending, templates, trainingOptions] = await Promise.all([
+            listTeacherWorkspaceData(domainId, this.user, { group: selectedGroup, q: searchQ }, this),
+            getUserMistakesAndMeta(domainId, this.user._id, this, ''),
+            countTeacherPending(domainId, this.user),
+            listPlanTemplates(domainId, this.user),
+            listDomainTrainingsForPlan(domainId),
+        ]);
+
+        const rowUids = workspace.studentRows.map((r) => r.uid);
+        const planMetrics = rowUids.length
+            ? await getBatchStudentPlanMetrics(domainId, rowUids)
+            : {};
+        const studentRows = workspace.studentRows.map((row) => {
+            const metric = planMetrics[row.uid];
+            return metric ? { ...row, ...metric } : row;
+        });
+
+        const selfTarget: ResolvedTarget = {
+            domainId,
+            targetUid: this.user._id,
+            targetName: this.user.displayName || this.user.uname || `#${this.user._id}`,
+            targetUname: this.user.uname || '',
+            isSelf: true,
+            isTeacherViewer: true,
+            canManageAnyStudent: true,
+            uidQuery: '',
+        };
+        const shell = buildShell('teacher', selfTarget, ownMeta.counts, ownMeta.backfillInfo, totalTeacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_teacher', {
+            pageName: 'dtoj_study_teacher',
+            shell,
+            activeTab,
+            selectedGroup,
+            searchQ,
+            groupOptions: workspace.groupOptions,
+            pendingItems: workspace.pendingItems,
+            studentRows,
+            summary: workspace.summary,
+            templates,
+            trainingOptions,
+            ...buildPlanFormOptions(),
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 10b. 保存班级规划模板 `/study/teacher/templates/save` */
+class DtojStudyTemplateSaveHandler extends DtojPageHandler {
+    async post() {
+        if (!canManageGroups(this.user)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const teacherUrl = this.url('dtoj_study_teacher');
+
+        if (!clip(body.name, 60)) {
+            this.response.redirect = withQueryParams(teacherUrl, { tab: 'templates', err: 'empty_name' });
+            return;
+        }
+
+        try {
+            const allowedGroupNames = managesAllGroups(this.user)
+                ? null
+                : new Set((await manageableGroups(domainId, this.user)).map((g) => g.name));
+            await savePlanTemplate(domainId, this.user._id, body, allowedGroupNames);
+            this.response.redirect = withQueryParams(teacherUrl, { tab: 'templates', ok: 'template_saved' });
+        } catch (err) {
+            logger.warn('savePlanTemplate failed: %o', err);
+            const errKey = err instanceof ValidationError
+                ? (err.params?.[0] === 'name' ? 'empty_name' : 'invalid_params')
+                : err instanceof NotFoundError
+                    ? 'not_found'
+                    : err instanceof ForbiddenError
+                        ? 'forbidden'
+                        : 'action_failed';
+            this.response.redirect = withQueryParams(teacherUrl, { tab: 'templates', err: errKey });
+        }
+    }
+}
+
+/** 10c. 批量下发班级规划模板到小组 `/study/teacher/templates/:id/apply` */
+class DtojStudyTemplateApplyHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        if (!canManageGroups(this.user)) throw new ForbiddenError();
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const teacherUrl = this.url('dtoj_study_teacher');
+        const groupNames = parseGroupNamesInput(body.groupNames ?? body.groups);
+
+        if (!groupNames.length) {
+            this.response.redirect = withQueryParams(teacherUrl, { tab: 'templates', err: 'no_groups' });
+            return;
+        }
+
+        try {
+            const res = await applyTemplateToGroups(domainId, id, this.user, {
+                groupNames,
+                overwriteStudentPlan: isTruthyFlag(body.overwriteStudentPlan),
+            });
+            this.response.redirect = withQueryParams(teacherUrl, {
+                tab: 'templates',
+                ok: 'template_applied',
+                n: res.appliedCount,
+                skip: res.skippedCount > 0 ? res.skippedCount : undefined,
+            });
+        } catch (err) {
+            logger.warn('applyTemplateToGroups failed: %o', err);
+            const errKey = err instanceof ValidationError
+                ? 'no_groups'
+                : err instanceof NotFoundError
+                    ? 'not_found'
+                    : err instanceof ForbiddenError
+                        ? 'forbidden'
+                        : 'action_failed';
+            this.response.redirect = withQueryParams(teacherUrl, { tab: 'templates', err: errKey });
+        }
+    }
+}
+
+/** 10d. 删除班级规划模板 `/study/teacher/templates/:id/delete` */
+class DtojStudyTemplateDeleteHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        if (!canManageGroups(this.user)) throw new ForbiddenError();
+        const teacherUrl = this.url('dtoj_study_teacher');
+        try {
+            const deleted = await deletePlanTemplate(domainId, id, this.user);
+            this.response.redirect = withQueryParams(teacherUrl, {
+                tab: 'templates',
+                ...(deleted ? { ok: 'template_deleted' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('deletePlanTemplate failed: %o', err);
+            const errKey = err instanceof ForbiddenError ? 'forbidden' : 'action_failed';
+            this.response.redirect = withQueryParams(teacherUrl, { tab: 'templates', err: errKey });
+        }
+    }
+}
+
+/** 11. 学情与考纲进度 `/study/analytics` */
+class DtojStudyAnalyticsHandler extends DtojPageHandler {
+    async get() {
+        const target = await resolveStudentTarget(this);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawFilter = clip(query.filter, 20);
+        const normalizedFilter = rawFilter === 'focus' ? 'focused' : rawFilter;
+        const chapterFilter: 'all' | 'gap' | 'hotspot' | 'focused' | 'weak' | 'solid' = (
+            normalizedFilter === 'gap'
+            || normalizedFilter === 'hotspot'
+            || normalizedFilter === 'focused'
+            || normalizedFilter === 'weak'
+            || normalizedFilter === 'solid'
+        ) ? normalizedFilter : 'all';
+
+        const [metaData, analytics, teacherPending] = await Promise.all([
+            getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
+            buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery),
+            target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
+        ]);
+
+        const shell = buildShell('analytics', target, metaData.counts, metaData.backfillInfo, teacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_analytics', {
+            pageName: 'dtoj_study_analytics',
+            shell,
+            analytics,
+            chapterFilter,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 12. 个性化学习规划配置页 `/study/plan` */
+class DtojStudyPlanHandler extends DtojPageHandler {
+    async get() {
+        const target = await resolveStudentTarget(this);
+        const [metaData, plans, allTrainings, teacherPending] = await Promise.all([
+            getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
+            getUserPlans(target.domainId, target.targetUid),
+            listDomainTrainingsForPlan(target.domainId),
+            target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
+        ]);
+
+        const selectedSet = new Set((plans.activePlan?.linkedTrainingIds || []).map((id) => id.toLowerCase()));
+        const trainingOptions = allTrainings.map((item) => ({
+            ...item,
+            selected: selectedSet.has(item.id.toLowerCase()),
+        }));
+        const curPlan = plans.activePlan;
+        const suggestedChapters = defaultFocusChapterSuggestions(
+            curPlan?.language || 'cpp',
+            curPlan?.examTrack || 'GESP',
+            curPlan?.examLevel || '1',
+            curPlan?.examScope || 'both',
+        );
+
+        const canEditPlan = target.isSelf || target.isTeacherViewer;
+        const shell = buildShell('plan', target, metaData.counts, metaData.backfillInfo, teacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_plan', {
+            pageName: 'dtoj_study_plan',
+            shell,
+            activePlan: plans.activePlan,
+            archivedPlans: plans.archivedPlans,
+            canEditPlan,
+            ...buildPlanFormOptions(),
+            trainingOptions,
+            suggestedChapters,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 12b. 保存学生学习规划 `/study/plan/save` */
+class DtojStudyPlanSaveHandler extends DtojPageHandler {
+    async post() {
+        const target = await resolveStudentTarget(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const planUrl = this.url('dtoj_study_plan');
+        const uidParam = target.isSelf ? undefined : target.targetUid;
+
+        try {
+            await saveStudentPlan(target.domainId, target.targetUid, body, {
+                uid: this.user._id,
+                role: target.isSelf ? 'student' : 'teacher',
+                createNew: isTruthyFlag(body.createNew),
+            });
+            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, ok: 'plan_saved' });
+        } catch (err) {
+            logger.warn('saveStudentPlan failed: %o', err);
+            const errKey = err instanceof ValidationError ? 'invalid_params' : 'action_failed';
+            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: errKey });
+        }
+    }
+}
+
+/** 12c. 启用历史归档学习规划 `/study/plan/:id/activate` */
+class DtojStudyPlanActivateHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(_domainId: string, id: ObjectId) {
+        const target = await resolveStudentTarget(this);
+        const planUrl = this.url('dtoj_study_plan');
+        const uidParam = target.isSelf ? undefined : target.targetUid;
+
+        try {
+            const ok = await activateArchivedPlan(target.domainId, target.targetUid, id);
+            this.response.redirect = withQueryParams(planUrl, {
+                uid: uidParam,
+                ...(ok ? { ok: 'plan_activated' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('activateArchivedPlan failed: %o', err);
+            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+/** 12d. 删除历史归档学习规划 `/study/plan/:id/delete` */
+class DtojStudyPlanDeleteHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(_domainId: string, id: ObjectId) {
+        const target = await resolveStudentTarget(this);
+        const planUrl = this.url('dtoj_study_plan');
+        const uidParam = target.isSelf ? undefined : target.targetUid;
+
+        try {
+            const ok = await deleteArchivedPlan(target.domainId, target.targetUid, id);
+            this.response.redirect = withQueryParams(planUrl, {
+                uid: uidParam,
+                ...(ok ? { ok: 'plan_deleted' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('deleteArchivedPlan failed: %o', err);
+            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+/** 13. 阶段学情报告存档列表与生成器 `/study/reports` */
+class DtojStudyReportsHandler extends DtojPageHandler {
+    async get() {
+        const target = await resolveStudentTarget(this);
+        const [metaData, reports, aiQuota, plans, teacherPending] = await Promise.all([
+            getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
+            listUserReports(target.domainId, target.targetUid, this, target.uidQuery),
+            getAiQuotaStatus(target.domainId, this.user._id, target.canManageAnyStudent),
+            getUserPlans(target.domainId, target.targetUid),
+            target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
+        ]);
+
+        const defaultPeriod = resolveReportPeriod('7d');
+        const activePlanBadge = plans.activePlan?.badgeText || '';
+        const shell = buildShell('reports', target, metaData.counts, metaData.backfillInfo, teacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_reports', {
+            pageName: 'dtoj_study_reports',
+            shell,
+            reports,
+            aiQuota,
+            activePlanBadge,
+            defaultCustomStart: defaultPeriod.startInput,
+            defaultCustomEnd: defaultPeriod.endInput,
+            canGenerate: target.isSelf || target.isTeacherViewer,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 13b. 生成并存档阶段学情报告 `/study/reports/generate` */
+class DtojStudyReportGenerateHandler extends DtojPageHandler {
+    async post() {
+        const target = await resolveStudentTarget(this);
+        if (!target.isSelf && !target.isTeacherViewer) {
+            throw new ForbiddenError();
+        }
+
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const preset = clip(body.preset, 20) || '7d';
+        const startDate = clip(body.startDate, 20);
+        const endDate = clip(body.endDate, 20);
+        const withAi = parseWithAiOption(body);
+        const uidParam = target.isSelf ? undefined : target.targetUid;
+        const reportsUrl = this.url('dtoj_study_reports');
+
+        try {
+            const res = await generateStudyReport(
+                target.domainId,
+                target.targetUid,
+                {
+                    uid: this.user._id,
+                    role: target.isSelf ? 'student' : 'teacher',
+                    isTeacher: target.canManageAnyStudent,
+                },
+                { preset, startDate, endDate, withAi },
+                this,
+                target.uidQuery,
+            );
+            const detailUrl = this.url('dtoj_study_report_detail', { id: res.report._id.toHexString() });
+            const okKey = res.report.aiStatus === 'fallback' ? 'report_generated_fallback' : 'report_generated';
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, ok: okKey });
+        } catch (err) {
+            logger.warn('generateStudyReport failed: %o', err);
+            this.response.redirect = withQueryParams(reportsUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+/** 13c. 阶段学情报告详情页 `/study/reports/:id` */
+class DtojStudyReportDetailHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async get(domainId: string, id: ObjectId) {
+        const doc = await getStudyReportDoc(domainId, id);
+        if (!doc) throw new NotFoundError('StudyReport');
+
+        const target = await resolveStudentTarget(this, doc.uid);
+        const [report, metaData, teacherPending, canTeacherAct] = await Promise.all([
+            getStudyReportDetail(domainId, id, this, target.uidQuery),
+            getUserMistakesAndMeta(domainId, doc.uid, this, target.uidQuery),
+            target.canManageAnyStudent ? countTeacherPending(domainId, this.user) : Promise.resolve(0),
+            canActAsTeacherFor(domainId, this.user, doc.uid),
+        ]);
+        if (!report) throw new NotFoundError('StudyReport');
+
+        const shell = buildShell('reports', target, metaData.counts, metaData.backfillInfo, teacherPending);
+        const { flashOk, flashErr } = readFlashMessages(this);
+
+        this.view('dtoj_study_report_detail', {
+            pageName: 'dtoj_study_report_detail',
+            shell,
+            report,
+            canEditRemark: canTeacherAct,
+            canDelete: doc.uid === this.user._id || canTeacherAct,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+/** 13d. 阶段学情报告打印/导出页 `/study/reports/:id/print` */
+class DtojStudyReportPrintHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async get(domainId: string, id: ObjectId) {
+        const doc = await getStudyReportDoc(domainId, id);
+        if (!doc) throw new NotFoundError('StudyReport');
+
+        const target = await resolveStudentTarget(this, doc.uid);
+        const report = await getStudyReportDetail(domainId, id, this, target.uidQuery);
+        if (!report) throw new NotFoundError('StudyReport');
+
+        this.view('dtoj_study_report_print', {
+            pageName: 'dtoj_study_report_print',
+            report,
+            domainName: this.domain?.name || '青石练习场',
+        });
+    }
+}
+
+/** 13e. 保存学情报告教师寄语 `/study/reports/:id/remark` */
+class DtojStudyReportRemarkHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getStudyReportDoc(domainId, id);
+        if (!doc) throw new NotFoundError('StudyReport');
+        if (!(await canActAsTeacherFor(domainId, this.user, doc.uid))) {
+            throw new ForbiddenError();
+        }
+
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const remark = String(body.teacherRemark ?? body.remark ?? '').trim();
+        const uidParam = doc.uid === this.user._id ? undefined : doc.uid;
+        const detailUrl = this.url('dtoj_study_report_detail', { id: id.toHexString() });
+
+        try {
+            const saved = await saveReportTeacherRemark(domainId, id, this.user._id, remark);
+            this.response.redirect = withQueryParams(detailUrl, {
+                uid: uidParam,
+                ...(saved ? { ok: 'report_remark_saved' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('saveReportTeacherRemark failed: %o', err);
+            this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+/** 13f. 删除阶段学情报告 `/study/reports/:id/delete` */
+class DtojStudyReportDeleteHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(domainId: string, id: ObjectId) {
+        const doc = await getStudyReportDoc(domainId, id);
+        if (!doc) throw new NotFoundError('StudyReport');
+
+        const isOwner = doc.uid === this.user._id;
+        const isTeacher = await canActAsTeacherFor(domainId, this.user, doc.uid);
+        if (!isOwner && !isTeacher) {
+            throw new ForbiddenError();
+        }
+
+        const uidParam = isOwner ? undefined : doc.uid;
+        const reportsUrl = this.url('dtoj_study_reports');
+
+        try {
+            const deleted = await deleteStudyReport(domainId, id);
+            this.response.redirect = withQueryParams(reportsUrl, {
+                uid: uidParam,
+                ...(deleted ? { ok: 'report_deleted' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('deleteStudyReport failed: %o', err);
+            this.response.redirect = withQueryParams(reportsUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+const titles = {
+    dtoj_study: '学习中心',
+    dtoj_study_mistakes: '错题本',
+    dtoj_study_mistake_detail: '错题详情',
+    dtoj_study_teacher: '班级验收与学情',
+    dtoj_study_analytics: '学情与考纲',
+    dtoj_study_plan: '学习规划',
+    dtoj_study_reports: '学情报告',
+    dtoj_study_report_detail: '学情报告详情',
+    dtoj_study_report_print: '打印学情报告',
+};
+
+export async function apply(ctx: Context) {
+    ensureStudyIndexes().catch((err) => {
+        logger.error('ensureStudyIndexes on startup failed: %o', err);
+    });
+    ensurePlanIndexes().catch((err) => {
+        logger.error('ensurePlanIndexes on startup failed: %o', err);
+    });
+    ensureReportIndexes().catch((err) => {
+        logger.error('ensureReportIndexes on startup failed: %o', err);
+    });
+
+    // 静态子路径务必先于 :id 参数路径注册，避免 /toggle、/backfill、/save、/generate 等被误匹配
+    ctx.Route('dtoj_study', '/study', DtojStudyOverviewHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistakes', '/study/mistakes', DtojStudyMistakesHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_toggle', '/study/mistakes/toggle', DtojStudyMistakeToggleHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_backfill', '/study/mistakes/backfill', DtojStudyBackfillHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_annotate', '/study/mistakes/:id/annotate', DtojStudyMistakeAnnotateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_teacher_note', '/study/mistakes/:id/teacher-note', DtojStudyMistakeTeacherNoteHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_consolidation', '/study/mistakes/:id/consolidation', DtojStudyMistakeConsolidationHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_verify', '/study/mistakes/:id/verify', DtojStudyMistakeVerifyHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_ai_diagnose', '/study/mistakes/:id/ai-diagnose', DtojStudyMistakeAiDiagnoseHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_detail', '/study/mistakes/:id', DtojStudyMistakeDetailHandler, PRIV.PRIV_USER_PROFILE);
+
+    ctx.Route('dtoj_study_teacher', '/study/teacher', DtojStudyTeacherHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_template_save', '/study/teacher/templates/save', DtojStudyTemplateSaveHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_template_apply', '/study/teacher/templates/:id/apply', DtojStudyTemplateApplyHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_template_delete', '/study/teacher/templates/:id/delete', DtojStudyTemplateDeleteHandler, PRIV.PRIV_USER_PROFILE);
+
+    ctx.Route('dtoj_study_analytics', '/study/analytics', DtojStudyAnalyticsHandler, PRIV.PRIV_USER_PROFILE);
+
+    ctx.Route('dtoj_study_plan', '/study/plan', DtojStudyPlanHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_plan_save', '/study/plan/save', DtojStudyPlanSaveHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_plan_activate', '/study/plan/:id/activate', DtojStudyPlanActivateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_plan_delete', '/study/plan/:id/delete', DtojStudyPlanDeleteHandler, PRIV.PRIV_USER_PROFILE);
+
+    ctx.Route('dtoj_study_reports', '/study/reports', DtojStudyReportsHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_generate', '/study/reports/generate', DtojStudyReportGenerateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_print', '/study/reports/:id/print', DtojStudyReportPrintHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_remark', '/study/reports/:id/remark', DtojStudyReportRemarkHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_delete', '/study/reports/:id/delete', DtojStudyReportDeleteHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_report_detail', '/study/reports/:id', DtojStudyReportDetailHandler, PRIV.PRIV_USER_PROFILE);
+
+    // 评测完成自动采集错题并推进迁移巩固状态
+    ctx.on('record/judge', async (rdoc, _updated, pdoc) => {
+        try {
+            await handleRecordJudged(rdoc, pdoc);
+        } catch (err) {
+            logger.error('handleRecordJudged failed: %o', err);
+        }
+    });
+
+    // 作业批改退回/通过联动错题本
+    ctx.on('dtoj/homework-review' as any, async (payload: any) => {
+        try {
+            await handleHomeworkReviewed(payload);
+        } catch (err) {
+            logger.error('handleHomeworkReviewed failed: %o', err);
+        }
+    });
+
+    // 题目详情页侧栏错题状态卡片
+    ctx.on('handler/after/ProblemDetail#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        if (body?.page_name !== 'problem_detail' || !body.pdoc) return;
+        if (!that.user?.hasPriv(PRIV.PRIV_USER_PROFILE)) return;
+        try {
+            const domainId = domainIdOf(that);
+            body.studyMistake = await getProblemWidgetData(domainId, that.user._id, body.pdoc.docId, that);
+        } catch (err) {
+            logger.error('ProblemDetail studyMistake hook failed: %o', err);
+        }
+    });
+
+    // 评测记录详情页侧栏错题状态卡片（仅本人记录注入；同时兼容 DtojRecordDetail 与 RecordDetail 事件名）
+    const attachRecordStudyWidget = async (that: any) => {
+        const body = that.response?.body as Record<string, any> | undefined;
+        if (!body?.rdoc || !body.pdoc || body.studyMistake) return;
+        if (!that.user?.hasPriv(PRIV.PRIV_USER_PROFILE)) return;
+        if (body.rdoc.uid !== that.user._id) return;
+        try {
+            const domainId = domainIdOf(that);
+            body.studyMistake = await getProblemWidgetData(
+                domainId,
+                that.user._id,
+                body.pdoc.docId,
+                that,
+                body.rdoc._id,
+            );
+        } catch (err) {
+            logger.error('RecordDetail studyMistake hook failed: %o', err);
+        }
+    };
+    ctx.on('handler/after/DtojRecordDetail#get' as any, attachRecordStudyWidget);
+    ctx.on('handler/after/RecordDetail#get' as any, attachRecordStudyWidget);
+
+    for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
+        ctx.i18n.load(lang, titles);
+    }
+}

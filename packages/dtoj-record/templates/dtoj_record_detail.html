@@ -107,6 +107,28 @@
               {% include 'dtoj_record_detail_summary.html' %}
             {% endif %}
           </div>
+          {% if studyMistake %}
+          <div class="dtoj-record-study" data-record-study-widget style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#d5dde4);">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+              <span style="font-size:13px;font-weight:600;color:var(--ink,#1c2833);">个人错题本</span>
+              {% if studyMistake.inBook %}
+              <span style="font-size:12px;padding:2px 8px;border-radius:999px;background:#e7f0f6;color:#2f5d82;font-weight:600;" data-record-study-status>{{ studyMistake.statusLabel }}</span>
+              {% else %}
+              <span style="font-size:12px;color:var(--muted,#52606d);" data-record-study-status>未收录</span>
+              {% endif %}
+            </div>
+            {% if studyMistake.inBook %}
+            <a href="{{ studyMistake.detailUrl }}" style="display:block;text-align:center;font-size:12px;font-weight:600;padding:7px 10px;border-radius:8px;background:#2f5d82;color:#fff !important;text-decoration:none;">查看错题与批注</a>
+            {% else %}
+            <form method="post" action="{{ studyMistake.toggleUrl }}" style="margin:0;">
+              <input type="hidden" name="pid" value="{{ studyMistake.pid }}">
+              {% if studyMistake.rid %}<input type="hidden" name="rid" value="{{ studyMistake.rid }}">{% endif %}
+              <input type="hidden" name="action" value="add">
+              <button type="submit" style="width:100%;cursor:pointer;font-size:12px;font-weight:600;padding:7px 10px;border-radius:8px;border:1px solid #2f5d82;background:#fff;color:#2f5d82;">+ 收入错题本并批注</button>
+            </form>
+            {% endif %}
+          </div>
+          {% endif %}
         </aside>
       </div>
     </div>

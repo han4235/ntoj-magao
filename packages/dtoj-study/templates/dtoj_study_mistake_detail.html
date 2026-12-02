@@ -1,0 +1,751 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+{% set card = detail.card %}
+{% set step = card.statusStep or 1 %}
+
+{# 顶部面包屑与题目抬头卡片 #}
+<div>
+  <a class="study-link" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}">← 返回错题本</a>
+</div>
+
+<section class="study-card" aria-label="错题基本信息">
+  <div class="study-page-header" style="align-items:flex-start;">
+    <div style="display:flex; flex-direction:column; gap:8px; min-width:0; flex:1;">
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="study-badge study-badge--{{ card.statusTone }}">{{ card.statusLabel }}</span>
+        <span class="study-badge study-badge--kind-{{ card.kind }}">{{ card.kindLabel }}</span>
+        {% if card.kind == 'objective' and card.questionNumber %}
+        <span class="study-badge study-badge--accent">第 {{ card.questionNumber }} 小题</span>
+        {% endif %}
+        {% if card.archived %}
+        <span class="study-badge study-badge--neutral">已移出错题本</span>
+        {% endif %}
+      </div>
+
+      <h1 class="study-page-header__title">
+        {{ card.problemSlug }} · {{ card.problemTitle }}
+      </h1>
+
+      <div class="study-chips">
+        {% if card.difficultyText %}
+        <span class="study-chip">难度：{{ card.difficultyText }}</span>
+        {% endif %}
+        <span class="study-chip">{{ card.sourceLabel }}</span>
+        {% for lv in (card.gespLevels or []) %}
+        <span class="study-chip study-chip--gesp">{{ lv }}</span>
+        {% endfor %}
+        {% for fam in (card.tagFamilies or []) %}
+        <span class="study-chip">{{ fam.label }}</span>
+        {% endfor %}
+        <span class="study-chip">累计错误 {{ card.wrongCount }} 次</span>
+        {% if card.relapseCount and card.relapseCount > 0 %}
+        <span class="study-chip study-chip--relapse">复发 {{ card.relapseCount }} 次</span>
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="study-page-header__actions">
+      <a class="study-btn study-btn--primary" href="{{ card.problemUrl }}">
+        {% if card.status == 'unmastered' %}去原题订正{% else %}查看原题{% endif %}
+      </a>
+      {% if canEditStudent or canTeacherAct %}
+      <form method="post" action="{{ url('dtoj_study_mistake_toggle') }}" class="study-inline-form">
+        <input type="hidden" name="id" value="{{ card.id }}">
+        <input type="hidden" name="pid" value="{{ card.pid }}">
+        {% if card.subKey %}<input type="hidden" name="subKey" value="{{ card.subKey }}">{% endif %}
+        <input type="hidden" name="mistakeKey" value="{{ card.mistakeKey }}">
+        <input type="hidden" name="action" value="{{ 'restore' if card.archived else 'archive' }}">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+        <button type="submit" class="study-btn">{{ '恢复到错题本' if card.archived else '移出错题本' }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</section>
+
+{# 4 步掌握闭环步骤条 #}
+<section class="study-card study-card--compact" aria-label="四步掌握进度">
+  <div class="study-stepper">
+    <div class="study-step {% if step > 1 %}is-done{% elif step == 1 %}is-current is-current--unmastered{% endif %}">
+      <span class="study-step__num">{% if step > 1 %}✓{% else %}1{% endif %}</span>
+      <div>
+        <div class="study-step__title">未掌握</div>
+        <div class="study-step__desc">定位错因并分析思路</div>
+      </div>
+    </div>
+
+    <div class="study-step {% if step > 2 %}is-done{% elif step == 2 %}is-current is-current--consolidating{% endif %}">
+      <span class="study-step__num">{% if step > 2 %}✓{% else %}2{% endif %}</span>
+      <div>
+        <div class="study-step__title">原题订正（待巩固）</div>
+        <div class="study-step__desc">原题通过 AC，开启迁移练习</div>
+      </div>
+    </div>
+
+    <div class="study-step {% if step > 3 %}is-done{% elif step == 3 %}is-current is-current--pending{% endif %}">
+      <span class="study-step__num">{% if step > 3 %}✓{% else %}3{% endif %}</span>
+      <div>
+        <div class="study-step__title">迁移题 AC（待验收）</div>
+        <div class="study-step__desc">同考点变式通过，等待老师验收</div>
+      </div>
+    </div>
+
+    <div class="study-step {% if step >= 4 %}is-done{% endif %}">
+      <span class="study-step__num">{% if step >= 4 %}✓{% else %}4{% endif %}</span>
+      <div>
+        <div class="study-step__title">老师确认（已掌握）</div>
+        <div class="study-step__desc">完成知识点闭环沉淀</div>
+      </div>
+    </div>
+  </div>
+
+  {% if card.status == 'mastered' or (detail.consolidationRetryCount and detail.consolidationRetryCount > 0) %}
+  <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-top:10px; padding-top:10px; border-top:1px solid #edf2f6; font-size:12.5px;">
+    {% if card.status == 'mastered' %}
+    <span style="color:var(--st-mastered-fg); font-weight:700;">
+      ✓ 已由 {{ detail.verifiedByName or '教师' }} 于 {{ detail.verifiedAtText or card.updatedAtText }} 确认掌握
+    </span>
+    {% else %}
+    <span></span>
+    {% endif %}
+    {% if detail.consolidationRetryCount and detail.consolidationRetryCount > 0 %}
+    <span class="study-card__sub">历史打回重练次数：{{ detail.consolidationRetryCount }} 次</span>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+
+{# 教师验收确认条 / 自主确认兜底 #}
+{% if canTeacherAct and card.status == 'pending_review' %}
+<section class="study-verify-banner" aria-label="教师掌握验收">
+  <div class="study-verify-banner__row">
+    <div>
+      <h2 class="study-verify-banner__title">该错题已提交验收，请核对迁移巩固结果</h2>
+      <p class="study-verify-banner__desc">学生已完成原题订正与同考点迁移题 AC。核查复盘笔记与代码质量后，可一键确认掌握或打回重练。</p>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-inline-form">
+        <input type="hidden" name="decision" value="confirm">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+        <button type="submit" class="study-btn study-btn--success">✓ 确认已掌握</button>
+      </form>
+    </div>
+  </div>
+
+  <details class="study-reject-details">
+    <summary class="study-btn study-btn--danger study-btn--sm">打回重练（可选填评语 / 指定新题）</summary>
+    <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-reject-box">
+      <input type="hidden" name="decision" value="reject">
+      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+      <textarea name="note" rows="2" class="study-textarea" placeholder="打回原因或需要补充复盘的要点（可选）"></textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="text" name="pids" class="study-input" style="flex:1; min-width:200px; height:34px;" placeholder="指定新的迁移巩固题号，如 P1001, P1002（留空自动换题）">
+        <button type="submit" class="study-btn study-btn--danger study-btn--sm" style="height:34px;">确认打回重练</button>
+      </div>
+    </form>
+  </details>
+</section>
+{% elif canTeacherAct and card.status != 'mastered' %}
+<section class="study-verify-banner study-verify-banner--subtle" aria-label="教师快捷验收">
+  <div class="study-verify-banner__row">
+    <div>
+      <h2 class="study-verify-banner__title" style="font-size:14px;">教师验收快捷操作</h2>
+      <p class="study-verify-banner__desc">当前状态为「{{ card.statusLabel }}」，若已面授核查过学生掌握情况，可直接确认掌握或重新安排巩固题。</p>
+    </div>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-inline-form">
+        <input type="hidden" name="decision" value="confirm">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+        <button type="submit" class="study-btn study-btn--success study-btn--sm">✓ 直接确认已掌握</button>
+      </form>
+    </div>
+  </div>
+  <details class="study-reject-details">
+    <summary class="study-btn study-btn--sm">打回至待巩固 / 指定重练题</summary>
+    <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-reject-box">
+      <input type="hidden" name="decision" value="reject">
+      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+      <textarea name="note" rows="2" class="study-textarea" placeholder="填写重练指导意见（可选）"></textarea>
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+        <input type="text" name="pids" class="study-input" style="flex:1; min-width:200px; height:34px;" placeholder="指定巩固题号，如 P1001, P1002（留空自动匹配）">
+        <button type="submit" class="study-btn study-btn--danger study-btn--sm" style="height:34px;">提交打回重练</button>
+      </div>
+    </form>
+  </details>
+</section>
+{% elif canSelfConfirmFallback and card.status == 'pending_review' %}
+<section class="study-verify-banner" aria-label="自评确认掌握">
+  <div class="study-verify-banner__row">
+    <div>
+      <h2 class="study-verify-banner__title">已完成同考点迁移巩固，可确认掌握</h2>
+      <p class="study-verify-banner__desc">当前账号暂未绑定授课老师，确认自己已彻底理解本题与迁移题后，可点击右侧按钮完成掌握闭环。</p>
+    </div>
+    <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-inline-form">
+      <input type="hidden" name="decision" value="confirm">
+      <button type="submit" class="study-btn study-btn--success">✓ 自评确认已掌握</button>
+    </form>
+  </div>
+</section>
+{% endif %}
+
+{# 主体两列区：左列（迁移巩固 + 错题上下文 + 作业评语） / 右列（学生复盘 + 教师批注） #}
+<div class="study-detail-grid">
+  {# 左列 #}
+  <div class="study-stack">
+    {# 迁移巩固题专区 #}
+    <section class="study-card study-card--accent-top" aria-label="迁移巩固题专区">
+      <div class="study-card__head">
+        <h2 class="study-card__title">
+          迁移巩固题专区
+          <span class="study-badge study-badge--accent">{{ '教师指定' if detail.consolidationAssignedBy == 'teacher' else '智能匹配' }}</span>
+        </h2>
+        <span class="study-badge {% if card.consolidationPassed > 0 %}study-badge--mastered{% else %}study-badge--neutral{% endif %}">
+          已通过 {{ card.consolidationPassed }}/{{ card.consolidationTotal }}
+        </span>
+      </div>
+
+      <div class="study-rule-note">
+        原题订正 AC 后，完成下列任意 <strong>1 道</strong>同考点迁移题 AC，即可进入老师验收。
+      </div>
+
+      {% if detail.consolidationProblems and detail.consolidationProblems.length %}
+      <div class="study-consol-list">
+        {% for p in detail.consolidationProblems %}
+        <div class="study-consol-item{% if p.passed %} is-passed{% endif %}">
+          <div class="study-consol-item__info">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <a class="study-title-link" href="{{ p.url }}">{{ p.slug }} · {{ p.title }}</a>
+              {% if p.difficultyText %}<span class="study-chip">{{ p.difficultyText }}</span>{% endif %}
+              {% if p.passRateText %}<span class="study-card__sub">通过率 {{ p.passRateText }}</span>{% endif %}
+            </div>
+            {% if p.tags and p.tags.length %}
+            <div class="study-chips">
+              {% for tg in p.tags %}
+              <span class="study-chip">{{ tg }}</span>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+
+          <div class="study-consol-item__actions">
+            {% if p.passed %}
+            <span class="study-badge study-badge--mastered">✓ 已通过</span>
+            {% if p.passedRecordUrl %}
+            <a class="study-btn study-btn--sm" href="{{ p.passedRecordUrl }}">查看 AC 记录</a>
+            {% endif %}
+            {% else %}
+            <a class="study-btn study-btn--primary study-btn--sm" href="{{ p.url }}">去刷迁移题 →</a>
+            {% endif %}
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="study-empty study-empty--compact">
+        <p class="study-empty__desc">
+          {% if card.status == 'unmastered' %}
+          完成原题订正 AC 后，系统将自动推荐同考点、相近难度的迁移巩固题。
+          {% else %}
+          暂未匹配到可用的迁移巩固题，可点击重新自动推荐或由老师手动指定题号。
+          {% endif %}
+        </p>
+        {% if canEditStudent and not canTeacherAct and card.status == 'consolidating' %}
+        <form method="post" action="{{ url('dtoj_study_mistake_consolidation', { id: card.id }) }}" class="study-inline-form">
+          <input type="hidden" name="mode" value="refresh">
+          <button type="submit" class="study-btn study-btn--primary study-btn--sm">自动匹配迁移题</button>
+        </form>
+        {% endif %}
+      </div>
+      {% endif %}
+
+      {% if canTeacherAct %}
+      <div class="study-consol-admin">
+        <form method="post" action="{{ url('dtoj_study_mistake_consolidation', { id: card.id }) }}" class="study-inline-form">
+          <input type="hidden" name="mode" value="refresh">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          <button type="submit" class="study-btn study-btn--sm">换一批自动推荐</button>
+        </form>
+
+        <form method="post" action="{{ url('dtoj_study_mistake_consolidation', { id: card.id }) }}" class="study-consol-custom-form">
+          <input type="hidden" name="mode" value="custom">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          <input type="text" name="pids" class="study-input" placeholder="自定义指定巩固题号，如 P1001, P1002">
+          <button type="submit" class="study-btn study-btn--accent-soft study-btn--sm" style="height:32px;">指定巩固题</button>
+        </form>
+      </div>
+      {% endif %}
+    </section>
+
+    {# 错题上下文归拢区 #}
+    <section class="study-card" aria-label="错题上下文归拢">
+      {% if detail.objectiveDetail %}
+      <div class="study-card__head">
+        <h2 class="study-card__title">理论客观题 · 第 {{ detail.objectiveDetail.questionNumber }} 小题</h2>
+        {% if detail.objectiveDetail.answerKey %}
+        <span class="study-card__sub">题号键：{{ detail.objectiveDetail.answerKey }}</span>
+        {% endif %}
+      </div>
+
+      <div class="study-objective-stem">{{ detail.objectiveDetail.markdown or card.questionPreview or '（暂无题干文本，可点击右上角查看原试卷）' }}</div>
+
+      <div class="study-answer-compare">
+        <div class="study-answer-box study-answer-box--wrong">
+          <div class="study-answer-box__label">你的错选答案</div>
+          <div class="study-answer-box__val">{{ detail.objectiveDetail.studentAnswer or '（未作答）' }}</div>
+        </div>
+        <div class="study-answer-box study-answer-box--correct">
+          <div class="study-answer-box__label">标准答案</div>
+          <div class="study-answer-box__val">{{ detail.objectiveDetail.correctAnswer or '—' }}</div>
+        </div>
+      </div>
+
+      {% else %}
+      <div class="study-card__head">
+        <h2 class="study-card__title">代码与评测上下文</h2>
+        <div class="study-pill-tabs" role="tablist" aria-label="代码视图切换">
+          <button type="button" class="study-pill-tab is-active js-code-tab" data-code-tab="wrong" role="tab" aria-selected="true">
+            最近错码{% if detail.wrongRecord %} ({{ detail.wrongRecord.statusLabel }}){% endif %}
+          </button>
+          <button type="button" class="study-pill-tab js-code-tab" data-code-tab="fix" role="tab" aria-selected="false">
+            订正 AC 代码
+          </button>
+          {% if detail.wrongRecord and detail.fixRecord %}
+          <button type="button" class="study-pill-tab js-code-tab" data-code-tab="split" role="tab" aria-selected="false">
+            并排对比
+          </button>
+          {% endif %}
+        </div>
+      </div>
+
+      {# 最近错码 #}
+      <div class="study-chart-panel is-active" data-code-panel="wrong">
+        {% if detail.wrongRecord %}
+        <div class="study-code-meta">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="study-badge study-badge--unmastered">{{ detail.wrongRecord.statusLabel }}</span>
+            <span>得分：<strong>{{ detail.wrongRecord.score }}</strong></span>
+            <span>语言：{{ detail.wrongRecord.lang }}</span>
+            <span>{{ detail.wrongRecord.timeText }}</span>
+          </div>
+          {% if detail.wrongRecord.url %}
+          <a class="study-link" href="{{ detail.wrongRecord.url }}">查看评测记录 ↗</a>
+          {% endif %}
+        </div>
+        {% if detail.wrongRecord.failedCaseSummary %}
+        <div class="study-note-item" style="margin-bottom:10px; background:var(--st-unmastered-bg); border-color:var(--st-unmastered-bd); color:var(--st-unmastered-fg); font-size:12.5px;">
+          <strong>失败测试点摘要：</strong>{{ detail.wrongRecord.failedCaseSummary }}
+        </div>
+        {% endif %}
+        <pre class="study-code-pre dtoj-record-code"><code>{{ detail.wrongRecord.code or '// 暂无错码快照' }}</code></pre>
+        {% else %}
+        <div class="study-empty study-empty--compact">
+          <p class="study-empty__desc">暂无最近错码快照（可能为手动收录或提交记录未包含源码）。</p>
+        </div>
+        {% endif %}
+      </div>
+
+      {# 订正 AC 代码 #}
+      <div class="study-chart-panel" data-code-panel="fix">
+        {% if detail.fixRecord %}
+        <div class="study-code-meta">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+            <span class="study-badge study-badge--mastered">Accepted</span>
+            <span>语言：{{ detail.fixRecord.lang }}</span>
+            <span>{{ detail.fixRecord.timeText }}</span>
+          </div>
+          {% if detail.fixRecord.url %}
+          <a class="study-link" href="{{ detail.fixRecord.url }}">查看 AC 记录 ↗</a>
+          {% endif %}
+        </div>
+        <pre class="study-code-pre dtoj-record-code"><code>{{ detail.fixRecord.code or '// 暂无 AC 代码快照' }}</code></pre>
+        {% else %}
+        <div class="study-empty study-empty--compact">
+          <p class="study-empty__desc">尚未产生原题订正 AC 代码，完成原题提交后将自动归拢至此方便对比复盘。</p>
+        </div>
+        {% endif %}
+      </div>
+
+      {# 并排对比 #}
+      {% if detail.wrongRecord and detail.fixRecord %}
+      <div class="study-chart-panel" data-code-panel="split">
+        <div class="study-code-split">
+          <div class="study-code-split__col">
+            <div class="study-code-split__head">
+              <span style="color:var(--st-unmastered-fg);">最近错码（{{ detail.wrongRecord.statusLabel }} · {{ detail.wrongRecord.score }}分）</span>
+              {% if detail.wrongRecord.url %}<a class="study-link" href="{{ detail.wrongRecord.url }}">记录 ↗</a>{% endif %}
+            </div>
+            <pre class="study-code-pre dtoj-record-code"><code>{{ detail.wrongRecord.code or '// 暂无代码' }}</code></pre>
+          </div>
+          <div class="study-code-split__col">
+            <div class="study-code-split__head">
+              <span style="color:var(--st-mastered-fg);">订正 AC 代码（{{ detail.fixRecord.lang }}）</span>
+              {% if detail.fixRecord.url %}<a class="study-link" href="{{ detail.fixRecord.url }}">记录 ↗</a>{% endif %}
+            </div>
+            <pre class="study-code-pre dtoj-record-code"><code>{{ detail.fixRecord.code or '// 暂无代码' }}</code></pre>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+      {% endif %}
+    </section>
+
+    {# AI 启发式错因诊断卡（不剧透完整代码 · 定位错因与反例） #}
+    <section class="study-card study-ai-card" data-ai-section aria-label="AI 启发式错因诊断">
+      <div class="study-card__head">
+        <h2 class="study-card__title">
+          AI 启发式错因诊断
+          <span class="study-badge study-badge--ai">不剧透完整代码</span>
+        </h2>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          {% if aiDiagnosis %}
+          <span class="study-badge study-badge--mastered" data-ai-cache-badge>已缓存 · 重复查看不计次</span>
+          {% else %}
+          <span class="study-badge study-badge--mastered" data-ai-cache-badge hidden>已缓存 · 重复查看不计次</span>
+          {% endif %}
+          {% if aiQuota %}
+            {% if aiQuota.unlimited %}
+            <span class="study-ai-quota study-ai-quota--unlimited" data-ai-quota-pill>教师不限次</span>
+            {% else %}
+            <span class="study-ai-quota{% if aiQuota.remaining <= 0 %} study-ai-quota--low{% endif %}" data-ai-quota-pill>今日剩余 {{ aiQuota.remaining }}/{{ aiQuota.limit }} 次</span>
+            {% endif %}
+          {% endif %}
+        </div>
+      </div>
+
+      <div class="study-ai-loading" data-ai-loading hidden role="status" aria-live="polite">
+        <span class="study-ai-spinner" aria-hidden="true"></span>
+        <span>AI 正在结合题面与提交记录分析错因，预计 15~60 秒，请稍候…</span>
+      </div>
+      <div class="study-ai-error" data-ai-error hidden role="alert"></div>
+
+      <div data-ai-body>
+        {% if aiDiagnosis %}
+        <div class="study-md">{{ aiDiagnosis.html | safe }}</div>
+        <div class="study-ai-timestamp">
+          <span>定位错因与反例自查 · 不直接给出可抄 AC 代码</span>
+          <span>生成于 {{ aiDiagnosis.createdAtText }}</span>
+        </div>
+        {% else %}
+        <div class="study-ai-empty">
+          <p class="study-ai-empty__lead">按需触发 AI 教练分析本题错因（同一提交自动缓存复用，不重复消耗额度）：</p>
+          <ul class="study-ai-empty__list">
+            <li><strong>问题精准定位</strong>：结合本次错码 / 错选与测试点结果，指出具体逻辑偏差</li>
+            <li><strong>核心考点与误区</strong>：拆解对应算法、边界条件或语法概念盲区</li>
+            <li><strong>反例构造与自查</strong>：给出可自行手算验证的小样例或思考阶梯</li>
+            <li><strong>订正方向建议</strong>：提供分步改错方向与推荐错因标签（不剧透完整标程）</li>
+          </ul>
+        </div>
+        {% endif %}
+      </div>
+
+      {% if canRunAi %}
+      <div class="study-ai-foot">
+        <form method="post" action="{{ url('dtoj_study_mistake_ai_diagnose', { id: card.id }) }}" class="study-inline-form js-ai-diagnose-form">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          {% if not aiDiagnosis %}
+          <button
+            type="submit"
+            class="study-btn study-btn--primary study-btn--sm js-ai-submit-btn"
+            {% if aiQuota and (not aiQuota.unlimited) and aiQuota.remaining <= 0 %}disabled title="今日 AI 诊断次数已达上限，明日自动刷新"{% endif %}
+          >生成 AI 启发式诊断</button>
+          {% elif canTeacherAct %}
+          <input type="hidden" name="force" value="1">
+          <button type="submit" class="study-btn study-btn--sm js-ai-submit-btn">重新生成诊断</button>
+          {% endif %}
+        </form>
+        <span class="study-card__sub">提示：异步生成不会清空右侧未保存的复盘笔记</span>
+      </div>
+      {% endif %}
+    </section>
+
+    {# 关联作业批改评语（有数据时自动呈现） #}
+    {% if detail.homeworkReviews and detail.homeworkReviews.length %}
+    <section class="study-card" aria-label="关联作业批改评语">
+      <div class="study-card__head">
+        <h2 class="study-card__title">
+          关联作业批改评语
+          <span class="study-badge study-badge--neutral">{{ detail.homeworkReviews.length }}</span>
+        </h2>
+        <span class="study-card__sub">自动汇总自作业批改记录</span>
+      </div>
+      <div class="study-note-list">
+        {% for rev in detail.homeworkReviews %}
+        <article class="study-note-item">
+          <div class="study-note-item__head">
+            <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+              <span class="study-note-item__author">{{ rev.reviewerName or '批改教师' }}</span>
+              <span class="study-badge study-badge--neutral">{{ 'AI 批改' if rev.source == 'ai' else '教师批改' }}</span>
+              <span class="study-badge {% if rev.outcome == 'accepted' %}study-badge--mastered{% else %}study-badge--consolidating{% endif %}">
+                {{ '已通过' if rev.outcome == 'accepted' else '需订正' }}
+              </span>
+            </div>
+            <span class="study-note-item__time">{{ rev.sentAtText }}</span>
+          </div>
+          <div class="study-note-item__body">{{ rev.feedback }}</div>
+        </article>
+        {% endfor %}
+      </div>
+    </section>
+    {% endif %}
+  </div>
+
+  {# 右列：双轨批注（学生复盘 + 教师批注） #}
+  <div class="study-stack">
+    {# 错因归类与学生复盘笔记 #}
+    {% set selectedReasonKeys = [] %}
+    {% for er in (card.errorReasons or []) %}{% set _ = selectedReasonKeys.push(er.key) %}{% endfor %}
+
+    <section class="study-card" aria-label="错因归类与学生复盘笔记">
+      <div class="study-card__head">
+        <h2 class="study-card__title">错因归类与学生复盘笔记</h2>
+        {% if detail.studentNoteAtText %}
+        <span class="study-card__sub">更新于 {{ detail.studentNoteAtText }}</span>
+        {% endif %}
+      </div>
+
+      <form method="post" action="{{ url('dtoj_study_mistake_annotate', { id: card.id }) }}">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+
+        <div class="study-field">
+          <div class="study-field__label">
+            <span>错因标签（可多选）</span>
+            <span class="study-field__hint">悬停查看说明</span>
+          </div>
+          <div class="study-reason-grid">
+            {% for r in (detail.allErrorReasons or []) %}
+            <label class="study-reason-pill" title="{{ r.hint }}">
+              <input
+                type="checkbox"
+                name="errorReasons"
+                value="{{ r.key }}"
+                {% if r.key in selectedReasonKeys %} checked{% endif %}
+                {% if not canEditStudent %} disabled{% endif %}
+              >
+              <span class="study-reason-pill__text">{{ r.label }}</span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="study-field">
+          <label class="study-field__label" for="study-folders-input">
+            <span>自定义分类文件夹</span>
+            <span class="study-field__hint">逗号分隔</span>
+          </label>
+          <input
+            id="study-folders-input"
+            type="text"
+            name="folders"
+            class="study-input js-folders-input"
+            style="width:100%;"
+            value="{{ (card.folders or []) | join(', ') }}"
+            placeholder="例如：期中复习, 边界易错, GESP冲刺"
+            {% if not canEditStudent %} readonly{% endif %}
+          >
+          {% if canEditStudent and detail.allFolders and detail.allFolders.length %}
+          <div class="study-folder-quick" aria-label="已有文件夹快捷添加">
+            {% for fl in detail.allFolders %}
+            <button type="button" class="study-folder-quick__btn js-folder-chip" data-folder="{{ fl }}">+ {{ fl }}</button>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+
+        <div class="study-field">
+          <label class="study-field__label" for="study-note-textarea">
+            <span>学生复盘笔记（Markdown）</span>
+          </label>
+          <textarea
+            id="study-note-textarea"
+            name="studentNote"
+            rows="6"
+            class="study-textarea"
+            placeholder="记录错在哪里、怎么规避、关键模板或边界条件…"
+            {% if not canEditStudent %} readonly{% endif %}
+          >{{ detail.studentNote or '' }}</textarea>
+        </div>
+
+        {% if canEditStudent %}
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="submit" class="study-btn study-btn--primary">保存错因与复盘笔记</button>
+        </div>
+        {% endif %}
+      </form>
+    </section>
+
+    {# 教师批注区 #}
+    <section class="study-card" aria-label="教师批注区">
+      <div class="study-card__head">
+        <h2 class="study-card__title">
+          教师批注
+          <span class="study-badge study-badge--neutral">{{ (detail.teacherNotes or []).length }}</span>
+        </h2>
+      </div>
+
+      {% if detail.teacherNotes and detail.teacherNotes.length %}
+      <div class="study-note-list" style="margin-bottom:14px;">
+        {% for note in detail.teacherNotes %}
+        <article class="study-note-item">
+          <div class="study-note-item__head">
+            <span class="study-note-item__author">{{ note.name or '授课教师' }}</span>
+            <span class="study-note-item__time">{{ note.createdAtText }}</span>
+          </div>
+          <div class="study-note-item__body">{{ note.content }}</div>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="study-card__sub" style="margin:0 0 12px;">暂无教师批注。</p>
+      {% endif %}
+
+      {% if canTeacherAct %}
+      <form method="post" action="{{ url('dtoj_study_mistake_teacher_note', { id: card.id }) }}" style="display:flex; flex-direction:column; gap:10px;">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+        <textarea
+          name="content"
+          rows="3"
+          required
+          class="study-textarea"
+          placeholder="写下针对该生这道题的思路点拨、易错提醒或验收反馈…"
+        ></textarea>
+        <div style="display:flex; justify-content:flex-end;">
+          <button type="submit" class="study-btn study-btn--primary study-btn--sm" style="height:34px; padding:0 14px;">添加教师批注</button>
+        </div>
+      </form>
+      {% endif %}
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+(function () {
+  // 1. 代码对比标签页切换
+  var codeTabs = document.querySelectorAll('.js-code-tab');
+  var codePanels = document.querySelectorAll('[data-code-panel]');
+  codeTabs.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var target = btn.getAttribute('data-code-tab');
+      codeTabs.forEach(function (t) {
+        var on = t === btn;
+        t.classList.toggle('is-active', on);
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+      codePanels.forEach(function (p) {
+        p.classList.toggle('is-active', p.getAttribute('data-code-panel') === target);
+      });
+    });
+  });
+
+  // 2. 文件夹快捷点击追加 / 去重
+  var folderInput = document.querySelector('.js-folders-input');
+  if (folderInput) {
+    document.querySelectorAll('.js-folder-chip').forEach(function (chip) {
+      chip.addEventListener('click', function () {
+        var name = (chip.getAttribute('data-folder') || '').trim();
+        if (!name) return;
+        var current = folderInput.value
+          .split(/[,，]/)
+          .map(function (s) { return s.trim(); })
+          .filter(Boolean);
+        var idx = current.indexOf(name);
+        if (idx === -1) {
+          current.push(name);
+        } else {
+          current.splice(idx, 1);
+        }
+        folderInput.value = current.join(', ');
+        folderInput.focus();
+      });
+    });
+  }
+
+  // 3. 单题 AI 启发式错因诊断 AJAX 异步触发（避免刷新丢失右侧未保存笔记）
+  var aiForm = document.querySelector('.js-ai-diagnose-form');
+  if (aiForm) {
+    aiForm.addEventListener('submit', function (ev) {
+      if (!window.fetch) return;
+      ev.preventDefault();
+      var section = aiForm.closest('[data-ai-section]');
+      var loadingEl = section ? section.querySelector('[data-ai-loading]') : null;
+      var errorEl = section ? section.querySelector('[data-ai-error]') : null;
+      var bodyEl = section ? section.querySelector('[data-ai-body]') : null;
+      var cacheBadge = section ? section.querySelector('[data-ai-cache-badge]') : null;
+      var quotaPill = section ? section.querySelector('[data-ai-quota-pill]') : null;
+      var submitBtn = aiForm.querySelector('.js-ai-submit-btn');
+
+      if (errorEl) { errorEl.hidden = true; errorEl.textContent = ''; }
+      if (loadingEl) loadingEl.hidden = false;
+      if (submitBtn) {
+        submitBtn.disabled = true;
+        submitBtn.setAttribute('data-orig-text', submitBtn.textContent || '');
+        submitBtn.textContent = 'AI 分析中…';
+      }
+
+      var params = new URLSearchParams();
+      var inputs = aiForm.querySelectorAll('input[name]');
+      inputs.forEach(function (inp) {
+        if (inp.name) params.append(inp.name, inp.value || '');
+      });
+
+      fetch(aiForm.getAttribute('action'), {
+        method: 'POST',
+        headers: {
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8'
+        },
+        body: params.toString(),
+        credentials: 'same-origin'
+      }).then(function (r) { return r.json(); }).then(function (res) {
+        if (loadingEl) loadingEl.hidden = true;
+        if (res && res.quota && quotaPill && !res.quota.unlimited) {
+          quotaPill.textContent = '今日剩余 ' + res.quota.remaining + '/' + res.quota.limit + ' 次';
+          quotaPill.classList.toggle('study-ai-quota--low', res.quota.remaining <= 0);
+        }
+        if (res && res.ok && res.diagnosis && bodyEl) {
+          bodyEl.innerHTML = '<div class="study-md">' + (res.diagnosis.html || '') + '</div>'
+            + '<div class="study-ai-timestamp">'
+            + '<span>定位错因与反例自查 · 不直接给出可抄 AC 代码</span>'
+            + '<span>生成于 ' + String(res.diagnosis.createdAtText || '刚刚').replace(/</g, '&lt;') + '</span>'
+            + '</div>';
+          if (cacheBadge) cacheBadge.hidden = false;
+          if (submitBtn) {
+            var hasForce = !!aiForm.querySelector('input[name="force"]');
+            if (hasForce) {
+              submitBtn.disabled = false;
+              submitBtn.textContent = '重新生成诊断';
+            } else {
+              submitBtn.textContent = '已完成诊断（已缓存）';
+              submitBtn.disabled = true;
+            }
+          }
+        } else {
+          if (errorEl) {
+            errorEl.textContent = (res && res.message) ? res.message : 'AI 诊断生成失败，请稍后重试。';
+            errorEl.hidden = false;
+          }
+          if (submitBtn) {
+            var exhausted = res && res.quota && !res.quota.unlimited && res.quota.remaining <= 0;
+            submitBtn.disabled = !!exhausted;
+            submitBtn.textContent = submitBtn.getAttribute('data-orig-text') || '生成 AI 启发式诊断';
+          }
+        }
+      }).catch(function () {
+        if (loadingEl) loadingEl.hidden = true;
+        if (errorEl) {
+          errorEl.textContent = '请求超时或网络异常，请稍后重试。';
+          errorEl.hidden = false;
+        }
+        if (submitBtn) {
+          submitBtn.disabled = false;
+          submitBtn.textContent = submitBtn.getAttribute('data-orig-text') || '生成 AI 启发式诊断';
+        }
+      });
+    });
+  }
+})();
+</script>
+{% endblock %}

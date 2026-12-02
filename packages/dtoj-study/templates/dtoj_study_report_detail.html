@@ -1,0 +1,258 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+{% set m = report.metrics %}
+
+<div style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+  <a class="study-link" href="{{ report.backListUrl }}">← 返回学情报告列表</a>
+  <span class="study-card__sub">存档于 {{ report.createdAtText }} · 由 {{ report.generatedByName }}（{{ report.generatedByRoleLabel }}）生成</span>
+</div>
+
+<header class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">
+      {{ report.periodLabel }}
+      {% if report.aiStatus == 'ai' %}
+      <span class="study-badge study-badge--ai" style="vertical-align:middle; margin-left:6px;">{{ report.aiStatusLabel }}</span>
+      {% elif report.aiStatus == 'fallback' %}
+      <span class="study-badge study-badge--fallback" style="vertical-align:middle; margin-left:6px;">{{ report.aiStatusLabel }}</span>
+      {% else %}
+      <span class="study-badge study-badge--neutral" style="vertical-align:middle; margin-left:6px;">{{ report.aiStatusLabel }}</span>
+      {% endif %}
+    </h1>
+    <p class="study-page-header__sub">
+      学生：<strong>{{ m.studentName }}</strong>{% if m.studentUname and m.studentUname != m.studentName %} ({{ m.studentUname }}){% endif %}
+      · 周期：{{ report.periodRangeText }}
+      {% if m.planBadge %} · 目标：{{ m.planBadge }}{% endif %}
+      {% if m.daysRemaining is number %}
+        · {% if m.daysRemaining >= 0 %}距考试 {{ m.daysRemaining }} 天{% else %}已过目标日期{% endif %}
+      {% endif %}
+    </p>
+  </div>
+  <div class="study-page-header__actions">
+    <a class="study-btn study-btn--primary" href="{{ report.printUrl }}" target="_blank" rel="noopener">打印 / 导出 PDF</a>
+    {% if canDelete %}
+    <form method="post" action="{{ url('dtoj_study_report_delete', { id: report.id }) }}" class="study-inline-form" onsubmit="return window.confirm('确定删除这份已存档的学情报告吗？');">
+      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+      <button type="submit" class="study-btn study-btn--ghost">删除报告</button>
+    </form>
+    {% endif %}
+  </div>
+</header>
+
+{# 4 项数据快照 KPI 卡 #}
+<section class="study-kpi-grid" aria-label="阶段核心指标快照">
+  <article class="study-kpi study-kpi--rate">
+    <span class="study-kpi__label">本期新过题</span>
+    <div class="study-kpi__value">{{ m.periodSolvedCount }}</div>
+    <div class="study-kpi__foot">编程 {{ m.periodCodeSolved }} 题 · 理论 {{ m.periodTheorySolved }} 题</div>
+  </article>
+
+  <article class="study-kpi study-kpi--unmastered">
+    <span class="study-kpi__label">本期错题闭环</span>
+    <div class="study-kpi__value">+{{ m.periodMistakeAdded }} / ✓{{ m.periodMistakeMastered }}</div>
+    <div class="study-kpi__foot">新增 {{ m.periodMistakeAdded }} 道 · 验收掌握 {{ m.periodMistakeMastered }} 道</div>
+  </article>
+
+  <article class="study-kpi study-kpi--mastered">
+    <span class="study-kpi__label">当前错题掌握率</span>
+    <div class="study-kpi__value">{{ m.overallMasteryRate }}%</div>
+    <div class="study-kpi__foot">未掌握 {{ m.currentUnmastered }} · 待巩固 {{ m.currentConsolidating }} · 待验收 {{ m.currentPendingReview }}</div>
+  </article>
+
+  <article class="study-kpi study-kpi--consolidating">
+    <span class="study-kpi__label">备考目标与考纲</span>
+    {% if m.syllabusCoveragePct is number %}
+    <div class="study-kpi__value">{{ m.syllabusCoveragePct }}%</div>
+    <div class="study-kpi__foot">
+      {% if m.hotspotGapCount > 0 %}高频缺口 {{ m.hotspotGapCount }} 章{% else %}高频考点均已推进{% endif %}
+      {% if m.examDateText %} · 考期 {{ m.examDateText }}{% endif %}
+    </div>
+    {% else %}
+    <div class="study-kpi__value" style="font-size:18px; color:var(--study-muted);">未配置</div>
+    <div class="study-kpi__foot">配置考级规划后将自动计入考纲覆盖率</div>
+    {% endif %}
+  </article>
+</section>
+
+{# 教师寄语区块（对学生与家长高亮展示，教师可直接编辑保存） #}
+{% if report.teacherRemark or canEditRemark %}
+<section class="study-remark-box{% if not report.teacherRemark %} study-remark-box--empty{% endif %}" aria-label="教师寄语">
+  <div class="study-remark-box__head">
+    <h2 class="study-remark-box__title">教师寄语（面向学生与家长）</h2>
+    {% if report.teacherRemark and report.teacherRemarkByName %}
+    <span class="study-remark-box__meta">{{ report.teacherRemarkByName }} · {{ report.teacherRemarkAtText }}</span>
+    {% endif %}
+  </div>
+  {% if report.teacherRemark %}
+  <div class="study-remark-box__body">{{ report.teacherRemark }}</div>
+  {% endif %}
+  {% if canEditRemark %}
+  <form method="post" action="{{ url('dtoj_study_report_remark', { id: report.id }) }}" class="study-remark-form">
+    {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+    <textarea
+      name="teacherRemark"
+      rows="3"
+      class="study-textarea"
+      placeholder="写一段给学生和家长的阶段寄语、表扬进步点或考前提醒（保存后将同步呈现在打印 / PDF 报告中）…"
+    >{{ report.teacherRemark or '' }}</textarea>
+    <div style="display:flex; justify-content:flex-end;">
+      <button type="submit" class="study-btn study-btn--primary study-btn--sm">保存教师寄语</button>
+    </div>
+  </form>
+  {% endif %}
+</section>
+{% endif %}
+
+{# AI / 教练综合学情评述 #}
+<section class="study-card study-card--accent-top" aria-label="阶段学情评述与建议">
+  <div class="study-card__head">
+    <h2 class="study-card__title">阶段学情综合评述</h2>
+    <span class="study-card__sub">基于本周期冻结的数据快照生成</span>
+  </div>
+  <div class="study-md">{{ report.summaryHtml | safe }}</div>
+</section>
+
+{# 证据两栏：薄弱考点与高频错因 + 本期代表性错题 #}
+<section class="study-report-evidence-grid" aria-label="薄弱项与代表性错题">
+  <div class="study-stack">
+    <article class="study-card">
+      <div class="study-card__head">
+        <h2 class="study-card__title">薄弱知识点 TOP</h2>
+        <span class="study-card__sub">按未消化错题权重排序</span>
+      </div>
+      {% if m.topWeakTopics and m.topWeakTopics.length %}
+      <div class="study-stack" style="gap:8px;">
+        {% for wt in m.topWeakTopics %}
+        <div class="study-report-weak-item">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:13.5px; color:var(--study-ink);">{{ loop.index }}. {{ wt.label }}</strong>
+            <span class="study-card__sub">未掌握 {{ wt.unmastered }} · 待巩固 {{ wt.consolidating }} · 薄弱率 {{ wt.weakRate }}%</span>
+          </div>
+          <div class="study-progress-track">
+            <div class="study-progress-fill" style="width: {{ wt.weakRate }}%; background: var(--st-unmastered-fg);"></div>
+          </div>
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="study-empty study-empty--compact">
+        <p class="study-empty__desc">暂无显著薄弱知识点积压，保持当前节奏即可。</p>
+      </div>
+      {% endif %}
+    </article>
+
+    <article class="study-card">
+      <div class="study-card__head">
+        <h2 class="study-card__title">高频错因归类</h2>
+        <span class="study-card__sub">源自学生复盘与教师标注</span>
+      </div>
+      {% if m.topErrorReasons and m.topErrorReasons.length %}
+      <div class="study-reason-insights">
+        {% for er in m.topErrorReasons %}
+        <div class="study-reason-insight">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <strong style="font-size:13.5px; color:var(--study-ink);">{{ er.label }}</strong>
+            <span class="study-badge study-badge--unmastered">{{ er.count }} 次</span>
+          </div>
+          {% if er.hint %}<div class="study-card__sub">{{ er.hint }}</div>{% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="study-empty study-empty--compact">
+        <p class="study-empty__desc">本周期错题尚未勾选错因标签，建议复盘时补标 1~2 个错因。</p>
+      </div>
+      {% endif %}
+    </article>
+  </div>
+
+  <article class="study-card">
+    <div class="study-card__head">
+      <h2 class="study-card__title">代表性错题清单</h2>
+      <span class="study-card__sub">最多摘录 6 道关键待关注错题</span>
+    </div>
+    {% if m.highlightMistakes and m.highlightMistakes.length %}
+    <div class="study-report-mistake-list">
+      {% for hm in m.highlightMistakes %}
+      {% set mUrl = (report.mistakeUrlMap and report.mistakeUrlMap[hm.mistakeId]) or '' %}
+      <div class="study-report-mistake-item">
+        <div class="study-report-mistake-item__top">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <span class="study-badge study-badge--{{ hm.statusTone }}">{{ hm.statusLabel }}</span>
+            <span class="study-badge study-badge--neutral">{{ hm.kindLabel }}</span>
+            {% if mUrl %}
+            <a class="study-title-link" href="{{ mUrl }}">{{ hm.slug }} · {{ hm.title }}</a>
+            {% else %}
+            <strong>{{ hm.slug }} · {{ hm.title }}</strong>
+            {% endif %}
+          </div>
+          <span class="study-card__sub">错 {{ hm.wrongCount }} 次</span>
+        </div>
+        {% if hm.subQuestionText %}
+        <div class="study-card__sub">{{ hm.subQuestionText }}</div>
+        {% endif %}
+        {% if hm.errorReasonLabels and hm.errorReasonLabels.length %}
+        <div class="study-chips">
+          {% for lbl in hm.errorReasonLabels %}
+          <span class="study-chip study-chip--reason">{{ lbl }}</span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="study-empty study-empty--compact">
+      <p class="study-empty__desc">本周期暂无需要重点关注的未消化错题。</p>
+    </div>
+    {% endif %}
+  </article>
+</section>
+
+{# 近两周建议训练方向与题单 #}
+{% if m.recommendedDirections and m.recommendedDirections.length %}
+<section class="study-card" aria-label="近两周建议训练方向与题单">
+  <div class="study-card__head">
+    <h2 class="study-card__title">近两周建议训练方向与配套题单</h2>
+    <span class="study-card__sub">点击任意题目即可直接开刷</span>
+  </div>
+  <div class="study-direction-grid">
+    {% for dir in m.recommendedDirections %}
+    <article class="study-direction-card">
+      <div class="study-direction-card__head">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span class="study-badge study-badge--accent">方向 #{{ dir.rank }}</span>
+          <strong style="font-size:15px; color:var(--study-ink);">{{ dir.title }}</strong>
+          <span class="study-badge study-badge--neutral">{{ dir.priorityLabel }}</span>
+        </div>
+      </div>
+      <p style="margin:0; font-size:13.5px; color:var(--study-ink);">{{ dir.reasonSummary }}</p>
+      {% if dir.errorPitfallHint %}
+      <div class="study-pitfall-box">
+        <strong>避坑提醒：</strong>{{ dir.errorPitfallHint }}
+      </div>
+      {% endif %}
+      {% if dir.problems and dir.problems.length %}
+      <div class="study-dir-probs">
+        {% for prob in dir.problems %}
+        {% set pUrl = (report.problemUrlMap and report.problemUrlMap[prob.docId]) or '' %}
+        <div class="study-dir-prob">
+          <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; min-width:0;">
+            <span class="study-badge study-badge--neutral">{{ prob.badgeLabel }}</span>
+            <span style="font-weight:600; color:var(--study-ink);">{{ prob.slug }} · {{ prob.title }}</span>
+            <span class="study-chip">{{ prob.difficultyText }}</span>
+          </div>
+          {% if pUrl %}
+          <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ pUrl }}">去练习 →</a>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
+  </div>
+</section>
+{% endif %}
+{% endblock %}

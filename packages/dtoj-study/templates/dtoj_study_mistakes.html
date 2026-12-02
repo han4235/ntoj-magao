@@ -1,0 +1,348 @@
+{% extends "partials/study_shell.html" %}
+
+{% block study_content %}
+{% set mistakesUrl = url('dtoj_study_mistakes') %}
+{% set activeView = (filters and filters.view) or 'list' %}
+
+{% macro render_mistake_card(item, shell) %}
+{% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
+<article class="study-mistake-item{% if item.archived %} is-archived{% endif %}">
+  <div class="study-mistake-item__top">
+    <div class="study-mistake-item__main">
+      <div class="study-mistake-item__title-row">
+        <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
+        <a class="study-title-link study-mistake-item__title" href="{{ itemDetailUrl }}">
+          {{ item.problemSlug }} · {{ item.problemTitle }}
+        </a>
+        {% if item.difficultyText %}
+        <span class="study-chip">{{ item.difficultyText }}</span>
+        {% endif %}
+        <span class="study-chip">{{ item.sourceLabel }}</span>
+        {% if item.archived %}
+        <span class="study-badge study-badge--neutral">已移出</span>
+        {% endif %}
+      </div>
+
+      {% if item.kind == 'objective' and (item.questionNumber or item.questionPreview) %}
+      <div class="study-mistake-item__subq">
+        {% if item.questionNumber %}<strong>第 {{ item.questionNumber }} 小题</strong>{% endif %}
+        {% if item.questionPreview %}：{{ item.questionPreview }}{% endif %}
+      </div>
+      {% endif %}
+    </div>
+
+    <div class="study-mistake-item__right">
+      <span class="study-badge study-badge--{{ item.statusTone }}">{{ item.statusLabel }}</span>
+      {% if item.consolidationTotal > 0 %}
+      <span class="study-badge {% if item.consolidationPassed > 0 %}study-badge--mastered{% else %}study-badge--neutral{% endif %}" title="同考点迁移巩固通过进度">
+        迁移 {{ item.consolidationPassed }}/{{ item.consolidationTotal }}
+      </span>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if (item.tagFamilies and item.tagFamilies.length) or (item.gespLevels and item.gespLevels.length) or (item.errorReasons and item.errorReasons.length) or (item.folders and item.folders.length) %}
+  <div class="study-chips">
+    {% for fam in (item.tagFamilies or []) %}
+    <span class="study-chip">{{ fam.label }}</span>
+    {% endfor %}
+    {% for lv in (item.gespLevels or []) %}
+    <span class="study-chip study-chip--gesp">{{ lv }}</span>
+    {% endfor %}
+    {% for r in (item.errorReasons or []) %}
+    <span class="study-chip study-chip--reason" title="{{ r.hint or r.label }}">{{ r.shortLabel or r.label }}</span>
+    {% endfor %}
+    {% for fl in (item.folders or []) %}
+    <span class="study-chip study-chip--folder"># {{ fl }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  {% if item.hasStudentNote and item.studentNoteExcerpt %}
+  <div class="study-mistake-item__note">
+    <strong>复盘笔记：</strong>{{ item.studentNoteExcerpt }}
+  </div>
+  {% endif %}
+
+  <div class="study-mistake-item__foot">
+    <div class="study-mistake-item__meta">
+      <span>累计错误 <strong>{{ item.wrongCount }}</strong> 次</span>
+      {% if item.relapseCount and item.relapseCount > 0 %}
+      <span class="study-chip study-chip--relapse">复发 {{ item.relapseCount }} 次</span>
+      {% endif %}
+      {% if item.lastVerdictLabel %}
+      <span>最近结果：{{ item.lastVerdictLabel }}</span>
+      {% endif %}
+      {% if item.teacherNoteCount and item.teacherNoteCount > 0 %}
+      <span class="study-badge study-badge--accent">教师批注 {{ item.teacherNoteCount }}</span>
+      {% endif %}
+      <span>更新于 {{ item.updatedAtText }}</span>
+    </div>
+
+    <div class="study-mistake-item__actions">
+      <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ itemDetailUrl }}">详情批注</a>
+
+      {% if item.status == 'consolidating' and item.primaryConsolidationUrl %}
+      <a class="study-btn study-btn--primary study-btn--sm" href="{{ item.primaryConsolidationUrl }}" title="{{ item.primaryConsolidationTitle }}">做巩固题</a>
+      {% elif item.status == 'unmastered' %}
+      <a class="study-btn study-btn--primary study-btn--sm" href="{{ item.problemUrl }}">去原题</a>
+      {% else %}
+      <a class="study-btn study-btn--sm" href="{{ item.problemUrl }}">去原题</a>
+      {% endif %}
+
+      {% if shell.isSelf or shell.isTeacherViewer %}
+      <form method="post" action="{{ url('dtoj_study_mistake_toggle') }}" class="study-inline-form">
+        <input type="hidden" name="id" value="{{ item.id }}">
+        <input type="hidden" name="pid" value="{{ item.pid }}">
+        {% if item.subKey %}<input type="hidden" name="subKey" value="{{ item.subKey }}">{% endif %}
+        <input type="hidden" name="mistakeKey" value="{{ item.mistakeKey }}">
+        <input type="hidden" name="action" value="{{ 'restore' if item.archived else 'archive' }}">
+        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+        <button type="submit" class="study-btn study-btn--ghost study-btn--sm">{{ '恢复' if item.archived else '移出' }}</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+</article>
+{% endmacro %}
+
+<header class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">
+      {% if shell.isSelf %}错题本{% else %}{{ shell.targetName }} 的错题本{% endif %}
+      <span class="study-badge study-badge--neutral" style="vertical-align:middle; margin-left:6px;">{{ totalMatched or 0 }} 条</span>
+    </h1>
+    <p class="study-page-header__sub">支持按考点、错因、考级级别自动归拢，逐题完成「原题订正 → 迁移巩固 → 验收掌握」闭环。</p>
+  </div>
+  <div class="study-page-header__actions">
+    {% if shell.isSelf or shell.isTeacherViewer %}
+    <form method="post" action="{{ url('dtoj_study_backfill') }}" class="study-inline-form">
+      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+      <button type="submit" class="study-btn" title="扫描并同步所有历史提交中尚未收录的错题">
+        {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重新扫描历史{% else %}扫描更早历史{% endif %}
+      </button>
+    </form>
+    {% endif %}
+  </div>
+</header>
+
+{# 多维筛选栏与视图模式切换 #}
+<form method="get" action="{{ mistakesUrl }}" class="study-filter-card js-mistakes-filter-form" aria-label="错题筛选与分组">
+  {% if not shell.isSelf %}
+  <input type="hidden" name="uid" value="{{ shell.targetUid }}">
+  {% endif %}
+  <input type="hidden" name="view" value="{{ activeView }}" class="js-view-input">
+  {% if filters and filters.gesp %}
+  <input type="hidden" name="gesp" value="{{ filters.gesp }}" class="js-gesp-input">
+  {% endif %}
+
+  <div class="study-filter-row">
+    <div class="study-filter-search">
+      <input
+        type="search"
+        name="q"
+        value="{{ (filters and filters.q) or '' }}"
+        class="study-input"
+        placeholder="搜索题号、标题、小题题干或复盘笔记…"
+        aria-label="搜索错题"
+      >
+      <button type="submit" class="study-btn study-btn--primary study-btn--sm" style="height:36px; padding:0 14px;">筛选</button>
+      <a class="study-btn study-btn--sm" style="height:36px; padding:0 12px;" href="{{ mistakesUrl }}{{ shell.uidQuery }}">重置</a>
+    </div>
+
+    <div class="study-segmented" role="group" aria-label="错题归拢视图">
+      <button type="button" class="study-seg__btn js-view-btn{% if activeView == 'list' %} is-active{% endif %}" data-view="list">列表</button>
+      <button type="button" class="study-seg__btn js-view-btn{% if activeView == 'topic' %} is-active{% endif %}" data-view="topic">按考点归拢</button>
+      <button type="button" class="study-seg__btn js-view-btn{% if activeView == 'reason' %} is-active{% endif %}" data-view="reason">按错因归拢</button>
+      <button type="button" class="study-seg__btn js-view-btn{% if activeView == 'gesp' %} is-active{% endif %}" data-view="gesp">按考级归拢</button>
+    </div>
+  </div>
+
+  <div class="study-filter-controls">
+    {# 题型 #}
+    <select name="kind" class="study-select js-auto-submit" aria-label="按题型筛选">
+      <option value="">全部题型</option>
+      {% if filterOptions and filterOptions.kinds and filterOptions.kinds.length %}
+        {% for opt in filterOptions.kinds %}
+        {% set oVal = opt.value or opt.key or opt %}
+        {% set oLabel = opt.label or opt %}
+        <option value="{{ oVal }}"{% if filters and filters.kind == oVal %} selected{% endif %}>{{ oLabel }}</option>
+        {% endfor %}
+      {% else %}
+        <option value="code"{% if filters and filters.kind == 'code' %} selected{% endif %}>编程题</option>
+        <option value="objective"{% if filters and filters.kind == 'objective' %} selected{% endif %}>理论题</option>
+        <option value="artwork"{% if filters and filters.kind == 'artwork' %} selected{% endif %}>作品题</option>
+      {% endif %}
+    </select>
+
+    {# 掌握状态 #}
+    <select name="status" class="study-select js-auto-submit" aria-label="按状态筛选">
+      <option value="">全部状态</option>
+      {% if filterOptions and filterOptions.statuses and filterOptions.statuses.length %}
+        {% for opt in filterOptions.statuses %}
+        {% set oVal = opt.value or opt.key or opt %}
+        {% set oLabel = opt.label or opt %}
+        <option value="{{ oVal }}"{% if filters and filters.status == oVal %} selected{% endif %}>{{ oLabel }}</option>
+        {% endfor %}
+      {% else %}
+        <option value="unmastered"{% if filters and filters.status == 'unmastered' %} selected{% endif %}>未掌握</option>
+        <option value="consolidating"{% if filters and filters.status == 'consolidating' %} selected{% endif %}>待巩固</option>
+        <option value="pending_review"{% if filters and filters.status == 'pending_review' %} selected{% endif %}>待验收</option>
+        <option value="mastered"{% if filters and filters.status == 'mastered' %} selected{% endif %}>已掌握</option>
+      {% endif %}
+    </select>
+
+    {# 知识点族 #}
+    <select name="family" class="study-select js-auto-submit" aria-label="按知识点族筛选">
+      <option value="">全部知识点</option>
+      {% for opt in ((filterOptions and filterOptions.families) or []) %}
+      {% set oVal = opt.value or opt.id or opt.key or opt %}
+      {% set oLabel = opt.label or opt %}
+      <option value="{{ oVal }}"{% if filters and filters.family == oVal %} selected{% endif %}>{{ oLabel }}{% if opt.count is defined %} ({{ opt.count }}){% endif %}</option>
+      {% endfor %}
+    </select>
+
+    {# 错因标签 #}
+    <select name="reason" class="study-select js-auto-submit" aria-label="按错因筛选">
+      <option value="">全部错因</option>
+      {% for opt in ((filterOptions and filterOptions.reasons) or []) %}
+      {% set oVal = opt.key or opt.value or opt %}
+      {% set oLabel = opt.shortLabel or opt.label or opt %}
+      <option value="{{ oVal }}"{% if filters and filters.reason == oVal %} selected{% endif %}>{{ oLabel }}</option>
+      {% endfor %}
+    </select>
+
+    {# 自定义文件夹 #}
+    <select name="folder" class="study-select js-auto-submit" aria-label="按文件夹筛选">
+      <option value="">全部文件夹</option>
+      {% for opt in ((filterOptions and filterOptions.folders) or []) %}
+      {% set oVal = opt.value or opt.name or opt %}
+      {% set oLabel = opt.label or opt.name or opt %}
+      <option value="{{ oVal }}"{% if filters and filters.folder == oVal %} selected{% endif %}>{{ oLabel }}</option>
+      {% endfor %}
+    </select>
+
+    {# 来源 #}
+    <select name="source" class="study-select js-auto-submit" aria-label="按来源筛选">
+      <option value="">全部来源</option>
+      {% if filterOptions and filterOptions.sources and filterOptions.sources.length %}
+        {% for opt in filterOptions.sources %}
+        {% set oVal = opt.value or opt.key or opt %}
+        {% set oLabel = opt.label or opt %}
+        <option value="{{ oVal }}"{% if filters and filters.source == oVal %} selected{% endif %}>{{ oLabel }}</option>
+        {% endfor %}
+      {% else %}
+        <option value="auto_fail"{% if filters and filters.source == 'auto_fail' %} selected{% endif %}>日常刷题</option>
+        <option value="contest"{% if filters and filters.source == 'contest' %} selected{% endif %}>比赛错题</option>
+        <option value="homework"{% if filters and filters.source == 'homework' %} selected{% endif %}>作业错题</option>
+        <option value="manual"{% if filters and filters.source == 'manual' %} selected{% endif %}>手动收录</option>
+      {% endif %}
+    </select>
+
+    <label class="study-check">
+      <input type="checkbox" name="showArchived" value="1" class="js-auto-submit"{% if filters and filters.showArchived %} checked{% endif %}>
+      <span>显示已移出</span>
+    </label>
+
+    {% if filters and filters.gesp %}
+    <button type="button" class="study-chip study-chip--gesp js-clear-gesp" style="cursor:pointer;" title="点击清除考级筛选">
+      考级：{{ filters.gesp }} ×
+    </button>
+    {% endif %}
+  </div>
+</form>
+
+{# 主体内容区：列表视图或折叠归拢视图 #}
+{% if activeView == 'list' %}
+  {% if cards and cards.length %}
+  <section class="study-mistake-list" aria-label="错题列表">
+    {% for item in cards %}
+    {{ render_mistake_card(item, shell) }}
+    {% endfor %}
+  </section>
+  {% else %}
+  <section class="study-empty" aria-label="空状态">
+    <p class="study-empty__title">未找到符合条件的错题记录</p>
+    <p class="study-empty__desc">
+      {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp) %}
+      当前筛选条件较严格，你可以清空条件查看全部错题。
+      {% else %}
+      当前错题本暂无活跃错题。刷题或参加比赛/作业时产生的未通过题目会自动收录，也可以点击右上角「扫描更早历史」回溯历史记录。
+      {% endif %}
+    </p>
+    {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp) %}
+    <a class="study-btn study-btn--primary study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">清空筛选条件</a>
+    {% endif %}
+  </section>
+  {% endif %}
+{% else %}
+  {% if groups and groups.length %}
+  <section class="study-stack" aria-label="错题归拢分组">
+    {% for group in groups %}
+    {% set gItems = group.items or group.cards or [] %}
+    {% set gTotal = group.total if group.total is defined else (group.count if group.count is defined else gItems.length) %}
+    {% set gUnmastered = group.unmastered if group.unmastered is defined else (group.unmasteredCount or 0) %}
+    <details class="study-group" open>
+      <summary class="study-group__summary">
+        <span class="study-group__left">
+          <span class="study-group__chevron" aria-hidden="true">▸</span>
+          <span>{{ group.label or group.title or group.key or '未分类' }}</span>
+        </span>
+        <span class="study-chips">
+          <span class="study-badge study-badge--neutral">共 {{ gTotal }} 题</span>
+          {% if gUnmastered > 0 %}
+          <span class="study-badge study-badge--unmastered">未掌握 {{ gUnmastered }}</span>
+          {% else %}
+          <span class="study-badge study-badge--mastered">全部已订正</span>
+          {% endif %}
+        </span>
+      </summary>
+      <div class="study-group__body">
+        {% for item in gItems %}
+        {{ render_mistake_card(item, shell) }}
+        {% endfor %}
+      </div>
+    </details>
+    {% endfor %}
+  </section>
+  {% else %}
+  <section class="study-empty" aria-label="空状态">
+    <p class="study-empty__title">当前视图下没有可归拢的错题</p>
+    <p class="study-empty__desc">尝试放宽筛选条件，或切换到列表视图查看全部错题。</p>
+    <a class="study-btn study-btn--primary study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看全部错题</a>
+  </section>
+  {% endif %}
+{% endif %}
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+(function () {
+  var form = document.querySelector('.js-mistakes-filter-form');
+  if (!form) return;
+
+  var viewInput = form.querySelector('.js-view-input');
+  form.querySelectorAll('.js-view-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (viewInput) viewInput.value = btn.getAttribute('data-view') || 'list';
+      form.submit();
+    });
+  });
+
+  form.querySelectorAll('.js-auto-submit').forEach(function (el) {
+    el.addEventListener('change', function () {
+      form.submit();
+    });
+  });
+
+  var clearGespBtn = form.querySelector('.js-clear-gesp');
+  if (clearGespBtn) {
+    clearGespBtn.addEventListener('click', function () {
+      var gespInput = form.querySelector('.js-gesp-input');
+      if (gespInput) gespInput.remove();
+      form.submit();
+    });
+  }
+})();
+</script>
+{% endblock %}

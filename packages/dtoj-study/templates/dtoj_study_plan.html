@@ -13,6 +13,9 @@
 {% set curNotes = (activePlan and activePlan.notes) or '' %}
 {% set curLinkedIds = (activePlan and activePlan.linkedTrainingIds) or [] %}
 {% set curRoadmapChapters = (activePlan and activePlan.linkedRoadmapChapters) or [] %}
+{% set planBaseUrl = url('dtoj_study_plan') %}
+{% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
+{% set allActivePlans = activePlans or ([activePlan] if activePlan else []) %}
 
 <header class="study-page-header">
   <div>
@@ -26,90 +29,152 @@
   </div>
 </header>
 
-{# 当前生效规划总览卡片 #}
-{% if activePlan %}
-<section class="study-card study-plan-hero" aria-label="当前生效学习规划">
-  <div class="study-plan-hero__head">
-    <div style="display:flex; flex-direction:column; gap:7px; min-width:0;">
-      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-        <span class="study-badge study-badge--solid">当前生效</span>
-        <span class="study-badge study-badge--accent" style="font-size:13px;">{{ activePlan.badgeText }}</span>
-        <span class="study-badge study-badge--neutral">{{ activePlan.configuredByRoleLabel or ('教师规划' if activePlan.configuredByRole == 'teacher' else '自主规划') }}</span>
-        {% if activePlan.templateName %}
-        <span class="study-chip study-chip--gesp">模板：{{ activePlan.templateName }}</span>
-        {% endif %}
-      </div>
-      <div class="study-plan-hero__meta">
-        <span>配置人：<strong>{{ activePlan.configuredByName }}</strong></span>
-        <span>·</span>
-        {% if activePlan.examDateText %}
-        <span>目标考试日：<strong>{{ activePlan.examDateText }}</strong></span>
+{# 当前生效目标列表（支持最多 4 个并行目标） #}
+{% if allActivePlans.length %}
+<section class="study-card" aria-label="当前生效学习目标">
+  <div class="study-card__head">
+    <h2 class="study-card__title">
+      当前生效目标
+      <span class="study-badge study-badge--accent">{{ allActivePlans.length }} / {{ maxActivePlans or 4 }}</span>
+    </h2>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span class="study-card__sub">支持跨赛道或多级别并行备考，点击目标即可切换编辑</span>
+      {% if canEditPlan %}
+        {% if canAddParallel %}
+        <a class="study-btn study-btn--primary study-btn--sm" href="{{ planBaseUrl }}{{ uidAmp }}mode=add#plan-editor">+ 新增并行目标</a>
         {% else %}
-        <span>目标考试日：未设定</span>
+        <span class="study-badge study-badge--neutral" title="最多同时启用 {{ maxActivePlans or 4 }} 个并行目标">已达 {{ maxActivePlans or 4 }} 个上限</span>
         {% endif %}
-        {% if activePlan.daysRemaining is number %}
-          {% if activePlan.daysRemaining >= 0 %}
-          <span class="study-countdown-pill{% if activePlan.daysRemaining <= 14 %} study-countdown-pill--urgent{% endif %}">距考试 {{ activePlan.daysRemaining }} 天</span>
-          {% else %}
-          <span class="study-countdown-pill study-countdown-pill--past">已过目标日</span>
+      {% endif %}
+    </div>
+  </div>
+
+  <div class="study-stack" style="gap:10px;">
+    {% for p in allActivePlans %}
+    {% set isEditingThis = (not isAddMode) and activePlan and (activePlan.id == p.id) %}
+    <article class="study-plan-hero" style="padding:14px 16px; border:1px solid {% if isEditingThis %}var(--study-accent){% else %}#dce6f0{% endif %}; border-radius:10px; background:{% if isEditingThis %}#f4f9fd{% else %}#fbfcfe{% endif %}; display:flex; flex-direction:column; gap:10px;">
+      <div class="study-plan-hero__head">
+        <div style="display:flex; flex-direction:column; gap:6px; min-width:0;">
+          <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
+            {% if p.isPrimary %}
+            <span class="study-badge study-badge--solid">主目标</span>
+            {% else %}
+            <span class="study-badge study-badge--mastered">并行目标</span>
+            {% endif %}
+            <span class="study-badge study-badge--accent" style="font-size:13px;">{{ p.badgeText }}</span>
+            <span class="study-badge study-badge--neutral">{{ p.configuredByRoleLabel or ('教师规划' if p.configuredByRole == 'teacher' else '自主规划') }}</span>
+            {% if p.templateName %}
+            <span class="study-chip study-chip--gesp">模板：{{ p.templateName }}</span>
+            {% endif %}
+            {% if isEditingThis %}
+            <span class="study-chip study-chip--folder">正在下方编辑</span>
+            {% endif %}
+          </div>
+          <div class="study-plan-hero__meta">
+            <span>配置人：<strong>{{ p.configuredByName }}</strong></span>
+            <span>·</span>
+            {% if p.examDateText %}
+            <span>目标考试日：<strong>{{ p.examDateText }}</strong></span>
+            {% else %}
+            <span>目标考试日：未设定</span>
+            {% endif %}
+            {% if p.daysRemaining is number %}
+              {% if p.daysRemaining >= 0 %}
+              <span class="study-countdown-pill{% if p.daysRemaining <= 14 %} study-countdown-pill--urgent{% endif %}">距考试 {{ p.daysRemaining }} 天</span>
+              {% else %}
+              <span class="study-countdown-pill study-countdown-pill--past">已过目标日</span>
+              {% endif %}
+            {% endif %}
+            <span>·</span>
+            <span>每周 编程 {{ p.weeklyQuota.code }} / 理论 {{ p.weeklyQuota.theory }} / 错题 {{ p.weeklyQuota.review }}</span>
+          </div>
+        </div>
+
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+          <a class="study-btn study-btn--sm" href="{{ url('dtoj_study_analytics') }}{{ uidAmp }}planId={{ p.id }}">看考纲进度</a>
+          {% if canEditPlan %}
+            {% if not isEditingThis %}
+            <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ planBaseUrl }}{{ uidAmp }}planId={{ p.id }}#plan-editor">编辑</a>
+            {% endif %}
+            {% if not p.isPrimary %}
+            <form method="post" action="{{ url('dtoj_study_plan_primary', { id: p.id }) }}" class="study-inline-form">
+              {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+              <button type="submit" class="study-btn study-btn--sm">设为主目标</button>
+            </form>
+            {% endif %}
+            <form method="post" action="{{ url('dtoj_study_plan_archive', { id: p.id }) }}" class="study-inline-form js-confirm-form" data-confirm="确认归档目标「{{ p.badgeText }}」吗？归档后可在下方历史规划中随时恢复。">
+              {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+              <button type="submit" class="study-btn study-btn--ghost study-btn--sm">归档</button>
+            </form>
           {% endif %}
-        {% endif %}
-        <span>·</span>
-        <span>更新于 {{ activePlan.updatedAtText }}</span>
+        </div>
       </div>
-    </div>
 
-    <div class="study-chips">
-      <span class="study-chip study-chip--folder">编程 {{ activePlan.weeklyQuota.code }} 题/周</span>
-      <span class="study-chip study-chip--folder">理论 {{ activePlan.weeklyQuota.theory }} 题/周</span>
-      <span class="study-chip study-chip--folder">错题消化 {{ activePlan.weeklyQuota.review }} 题/周</span>
-    </div>
-  </div>
+      {% if (p.linkedRoadmapChapterViews and p.linkedRoadmapChapterViews.length) or (p.linkedTrainings and p.linkedTrainings.length) %}
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="study-card__sub" style="font-weight:700;">关联路线图 / 课程：</span>
+        <div class="study-chips">
+          {% for ch in (p.linkedRoadmapChapterViews or []) %}
+          <a class="study-chip study-chip--folder" style="text-decoration:none;" href="{{ ch.url }}">{{ ch.courseTitle }} · {{ ch.chapterTitle }} ({{ ch.problemCount }} 题)</a>
+          {% endfor %}
+          {% for tr in (p.linkedTrainings or []) %}
+          <span class="study-chip">{{ tr.title }}{% if tr.gespBadge %} · {{ tr.gespBadge }}{% endif %}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
 
-  {% if (activePlan.linkedRoadmapChapterViews and activePlan.linkedRoadmapChapterViews.length) or (activePlan.linkedTrainings and activePlan.linkedTrainings.length) %}
-  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span class="study-card__sub" style="font-weight:700;">关联路线图 / 课程：</span>
-    <div class="study-chips">
-      {% for ch in (activePlan.linkedRoadmapChapterViews or []) %}
-      <a class="study-chip study-chip--folder" style="text-decoration:none;" href="{{ ch.url }}">{{ ch.courseTitle }} · {{ ch.chapterTitle }} ({{ ch.problemCount }} 题)</a>
-      {% endfor %}
-      {% for tr in (activePlan.linkedTrainings or []) %}
-      <span class="study-chip">{{ tr.title }}{% if tr.gespBadge %} · {{ tr.gespBadge }}{% endif %}</span>
-      {% endfor %}
-    </div>
-  </div>
-  {% endif %}
+      {% if p.focusChapters and p.focusChapters.length %}
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span class="study-card__sub" style="font-weight:700;">重点关注章节：</span>
+        <div class="study-chips">
+          {% for ch in p.focusChapters %}
+          <span class="study-badge study-badge--focus">★ {{ ch }}</span>
+          {% endfor %}
+        </div>
+      </div>
+      {% endif %}
 
-  {% if activePlan.focusChapters and activePlan.focusChapters.length %}
-  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span class="study-card__sub" style="font-weight:700;">重点关注章节：</span>
-    <div class="study-chips">
-      {% for ch in activePlan.focusChapters %}
-      <span class="study-badge study-badge--focus">★ {{ ch }}</span>
-      {% endfor %}
-    </div>
+      {% if p.notes %}
+      <div class="study-plan-hero__notes">
+        <strong style="color:var(--study-muted); font-size:12px;">备考备注：</strong>{{ p.notes }}
+      </div>
+      {% endif %}
+    </article>
+    {% endfor %}
   </div>
-  {% endif %}
-
-  {% if activePlan.notes %}
-  <div class="study-plan-hero__notes">
-    <strong style="color:var(--study-muted); font-size:12px;">备考备注：</strong>{{ activePlan.notes }}
-  </div>
-  {% endif %}
 </section>
 {% endif %}
 
 {# 规划配置表单（具备编辑权限时展示可编辑表单，否则只读提示） #}
 {% if canEditPlan %}
-<section class="study-card" aria-label="配置学习规划">
+<section id="plan-editor" class="study-card" aria-label="配置学习规划">
   <div class="study-card__head">
-    <h2 class="study-card__title">{{ '调整当前学习规划' if activePlan else '创建个人学习规划' }}</h2>
-    <span class="study-card__sub">保存后将立即更新考纲进度矩阵与本周训练方向</span>
+    <h2 class="study-card__title">
+      {% if isAddMode %}
+        新增并行学习目标
+      {% elif activePlan %}
+        调整目标：{{ activePlan.badgeText }}
+      {% else %}
+        创建个人学习规划
+      {% endif %}
+    </h2>
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span class="study-card__sub">保存后将立即更新考纲进度矩阵与本周训练方向</span>
+      {% if isAddMode and allActivePlans.length %}
+      <a class="study-btn study-btn--sm" href="{{ planBaseUrl }}{{ shell.uidQuery }}">取消新增</a>
+      {% endif %}
+    </div>
   </div>
 
   <form method="post" action="{{ url('dtoj_study_plan_save') }}" class="js-plan-form">
     {% if not shell.isSelf %}
     <input type="hidden" name="uid" value="{{ shell.targetUid }}">
+    {% endif %}
+    {% if isAddMode %}
+    <input type="hidden" name="addParallel" value="1">
+    {% elif activePlan %}
+    <input type="hidden" name="planId" value="{{ activePlan.id }}">
     {% endif %}
 
     {# Row 1: 主攻语言 / 考级体系 / 目标级别 #}
@@ -348,10 +413,15 @@
     </div>
 
     <div style="display:flex; align-items:center; justify-content:flex-end; gap:10px; flex-wrap:wrap; padding-top:4px;">
-      {% if activePlan %}
-      <button type="submit" name="createNew" value="1" class="study-btn">归档旧规划并开启新阶段</button>
+      {% if isAddMode %}
+      <a class="study-btn" href="{{ planBaseUrl }}{{ shell.uidQuery }}">取消</a>
+      <button type="submit" class="study-btn study-btn--primary">添加并启用该并行目标</button>
+      {% elif activePlan %}
+      <button type="submit" name="createNew" value="1" class="study-btn">归档此目标并开启新阶段</button>
+      <button type="submit" class="study-btn study-btn--primary">保存目标修改</button>
+      {% else %}
+      <button type="submit" class="study-btn study-btn--primary">保存并启用学习规划</button>
       {% endif %}
-      <button type="submit" class="study-btn study-btn--primary">保存当前规划</button>
     </div>
   </form>
 </section>

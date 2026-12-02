@@ -11,6 +11,9 @@
 {% set kc = (analytics and analytics.kindComparison) or {} %}
 {% set topReasons = (analytics and analytics.topErrorReasons) or [] %}
 {% set planUrl = url('dtoj_study_plan') ~ shell.uidQuery %}
+{% set analyticsBaseUrl = url('dtoj_study_analytics') %}
+{% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
+{% set allActivePlans = activePlans or [] %}
 
 <header class="study-page-header">
   <div>
@@ -23,9 +26,28 @@
     <p class="study-page-header__sub">结合个人考级目标与错题闭环数据，定位考纲高频缺口、近期优先训练方向与多维能力成长曲线。</p>
   </div>
   <div class="study-page-header__actions">
-    <a class="study-btn study-btn--primary" href="{{ planUrl }}">{{ '调整学习规划' if plan else '配置学习规划' }}</a>
+    <a class="study-btn study-btn--primary" href="{{ url('dtoj_study_plan') }}{{ (uidAmp ~ 'planId=' ~ plan.id) if plan else shell.uidQuery }}">{{ '调整学习规划' if plan else '配置学习规划' }}</a>
   </div>
 </header>
+
+{% if allActivePlans.length >= 2 %}
+<section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px;" aria-label="切换并行备考目标">
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">切换并行备考目标：</span>
+    <div class="study-sub-pills">
+      {% for p in allActivePlans %}
+      <a
+        class="study-sub-pill{% if plan and p.id == plan.id %} is-current{% endif %}"
+        href="{{ analyticsBaseUrl }}{{ uidAmp }}planId={{ p.id }}"
+      >
+        {% if p.isPrimary %}★ {% endif %}{{ p.badgeText }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  <a class="study-link" style="font-size:12.5px;" href="{{ planUrl }}">管理全部 {{ allActivePlans.length }} 个目标 →</a>
+</section>
+{% endif %}
 
 {# Section 1: 备考进度总览（4 KPI cards 或无规划引导卡） #}
 {% if plan %}

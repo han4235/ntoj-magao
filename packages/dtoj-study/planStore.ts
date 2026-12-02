@@ -33,6 +33,7 @@ import {
     ERROR_REASON_MAP,
     EXAM_SCOPE_LABELS,
     EXAM_TRACK_LABELS,
+    MAX_ACTIVE_PLANS,
     STUDY_LANGUAGE_LABELS,
     STUDY_MISTAKE_COLL,
     STUDY_PLAN_COLL,
@@ -345,6 +346,7 @@ function toStudyPlanView(
     return {
         id: doc._id.toHexString(),
         active: Boolean(doc.active),
+        isPrimary: Boolean(doc.isPrimary),
         language: doc.language,
         languageLabel: STUDY_LANGUAGE_LABELS[doc.language] || doc.language,
         examTrack: doc.examTrack,
@@ -497,19 +499,20 @@ export async function listDomainTrainingsForPlan(
     return docs.map((tdoc) => toLinkedTrainingOption(tdoc, selectedSet));
 }
 
-/** 获取指定用户的当前生效规划与历史归档规划列表。 */
+/** 获取指定用户的全部生效并行规划、当前选中目标与历史归档规划列表。 */
 export async function getUserPlans(
     domainId: string,
     uid: number,
-): Promise<{ activePlan: StudyPlanView | null; archivedPlans: StudyPlanView[] }> {
+    selectedPlanId?: string,
+): Promise<{ activePlan: StudyPlanView | null; activePlans: StudyPlanView[]; archivedPlans: StudyPlanView[] }> {
     await ensurePlanIndexes();
     const docs = await planColl()
         .find({ domainId, uid })
-        .sort({ active: -1, updatedAt: -1 })
+        .sort({ active: -1, isPrimary: -1, updatedAt: -1 })
         .limit(50)
         .toArray();
     if (!docs.length) {
-        return { activePlan: null, archivedPlans: [] };
+        return { activePlan: null, activePlans: [], archivedPlans: [] };
     }
 
     const trainingIds: ObjectId[] = [];
@@ -538,18 +541,26 @@ export async function getUserPlans(
     }
 
     const nowMs = Date.now();
-    let activePlan: StudyPlanView | null = null;
+    const activePlans: StudyPlanView[] = [];
     const archivedPlans: StudyPlanView[] = [];
     for (const doc of docs) {
         const view = toStudyPlanView(doc, trainingMap, udict, nowMs, trainingDocMap);
-        if (doc.active && !activePlan) activePlan = view;
+        if (doc.active) activePlans.push(view);
         else archivedPlans.push(view);
     }
+    if (activePlans.length > 0 && !activePlans.some((p) => p.isPrimary)) {
+        activePlans[0].isPrimary = true;
+    }
 
-    return { activePlan, archivedPlans };
+    const cleanSelected = String(selectedPlanId || '').trim().toLowerCase();
+    const activePlan = (cleanSelected && activePlans.find((p) => p.id.toLowerCase() === cleanSelected))
+        || activePlans[0]
+        || null;
+
+    return { activePlan, activePlans, archivedPlans };
 }
 
-/** 保存或新建学生学习规划（支持原位更新或归档旧规划开启新阶段）。 */
+/** 保存或新建学生学习规划（支持原地编辑指定目标、追加并行目标、或归档当前目标开启新阶段）。 */
 export async function saveStudentPlan(
     domainId: string,
     uid: number,
@@ -557,6 +568,8 @@ export async function saveStudentPlan(
     actor: {
         uid: number;
         role: 'student' | 'teacher';
+        planId?: ObjectId;
+        addParallel?: boolean;
         createNew?: boolean;
         templateId?: ObjectId;
         templateName?: string;
@@ -564,15 +577,24 @@ export async function saveStudentPlan(
 ): Promise<StudyPlanDoc> {
     await ensurePlanIndexes();
     const cleaned = sanitizePlanInput(rawInput);
-    const existingActive = await planColl().findOne(
-        { domainId, uid, active: true },
-        { sort: { updatedAt: -1 } },
-    );
+    const activeDocs = await planColl()
+        .find({ domainId, uid, active: true })
+        .sort({ isPrimary: -1, updatedAt: -1 })
+        .toArray();
+
+    const targetActive = (actor.planId && activeDocs.find((d) => d._id.equals(actor.planId!)))
+        || activeDocs[0]
+        || null;
+
+    const isInsertingNew = Boolean(actor.addParallel || actor.createNew || !targetActive);
+    if (actor.addParallel && activeDocs.length >= MAX_ACTIVE_PLANS) {
+        throw new ValidationError('max_active_plans', null, `最多同时启用 ${MAX_ACTIVE_PLANS} 个并行目标，请先归档已完成的目标`);
+    }
 
     let linkedTrainingIds = parseObjectIds(cleaned.linkedTrainingIds);
     let linkedRoadmapChapters = cleaned.linkedRoadmapChapters;
     // 新建规划且未显式勾选训练课程/路线图章节时，GESP C++ 优先自动绑定本级路线图章节 + 配套理论
-    if (!linkedTrainingIds.length && !linkedRoadmapChapters.length && (!existingActive || actor.createNew)) {
+    if (!linkedTrainingIds.length && !linkedRoadmapChapters.length && isInsertingNew) {
         try {
             if (cleaned.language === 'cpp' && cleaned.examTrack === 'GESP') {
                 const roadmap = await buildGespRoadmapCatalog(domainId);
@@ -599,16 +621,27 @@ export async function saveStudentPlan(
     }
 
     const now = new Date();
-    if (actor.createNew || !existingActive) {
-        await planColl().updateMany(
-            { domainId, uid, active: true },
-            { $set: { active: false, updatedAt: now } },
-        );
+    if (isInsertingNew) {
+        let shouldBePrimary = activeDocs.length === 0;
+        if (actor.addParallel && activeDocs.length > 0 && !activeDocs.some((d) => d.isPrimary)) {
+            await planColl().updateOne(
+                { _id: activeDocs[0]._id, domainId, uid },
+                { $set: { isPrimary: true } },
+            );
+        }
+        if (actor.createNew && targetActive) {
+            shouldBePrimary = Boolean(targetActive.isPrimary || activeDocs.length <= 1);
+            await planColl().updateOne(
+                { _id: targetActive._id, domainId, uid },
+                { $set: { active: false, isPrimary: false, updatedAt: now } },
+            );
+        }
         const doc: StudyPlanDoc = {
             _id: new ObjectId(),
             domainId,
             uid,
             active: true,
+            isPrimary: shouldBePrimary,
             language: cleaned.language,
             examTrack: cleaned.examTrack,
             examLevel: cleaned.examLevel,
@@ -629,6 +662,8 @@ export async function saveStudentPlan(
         await planColl().insertOne(doc);
         return doc;
     }
+
+    const existingActive = targetActive!;
 
     const updateSet: Record<string, any> = {
         language: cleaned.language,
@@ -670,7 +705,56 @@ export async function saveStudentPlan(
     };
 }
 
-/** 重新启用一条历史归档规划，并将其余规划置为归档。 */
+/** 将指定生效目标设为主目标（总览与考纲页默认展示）。 */
+export async function setPrimaryPlan(
+    domainId: string,
+    uid: number,
+    planId: ObjectId,
+): Promise<boolean> {
+    await ensurePlanIndexes();
+    const target = await planColl().findOne({ _id: planId, domainId, uid, active: true });
+    if (!target) return false;
+    await planColl().updateMany(
+        { domainId, uid, active: true, _id: { $ne: planId } },
+        { $set: { isPrimary: false } },
+    );
+    await planColl().updateOne(
+        { _id: planId, domainId, uid },
+        { $set: { isPrimary: true, updatedAt: new Date() } },
+    );
+    return true;
+}
+
+/** 归档一条生效目标；若归档的是主目标，自动提升剩余最近目标为主目标。 */
+export async function archiveActivePlan(
+    domainId: string,
+    uid: number,
+    planId: ObjectId,
+): Promise<boolean> {
+    await ensurePlanIndexes();
+    const target = await planColl().findOne({ _id: planId, domainId, uid, active: true });
+    if (!target) return false;
+    const now = new Date();
+    await planColl().updateOne(
+        { _id: planId, domainId, uid },
+        { $set: { active: false, isPrimary: false, updatedAt: now } },
+    );
+    if (target.isPrimary) {
+        const nextPrimary = await planColl().findOne(
+            { domainId, uid, active: true },
+            { sort: { updatedAt: -1 } },
+        );
+        if (nextPrimary) {
+            await planColl().updateOne(
+                { _id: nextPrimary._id, domainId, uid },
+                { $set: { isPrimary: true } },
+            );
+        }
+    }
+    return true;
+}
+
+/** 重新启用一条历史归档规划作为并行生效目标（最多同时启用 MAX_ACTIVE_PLANS 个）。 */
 export async function activateArchivedPlan(
     domainId: string,
     uid: number,
@@ -679,20 +763,22 @@ export async function activateArchivedPlan(
     await ensurePlanIndexes();
     const target = await planColl().findOne({ _id: planId, domainId, uid });
     if (!target) return false;
+    if (target.active) return true;
+
+    const activeCount = await planColl().countDocuments({ domainId, uid, active: true });
+    if (activeCount >= MAX_ACTIVE_PLANS) {
+        throw new ValidationError('max_active_plans', null, `最多同时启用 ${MAX_ACTIVE_PLANS} 个并行目标，请先归档已完成的目标`);
+    }
 
     const now = new Date();
-    await planColl().updateMany(
-        { domainId, uid, active: true, _id: { $ne: planId } },
-        { $set: { active: false } },
-    );
     await planColl().updateOne(
         { _id: planId, domainId, uid },
-        { $set: { active: true, updatedAt: now } },
+        { $set: { active: true, isPrimary: activeCount === 0, updatedAt: now } },
     );
     return true;
 }
 
-/** 删除一条规划记录；若删掉的是当前生效规划，则自动提升最近更新的剩余规划为生效。 */
+/** 删除一条规划记录；若删掉的是主目标，则自动提升剩余生效目标为主目标。 */
 export async function deleteArchivedPlan(
     domainId: string,
     uid: number,
@@ -703,15 +789,15 @@ export async function deleteArchivedPlan(
     if (!target) return false;
 
     await planColl().deleteOne({ _id: planId, domainId, uid });
-    if (target.active) {
-        const latest = await planColl().findOne(
-            { domainId, uid },
+    if (target.active && target.isPrimary) {
+        const nextActive = await planColl().findOne(
+            { domainId, uid, active: true },
             { sort: { updatedAt: -1 } },
         );
-        if (latest) {
+        if (nextActive) {
             await planColl().updateOne(
-                { _id: latest._id, domainId, uid },
-                { $set: { active: true } },
+                { _id: nextActive._id, domainId, uid },
+                { $set: { isPrimary: true } },
             );
         }
     }
@@ -932,67 +1018,103 @@ export async function applyTemplateToGroups(
     const overwrite = Boolean(options?.overwriteStudentPlan);
     const existingActivePlans = await planColl()
         .find({ domainId, uid: { $in: targetUids }, active: true })
-        .project<{ uid: number; configuredByRole?: 'student' | 'teacher' }>({ uid: 1, configuredByRole: 1 })
         .toArray();
-    const studentOwnedSet = new Set<number>();
+    const activeByUid = new Map<number, StudyPlanDoc[]>();
     for (const p of existingActivePlans) {
-        if (p.configuredByRole === 'student') studentOwnedSet.add(p.uid);
+        const arr = activeByUid.get(p.uid);
+        if (arr) arr.push(p);
+        else activeByUid.set(p.uid, [p]);
     }
 
-    const applyUids: number[] = [];
+    const templatePayload = {
+        language: tpl.language,
+        examTrack: tpl.examTrack,
+        examLevel: tpl.examLevel,
+        examScope: tpl.examScope,
+        examDate: tpl.examDate ?? null,
+        weeklyQuota: {
+            code: Number(tpl.weeklyQuota?.code ?? 5),
+            theory: Number(tpl.weeklyQuota?.theory ?? 10),
+            review: Number(tpl.weeklyQuota?.review ?? 5),
+        },
+        linkedTrainingIds: Array.isArray(tpl.linkedTrainingIds) ? [...tpl.linkedTrainingIds] : [],
+        linkedRoadmapChapters: Array.isArray(tpl.linkedRoadmapChapters) ? [...tpl.linkedRoadmapChapters] : [],
+        focusChapters: Array.isArray(tpl.focusChapters) ? [...tpl.focusChapters] : [],
+        notes: tpl.notes || '',
+        templateId: tpl._id,
+        templateName: tpl.name,
+        configuredBy: actor._id,
+        configuredByRole: 'teacher' as const,
+        updatedAt: now,
+    };
+
+    let appliedCount = 0;
     let skippedCount = 0;
-    for (const uid of targetUids) {
-        if (!overwrite && studentOwnedSet.has(uid)) {
-            skippedCount += 1;
-            continue;
+    const newDocs: StudyPlanDoc[] = [];
+
+    if (overwrite) {
+        await planColl().updateMany(
+            { domainId, uid: { $in: targetUids }, active: true },
+            { $set: { active: false, isPrimary: false, updatedAt: now } },
+        );
+        for (const uid of targetUids) {
+            newDocs.push({
+                _id: new ObjectId(),
+                domainId,
+                uid,
+                active: true,
+                isPrimary: true,
+                ...templatePayload,
+                createdAt: now,
+            });
+            appliedCount += 1;
         }
-        applyUids.push(uid);
+    } else {
+        // 默认追加为并行目标：若该生已有同语言同赛道同级别生效目标则原地更新；达到 MAX_ACTIVE_PLANS 上限则跳过
+        for (const uid of targetUids) {
+            const list = activeByUid.get(uid) || [];
+            const sameGoal = list.find((p) => (
+                p.language === tpl.language
+                && p.examTrack === tpl.examTrack
+                && p.examLevel === tpl.examLevel
+            ));
+            if (sameGoal) {
+                await planColl().updateOne(
+                    { _id: sameGoal._id, domainId, uid },
+                    { $set: templatePayload },
+                );
+                appliedCount += 1;
+            } else if (list.length < MAX_ACTIVE_PLANS) {
+                newDocs.push({
+                    _id: new ObjectId(),
+                    domainId,
+                    uid,
+                    active: true,
+                    isPrimary: list.length === 0,
+                    ...templatePayload,
+                    createdAt: now,
+                });
+                appliedCount += 1;
+            } else {
+                skippedCount += 1;
+            }
+        }
     }
 
-    if (applyUids.length) {
-        await planColl().updateMany(
-            { domainId, uid: { $in: applyUids }, active: true },
-            { $set: { active: false, updatedAt: now } },
-        );
-        const newDocs: StudyPlanDoc[] = applyUids.map((uid) => ({
-            _id: new ObjectId(),
-            domainId,
-            uid,
-            active: true,
-            language: tpl.language,
-            examTrack: tpl.examTrack,
-            examLevel: tpl.examLevel,
-            examScope: tpl.examScope,
-            examDate: tpl.examDate ?? null,
-            weeklyQuota: {
-                code: Number(tpl.weeklyQuota?.code ?? 5),
-                theory: Number(tpl.weeklyQuota?.theory ?? 10),
-                review: Number(tpl.weeklyQuota?.review ?? 5),
-            },
-            linkedTrainingIds: Array.isArray(tpl.linkedTrainingIds) ? [...tpl.linkedTrainingIds] : [],
-            linkedRoadmapChapters: Array.isArray(tpl.linkedRoadmapChapters) ? [...tpl.linkedRoadmapChapters] : [],
-            focusChapters: Array.isArray(tpl.focusChapters) ? [...tpl.focusChapters] : [],
-            notes: tpl.notes || '',
-            templateId: tpl._id,
-            templateName: tpl.name,
-            configuredBy: actor._id,
-            configuredByRole: 'teacher',
-            createdAt: now,
-            updatedAt: now,
-        }));
+    if (newDocs.length) {
         await planColl().insertMany(newDocs);
     }
 
     await templateColl().updateOne(
         { _id: tpl._id, domainId },
         {
-            $inc: { appliedCount: applyUids.length },
+            $inc: { appliedCount },
             $set: { lastAppliedAt: now, updatedAt: now },
         },
     );
 
     return {
-        appliedCount: applyUids.length,
+        appliedCount,
         skippedCount,
         totalTargets: targetUids.length,
     };
@@ -1004,6 +1126,7 @@ export async function buildStudyAnalyticsView(
     uid: number,
     handler: UrlBuilder,
     uidQuery = '',
+    selectedPlanId?: string,
 ): Promise<StudyAnalyticsView> {
     await Promise.all([
         ensurePlanIndexes(),
@@ -1015,8 +1138,8 @@ export async function buildStudyAnalyticsView(
     const eightWeeksAgoMs = thisWeekStartMs - 7 * WEEK_MS;
     const eightWeeksAgoOid = ObjectId.createFromTime(Math.max(0, Math.floor((eightWeeksAgoMs - 1000) / 1000)));
 
-    const [activePlanDoc, allMistakes, rawSolvedPids, recentAcRecords] = await Promise.all([
-        planColl().findOne({ domainId, uid, active: true }, { sort: { updatedAt: -1 } }),
+    const [activePlanDocs, allMistakes, rawSolvedPids, recentAcRecords] = await Promise.all([
+        planColl().find({ domainId, uid, active: true }).sort({ isPrimary: -1, updatedAt: -1 }).limit(MAX_ACTIVE_PLANS).toArray(),
         mistakeColl().find({ domainId, uid }).sort({ updatedAt: -1 }).toArray(),
         RecordModel.coll.distinct('pid', { domainId, uid, status: STATUS.STATUS_ACCEPTED }) as Promise<unknown[]>,
         RecordModel.coll
@@ -1031,6 +1154,11 @@ export async function buildStudyAnalyticsView(
             .limit(800)
             .toArray(),
     ]);
+
+    const cleanSelectedId = String(selectedPlanId || '').trim().toLowerCase();
+    const activePlanDoc = (cleanSelectedId && activePlanDocs.find((d) => d._id.toHexString().toLowerCase() === cleanSelectedId))
+        || activePlanDocs[0]
+        || null;
 
     const activeMistakes = allMistakes.filter((m) => !m.archived);
     const solvedPids = [...new Set(
@@ -1261,6 +1389,7 @@ export async function getActivePlanSummary(
     uid: number,
     handler: UrlBuilder,
     uidQuery = '',
+    selectedPlanId?: string,
 ): Promise<ActivePlanOverviewSummary | null> {
     await ensurePlanIndexes();
     const exists = await planColl().findOne(
@@ -1269,7 +1398,7 @@ export async function getActivePlanSummary(
     );
     if (!exists) return null;
 
-    const analytics = await buildStudyAnalyticsView(domainId, uid, handler, uidQuery);
+    const analytics = await buildStudyAnalyticsView(domainId, uid, handler, uidQuery, selectedPlanId);
     if (!analytics.plan || !analytics.quotaProgress) return null;
 
     return {
@@ -1292,12 +1421,14 @@ export async function getBatchStudentPlanMetrics(
     await ensurePlanIndexes();
     const plans = await planColl()
         .find({ domainId, uid: { $in: cleanUids }, active: true })
-        .sort({ updatedAt: -1 })
+        .sort({ isPrimary: -1, updatedAt: -1 })
         .toArray();
     if (!plans.length) return {};
 
     const planByUid = new Map<number, StudyPlanDoc>();
+    const activeCountByUid = new Map<number, number>();
     for (const p of plans) {
+        activeCountByUid.set(p.uid, (activeCountByUid.get(p.uid) || 0) + 1);
         if (!planByUid.has(p.uid)) planByUid.set(p.uid, p);
     }
     const planUids = [...planByUid.keys()];
@@ -1380,8 +1511,10 @@ export async function getBatchStudentPlanMetrics(
             weekTheorySolved: weekTheoryByUid.get(uid)?.size || 0,
             weekMistakesReviewed: weekReviewedByUid.get(uid) || 0,
         });
+        const extraCount = Math.max(0, (activeCountByUid.get(uid) || 1) - 1);
+        const baseBadge = formatPlanBadge(plan);
         result[uid] = {
-            planBadge: formatPlanBadge(plan),
+            planBadge: extraCount > 0 ? `${baseBadge} +${extraCount}` : baseBadge,
             planDaysRemaining: computeDaysRemaining(plan.examDate, nowMs),
             weeklyProgressPct: qp.overallPct,
         };
@@ -1390,43 +1523,76 @@ export async function getBatchStudentPlanMetrics(
     return result;
 }
 
-/** 获取学生当前生效学习规划的错题统计口径（路线图章节/课程题池 + 考纲知识点族）。 */
+/** 获取学生全部生效学习规划的错题统计口径（支持当前选中目标与全部生效目标并集）。 */
+export async function getActivePlanMistakeScopes(
+    domainId: string,
+    uid: number,
+    selectedPlanId?: string,
+): Promise<{
+    selected: (PlanMistakeScopeContext & { id: string; badgeText: string }) | null;
+    all: Array<PlanMistakeScopeContext & { id: string; badgeText: string }>;
+}> {
+    await ensurePlanIndexes();
+    const activeDocs = await planColl()
+        .find({ domainId, uid, active: true })
+        .sort({ isPrimary: -1, updatedAt: -1 })
+        .limit(MAX_ACTIVE_PLANS)
+        .toArray();
+    if (!activeDocs.length) return { selected: null, all: [] };
+
+    const allNeededIds: ObjectId[] = [];
+    for (const doc of activeDocs) {
+        for (const tid of doc.linkedTrainingIds || []) allNeededIds.push(tid);
+        for (const tid of extractRoadmapTrainingIds(doc.linkedRoadmapChapters || [])) allNeededIds.push(tid);
+    }
+    const allTrainings = allNeededIds.length ? await loadTrainingsByIds(domainId, allNeededIds) : [];
+    const trainingById = new Map<string, any>();
+    for (const t of allTrainings) trainingById.set(trainingIdHex(t).toLowerCase(), t);
+
+    const scopes = activeDocs.map((doc) => {
+        const docIds = new Set<string>([
+            ...(doc.linkedTrainingIds || []).map((id) => id.toHexString().toLowerCase()),
+            ...extractRoadmapTrainingIds(doc.linkedRoadmapChapters || []).map((id) => id.toHexString().toLowerCase()),
+        ]);
+        const docTrainings = [...docIds].map((id) => trainingById.get(id)).filter(Boolean);
+        const specs = buildSyllabusSpec(doc, docTrainings);
+
+        const trainingPidSet = new Set<number>();
+        const syllabusFamilies = new Set<string>();
+        for (const spec of specs) {
+            for (const pid of spec.trainingPids || []) {
+                if (Number.isSafeInteger(pid) && pid > 0) trainingPidSet.add(pid);
+            }
+            for (const fam of spec.tagFamilies || []) {
+                if (fam) syllabusFamilies.add(fam);
+            }
+        }
+        return {
+            id: doc._id.toHexString(),
+            badgeText: formatPlanBadge(doc),
+            language: doc.language,
+            examTrack: doc.examTrack,
+            examLevel: doc.examLevel,
+            examScope: doc.examScope,
+            trainingPidSet,
+            syllabusFamilies,
+        };
+    });
+
+    const cleanSelected = String(selectedPlanId || '').trim().toLowerCase();
+    const selected = (cleanSelected && scopes.find((s) => s.id.toLowerCase() === cleanSelected))
+        || scopes[0]
+        || null;
+
+    return { selected, all: scopes };
+}
+
+/** 兼容旧调用：获取当前选中/主目标的错题统计口径。 */
 export async function getActivePlanMistakeScope(
     domainId: string,
     uid: number,
+    selectedPlanId?: string,
 ): Promise<(PlanMistakeScopeContext & { badgeText: string }) | null> {
-    await ensurePlanIndexes();
-    const activePlanDoc = await planColl().findOne(
-        { domainId, uid, active: true },
-        { sort: { updatedAt: -1 } },
-    );
-    if (!activePlanDoc) return null;
-
-    const neededIds = [
-        ...(activePlanDoc.linkedTrainingIds || []),
-        ...extractRoadmapTrainingIds(activePlanDoc.linkedRoadmapChapters || []),
-    ];
-    const linkedTrainingDocs = neededIds.length ? await loadTrainingsByIds(domainId, neededIds) : [];
-    const specs = buildSyllabusSpec(activePlanDoc, linkedTrainingDocs);
-
-    const trainingPidSet = new Set<number>();
-    const syllabusFamilies = new Set<string>();
-    for (const spec of specs) {
-        for (const pid of spec.trainingPids || []) {
-            if (Number.isSafeInteger(pid) && pid > 0) trainingPidSet.add(pid);
-        }
-        for (const fam of spec.tagFamilies || []) {
-            if (fam) syllabusFamilies.add(fam);
-        }
-    }
-
-    return {
-        badgeText: formatPlanBadge(activePlanDoc),
-        language: activePlanDoc.language,
-        examTrack: activePlanDoc.examTrack,
-        examLevel: activePlanDoc.examLevel,
-        examScope: activePlanDoc.examScope,
-        trainingPidSet,
-        syllabusFamilies,
-    };
+    const { selected } = await getActivePlanMistakeScopes(domainId, uid, selectedPlanId);
+    return selected;
 }

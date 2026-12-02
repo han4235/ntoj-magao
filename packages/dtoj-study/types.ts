@@ -479,6 +479,7 @@ export interface TeacherStudentSummaryRow {
 
 export const STUDY_PLAN_COLL = 'dtoj_study_plan';
 export const STUDY_PLAN_TEMPLATE_COLL = 'dtoj_study_plan_template';
+export const MAX_ACTIVE_PLANS = 4;
 
 export type StudyLanguage = 'cpp' | 'python' | 'scratch';
 export type ExamTrack = 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | 'CIE' | 'CUSTOM';
@@ -561,6 +562,8 @@ export interface StudyPlanDoc {
     domainId: string;
     uid: number;
     active: boolean;
+    /** 是否为主目标（多目标并行时默认展示的目标） */
+    isPrimary?: boolean;
     language: StudyLanguage;
     examTrack: ExamTrack;
     examLevel: string;
@@ -648,6 +651,7 @@ export interface GespRoadmapLevelBundle {
 export interface StudyPlanView {
     id: string;
     active: boolean;
+    isPrimary?: boolean;
     language: StudyLanguage;
     languageLabel: string;
     examTrack: ExamTrack;

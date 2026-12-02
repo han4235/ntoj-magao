@@ -37,12 +37,13 @@ import {
 import {
     activateArchivedPlan,
     applyTemplateToGroups,
+    archiveActivePlan,
     buildGespRoadmapCatalog,
     buildStudyAnalyticsView,
     deleteArchivedPlan,
     deletePlanTemplate,
     ensurePlanIndexes,
-    getActivePlanMistakeScope,
+    getActivePlanMistakeScopes,
     getActivePlanSummary,
     getBatchStudentPlanMetrics,
     getUserPlans,
@@ -50,6 +51,7 @@ import {
     listPlanTemplates,
     savePlanTemplate,
     saveStudentPlan,
+    setPrimaryPlan,
 } from './planStore';
 import {
     buildChapterPresetsMap,
@@ -81,6 +83,7 @@ import {
     EXAM_LEVEL_OPTIONS,
     EXAM_SCOPE_LABELS,
     EXAM_TRACK_LABELS,
+    MAX_ACTIVE_PLANS,
     MISTAKE_KIND_LABELS,
     MISTAKE_SOURCE_LABELS,
     MISTAKE_STATUS_META,
@@ -118,7 +121,10 @@ const FLASH_OK_MAP: Record<string, string> = {
     verified_batch_reject: '已批量打回本卷错题至待巩固状态。',
     backfill_done: '历史错题扫描已完成。',
     plan_saved: '学习规划已保存并生效。',
-    plan_activated: '已切换到该历史规划。',
+    plan_added: '新的并行目标已添加并生效。',
+    plan_primary_set: '已切换为主目标（总览与考纲页默认优先展示）。',
+    plan_archived: '已将该目标归档（可在下方历史规划中随时恢复）。',
+    plan_activated: '已恢复启用该历史规划为并行目标。',
     plan_deleted: '规划记录已删除。',
     template_saved: '班级规划模板已保存。',
     template_deleted: '班级规划模板已删除。',
@@ -139,6 +145,7 @@ const FLASH_ERR_MAP: Record<string, string> = {
     invalid_pids: '未找到有效题号，请输入如 P1001 或 1001 后重试。',
     forbidden: '你没有权限执行该操作。',
     action_failed: '操作未能完成，请刷新页面后重试。',
+    max_active_plans: `最多同时启用 ${MAX_ACTIVE_PLANS} 个并行目标，请先归档已完成的目标后再新增或恢复。`,
     ai_quota_exceeded: '今日 AI 诊断额度已用完（学生每日 5 次，已缓存错题重复查看不计次）。',
     ai_unavailable: 'AI 服务暂时不可用，请稍后重试。',
 };
@@ -407,22 +414,50 @@ function cardMatchesSearch(card: MistakeCardView, needle: string): boolean {
 class DtojStudyOverviewHandler extends DtojPageHandler {
     async get() {
         const target = await resolveStudentTarget(this);
-        const [data, teacherPending, managed, planSummary, planScope] = await Promise.all([
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const selectedPlanId = clip(query.planId, 32);
+
+        const [data, teacherPending, managed, plans, planSummary, planScopes] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
             target.canManageAnyStudent ? getTeacherManagedStudents(target.domainId, this.user) : Promise.resolve(null),
-            getActivePlanSummary(target.domainId, target.targetUid, this, target.uidQuery),
-            getActivePlanMistakeScope(target.domainId, target.targetUid),
+            getUserPlans(target.domainId, target.targetUid, selectedPlanId),
+            getActivePlanSummary(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId),
+            getActivePlanMistakeScopes(target.domainId, target.targetUid, selectedPlanId),
         ]);
 
-        const rawScopeParam = clip((this.request.query as Record<string, unknown> | undefined)?.scope, 16);
-        const hasActivePlan = Boolean(planScope);
-        const overviewScope: 'plan' | 'all' = (hasActivePlan && rawScopeParam !== 'all') ? 'plan' : 'all';
+        const rawScopeParam = clip(query.scope, 16);
+        const hasActivePlan = Boolean(planScopes.selected);
+        const overviewScope: 'plan' | 'all_plans' | 'all' = !hasActivePlan
+            ? 'all'
+            : rawScopeParam === 'all'
+                ? 'all'
+                : (rawScopeParam === 'all_plans' && planScopes.all.length > 1)
+                    ? 'all_plans'
+                    : 'plan';
 
         const activeDocs = data.docs.filter((d) => !d.archived);
-        const planScopedDocs = planScope ? filterMistakesForPlan(activeDocs, planScope) : activeDocs;
-        const scopedDocs = overviewScope === 'plan' ? planScopedDocs : activeDocs;
-        const stats = overviewScope === 'plan' ? computeOverviewStats(scopedDocs) : data.stats;
+        const planScopedDocs = planScopes.selected
+            ? filterMistakesForPlan(activeDocs, planScopes.selected)
+            : activeDocs;
+
+        let allPlansScopedDocs = planScopedDocs;
+        if (planScopes.all.length > 1) {
+            const unionIds = new Set<string>();
+            for (const sc of planScopes.all) {
+                for (const doc of filterMistakesForPlan(activeDocs, sc)) {
+                    unionIds.add(doc._id.toHexString());
+                }
+            }
+            allPlansScopedDocs = activeDocs.filter((d) => unionIds.has(d._id.toHexString()));
+        }
+
+        const scopedDocs = overviewScope === 'plan'
+            ? planScopedDocs
+            : overviewScope === 'all_plans'
+                ? allPlansScopedDocs
+                : activeDocs;
+        const stats = overviewScope === 'all' ? data.stats : computeOverviewStats(scopedDocs);
 
         const scopedIdSet = new Set(scopedDocs.map((d) => d._id.toHexString()));
         const shell = buildShell('overview', target, data.counts, data.backfillInfo, teacherPending);
@@ -448,10 +483,13 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             shell,
             stats,
             planSummary,
+            activePlans: plans.activePlans,
+            selectedPlanId: planSummary?.plan?.id || plans.activePlan?.id || '',
             hasActivePlan,
             overviewScope,
             allActiveCount: activeDocs.length,
             planScopedCount: planScopedDocs.length,
+            allPlansScopedCount: allPlansScopedDocs.length,
             recentEntries,
             recentMistakes,
             teacherSwitchOptions,
@@ -1121,9 +1159,12 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
             || normalizedFilter === 'solid'
         ) ? normalizedFilter : 'all';
 
-        const [metaData, analytics, teacherPending] = await Promise.all([
+        const selectedPlanId = clip(query.planId, 32);
+
+        const [metaData, plans, analytics, teacherPending] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
-            buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery),
+            getUserPlans(target.domainId, target.targetUid, selectedPlanId),
+            buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
         ]);
 
@@ -1134,6 +1175,8 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
             pageName: 'dtoj_study_analytics',
             shell,
             analytics,
+            activePlans: plans.activePlans,
+            selectedPlanId: analytics.plan?.id || plans.activePlan?.id || '',
             chapterFilter,
             flashOk,
             flashErr,
@@ -1145,25 +1188,32 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
 class DtojStudyPlanHandler extends DtojPageHandler {
     async get() {
         const target = await resolveStudentTarget(this);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const selectedPlanId = clip(query.planId, 32);
+        const isAddMode = clip(query.mode, 16) === 'add';
+
         const [metaData, plans, allTrainings, gespRoadmapByLevel, teacherPending] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
-            getUserPlans(target.domainId, target.targetUid),
+            getUserPlans(target.domainId, target.targetUid, selectedPlanId),
             listDomainTrainingsForPlan(target.domainId),
             buildGespRoadmapCatalog(target.domainId),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
         ]);
 
-        const selectedSet = new Set((plans.activePlan?.linkedTrainingIds || []).map((id) => id.toLowerCase()));
+        const canAddParallel = plans.activePlans.length < MAX_ACTIVE_PLANS;
+        const effectiveAddMode = isAddMode && canAddParallel;
+        const editingPlan = effectiveAddMode ? null : plans.activePlan;
+
+        const selectedSet = new Set((editingPlan?.linkedTrainingIds || []).map((id) => id.toLowerCase()));
         const trainingOptions = allTrainings.map((item) => ({
             ...item,
             selected: selectedSet.has(item.id.toLowerCase()),
         }));
-        const curPlan = plans.activePlan;
         const suggestedChapters = defaultFocusChapterSuggestions(
-            curPlan?.language || 'cpp',
-            curPlan?.examTrack || 'GESP',
-            curPlan?.examLevel || '1',
-            curPlan?.examScope || 'both',
+            editingPlan?.language || 'cpp',
+            editingPlan?.examTrack || 'GESP',
+            editingPlan?.examLevel || '1',
+            editingPlan?.examScope || 'both',
         );
 
         const canEditPlan = target.isSelf || target.isTeacherViewer;
@@ -1173,8 +1223,12 @@ class DtojStudyPlanHandler extends DtojPageHandler {
         this.view('dtoj_study_plan', {
             pageName: 'dtoj_study_plan',
             shell,
-            activePlan: plans.activePlan,
+            activePlan: editingPlan,
+            activePlans: plans.activePlans,
             archivedPlans: plans.archivedPlans,
+            isAddMode: effectiveAddMode,
+            canAddParallel,
+            maxActivePlans: MAX_ACTIVE_PLANS,
             canEditPlan,
             ...buildPlanFormOptions(),
             trainingOptions,
@@ -1195,16 +1249,28 @@ class DtojStudyPlanSaveHandler extends DtojPageHandler {
         const planUrl = this.url('dtoj_study_plan');
         const uidParam = target.isSelf ? undefined : target.targetUid;
 
+        const rawPlanId = clip(body.planId, 32);
+        const planId = (rawPlanId && ObjectId.isValid(rawPlanId)) ? new ObjectId(rawPlanId) : undefined;
+        const addParallel = isTruthyFlag(body.addParallel);
+
         try {
-            await saveStudentPlan(target.domainId, target.targetUid, body, {
+            const saved = await saveStudentPlan(target.domainId, target.targetUid, body, {
                 uid: this.user._id,
                 role: target.isSelf ? 'student' : 'teacher',
+                planId,
+                addParallel,
                 createNew: isTruthyFlag(body.createNew),
             });
-            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, ok: 'plan_saved' });
+            this.response.redirect = withQueryParams(planUrl, {
+                uid: uidParam,
+                planId: saved._id.toHexString(),
+                ok: addParallel ? 'plan_added' : 'plan_saved',
+            });
         } catch (err) {
             logger.warn('saveStudentPlan failed: %o', err);
-            const errKey = err instanceof ValidationError ? 'invalid_params' : 'action_failed';
+            const errKey = err instanceof ValidationError
+                ? (String((err as any).params?.[0] || '') === 'max_active_plans' ? 'max_active_plans' : 'invalid_params')
+                : 'action_failed';
             this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: errKey });
         }
     }
@@ -1226,6 +1292,47 @@ class DtojStudyPlanActivateHandler extends DtojPageHandler {
             });
         } catch (err) {
             logger.warn('activateArchivedPlan failed: %o', err);
+            const errKey = err instanceof ValidationError ? 'max_active_plans' : 'action_failed';
+            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: errKey });
+        }
+    }
+}
+
+/** 12c-2. 将生效目标设为主目标 `/study/plan/:id/primary` */
+class DtojStudyPlanPrimaryHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(_domainId: string, id: ObjectId) {
+        const target = await resolveStudentTarget(this);
+        const planUrl = this.url('dtoj_study_plan');
+        const uidParam = target.isSelf ? undefined : target.targetUid;
+        try {
+            const ok = await setPrimaryPlan(target.domainId, target.targetUid, id);
+            this.response.redirect = withQueryParams(planUrl, {
+                uid: uidParam,
+                ...(ok ? { planId: id.toHexString(), ok: 'plan_primary_set' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('setPrimaryPlan failed: %o', err);
+            this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: 'action_failed' });
+        }
+    }
+}
+
+/** 12c-3. 归档单条生效目标 `/study/plan/:id/archive` */
+class DtojStudyPlanArchiveHandler extends DtojPageHandler {
+    @param('id', Types.ObjectId)
+    async post(_domainId: string, id: ObjectId) {
+        const target = await resolveStudentTarget(this);
+        const planUrl = this.url('dtoj_study_plan');
+        const uidParam = target.isSelf ? undefined : target.targetUid;
+        try {
+            const ok = await archiveActivePlan(target.domainId, target.targetUid, id);
+            this.response.redirect = withQueryParams(planUrl, {
+                uid: uidParam,
+                ...(ok ? { ok: 'plan_archived' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.warn('archiveActivePlan failed: %o', err);
             this.response.redirect = withQueryParams(planUrl, { uid: uidParam, err: 'action_failed' });
         }
     }
@@ -1475,6 +1582,8 @@ export async function apply(ctx: Context) {
 
     ctx.Route('dtoj_study_plan', '/study/plan', DtojStudyPlanHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_plan_save', '/study/plan/save', DtojStudyPlanSaveHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_plan_primary', '/study/plan/:id/primary', DtojStudyPlanPrimaryHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_plan_archive', '/study/plan/:id/archive', DtojStudyPlanArchiveHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_plan_activate', '/study/plan/:id/activate', DtojStudyPlanActivateHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_plan_delete', '/study/plan/:id/delete', DtojStudyPlanDeleteHandler, PRIV.PRIV_USER_PROFILE);
 

@@ -413,12 +413,8 @@ class DtojShopEditHandler extends DtojDataHandler {
     async get() {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         const domainId = String(this.args.domainId || 'system');
-        const [config, items] = await Promise.all([
-            loadShopConfig(domainId),
-            listShopItems(domainId),
-        ]);
+        const config = await loadShopConfig(domainId);
         const maskedProvider = maskProviderConfig(config.provider);
-        const tierNameMap = new Map(config.tiers.map((t) => [t.id, t.name]));
         const query = (this.request.query || {}) as Record<string, unknown>;
         const okKey = clip(query.ok, 30);
         const syncedCount = Number(query.n);
@@ -443,11 +439,6 @@ class DtojShopEditHandler extends DtojDataHandler {
             studentCategoryGroups: STUDENT_CATEGORY_GROUPS,
             hasAppSecret: maskedProvider.hasSecret,
             excludeUidsText: config.excludeUids.join(', '),
-            items: items.map((it) => ({
-                ...it,
-                _id: String(it._id),
-                tierName: tierNameMap.get(it.tierId) || it.tierId,
-            })),
             flashSuccess,
             flashError,
         });
@@ -570,14 +561,27 @@ class DtojShopEditHandler extends DtojDataHandler {
                 return;
             }
 
+            const wantsJson = body.ajax === '1'
+                || String(this.request.headers?.accept || '').includes('application/json');
+
             if (action === 'toggle_pin') {
-                await togglePinShopItem(domainId, clip(body.itemId, 64));
+                const updated = await togglePinShopItem(domainId, clip(body.itemId, 64));
+                if (wantsJson) {
+                    this.response.type = 'application/json';
+                    this.response.body = { ok: Boolean(updated), pinned: Boolean(updated?.pinned) };
+                    return;
+                }
                 this.response.redirect = `${editUrl}?ok=item_pinned`;
                 return;
             }
 
             if (action === 'delete_item') {
-                await deleteShopItem(domainId, clip(body.itemId, 64));
+                const deleted = await deleteShopItem(domainId, clip(body.itemId, 64));
+                if (wantsJson) {
+                    this.response.type = 'application/json';
+                    this.response.body = { ok: deleted, deleted };
+                    return;
+                }
                 this.response.redirect = `${editUrl}?ok=item_deleted`;
                 return;
             }

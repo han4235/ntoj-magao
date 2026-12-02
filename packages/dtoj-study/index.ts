@@ -90,6 +90,7 @@ import {
     MISTAKE_SOURCE_LABELS,
     MISTAKE_STATUS_META,
     STUDY_LANGUAGE_LABELS,
+    tagFamilyLabel,
     type MistakeCardView,
     type MistakeStatus,
     type StudyNavCounts,
@@ -519,6 +520,17 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             rawView === 'topic' || rawView === 'reason' || rawView === 'gesp'
         ) ? rawView : 'list';
 
+        const rawPids = clip(query.pids, 600);
+        const pidList = rawPids
+            ? [...new Set(
+                rawPids
+                    .split(',')
+                    .map((s) => Number(s.trim()))
+                    .filter((n) => Number.isSafeInteger(n) && n > 0),
+            )].slice(0, 80)
+            : [];
+        const pidSet = pidList.length > 0 ? new Set(pidList) : null;
+
         const filters = {
             q: clip(query.q, 80),
             kind: clip(query.kind, 20),
@@ -528,6 +540,8 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             folder: clip(query.folder, 40),
             source: clip(query.source, 24),
             gesp: clip(query.gesp, 24),
+            pids: pidList.join(','),
+            chapter: clip(query.chapter, 80),
             view,
             showArchived: query.showArchived === '1' || query.showArchived === 'true' || query.status === 'archived',
         };
@@ -545,6 +559,7 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             if (filters.reason && !card.errorReasons.some((r) => r.key === filters.reason)) return false;
             if (filters.folder && !card.folders.includes(filters.folder)) return false;
             if (filters.gesp && !cardMatchesGesp(card, filters.gesp)) return false;
+            if (pidSet && !pidSet.has(Number(card.pid))) return false;
             if (filters.q && !cardMatchesSearch(card, filters.q)) return false;
             return true;
         });
@@ -569,6 +584,14 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
                 if (entry) entry.count += 1;
                 else familyMap.set(fam.id, { id: fam.id, value: fam.id, label: fam.label, count: 1 });
             }
+        }
+        if (filters.family && !familyMap.has(filters.family)) {
+            familyMap.set(filters.family, {
+                id: filters.family,
+                value: filters.family,
+                label: tagFamilyLabel(filters.family),
+                count: 0,
+            });
         }
         const families = [...familyMap.values()].sort(
             (a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-Hans-CN'),

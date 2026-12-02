@@ -448,6 +448,10 @@ describe('computeSyllabusMatrix', () => {
         assert.equal(byKey['ch:weak'].status, 'weak');
         assert.equal(byKey['ch:weak'].isFocused, true);
         assert.equal(byKey['ch:weak'].unmasteredCount, 2);
+        assert.equal(
+            byKey['ch:weak'].mistakeFilterUrl,
+            `/study/mistakes?pids=21%2C22&chapter=${encodeURIComponent('二维矩阵模拟')}&uid=42`,
+        );
 
         assert.equal(byKey['ch:unstarted'].status, 'unstarted');
         assert.equal(byKey['ch:unstarted'].masteryPct, 0);

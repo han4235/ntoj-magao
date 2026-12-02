@@ -1595,11 +1595,23 @@ export function computeSyllabusMatrix(options: {
             hotspotGapCount += 1;
         }
 
-        const filterParams: Record<string, string> = spec.kind === 'theory'
-            ? { kind: 'objective' }
-            : spec.tagFamilies[0]
-                ? { family: spec.tagFamilies[0] }
-                : { q: spec.name };
+        const matchedPids = [...new Set(
+            matchedMistakes
+                .map((m) => Number(m.pid))
+                .filter((n) => Number.isSafeInteger(n) && n > 0),
+        )].sort((a, b) => a - b);
+
+        const filterParams: Record<string, string> = matchedPids.length > 0
+            ? {
+                pids: matchedPids.slice(0, 80).join(','),
+                chapter: spec.name,
+                ...(spec.kind === 'theory' ? { kind: 'objective' } : {}),
+            }
+            : spec.kind === 'theory'
+                ? { kind: 'objective' }
+                : spec.tagFamilies[0]
+                    ? { family: spec.tagFamilies[0] }
+                    : { q: spec.name };
         const mistakeFilterUrl = buildMistakesFilterUrl(options.mistakesBaseUrl, options.uidQuery, filterParams);
 
         // 推荐去刷题链接：路线图直达章节优先 -> 未做关联课程题 -> 首个关联课程题 -> 题库关键词检索

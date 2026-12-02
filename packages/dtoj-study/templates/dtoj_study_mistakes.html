@@ -248,6 +248,12 @@
   {% if filters and filters.gesp %}
   <input type="hidden" name="gesp" value="{{ filters.gesp }}" class="js-gesp-input">
   {% endif %}
+  {% if filters and filters.pids %}
+  <input type="hidden" name="pids" value="{{ filters.pids }}" class="js-chapter-pids-input">
+  {% endif %}
+  {% if filters and filters.chapter %}
+  <input type="hidden" name="chapter" value="{{ filters.chapter }}" class="js-chapter-name-input">
+  {% endif %}
 
   <div class="study-filter-row">
     <div class="study-filter-search">
@@ -362,6 +368,11 @@
       考级：{{ filters.gesp }} ×
     </button>
     {% endif %}
+    {% if filters and filters.pids %}
+    <button type="button" class="study-chip study-chip--gesp js-clear-chapter" style="cursor:pointer;" title="点击清除考纲章节筛选">
+      考纲章节：{{ filters.chapter or '指定题目' }} ×
+    </button>
+    {% endif %}
   </div>
 </form>
 
@@ -387,13 +398,13 @@
   <section class="study-empty" aria-label="空状态">
     <p class="study-empty__title">未找到符合条件的错题记录</p>
     <p class="study-empty__desc">
-      {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp) %}
+      {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp or filters.pids) %}
       当前筛选条件较严格，你可以清空条件查看全部错题。
       {% else %}
       当前错题本暂无活跃错题。刷题或参加比赛/作业时产生的未通过题目会自动收录，也可以点击右上角「扫描更早历史」回溯历史记录。
       {% endif %}
     </p>
-    {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp) %}
+    {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp or filters.pids) %}
     <a class="study-btn study-btn--primary study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">清空筛选条件</a>
     {% endif %}
   </section>
@@ -476,6 +487,17 @@
     clearGespBtn.addEventListener('click', function () {
       var gespInput = form.querySelector('.js-gesp-input');
       if (gespInput) gespInput.remove();
+      form.submit();
+    });
+  }
+
+  var clearChapterBtn = form.querySelector('.js-clear-chapter');
+  if (clearChapterBtn) {
+    clearChapterBtn.addEventListener('click', function () {
+      var pidsInput = form.querySelector('.js-chapter-pids-input');
+      var chapterInput = form.querySelector('.js-chapter-name-input');
+      if (pidsInput) pidsInput.remove();
+      if (chapterInput) chapterInput.remove();
       form.submit();
     });
   }

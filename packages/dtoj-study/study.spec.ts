@@ -11,6 +11,7 @@ import {
     extractObjectiveMistakes,
     extractProblemMeta,
     filterMistakesForPlan,
+    findLaterFixAcRecord,
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
@@ -948,5 +949,28 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.deepEqual(next, [101, 102]);
         seen = mergeConsolidationSeenPids(cur, seen, next, true);
         assert.deepEqual(seen, [105, 106, 101, 102]);
+    });
+
+    it('detects later fix AC records after WA submission while preserving revise on AC submission until newer AC', () => {
+        const makeRid = (hex: string, ts: number) => ({
+            toHexString: () => hex,
+            getTimestamp: () => new Date(ts),
+        });
+        const waRidHex = '6b02c1a8ec4e2968a0cf07d7';
+        const acRec = { _id: makeRid('6b02c47eec4e2968a0cf086d', Date.parse('2026-11-22T10:31:26Z')), status: STATUS.STATUS_ACCEPTED };
+        const earlierAc = { _id: makeRid('6b02c000ec4e2968a0cf0001', Date.parse('2026-11-22T10:10:00Z')), status: STATUS.STATUS_ACCEPTED };
+
+        // 作业退回的是 WA 记录，12 分钟后学生已 AC -> 识别出订正 AC
+        const found = findLaterFixAcRecord(waRidHex, STATUS.STATUS_WRONG_ANSWER, [earlierAc, acRec]);
+        assert.equal(found?._id.toHexString(), '6b02c47eec4e2968a0cf086d');
+
+        // 仅在 WA 之前有过 AC、之后没有新 AC -> 仍保持未掌握
+        assert.equal(findLaterFixAcRecord(waRidHex, STATUS.STATUS_WRONG_ANSWER, [earlierAc]), null);
+
+        // 若老师退回的是 AC 记录本身（同 rid），没有更新的 AC 时不自动推进
+        assert.equal(
+            findLaterFixAcRecord('6b02c47eec4e2968a0cf086d', STATUS.STATUS_ACCEPTED, [acRec]),
+            null,
+        );
     });
 });

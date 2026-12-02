@@ -32,6 +32,7 @@ import {
     extractGespLevelsFromText,
     extractObjectiveMistakes,
     extractProblemMeta,
+    findLaterFixAcRecord,
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
@@ -575,6 +576,31 @@ export async function ensureUserBackfill(
 
             const metaInfo = extractProblemMeta(pdoc);
             const ridObj = toObjectId(review.rid);
+            const pidRecords = recordsByPid.get(review.pid) || [];
+            const wrongRec = ridObj
+                ? pidRecords.find((r) => r._id.toHexString() === ridObj.toHexString())
+                : undefined;
+            const acRecords = pidRecords.filter((r) => r.status === STATUS.STATUS_ACCEPTED);
+            const laterFixAc = (kind === 'code' && ridObj)
+                ? findLaterFixAcRecord(ridObj.toHexString(), wrongRec?.status, acRecords)
+                : null;
+
+            const status: MistakeStatus = laterFixAc ? 'consolidating' : 'unmastered';
+            const fixAcRid = laterFixAc ? laterFixAc._id : undefined;
+            const fixedAt = laterFixAc
+                ? (laterFixAc.judgeAt instanceof Date ? laterFixAc.judgeAt : laterFixAc._id.getTimestamp())
+                : undefined;
+            const consolidation = emptyConsolidation();
+            if (laterFixAc && consolidatingMatchBudget > 0) {
+                consolidatingMatchBudget -= 1;
+                const matched = await safeMatchConsolidation(domainId, uid, pdoc, [review.pid]);
+                if (matched.length) {
+                    consolidation.pids = matched;
+                    consolidation.assignedBy = 'auto';
+                    consolidation.assignedAt = now;
+                }
+            }
+
             toInsert.push({
                 _id: new ObjectId(),
                 domainId,
@@ -583,23 +609,26 @@ export async function ensureUserBackfill(
                 kind,
                 pid: review.pid,
                 source: 'homework',
-                status: 'unmastered',
+                status,
                 archived: false,
                 wrongCount: 1,
                 relapseCount: 0,
+                ...(wrongRec?.status !== undefined ? { lastStatus: wrongRec.status } : {}),
                 firstWrongRid: ridObj,
                 lastWrongRid: ridObj,
+                fixAcRid,
+                fixedAt,
                 errorReasons: [],
                 folders: [],
                 studentNote: '',
                 teacherNotes: [],
-                consolidation: emptyConsolidation(),
+                consolidation,
                 tagFamilies: metaInfo.tagFamilies,
                 gespLevels: metaInfo.gespLevels,
                 theoryTopic: metaInfo.theoryTopic,
                 difficulty: metaInfo.difficulty,
                 createdAt: review.createdAt instanceof Date ? review.createdAt : now,
-                updatedAt: review.updatedAt instanceof Date ? review.updatedAt : now,
+                updatedAt: fixedAt || (review.updatedAt instanceof Date ? review.updatedAt : now),
             });
         }
 
@@ -1492,6 +1521,97 @@ function buildMistakeCardView(
     };
 }
 
+/**
+ * 轻量校准存量「未掌握」编程错题：
+ * 若某错题的 lastWrongRid 为非 AC 记录，且学生在其之后已有更新的 AC 提交，
+ * 则自动推进为「待巩固（consolidating）」并记录 fixAcRid/fixedAt，避免已订正题目长期卡在未掌握。
+ */
+async function reconcileUnmasteredCodeMistakes(
+    domainId: string,
+    uid: number,
+    docs: StudyMistakeDoc[],
+): Promise<void> {
+    const candidates = docs.filter(
+        (d) => !d.archived && d.kind === 'code' && d.status === 'unmastered' && d.lastWrongRid instanceof ObjectId,
+    );
+    if (!candidates.length) return;
+
+    const pids = [...new Set(candidates.map((d) => d.pid).filter((p) => Number.isSafeInteger(p) && p > 0))];
+    const wrongRids = candidates.map((d) => d.lastWrongRid!).filter(Boolean);
+    if (!pids.length || !wrongRids.length) return;
+
+    const minWrongRid = wrongRids.reduce((min, cur) => (cur.toHexString() < min.toHexString() ? cur : min));
+
+    const [wrongRecs, acRecs] = await Promise.all([
+        RecordModel.coll
+            .find({ domainId, _id: { $in: wrongRids } })
+            .project<{ _id: ObjectId; status: number }>({ _id: 1, status: 1 })
+            .toArray(),
+        RecordModel.coll
+            .find({
+                domainId,
+                uid,
+                pid: { $in: pids },
+                status: STATUS.STATUS_ACCEPTED,
+                _id: { $gt: minWrongRid },
+            })
+            .sort({ _id: 1 })
+            .project<{ _id: ObjectId; pid: number; status: number; judgeAt?: Date }>({ _id: 1, pid: 1, status: 1, judgeAt: 1 })
+            .toArray(),
+    ]);
+
+    if (!acRecs.length) return;
+
+    const wrongStatusByHex = new Map<string, number>(wrongRecs.map((r) => [r._id.toHexString(), r.status]));
+    const acByPid = new Map<number, Array<{ _id: ObjectId; pid: number; status: number; judgeAt?: Date }>>();
+    for (const r of acRecs) {
+        const list = acByPid.get(r.pid);
+        if (list) list.push(r);
+        else acByPid.set(r.pid, [r]);
+    }
+
+    const now = new Date();
+    for (const doc of candidates) {
+        const wrongHex = doc.lastWrongRid!.toHexString();
+        const wrongStatus = wrongStatusByHex.get(wrongHex) ?? doc.lastStatus;
+        const fixAc = findLaterFixAcRecord(wrongHex, wrongStatus, acByPid.get(doc.pid) || []);
+        if (!fixAc) continue;
+
+        const fixedAt = fixAc.judgeAt instanceof Date ? fixAc.judgeAt : fixAc._id.getTimestamp();
+        const updateSet: Record<string, unknown> = {
+            status: 'consolidating',
+            fixAcRid: fixAc._id,
+            fixedAt,
+            updatedAt: now,
+        };
+
+        doc.status = 'consolidating';
+        doc.fixAcRid = fixAc._id;
+        doc.fixedAt = fixedAt;
+        doc.updatedAt = now;
+
+        if (!doc.consolidation?.pids?.length) {
+            const pdoc = await ProblemModel.get(domainId, doc.pid, ProblemModel.PROJECTION_PUBLIC, true).catch(() => null);
+            if (pdoc) {
+                const matched = await safeMatchConsolidation(domainId, uid, pdoc, [doc.pid]);
+                if (matched.length) {
+                    updateSet['consolidation.pids'] = matched;
+                    updateSet['consolidation.assignedBy'] = 'auto';
+                    updateSet['consolidation.assignedAt'] = now;
+                    doc.consolidation = {
+                        ...(doc.consolidation || emptyConsolidation()),
+                        pids: matched,
+                        assignedBy: 'auto',
+                        assignedAt: now,
+                    };
+                }
+            }
+        }
+
+        await mistakeColl().updateOne({ _id: doc._id, domainId, status: 'unmastered' }, { $set: updateSet }).catch(() => undefined);
+    }
+}
+
 /** 拉取用户全部错题、统计概览、导航角标计数及卡片视图。 */
 export async function getUserMistakesAndMeta(
     domainId: string,
@@ -1512,6 +1632,8 @@ export async function getUserMistakesAndMeta(
         mistakeColl().find({ domainId, uid }).sort({ updatedAt: -1 }).toArray(),
         metaColl().findOne({ domainId, uid }),
     ]);
+
+    await reconcileUnmasteredCodeMistakes(domainId, uid, docs);
 
     const activeDocs = docs.filter((d) => !d.archived);
     const stats = computeOverviewStats(activeDocs);
@@ -1566,6 +1688,7 @@ export async function getMistakeDetailView(
 
     const doc = await mistakeColl().findOne({ _id: mistakeId, domainId });
     if (!doc) return null;
+    await reconcileUnmasteredCodeMistakes(domainId, doc.uid, [doc]);
 
     const pdoc = await ProblemModel.get(domainId, doc.pid, ProblemModel.PROJECTION_PUBLIC, true);
 

@@ -1380,3 +1380,27 @@ export function mergeConsolidationSeenPids(
     }
     return deduped.slice(-MAX_CONSOLIDATION_SEEN_PIDS);
 }
+
+/**
+ * 判断一条「未掌握」编程错题在其错误记录（wrongRid）之后是否已有更新的 AC 提交：
+ * - 若被退回/记录的 wrongRid 本身已经是 AC（例如老师因代码规范退回 AC 提交），除非后面有更新的 AC，否则不自动推进；
+ * - 若 wrongRid 是未通过记录（WA/TLE/RE 等），只要后面存在时间严格晚于它的 AC 记录，即返回最早那条订正 AC。
+ */
+export function findLaterFixAcRecord<T extends { _id: { toHexString(): string; getTimestamp(): Date }; status?: number }>(
+    wrongRidHex: string | undefined,
+    wrongRecordStatus: number | undefined,
+    acRecords: T[],
+): T | null {
+    if (!wrongRidHex || !Array.isArray(acRecords) || !acRecords.length) return null;
+    const wrongIsAc = wrongRecordStatus === STATUS.STATUS_ACCEPTED;
+    const sorted = [...acRecords]
+        .filter((r) => r && r._id && (r.status === undefined || r.status === STATUS.STATUS_ACCEPTED))
+        .sort((a, b) => a._id.toHexString().localeCompare(b._id.toHexString()));
+
+    for (const rec of sorted) {
+        const hex = rec._id.toHexString();
+        if (hex > wrongRidHex) return rec;
+        if (!wrongIsAc && hex === wrongRidHex) continue;
+    }
+    return null;
+}

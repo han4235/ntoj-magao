@@ -197,81 +197,42 @@ async function fetchJsonWithTimeout(url: string, init?: RequestInit): Promise<an
     }
 }
 
-export class DataokeProvider implements ShopProductProvider {
-    readonly platform: ShopPlatform = 'taobao';
+function extractJdExternalId(row: any): string {
+    const skuId = String(row?.skuId ?? '').trim();
+    if (/^\d+$/.test(skuId)) return skuId;
+    const name = String(row?.skuName || '').trim();
+    if (!name) return '';
+    const img = normalizeImageUrl(row?.imageInfo?.imageList?.[0]?.url || row?.imageInfo?.whiteImage)
+        .replace(/^https?:\/\//i, '');
+    return `jd_${md5Upper(`${name}|${img}`).slice(0, 24)}`;
+}
 
-    constructor(
-        private readonly appKey: string,
-        private readonly appSecret: string,
-        private readonly pid?: string,
-    ) {}
-
-    private sign(params: Record<string, string>): string {
-        const sorted = Object.keys(params)
-            .filter((k) => params[k] !== '' && params[k] !== undefined)
-            .sort()
-            .map((k) => `${k}=${params[k]}`)
-            .join('&');
-        return md5Upper(`${sorted}&key=${this.appSecret}`);
+function mapJdGoodsRows(list: any[], params: FetchHotItemsParams): ProviderItem[] {
+    const items: ProviderItem[] = [];
+    for (const row of list) {
+        if (!row || typeof row !== 'object') continue;
+        if (isBlacklistedRow(row)) continue;
+        const externalId = extractJdExternalId(row);
+        const title = String(row.skuName || '').trim();
+        const price = Number(row.priceInfo?.lowestCouponPrice ?? row.priceInfo?.lowestPrice ?? row.priceInfo?.price ?? NaN);
+        const sales = Math.max(0, Math.floor(Number(row.inOrderCount30Days ?? 0) || 0));
+        const image = normalizeImageUrl(row.imageInfo?.imageList?.[0]?.url || row.imageInfo?.whiteImage);
+        const rawUrl = row.materialUrl ? (String(row.materialUrl).startsWith('http') ? row.materialUrl : `https://${row.materialUrl}`) : '';
+        const link = normalizeLinkUrl(rawUrl || (row.skuId ? `https://item.jd.com/${encodeURIComponent(String(row.skuId))}.html` : ''));
+        if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
+        if (price < params.minPrice || price > params.maxPrice) continue;
+        items.push({
+            externalId,
+            platform: 'jd',
+            title,
+            price: Math.round(price * 100) / 100,
+            sales,
+            image,
+            link,
+            category: params.keyword,
+        });
     }
-
-    async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
-        if (!this.appKey || !this.appSecret) {
-            throw new Error('大淘客凭据未配置（缺少 appKey 或 appSecret）');
-        }
-
-        const queryParams: Record<string, string> = {
-            appKey: this.appKey,
-            version: 'v2.1.2',
-            pageId: '1',
-            pageSize: String(Math.min(Math.max(params.limit * 2, 20), 50)),
-            keyWords: params.keyword,
-            priceLowerLimit: String(params.minPrice),
-            priceUpperLimit: String(params.maxPrice),
-            sort: '2',
-        };
-        if (this.pid) queryParams.pid = this.pid;
-        queryParams.sign = this.sign(queryParams);
-
-        const qs = new URLSearchParams(queryParams).toString();
-        const url = `https://openapi.dataoke.com/api/goods/get-dtk-search-goods?${qs}`;
-        const json = await fetchJsonWithTimeout(url);
-
-        if (json?.code !== 0) {
-            throw new Error(`大淘客接口返回错误：${json?.msg || `code=${json?.code}`}`);
-        }
-
-        const list = Array.isArray(json?.data?.list) ? json.data.list : [];
-        const items: ProviderItem[] = [];
-        for (const row of list) {
-            if (!row || typeof row !== 'object') continue;
-            if (isBlacklistedRow(row)) continue;
-            const externalId = String(row.goodsId || row.id || '').trim();
-            const title = String(row.dtitle || row.title || '').trim();
-            const price = Number(row.actualPrice ?? row.originalPrice ?? NaN);
-            const sales = Math.max(0, Math.floor(Number(row.monthSales ?? 0) || 0));
-            const image = normalizeImageUrl(row.mainPic || row.marketingMainPic);
-            const link = normalizeLinkUrl(
-                row.itemLink || (externalId ? `https://detail.tmall.com/item.htm?id=${encodeURIComponent(externalId)}` : ''),
-            );
-            if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
-            if (price < params.minPrice || price > params.maxPrice) continue;
-            items.push({
-                externalId,
-                platform: 'taobao',
-                title,
-                price: Math.round(price * 100) / 100,
-                sales,
-                image,
-                link,
-                category: params.keyword,
-            });
-        }
-
-        return items
-            .sort((a, b) => b.sales - a.sales)
-            .slice(0, params.limit);
-    }
+    return items;
 }
 
 export class JdUnionProvider implements ShopProductProvider {
@@ -328,41 +289,11 @@ export class JdUnionProvider implements ShopProductProvider {
     }
 
     private extractExternalId(row: any): string {
-        const skuId = String(row?.skuId ?? '').trim();
-        if (/^\d+$/.test(skuId)) return skuId;
-        const name = String(row?.skuName || '').trim();
-        if (!name) return '';
-        const img = normalizeImageUrl(row?.imageInfo?.imageList?.[0]?.url || row?.imageInfo?.whiteImage)
-            .replace(/^https?:\/\//i, '');
-        return `jd_${md5Upper(`${name}|${img}`).slice(0, 24)}`;
+        return extractJdExternalId(row);
     }
 
     private mapRows(list: any[], params: FetchHotItemsParams): ProviderItem[] {
-        const items: ProviderItem[] = [];
-        for (const row of list) {
-            if (!row || typeof row !== 'object') continue;
-            if (isBlacklistedRow(row)) continue;
-            const externalId = this.extractExternalId(row);
-            const title = String(row.skuName || '').trim();
-            const price = Number(row.priceInfo?.lowestCouponPrice ?? row.priceInfo?.lowestPrice ?? row.priceInfo?.price ?? NaN);
-            const sales = Math.max(0, Math.floor(Number(row.inOrderCount30Days ?? 0) || 0));
-            const image = normalizeImageUrl(row.imageInfo?.imageList?.[0]?.url || row.imageInfo?.whiteImage);
-            const rawUrl = row.materialUrl ? (String(row.materialUrl).startsWith('http') ? row.materialUrl : `https://${row.materialUrl}`) : '';
-            const link = normalizeLinkUrl(rawUrl || (row.skuId ? `https://item.jd.com/${encodeURIComponent(String(row.skuId))}.html` : ''));
-            if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
-            if (price < params.minPrice || price > params.maxPrice) continue;
-            items.push({
-                externalId,
-                platform: 'jd',
-                title,
-                price: Math.round(price * 100) / 100,
-                sales,
-                image,
-                link,
-                category: params.keyword,
-            });
-        }
-        return items;
+        return mapJdGoodsRows(list, params);
     }
 
     private async fetchJingfenChannel(eliteId: number): Promise<any[]> {
@@ -494,13 +425,91 @@ export class JdUnionProvider implements ShopProductProvider {
     }
 }
 
+export class ZhetaokeJdProvider implements ShopProductProvider {
+    readonly platform: ShopPlatform = 'jd';
+
+    constructor(
+        private readonly appKey: string,
+        private readonly unionId?: string,
+    ) {}
+
+    async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
+        if (!this.appKey) {
+            throw new Error('折淘客凭据未配置（缺少 AppKey）');
+        }
+        if (!this.unionId) {
+            throw new Error('折淘客凭据未配置（缺少京东联盟 ID / unionId）');
+        }
+
+        const pageSize = 20;
+        const maxPages = Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
+        const collected: any[] = [];
+        const seen = new Set<string>();
+
+        for (let pageIndex = 1; pageIndex <= maxPages; pageIndex++) {
+            const qs = new URLSearchParams({
+                appkey: this.appKey,
+                unionId: this.unionId,
+                keyword: params.keyword,
+                pricefrom: String(params.minPrice),
+                priceto: String(params.maxPrice),
+                sortName: 'inOrderCount30Days',
+                sort: 'desc',
+                pageIndex: String(pageIndex),
+                pageSize: String(pageSize),
+            }).toString();
+
+            // eslint-disable-next-line no-await-in-loop
+            const json = await fetchJsonWithTimeout(
+                `http://api.zhetaoke.com:20000/api/open_jing_union_open_goods_query.ashx?${qs}`,
+            );
+
+            if (json?.status !== undefined && Number(json.status) !== 200) {
+                throw new Error(`折淘客接口错误：${json.content || `status=${json.status}`}`);
+            }
+
+            const resp = json?.jd_union_open_goods_query_response || json?.jd_union_open_goods_query_responce;
+            if (resp?.code !== undefined && String(resp.code) !== '0') {
+                throw new Error(`折淘客京东查询错误：${resp.msg || resp.message || `code=${resp.code}`}`);
+            }
+            const rawResult = resp?.result ?? resp?.queryResult;
+            if (!rawResult) {
+                if (pageIndex === 1) {
+                    throw new Error('折淘客接口返回格式异常（缺少 result）');
+                }
+                break;
+            }
+            const parsed = typeof rawResult === 'string' ? JSON.parse(rawResult) : rawResult;
+            if (parsed?.code !== 200) {
+                if (pageIndex === 1) {
+                    throw new Error(`折淘客京东查询失败：${parsed?.message || `code=${parsed?.code}`}`);
+                }
+                break;
+            }
+            const rows = Array.isArray(parsed?.data) ? parsed.data : [];
+            if (!rows.length) break;
+            for (const row of rows) {
+                const id = extractJdExternalId(row);
+                if (!id || seen.has(id)) continue;
+                seen.add(id);
+                collected.push(row);
+            }
+            if (rows.length < pageSize) break;
+        }
+
+        return mapJdGoodsRows(collected, params)
+            .sort((a, b) => b.sales - a.sales)
+            .slice(0, params.limit);
+    }
+}
+
 export function createShopProvider(provider: ShopProviderConfig): ShopProductProvider | null {
     if (!provider.enabled || provider.type === 'none') return null;
-    if (provider.type === 'dataoke') {
-        return new DataokeProvider(provider.appKey, provider.appSecret, provider.pid);
-    }
     if (provider.type === 'jd_union') {
         return new JdUnionProvider(provider.appKey, provider.appSecret, provider.pid);
+    }
+    if (provider.type === 'zhetaoke_jd') {
+        return new ZhetaokeJdProvider(provider.appKey, provider.unionId);
     }
     return null;
 }

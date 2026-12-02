@@ -9,6 +9,40 @@
   <a class="study-link" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}">← 返回错题本</a>
 </div>
 
+{# 同卷错题快切条（同一理论试卷有 >=2 道错题时显示） #}
+{% if detail.paperSiblings and detail.paperSiblings.length >= 2 %}
+<nav class="study-paper-nav" aria-label="本卷错题快切">
+  <div class="study-paper-nav__head">
+    <span class="study-paper-nav__title">本卷错题快切 · 共 {{ detail.paperSiblings.length }} 道</span>
+    <div class="study-paper-nav__btns">
+      {% if detail.prevSiblingUrl %}
+      <a class="study-btn study-btn--sm" href="{{ detail.prevSiblingUrl }}">← 上一错题</a>
+      {% else %}
+      <span class="study-btn study-btn--sm" style="opacity:0.45; pointer-events:none;">← 上一错题</span>
+      {% endif %}
+      {% if detail.nextSiblingUrl %}
+      <a class="study-btn study-btn--primary study-btn--sm" href="{{ detail.nextSiblingUrl }}">下一错题 →</a>
+      {% else %}
+      <span class="study-btn study-btn--sm" style="opacity:0.45; pointer-events:none;">下一错题 →</span>
+      {% endif %}
+    </div>
+  </div>
+  <div class="study-sub-pills">
+    {% for sib in detail.paperSiblings %}
+    {% set sibNo = sib.questionNumber or sib.subKey %}
+    <a
+      class="study-sub-pill study-sub-pill--{{ sib.statusTone }}{% if sib.isCurrent %} is-current{% endif %}"
+      href="{{ sib.detailUrl }}"
+      {% if sib.isCurrent %}aria-current="page"{% endif %}
+      title="{% if sibNo %}第 {{ sibNo }} 小题{% else %}整卷记录{% endif %}（{{ sib.statusLabel }}）{% if sib.questionPreview %}：{{ sib.questionPreview }}{% endif %}"
+    >
+      {% if sibNo %}#{{ sibNo }}{% else %}整卷{% endif %}
+    </a>
+    {% endfor %}
+  </div>
+</nav>
+{% endif %}
+
 <section class="study-card" aria-label="错题基本信息">
   <div class="study-page-header" style="align-items:flex-start;">
     <div style="display:flex; flex-direction:column; gap:8px; min-width:0; flex:1;">
@@ -24,7 +58,7 @@
       </div>
 
       <h1 class="study-page-header__title">
-        {{ card.problemSlug }} · {{ card.problemTitle }}
+        {{ card.problemDisplayTitle or (card.problemSlug ~ ' · ' ~ card.problemTitle) }}
       </h1>
 
       <div class="study-chips">

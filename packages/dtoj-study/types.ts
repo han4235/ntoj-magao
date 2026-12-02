@@ -227,6 +227,7 @@ export interface MistakeCardView {
     pid: number;
     problemSlug: string | number;
     problemTitle: string;
+    problemDisplayTitle?: string;
     problemUrl: string;
     detailUrl: string;
     subKey: string;
@@ -344,6 +345,55 @@ export interface MistakeDetailView {
     verifiedAtText: string;
     allErrorReasons: ErrorReasonOption[];
     allFolders: string[];
+    paperSiblings: PaperSiblingItem[];
+    prevSiblingUrl: string;
+    nextSiblingUrl: string;
+}
+
+export interface PaperSiblingItem {
+    id: string;
+    subKey: string;
+    questionNumber: number;
+    questionPreview: string;
+    status: MistakeStatus;
+    statusLabel: string;
+    statusTone: string;
+    detailUrl: string;
+    isCurrent: boolean;
+}
+
+export interface MistakePaperGroupView {
+    pid: number;
+    problemSlug: string | number;
+    problemTitle: string;
+    problemDisplayTitle: string;
+    problemUrl: string;
+    difficulty: number;
+    difficultyText: string;
+    source: MistakeSource;
+    sourceLabel: string;
+    status: MistakeStatus;
+    statusLabel: string;
+    statusTone: string;
+    totalCount: number;
+    unmasteredCount: number;
+    consolidatingCount: number;
+    pendingReviewCount: number;
+    masteredCount: number;
+    totalWrongCount: number;
+    tagFamilies: { id: string; label: string }[];
+    gespLevels: string[];
+    errorReasons: ErrorReasonOption[];
+    folders: string[];
+    updatedAtText: string;
+    primaryDetailUrl: string;
+    subItems: MistakeCardView[];
+}
+
+export interface MistakeDisplayEntry {
+    entryType: 'single' | 'paper';
+    single?: MistakeCardView;
+    paper?: MistakePaperGroupView;
 }
 
 export interface TeacherPendingItem {
@@ -359,6 +409,7 @@ export interface TeacherPendingItem {
     pid: number;
     problemSlug: string | number;
     problemTitle: string;
+    problemDisplayTitle?: string;
     problemUrl: string;
     subKey: string;
     questionNumber: number;
@@ -374,6 +425,33 @@ export interface TeacherPendingItem {
         recordUrl: string;
     }>;
     updatedAtText: string;
+}
+
+export interface TeacherPendingPaperGroupView {
+    studentUid: number;
+    studentName: string;
+    studentUname: string;
+    studentStudyUrl: string;
+    groupNames: string[];
+    pid: number;
+    problemSlug: string | number;
+    problemTitle: string;
+    problemDisplayTitle: string;
+    problemUrl: string;
+    totalCount: number;
+    totalWrongCount: number;
+    itemIds: string[];
+    itemIdsCsv: string;
+    errorReasons: ErrorReasonOption[];
+    updatedAtText: string;
+    primaryDetailUrl: string;
+    subItems: TeacherPendingItem[];
+}
+
+export interface TeacherPendingDisplayEntry {
+    entryType: 'single' | 'paper';
+    single?: TeacherPendingItem;
+    paper?: TeacherPendingPaperGroupView;
 }
 
 export interface TeacherStudentSummaryRow {

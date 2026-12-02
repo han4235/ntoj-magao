@@ -31,6 +31,8 @@ import {
     computeStatusAfterOwnAttempt,
     extractObjectiveMistakes,
     extractProblemMeta,
+    formatCleanProblemTitle,
+    formatCleanQuestionPreview,
     formatObjectiveAnswer,
     isNoiseFreeProgrammingFailure,
     isObjectiveProblem,
@@ -61,6 +63,7 @@ import {
     type MistakeKind,
     type MistakeStatus,
     type ObjectiveSubMistake,
+    type PaperSiblingItem,
     type StudyMetaDoc,
     type StudyMistakeDoc,
     type StudyNavCounts,
@@ -1310,6 +1313,50 @@ export async function verifyMistakeMastery(
     return { status: 'consolidating' };
 }
 
+/** 批量验收同一理论试卷的多道待验收错题。 */
+export async function verifyMistakeBatch(
+    domainId: string,
+    mistakeIds: ObjectId[],
+    teacherUid: number,
+    decision: 'confirm' | 'reject',
+    opts?: { note?: string },
+): Promise<{ count: number }> {
+    if (!mistakeIds.length) return { count: 0 };
+    if (decision === 'confirm') {
+        const now = new Date();
+        const trimmedNote = String(opts?.note ?? '').trim().slice(0, 2000);
+        const pushClause = trimmedNote
+            ? { teacherNotes: { uid: teacherUid, content: trimmedNote, createdAt: now } }
+            : undefined;
+        const res = await mistakeColl().updateMany(
+            { domainId, _id: { $in: mistakeIds } },
+            {
+                $set: {
+                    status: 'mastered',
+                    verifiedBy: teacherUid,
+                    verifiedAt: now,
+                    updatedAt: now,
+                },
+                ...(pushClause ? { $push: pushClause } : {}),
+            },
+        );
+        return { count: res.modifiedCount };
+    }
+    let count = 0;
+    for (const id of mistakeIds) {
+        await verifyMistakeMastery(domainId, id, teacherUid, 'reject', { note: opts?.note });
+        count += 1;
+    }
+    return { count };
+}
+
+/** 按 ID 列表批量获取错题原始文档。 */
+export async function getMistakeDocsByIds(domainId: string, mistakeIds: ObjectId[]): Promise<StudyMistakeDoc[]> {
+    if (!mistakeIds.length) return [];
+    await ensureStudyIndexes();
+    return mistakeColl().find({ domainId, _id: { $in: mistakeIds } }).toArray();
+}
+
 /** 按 ID 获取单条错题原始文档。 */
 export async function getMistakeDoc(domainId: string, mistakeId: ObjectId): Promise<StudyMistakeDoc | null> {
     await ensureStudyIndexes();
@@ -1337,19 +1384,23 @@ function buildMistakeCardView(
         ? recordStatusTone(doc.lastStatus)
         : (doc.kind === 'artwork' ? 'wrong' : '');
 
+    const problemSlug = pdoc?.pid || doc.pid;
+    const problemTitle = pdoc?.title || `题目 #${doc.pid}`;
+
     return {
         id: doc._id.toHexString(),
         mistakeKey: doc.mistakeKey,
         kind: doc.kind,
         kindLabel: MISTAKE_KIND_LABELS[doc.kind] || doc.kind,
         pid: doc.pid,
-        problemSlug: pdoc?.pid || doc.pid,
-        problemTitle: pdoc?.title || `题目 #${doc.pid}`,
-        problemUrl: handler.url('problem_detail', { pid: pdoc?.pid || doc.pid }),
+        problemSlug,
+        problemTitle,
+        problemDisplayTitle: formatCleanProblemTitle(problemSlug, problemTitle),
+        problemUrl: handler.url('problem_detail', { pid: problemSlug }),
         detailUrl: `${handler.url('dtoj_study_mistake_detail', { id: doc._id.toHexString() })}${uidQuery}`,
         subKey: doc.subKey || '',
         questionNumber: doc.questionNumber || 0,
-        questionPreview: doc.questionPreview || '',
+        questionPreview: formatCleanQuestionPreview(doc.questionPreview, doc.questionNumber),
         source: doc.source,
         sourceLabel: MISTAKE_SOURCE_LABELS[doc.source] || doc.source,
         status: doc.status,
@@ -1495,7 +1546,7 @@ export async function getMistakeDetailView(
     ].filter((id): id is ObjectId => id instanceof ObjectId);
     const uniqueRids = [...new Map(ridCandidates.map((id) => [id.toHexString(), id])).values()];
 
-    const [consPdict, fetchedRecords, latestAcRecords, hwReviews, rawFolders] = await Promise.all([
+    const [consPdict, fetchedRecords, latestAcRecords, hwReviews, rawFolders, siblingDocs] = await Promise.all([
         consPids.length
             ? ProblemModel.getList(domainId, consPids, true, false, ProblemModel.PROJECTION_LIST, true)
             : Promise.resolve({} as Record<number, any>),
@@ -1514,6 +1565,11 @@ export async function getMistakeDetailView(
             .sort({ updatedAt: -1 })
             .toArray() as Promise<HomeworkReviewDoc[]>,
         mistakeColl().distinct('folders', { domainId, uid: doc.uid }),
+        doc.kind === 'objective'
+            ? mistakeColl()
+                .find({ domainId, uid: doc.uid, pid: doc.pid, kind: 'objective', archived: { $ne: true } })
+                .toArray()
+            : Promise.resolve([] as StudyMistakeDoc[]),
     ]);
 
     const uidSet = new Set<number>();
@@ -1680,6 +1736,38 @@ export async function getMistakeDetailView(
         .filter(Boolean)
         .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 
+    // 同一理论试卷下的其他活跃错题（>=2 题时展示顶部快切条）
+    let paperSiblings: PaperSiblingItem[] = [];
+    let prevSiblingUrl = '';
+    let nextSiblingUrl = '';
+    if (doc.kind === 'objective' && siblingDocs.length >= 2) {
+        const currentIdHex = doc._id.toHexString();
+        const sortedSiblings = [...siblingDocs].sort((a, b) => {
+            const numA = a.questionNumber || 0;
+            const numB = b.questionNumber || 0;
+            if (numA !== numB) return numA - numB;
+            return String(a.subKey || '').localeCompare(String(b.subKey || ''), 'en', { numeric: true });
+        });
+        paperSiblings = sortedSiblings.map((sib) => {
+            const sibId = sib._id.toHexString();
+            const meta = MISTAKE_STATUS_META[sib.status] || MISTAKE_STATUS_META.unmastered;
+            return {
+                id: sibId,
+                subKey: sib.subKey || '',
+                questionNumber: sib.questionNumber || 0,
+                questionPreview: formatCleanQuestionPreview(sib.questionPreview, sib.questionNumber),
+                status: sib.status,
+                statusLabel: meta.label,
+                statusTone: meta.tone,
+                detailUrl: `${viewerHandler.url('dtoj_study_mistake_detail', { id: sibId })}${uidQuery}`,
+                isCurrent: sibId === currentIdHex,
+            };
+        });
+        const curIdx = paperSiblings.findIndex((s) => s.isCurrent);
+        if (curIdx > 0) prevSiblingUrl = paperSiblings[curIdx - 1].detailUrl;
+        if (curIdx >= 0 && curIdx < paperSiblings.length - 1) nextSiblingUrl = paperSiblings[curIdx + 1].detailUrl;
+    }
+
     return {
         card,
         studentNote: doc.studentNote || '',
@@ -1696,6 +1784,9 @@ export async function getMistakeDetailView(
         verifiedAtText: formatStudyDateTime(doc.verifiedAt),
         allErrorReasons: ERROR_REASONS,
         allFolders,
+        paperSiblings,
+        prevSiblingUrl,
+        nextSiblingUrl,
     };
 }
 
@@ -1890,6 +1981,8 @@ export async function listTeacherWorkspaceData(
             };
         });
 
+        const itemSlug = pdoc?.pid || m.pid;
+        const itemTitle = pdoc?.title || `题目 #${m.pid}`;
         return {
             id: m._id.toHexString(),
             detailUrl: `${handler.url('dtoj_study_mistake_detail', { id: m._id.toHexString() })}?uid=${m.uid}`,
@@ -1901,12 +1994,13 @@ export async function listTeacherWorkspaceData(
             kind: m.kind,
             kindLabel: MISTAKE_KIND_LABELS[m.kind] || m.kind,
             pid: m.pid,
-            problemSlug: pdoc?.pid || m.pid,
-            problemTitle: pdoc?.title || `题目 #${m.pid}`,
-            problemUrl: handler.url('problem_detail', { pid: pdoc?.pid || m.pid }),
+            problemSlug: itemSlug,
+            problemTitle: itemTitle,
+            problemDisplayTitle: formatCleanProblemTitle(itemSlug, itemTitle),
+            problemUrl: handler.url('problem_detail', { pid: itemSlug }),
             subKey: m.subKey || '',
             questionNumber: m.questionNumber || 0,
-            questionPreview: m.questionPreview || '',
+            questionPreview: formatCleanQuestionPreview(m.questionPreview, m.questionNumber),
             wrongCount: m.wrongCount || 1,
             errorReasons: (m.errorReasons || []).map((k) => ERROR_REASON_MAP[k]).filter(Boolean),
             studentNote: m.studentNote || '',

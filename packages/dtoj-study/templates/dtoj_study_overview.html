@@ -332,15 +332,16 @@
 
 {# 底部：近期错题与待巩固队列 #}
 <section class="study-card" aria-label="近期错题与待巩固队列">
+  {% set queueEntries = recentEntries or [] %}
   <div class="study-card__head">
     <h2 class="study-card__title">
       近期错题与待巩固队列
-      <span class="study-badge study-badge--neutral">{{ (recentMistakes or []).length }}</span>
+      <span class="study-badge study-badge--neutral">{{ queueEntries.length if queueEntries.length else (recentMistakes or []).length }}</span>
     </h2>
     <a class="study-link" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看全部错题 →</a>
   </div>
 
-  {% if recentMistakes and recentMistakes.length %}
+  {% if queueEntries.length or (recentMistakes and recentMistakes.length) %}
   <div class="dtoj-table-scroll">
     <table class="study-table">
       <thead>
@@ -355,7 +356,81 @@
         </tr>
       </thead>
       <tbody>
-        {% for item in recentMistakes %}
+        {% for entry in queueEntries %}
+        {% if entry.entryType == 'paper' and entry.paper %}
+        {% set paper = entry.paper %}
+        <tr>
+          <td>
+            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
+              <span class="study-badge study-badge--kind-objective">理论试卷</span>
+              <span class="study-card__sub">共错 {{ paper.totalCount }} 题</span>
+            </div>
+          </td>
+          <td style="min-width:240px;">
+            <div>
+              <a class="study-title-link" href="{{ paper.primaryDetailUrl }}">{{ paper.problemDisplayTitle }}</a>
+              {% if paper.difficultyText %}
+              <span class="study-chip" style="margin-left:4px;">{{ paper.difficultyText }}</span>
+              {% endif %}
+            </div>
+            <div class="study-sub-pills" style="margin-top:5px;">
+              {% for sub in paper.subItems %}
+                {% if loop.index0 < 8 %}
+                {% set subNo = sub.questionNumber or sub.subKey %}
+                <a class="study-sub-pill study-sub-pill--{{ sub.statusTone }}" style="padding:1px 7px; font-size:11.5px;" href="{{ sub.detailUrl }}" title="{% if subNo %}第 {{ subNo }} 小题{% else %}整卷记录{% endif %}（{{ sub.statusLabel }}）">{% if subNo %}#{{ subNo }}{% else %}整卷{% endif %}</a>
+                {% endif %}
+              {% endfor %}
+              {% if paper.subItems.length > 8 %}
+              <span class="study-card__sub">+{{ paper.subItems.length - 8 }} 题</span>
+              {% endif %}
+            </div>
+          </td>
+          <td>
+            {% if paper.errorReasons and paper.errorReasons.length %}
+            <div class="study-chips">
+              {% for r in paper.errorReasons %}
+              <span class="study-chip study-chip--reason">{{ r.shortLabel or r.label }}</span>
+              {% endfor %}
+            </div>
+            {% else %}
+            <span class="study-card__sub">待归因</span>
+            {% endif %}
+          </td>
+          <td>
+            <div class="study-chips">
+              {% for fam in (paper.tagFamilies or []) %}
+                {% if loop.index0 < 3 %}
+                <span class="study-chip">{{ fam.label }}</span>
+                {% endif %}
+              {% endfor %}
+              {% for lv in (paper.gespLevels or []) %}
+              <span class="study-chip study-chip--gesp">{{ lv }}</span>
+              {% endfor %}
+              {% if (not paper.tagFamilies or not paper.tagFamilies.length) and (not paper.gespLevels or not paper.gespLevels.length) %}
+              <span class="study-card__sub">—</span>
+              {% endif %}
+            </div>
+          </td>
+          <td>
+            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
+              <span class="study-badge study-badge--{{ paper.statusTone }}">{{ paper.statusLabel }}</span>
+              <span class="study-card__sub">累计错 {{ paper.totalWrongCount }} 次</span>
+            </div>
+          </td>
+          <td>
+            <span class="study-card__sub">
+              {% if paper.unmasteredCount > 0 %}待订正 {{ paper.unmasteredCount }} 题{% else %}已订正{% endif %}
+            </span>
+          </td>
+          <td style="text-align:right; white-space:nowrap;">
+            <div style="display:inline-flex; gap:6px; align-items:center;">
+              <a class="study-btn study-btn--primary study-btn--sm" href="{{ paper.primaryDetailUrl }}">进入首道</a>
+              <a class="study-btn study-btn--sm" href="{{ paper.problemUrl }}">去原卷</a>
+            </div>
+          </td>
+        </tr>
+        {% elif entry.single %}
+        {% set item = entry.single %}
         {% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
         <tr>
           <td>
@@ -366,7 +441,7 @@
           </td>
           <td style="min-width:220px;">
             <div>
-              <a class="study-title-link" href="{{ itemDetailUrl }}">{{ item.problemSlug }} · {{ item.problemTitle }}</a>
+              <a class="study-title-link" href="{{ itemDetailUrl }}">{{ item.problemDisplayTitle or (item.problemSlug ~ ' · ' ~ item.problemTitle) }}</a>
               {% if item.difficultyText %}
               <span class="study-chip" style="margin-left:4px;">{{ item.difficultyText }}</span>
               {% endif %}
@@ -432,6 +507,7 @@
             </div>
           </td>
         </tr>
+        {% endif %}
         {% endfor %}
       </tbody>
     </table>

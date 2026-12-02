@@ -99,9 +99,103 @@
 
 {# Tab 1: 待验收掌握队列 #}
 {% if curTab == 'pending' %}
-  {% if pendingItems and pendingItems.length %}
+  {% set tPendingEntries = pendingEntries or [] %}
+  {% if tPendingEntries.length %}
   <section class="study-mistake-list" aria-label="待验收掌握队列">
-    {% for item in pendingItems %}
+    {% for entry in tPendingEntries %}
+    {% if entry.entryType == 'paper' and entry.paper %}
+    {% set paper = entry.paper %}
+    <article class="study-mistake-item study-paper-card">
+      <div class="study-mistake-item__top">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <strong style="font-size:14.5px; color:var(--study-ink);">{{ paper.studentName }}</strong>
+          <span class="study-card__sub">({{ paper.studentUname }})</span>
+          {% for gn in (paper.groupNames or []) %}
+          <span class="study-chip study-chip--folder">{{ gn }}</span>
+          {% endfor %}
+          <a class="study-link" style="font-size:12.5px;" href="{{ paper.studentStudyUrl }}">查看该生工作台 ↗</a>
+        </div>
+        <span class="study-card__sub">提交于 {{ paper.updatedAtText }}</span>
+      </div>
+
+      <div class="study-mistake-item__main">
+        <div class="study-mistake-item__title-row">
+          <span class="study-badge study-badge--pending-review">待验收</span>
+          <span class="study-badge study-badge--kind-objective">理论试卷</span>
+          <span class="study-badge study-badge--accent">共 {{ paper.totalCount }} 题</span>
+          <a class="study-title-link study-mistake-item__title" href="{{ paper.problemUrl }}">
+            {{ paper.problemDisplayTitle }}
+          </a>
+          <span class="study-chip">累计错 {{ paper.totalWrongCount }} 次</span>
+        </div>
+      </div>
+
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <span style="font-size:12px; font-weight:700; color:var(--study-muted);">待验收小题：</span>
+        <div class="study-sub-pills">
+          {% for sub in paper.subItems %}
+          {% set subNo = sub.questionNumber or sub.subKey %}
+          <a class="study-sub-pill study-sub-pill--pending-review" href="{{ sub.detailUrl }}" title="{% if subNo %}第 {{ subNo }} 小题{% else %}整卷记录{% endif %}{% if sub.questionPreview %}：{{ sub.questionPreview }}{% endif %}">
+            {% if subNo %}#{{ subNo }}{% else %}整卷{% endif %}
+          </a>
+          {% endfor %}
+        </div>
+      </div>
+
+      <details class="study-paper-expand">
+        <summary class="study-paper-expand__summary">
+          <span><span class="study-paper-expand__chevron" aria-hidden="true">▸</span>展开查看本卷 {{ paper.totalCount }} 道待验收小题详情</span>
+        </summary>
+        <div class="study-paper-sublist">
+          {% for sub in paper.subItems %}
+          {% set subNo = sub.questionNumber or sub.subKey %}
+          <div class="study-paper-subrow">
+            <div class="study-paper-subrow__main">
+              <span class="study-paper-subrow__num">{% if subNo %}第 {{ subNo }} 小题{% else %}整卷记录{% endif %}</span>
+              <span class="study-paper-subrow__preview" title="{{ sub.questionPreview }}">{{ sub.questionPreview or '点击查看小题详情' }}</span>
+            </div>
+            <div class="study-paper-subrow__actions">
+              <a class="study-btn study-btn--accent-soft study-btn--sm" style="height:26px; padding:0 8px; font-size:11.5px;" href="{{ sub.detailUrl }}">单题详情</a>
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+      </details>
+
+      {% if paper.errorReasons and paper.errorReasons.length %}
+      <div class="study-chips">
+        {% for r in paper.errorReasons %}
+        <span class="study-chip study-chip--reason">{{ r.shortLabel or r.label }}</span>
+        {% endfor %}
+      </div>
+      {% endif %}
+
+      <div class="study-mistake-item__foot" style="align-items:flex-start;">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <form method="post" action="{{ url('dtoj_study_mistake_verify_batch') }}" class="study-inline-form">
+            <input type="hidden" name="ids" value="{{ paper.itemIdsCsv }}">
+            <input type="hidden" name="decision" value="confirm">
+            <button type="submit" class="study-btn study-btn--success study-btn--sm">✓ 确认本卷全部 {{ paper.totalCount }} 题已掌握</button>
+          </form>
+
+          <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ paper.primaryDetailUrl }}">查看首道详情</a>
+        </div>
+
+        <details class="study-reject-details" style="flex:1; min-width:220px; max-width:520px;">
+          <summary class="study-btn study-btn--danger study-btn--sm" style="margin-left:auto;">整卷打回重练</summary>
+          <form method="post" action="{{ url('dtoj_study_mistake_verify_batch') }}" class="study-reject-box">
+            <input type="hidden" name="ids" value="{{ paper.itemIdsCsv }}">
+            <input type="hidden" name="decision" value="reject">
+            <textarea name="note" rows="2" class="study-textarea" placeholder="填写整卷打回理由或复习建议（可选）"></textarea>
+            <div style="display:flex; justify-content:flex-end;">
+              <button type="submit" class="study-btn study-btn--danger study-btn--sm" style="height:32px;">确认打回全部 {{ paper.totalCount }} 题</button>
+            </div>
+          </form>
+        </details>
+      </div>
+    </article>
+    {% elif entry.single %}
+    {% set item = entry.single %}
     {% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
     <article class="study-mistake-item">
       <div class="study-mistake-item__top">
@@ -121,7 +215,7 @@
           <span class="study-badge study-badge--pending-review">待验收</span>
           <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
           <a class="study-title-link study-mistake-item__title" href="{{ item.problemUrl }}">
-            {{ item.problemSlug }} · {{ item.problemTitle }}
+            {{ item.problemDisplayTitle or (item.problemSlug ~ ' · ' ~ item.problemTitle) }}
           </a>
           <span class="study-chip">错 {{ item.wrongCount }} 次</span>
         </div>
@@ -187,6 +281,7 @@
         </details>
       </div>
     </article>
+    {% endif %}
     {% endfor %}
   </section>
   {% else %}

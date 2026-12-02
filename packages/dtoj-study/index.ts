@@ -27,7 +27,7 @@ import {
     listUserReports,
     saveReportTeacherRemark,
 } from './reportStore';
-import { groupMistakes } from './rules';
+import { collapseObjectivePapers, collapseTeacherPendingByPaper, groupMistakes } from './rules';
 import {
     activateArchivedPlan,
     applyTemplateToGroups,
@@ -54,6 +54,7 @@ import {
     ensureUserBackfill,
     getMistakeDetailView,
     getMistakeDoc,
+    getMistakeDocsByIds,
     getProblemWidgetData,
     getTeacherManagedStudents,
     getUserMistakesAndMeta,
@@ -64,6 +65,7 @@ import {
     updateConsolidationPids,
     updateStudentAnnotation,
     userInAnyGroup,
+    verifyMistakeBatch,
     verifyMistakeMastery,
 } from './store';
 import {
@@ -104,6 +106,8 @@ const FLASH_OK_MAP: Record<string, string> = {
     consolidation_updated: '已更新该错题的迁移巩固题。',
     verified_confirm: '已确认掌握，错题进入已掌握状态。',
     verified_reject: '已打回至待巩固状态，并更新了迁移巩固题。',
+    verified_batch_confirm: '已批量确认本卷全部待验收错题为已掌握。',
+    verified_batch_reject: '已批量打回本卷错题至待巩固状态。',
     backfill_done: '历史错题扫描已完成。',
     plan_saved: '学习规划已保存并生效。',
     plan_activated: '已切换到该历史规划。',
@@ -404,10 +408,12 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
 
         const shell = buildShell('overview', target, data.counts, data.backfillInfo, teacherPending);
         const activeCards = data.cards.filter((c) => !c.archived);
-        const recentMistakes = [
+        const recentCandidates = [
             ...activeCards.filter((c) => c.status !== 'mastered'),
             ...activeCards.filter((c) => c.status === 'mastered'),
-        ].slice(0, 8);
+        ];
+        const recentEntries = collapseObjectivePapers(recentCandidates).slice(0, 8);
+        const recentMistakes = recentCandidates.slice(0, 8);
         const overviewBase = this.url('dtoj_study');
         const teacherSwitchOptions = (managed?.students || []).map((s) => ({
             uid: s.uid,
@@ -423,6 +429,7 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             shell,
             stats: data.stats,
             planSummary,
+            recentEntries,
             recentMistakes,
             teacherSwitchOptions,
             flashOk,
@@ -476,7 +483,16 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             return true;
         });
 
-        const groups = view === 'list' ? [] : groupMistakes(filtered, view);
+        const entries = view === 'list' ? collapseObjectivePapers(filtered) : [];
+        const groups = view === 'list'
+            ? []
+            : groupMistakes(filtered, view).map((g) => ({
+                ...g,
+                entries: collapseObjectivePapers(g.items),
+            }));
+        const totalEntries = view === 'list'
+            ? entries.length
+            : groups.reduce((acc, g) => acc + g.entries.length, 0);
 
         // 从当前用户的活跃错题汇总可选知识点族列表（带计数）
         const familyMap = new Map<string, { id: string; value: string; label: string; count: number }>();
@@ -509,10 +525,12 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             pageName: 'dtoj_study_mistakes',
             shell,
             cards: filtered,
+            entries,
             groups,
             filters,
             filterOptions,
             totalMatched: filtered.length,
+            totalEntries,
             flashOk,
             flashErr,
         });
@@ -795,6 +813,56 @@ class DtojStudyMistakeVerifyHandler extends DtojPageHandler {
     }
 }
 
+/** 9a. 教师按理论试卷批量验收 `/study/mistakes/verify-batch` */
+class DtojStudyMistakeVerifyBatchHandler extends DtojPageHandler {
+    async post(domainId: string) {
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const rawIds = Array.isArray(body.ids)
+            ? body.ids.map((x) => String(x || ''))
+            : String(body.ids ?? '').split(/[,，\s]+/);
+        const seen = new Set<string>();
+        const objectIds: ObjectId[] = [];
+        for (const raw of rawIds) {
+            const hex = raw.trim();
+            if (!hex || seen.has(hex) || !ObjectId.isValid(hex)) continue;
+            seen.add(hex);
+            objectIds.push(new ObjectId(hex));
+            if (objectIds.length >= 100) break;
+        }
+
+        const defaultRedirect = this.url('dtoj_study_teacher');
+        const redirectTarget = clip(body.redirect, 400) || defaultRedirect;
+        if (!objectIds.length) {
+            this.response.redirect = withQueryParams(redirectTarget, { err: 'invalid_params' });
+            return;
+        }
+
+        const docs = await getMistakeDocsByIds(domainId, objectIds);
+        if (!docs.length) {
+            this.response.redirect = withQueryParams(redirectTarget, { err: 'not_found' });
+            return;
+        }
+
+        const distinctUids = [...new Set(docs.map((d) => d.uid))];
+        for (const uid of distinctUids) {
+            const allowed = await canActAsTeacherFor(domainId, this.user, uid);
+            if (!allowed) throw new ForbiddenError();
+        }
+
+        const decision = body.decision === 'reject' ? 'reject' : 'confirm';
+        try {
+            await verifyMistakeBatch(domainId, docs.map((d) => d._id), this.user._id, decision, {
+                note: String(body.note ?? ''),
+            });
+            this.response.redirect = withQueryParams(redirectTarget, {
+                ok: decision === 'confirm' ? 'verified_batch_confirm' : 'verified_batch_reject',
+            });
+        } catch {
+            this.response.redirect = withQueryParams(redirectTarget, { err: 'action_failed' });
+        }
+    }
+}
+
 /** 9b. 单题 AI 启发式错因诊断 `/study/mistakes/:id/ai-diagnose` */
 class DtojStudyMistakeAiDiagnoseHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
@@ -898,6 +966,8 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
         const shell = buildShell('teacher', selfTarget, ownMeta.counts, ownMeta.backfillInfo, totalTeacherPending);
         const { flashOk, flashErr } = readFlashMessages(this);
 
+        const pendingEntries = collapseTeacherPendingByPaper(workspace.pendingItems);
+
         this.view('dtoj_study_teacher', {
             pageName: 'dtoj_study_teacher',
             shell,
@@ -906,6 +976,7 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
             searchQ,
             groupOptions: workspace.groupOptions,
             pendingItems: workspace.pendingItems,
+            pendingEntries,
             studentRows,
             summary: workspace.summary,
             templates,
@@ -1358,6 +1429,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_mistakes', '/study/mistakes', DtojStudyMistakesHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_toggle', '/study/mistakes/toggle', DtojStudyMistakeToggleHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_backfill', '/study/mistakes/backfill', DtojStudyBackfillHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_verify_batch', '/study/mistakes/verify-batch', DtojStudyMistakeVerifyBatchHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_annotate', '/study/mistakes/:id/annotate', DtojStudyMistakeAnnotateHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_teacher_note', '/study/mistakes/:id/teacher-note', DtojStudyMistakeTeacherNoteHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_consolidation', '/study/mistakes/:id/consolidation', DtojStudyMistakeConsolidationHandler, PRIV.PRIV_USER_PROFILE);

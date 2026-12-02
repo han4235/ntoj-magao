@@ -12,7 +12,7 @@
       <div class="study-mistake-item__title-row">
         <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
         <a class="study-title-link study-mistake-item__title" href="{{ itemDetailUrl }}">
-          {{ item.problemSlug }} · {{ item.problemTitle }}
+          {{ item.problemDisplayTitle or (item.problemSlug ~ ' · ' ~ item.problemTitle) }}
         </a>
         {% if item.difficultyText %}
         <span class="study-chip">{{ item.difficultyText }}</span>
@@ -106,11 +106,124 @@
 </article>
 {% endmacro %}
 
+{% macro render_paper_card(paper, shell) %}
+<article class="study-mistake-item study-paper-card">
+  <div class="study-mistake-item__top">
+    <div class="study-mistake-item__main">
+      <div class="study-mistake-item__title-row">
+        <span class="study-badge study-badge--kind-objective">理论试卷</span>
+        <a class="study-title-link study-mistake-item__title" href="{{ paper.primaryDetailUrl }}">
+          {{ paper.problemDisplayTitle }}
+        </a>
+        {% if paper.difficultyText %}
+        <span class="study-chip">{{ paper.difficultyText }}</span>
+        {% endif %}
+        <span class="study-chip">{{ paper.sourceLabel }}</span>
+      </div>
+    </div>
+
+    <div class="study-mistake-item__right">
+      <span class="study-badge study-badge--{{ paper.statusTone }}">{{ paper.statusLabel }}</span>
+      <span class="study-badge study-badge--accent">共错 {{ paper.totalCount }} 题</span>
+    </div>
+  </div>
+
+  {# 本卷错题小题号状态胶囊（点击直达对应小题详情） #}
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span style="font-size:12px; font-weight:700; color:var(--study-muted); white-space:nowrap;">错题小题：</span>
+    <div class="study-sub-pills">
+      {% for sub in paper.subItems %}
+      {% set subNo = sub.questionNumber or sub.subKey %}
+      <a
+        class="study-sub-pill study-sub-pill--{{ sub.statusTone }}"
+        href="{{ sub.detailUrl }}"
+        title="{% if subNo %}第 {{ subNo }} 小题{% else %}整卷记录{% endif %}（{{ sub.statusLabel }}）{% if sub.questionPreview %}：{{ sub.questionPreview }}{% endif %}"
+      >
+        {% if subNo %}#{{ subNo }}{% else %}整卷{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+    {% if paper.unmasteredCount > 0 and paper.masteredCount > 0 %}
+    <span class="study-card__sub" style="margin-left:auto;">未掌握 {{ paper.unmasteredCount }} · 已掌握 {{ paper.masteredCount }}</span>
+    {% endif %}
+  </div>
+
+  {# 可折叠本卷小题明细 #}
+  <details class="study-paper-expand">
+    <summary class="study-paper-expand__summary">
+      <span><span class="study-paper-expand__chevron" aria-hidden="true">▸</span>展开本卷 {{ paper.totalCount }} 道错题预览与单独操作</span>
+      <span class="study-card__sub">点击题号胶囊也可直达</span>
+    </summary>
+    <div class="study-paper-sublist">
+      {% for sub in paper.subItems %}
+      {% set subNo = sub.questionNumber or sub.subKey %}
+      <div class="study-paper-subrow">
+        <div class="study-paper-subrow__main">
+          <span class="study-paper-subrow__num">{% if subNo %}第 {{ subNo }} 小题{% else %}整卷记录{% endif %}</span>
+          <span class="study-badge study-badge--{{ sub.statusTone }}" style="font-size:11px; padding:1px 7px;">{{ sub.statusLabel }}</span>
+          <span class="study-paper-subrow__preview" title="{{ sub.questionPreview }}">{{ sub.questionPreview or '查看小题题面与解析' }}</span>
+        </div>
+        <div class="study-paper-subrow__actions">
+          <a class="study-btn study-btn--accent-soft study-btn--sm" style="height:26px; padding:0 8px; font-size:11.5px;" href="{{ sub.detailUrl }}">详情批注</a>
+          {% if shell.isSelf or shell.isTeacherViewer %}
+          <form method="post" action="{{ url('dtoj_study_mistake_toggle') }}" class="study-inline-form">
+            <input type="hidden" name="id" value="{{ sub.id }}">
+            <input type="hidden" name="pid" value="{{ sub.pid }}">
+            {% if sub.subKey %}<input type="hidden" name="subKey" value="{{ sub.subKey }}">{% endif %}
+            <input type="hidden" name="mistakeKey" value="{{ sub.mistakeKey }}">
+            <input type="hidden" name="action" value="{{ 'restore' if sub.archived else 'archive' }}">
+            {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+            <button type="submit" class="study-btn study-btn--ghost study-btn--sm" style="height:26px; padding:0 6px; font-size:11.5px;">{{ '恢复' if sub.archived else '移出' }}</button>
+          </form>
+          {% endif %}
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+
+  {% if (paper.tagFamilies and paper.tagFamilies.length) or (paper.gespLevels and paper.gespLevels.length) or (paper.errorReasons and paper.errorReasons.length) or (paper.folders and paper.folders.length) %}
+  <div class="study-chips">
+    {% for fam in (paper.tagFamilies or []) %}
+    <span class="study-chip">{{ fam.label }}</span>
+    {% endfor %}
+    {% for lv in (paper.gespLevels or []) %}
+    <span class="study-chip study-chip--gesp">{{ lv }}</span>
+    {% endfor %}
+    {% for r in (paper.errorReasons or []) %}
+    <span class="study-chip study-chip--reason" title="{{ r.hint or r.label }}">{{ r.shortLabel or r.label }}</span>
+    {% endfor %}
+    {% for fl in (paper.folders or []) %}
+    <span class="study-chip study-chip--folder"># {{ fl }}</span>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="study-mistake-item__foot">
+    <div class="study-mistake-item__meta">
+      <span>本卷累计错误 <strong>{{ paper.totalWrongCount }}</strong> 次</span>
+      <span>更新于 {{ paper.updatedAtText }}</span>
+    </div>
+
+    <div class="study-mistake-item__actions">
+      <a class="study-btn study-btn--primary study-btn--sm" href="{{ paper.primaryDetailUrl }}">进入首道错题</a>
+      <a class="study-btn study-btn--sm" href="{{ paper.problemUrl }}">去原卷重测</a>
+    </div>
+  </div>
+</article>
+{% endmacro %}
+
 <header class="study-page-header">
   <div>
     <h1 class="study-page-header__title">
       {% if shell.isSelf %}错题本{% else %}{{ shell.targetName }} 的错题本{% endif %}
-      <span class="study-badge study-badge--neutral" style="vertical-align:middle; margin-left:6px;">{{ totalMatched or 0 }} 条</span>
+      <span class="study-badge study-badge--neutral" style="vertical-align:middle; margin-left:6px;">
+        {% if totalEntries is defined and totalEntries != totalMatched %}
+          {{ totalEntries }} 项 · 含 {{ totalMatched or 0 }} 道错题
+        {% else %}
+          {{ totalMatched or 0 }} 条
+        {% endif %}
+      </span>
     </h1>
     <p class="study-page-header__sub">支持按考点、错因、考级级别自动归拢，逐题完成「原题订正 → 迁移巩固 → 验收掌握」闭环。</p>
   </div>
@@ -254,7 +367,17 @@
 
 {# 主体内容区：列表视图或折叠归拢视图 #}
 {% if activeView == 'list' %}
-  {% if cards and cards.length %}
+  {% if entries and entries.length %}
+  <section class="study-mistake-list" aria-label="错题列表">
+    {% for entry in entries %}
+      {% if entry.entryType == 'paper' and entry.paper %}
+        {{ render_paper_card(entry.paper, shell) }}
+      {% elif entry.single %}
+        {{ render_mistake_card(entry.single, shell) }}
+      {% endif %}
+    {% endfor %}
+  </section>
+  {% elif cards and cards.length %}
   <section class="study-mistake-list" aria-label="错题列表">
     {% for item in cards %}
     {{ render_mistake_card(item, shell) }}
@@ -298,9 +421,19 @@
         </span>
       </summary>
       <div class="study-group__body">
-        {% for item in gItems %}
-        {{ render_mistake_card(item, shell) }}
-        {% endfor %}
+        {% if group.entries and group.entries.length %}
+          {% for entry in group.entries %}
+            {% if entry.entryType == 'paper' and entry.paper %}
+              {{ render_paper_card(entry.paper, shell) }}
+            {% elif entry.single %}
+              {{ render_mistake_card(entry.single, shell) }}
+            {% endif %}
+          {% endfor %}
+        {% else %}
+          {% for item in gItems %}
+          {{ render_mistake_card(item, shell) }}
+          {% endfor %}
+        {% endif %}
       </div>
     </details>
     {% endfor %}

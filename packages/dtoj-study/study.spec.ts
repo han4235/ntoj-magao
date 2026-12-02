@@ -2,11 +2,15 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { STATUS } from '@hydrooj/common';
 import {
+    collapseObjectivePapers,
+    collapseTeacherPendingByPaper,
     computeOverviewStats,
     computeStatusAfterConsolidationAttempt,
     computeStatusAfterOwnAttempt,
     extractObjectiveMistakes,
     extractProblemMeta,
+    formatCleanProblemTitle,
+    formatCleanQuestionPreview,
     formatObjectiveAnswer,
     groupMistakes,
     inferProblemLanguageTrack,
@@ -20,7 +24,7 @@ import {
     summarizeFailedCases,
 } from './rules';
 import { ERROR_REASON_MAP } from './types';
-import type { MistakeCardView, MistakeStatus, StudyMistakeDoc } from './types';
+import type { MistakeCardView, MistakeStatus, StudyMistakeDoc, TeacherPendingItem } from './types';
 
 function makeMistake(overrides: Partial<StudyMistakeDoc> = {}): StudyMistakeDoc {
     const now = new Date('2026-12-02T04:00:00Z');
@@ -609,5 +613,154 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.equal(isLanguageCompatibleCandidate('python', pyIntro), true);
         assert.equal(isLanguageCompatibleCandidate('python', turtleWork), false);
         assert.equal(isLanguageCompatibleCandidate('python', scratchWork), false);
+    });
+
+    it('cleans auto-generated hwpaper slugs and duplicated question number prefixes', () => {
+        assert.equal(
+            formatCleanProblemTitle('hwpaper6af5ccf8d5fb0e3c9ea4643017e2073905', '韩老师 · 数制表示与计算机编码（理论试卷）'),
+            '韩老师 · 数制表示与计算机编码（理论试卷）',
+        );
+        assert.equal(
+            formatCleanProblemTitle('hwq991q17', 'GESP一级模拟卷'),
+            'GESP一级模拟卷',
+        );
+        assert.equal(
+            formatCleanProblemTitle('ait7a1fd2', 'C++ 一级 2026 年 06 月'),
+            'C++ 一级 2026 年 06 月',
+        );
+        assert.equal(
+            formatCleanProblemTitle('P1014', '与圆相关的计算'),
+            'P1014 · 与圆相关的计算',
+        );
+        assert.equal(
+            formatCleanProblemTitle('3941', '渡荆门送别'),
+            '3941 · 渡荆门送别',
+        );
+        assert.equal(
+            formatCleanQuestionPreview('第6题 在一个特定的计算机系统中，假如 unsigned int', 6),
+            '在一个特定的计算机系统中，假如 unsigned int',
+        );
+        assert.equal(
+            formatCleanQuestionPreview('第 11 小题：计算机中的 2 KB 等于多少 bit', 11),
+            '计算机中的 2 KB 等于多少 bit',
+        );
+        assert.equal(
+            formatCleanQuestionPreview('Question 3. Which expression is true?', 3),
+            'Which expression is true?',
+        );
+        assert.equal(
+            formatCleanQuestionPreview('第1题 在 C++ 中，变量名可以数字开头', 16),
+            '在 C++ 中，变量名可以数字开头',
+        );
+    });
+
+    it('collapses >=2 same-paper objective mistakes into one paper card while preserving single items and order', () => {
+        const cards: MistakeCardView[] = [
+            makeCard({
+                id: 'obj-11',
+                detailUrl: '/study/mistakes/obj-11',
+                kind: 'objective',
+                pid: 500,
+                problemSlug: 'hwpaper6af5ccf8d5fb0e3c9ea4643017e2073905',
+                problemTitle: '数制表示与计算机编码（理论试卷）',
+                subKey: '11',
+                questionNumber: 11,
+                status: 'mastered',
+                wrongCount: 1,
+                updatedAtText: '2026-11-20 20:35',
+            }),
+            makeCard({
+                id: 'code-1',
+                kind: 'code',
+                pid: 3941,
+                problemSlug: '3941',
+                problemTitle: '渡荆门送别',
+                status: 'consolidating',
+                updatedAtText: '2026-11-20 20:33',
+            }),
+            makeCard({
+                id: 'obj-6',
+                detailUrl: '/study/mistakes/obj-6',
+                kind: 'objective',
+                pid: 500,
+                problemSlug: 'hwpaper6af5ccf8d5fb0e3c9ea4643017e2073905',
+                problemTitle: '数制表示与计算机编码（理论试卷）',
+                subKey: '6',
+                questionNumber: 6,
+                status: 'unmastered',
+                wrongCount: 2,
+                updatedAtText: '2026-11-20 20:32',
+            }),
+            makeCard({
+                id: 'obj-single',
+                kind: 'objective',
+                pid: 501,
+                problemSlug: 'hwq991q17',
+                problemTitle: '单题理论测试',
+                subKey: '1',
+                questionNumber: 1,
+                status: 'unmastered',
+            }),
+        ];
+
+        const entries = collapseObjectivePapers(cards);
+        assert.equal(entries.length, 3);
+        assert.equal(entries[0].entryType, 'paper');
+        assert.equal(entries[0].paper?.pid, 500);
+        assert.equal(entries[0].paper?.problemDisplayTitle, '数制表示与计算机编码（理论试卷）');
+        assert.equal(entries[0].paper?.totalCount, 2);
+        assert.equal(entries[0].paper?.unmasteredCount, 1);
+        assert.equal(entries[0].paper?.masteredCount, 1);
+        assert.equal(entries[0].paper?.status, 'unmastered');
+        assert.equal(entries[0].paper?.totalWrongCount, 3);
+        assert.deepEqual(entries[0].paper?.subItems.map((s) => s.questionNumber), [6, 11]);
+        assert.equal(entries[0].paper?.primaryDetailUrl, '/study/mistakes/obj-6');
+
+        assert.equal(entries[1].entryType, 'single');
+        assert.equal(entries[1].single?.id, 'code-1');
+
+        assert.equal(entries[2].entryType, 'single');
+        assert.equal(entries[2].single?.id, 'obj-single');
+    });
+
+    it('collapses teacher pending objective items per (studentUid, pid) for batch verification', () => {
+        const basePending = (overrides: Partial<TeacherPendingItem>): TeacherPendingItem => ({
+            id: 'p1',
+            detailUrl: '/study/mistakes/p1?uid=16',
+            studentUid: 16,
+            studentName: '韩家成',
+            studentUname: 'hjc',
+            studentStudyUrl: '/study?uid=16',
+            groupNames: ['GESP三级班'],
+            kind: 'objective',
+            kindLabel: '理论题',
+            pid: 500,
+            problemSlug: 'hwpaper6af5ccf8d5fb0e3c9ea4643017e2073905',
+            problemTitle: '数制表示（理论试卷）',
+            problemUrl: '/p/hwpaper6af5ccf8d5fb0e3c9ea4643017e2073905',
+            subKey: '1',
+            questionNumber: 1,
+            questionPreview: '题干',
+            wrongCount: 1,
+            errorReasons: [],
+            studentNote: '',
+            passedConsolidations: [],
+            updatedAtText: '2026-11-20 20:32',
+            ...overrides,
+        });
+
+        const entries = collapseTeacherPendingByPaper([
+            basePending({ id: 'm11', subKey: '11', questionNumber: 11 }),
+            basePending({ id: 'm6', subKey: '6', questionNumber: 6 }),
+            basePending({ id: 'other-stu', studentUid: 17, studentName: '王同学', subKey: '6', questionNumber: 6 }),
+        ]);
+
+        assert.equal(entries.length, 2);
+        assert.equal(entries[0].entryType, 'paper');
+        assert.equal(entries[0].paper?.studentUid, 16);
+        assert.deepEqual(entries[0].paper?.itemIds, ['m6', 'm11']);
+        assert.equal(entries[0].paper?.itemIdsCsv, 'm6,m11');
+        assert.equal(entries[1].entryType, 'single');
+        assert.equal(entries[1].single?.id, 'other-stu');
     });
 });

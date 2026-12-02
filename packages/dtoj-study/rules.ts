@@ -6,19 +6,26 @@ import { chapterGespLevel, gesp1TheoryTopics, gespLevelLabel } from '../dtoj-tra
 import {
     ERROR_REASON_MAP,
     MISTAKE_KIND_LABELS,
+    MISTAKE_STATUS_META,
     tagFamilyLabel,
 } from './types';
 import type {
     DistributionBar,
     ErrorReasonKey,
+    ErrorReasonOption,
     ExtractedObjectiveResult,
     MistakeCardView,
+    MistakeDisplayEntry,
     MistakeKind,
+    MistakePaperGroupView,
     MistakeStatus,
     ObjectiveSubMistake,
     ProblemStudyMeta,
     StudyMistakeDoc,
     StudyOverviewStats,
+    TeacherPendingDisplayEntry,
+    TeacherPendingItem,
+    TeacherPendingPaperGroupView,
     WeakTopicRow,
     WeeklyTrendPoint,
 } from './types';
@@ -794,4 +801,205 @@ export function isLanguageCompatibleCandidate(
     }
     // Python 体系排除纯 C++ 竞赛专有题，保留 Python 与通用算法题
     return track !== 'cpp';
+}
+
+const AUTO_GENERATED_SLUG_RE = /^(?:hwpaper[0-9a-f]{12,}|hwq\d+q\d+|paper[0-9a-f]{16,}|ait[0-9a-f]{6,})$/i;
+
+/** 清洗题目展示标题：自动生成的超长 hwpaper/hwq/ait 随机 slug 不拼接前缀，保留常规题号（如 P1014 · 标题）。 */
+export function formatCleanProblemTitle(slug: string | number | undefined, title: string | undefined): string {
+    const cleanTitle = String(title || '').trim();
+    const cleanSlug = String(slug ?? '').trim();
+    if (!cleanTitle) return cleanSlug || '未命名题目';
+    if (!cleanSlug || AUTO_GENERATED_SLUG_RE.test(cleanSlug)) return cleanTitle;
+    if (cleanTitle.startsWith(cleanSlug)) return cleanTitle;
+    return `${cleanSlug} · ${cleanTitle}`;
+}
+
+/** 清洗理论小题预览文本，去除与「第 N 小题：」重复的前导题号（含判断题重新从第1题编号的情况）。 */
+export function formatCleanQuestionPreview(preview: string | undefined, _questionNumber?: number): string {
+    let text = String(preview || '').replace(/\s+/g, ' ').trim();
+    if (!text) return '';
+    const leadingRe = /^(?:第\s*\d+\s*小?题|(?:Question|Q)\s*\d+)\s*[：:.、)）\-]?\s*/i;
+    text = text.replace(leadingRe, '').trim();
+    return text;
+}
+
+function compareSubQuestionOrder(
+    a: { questionNumber: number; subKey: string },
+    b: { questionNumber: number; subKey: string },
+): number {
+    const numA = a.questionNumber || 0;
+    const numB = b.questionNumber || 0;
+    if (numA !== numB) return numA - numB;
+    return String(a.subKey || '').localeCompare(String(b.subKey || ''), 'en', { numeric: true });
+}
+
+/** 将同一张理论试卷（kind='objective' 且 pid 相同，>=2 道小题）收合为 1 张试卷卡，保留原列表顺序与单题独立记录。 */
+export function collapseObjectivePapers(cards: MistakeCardView[]): MistakeDisplayEntry[] {
+    if (!Array.isArray(cards) || !cards.length) return [];
+
+    const byPid = new Map<number, MistakeCardView[]>();
+    for (const card of cards) {
+        if (card.kind !== 'objective') continue;
+        const list = byPid.get(card.pid);
+        if (list) list.push(card);
+        else byPid.set(card.pid, [card]);
+    }
+
+    const emittedPids = new Set<number>();
+    const entries: MistakeDisplayEntry[] = [];
+
+    for (const card of cards) {
+        if (card.kind !== 'objective') {
+            entries.push({ entryType: 'single', single: card });
+            continue;
+        }
+        const group = byPid.get(card.pid) || [];
+        if (group.length < 2) {
+            entries.push({ entryType: 'single', single: card });
+            continue;
+        }
+        if (emittedPids.has(card.pid)) continue;
+        emittedPids.add(card.pid);
+
+        const subItems = [...group].sort(compareSubQuestionOrder);
+        let unmasteredCount = 0;
+        let consolidatingCount = 0;
+        let pendingReviewCount = 0;
+        let masteredCount = 0;
+        let totalWrongCount = 0;
+
+        const tagMap = new Map<string, { id: string; label: string }>();
+        const gespSet = new Set<string>();
+        const reasonMap = new Map<string, ErrorReasonOption>();
+        const folderSet = new Set<string>();
+
+        for (const item of subItems) {
+            if (item.status === 'unmastered') unmasteredCount += 1;
+            else if (item.status === 'consolidating') consolidatingCount += 1;
+            else if (item.status === 'pending_review') pendingReviewCount += 1;
+            else if (item.status === 'mastered') masteredCount += 1;
+
+            totalWrongCount += item.wrongCount || 1;
+            for (const tag of item.tagFamilies || []) {
+                if (tag?.id && !tagMap.has(tag.id)) tagMap.set(tag.id, tag);
+            }
+            for (const lv of item.gespLevels || []) {
+                if (lv) gespSet.add(lv);
+            }
+            for (const r of item.errorReasons || []) {
+                if (r?.key && !reasonMap.has(r.key)) reasonMap.set(r.key, r);
+            }
+            for (const f of item.folders || []) {
+                if (f) folderSet.add(f);
+            }
+        }
+
+        const dominantStatus: MistakeStatus = unmasteredCount > 0
+            ? 'unmastered'
+            : consolidatingCount > 0
+                ? 'consolidating'
+                : pendingReviewCount > 0
+                    ? 'pending_review'
+                    : 'mastered';
+        const statusMeta = MISTAKE_STATUS_META[dominantStatus];
+        const firstUnfinished = subItems.find((s) => s.status !== 'mastered') || subItems[0];
+
+        const paper: MistakePaperGroupView = {
+            pid: card.pid,
+            problemSlug: card.problemSlug,
+            problemTitle: card.problemTitle,
+            problemDisplayTitle: card.problemDisplayTitle || formatCleanProblemTitle(card.problemSlug, card.problemTitle),
+            problemUrl: card.problemUrl,
+            difficulty: card.difficulty,
+            difficultyText: card.difficultyText,
+            source: card.source,
+            sourceLabel: card.sourceLabel,
+            status: dominantStatus,
+            statusLabel: statusMeta.label,
+            statusTone: statusMeta.tone,
+            totalCount: subItems.length,
+            unmasteredCount,
+            consolidatingCount,
+            pendingReviewCount,
+            masteredCount,
+            totalWrongCount,
+            tagFamilies: [...tagMap.values()].slice(0, 6),
+            gespLevels: [...gespSet].slice(0, 4),
+            errorReasons: [...reasonMap.values()].slice(0, 3),
+            folders: [...folderSet].slice(0, 5),
+            updatedAtText: card.updatedAtText,
+            primaryDetailUrl: firstUnfinished.detailUrl,
+            subItems,
+        };
+        entries.push({ entryType: 'paper', paper });
+    }
+
+    return entries;
+}
+
+/** 将教师待验收队列中同一学生同一理论试卷（>=2 道待验收小题）收合为 1 张整卷验收卡。 */
+export function collapseTeacherPendingByPaper(items: TeacherPendingItem[]): TeacherPendingDisplayEntry[] {
+    if (!Array.isArray(items) || !items.length) return [];
+
+    const byKey = new Map<string, TeacherPendingItem[]>();
+    for (const item of items) {
+        if (item.kind !== 'objective') continue;
+        const key = `${item.studentUid}:${item.pid}`;
+        const list = byKey.get(key);
+        if (list) list.push(item);
+        else byKey.set(key, [item]);
+    }
+
+    const emitted = new Set<string>();
+    const entries: TeacherPendingDisplayEntry[] = [];
+
+    for (const item of items) {
+        if (item.kind !== 'objective') {
+            entries.push({ entryType: 'single', single: item });
+            continue;
+        }
+        const key = `${item.studentUid}:${item.pid}`;
+        const group = byKey.get(key) || [];
+        if (group.length < 2) {
+            entries.push({ entryType: 'single', single: item });
+            continue;
+        }
+        if (emitted.has(key)) continue;
+        emitted.add(key);
+
+        const subItems = [...group].sort(compareSubQuestionOrder);
+        const reasonMap = new Map<string, ErrorReasonOption>();
+        let totalWrongCount = 0;
+        for (const sub of subItems) {
+            totalWrongCount += sub.wrongCount || 1;
+            for (const r of sub.errorReasons || []) {
+                if (r?.key && !reasonMap.has(r.key)) reasonMap.set(r.key, r);
+            }
+        }
+        const itemIds = subItems.map((s) => s.id);
+        const paper: TeacherPendingPaperGroupView = {
+            studentUid: item.studentUid,
+            studentName: item.studentName,
+            studentUname: item.studentUname,
+            studentStudyUrl: item.studentStudyUrl,
+            groupNames: item.groupNames,
+            pid: item.pid,
+            problemSlug: item.problemSlug,
+            problemTitle: item.problemTitle,
+            problemDisplayTitle: item.problemDisplayTitle || formatCleanProblemTitle(item.problemSlug, item.problemTitle),
+            problemUrl: item.problemUrl,
+            totalCount: subItems.length,
+            totalWrongCount,
+            itemIds,
+            itemIdsCsv: itemIds.join(','),
+            errorReasons: [...reasonMap.values()].slice(0, 3),
+            updatedAtText: item.updatedAtText,
+            primaryDetailUrl: subItems[0].detailUrl,
+            subItems,
+        };
+        entries.push({ entryType: 'paper', paper });
+    }
+
+    return entries;
 }

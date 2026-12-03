@@ -383,7 +383,7 @@ export async function upsertApiItems(
 export async function cleanupApiItems(
     domainId: string,
     config: ShopConfig,
-    isBlacklisted: (text: string) => boolean,
+    isBlacklisted: (text: string, category?: string) => boolean,
     ttlDays = 7,
 ): Promise<number> {
     await ensureIndexes();
@@ -407,7 +407,7 @@ export async function cleanupApiItems(
             || doc.price < tier!.minPrice
             || doc.price > tier!.maxPrice
         );
-        const blacklisted = isBlacklisted(String(doc.title || ''));
+        const blacklisted = isBlacklisted(String(doc.title || ''), String(doc.category || ''));
         if (expired || invalidSlot || outOfPrice || blacklisted) {
             staleIds.push(doc._id);
         }

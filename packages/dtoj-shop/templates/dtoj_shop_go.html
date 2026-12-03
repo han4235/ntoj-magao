@@ -1,0 +1,124 @@
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .shop-go-wrap {
+    max-width: 560px; margin: 28px auto; padding: 26px 24px;
+    background: #fff; border: 1px solid var(--line); border-radius: 18px;
+    box-shadow: 0 10px 30px rgba(15, 23, 42, 0.06);
+  }
+  .shop-go-head { display: flex; gap: 14px; align-items: center; padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+  .shop-go-thumb {
+    width: 72px; height: 72px; border-radius: 10px; object-fit: cover;
+    background: #f4f6f8; flex-shrink: 0; border: 1px solid var(--line);
+  }
+  .shop-go-title { margin: 0 0 6px; font-size: 15px; font-weight: 700; color: var(--ink); line-height: 1.4; }
+  .shop-go-price-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .shop-go-price { font-size: 18px; font-weight: 800; color: #dc2626; }
+  .shop-go-coupon {
+    padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700;
+    background: #fef2f2; color: #dc2626; border: 1px solid #fecaca;
+  }
+  .shop-go-qr-box { text-align: center; padding: 22px 12px 16px; }
+  .shop-go-qr-img {
+    width: 220px; height: 220px; padding: 10px; border-radius: 14px;
+    border: 1px solid var(--line); background: #fff; display: inline-block;
+  }
+  .shop-go-tip { margin: 12px 0 0; font-size: 14px; font-weight: 700; color: var(--ink); }
+  .shop-go-subtip { margin: 4px 0 0; font-size: 12px; color: var(--muted); }
+  .shop-go-tkl {
+    margin: 14px 0; padding: 12px 14px; border-radius: 12px;
+    background: #f8fafc; border: 1px dashed #cbd5e1;
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  }
+  .shop-go-tkl code {
+    font-size: 13px; color: #0f172a; word-break: break-all; background: none; padding: 0;
+  }
+  .shop-go-actions {
+    display: flex; gap: 10px; justify-content: center; flex-wrap: wrap;
+    padding-top: 14px; border-top: 1px solid var(--line);
+  }
+  .shop-go-btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 8px 16px; border-radius: 10px; border: 1px solid var(--line);
+    background: #fff; color: var(--ink); font-size: 13px; font-weight: 600;
+    text-decoration: none; cursor: pointer;
+  }
+  .shop-go-btn:hover { border-color: var(--brand); color: var(--brand); }
+  .shop-go-btn--primary { background: #ff5000; border-color: #ff5000; color: #fff; }
+  .shop-go-btn--primary:hover { background: #e04600; color: #fff; }
+</style>
+
+<div class="dtoj-root">
+  <div class="dtoj-wrap">
+    <div class="shop-go-wrap">
+      <div class="shop-go-head">
+        {% if itemImage %}
+        <img class="shop-go-thumb" src="{{ itemImage }}" alt="" referrerpolicy="no-referrer">
+        {% endif %}
+        <div>
+          <h1 class="shop-go-title">{{ itemTitle }}</h1>
+          <div class="shop-go-price-row">
+            {% if itemPrice %}<span class="shop-go-price">券后参考价 ¥{{ itemPrice }}</span>{% endif %}
+            {% if couponInfo %}<span class="shop-go-coupon">{{ couponInfo }}</span>{% elif couponAmount and couponAmount > 0 %}<span class="shop-go-coupon">券省 ¥{{ couponAmount }}</span>{% endif %}
+          </div>
+        </div>
+      </div>
+
+      <div class="shop-go-qr-box">
+        {% if qrDataUrl %}
+        <img class="shop-go-qr-img" src="{{ qrDataUrl }}" alt="手机淘宝扫码领券二维码">
+        {% endif %}
+        <p class="shop-go-tip">打开「手机淘宝 App」扫一扫，直接领券按券后价下单</p>
+        <p class="shop-go-subtip">淘宝隐藏优惠券仅支持在手机淘宝内领取和结算</p>
+      </div>
+
+      {% if tkl %}
+      <div class="shop-go-tkl">
+        <code id="shop-go-tkl-text">{{ tkl }}</code>
+        <button type="button" class="shop-go-btn shop-go-btn--primary" id="shop-go-copy-tkl">复制淘口令</button>
+      </div>
+      {% endif %}
+
+      <div class="shop-go-actions">
+        <button type="button" class="shop-go-btn" id="shop-go-copy-url" data-url="{{ couponUrl }}">复制领券链接</button>
+        <a class="shop-go-btn" href="{{ directPcUrl }}" target="_blank" rel="noopener noreferrer">电脑查看原商品页 ↗</a>
+        <a class="shop-go-btn" href="{{ couponUrl }}" target="_blank" rel="noopener noreferrer">打开领券页 ↗</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  function copyText(text, btn, okLabel) {
+    var orig = btn.textContent;
+    function done() {
+      btn.textContent = okLabel;
+      setTimeout(function () { btn.textContent = orig; }, 1800);
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(done).catch(function () {
+        window.prompt('请手动复制：', text);
+      });
+    } else {
+      window.prompt('请手动复制：', text);
+    }
+  }
+
+  var tklBtn = document.getElementById('shop-go-copy-tkl');
+  var tklEl = document.getElementById('shop-go-tkl-text');
+  if (tklBtn && tklEl) {
+    tklBtn.addEventListener('click', function () {
+      copyText(tklEl.textContent || '', tklBtn, '已复制，打开淘宝即可');
+    });
+  }
+  var urlBtn = document.getElementById('shop-go-copy-url');
+  if (urlBtn) {
+    urlBtn.addEventListener('click', function () {
+      copyText(urlBtn.dataset.url || '', urlBtn, '已复制领券链接');
+    });
+  }
+})();
+</script>
+{% endblock %}

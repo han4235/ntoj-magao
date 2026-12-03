@@ -29,7 +29,7 @@ import {
 import {
     registerProductSyncJob,
     resetAndSyncShopProducts,
-    resolveCouponPurchaseUrl,
+    resolveCouponPurchase,
     syncShopProducts,
 } from './provider';
 import {
@@ -721,7 +721,16 @@ class DtojShopGoHandler extends DtojDataHandler {
         const shopUrl = this.url('dtoj_shop');
 
         const config = await loadShopConfig(domainId);
-        let target: { platform: 'jd' | 'taobao'; externalId?: string; link: string; couponUrl?: string } | null = null;
+        let target: {
+            platform: 'jd' | 'taobao';
+            externalId?: string;
+            link: string;
+            couponUrl?: string;
+            title?: string;
+            price?: number;
+            image?: string;
+            couponAmount?: number;
+        } | null = null;
 
         if (claimId) {
             const claim = await getShopClaimById(domainId, claimId);
@@ -733,11 +742,18 @@ class DtojShopGoHandler extends DtojDataHandler {
                         externalId: linkedItem.externalId,
                         link: linkedItem.link,
                         couponUrl: linkedItem.couponUrl,
+                        title: linkedItem.title,
+                        price: linkedItem.price,
+                        image: linkedItem.image,
+                        couponAmount: linkedItem.couponAmount,
                     };
                 } else if (claim.itemSnapshot?.link) {
                     target = {
                         platform: claim.itemSnapshot.platform,
                         link: claim.itemSnapshot.link,
+                        title: claim.itemSnapshot.title,
+                        price: claim.itemSnapshot.price,
+                        image: claim.itemSnapshot.image,
                     };
                 }
             }
@@ -749,6 +765,10 @@ class DtojShopGoHandler extends DtojDataHandler {
                     externalId: item.externalId,
                     link: item.link,
                     couponUrl: item.couponUrl,
+                    title: item.title,
+                    price: item.price,
+                    image: item.image,
+                    couponAmount: item.couponAmount,
                 };
             }
         }
@@ -758,8 +778,38 @@ class DtojShopGoHandler extends DtojDataHandler {
             return;
         }
 
-        const finalUrl = await resolveCouponPurchaseUrl(config.provider, target);
-        this.response.redirect = finalUrl || target.link || shopUrl;
+        const resolved = await resolveCouponPurchase(config.provider, target);
+        const ua = String(this.request.headers?.['user-agent'] || '');
+        const isMobile = /Mobile|Android|iPhone|iPad|iPod|MicroMessenger/i.test(ua);
+
+        if (resolved.isTaobaoCoupon && !isMobile) {
+            let qrDataUrl = '';
+            try {
+                // eslint-disable-next-line global-require, @typescript-eslint/no-var-requires
+                const QRCode = require('qrcode');
+                qrDataUrl = await QRCode.toDataURL(resolved.url, { width: 240, margin: 1 });
+            } catch {
+                qrDataUrl = '';
+            }
+            const directPcUrl = target.externalId && /^\d+$/.test(target.externalId)
+                ? `https://item.taobao.com/item.htm?id=${target.externalId}`
+                : (resolved.fallbackUrl || target.link);
+            this.view('dtoj_shop_go', {
+                pageName: 'dtoj_shop_go',
+                itemTitle: target.title || '淘宝商品',
+                itemPrice: target.price,
+                itemImage: target.image || '',
+                couponAmount: target.couponAmount || 0,
+                couponInfo: resolved.couponInfo || '',
+                couponUrl: resolved.url,
+                directPcUrl,
+                tkl: resolved.tkl || '',
+                qrDataUrl,
+            });
+            return;
+        }
+
+        this.response.redirect = resolved.url || target.link || shopUrl;
     }
 }
 
@@ -776,6 +826,7 @@ class DtojCardHandler extends DtojPlaceHandler {
 const titles = {
     dtoj_place: '说明',
     dtoj_shop: '神秘商店',
+    dtoj_shop_go: '扫码领券下单',
     dtoj_shop_edit: '配置商店橱窗',
     dtoj_shop_claims: '发奖核销台',
     dtoj_theme: '主题商店',

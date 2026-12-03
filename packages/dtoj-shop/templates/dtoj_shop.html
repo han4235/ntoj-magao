@@ -156,6 +156,7 @@
   .shop-card__price { font-size: 16px; font-weight: 800; color: #dc2626; font-variant-numeric: tabular-nums; }
   .shop-card__sales { font-size: 11px; color: var(--muted); }
   .shop-card__actions { display: flex; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); align-items: center; }
+  .shop-card__body > .shop-card__actions:nth-child(2) { margin-top: auto; }
   .shop-card__actions > * { flex: 1; text-align: center; }
   .shop-card__lock {
     display: inline-flex; align-items: center; justify-content: center;
@@ -257,7 +258,7 @@
           <div>
             <div class="shop-award-item__meta">
               <strong>{{ award.month }}</strong> 月度 RP 增量榜 <strong>第 {{ award.rank }} 名</strong>
-              · 可任选「<strong>{{ award.tierName }}</strong>」档位礼物（¥{{ award.minPrice }}–{{ award.maxPrice }}）
+              · 可任选「<strong>{{ award.tierName }}</strong>」档位礼物{% if showPriceInfo %}（¥{{ award.minPrice }}–{{ award.maxPrice }}）{% endif %}
             </div>
             <div class="shop-award-item__exp">有效截止：{{ award.expiresAtText }}（逾期资格自动失效）</div>
           </div>
@@ -299,7 +300,7 @@
                   <td><span class="shop-rank-badge shop-rank-badge--{{ a.rank }}">#{{ a.rank }}</span></td>
                   <td><a href="{{ url('user_detail', { uid: a.uid }) }}">{{ a.uname }}</a></td>
                   <td class="shop-rp-delta">+{{ a.rpDelta }}</td>
-                  <td>{{ a.tierName }}（¥{{ a.minPrice }}–{{ a.maxPrice }}）</td>
+                  <td>{{ a.tierName }}{% if showPriceInfo %}（¥{{ a.minPrice }}–{{ a.maxPrice }}）{% endif %}</td>
                   <td><span class="shop-status shop-status--{{ a.status }}">{{ a.statusLabel }}</span></td>
                 </tr>
                 {% endfor %}
@@ -367,7 +368,7 @@
           <div class="shop-tabs" role="tablist">
             {% for tier in tiers %}
             <button type="button" class="shop-tab{% if loop.first %} is-active{% endif %} js-tier-tab" data-tier-id="{{ tier.id }}">
-              {{ tier.name }}（¥{{ tier.minPrice }}–{{ tier.maxPrice }}）
+              {{ tier.name }}{% if showPriceInfo %}（¥{{ tier.minPrice }}–{{ tier.maxPrice }}）{% endif %}
               <span class="shop-tab__badge">{{ tier.uniqueCount }}</span>
               {% if tier.hasNew %}<span class="shop-new-dot" title="近 48 小时有新商品上线"></span>{% endif %}
               {% if tier.claimAward %}<span class="shop-tab__badge shop-tab__badge--eligible">可申领</span>{% endif %}
@@ -387,7 +388,7 @@
           </div>
           {% endif %}
           {% if tier.hasLowerTier %}
-          <p class="shop-tier-hint" style="margin:0 0 14px;font-size:12px;color:var(--muted);">提示：获得本档位资格的同学，也可切换右侧低价档位挑选益智潮玩、零食与更多好物。</p>
+          <p class="shop-tier-hint" style="margin:0 0 14px;font-size:12px;color:var(--muted);">提示：获得本档位资格的同学，也可切换右侧其他档位挑选益智潮玩、零食与更多好物。</p>
           {% endif %}
 
           {% if tier.items.length %}
@@ -397,7 +398,11 @@
               <div class="shop-card__media">
                 <img class="shop-card__img" src="{{ item.image }}" alt="{{ item.title }}" loading="lazy" referrerpolicy="no-referrer">
                 <div class="shop-card__badges">
+                  {% if showPriceInfo %}
                   <span class="shop-badge shop-badge--{{ item.platform }}">{% if item.platform == 'jd' %}京东{% else %}淘宝{% endif %}</span>
+                  {% else %}
+                  <span></span>
+                  {% endif %}
                   <span class="js-right-badges" style="display:inline-flex;gap:4px;">
                     {% if item.isNew %}<span class="shop-badge shop-badge--new">上新</span>{% endif %}
                     {% if item.pinned %}<span class="shop-badge shop-badge--pin js-pin-badge">置顶推荐</span>{% endif %}
@@ -422,12 +427,16 @@
               </div>
               <div class="shop-card__body">
                 <h3 class="shop-card__title" title="{{ item.title }}">{{ item.title }}</h3>
+                {% if showPriceInfo %}
                 <div class="shop-card__meta">
                   <span class="shop-card__price">¥{{ item.price }}</span>
                   {% if item.salesText %}<span class="shop-card__sales">月销 {{ item.salesText }}</span>{% endif %}
                 </div>
+                {% endif %}
                 <div class="shop-card__actions">
+                  {% if showPriceInfo and item.link %}
                   <a class="shop-btn shop-btn--sm" href="{{ item.link }}" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                  {% endif %}
                   {% if tier.claimAward %}
                   <button
                     type="button"
@@ -435,7 +444,7 @@
                     data-award-id="{{ tier.claimAward._id }}"
                     data-item-id="{{ item._id }}"
                     data-item-title="{{ item.title }}"
-                    data-item-price="{{ item.price }}"
+                    {% if showPriceInfo %}data-item-price="{{ item.price }}"{% endif %}
                     data-tier-name="{{ tier.name }}"
                   >申领此礼物</button>
                   {% else %}
@@ -466,7 +475,7 @@
               <tr>
                 <th>获奖月份</th>
                 <th>申领礼物</th>
-                <th>参考价</th>
+                {% if showPriceInfo %}<th>参考价</th>{% endif %}
                 <th>备注信息</th>
                 <th>状态</th>
                 <th>快递 / 发放信息</th>
@@ -478,8 +487,8 @@
               {% for c in myClaims %}
               <tr>
                 <td>{{ c.month }}</td>
-                <td><a href="{{ c.itemLink }}" target="_blank" rel="noopener noreferrer">{{ c.itemTitle }} ↗</a></td>
-                <td>¥{{ c.itemPrice }}</td>
+                <td>{% if showPriceInfo and c.itemLink %}<a href="{{ c.itemLink }}" target="_blank" rel="noopener noreferrer">{{ c.itemTitle }} ↗</a>{% else %}{{ c.itemTitle }}{% endif %}</td>
+                {% if showPriceInfo %}<td>¥{{ c.itemPrice }}</td>{% endif %}
                 <td>{{ c.studentNote or '—' }}</td>
                 <td><span class="shop-status shop-status--{{ c.status }}">{{ c.statusLabel }}</span></td>
                 <td>{{ c.trackingNo or c.adminNote or '等待处理' }}</td>
@@ -689,7 +698,8 @@
     btn.addEventListener('click', function () {
       awardInput.value = btn.dataset.awardId || '';
       itemInput.value = btn.dataset.itemId || '';
-      summary.textContent = '档位：' + (btn.dataset.tierName || '') + ' ｜ 礼物：' + (btn.dataset.itemTitle || '') + '（¥' + (btn.dataset.itemPrice || '') + '）';
+      var pricePart = btn.dataset.itemPrice ? ('（¥' + btn.dataset.itemPrice + '）') : '';
+      summary.textContent = '档位：' + (btn.dataset.tierName || '') + ' ｜ 礼物：' + (btn.dataset.itemTitle || '') + pricePart;
       noteInput.value = '';
       modal.classList.add('is-open');
       noteInput.focus();

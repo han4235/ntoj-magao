@@ -1,5 +1,6 @@
 import { Context, PERM, PRIV } from 'hydrooj';
 import { DtojDataHandler, DtojPageHandler } from 'dtoj-ui';
+import { canManageGroups } from '../dtoj-ui/userGroups';
 import { places } from './data';
 import {
     getDefaultShopTiers,
@@ -246,8 +247,10 @@ class DtojShopHandler extends DtojPageHandler {
         }
 
         const canEdit = this.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
+        const isStaff = canEdit || canManageGroups(this.user);
         const query = (this.request.query || {}) as Record<string, unknown>;
         const isPreviewMode = Boolean(canEdit && query.preview_award === '1');
+        const showPriceInfo = isStaff && !isPreviewMode;
         const firstTier = config.tiers[0];
         const displayAwards = isPreviewMode
             ? [{
@@ -280,15 +283,15 @@ class DtojShopHandler extends DtojPageHandler {
                     return {
                         _id: String(it._id),
                         title: it.title,
-                        price: it.price,
+                        price: showPriceInfo ? it.price : null,
                         image: it.image,
-                        link: it.link,
+                        link: showPriceInfo ? it.link : '',
                         platform: it.platform,
                         category: it.category,
                         pinned: it.pinned,
                         isNew: createdMs > newCutoffMs,
-                        salesText: formatSales(it.sales),
-                        dedupKey: it.externalId || it.link || it.title,
+                        salesText: showPriceInfo ? formatSales(it.sales) : '',
+                        dedupKey: it.externalId || (showPriceInfo ? it.link : '') || it.title || String(it._id),
                     };
                 });
             const uniqueCount = new Set(tierItems.map((it) => it.dedupKey)).size;
@@ -316,10 +319,16 @@ class DtojShopHandler extends DtojPageHandler {
             : (FLASH_SUCCESS_MAP[clip(query.ok, 30)] || '');
         const flashError = FLASH_ERROR_MAP[clip(query.err, 30)] || '';
 
+        const myClaimsView = myClaims.map((c) => {
+            const view = formatClaimView(c);
+            return showPriceInfo ? view : { ...view, itemPrice: null, itemLink: '' };
+        });
+
         this.view('dtoj_shop', {
             ...base,
             pageName: 'dtoj_shop',
             canEdit,
+            showPriceInfo,
             isPreviewMode,
             maxAwardRank,
             currentUid,
@@ -330,7 +339,7 @@ class DtojShopHandler extends DtojPageHandler {
             mySprint,
             availableAwards: displayAwards,
             tiers: tiersView,
-            myClaims: myClaims.map(formatClaimView),
+            myClaims: myClaimsView,
             flashSuccess,
             flashError,
         });

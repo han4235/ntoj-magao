@@ -263,7 +263,7 @@
           <div>
             <div class="shop-award-item__meta">
               <strong>{{ award.month }}</strong> 月度 RP 增量榜 <strong>第 {{ award.rank }} 名</strong>
-              · 可任选「<strong>{{ award.tierName }}</strong>」档位礼物{% if showPriceInfo %}（¥{{ award.minPrice }}–{{ award.maxPrice }}）{% endif %}
+              · 可任选「<strong>{{ award.tierName }}</strong>」档位礼物
             </div>
             <div class="shop-award-item__exp">有效截止：{{ award.expiresAtText }}（逾期资格自动失效）</div>
           </div>
@@ -305,7 +305,7 @@
                   <td><span class="shop-rank-badge shop-rank-badge--{{ a.rank }}">#{{ a.rank }}</span></td>
                   <td><a href="{{ url('user_detail', { uid: a.uid }) }}">{{ a.uname }}</a></td>
                   <td class="shop-rp-delta">+{{ a.rpDelta }}</td>
-                  <td>{{ a.tierName }}{% if showPriceInfo %}（¥{{ a.minPrice }}–{{ a.maxPrice }}）{% endif %}</td>
+                  <td>{{ a.tierName }}</td>
                   <td><span class="shop-status shop-status--{{ a.status }}">{{ a.statusLabel }}</span></td>
                 </tr>
                 {% endfor %}
@@ -373,7 +373,7 @@
           <div class="shop-tabs" role="tablist">
             {% for tier in tiers %}
             <button type="button" class="shop-tab{% if loop.first %} is-active{% endif %} js-tier-tab" data-tier-id="{{ tier.id }}">
-              {{ tier.name }}{% if showPriceInfo %}（¥{{ tier.minPrice }}–{{ tier.maxPrice }}）{% endif %}
+              {{ tier.name }}
               <span class="shop-tab__badge">{{ tier.uniqueCount }}</span>
               {% if tier.hasNew %}<span class="shop-new-dot" title="近 48 小时有新商品上线"></span>{% endif %}
               {% if tier.claimAward %}<span class="shop-tab__badge shop-tab__badge--eligible">可申领</span>{% endif %}

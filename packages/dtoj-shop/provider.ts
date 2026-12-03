@@ -31,6 +31,21 @@ const DAILY_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_MAX_ITEMS_PER_CATEGORY = 12;
 const UNLIMITED_FETCH_LIMIT = 100;
 
+const BOOK_BLOCK_RE = /(教辅|练习册|同步练习|口算|应用题|试卷|测试卷|真题卷|黄冈|五三|53天天练|必刷题|实验班|学霸笔记|字帖|描红|控笔|练字|教材全解|课堂笔记|寒假作业|暑假作业|默写|0到3岁|0-3岁|1-3岁|0-6岁|2-4岁|3-6岁|一岁|二岁|三岁|早教|蒙氏|启蒙绘本|幼儿美绘本|点读版|撕不烂|翻翻书|洞洞书|触摸书|认知卡|识字卡|宝宝|婴幼儿|婴儿|新生儿|幼儿园小班|学前班|DeepSeek|ChatGPT|AI绘画|零基础学AI|少年学AI|从入门到精通|Python编程|C\+\+|Java编程|C语言|算法竞赛|编程入门|考公|公务员|考研|雅思|托福|四六级|会计|注会|法考|一建|二建|驾考|炒股|理财|股票|基金|职场|情商|口才|人性的弱点|鬼谷子|厚黑学|成功学|狼道|羊皮卷|赚钱|副业|耽美|腐漫|霸总|总裁|甜宠|言情|后宫|恐怖|惊悚|灵异|鬼故事|成人|18禁)/i;
+
+const BOOK_CATEGORY_QUERIES = [
+    '小学必读课外书',
+    '初中必读名著',
+    '四大名著',
+    '世界名著',
+    '鲁迅散文小说',
+    '老舍朱自清散文',
+    '青少年科普百科',
+    '意林读者杂志',
+    '三体科幻小说',
+    '半小时漫画',
+];
+
 const K12_BLACKLIST_RE = /(电饭煲|电饭锅|空气炸锅|炒锅|平底锅|油烟机|洗衣机|冰箱|空调|扫地|拖把|微波炉|破壁机|电热水壶|烧水壶|养生壶|插座|插线板|排插|内衣|秋衣|秋裤|保暖衣|文胸|内裤|袜子|拖鞋|睡衣|丝袜|女鞋|男鞋|中老年|送长辈|奶粉|纸尿裤|尿不湿|拉拉裤|新生儿|婴幼儿|婴儿|宝宝|满月|连体衣|哈衣|爬服|奶瓶|安抚奶嘴|卫生巾|护垫|烟|酒|茅台|白酒|啤酒|红酒|医药|保健品|褪黑素|钙片|鱼油|洗洁精|洗衣液|柔顺剂|洗发水|沐浴露|牙膏|抽纸|卷纸|卫生纸|垃圾袋|猫粮|狗粮|猫砂|宠物|生鲜|猪肉|牛肉|鸡蛋|大米|食用油|酱油|蚝油|调料|燕麦片|麦片|机油|轮胎|汽车|监控|摄像头)/i;
 
 const BLOCKED_CID1_NAMES = new Set<string>([
@@ -99,7 +114,8 @@ function matchesJdTaxonomy(keyword: string, row: any): boolean {
     }
 
     if (kw === '图书读物') {
-        return cid1 === '图书';
+        if (cid1 !== '图书') return false;
+        return !BOOK_BLOCK_RE.test(titleAndCid);
     }
 
     if (kw === '文具水杯') {
@@ -150,8 +166,11 @@ function buildRowHaystack(row: any): string {
     ].filter(Boolean).join(' ').toLowerCase();
 }
 
-export function isBlacklistedText(text: string): boolean {
-    return K12_BLACKLIST_RE.test(String(text || ''));
+export function isBlacklistedText(text: string, category?: string): boolean {
+    const s = String(text || '');
+    if (K12_BLACKLIST_RE.test(s)) return true;
+    if (category === '图书读物' && BOOK_BLOCK_RE.test(s)) return true;
+    return false;
 }
 
 function isBlacklistedRow(row: any): boolean {
@@ -426,6 +445,7 @@ export class JdUnionProvider implements ShopProductProvider {
 }
 
 const ZHETAOKE_CATEGORY_QUERIES: Record<string, string[]> = {
+    图书读物: BOOK_CATEGORY_QUERIES,
     运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
     益智潮玩: ['拼装积木', '磁力魔方', '盲盒手办', '毛绒公仔', '三丽鸥公仔', '咕卡手账', '拼图'],
 };
@@ -448,7 +468,7 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
 
         const kw = params.keyword.trim();
         const searchKeywords = ZHETAOKE_CATEGORY_QUERIES[kw] || [kw];
-        const filterByTaxonomy = kw === '运动户外' || kw === '益智潮玩';
+        const filterByTaxonomy = kw === '运动户外' || kw === '益智潮玩' || kw === '图书读物';
         const pageSize = 20;
         const maxPages = searchKeywords.length > 1
             ? 1
@@ -536,7 +556,7 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
 
 const ZHETAOKE_TAOBAO_CATEGORY_QUERIES: Record<string, string[]> = {
     外设数码: ['机械键盘', '无线鼠标', '蓝牙耳机', '护眼台灯'],
-    图书读物: ['青少年科普', '漫画书', '课外阅读名著', '编程入门'],
+    图书读物: BOOK_CATEGORY_QUERIES,
     文具水杯: ['学生文具礼盒', '保温杯', '笔袋', '中性笔'],
     益智潮玩: ['拼装积木', '磁力魔方', '盲盒手办', '毛绒公仔', '三丽鸥公仔', '咕卡手账', '拼图'],
     运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
@@ -557,6 +577,8 @@ function matchesTaobaoTaxonomy(keyword: string, row: any): boolean {
 
     if (kw === '外设数码') {
         if (/打印纸|复印纸|硒鼓|墨盒|监控|摄像头|安防|插座|插线板|路由器|贴膜|手机壳/.test(text)) return false;
+    } else if (kw === '图书读物') {
+        if (BOOK_BLOCK_RE.test(text)) return false;
     } else if (kw === '文具水杯') {
         if (/打印纸|复印纸|收银纸|热敏纸|酒具|电热水壶|烧水壶|养生壶|茶具|咖啡|一次性/.test(text)) return false;
     } else if (kw === '益智潮玩') {

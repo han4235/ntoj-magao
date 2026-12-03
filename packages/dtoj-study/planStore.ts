@@ -436,6 +436,7 @@ export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<R
         .limit(200)
         .toArray();
     const gespLevels = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
+    const pythonGespLevels = ['1', '2', '3', '4'] as const;
 
     const cppChapters = new Map<string, RoadmapChapterOption[]>();
     const cppTheory = new Map<string, RoadmapTheoryOption[]>();
@@ -444,6 +445,8 @@ export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<R
     for (const lv of gespLevels) {
         cppChapters.set(lv, []);
         cppTheory.set(lv, []);
+    }
+    for (const lv of pythonGespLevels) {
         pyChapters.set(lv, []);
         pyTheory.set(lv, []);
     }
@@ -528,7 +531,7 @@ export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<R
                     });
                 }
             }
-            for (const lv of gespLevels) {
+            for (const lv of pythonGespLevels) {
                 const cn = gespLevelCnMap[lv];
                 const re = new RegExp(`GESP\\s*(?:Python\\s*)?(?:${lv}|${cn})级理论`, 'i');
                 if (re.test(title)) {
@@ -599,7 +602,9 @@ export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<R
             totalCodeProblems: cCh.reduce((sum, ch) => sum + ch.problemCount, 0),
             totalTheoryProblems: cTh.reduce((sum, th) => sum + th.problemCount, 0),
         };
-
+    }
+    for (const lv of pythonGespLevels) {
+        const cn = gespLevelCnMap[lv] || lv;
         const pCh = pyChapters.get(lv) || [];
         const pTh = sortTheoryCourses(pyTheory.get(lv) || []);
         python[lv] = {

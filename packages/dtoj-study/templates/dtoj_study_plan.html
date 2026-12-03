@@ -605,7 +605,9 @@
     var lang = langSel ? langSel.value : 'cpp';
     var opts = (lang === 'scratch' && (track === 'GESP' || track === 'CIE'))
       ? SCRATCH_STAGE_LEVEL_OPTIONS
-      : (Array.isArray(levelMap[track]) ? levelMap[track] : []);
+      : (lang === 'python' && track === 'GESP' && Array.isArray(levelMap[track]))
+        ? levelMap[track].filter(function (o) { return ['1', '2', '3', '4'].indexOf(String(o.value)) !== -1; })
+        : (Array.isArray(levelMap[track]) ? levelMap[track] : []);
     if (!opts.length) return;
     levelSel.innerHTML = '';
     var matched = false;
@@ -1009,7 +1011,7 @@
           if (sectionHintEl) sectionHintEl.textContent = '与训练中心「Scratch 能力成长阶梯」同源，勾选本阶段模块与配套理论同步至考纲进度';
         } else if (lang === 'python') {
           if (sectionTitleEl) sectionTitleEl.textContent = '关联 Python GESP 备考路线图（章节与配套理论）';
-          if (sectionHintEl) sectionHintEl.textContent = '与训练中心「Python GESP 1~8 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';
+          if (sectionHintEl) sectionHintEl.textContent = '与训练中心「Python GESP 1~4 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';
         } else {
           if (sectionTitleEl) sectionTitleEl.textContent = '关联 GESP 备考路线图（章节与配套理论）';
           if (sectionHintEl) sectionHintEl.textContent = '与训练中心「GESP 1~8 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';

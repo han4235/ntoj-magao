@@ -529,7 +529,10 @@ class DtojTrainingHandler extends DtojDataHandler {
             : vocab.kinds;
         const direction = pick(queryOf(this, 'direction'), availableDirections, '');
         const kind = pick(queryOf(this, 'kind'), availableKinds, '');
-        const activeGesp = supportsGespRoadmap(language) ? pick(gesp || queryOf(this, 'gesp'), gespFilterKeys, '') : '';
+        const langGespFilterKeys: GespLevelKey[] = language === 'python'
+            ? ['1', '2', '3', '4']
+            : gespFilterKeys;
+        const activeGesp = supportsGespRoadmap(language) ? pick(gesp || queryOf(this, 'gesp'), langGespFilterKeys, '') : '';
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
@@ -588,7 +591,7 @@ class DtojTrainingHandler extends DtojDataHandler {
         }> = [];
         if (supportsGespRoadmap(language)) {
             const facetCounts: Record<string, number> = {};
-            for (const key of gespFilterKeys) facetCounts[key] = 0;
+            for (const key of langGespFilterKeys) facetCounts[key] = 0;
             for (const tdoc of searched) {
                 const summary = courseGespSummaryFor(tdoc, language);
                 gespSummaryById.set(courseId(tdoc), summary);
@@ -596,14 +599,16 @@ class DtojTrainingHandler extends DtojDataHandler {
                     if (facetCounts[lv] != null) facetCounts[lv] += 1;
                 }
             }
-            gespFacets = gespFilterKeys.map((key) => ({
+            gespFacets = langGespFilterKeys.map((key) => ({
                 key,
                 label: gespLevelLabel(key),
                 shortLabel: gespShortLabel(key),
                 count: facetCounts[key] || 0,
             }));
 
-            const roadmapLevels = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
+            const roadmapLevels = language === 'python'
+                ? (['1', '2', '3', '4'] as const)
+                : (['1', '2', '3', '4', '5', '6', '7', '8'] as const);
             const roadmapChaptersByLevel = new Map<string, Array<{
                 courseId: string,
                 courseTitle: string,
@@ -1009,7 +1014,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             gesp: activeGesp,
             gespFacets,
             gespRoadmap,
-            activeRoadmapLevel: /^[1-8]$/.test(activeGesp) ? activeGesp : '1',
+            activeRoadmapLevel: (language === 'python' ? /^[1-4]$/ : /^[1-8]$/).test(activeGesp) ? activeGesp : '1',
             scratchRoadmap,
             activeScratchStage,
             canReview: language === 'scratch' && this.user.hasPerm(PERM.PERM_EDIT_TRAINING),

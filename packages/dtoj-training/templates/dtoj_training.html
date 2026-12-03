@@ -1098,7 +1098,7 @@
       </section>
       {% if (language == 'cpp' or language == 'python') and gespRoadmap and gespRoadmap.length %}
       <section class="dtoj-train-block dtoj-gesp-roadmap" id="dtoj-gesp-roadmap">
-        <h2>GESP 1~8 级备考路线图</h2>
+        <h2>{% if language == 'python' %}GESP 1~4 级备考路线图{% else %}GESP 1~8 级备考路线图{% endif %}</h2>
         <p>按 2026 CCF GESP 考纲串联跨课核心编程章节与配套理论训练，点击直达对应章节。</p>
         <div class="dtoj-roadmap-box">
           <div class="dtoj-roadmap-tabs" role="tablist" aria-label="GESP 级别切换">

@@ -1068,6 +1068,7 @@ print('__TURTLE_SNAP__' + asciiJson({
 
 
 APPLY_PAYLOAD_JS = r"""
+(function () {
 const asciiJson = obj => JSON.stringify(obj).replace(/[^\x00-\x7f]/g, c => '\\u' + ('0000' + c.charCodeAt(0).toString(16)).slice(-4));
 const payload = __PAYLOAD__;
 const allowedNewCourseTitles = new Set(payload.allowedNewCourseTitles || []);
@@ -1079,6 +1080,11 @@ function hydrateAdditionalFiles(afList) {
   }));
 }
 
+// Allocate live non-colliding docIds right before insert (guards against concurrent problem imports)
+const liveMaxArr = db.document.find({domainId: 'system', docType: 10}, {docId: 1}).sort({docId: -1}).limit(1).toArray();
+let liveNextDocId = ((liveMaxArr[0] && Number(liveMaxArr[0].docId)) || 0) + 1;
+const docIdRemap = {};
+
 let problemsInserted = 0;
 for (const ins of (payload.problemInserts || [])) {
   if (!ins.pid || !String(ins.pid).startsWith('TURTLE-L')) {
@@ -1088,13 +1094,37 @@ for (const ins of (payload.problemInserts || [])) {
   if (existing) {
     throw new Error('Problem pid already exists before insert: ' + ins.pid);
   }
+  const plannedDocId = Number(ins.docId);
+  let targetDocId = plannedDocId;
+  if (targetDocId < liveNextDocId || db.document.findOne({domainId: 'system', docType: 10, docId: targetDocId})) {
+    while (db.document.findOne({domainId: 'system', docType: 10, docId: liveNextDocId})) {
+      liveNextDocId += 1;
+    }
+    targetDocId = liveNextDocId;
+    liveNextDocId += 1;
+  } else {
+    liveNextDocId = Math.max(liveNextDocId, targetDocId + 1);
+  }
+  if (targetDocId !== plannedDocId) {
+    docIdRemap[String(plannedDocId)] = targetDocId;
+  }
   const doc = Object.assign({}, ins, {
     domainId: 'system',
     docType: 10,
+    docId: targetDocId,
     additional_file: hydrateAdditionalFiles(ins.additional_file),
   });
   db.document.insertOne(doc);
   problemsInserted += 1;
+}
+
+function remapDag(dag) {
+  return (dag || []).map(node => Object.assign({}, node, {
+    pids: (node.pids || []).map(p => {
+      const mapped = docIdRemap[String(p)];
+      return mapped !== undefined ? mapped : Number(p);
+    }),
+  }));
 }
 
 let problemsUpdated = 0;
@@ -1124,10 +1154,15 @@ if ((payload.problemArchives || []).length) {
 
 let storageUpserted = 0;
 for (const st of (payload.storageUpserts || [])) {
+  let stPath = String(st.path || '');
+  const m = stPath.match(/^problem\/system\/(\d+)\/additional_file\/(.+)$/);
+  if (m && docIdRemap[m[1]] !== undefined) {
+    stPath = 'problem/system/' + docIdRemap[m[1]] + '/additional_file/' + m[2];
+  }
   // Soft-expire any prior active storage record for the same path with a different _id
   const expireAt = new Date(Date.now() + 7 * 24 * 3600 * 1000);
   db.storage.updateMany(
-    {path: st.path, autoDelete: null, _id: {$ne: st._id}},
+    {path: stPath, autoDelete: null, _id: {$ne: st._id}},
     {$set: {autoDelete: expireAt}}
   );
   db.storage.replaceOne(
@@ -1135,7 +1170,7 @@ for (const st of (payload.storageUpserts || [])) {
     {
       _id: st._id,
       meta: st.meta,
-      path: st.path,
+      path: stPath,
       size: Number(st.size),
       etag: st.etag,
       lastModified: new Date(st.lastModified),
@@ -1152,7 +1187,7 @@ for (const ins of (payload.courseInserts || [])) {
     throw new Error('Safety guard: refusing to insert non-Turtle course: ' + ins.title);
   }
   const oid = new ObjectId(ins._id);
-  const doc = Object.assign({}, ins, {_id: oid, docId: oid, domainId: 'system', docType: 40});
+  const doc = Object.assign({}, ins, {_id: oid, docId: oid, domainId: 'system', docType: 40, dag: remapDag(ins.dag)});
   db.document.insertOne(doc);
   coursesInserted += 1;
 }
@@ -1165,7 +1200,7 @@ for (const upd of (payload.courseUpdates || [])) {
   const oid = new ObjectId(upd._id);
   const r = db.document.updateOne(
     {_id: oid, domainId: 'system', docType: 40, 'dtoj.language': 'python', title: upd.title},
-    {$set: {content: upd.content, description: upd.description, dag: upd.dag, dtoj: upd.dtoj}}
+    {$set: {content: upd.content, description: upd.description, dag: remapDag(upd.dag), dtoj: upd.dtoj}}
   );
   coursesUpdated += r.modifiedCount || 0;
 }
@@ -1212,7 +1247,9 @@ print('__TURTLE_APPLY__' + asciiJson({
   coursesDeleted,
   statusCleaned,
   orderUpdated,
+  remappedCount: Object.keys(docIdRemap).length,
 }));
+})();
 """
 
 

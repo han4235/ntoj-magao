@@ -14,6 +14,13 @@ import {
 } from 'hydrooj';
 import { DtojPageHandler } from 'dtoj-ui';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
+import {
+    scheduleNotifyStudentBatchVerifyResult,
+    scheduleNotifyStudentCustomConsolidation,
+    scheduleNotifyStudentTeacherNote,
+    scheduleNotifyStudentVerifyResult,
+    setStudyNotifyContext,
+} from './notify';
 import { resolveReportPeriod } from './aiPrompts';
 import {
     deleteStudyReport,
@@ -859,6 +866,18 @@ class DtojStudyMistakeTeacherNoteHandler extends DtojPageHandler {
 
         try {
             await addTeacherNote(domainId, id, this.user._id, content);
+            if (doc.uid !== this.user._id) {
+                scheduleNotifyStudentTeacherNote({
+                    domainId,
+                    teacherUid: this.user._id,
+                    studentUid: doc.uid,
+                    mistakeId: id,
+                    pid: doc.pid,
+                    questionNumber: doc.questionNumber,
+                    subKey: doc.subKey,
+                    noteContent: content,
+                }, this.ctx);
+            }
             this.response.redirect = withQueryParams(detailUrl, { uid: uidParam, ok: 'teacher_note' });
         } catch (err) {
             logger.warn('addTeacherNote failed: %o', err);
@@ -894,6 +913,18 @@ class DtojStudyMistakeConsolidationHandler extends DtojPageHandler {
                 String(body.pids ?? body.customPids ?? ''),
                 isTeacher,
             );
+            if (mode === 'custom' && isTeacher && doc.uid !== this.user._id) {
+                scheduleNotifyStudentCustomConsolidation({
+                    domainId,
+                    teacherUid: this.user._id,
+                    studentUid: doc.uid,
+                    mistakeId: id,
+                    pid: doc.pid,
+                    questionNumber: doc.questionNumber,
+                    subKey: doc.subKey,
+                    assignedPids: res.pids,
+                }, this.ctx);
+            }
             const okKey = mode === 'custom'
                 ? 'consolidation_updated'
                 : res.exhausted
@@ -938,10 +969,24 @@ class DtojStudyMistakeVerifyHandler extends DtojPageHandler {
         const redirectTarget = clip(body.redirect, 400) || defaultRedirect;
 
         try {
+            const noteText = String(body.note ?? '');
             await verifyMistakeMastery(domainId, id, this.user._id, decision, {
-                note: String(body.note ?? ''),
+                note: noteText,
                 customPids: String(body.pids ?? body.customPids ?? ''),
             });
+            if (isTeacher && doc.uid !== this.user._id) {
+                scheduleNotifyStudentVerifyResult({
+                    domainId,
+                    teacherUid: this.user._id,
+                    studentUid: doc.uid,
+                    mistakeId: id,
+                    pid: doc.pid,
+                    questionNumber: doc.questionNumber,
+                    subKey: doc.subKey,
+                    decision,
+                    note: noteText,
+                }, this.ctx);
+            }
             this.response.redirect = withQueryParams(redirectTarget, {
                 ...(fromTeacherQueue ? {} : { uid: uidParam }),
                 ok: decision === 'confirm' ? 'verified_confirm' : 'verified_reject',
@@ -993,10 +1038,18 @@ class DtojStudyMistakeVerifyBatchHandler extends DtojPageHandler {
         }
 
         const decision = body.decision === 'reject' ? 'reject' : 'confirm';
+        const noteText = String(body.note ?? '');
         try {
             await verifyMistakeBatch(domainId, docs.map((d) => d._id), this.user._id, decision, {
-                note: String(body.note ?? ''),
+                note: noteText,
             });
+            scheduleNotifyStudentBatchVerifyResult({
+                domainId,
+                teacherUid: this.user._id,
+                docs,
+                decision,
+                note: noteText,
+            }, this.ctx);
             this.response.redirect = withQueryParams(redirectTarget, {
                 ok: decision === 'confirm' ? 'verified_batch_confirm' : 'verified_batch_reject',
             });
@@ -1730,6 +1783,9 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_report_remark', '/study/reports/:id/remark', DtojStudyReportRemarkHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_delete', '/study/reports/:id/delete', DtojStudyReportDeleteHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_detail', '/study/reports/:id', DtojStudyReportDetailHandler, PRIV.PRIV_USER_PROFILE);
+
+    setStudyNotifyContext(ctx);
+    ctx.on('dispose', () => setStudyNotifyContext(null));
 
     // 评测完成自动采集错题并推进迁移巩固状态
     ctx.on('record/judge', async (rdoc, _updated, pdoc) => {

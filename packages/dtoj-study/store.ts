@@ -24,6 +24,7 @@ import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homeworkGrading';
 import { chapterGespLevel, gespLevelLabel, scratchDifficultyLabel } from '../dtoj-training/data';
 import { matchConsolidationBatch, matchConsolidationProblems } from './matcher';
+import { scheduleNotifyTeachersPendingReview } from './notify';
 import {
     buildConsolidationRefreshExcludes,
     computeOverviewStats,
@@ -845,6 +846,17 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                         },
                     },
                 );
+                if (nextStatus === 'pending_review' && doc.status !== 'pending_review') {
+                    scheduleNotifyTeachersPendingReview({
+                        domainId,
+                        studentUid: uid,
+                        mistakeId: doc._id,
+                        pid: doc.pid,
+                        questionNumber: doc.questionNumber,
+                        subKey: doc.subKey,
+                        consolidationPid: pid,
+                    });
+                }
             }
         } else if (isNoiseFreeProgrammingFailure(rdoc.status)) {
             await mistakeColl().updateOne(
@@ -1385,6 +1397,17 @@ export async function recordScratchReviewOutcome(payload: ScratchReviewOutcomePa
                     },
                 },
             );
+            if (transition.passed && transition.nextStatus === 'pending_review' && parent.status !== 'pending_review') {
+                scheduleNotifyTeachersPendingReview({
+                    domainId,
+                    studentUid: uid,
+                    mistakeId: parent._id,
+                    pid: parent.pid,
+                    questionNumber: parent.questionNumber,
+                    subKey: parent.subKey,
+                    consolidationPid: pid,
+                });
+            }
         }
         return;
     }

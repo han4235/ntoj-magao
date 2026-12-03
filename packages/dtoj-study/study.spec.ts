@@ -2,6 +2,17 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { STATUS } from '@hydrooj/common';
 import {
+    buildBatchVerifyNotifications,
+    buildCustomConsolidationNotifications,
+    buildPendingReviewNotifications,
+    buildStudyDomainPath,
+    buildTeacherNoteNotifications,
+    buildVerifyResultNotifications,
+    buildWechatStudyEnterUrl,
+    formatStudyProblemLabel,
+    resolveStudentGroupTeachers,
+} from './notifyRules';
+import {
     buildConsolidationRefreshExcludes,
     collapseObjectivePapers,
     collapseTeacherPendingByPaper,
@@ -1299,5 +1310,167 @@ describe('overview stats, grouping, and failed case summary', () => {
         const cppFiltered = filterMistakesForPlan([pyMistake, cppMistake], cppPlanScope);
         assert.deepEqual(pyFiltered.map((d) => d.lastWrongLang), ['py.py3']);
         assert.deepEqual(cppFiltered.map((d) => d.lastWrongLang), ['cc.cc14o2']);
+    });
+});
+
+describe('study mistake notifications (site + wechat)', () => {
+    it('resolves deduplicated group owners/maintainers and skips ungrouped students or self', () => {
+        const groups = [
+            { name: '秋季班 · 韩老师', uids: [48, 49], owner: 3, maintainers: [5, 48] },
+            { name: '冲刺提高班', uids: [48, 50], owner: 5, maintainers: [8] },
+            { name: '其他班级', uids: [99], owner: 12, maintainers: [13] },
+        ];
+        const hit = resolveStudentGroupTeachers(groups, 48);
+        assert.deepEqual(hit.teacherUids, [3, 5, 8]);
+        assert.equal(hit.className, '秋季班 · 韩老师');
+
+        const ungrouped = resolveStudentGroupTeachers(groups, 777);
+        assert.deepEqual(ungrouped.teacherUids, []);
+        assert.equal(ungrouped.className, '错题巩固');
+    });
+
+    it('builds domain-aware site URLs, wechat enter URLs, and clean problem labels', () => {
+        assert.equal(buildStudyDomainPath('system', '/study/mistakes/abc?uid=48'), '/study/mistakes/abc?uid=48');
+        assert.equal(buildStudyDomainPath('haohao', '/study/mistakes/abc'), '/d/haohao/study/mistakes/abc');
+        assert.equal(
+            buildWechatStudyEnterUrl('system', '/study/mistakes/abc?uid=48'),
+            'https://mahao.anosm.com/wechat/enter?next=%2Fstudy%2Fmistakes%2Fabc%3Fuid%3D48',
+        );
+        assert.equal(
+            formatStudyProblemLabel({
+                pid: 4062,
+                problemSlug: 'P4062',
+                problemTitle: '寻找倍数',
+            }),
+            'P4062 · 寻找倍数',
+        );
+        assert.equal(
+            formatStudyProblemLabel({
+                pid: 4450,
+                problemSlug: 'hwpaper1234567890abcdef',
+                problemTitle: 'GESP三级理论专项卷',
+                questionNumber: 3,
+                subKey: '3',
+            }),
+            'GESP三级理论专项卷（第 3 题）',
+        );
+    });
+
+    it('builds all 5 closed-loop site + wechat payloads with self-skip and batch merging', () => {
+        const now = new Date('2026-12-03T10:30:00Z');
+
+        const pending = buildPendingReviewNotifications({
+            domainId: 'system',
+            studentUid: 48,
+            studentName: '丁立睿',
+            teacherUids: [3, 5, 48, 3],
+            className: '秋季班',
+            mistakeId: 'm1',
+            problemLabel: 'P4062 · 寻找倍数',
+            consolidationLabel: 'P1104 · 计算书费',
+            now,
+        });
+        assert.equal(pending.site?.from, 48);
+        assert.deepEqual(pending.site?.to, [3, 5]);
+        assert.equal(pending.site?.body.url, '/study/mistakes/m1?uid=48');
+        assert.equal(pending.wechat.length, 2);
+        assert.equal(pending.wechat[0].kind, 'submit');
+        assert.equal(pending.wechat[0].uid, 3);
+        assert.equal(pending.wechat[0].thing5, '丁立睿');
+        assert.equal(pending.wechat[0].thing1, '错题巩固待验收');
+
+        const confirmed = buildVerifyResultNotifications({
+            domainId: 'system',
+            teacherUid: 3,
+            teacherName: '韩老师',
+            studentUid: 48,
+            studentName: '丁立睿',
+            className: '秋季班',
+            mistakeId: 'm1',
+            problemLabel: 'P4062 · 寻找倍数',
+            decision: 'confirm',
+            note: '思路清晰',
+        });
+        assert.equal(confirmed.site?.from, 3);
+        assert.deepEqual(confirmed.site?.to, [48]);
+        assert.ok(confirmed.site?.body.message.includes('已掌握'));
+        assert.equal(confirmed.wechat[0].kind, 'review');
+        assert.ok(confirmed.wechat[0].thing7?.startsWith('【通过】'));
+
+        const rejected = buildVerifyResultNotifications({
+            domainId: 'system',
+            teacherUid: 3,
+            teacherName: '韩老师',
+            studentUid: 48,
+            studentName: '丁立睿',
+            className: '秋季班',
+            mistakeId: 'm1',
+            problemLabel: 'P4062 · 寻找倍数',
+            decision: 'reject',
+        });
+        assert.ok(rejected.site?.body.message.includes('打回至「待巩固」'));
+        assert.ok(rejected.wechat[0].thing7?.startsWith('【需订正】'));
+
+        const selfAction = buildVerifyResultNotifications({
+            domainId: 'system',
+            teacherUid: 3,
+            teacherName: '韩老师',
+            studentUid: 3,
+            studentName: '韩老师',
+            className: '秋季班',
+            mistakeId: 'm1',
+            problemLabel: 'P4062 · 寻找倍数',
+            decision: 'confirm',
+        });
+        assert.equal(selfAction.site, null);
+        assert.equal(selfAction.wechat.length, 0);
+
+        const batch = buildBatchVerifyNotifications({
+            domainId: 'system',
+            teacherUid: 3,
+            teacherName: '韩老师',
+            studentUid: 48,
+            studentName: '丁立睿',
+            className: '秋季班',
+            count: 5,
+            firstMistakeId: 'm1',
+            sampleProblemLabel: 'GESP三级理论专项卷',
+            decision: 'confirm',
+        });
+        assert.equal(batch.site?.body.url, '/study/mistakes');
+        assert.equal(batch.site?.body.params[1], '5');
+        assert.equal(batch.wechat.length, 1);
+        assert.equal(batch.wechat[0].kind, 'review');
+
+        const assigned = buildCustomConsolidationNotifications({
+            domainId: 'system',
+            teacherUid: 3,
+            teacherName: '韩老师',
+            studentUid: 48,
+            studentName: '丁立睿',
+            className: '秋季班',
+            mistakeId: 'm1',
+            problemLabel: 'P4062 · 寻找倍数',
+            assignedLabels: ['P1001', 'P1002'],
+            now,
+        });
+        assert.equal(assigned.site?.body.params[2], 'P1001、P1002');
+        assert.equal(assigned.wechat[0].kind, 'assigned');
+        assert.equal(assigned.wechat[0].thing2, '韩老师');
+
+        const noted = buildTeacherNoteNotifications({
+            domainId: 'system',
+            teacherUid: 3,
+            teacherName: '韩老师',
+            studentUid: 48,
+            studentName: '丁立睿',
+            mistakeId: 'm1',
+            problemLabel: 'P4062 · 寻找倍数',
+            noteContent: '注意循环边界 i <= n 不要写成 i < n',
+            now,
+        });
+        assert.equal(noted.wechat[0].kind, 'qa');
+        assert.equal(noted.wechat[0].thing6, '丁立睿');
+        assert.ok(noted.site?.body.params[2].includes('循环边界'));
     });
 });

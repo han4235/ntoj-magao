@@ -1,6 +1,11 @@
 {% extends "partials/study_shell.html" %}
 
 {% block study_content %}
+<style>
+  .study-badge--lang-cpp { background: #e8f1fb; color: #1d4ed8; }
+  .study-badge--lang-python { background: #e6f7ef; color: #047857; }
+  .study-badge--lang-scratch { background: #fef3c7; color: #b45309; }
+</style>
 {% set card = detail.card %}
 {% set step = card.statusStep or 1 %}
 
@@ -48,6 +53,9 @@
     <div style="display:flex; flex-direction:column; gap:8px; min-width:0; flex:1;">
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <span class="study-badge study-badge--{{ card.statusTone }}">{{ card.statusLabel }}</span>
+        {% if card.languageLabel %}
+        <span class="study-badge study-badge--lang-{{ card.languageTrack }}">{{ card.languageLabel }}</span>
+        {% endif %}
         <span class="study-badge study-badge--kind-{{ card.kind }}">{{ card.kindLabel }}</span>
         {% if card.kind == 'objective' and card.questionNumber %}
         <span class="study-badge study-badge--accent">第 {{ card.questionNumber }} 小题</span>

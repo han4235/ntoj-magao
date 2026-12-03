@@ -3,6 +3,14 @@
 {% block study_content %}
 {% set mistakesUrl = url('dtoj_study_mistakes') %}
 {% set activeView = (filters and filters.view) or 'list' %}
+{% set activeLang = (filters and filters.lang) or '' %}
+<style>
+  .study-badge--lang-cpp { background: #e8f1fb; color: #1d4ed8; }
+  .study-badge--lang-python { background: #e6f7ef; color: #047857; }
+  .study-badge--lang-scratch { background: #fef3c7; color: #b45309; }
+  .study-lang-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .study-lang-bar__label { font-size: 12px; font-weight: 700; color: var(--study-muted); white-space: nowrap; }
+</style>
 
 {% macro render_mistake_card(item, shell) %}
 {% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
@@ -10,6 +18,9 @@
   <div class="study-mistake-item__top">
     <div class="study-mistake-item__main">
       <div class="study-mistake-item__title-row">
+        {% if item.languageLabel %}
+        <span class="study-badge study-badge--lang-{{ item.languageTrack }}">{{ item.languageLabel }}</span>
+        {% endif %}
         <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
         <a class="study-title-link study-mistake-item__title" href="{{ itemDetailUrl }}">
           {{ item.problemDisplayTitle or (item.problemSlug ~ ' · ' ~ item.problemTitle) }}
@@ -107,10 +118,14 @@
 {% endmacro %}
 
 {% macro render_paper_card(paper, shell) %}
+{% set paperLangFirst = (paper.subItems and paper.subItems.length and paper.subItems[0]) or null %}
 <article class="study-mistake-item study-paper-card">
   <div class="study-mistake-item__top">
     <div class="study-mistake-item__main">
       <div class="study-mistake-item__title-row">
+        {% if paperLangFirst and paperLangFirst.languageLabel %}
+        <span class="study-badge study-badge--lang-{{ paperLangFirst.languageTrack }}">{{ paperLangFirst.languageLabel }}</span>
+        {% endif %}
         <span class="study-badge study-badge--kind-objective">理论试卷</span>
         <a class="study-title-link study-mistake-item__title" href="{{ paper.primaryDetailUrl }}">
           {{ paper.problemDisplayTitle }}
@@ -245,6 +260,7 @@
   <input type="hidden" name="uid" value="{{ shell.targetUid }}">
   {% endif %}
   <input type="hidden" name="view" value="{{ activeView }}" class="js-view-input">
+  <input type="hidden" name="lang" value="{{ activeLang }}" class="js-lang-input">
   {% if filters and filters.gesp %}
   <input type="hidden" name="gesp" value="{{ filters.gesp }}" class="js-gesp-input">
   {% endif %}
@@ -256,6 +272,24 @@
   {% endif %}
 
   <div class="study-filter-row">
+    <div class="study-lang-bar" role="group" aria-label="按语言分轨筛选">
+      <span class="study-lang-bar__label">语言分轨</span>
+      <div class="study-segmented">
+        {% if filterOptions and filterOptions.languages and filterOptions.languages.length %}
+          {% for opt in filterOptions.languages %}
+          {% set oVal = opt.value if opt.value is defined else (opt.key or '') %}
+          {% set oLabel = opt.label or opt %}
+          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == oVal %} is-active{% endif %}" data-lang="{{ oVal }}">{{ oLabel }}{% if opt.count is defined %} ({{ opt.count }}){% endif %}</button>
+          {% endfor %}
+        {% else %}
+          <button type="button" class="study-seg__btn js-lang-btn{% if not activeLang %} is-active{% endif %}" data-lang="">全部</button>
+          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == 'cpp' %} is-active{% endif %}" data-lang="cpp">C++</button>
+          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == 'python' %} is-active{% endif %}" data-lang="python">Python</button>
+          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == 'scratch' %} is-active{% endif %}" data-lang="scratch">Scratch</button>
+        {% endif %}
+      </div>
+    </div>
+
     <div class="study-filter-search">
       <input
         type="search"
@@ -398,13 +432,13 @@
   <section class="study-empty" aria-label="空状态">
     <p class="study-empty__title">未找到符合条件的错题记录</p>
     <p class="study-empty__desc">
-      {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp or filters.pids) %}
+      {% if filters and (filters.q or filters.lang or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp or filters.pids) %}
       当前筛选条件较严格，你可以清空条件查看全部错题。
       {% else %}
       当前错题本暂无活跃错题。刷题或参加比赛/作业时产生的未通过题目会自动收录，也可以点击右上角「扫描更早历史」回溯历史记录。
       {% endif %}
     </p>
-    {% if filters and (filters.q or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp or filters.pids) %}
+    {% if filters and (filters.q or filters.lang or filters.kind or filters.status or filters.family or filters.reason or filters.folder or filters.source or filters.gesp or filters.pids) %}
     <a class="study-btn study-btn--primary study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">清空筛选条件</a>
     {% endif %}
   </section>
@@ -472,6 +506,14 @@
   form.querySelectorAll('.js-view-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       if (viewInput) viewInput.value = btn.getAttribute('data-view') || 'list';
+      form.submit();
+    });
+  });
+
+  var langInput = form.querySelector('.js-lang-input');
+  form.querySelectorAll('.js-lang-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (langInput) langInput.value = btn.getAttribute('data-lang') || '';
       form.submit();
     });
   });

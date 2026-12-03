@@ -3,9 +3,14 @@ import {
     chapterGespLevelMap,
     gesp1TheoryTopics,
     gespHotspotChapterSet,
+    gespLevelCnMap,
     gespLevelLabel,
     gespShortLabel,
     isGespHotspotChapter,
+    scratchDifficultyLabel,
+    scratchDifficultyLabels,
+    scratchStageSpecs,
+    type ScratchStageKey,
 } from '../dtoj-training/data';
 import { familyRelation, tagFamily } from '../dtoj-ui/problemTag';
 import {
@@ -81,8 +86,11 @@ const LEGACY_CHAPTER_ALIASES = new Set<string>([
 /** Python GESP 语法/容器类章节名适配 */
 const PYTHON_GESP_RENAME: Record<string, string> = {
     格式化输入输出: '输入输出与格式化',
+    数组遍历与统计: '列表遍历与统计',
+    二维数组: '二维列表与矩阵',
     结构体: '字典与自定义结构',
     指针与引用: '列表与引用语义',
+    文件操作: '文件读写',
     结构体排序: '自定义排序与key函数',
     STL容器: 'Python常用容器',
 };
@@ -105,6 +113,7 @@ const CHAPTER_SEMANTICS: Record<string, { tagFamilies: string[]; keywords: strin
     // GESP 3
     字符与ASCII: { tagFamilies: ['string', 'basic'], keywords: ['字符与ASCII', 'ascii', '字符', '大小写转换'] },
     数组遍历与统计: { tagFamilies: ['array'], keywords: ['数组遍历与统计', '一维数组', '数组遍历', '数组统计', '数组'] },
+    列表遍历与统计: { tagFamilies: ['array'], keywords: ['列表遍历与统计', '数组遍历与统计', '列表', '一维数组', '数组'] },
     桶标记与去重: { tagFamilies: ['array'], keywords: ['桶标记与去重', '桶标记', '去重', '计数数组', '桶'] },
     字符串处理与模拟: { tagFamilies: ['string', 'enumerate'], keywords: ['字符串处理与模拟', '字符与字符串', '字符串', 'string'] },
     回文与子串处理: { tagFamilies: ['string'], keywords: ['回文与子串处理', '回文串', '回文', '子串'] },
@@ -116,12 +125,14 @@ const CHAPTER_SEMANTICS: Record<string, { tagFamilies: string[]; keywords: strin
     单重与多重枚举: { tagFamilies: ['enumerate'], keywords: ['单重与多重枚举', '暴力枚举', '枚举', '暴力'] },
     // GESP 4
     二维数组: { tagFamilies: ['array'], keywords: ['二维数组', '矩阵'] },
+    二维列表与矩阵: { tagFamilies: ['array'], keywords: ['二维列表与矩阵', '二维数组', '矩阵', '列表'] },
     函数与作用域: { tagFamilies: ['function'], keywords: ['函数与作用域', '函数', '作用域'] },
     结构体: { tagFamilies: ['basic', 'ds'], keywords: ['结构体', 'struct'] },
     字典与自定义结构: { tagFamilies: ['ds', 'basic'], keywords: ['字典与自定义结构', '字典', 'dict', '结构体'] },
     指针与引用: { tagFamilies: ['basic'], keywords: ['指针与引用', '指针', '引用'] },
     列表与引用语义: { tagFamilies: ['array', 'basic'], keywords: ['列表与引用语义', '列表', '浅拷贝', '深拷贝', '引用'] },
     文件操作: { tagFamilies: ['basic'], keywords: ['文件操作', 'freopen', '文件读写'] },
+    文件读写: { tagFamilies: ['basic'], keywords: ['文件读写', '文件操作', 'open', '文本读写'] },
     二维矩阵模拟: { tagFamilies: ['array', 'enumerate'], keywords: ['二维矩阵模拟', '矩阵模拟', '二维矩阵', '方向数组', '棋盘'] },
     枚举优化: { tagFamilies: ['enumerate'], keywords: ['枚举优化', '枚举'] },
     递推: { tagFamilies: ['function', 'dp'], keywords: ['递推', '递推关系', '斐波那契'] },
@@ -391,15 +402,6 @@ const CORE_FALLBACK_CHAPTERS = [
     '排序与贪心',
     '搜索与递推',
     '基础数据结构',
-];
-
-const SCRATCH_FALLBACK_CHAPTERS = [
-    '事件与动作控制',
-    '循环与条件积木',
-    '变量与侦测运算',
-    '克隆与消息广播',
-    '画笔与坐标绘制',
-    '综合创意作品',
 ];
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -925,6 +927,43 @@ function buildCieSpecs(language: StudyLanguage, examLevel: string, examScope: Ex
     return specs;
 }
 
+export function resolveScratchStageKey(examLevel?: string | null): ScratchStageKey {
+    const raw = String(examLevel || '').trim();
+    if (raw === '1' || raw === '2' || raw === '3' || raw === '4') return raw;
+    if (raw === '5' || raw === '6' || raw === '7' || raw === '8') return '4';
+    return '1';
+}
+
+function buildScratchStageCodeSpecs(stageKey: ScratchStageKey): SyllabusChapterSpec[] {
+    const stageSpec = scratchStageSpecs[stageKey] || scratchStageSpecs['1'];
+    return stageSpec.chapters.map((chapterName) => {
+        const sem = inferChapterSemantics(chapterName);
+        return toSpec({
+            key: `scratch:${stageKey}:${chapterName}`,
+            name: chapterName,
+            kind: 'code',
+            isHotspot: false,
+            tagFamilies: sem.tagFamilies,
+            keywords: [...new Set([chapterName, ...sem.keywords])],
+        });
+    });
+}
+
+function buildScratchStageTheorySpecs(stageKey: ScratchStageKey): SyllabusChapterSpec[] {
+    const stageSpec = scratchStageSpecs[stageKey] || scratchStageSpecs['1'];
+    const cn = gespLevelCnMap[stageKey] || stageKey;
+    return [
+        toSpec({
+            key: `theory:scratch:${stageKey}:gesp`,
+            name: `GESP Scratch ${cn}级理论专项`,
+            kind: 'theory',
+            isHotspot: true,
+            tagFamilies: ['basic'],
+            keywords: ['scratch', '理论', `GESP${cn}级`, `GESP Scratch ${cn}级`, stageSpec.shortTitle, ...stageSpec.chapters],
+        }),
+    ];
+}
+
 /** 8. 根据学习规划和关联训练课程构建考纲章节规范表 */
 export function buildSyllabusSpec(
     plan: {
@@ -955,7 +994,9 @@ export function buildSyllabusSpec(
                 : String(t.docId).trim().toLowerCase();
     };
 
-    // GESP C++ 路线图章节级精确关联模式：直接按用户勾选的路线图编程章节 + 配套理论训练生成考纲矩阵
+    // 三语言路线图章节级精确关联模式：
+    // - C++ / Python + GESP：按用户勾选的 GESP 路线图编程章节 + 配套理论训练生成考纲矩阵
+    // - Scratch（含 GESP / CIE / CUSTOM）：按用户勾选的 4 阶段能力阶梯模块章节 + 配套理论训练生成考纲矩阵
     const roadmapKeys = Array.isArray(plan.linkedRoadmapChapters)
         ? plan.linkedRoadmapChapters.map((k) => String(k || '').trim().toLowerCase()).filter(Boolean)
         : [];
@@ -968,13 +1009,17 @@ export function buildSyllabusSpec(
                     : String(id || '').trim().toLowerCase()
         )).filter(Boolean),
     );
-    const isGespCppRoadmapActive = plan.examTrack === 'GESP'
-        && plan.language === 'cpp'
+    const supportsRoadmap = plan.language === 'scratch'
+        || (plan.examTrack === 'GESP' && (plan.language === 'cpp' || plan.language === 'python'));
+    const isRoadmapActive = supportsRoadmap
         && (linkedTrainings?.length || 0) > 0
         && (roadmapKeys.length > 0 || (plan.examScope === 'theory' && explicitLinkedTrainingIdSet.size > 0));
 
-    if (isGespCppRoadmapActive) {
-        const level = EXAM_LEVEL_OPTIONS.GESP.some((o) => o.value === plan.examLevel) ? plan.examLevel : '1';
+    if (isRoadmapActive) {
+        const isScratch = plan.language === 'scratch';
+        const level = isScratch
+            ? resolveScratchStageKey(plan.examLevel)
+            : (EXAM_LEVEL_OPTIONS.GESP.some((o) => o.value === plan.examLevel) ? plan.examLevel : '1');
         const trainingById = new Map<string, { docId?: any; title?: string; dag?: Array<{ title?: string; pids?: number[] }> }>();
         for (const t of linkedTrainings || []) {
             const tid = trainingIdOf(t);
@@ -996,7 +1041,10 @@ export function buildSyllabusSpec(
                 const rawTitle = String(node.title || '').trim();
                 const cleanedTitle = stripChapterPrefix(rawTitle) || rawTitle || `第 ${chapterIndex} 章`;
                 const sem = inferChapterSemantics(cleanedTitle);
-                const isHotspot = isGespHotspotChapter(rawTitle) || isGespHotspotChapter(cleanedTitle);
+                const isHotspot = !isScratch && (isGespHotspotChapter(rawTitle) || isGespHotspotChapter(cleanedTitle));
+                const roadmapUrl = isScratch
+                    ? `/training/${tidHex}?part=${encodeURIComponent('练习')}#chapter-${chapterIndex}`
+                    : `/training/${tidHex}?part=${encodeURIComponent('练习')}&gesp=${encodeURIComponent(level)}#chapter-${chapterIndex}`;
                 roadmapCodeSpecs.push({
                     key: `roadmap:${tidHex}:${chapterIndex}`,
                     name: rawTitle || cleanedTitle,
@@ -1007,7 +1055,7 @@ export function buildSyllabusSpec(
                     trainingPids: pids,
                     targetCount: pids.length > 0 ? pids.length : computeTargetCount(0, isHotspot),
                     courseTitle: String(training.title || '').trim(),
-                    roadmapUrl: `/training/${tidHex}?part=${encodeURIComponent('练习')}&gesp=${encodeURIComponent(level)}#chapter-${chapterIndex}`,
+                    roadmapUrl,
                 });
             }
         }
@@ -1044,7 +1092,11 @@ export function buildSyllabusSpec(
                 });
             }
             if (!roadmapTheorySpecs.length && !roadmapCodeSpecs.length) {
-                roadmapTheorySpecs.push(...buildGespTheorySpecs(level));
+                if (isScratch) {
+                    roadmapTheorySpecs.push(...buildScratchStageTheorySpecs(level as ScratchStageKey));
+                } else {
+                    roadmapTheorySpecs.push(...buildGespTheorySpecs(level));
+                }
             }
         }
 
@@ -1054,7 +1106,7 @@ export function buildSyllabusSpec(
         }
     }
 
-    const isCustomMode = plan.examTrack === 'CUSTOM' || plan.language === 'scratch';
+    const isCustomMode = plan.examTrack === 'CUSTOM' && plan.language !== 'scratch';
     if (isCustomMode) {
         const derivedMap = new Map<string, SyllabusChapterSpec>();
         for (const training of linkedTrainings || []) {
@@ -1095,7 +1147,7 @@ export function buildSyllabusSpec(
 
         const fallbackNames = (plan.focusChapters && plan.focusChapters.length > 0)
             ? plan.focusChapters.slice(0, 12)
-            : (plan.language === 'scratch' ? SCRATCH_FALLBACK_CHAPTERS : CORE_FALLBACK_CHAPTERS);
+            : CORE_FALLBACK_CHAPTERS;
 
         return fallbackNames.map((rawName, idx) => {
             const name = stripChapterPrefix(rawName) || rawName;
@@ -1114,7 +1166,15 @@ export function buildSyllabusSpec(
         });
     }
 
-    if (plan.examTrack === 'GESP') {
+    if (plan.language === 'scratch') {
+        const stageKey = resolveScratchStageKey(plan.examLevel);
+        if (plan.examScope !== 'theory') {
+            codeSpecs = buildScratchStageCodeSpecs(stageKey);
+        }
+        if (plan.examScope !== 'code') {
+            theorySpecs = buildScratchStageTheorySpecs(stageKey);
+        }
+    } else if (plan.examTrack === 'GESP') {
         const level = EXAM_LEVEL_OPTIONS.GESP.some((o) => o.value === plan.examLevel) ? plan.examLevel : '1';
         if (plan.examScope !== 'theory') {
             codeSpecs = buildGespCodeSpecs(plan.language, level);
@@ -1681,12 +1741,16 @@ export function computeSyllabusMatrix(options: {
     };
 }
 
-/** 11. 计算 1~7 级难度阶梯分布（已 AC 题数 / 错题数 / 未掌握数） */
+/** 11. 计算难度阶梯分布（C++/Python 为 1~7 级洛谷梯度；Scratch 为 1~5 级图形化梯度：启蒙/入门/基础/进阶/挑战） */
 export function computeDifficultyLadder(
     solvedPdocs: any[],
     activeMistakes: StudyMistakeDoc[],
+    language?: StudyLanguage,
 ): DifficultyLadderRow[] {
-    const rows: DifficultyLadderRow[] = DIFFICULTY_LABELS.map((label, idx) => ({
+    const labels: readonly string[] = language === 'scratch'
+        ? scratchDifficultyLabels.map((_, idx) => scratchDifficultyLabel(idx + 1) || scratchDifficultyLabels[idx])
+        : DIFFICULTY_LABELS;
+    const rows: DifficultyLadderRow[] = labels.map((label, idx) => ({
         level: idx + 1,
         label,
         solvedCount: 0,

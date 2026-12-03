@@ -40,7 +40,7 @@ import {
     activateArchivedPlan,
     applyTemplateToGroups,
     archiveActivePlan,
-    buildGespRoadmapCatalog,
+    buildRoadmapCatalogByLanguage,
     buildStudyAnalyticsView,
     deleteArchivedPlan,
     deletePlanTemplate,
@@ -432,6 +432,27 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             getActivePlanMistakeScopes(target.domainId, target.targetUid, selectedPlanId),
         ]);
 
+        const rawLangParam = clip(query.lang, 16).toLowerCase();
+        const selectedLang: '' | 'cpp' | 'python' | 'scratch' = (
+            rawLangParam === 'cpp' || rawLangParam === 'python' || rawLangParam === 'scratch'
+        ) ? rawLangParam : '';
+        const primaryPlanLanguage = planSummary?.plan?.language || plans.activePlan?.language || '';
+
+        const langCountMap: Record<'cpp' | 'python' | 'scratch', number> = { cpp: 0, python: 0, scratch: 0 };
+        const cardLangById = new Map<string, string>();
+        for (const card of data.cards) {
+            if (card.languageTrack) cardLangById.set(card.id, card.languageTrack);
+            if (!card.archived && card.languageTrack && Object.hasOwn(langCountMap, card.languageTrack)) {
+                langCountMap[card.languageTrack as 'cpp' | 'python' | 'scratch'] += 1;
+            }
+        }
+        const languageFilterOptions = (['cpp', 'python', 'scratch'] as const).map((key) => ({
+            key,
+            value: key,
+            label: STUDY_LANGUAGE_LABELS[key],
+            count: langCountMap[key],
+        }));
+
         const rawScopeParam = clip(query.scope, 16);
         const hasActivePlan = Boolean(planScopes.selected);
         const overviewScope: 'plan' | 'all_plans' | 'all' = !hasActivePlan
@@ -458,16 +479,23 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             allPlansScopedDocs = activeDocs.filter((d) => unionIds.has(d._id.toHexString()));
         }
 
-        const scopedDocs = overviewScope === 'plan'
+        const baseScopedDocs = overviewScope === 'plan'
             ? planScopedDocs
             : overviewScope === 'all_plans'
                 ? allPlansScopedDocs
                 : activeDocs;
-        const stats = overviewScope === 'all' ? data.stats : computeOverviewStats(scopedDocs);
+        const scopedDocs = selectedLang
+            ? baseScopedDocs.filter((d) => cardLangById.get(d._id.toHexString()) === selectedLang)
+            : baseScopedDocs;
+        const stats = (overviewScope === 'all' && !selectedLang) ? data.stats : computeOverviewStats(scopedDocs);
 
         const scopedIdSet = new Set(scopedDocs.map((d) => d._id.toHexString()));
         const shell = buildShell('overview', target, data.counts, data.backfillInfo, teacherPending);
-        const activeCards = data.cards.filter((c) => !c.archived && (overviewScope === 'all' || scopedIdSet.has(c.id)));
+        const activeCards = data.cards.filter((c) => (
+            !c.archived
+            && (!selectedLang || c.languageTrack === selectedLang)
+            && (overviewScope === 'all' || scopedIdSet.has(c.id))
+        ));
         const recentCandidates = [
             ...activeCards.filter((c) => c.status !== 'mastered'),
             ...activeCards.filter((c) => c.status === 'mastered'),
@@ -491,6 +519,9 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             planSummary,
             activePlans: plans.activePlans,
             selectedPlanId: planSummary?.plan?.id || plans.activePlan?.id || '',
+            selectedLang,
+            primaryPlanLanguage,
+            languageFilterOptions,
             hasActivePlan,
             overviewScope,
             allActiveCount: activeDocs.length,
@@ -531,8 +562,14 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             : [];
         const pidSet = pidList.length > 0 ? new Set(pidList) : null;
 
+        const rawLang = clip(query.lang, 16).toLowerCase();
+        const lang: '' | 'cpp' | 'python' | 'scratch' = (
+            rawLang === 'cpp' || rawLang === 'python' || rawLang === 'scratch'
+        ) ? rawLang : '';
+
         const filters = {
             q: clip(query.q, 80),
+            lang,
             kind: clip(query.kind, 20),
             status: clip(query.status, 24),
             family: clip(query.family, 40),
@@ -553,6 +590,7 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             } else if (filters.status && card.status !== filters.status) {
                 return false;
             }
+            if (filters.lang && card.languageTrack !== filters.lang) return false;
             if (filters.kind && card.kind !== filters.kind) return false;
             if (filters.source && card.source !== filters.source) return false;
             if (filters.family && !card.tagFamilies.some((f) => f.id === filters.family)) return false;
@@ -575,10 +613,14 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
             ? entries.length
             : groups.reduce((acc, g) => acc + g.entries.length, 0);
 
-        // 从当前用户的活跃错题汇总可选知识点族列表（带计数）
+        // 从当前用户的活跃错题汇总可选知识点族与语言分轨计数
         const familyMap = new Map<string, { id: string; value: string; label: string; count: number }>();
+        const langCountMap: Record<'cpp' | 'python' | 'scratch', number> = { cpp: 0, python: 0, scratch: 0 };
         for (const card of data.cards) {
             if (card.archived) continue;
+            if (card.languageTrack && Object.hasOwn(langCountMap, card.languageTrack)) {
+                langCountMap[card.languageTrack as 'cpp' | 'python' | 'scratch'] += 1;
+            }
             for (const fam of card.tagFamilies) {
                 const entry = familyMap.get(fam.id);
                 if (entry) entry.count += 1;
@@ -596,9 +638,16 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
         const families = [...familyMap.values()].sort(
             (a, b) => b.count - a.count || a.label.localeCompare(b.label, 'zh-Hans-CN'),
         );
+        const languages = (['cpp', 'python', 'scratch'] as const).map((key) => ({
+            key,
+            value: key,
+            label: STUDY_LANGUAGE_LABELS[key],
+            count: langCountMap[key],
+        }));
 
         const statuses: MistakeStatus[] = ['unmastered', 'consolidating', 'pending_review', 'mastered'];
         const filterOptions = {
+            languages,
             kinds: Object.entries(MISTAKE_KIND_LABELS).map(([key, label]) => ({ key, value: key, label })),
             statuses: statuses.map((key) => ({ key, value: key, label: MISTAKE_STATUS_META[key].label })),
             families,
@@ -1030,14 +1079,15 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
         const selectedGroup = clip(query.group, 64);
         const searchQ = clip(query.q, 80);
 
-        const [workspace, ownMeta, totalTeacherPending, templates, trainingOptions, gespRoadmapByLevel] = await Promise.all([
+        const [workspace, ownMeta, totalTeacherPending, templates, trainingOptions, roadmapCatalogByLang] = await Promise.all([
             listTeacherWorkspaceData(domainId, this.user, { group: selectedGroup, q: searchQ }, this),
             getUserMistakesAndMeta(domainId, this.user._id, this, ''),
             countTeacherPending(domainId, this.user),
             listPlanTemplates(domainId, this.user),
             listDomainTrainingsForPlan(domainId),
-            buildGespRoadmapCatalog(domainId),
+            buildRoadmapCatalogByLanguage(domainId),
         ]);
+        const gespRoadmapByLevel = roadmapCatalogByLang.cpp;
 
         const rowUids = workspace.studentRows.map((r) => r.uid);
         const planMetrics = rowUids.length
@@ -1083,6 +1133,8 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
             trainingOptions,
             gespRoadmapByLevel,
             gespRoadmapJson: safeJsonForScript(gespRoadmapByLevel),
+            roadmapCatalogByLang,
+            roadmapCatalogByLangJson: safeJsonForScript(roadmapCatalogByLang),
             ...buildPlanFormOptions(),
             flashOk,
             flashErr,
@@ -1230,13 +1282,14 @@ class DtojStudyPlanHandler extends DtojPageHandler {
         const selectedPlanId = clip(query.planId, 32);
         const isAddMode = clip(query.mode, 16) === 'add';
 
-        const [metaData, plans, allTrainings, gespRoadmapByLevel, teacherPending] = await Promise.all([
+        const [metaData, plans, allTrainings, roadmapCatalogByLang, teacherPending] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             getUserPlans(target.domainId, target.targetUid, selectedPlanId),
             listDomainTrainingsForPlan(target.domainId),
-            buildGespRoadmapCatalog(target.domainId),
+            buildRoadmapCatalogByLanguage(target.domainId),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
         ]);
+        const gespRoadmapByLevel = roadmapCatalogByLang.cpp;
 
         const canAddParallel = plans.activePlans.length < MAX_ACTIVE_PLANS;
         const effectiveAddMode = isAddMode && canAddParallel;
@@ -1272,6 +1325,8 @@ class DtojStudyPlanHandler extends DtojPageHandler {
             trainingOptions,
             gespRoadmapByLevel,
             gespRoadmapJson: safeJsonForScript(gespRoadmapByLevel),
+            roadmapCatalogByLang,
+            roadmapCatalogByLangJson: safeJsonForScript(roadmapCatalogByLang),
             suggestedChapters,
             flashOk,
             flashErr,

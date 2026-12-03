@@ -6,6 +6,7 @@ import {
     extractSpecificTopicTags,
     inferProblemLanguageTrack,
     inferTheoryTopicHintsFromQuestion,
+    isArtworkOrTeachingProblem,
     isCandidateLevelAllowed,
     isCleanTheorySingleProblem,
     isLanguageCompatibleCandidate,
@@ -19,7 +20,7 @@ import { resolveExamDifficultyBand } from './syllabus';
 import type { ExamTrack, ProblemStudyMeta } from './types';
 
 const CANDIDATE_LIMIT = 240;
-const OBJECTIVE_CONFIG_RE = /type:\s*['"]?objective['"]?/i;
+const OBJECTIVE_CONFIG_RE = /['"]?type['"]?\s*:\s*['"]?objective['"]?/i;
 const BOILERPLATE_TAGS = new Set(['官方真题', '模拟题', '综合']);
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
@@ -160,6 +161,7 @@ export async function matchConsolidationBatch(
     const sourceTags = meaningfulTags(sourcePdoc);
     const sourceTagSet = normalizedTagSet(sourceTags);
     const objectiveMode = isObjectiveProblem(sourcePdoc);
+    const artworkMode = !objectiveMode && isArtworkOrTeachingProblem(sourcePdoc);
     const sourceTrack = inferProblemLanguageTrack(sourcePdoc);
     const targetLanguage: 'cpp' | 'python' | 'scratch' = sourceTrack === 'python'
         ? 'python'
@@ -167,7 +169,10 @@ export async function matchConsolidationBatch(
             ? 'scratch'
             : 'cpp';
     const isCompatibleObjective = (doc: any) => isObjectiveProblem(doc) && isLanguageCompatibleCandidate(targetLanguage, doc);
-    const isCompatibleProgramming = (doc: any) => !isObjectiveProblem(doc) && isLanguageCompatibleCandidate(targetLanguage, doc);
+    const isCompatibleProgramming = (doc: any) => (
+        !isObjectiveProblem(doc)
+        && isLanguageCompatibleCandidate(targetLanguage, doc, { allowArtwork: artworkMode })
+    );
 
     const collected: any[] = [];
     const seenDocIds = new Set<number>(hardExcludeSet);
@@ -218,8 +223,14 @@ export async function matchConsolidationBatch(
         const pidPrefixPattern = targetLevelNum > 0
             ? (targetLanguage === 'python'
                 ? new RegExp(`^GPY${targetLevelNum}T`, 'i')
-                : new RegExp(`^G${targetLevelNum}T`, 'i'))
-            : (targetLanguage === 'python' ? /^GPY[1-8]T/i : /^(?:G[1-8]T|CSP[JS]TQ)/i);
+                : targetLanguage === 'scratch'
+                    ? new RegExp(`^GSC${targetLevelNum}T`, 'i')
+                    : new RegExp(`^G${targetLevelNum}T`, 'i'))
+            : (targetLanguage === 'python'
+                ? /^GPY[1-8]T/i
+                : targetLanguage === 'scratch'
+                    ? /^GSC[1-4]T/i
+                    : /^(?:G[1-8]T|CSP[JS]TQ)/i);
 
         const isCleanSingleForLang = (doc: any) => (
             isCompatibleObjective(doc)
@@ -355,9 +366,10 @@ export async function matchConsolidationBatch(
     const examBand = sourceLevelBand || resolveExamDifficultyBand(options?.targetExamTrack, options?.targetExamLevel);
 
     const resolveDiffWindow = () => {
-        let minDiff = diff > 0 ? Math.max(1, diff - 1) : (examBand?.min || 1);
-        let maxDiff = diff > 0 ? Math.min(7, diff + 1) : (examBand?.max || 7);
-        if (examBand) {
+        const maxScale = targetLanguage === 'scratch' ? 5 : 7;
+        let minDiff = diff > 0 ? Math.max(1, diff - 1) : (artworkMode ? 1 : (examBand?.min || 1));
+        let maxDiff = diff > 0 ? Math.min(maxScale, diff + 1) : (artworkMode ? maxScale : (examBand?.max || maxScale));
+        if (examBand && !artworkMode) {
             minDiff = Math.max(minDiff, examBand.min);
             maxDiff = Math.min(maxDiff, examBand.max);
             if (minDiff > maxDiff) {
@@ -375,17 +387,17 @@ export async function matchConsolidationBatch(
             ...nonObjectiveFilter,
             ...buildExcludeFilter(),
             tag: { $in: primaryTags },
-            ...(diff > 0 || examBand ? { difficulty: { $gte: minDiff, $lte: maxDiff } } : {}),
+            ...(diff > 0 || (examBand && !artworkMode) ? { difficulty: { $gte: minDiff, $lte: maxDiff } } : {}),
         }, CANDIDATE_LIMIT);
         appendUnique(tagMatched, isProgrammingDoc);
 
-        // 若严格难度窗口内同考点题较少，在同级真题难度区间内放宽单题难度差，绝不放开细粒度考点标签约束
-        if (collected.length < Math.max(limit * 2, 6) && examBand) {
+        // 若严格难度窗口内同考点题较少，在同级真题难度区间内（作品题则不限难度差）放宽单题难度差，绝不放开细粒度考点标签约束
+        if (collected.length < Math.max(limit * 2, 6) && (artworkMode || examBand)) {
             const bandMatched = await queryCandidates(domainId, {
                 ...nonObjectiveFilter,
                 ...buildExcludeFilter(),
                 tag: { $in: primaryTags },
-                difficulty: { $gte: examBand.min, $lte: examBand.max },
+                ...(!artworkMode && examBand ? { difficulty: { $gte: examBand.min, $lte: examBand.max } } : {}),
             }, CANDIDATE_LIMIT - collected.length);
             appendUnique(bandMatched, isProgrammingDoc);
         }

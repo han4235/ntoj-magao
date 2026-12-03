@@ -12,13 +12,15 @@ import re
 from dataclasses import dataclass
 
 GESP_LEVEL_OR_THEORY_RE = re.compile(r'^GESP\s*(?:[1-8]|[一二三四五六七八])\s*级(?:理论)?$')
-PYTHON_EXAM_LEVEL_RE = re.compile(r'^(?:GESP\s*Python\s*[1-8]级|Python[一二三四五六七八]级)$')
+PYTHON_EXAM_LEVEL_RE = re.compile(
+    r'^(?:(?:GESP|CIE)\s*Python\s*(?:[1-8]|[一二三四五六七八])级|Python\s*(?:[1-8]|[一二三四五六七八])级)$'
+)
 EXAM_PERIOD_TAG_RE = re.compile(r'^(?:19|20)\d{2}年(?:0?[1-9]|1[0-2])月(?:认证)?$')
 
 # 外层单独管理的竞赛/题型元数据标签，不参与知识点词表校验
 META_SKIP_TAGS = {
     '官方真题', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI',
-    'CIE', 'GESP', 'Python', 'C++', '编程题', '单选题', '判断题', '客观题', '理论', '理论专项',
+    'CIE', 'CIE素养赛', 'GESP', 'Python', 'C++', '编程题', '单选题', '判断题', '客观题', '理论', '理论专项',
 }
 
 
@@ -30,6 +32,7 @@ class CourseSpec:
     kind: str
     umbrella: str
     chapters: tuple[str, ...]
+    language: str = 'cpp'
 
 
 # 5 大教学阶段 · 19 门标准 C++ 课程（合计 162 个细粒度标准章节标签）
@@ -689,6 +692,270 @@ for _py_tag, _umb in PYTHON_ONLY_TAGS.items():
         'noi_level': '',
     }
 
+# Python 同源 5 阶段标准课程体系（复用 C++ 19 门标准课，剔除纯 C++ 专属章并做 Python 适配命名）
+PYTHON_EXCLUDED_CHAPTERS: frozenset[str] = frozenset({
+    '指针与引用',
+    '高精度运算',
+})
+
+# 对齐 packages/dtoj-study/syllabus.ts PYTHON_GESP_RENAME 的 Python 章节适配命名
+PYTHON_CHAPTER_RENAME: dict[str, str] = {
+    '格式化输入输出': '输入输出与格式化',
+    '数组遍历与统计': '列表遍历与统计',
+    '二维数组': '二维列表与矩阵',
+    '结构体': '字典与自定义结构',
+    '结构体排序': '自定义排序与key函数',
+    'STL容器': 'Python常用容器',
+}
+
+_PYTHON_RENAME_TO_CPP: dict[str, str] = {v: k for k, v in PYTHON_CHAPTER_RENAME.items()}
+
+# Python 专属语法标签 → Python 标准章节映射
+_PYTHON_ONLY_TO_CHAPTER: dict[str, str] = {
+    '列表': '列表遍历与统计',
+    '元组': '列表遍历与统计',
+    '字典与集合': '字典与自定义结构',
+    '推导式': 'Python常用容器',
+    '文件读写': '文件操作',
+}
+
+_PYTHON_STAGE_DIRECTION: dict[int, str] = {
+    1: '入门',
+    2: '基础',
+    3: '进阶',
+    4: '进阶',
+    5: '进阶',
+}
+
+_PYTHON_STAGE_KIND: dict[int, str] = {
+    1: 'Python基础',
+    2: '算法训练',
+    3: '算法训练',
+    4: '算法训练',
+    5: '算法训练',
+}
+
+
+def _build_python_stage_courses() -> tuple[CourseSpec, ...]:
+    courses: list[CourseSpec] = []
+    for c in STAGE_COURSES:
+        py_chapters = tuple(
+            PYTHON_CHAPTER_RENAME.get(ch, ch)
+            for ch in c.chapters
+            if ch not in PYTHON_EXCLUDED_CHAPTERS
+        )
+        if not py_chapters:
+            continue
+        courses.append(CourseSpec(
+            title=f'Python {c.title}',
+            stage=c.stage,
+            direction=_PYTHON_STAGE_DIRECTION[c.stage],
+            kind=_PYTHON_STAGE_KIND[c.stage],
+            umbrella=c.umbrella,
+            chapters=py_chapters,
+            language='python',
+        ))
+    return tuple(courses)
+
+
+PYTHON_STAGE_COURSES: tuple[CourseSpec, ...] = _build_python_stage_courses()
+PYTHON_COURSE_BY_TITLE: dict[str, CourseSpec] = {c.title: c for c in PYTHON_STAGE_COURSES}
+PYTHON_TAG_META: dict[str, dict] = {}
+for _py_course in PYTHON_STAGE_COURSES:
+    for _idx, _py_ch in enumerate(_py_course.chapters):
+        _cpp_ch = _PYTHON_RENAME_TO_CPP.get(_py_ch, _py_ch)
+        PYTHON_TAG_META[_py_ch] = {
+            'course': _py_course.title,
+            'chapter': _py_ch,
+            'chapter_idx': _idx,
+            'stage': _py_course.stage,
+            'direction': _py_course.direction,
+            'kind': _py_course.kind,
+            'language': 'python',
+            'umbrella': _CUSTOM_UMBRELLA.get(_cpp_ch, _py_course.umbrella),
+            'gesp_level': CHAPTER_GESP_LEVEL[_cpp_ch],
+            'noi_level': CHAPTER_NOI_LEVEL[_cpp_ch],
+        }
+
+# 4 大成长阶段 · 8 门 Scratch 标准模块课程（合计 20 个标准模块章节，独立命名空间）
+SCRATCH_STAGE_COURSES: tuple[CourseSpec, ...] = (
+    # 第一阶段：启蒙入门（GESP 1级 / CIE 1级）
+    CourseSpec(
+        title='Scratch 舞台、角色与运动',
+        stage=1,
+        direction='启蒙入门',
+        kind='模块专题',
+        umbrella='启蒙入门',
+        chapters=('界面造型与背景', '运动坐标与方向'),
+        language='scratch',
+    ),
+    CourseSpec(
+        title='Scratch 事件、声音与顺序交互',
+        stage=1,
+        direction='启蒙入门',
+        kind='模块专题',
+        umbrella='启蒙入门',
+        chapters=('事件触发与顺序', '声音与外观特效'),
+        language='scratch',
+    ),
+    # 第二阶段：逻辑基础（GESP 2级 / CIE 2级）
+    CourseSpec(
+        title='Scratch 循环、分支与侦测',
+        stage=2,
+        direction='逻辑基础',
+        kind='模块专题',
+        umbrella='逻辑基础',
+        chapters=('基础循环与嵌套', '条件分支与布尔逻辑', '碰撞侦测与交互'),
+        language='scratch',
+    ),
+    CourseSpec(
+        title='Scratch 广播协作与画笔绘图',
+        stage=2,
+        direction='逻辑基础',
+        kind='模块专题',
+        umbrella='逻辑基础',
+        chapters=('消息广播与多角色', '画笔与图形绘制'),
+        language='scratch',
+    ),
+    # 第三阶段：数据进阶（GESP 3级 / CIE 3级）
+    CourseSpec(
+        title='Scratch 变量、运算与克隆',
+        stage=3,
+        direction='数据进阶',
+        kind='模块专题',
+        umbrella='数据进阶',
+        chapters=('变量计分与状态', '数学与随机运算', '克隆机制与分身'),
+        language='scratch',
+    ),
+    CourseSpec(
+        title='Scratch 字符串与列表基础',
+        stage=3,
+        direction='数据进阶',
+        kind='模块专题',
+        umbrella='数据进阶',
+        chapters=('字符串拼接与处理', '列表存储与遍历'),
+        language='scratch',
+    ),
+    # 第四阶段：算法与综合创作（GESP 4级 / CIE 4级 / CIE素养赛）
+    CourseSpec(
+        title='Scratch 自制积木与算法思维',
+        stage=4,
+        direction='算法与综合创作',
+        kind='模块专题',
+        umbrella='算法与综合创作',
+        chapters=('自制积木与模块化', '递推与规律模拟', '枚举与查找思维', '列表排序与去重'),
+        language='scratch',
+    ),
+    CourseSpec(
+        title='Scratch 综合游戏与竞赛实战',
+        stage=4,
+        direction='算法与综合创作',
+        kind='模块专题',
+        umbrella='算法与综合创作',
+        chapters=('综合创意游戏', '竞赛压轴实操'),
+        language='scratch',
+    ),
+)
+
+SCRATCH_COURSE_BY_TITLE: dict[str, CourseSpec] = {c.title: c for c in SCRATCH_STAGE_COURSES}
+SCRATCH_TAG_META: dict[str, dict] = {}
+for _sc_course in SCRATCH_STAGE_COURSES:
+    for _idx, _sc_ch in enumerate(_sc_course.chapters):
+        SCRATCH_TAG_META[_sc_ch] = {
+            'course': _sc_course.title,
+            'chapter': _sc_ch,
+            'chapter_idx': _idx,
+            'stage': _sc_course.stage,
+            'direction': _sc_course.direction,
+            'kind': _sc_course.kind,
+            'language': 'scratch',
+            'umbrella': _sc_course.umbrella,
+            'gesp_level': str(_sc_course.stage),
+        }
+
+# Scratch 常见近义词/旧标签 → 20 标准模块章节归一化映射（独立命名空间，不影响 C++/Python）
+SCRATCH_TAG_ALIASES: dict[str, str] = {
+    # 第一阶段：启蒙入门
+    'Scratch界面、造型与背景': '界面造型与背景',
+    '界面与背景': '界面造型与背景',
+    '造型与背景': '界面造型与背景',
+    '舞台与角色': '界面造型与背景',
+    '外观与造型': '界面造型与背景',
+    '运动、坐标与方向': '运动坐标与方向',
+    '运动与坐标': '运动坐标与方向',
+    '运动与方向': '运动坐标与方向',
+    '运动与外观': '运动坐标与方向',
+    '坐标与方向': '运动坐标与方向',
+    '事件、侦测与控制': '事件触发与顺序',
+    '事件触发': '事件触发与顺序',
+    '事件与顺序': '事件触发与顺序',
+    '顺序结构': '事件触发与顺序',
+    '声音与音量': '声音与外观特效',
+    '声音与音乐': '声音与外观特效',
+    '声音与特效': '声音与外观特效',
+    '外观特效': '声音与外观特效',
+    # 第二阶段：逻辑基础
+    '循环与角色行为': '基础循环与嵌套',
+    '循环结构': '基础循环与嵌套',
+    '嵌套循环': '基础循环与嵌套',
+    '循环与分支': '基础循环与嵌套',
+    '循环控制': '基础循环与嵌套',
+    '条件判断': '条件分支与布尔逻辑',
+    '条件分支': '条件分支与布尔逻辑',
+    '逻辑运算': '条件分支与布尔逻辑',
+    '布尔逻辑': '条件分支与布尔逻辑',
+    '侦测与交互': '碰撞侦测与交互',
+    '碰撞侦测': '碰撞侦测与交互',
+    '侦测': '碰撞侦测与交互',
+    '消息广播': '消息广播与多角色',
+    '广播与消息': '消息广播与多角色',
+    '广播与音乐': '消息广播与多角色',
+    '广播机制': '消息广播与多角色',
+    '画笔与图章': '画笔与图形绘制',
+    '画笔与绘图': '画笔与图形绘制',
+    '画笔': '画笔与图形绘制',
+    '图形绘制': '画笔与图形绘制',
+    # 第三阶段：数据进阶
+    '变量': '变量计分与状态',
+    '变量与运算': '变量计分与状态',
+    '变量与计分': '变量计分与状态',
+    '数学运算': '数学与随机运算',
+    '运算与随机': '数学与随机运算',
+    '随机数': '数学与随机运算',
+    '克隆机制': '克隆机制与分身',
+    '事件与克隆': '克隆机制与分身',
+    '克隆': '克隆机制与分身',
+    '克隆与分身': '克隆机制与分身',
+    '字符串处理': '字符串拼接与处理',
+    '字符串': '字符串拼接与处理',
+    '字符串与文本': '字符串拼接与处理',
+    '列表与数据处理': '列表存储与遍历',
+    '列表': '列表存储与遍历',
+    '列表操作': '列表存储与遍历',
+    '列表与统计': '列表存储与遍历',
+    # 第四阶段：算法与综合创作
+    '自制积木与程序跟踪': '自制积木与模块化',
+    '自制积木': '自制积木与模块化',
+    '函数与模块化': '自制积木与模块化',
+    '递归与自制积木': '自制积木与模块化',
+    '递推': '递推与规律模拟',
+    '规律模拟': '递推与规律模拟',
+    '过程模拟': '递推与规律模拟',
+    '枚举与综合算法': '枚举与查找思维',
+    '枚举': '枚举与查找思维',
+    '枚举与查找': '枚举与查找思维',
+    '查找算法': '枚举与查找思维',
+    '排序算法': '列表排序与去重',
+    '排序': '列表排序与去重',
+    '排序与去重': '列表排序与去重',
+    '冒泡排序': '列表排序与去重',
+    '综合游戏': '综合创意游戏',
+    '游戏开发': '综合创意游戏',
+    '创意游戏': '综合创意游戏',
+    '竞赛实战': '竞赛压轴实操',
+    '压轴实操': '竞赛压轴实操',
+}
+
 ALL_UMBRELLAS: set[str] = {m['umbrella'] for m in TAG_META.values()} | {
     '动态规划', '图论', '树', '数据结构', '搜索', '数论', '数学',
     '字符串', '贪心', '排序', '二分', '前缀和', '双指针', '模拟', '枚举', '基础语法',
@@ -1239,6 +1506,123 @@ def route_cpp_course(tags: list[str]) -> dict | None:
                 'umbrella': meta['umbrella'],
                 'primary_tag': fine,
             }
+    return None
+
+
+_TAG_ALIASES_LOWER: dict[str, str] = {k.lower(): v for k, v in TAG_ALIASES.items()}
+
+
+def _resolve_python_chapter(tag: str) -> str | None:
+    """将单个非元数据标签解析为 Python 标准章节名；纯 C++ 排除章节返回 None。"""
+    if tag in PYTHON_EXCLUDED_CHAPTERS:
+        return None
+    if tag in PYTHON_TAG_META:
+        return tag
+    if tag in _PYTHON_ONLY_TO_CHAPTER:
+        return _PYTHON_ONLY_TO_CHAPTER[tag]
+    if tag in PYTHON_CHAPTER_RENAME:
+        return PYTHON_CHAPTER_RENAME[tag]
+    alias_hit = TAG_ALIASES.get(tag) or _TAG_ALIASES_LOWER.get(tag.lower())
+    if alias_hit:
+        if alias_hit in PYTHON_EXCLUDED_CHAPTERS:
+            return None
+        if alias_hit in _PYTHON_ONLY_TO_CHAPTER:
+            return _PYTHON_ONLY_TO_CHAPTER[alias_hit]
+        adapted = PYTHON_CHAPTER_RENAME.get(alias_hit, alias_hit)
+        if adapted in PYTHON_TAG_META:
+            return adapted
+    return None
+
+
+def _python_route_result(py_chapter: str) -> dict:
+    meta = PYTHON_TAG_META[py_chapter]
+    course_spec = PYTHON_COURSE_BY_TITLE[meta['course']]
+    return {
+        'course': course_spec.title,
+        'chapter': meta['chapter'],
+        'chapter_idx': meta['chapter_idx'],
+        'course_chapters': list(course_spec.chapters),
+        'direction': course_spec.direction,
+        'kind': course_spec.kind,
+        'language': course_spec.language,
+        'umbrella': meta['umbrella'],
+        'primary_tag': py_chapter,
+    }
+
+
+def route_python_course(tags: list[str]) -> dict | None:
+    """根据题目标准标签列表，1:1 路由到同源 5 阶段 Python 标准课程与适配章节。"""
+    cleaned = [str(raw or '').strip() for raw in (tags or [])]
+    # 第一轮：优先匹配细粒度标准标签 / Python 专属标签 / 别名，避免粗大类遮蔽细粒度考点
+    for t in cleaned:
+        if not t or is_meta_tag(t):
+            continue
+        py_ch = _resolve_python_chapter(t)
+        if py_ch:
+            return _python_route_result(py_ch)
+    # 第二轮：仅存在粗大类标签时平滑兜底
+    for t in cleaned:
+        if not t or is_meta_tag(t):
+            continue
+        fallback = COARSE_UMBRELLA_DEFAULT.get(t)
+        if fallback:
+            py_ch = _resolve_python_chapter(fallback)
+            if py_ch:
+                return _python_route_result(py_ch)
+    return None
+
+
+_SCRATCH_TAG_ALIASES_LOWER: dict[str, str] = {k.lower(): v for k, v in SCRATCH_TAG_ALIASES.items()}
+_SCRATCH_META_SKIP_TAGS = frozenset({
+    'Scratch', 'scratch', 'Scratch作品题', 'Scratch编程题', '作品题', '实操题', '专项试卷',
+})
+SCRATCH_EXAM_LEVEL_RE = re.compile(
+    r'^(?:(?:GESP|CIE)\s*Scratch\s*(?:[1-4]|[一二三四])级|Scratch\s*(?:[1-4]|[一二三四])级)$',
+    re.IGNORECASE,
+)
+
+
+def _is_scratch_meta_tag(tag: str) -> bool:
+    if not tag or is_meta_tag(tag):
+        return True
+    if tag in _SCRATCH_META_SKIP_TAGS or SCRATCH_EXAM_LEVEL_RE.match(tag):
+        return True
+    return False
+
+
+def _scratch_route_result(sc_chapter: str) -> dict:
+    meta = SCRATCH_TAG_META[sc_chapter]
+    course_spec = SCRATCH_COURSE_BY_TITLE[meta['course']]
+    return {
+        'course': course_spec.title,
+        'chapter': meta['chapter'],
+        'chapter_idx': meta['chapter_idx'],
+        'course_chapters': list(course_spec.chapters),
+        'stage': course_spec.stage,
+        'direction': course_spec.direction,
+        'kind': course_spec.kind,
+        'language': course_spec.language,
+        'umbrella': meta['umbrella'],
+        'primary_tag': sc_chapter,
+    }
+
+
+def route_scratch_course(tags: list[str]) -> dict | None:
+    """根据 Scratch 题目标签列表，1:1 路由到 4 阶段 8 门 Scratch 标准模块课程与标准章节。"""
+    cleaned = [str(raw or '').strip() for raw in (tags or [])]
+    # 第一轮：优先命中 20 个标准模块章节词，避免旧标签遮蔽已规范化的主模块标签
+    for t in cleaned:
+        if _is_scratch_meta_tag(t):
+            continue
+        if t in SCRATCH_TAG_META:
+            return _scratch_route_result(t)
+    # 第二轮：按 Scratch 近义词/旧标签表归一化
+    for t in cleaned:
+        if _is_scratch_meta_tag(t):
+            continue
+        alias_hit = SCRATCH_TAG_ALIASES.get(t) or _SCRATCH_TAG_ALIASES_LOWER.get(t.lower())
+        if alias_hit and alias_hit in SCRATCH_TAG_META:
+            return _scratch_route_result(alias_hit)
     return None
 
 

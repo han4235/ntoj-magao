@@ -12,7 +12,15 @@ import {
     ValidationError,
     type Handler,
 } from 'hydrooj';
-import { chapterGespLevel, courseGespSummary, gespLevelCnMap, isGespHotspotChapter } from '../dtoj-training/data';
+import {
+    chapterGespLevel,
+    chapterScratchStage,
+    courseGespSummary,
+    gespLevelCnMap,
+    isGespHotspotChapter,
+    scratchStageKeys,
+    scratchStageSpecs,
+} from '../dtoj-training/data';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
 import { isLanguageCompatibleCandidate, isObjectiveProblem, type PlanMistakeScopeContext } from './rules';
 import { ensureUserBackfill, formatStudyDateTime, getTeacherManagedStudents } from './store';
@@ -27,6 +35,7 @@ import {
     formatDateInput,
     formatExamLevelLabel,
     formatPlanBadge,
+    resolveScratchStageKey,
     sanitizePlanInput,
 } from './syllabus';
 import {
@@ -43,6 +52,7 @@ import {
     type ExamTrack,
     type GespRoadmapLevelBundle,
     type LinkedTrainingOption,
+    type RoadmapCatalogByLanguage,
     type RoadmapChapterOption,
     type RoadmapTheoryOption,
     type StudyAnalyticsView,
@@ -335,8 +345,10 @@ function toStudyPlanView(
                 chapterTitle: title || `第 ${chapterIndex} 章`,
                 level: doc.examLevel || '',
                 problemCount: pids.length,
-                isHotspot: isGespHotspotChapter(title),
-                url: `/training/${tidHex}?part=${encodeURIComponent('练习')}&gesp=${encodeURIComponent(doc.examLevel || '1')}#chapter-${chapterIndex}`,
+                isHotspot: doc.language !== 'scratch' && isGespHotspotChapter(title),
+                url: doc.language === 'scratch'
+                    ? `/training/${tidHex}?part=${encodeURIComponent('练习')}#chapter-${chapterIndex}`
+                    : `/training/${tidHex}?part=${encodeURIComponent('练习')}&gesp=${encodeURIComponent(doc.examLevel || '1')}#chapter-${chapterIndex}`,
             });
         }
     }
@@ -404,86 +416,230 @@ function extractRoadmapTrainingIds(keys: string[]): ObjectId[] {
     return out;
 }
 
-/** 按「GESP 1~8 级备考路线图」同源规则构造每个级别的编程章节与配套理论训练目录。 */
-export async function buildGespRoadmapCatalog(domainId: string): Promise<Record<string, GespRoadmapLevelBundle>> {
+function sortTheoryCourses(list: RoadmapTheoryOption[]): RoadmapTheoryOption[] {
+    const rank = (t: string) => (t.includes('理论专项') ? 0 : (t.includes('理论训练') ? 1 : 2));
+    return list.slice().sort((a, b) => rank(a.title) - rank(b.title));
+}
+
+function stripChapterOrderPrefix(title: string): string {
+    return String(title || '')
+        .trim()
+        .replace(/^第[^章]+章\s*/, '')
+        .replace(/^\d+[.、\s]+/, '')
+        .trim();
+}
+
+/** 构造三语言（C++ / Python GESP 1~8 级 + Scratch 4 阶段能力阶梯）同源路线图目录。 */
+export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<RoadmapCatalogByLanguage> {
     const docs = await TrainingModel.getMulti(domainId, {})
         .sort({ pin: -1, _id: -1 })
-        .limit(120)
+        .limit(200)
         .toArray();
-    const levels = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
-    const chaptersByLevel = new Map<string, RoadmapChapterOption[]>();
-    const theoryByLevel = new Map<string, RoadmapTheoryOption[]>();
-    for (const lv of levels) {
-        chaptersByLevel.set(lv, []);
-        theoryByLevel.set(lv, []);
+    const gespLevels = ['1', '2', '3', '4', '5', '6', '7', '8'] as const;
+
+    const cppChapters = new Map<string, RoadmapChapterOption[]>();
+    const cppTheory = new Map<string, RoadmapTheoryOption[]>();
+    const pyChapters = new Map<string, RoadmapChapterOption[]>();
+    const pyTheory = new Map<string, RoadmapTheoryOption[]>();
+    for (const lv of gespLevels) {
+        cppChapters.set(lv, []);
+        cppTheory.set(lv, []);
+        pyChapters.set(lv, []);
+        pyTheory.set(lv, []);
+    }
+
+    const scChapters = new Map<string, RoadmapChapterOption[]>();
+    const scTheory = new Map<string, RoadmapTheoryOption[]>();
+    for (const st of scratchStageKeys) {
+        scChapters.set(st, []);
+        scTheory.set(st, []);
     }
 
     for (const tdoc of docs) {
-        if (inferTrainingLanguage(tdoc) !== 'cpp') continue;
+        const lang = inferTrainingLanguage(tdoc);
         const cid = trainingIdHex(tdoc).toLowerCase();
         if (!cid) continue;
         const title = String(tdoc?.title || '').trim();
         const dag = Array.isArray(tdoc?.dag) ? tdoc.dag : [];
 
-        if (!/理论|初赛|复赛/.test(title)) {
-            for (let i = 0; i < dag.length; i += 1) {
-                const node = dag[i];
-                const pids = Array.isArray(node?.pids)
-                    ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
-                    : [];
-                if (!pids.length) continue;
-                const lv = chapterGespLevel(node?.title || '');
-                if (!lv || lv === 'adv') continue;
-                const bucket = chaptersByLevel.get(lv);
-                if (!bucket) continue;
-                const chTitle = String(node?.title || '').trim();
-                bucket.push({
-                    key: `${cid}:${i + 1}`,
-                    trainingId: cid,
-                    courseTitle: title,
-                    chapterIndex: i + 1,
-                    chapterTitle: chTitle,
-                    level: lv,
-                    problemCount: pids.length,
-                    isHotspot: isGespHotspotChapter(chTitle),
-                    url: `/training/${cid}?part=${encodeURIComponent('练习')}&gesp=${lv}#chapter-${i + 1}`,
-                });
+        if (lang === 'cpp') {
+            if (!/理论|初赛|复赛/.test(title)) {
+                for (let i = 0; i < dag.length; i += 1) {
+                    const node = dag[i];
+                    const pids = Array.isArray(node?.pids)
+                        ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
+                        : [];
+                    if (!pids.length) continue;
+                    const lv = chapterGespLevel(node?.title || '');
+                    if (!lv || lv === 'adv') continue;
+                    const bucket = cppChapters.get(lv);
+                    if (!bucket) continue;
+                    const chTitle = String(node?.title || '').trim();
+                    bucket.push({
+                        key: `${cid}:${i + 1}`,
+                        trainingId: cid,
+                        courseTitle: title,
+                        chapterIndex: i + 1,
+                        chapterTitle: chTitle,
+                        level: lv,
+                        problemCount: pids.length,
+                        isHotspot: isGespHotspotChapter(chTitle),
+                        url: `/training/${cid}?part=${encodeURIComponent('练习')}&gesp=${lv}#chapter-${i + 1}`,
+                    });
+                }
             }
-        }
-
-        for (const lv of levels) {
-            const cn = gespLevelCnMap[lv];
-            if (cn && title.includes(`GESP${cn}级理论`)) {
-                theoryByLevel.get(lv)!.push({
-                    id: cid,
-                    title,
-                    level: lv,
-                    chapterCount: dag.length,
-                    problemCount: countUniqueTrainingPids(tdoc),
-                    url: `/training/${cid}`,
-                });
+            for (const lv of gespLevels) {
+                const cn = gespLevelCnMap[lv];
+                if (cn && title.includes(`GESP${cn}级理论`)) {
+                    cppTheory.get(lv)!.push({
+                        id: cid,
+                        title,
+                        level: lv,
+                        chapterCount: dag.length,
+                        problemCount: countUniqueTrainingPids(tdoc),
+                        url: `/training/${cid}`,
+                    });
+                }
+            }
+        } else if (lang === 'python') {
+            const pythonTask = String((tdoc as any)?.dtoj?.pythonTask || '').trim().toLowerCase();
+            if (!/理论|初赛|复赛|考试训练|海龟|Turtle/i.test(title) && pythonTask !== 'teach') {
+                for (let i = 0; i < dag.length; i += 1) {
+                    const node = dag[i];
+                    const pids = Array.isArray(node?.pids)
+                        ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
+                        : [];
+                    if (!pids.length) continue;
+                    const lv = chapterGespLevel(node?.title || '');
+                    if (!lv || lv === 'adv') continue;
+                    const bucket = pyChapters.get(lv);
+                    if (!bucket) continue;
+                    const chTitle = String(node?.title || '').trim();
+                    bucket.push({
+                        key: `${cid}:${i + 1}`,
+                        trainingId: cid,
+                        courseTitle: title,
+                        chapterIndex: i + 1,
+                        chapterTitle: chTitle,
+                        level: lv,
+                        problemCount: pids.length,
+                        isHotspot: isGespHotspotChapter(chTitle),
+                        url: `/training/${cid}?part=${encodeURIComponent('练习')}&gesp=${lv}#chapter-${i + 1}`,
+                    });
+                }
+            }
+            for (const lv of gespLevels) {
+                const cn = gespLevelCnMap[lv];
+                const re = new RegExp(`GESP\\s*(?:Python\\s*)?(?:${lv}|${cn})级理论`, 'i');
+                if (re.test(title)) {
+                    pyTheory.get(lv)!.push({
+                        id: cid,
+                        title,
+                        level: lv,
+                        chapterCount: dag.length,
+                        problemCount: countUniqueTrainingPids(tdoc),
+                        url: `/training/${cid}`,
+                    });
+                }
+            }
+        } else if (lang === 'scratch') {
+            if (!/理论|初赛|复赛|考试训练/i.test(title)) {
+                for (let i = 0; i < dag.length; i += 1) {
+                    const node = dag[i];
+                    const pids = Array.isArray(node?.pids)
+                        ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
+                        : [];
+                    if (!pids.length) continue;
+                    const st = chapterScratchStage(node?.title || '');
+                    if (!st) continue;
+                    const bucket = scChapters.get(st);
+                    if (!bucket) continue;
+                    const chTitle = String(node?.title || '').trim();
+                    bucket.push({
+                        key: `${cid}:${i + 1}`,
+                        trainingId: cid,
+                        courseTitle: title,
+                        chapterIndex: i + 1,
+                        chapterTitle: chTitle,
+                        level: st,
+                        problemCount: pids.length,
+                        isHotspot: false,
+                        url: `/training/${cid}?part=${encodeURIComponent('练习')}#chapter-${i + 1}`,
+                    });
+                }
+            }
+            for (const st of scratchStageKeys) {
+                const cn = gespLevelCnMap[st];
+                const re = new RegExp(`GESP\\s*(?:Scratch\\s*)?(?:${st}|${cn})级理论`, 'i');
+                if (re.test(title)) {
+                    scTheory.get(st)!.push({
+                        id: cid,
+                        title,
+                        level: st,
+                        chapterCount: dag.length,
+                        problemCount: countUniqueTrainingPids(tdoc),
+                        url: `/training/${cid}`,
+                    });
+                }
             }
         }
     }
 
-    const result: Record<string, GespRoadmapLevelBundle> = {};
-    for (const lv of levels) {
+    const cpp: Record<string, GespRoadmapLevelBundle> = {};
+    const python: Record<string, GespRoadmapLevelBundle> = {};
+    for (const lv of gespLevels) {
         const cn = gespLevelCnMap[lv] || lv;
-        const chapters = chaptersByLevel.get(lv) || [];
-        const theoryCourses = (theoryByLevel.get(lv) || []).slice().sort((a, b) => {
-            const rank = (t: string) => (t.includes('理论专项') ? 0 : (t.includes('理论训练') ? 1 : 2));
-            return rank(a.title) - rank(b.title);
-        });
-        result[lv] = {
+        const cCh = cppChapters.get(lv) || [];
+        const cTh = sortTheoryCourses(cppTheory.get(lv) || []);
+        cpp[lv] = {
             level: lv,
             label: `GESP${cn}级`,
-            chapters,
-            theoryCourses,
-            totalCodeProblems: chapters.reduce((sum, ch) => sum + ch.problemCount, 0),
-            totalTheoryProblems: theoryCourses.reduce((sum, th) => sum + th.problemCount, 0),
+            chapters: cCh,
+            theoryCourses: cTh,
+            totalCodeProblems: cCh.reduce((sum, ch) => sum + ch.problemCount, 0),
+            totalTheoryProblems: cTh.reduce((sum, th) => sum + th.problemCount, 0),
+        };
+
+        const pCh = pyChapters.get(lv) || [];
+        const pTh = sortTheoryCourses(pyTheory.get(lv) || []);
+        python[lv] = {
+            level: lv,
+            label: `Python · GESP${cn}级`,
+            chapters: pCh,
+            theoryCourses: pTh,
+            totalCodeProblems: pCh.reduce((sum, ch) => sum + ch.problemCount, 0),
+            totalTheoryProblems: pTh.reduce((sum, th) => sum + th.problemCount, 0),
         };
     }
-    return result;
+
+    const scratch: Record<string, GespRoadmapLevelBundle> = {};
+    for (const st of scratchStageKeys) {
+        const spec = scratchStageSpecs[st];
+        const orderIndex = (chTitle: string) => {
+            const idx = spec.chapters.indexOf(stripChapterOrderPrefix(chTitle));
+            return idx === -1 ? 999 : idx;
+        };
+        const sCh = (scChapters.get(st) || []).slice().sort((a, b) => orderIndex(a.chapterTitle) - orderIndex(b.chapterTitle));
+        const sTh = sortTheoryCourses(scTheory.get(st) || []);
+        scratch[st] = {
+            level: st,
+            label: `${spec.title.replace(/\s*·\s*/g, '·')}（${spec.badges.join(' / ')}）`,
+            subtitle: spec.subtitle,
+            badges: [...spec.badges],
+            chapters: sCh,
+            theoryCourses: sTh,
+            totalCodeProblems: sCh.reduce((sum, ch) => sum + ch.problemCount, 0),
+            totalTheoryProblems: sTh.reduce((sum, th) => sum + th.problemCount, 0),
+        };
+    }
+
+    return { cpp, python, scratch };
+}
+
+/** 按「GESP 1~8 级备考路线图」同源规则构造 C++ 每个级别的编程章节与配套理论训练目录（兼容旧调用）。 */
+export async function buildGespRoadmapCatalog(domainId: string): Promise<Record<string, GespRoadmapLevelBundle>> {
+    const catalog = await buildRoadmapCatalogByLanguage(domainId);
+    return catalog.cpp;
 }
 
 /** 列出当前域可供学习规划关联的训练课程（最多 120 门，附带 GESP 徽章与题量）。 */
@@ -593,19 +749,25 @@ export async function saveStudentPlan(
 
     let linkedTrainingIds = parseObjectIds(cleaned.linkedTrainingIds);
     let linkedRoadmapChapters = cleaned.linkedRoadmapChapters;
-    // 新建规划且未显式勾选训练课程/路线图章节时，GESP C++ 优先自动绑定本级路线图章节 + 配套理论
+    // 新建规划且未显式勾选训练课程/路线图章节时，按对应语言路线图优先自动绑定章节 + 配套理论
     if (!linkedTrainingIds.length && !linkedRoadmapChapters.length && isInsertingNew) {
         try {
-            if (cleaned.language === 'cpp' && cleaned.examTrack === 'GESP') {
-                const roadmap = await buildGespRoadmapCatalog(domainId);
-                const bundle = roadmap[cleaned.examLevel];
-                if (bundle) {
-                    if (cleaned.examScope !== 'theory') {
-                        linkedRoadmapChapters = bundle.chapters.map((ch) => ch.key);
-                    }
-                    if (cleaned.examScope !== 'code') {
-                        linkedTrainingIds = parseObjectIds(bundle.theoryCourses.map((th) => th.id));
-                    }
+            let bundle: GespRoadmapLevelBundle | null = null;
+            if ((cleaned.language === 'cpp' || cleaned.language === 'python') && cleaned.examTrack === 'GESP') {
+                const catalog = await buildRoadmapCatalogByLanguage(domainId);
+                bundle = catalog[cleaned.language]?.[cleaned.examLevel] || null;
+            } else if (cleaned.language === 'scratch') {
+                const catalog = await buildRoadmapCatalogByLanguage(domainId);
+                const stageKey = resolveScratchStageKey(cleaned.examLevel);
+                bundle = catalog.scratch?.[stageKey] || null;
+            }
+
+            if (bundle && (bundle.chapters.length > 0 || bundle.theoryCourses.length > 0)) {
+                if (cleaned.examScope !== 'theory') {
+                    linkedRoadmapChapters = bundle.chapters.map((ch) => ch.key);
+                }
+                if (cleaned.examScope !== 'code') {
+                    linkedTrainingIds = parseObjectIds(bundle.theoryCourses.map((th) => th.id));
                 }
             } else {
                 linkedTrainingIds = await suggestMatchingTrainingIds(
@@ -1321,7 +1483,7 @@ export async function buildStudyAnalyticsView(
         nowMs,
     });
 
-    const difficultyLadder = computeDifficultyLadder(solvedPdocs, activeMistakes);
+    const difficultyLadder = computeDifficultyLadder(solvedPdocs, activeMistakes, activePlanDoc?.language);
 
     const solvedEvents = recentAcRecords
         .map((rec) => ({

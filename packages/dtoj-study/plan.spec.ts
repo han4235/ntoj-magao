@@ -315,13 +315,17 @@ describe('buildSyllabusSpec & presets', () => {
         assert.equal(customLinked[0].targetCount, 4);
         assert.equal(customLinked[1].name, '树形DP入门');
 
-        const customEmpty = buildSyllabusSpec({
+        const scratchCustomStage1 = buildSyllabusSpec({
             language: 'scratch',
             examTrack: 'CUSTOM',
             examLevel: 'custom',
             examScope: 'code',
         });
-        assert.equal(customEmpty.length, 6);
+        assert.equal(scratchCustomStage1.length, 4);
+        assert.deepEqual(
+            scratchCustomStage1.map((s) => s.name),
+            ['界面造型与背景', '运动坐标与方向', '事件触发与顺序', '声音与外观特效'],
+        );
 
         const presets = buildChapterPresetsMap();
         assert.ok(Array.isArray(presets['GESP:4']) && presets['GESP:4'].length >= 12);
@@ -333,6 +337,111 @@ describe('buildSyllabusSpec & presets', () => {
         const suggestions = defaultFocusChapterSuggestions('cpp', 'GESP', '4', 'code');
         assert.equal(suggestions.length, 6);
         assert.ok(suggestions.slice(0, 3).includes('基础排序'));
+    });
+
+    it('builds exact Python GESP roadmap chapter specs with adapted Python chapter names and theory course', () => {
+        const pyCourseId = '65b1b2c3d4e5f60718293a4b';
+        const pyTheoryId = '65b1b2c3d4e5f60718293a4c';
+        const specs = buildSyllabusSpec(
+            {
+                language: 'python',
+                examTrack: 'GESP',
+                examLevel: '4',
+                examScope: 'both',
+                linkedTrainingIds: [pyTheoryId],
+                linkedRoadmapChapters: [`${pyCourseId}:2`, `${pyCourseId}:3`],
+            },
+            [
+                {
+                    docId: pyCourseId,
+                    title: 'Python 排序与数据结构',
+                    dag: [
+                        { title: '1. 列表遍历与统计', pids: [301, 302] }, // GESP 3 级，不应混入
+                        { title: '2. 二维列表与矩阵', pids: [401, 402, 403] },
+                        { title: '3. 自定义排序与key函数', pids: [404, 405] },
+                    ],
+                },
+                {
+                    docId: pyTheoryId,
+                    title: 'GESP Python 4级理论专项',
+                    dag: [
+                        { title: '四级理论真题', pids: [941, 942, 943] },
+                    ],
+                },
+            ],
+        );
+
+        assert.equal(specs.length, 3);
+        assert.equal(specs[0].name, '2. 二维列表与矩阵');
+        assert.equal(specs[0].courseTitle, 'Python 排序与数据结构');
+        assert.deepEqual(specs[0].trainingPids, [401, 402, 403]);
+        assert.ok(specs[0].roadmapUrl?.includes(`/training/${pyCourseId}`) && specs[0].roadmapUrl?.includes('gesp=4#chapter-2'));
+        assert.equal(specs[1].name, '3. 自定义排序与key函数');
+        assert.equal(specs[1].isHotspot, true);
+        assert.deepEqual(specs[1].trainingPids, [404, 405]);
+        assert.equal(specs[2].name, 'GESP Python 4级理论专项');
+        assert.equal(specs[2].kind, 'theory');
+        assert.deepEqual(specs[2].trainingPids, [941, 942, 943]);
+    });
+
+    it('builds Scratch 4-stage ladder roadmap specs and defaults to scratchStageSpecs when unchecked', () => {
+        const scCourseId = '65c1b2c3d4e5f60718293a4b';
+        const scTheoryId = '65c1b2c3d4e5f60718293a4c';
+        const checkedSpecs = buildSyllabusSpec(
+            {
+                language: 'scratch',
+                examTrack: 'GESP',
+                examLevel: '2',
+                examScope: 'both',
+                linkedTrainingIds: [scTheoryId],
+                linkedRoadmapChapters: [`${scCourseId}:1`, `${scCourseId}:2`],
+            },
+            [
+                {
+                    docId: scCourseId,
+                    title: '循环、分支与侦测',
+                    dag: [
+                        { title: '1. 基础循环与嵌套', pids: [501, 502] },
+                        { title: '2. 条件分支与布尔逻辑', pids: [503, 504, 505] },
+                        { title: '3. 碰撞侦测与交互', pids: [506] }, // 未勾选不应混入
+                    ],
+                },
+                {
+                    docId: scTheoryId,
+                    title: 'GESP Scratch 二级理论专项',
+                    dag: [
+                        { title: '二级理论', pids: [951, 952] },
+                    ],
+                },
+            ],
+        );
+
+        assert.equal(checkedSpecs.length, 3);
+        assert.equal(checkedSpecs[0].name, '1. 基础循环与嵌套');
+        assert.equal(checkedSpecs[0].kind, 'code');
+        assert.deepEqual(checkedSpecs[0].trainingPids, [501, 502]);
+        assert.ok(checkedSpecs[0].roadmapUrl?.includes(`/training/${scCourseId}`) && checkedSpecs[0].roadmapUrl?.includes('#chapter-1'));
+        assert.equal(checkedSpecs[1].name, '2. 条件分支与布尔逻辑');
+        assert.deepEqual(checkedSpecs[1].trainingPids, [503, 504, 505]);
+        assert.equal(checkedSpecs[2].name, 'GESP Scratch 二级理论专项');
+        assert.equal(checkedSpecs[2].kind, 'theory');
+        assert.deepEqual(checkedSpecs[2].trainingPids, [951, 952]);
+
+        // 未勾选路线图章节时，按对应阶段 scratchStageSpecs 默认模块构建（不再退回 6 行硬编码兜底）
+        const stage3Specs = buildSyllabusSpec({
+            language: 'scratch',
+            examTrack: 'CIE',
+            examLevel: '3',
+            examScope: 'both',
+        });
+        const stage3Code = stage3Specs.filter((s) => s.kind === 'code');
+        const stage3Theory = stage3Specs.filter((s) => s.kind === 'theory');
+        assert.deepEqual(
+            stage3Code.map((s) => s.name),
+            ['变量计分与状态', '数学与随机运算', '克隆机制与分身', '字符串拼接与处理', '列表存储与遍历'],
+        );
+        assert.equal(stage3Theory.length, 1);
+        assert.ok(stage3Theory[0].name.includes('三级理论'));
     });
 });
 
@@ -549,6 +658,38 @@ describe('computeDifficultyLadder & computeGrowthTrend8Weeks', () => {
         assert.equal(ladder[2].solvedCount, 1);
         assert.equal(ladder[2].mistakeCount, 2);
         assert.equal(ladder[2].unmasteredCount, 1);
+    });
+
+    it('aggregates 5 graphic difficulty tiers for Scratch (启蒙/入门/基础/进阶/挑战)', () => {
+        const ladder = computeDifficultyLadder(
+            [
+                makeProblem(1, { difficulty: 1 }),
+                makeProblem(1, { difficulty: 1 }), // 去重
+                makeProblem(2, { difficulty: 4 }),
+                makeProblem(3, { difficulty: 5 }),
+                makeProblem(4, { difficulty: 6 }), // 超出 Scratch 1~5 忽略
+            ],
+            [
+                makeMistake({ pid: 10, difficulty: 2, status: 'unmastered' }),
+                makeMistake({ pid: 11, difficulty: 2, status: 'mastered' }),
+                makeMistake({ pid: 12, difficulty: 5, status: 'unmastered' }),
+                makeMistake({ pid: 13, difficulty: 6, status: 'unmastered' }), // 越界忽略
+            ],
+            'scratch',
+        );
+
+        assert.equal(ladder.length, 5);
+        assert.deepEqual(
+            ladder.map((r) => r.label),
+            ['启蒙', '入门', '基础', '进阶', '挑战'],
+        );
+        assert.equal(ladder[0].solvedCount, 1);
+        assert.equal(ladder[1].mistakeCount, 2);
+        assert.equal(ladder[1].unmasteredCount, 1);
+        assert.equal(ladder[3].solvedCount, 1);
+        assert.equal(ladder[4].solvedCount, 1);
+        assert.equal(ladder[4].mistakeCount, 1);
+        assert.equal(ladder[4].unmasteredCount, 1);
     });
 
     it('buckets 8 weeks of unique solved events and mistake additions/masteries in UTC+8', () => {

@@ -2,7 +2,9 @@
 
 路由：
 - `CIE/GESP` + `Python{n}级` + 考试年月 → `{来源} Python {n}级考试训练`（章节=年月）；
-- 其他带 `Python` / `Python*` 标签的题不归入 C++ 课程；
+- 非客观题且非海龟/作品教学题的 Python 编程题 → 经 `route_python_course` 1:1 归入同源
+  5 阶段 Python 标准课程（带 CIE/GESP + 年月的 Python 编程真题实现双路由：既进考级套卷，
+  又进 Python 标准知识点章节），且严禁误投 C++ 课程；
 - `GESP{n}级理论` → `GESP{n}级理论训练`（章节=认证场次或模拟卷）；
 - 所有 C++ 编程题（含 GESP 真题/练习、CSP-J/S、NOIP 及超纲题）统一经 `route_cpp_course`
   1:1 归入「5 阶段 · 19 门标准 C++ 课程」对应标准章节，缺课程/缺章节自动按标准章节顺序建立，
@@ -20,7 +22,14 @@ import os
 import re
 import subprocess
 
-from app.tag_taxonomy import COURSE_BY_TITLE, route_cpp_course
+from app.tag_taxonomy import (
+    COURSE_BY_TITLE,
+    PYTHON_COURSE_BY_TITLE,
+    SCRATCH_COURSE_BY_TITLE,
+    route_cpp_course,
+    route_python_course,
+    route_scratch_course,
+)
 
 DOMAIN = 'system'
 OWNER = 3
@@ -31,6 +40,8 @@ THEORY_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级理论$')
 LEVEL_TAG_RE = re.compile(r'^GESP([一二三四五六七八])级$')
 THEORY_TITLE_RE = re.compile(r'^GESP(20\d{2})(\d{2})([一二三四五六七八])级客观题(模拟题)?')
 PYTHON_LEVEL_RE = re.compile(r'^Python([一二三四五六七八])级$')
+SCRATCH_LEVEL_RE = re.compile(r'^(?:(?:GESP|CIE)\s*)?Scratch\s*([1-4一二三四])级$', re.IGNORECASE)
+_SCRATCH_NUMERAL = {'1': '一', '2': '二', '3': '三', '4': '四', '一': '一', '二': '二', '三': '三', '四': '四'}
 EXAM_PERIOD_RE = re.compile(r'^((?:19|20)\d{2})年(0?[1-9]|1[0-2])月$')
 YEAR_RE = re.compile(r'(?<!\d)(20\d{2})(?!\d)')
 SKIP_TAGS = {'官方真题', '其他', '理论', 'CSP-J', 'CSP-S', 'CIE', 'GESP'}
@@ -56,6 +67,75 @@ ACTION_LABEL = {'created': '新建课程+章节', 'chapter': '新建章节', 'ap
 EDU_KINDS = {'算法专题', '基础入门'}
 
 
+# Python 客观题/理论题排除标签（不得混入 Python 标准编程知识点章节）
+PYTHON_OBJECTIVE_TAGS = frozenset({'单选题', '判断题', '客观题', '理论', '理论专项', '选择题', '填空题'})
+_PYTHON_OBJECTIVE_TITLE_KEYS = ('客观题', '单选题', '判断题', '理论专项')
+
+# Scratch 客观题/理论题排除标签（不得混入 Scratch 8 门标准模块课）
+SCRATCH_OBJECTIVE_TAGS = frozenset({
+    '单选题', '判断题', '客观题', '理论', '理论专项', '专项试卷', '选择题', '填空题',
+})
+_SCRATCH_OBJECTIVE_TITLE_KEYS = ('客观题', '单选题', '判断题', '理论专项', '专项试卷')
+
+# Python 海龟绘图/情境教学作品题排除特征（保留在独立特色分区，不混入标准算法章节）
+_PYTHON_TURTLE_OR_ARTWORK_TAG_KEYS = (
+    '海龟', 'turtle', '作品题', '教学作品', '情境教学', '综合创作', 'python作品',
+)
+_PYTHON_TURTLE_OR_ARTWORK_EXACT_TAGS = frozenset({'作品', '教学'})
+_PYTHON_TURTLE_OR_ARTWORK_TITLE_KEYS = ('海龟', 'turtle', '作品题', '教学作品', '情境教学')
+
+
+def _is_scratch_problem(clean_tags: list[str], scratch_level: re.Match | None) -> bool:
+    if scratch_level is not None:
+        return True
+    for t in clean_tags:
+        low = t.lower()
+        if low == 'scratch' or low.startswith('scratch'):
+            return True
+        if t.startswith('GESP Scratch') or t.startswith('CIE Scratch'):
+            return True
+    return False
+
+
+def _is_scratch_objective(clean_tags: list[str], title: str) -> bool:
+    for t in clean_tags:
+        if t in SCRATCH_OBJECTIVE_TAGS or '理论' in t or '客观题' in t or '专项试卷' in t:
+            return True
+    title_str = title or ''
+    return any(k in title_str for k in _SCRATCH_OBJECTIVE_TITLE_KEYS)
+
+
+def _is_python_problem(clean_tags: list[str], python_level: re.Match | None) -> bool:
+    if python_level is not None:
+        return True
+    for t in clean_tags:
+        low = t.lower()
+        if t == 'Python' or t.startswith('Python') or low == 'python':
+            return True
+        if t.startswith('GESP Python') or t.startswith('CIE Python'):
+            return True
+    return False
+
+
+def _is_python_objective(clean_tags: list[str], title: str) -> bool:
+    for t in clean_tags:
+        if t in PYTHON_OBJECTIVE_TAGS or '理论' in t or '客观题' in t:
+            return True
+    title_str = title or ''
+    return any(k in title_str for k in _PYTHON_OBJECTIVE_TITLE_KEYS)
+
+
+def _is_python_turtle_or_artwork(clean_tags: list[str], title: str) -> bool:
+    for t in clean_tags:
+        if t in _PYTHON_TURTLE_OR_ARTWORK_EXACT_TAGS:
+            return True
+        low = t.lower()
+        if any(k in low for k in _PYTHON_TURTLE_OR_ARTWORK_TAG_KEYS):
+            return True
+    title_low = (title or '').lower()
+    return any(k in title_low for k in _PYTHON_TURTLE_OR_ARTWORK_TITLE_KEYS)
+
+
 def _extract_year(clean_tags: list[str], title: str) -> str | None:
     """从标签或标题中提取 4 位年份（20xx）。"""
     for t in clean_tags:
@@ -70,24 +150,84 @@ def plan(tags: list[str], title: str) -> list[dict]:
     """标签 → [{course, kind, direction, chapter, ...}]。
 
     - CIE/GESP + Python{n}级 + 考试年月 → `{来源} Python {n}级考试训练`；
-    - 其余 Python 标签题 → `[]`；
+    - 非客观题且非海龟/作品教学题的 Python 编程题 → 经 `route_python_course` 1:1 归入同源
+      5 阶段 Python 标准课程（带 CIE/GESP + 年月的 Python 编程真题双路由进套卷 + 标准章）；
+    - 所有 Python 题绝不误投 C++ 课程；
     - `GESP{n}级理论` → `GESP{n}级理论训练`；
     - 所有 C++ 编程题经 `route_cpp_course` 1:1 归入 5 阶段 19 门标准课程；
     - `官方真题` + `CSP-J`/`CSP-S` 且带年份的题额外双路由进 `CSP-J复赛` / `CSP-S复赛`。
     """
     clean_tags = [str(t).strip() for t in tags]
-    python_level = next((m for t in clean_tags if (m := PYTHON_LEVEL_RE.match(t))), None)
     period = next((m for t in clean_tags if (m := EXAM_PERIOD_RE.match(t))), None)
+    scratch_level = next((m for t in clean_tags if (m := SCRATCH_LEVEL_RE.match(t))), None)
+    if _is_scratch_problem(clean_tags, scratch_level):
+        sc_targets: list[dict] = []
+        scratch_exam_source = next((t for t in clean_tags if t in {'CIE', 'GESP'}), None)
+        if not scratch_exam_source and scratch_level is not None:
+            raw_lv = scratch_level.group(0).upper()
+            if raw_lv.startswith('GESP'):
+                scratch_exam_source = 'GESP'
+            elif raw_lv.startswith('CIE'):
+                scratch_exam_source = 'CIE'
+        if scratch_exam_source and scratch_level and period:
+            month = f'{period.group(1)}年{int(period.group(2)):02d}月'
+            level = _SCRATCH_NUMERAL[scratch_level.group(1)]
+            sc_targets.append({
+                'course': f'{scratch_exam_source} Scratch {level}级考试训练',
+                'kind': f'{scratch_exam_source}等考',
+                'direction': f'{scratch_exam_source}等考',
+                'language': 'scratch',
+                'chapter': month,
+                'major': '',
+                'algo': [],
+            })
+        if not _is_scratch_objective(clean_tags, title):
+            r_sc = route_scratch_course(clean_tags)
+            if r_sc:
+                sc_targets.append({
+                    'course': r_sc['course'],
+                    'kind': r_sc['kind'],
+                    'direction': r_sc['direction'],
+                    'language': 'scratch',
+                    'chapter': r_sc['chapter'],
+                    'chapter_idx': r_sc['chapter_idx'],
+                    'course_chapters': r_sc['course_chapters'],
+                    'major': r_sc['umbrella'],
+                    'algo': [r_sc['primary_tag']],
+                })
+        return sc_targets
+
+    python_level = next((m for t in clean_tags if (m := PYTHON_LEVEL_RE.match(t))), None)
     python_exam_source = next((t for t in clean_tags if t in {'CIE', 'GESP'}), None)
-    if python_exam_source and python_level and period:
-        month = f'{period.group(1)}年{int(period.group(2)):02d}月'
-        level = python_level.group(1)
-        return [{'course': f'{python_exam_source} Python {level}级考试训练',
-                 'kind': 'Python考级综合训练', 'direction': f'{python_exam_source}等考',
-                 'chapter': month, 'major': '', 'algo': []}]
-    # Python 题只进入明确识别出的 CIE/GESP 考级训练，不能误投 C++ 算法专题。
-    if any(t == 'Python' or t.startswith('Python') for t in clean_tags):
-        return []
+    if _is_python_problem(clean_tags, python_level):
+        py_targets: list[dict] = []
+        if python_exam_source and python_level and period:
+            month = f'{period.group(1)}年{int(period.group(2)):02d}月'
+            level = python_level.group(1)
+            py_targets.append({
+                'course': f'{python_exam_source} Python {level}级考试训练',
+                'kind': 'Python考级综合训练',
+                'direction': f'{python_exam_source}等考',
+                'language': 'python',
+                'chapter': month,
+                'major': '',
+                'algo': [],
+            })
+        if not _is_python_objective(clean_tags, title) and not _is_python_turtle_or_artwork(clean_tags, title):
+            r_py = route_python_course(clean_tags)
+            if r_py:
+                py_targets.append({
+                    'course': r_py['course'],
+                    'kind': r_py['kind'],
+                    'direction': r_py['direction'],
+                    'language': 'python',
+                    'chapter': r_py['chapter'],
+                    'chapter_idx': r_py['chapter_idx'],
+                    'course_chapters': r_py['course_chapters'],
+                    'major': r_py['umbrella'],
+                    'algo': [r_py['primary_tag']],
+                })
+        return py_targets
 
     theory = next((m for t in clean_tags if (m := THEORY_TAG_RE.match(t))), None)
     if theory:
@@ -312,6 +452,7 @@ def _merge_pymongo(
     direction: str,
     chapter: str,
     course_chapters: list[str] | None = None,
+    language: str | None = None,
 ) -> dict:
     from pymongo import MongoClient
 
@@ -325,6 +466,9 @@ def _merge_pymongo(
             from bson import ObjectId
 
             tdoc_id = ObjectId()
+            dtoj_meta: dict = {'direction': direction, 'kind': kind, 'notes': {}}
+            if language:
+                dtoj_meta['language'] = language
             coll.insert_one({
                 '_id': tdoc_id,
                 'content': f'题库自动归档 · {course}',
@@ -332,7 +476,7 @@ def _merge_pymongo(
                 'dag': [{'_id': 1, 'title': chapter, 'requireNids': [], 'pids': [doc_id]}],
                 'title': course, 'description': f'{course} 训练（按题目标签自动建立）',
                 'attend': 0, 'pin': 0,
-                'dtoj': {'direction': direction, 'kind': kind, 'notes': {}},
+                'dtoj': dtoj_meta,
             })
             domain = client['hydro']['domain'].find_one({'_id': DOMAIN}) or {}
             saved = domain.get('dtojTraining') or {}
@@ -387,11 +531,18 @@ def merge_course(
     direction: str,
     chapter: str,
     course_chapters: list[str] | None = None,
+    language: str | None = None,
 ) -> dict:
     """查/建课程与章节，按标准章节顺序与难度升序写入 docId，返回动作描述。"""
     if _mongo_uri():
-        return _merge_pymongo(doc, course, kind, direction, chapter, course_chapters=course_chapters)
-    return _merge_mongosh(doc, course, kind, direction, chapter, course_chapters=course_chapters)
+        return _merge_pymongo(
+            doc, course, kind, direction, chapter,
+            course_chapters=course_chapters, language=language,
+        )
+    return _merge_mongosh(
+        doc, course, kind, direction, chapter,
+        course_chapters=course_chapters, language=language,
+    )
 
 
 def _merge_mongosh(
@@ -401,6 +552,7 @@ def _merge_mongosh(
     direction: str,
     chapter: str,
     course_chapters: list[str] | None = None,
+    language: str | None = None,
 ) -> dict:
     js = f"""
 const domainId = {json.dumps(DOMAIN)};
@@ -410,18 +562,21 @@ const courseChapters = {json.dumps(list(course_chapters or []), ensure_ascii=Fal
 const docId = {json.dumps(doc['docId'])};
 const kind = {json.dumps(kind, ensure_ascii=False)};
 const direction = {json.dumps(direction, ensure_ascii=False)};
+const language = {json.dumps(language or '', ensure_ascii=False)};
 let t = db.document.findOne({{ domainId, docType: {TRAINING_DOC_TYPE}, title: course }});
 let action = 'appended';
 let nid = 0;
 if (!t) {{
   const tid = new ObjectId();
+  const dtoj = {{ direction, kind, notes: {{}} }};
+  if (language) dtoj.language = language;
   db.document.insertOne({{
     content: '题库自动归档 · ' + course,
     owner: {OWNER}, domainId, docType: {TRAINING_DOC_TYPE}, docId: tid,
     dag: [{{ _id: 1, title: chapter, requireNids: [], pids: [docId] }}],
     title: course, description: course + ' 训练（按题目标签自动建立）',
     attend: 0, pin: 0,
-    dtoj: {{ direction, kind, notes: {{}} }},
+    dtoj,
   }});
   const ddoc = db.domain.findOne({{ _id: domainId }}) || {{}};
   const saved = ddoc.dtojTraining || {{}};
@@ -513,7 +668,13 @@ def classify(
             if target['kind'] == 'Python考级综合训练' and chapters_of(course) is None:
                 lines.append(f'{key} ⊘ 未归类：Python 考级综合训练「{course}」不存在，请先建立对应课程')
                 continue
-            if target['kind'] in EDU_KINDS and not target.get('course_chapters') and course not in COURSE_BY_TITLE:
+            if (
+                target['kind'] in EDU_KINDS
+                and not target.get('course_chapters')
+                and course not in COURSE_BY_TITLE
+                and course not in PYTHON_COURSE_BY_TITLE
+                and course not in SCRATCH_COURSE_BY_TITLE
+            ):
                 chapters = chapters_of(course)
                 if chapters is None:
                     lines.append(f'{key} ⊘ 未归类：教材类课程「{course}」不存在，不自动新建')
@@ -525,7 +686,10 @@ def classify(
                 if dry_run:
                     lines.append(f"[dry-run] {key} → {course} / {chapter}（{reason}）")
                     continue
-                r = merge_course(doc, course, target['kind'], target['direction'], chapter)
+                r = merge_course(
+                    doc, course, target['kind'], target['direction'], chapter,
+                    language=target.get('language'),
+                )
                 lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}")
                 continue
             if dry_run:
@@ -539,6 +703,7 @@ def classify(
                 target['direction'],
                 target['chapter'],
                 course_chapters=target.get('course_chapters'),
+                language=target.get('language'),
             )
             lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}")
     return lines

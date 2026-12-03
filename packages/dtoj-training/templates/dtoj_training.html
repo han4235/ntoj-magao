@@ -24,10 +24,10 @@
       <span class="dtoj-course-brief-inner"># {{ c.title }}{% if c.brief %} {{ c.brief }}{% endif %}</span>
     </div>
     {% endif %}
-    {% if c.kind or c.gespFocusBadge or c.gespBadge %}
+    {% if c.kind or c.gespFocusBadge or c.gespBadge or c.scratchBadge %}
     <div class="dtoj-course-tags">
       {% if c.kind %}<span class="dtoj-course-kind">{{ c.kind }}</span>{% endif %}
-      {% if c.gespFocusMode and c.gespFocusBadge %}<span class="dtoj-course-gesp is-focus">{{ c.gespFocusBadge }}</span>{% elif c.gespBadge %}<span class="dtoj-course-gesp">{{ c.gespBadge }}</span>{% endif %}
+      {% if c.gespFocusMode and c.gespFocusBadge %}<span class="dtoj-course-gesp is-focus">{{ c.gespFocusBadge }}</span>{% elif c.gespBadge %}<span class="dtoj-course-gesp">{{ c.gespBadge }}</span>{% elif c.scratchBadge %}<span class="dtoj-course-gesp">{{ c.scratchBadge }}</span>{% endif %}
     </div>
     {% endif %}
     {% if c.preview and c.preview.length %}
@@ -124,6 +124,23 @@
     white-space: nowrap;
   }
   .dtoj-train a.dtoj-train-new:hover { background: var(--brand-deep); }
+  .dtoj-train a.dtoj-train-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40px;
+    padding: 0 16px;
+    border: 1px solid #cbd5e1;
+    border-radius: 10px;
+    background: #fff;
+    color: var(--ink);
+    font-size: 14px;
+    font-weight: 700;
+    line-height: 1;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .dtoj-train a.dtoj-train-secondary:hover { border-color: var(--brand); color: var(--brand-deep); background: #f8fbff; }
   .dtoj-train a.dtoj-train-new:focus-visible,
   .dtoj-course:focus-visible,
   .dtoj-facet a:focus-visible,
@@ -531,6 +548,32 @@
     font-weight: 600;
     font-variant-numeric: tabular-nums;
   }
+  .dtoj-roadmap-badges {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+  .dtoj-roadmap-badge {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    background: #e7eefb;
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.01em;
+  }
+  .dtoj-roadmap-badge.is-cie { background: #e0f2fe; color: #075985; }
+  .dtoj-roadmap-badge.is-contest { background: #f3e8ff; color: #6b21a8; }
+  .dtoj-roadmap-subtitle {
+    margin: 6px 0 0;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.5;
+  }
   .dtoj-roadmap-progress {
     display: inline-flex;
     align-items: center;
@@ -606,6 +649,11 @@
   }
   .dtoj-roadmap-hot,
   .dtoj-roadmap-hot-row {
+    --flame-outer: #dc1414;
+    --flame-mid: #ff6a1a;
+    --flame-inner: #ffd25a;
+    --ember-glow-a: rgba(255, 115, 0, 0.55);
+    --ember-glow-b: rgba(220, 38, 38, 0.38);
     position: relative;
     display: inline-flex;
     align-items: center;
@@ -614,8 +662,22 @@
     max-width: 100%;
     line-height: 1;
     user-select: none;
-    filter: drop-shadow(0 0 1.5px rgba(255, 115, 0, 0.55)) drop-shadow(0 1px 3px rgba(220, 38, 38, 0.38));
+    filter: drop-shadow(0 0 1.5px var(--ember-glow-a)) drop-shadow(0 1px 3px var(--ember-glow-b));
     animation: dtoj-ember-blink 1.25s ease-in-out infinite;
+  }
+  .dtoj-roadmap-hot-row.is-tone-cie-contest {
+    --flame-outer: #7c3aed;
+    --flame-mid: #d946ef;
+    --flame-inner: #fde047;
+    --ember-glow-a: rgba(168, 85, 247, 0.52);
+    --ember-glow-b: rgba(192, 38, 211, 0.36);
+  }
+  .dtoj-roadmap-hot-row.is-tone-cie {
+    --flame-outer: #0369a1;
+    --flame-mid: #0ea5e9;
+    --flame-inner: #bae6fd;
+    --ember-glow-a: rgba(14, 165, 233, 0.48);
+    --ember-glow-b: rgba(3, 105, 161, 0.34);
   }
   .dtoj-roadmap-hot-flames {
     display: inline-flex;
@@ -646,6 +708,20 @@
     padding-right: 2px;
     animation: dtoj-fire-shimmer 1.8s linear infinite;
   }
+  .dtoj-roadmap-hot-row.is-tone-cie-contest .dtoj-roadmap-hot-text {
+    background: linear-gradient(120deg, #6d28d9 0%, #c026d3 26%, #fbbf24 48%, #9333ea 68%, #581c87 86%, #e879f9 100%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-stroke: 0.25px rgba(109, 40, 217, 0.32);
+  }
+  .dtoj-roadmap-hot-row.is-tone-cie .dtoj-roadmap-hot-text {
+    background: linear-gradient(120deg, #075985 0%, #0284c7 26%, #7dd3fc 48%, #0369a1 68%, #1e3a8a 86%, #38bdf8 100%);
+    background-size: 220% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    -webkit-text-stroke: 0.25px rgba(7, 89, 133, 0.32);
+  }
   @keyframes dtoj-flame-flicker {
     0%, 100% { transform: scale(1, 1) rotate(-3deg); opacity: 1; }
     25% { transform: scale(1.12, 1.18) rotate(4deg); opacity: 0.88; }
@@ -656,22 +732,22 @@
     0%, 100% {
       opacity: 1;
       transform: scale(1);
-      filter: brightness(1) drop-shadow(0 0 1.5px rgba(255, 115, 0, 0.55)) drop-shadow(0 1px 3px rgba(220, 38, 38, 0.38));
+      filter: brightness(1) drop-shadow(0 0 1.5px var(--ember-glow-a)) drop-shadow(0 1px 3px var(--ember-glow-b));
     }
     30% {
       opacity: 0.92;
       transform: scale(1.015);
-      filter: brightness(1.22) drop-shadow(0 0 3.5px rgba(255, 145, 0, 0.8)) drop-shadow(0 0 5px rgba(239, 68, 68, 0.52));
+      filter: brightness(1.22) drop-shadow(0 0 3.5px var(--ember-glow-a)) drop-shadow(0 0 5px var(--ember-glow-b));
     }
     55% {
       opacity: 1;
       transform: scale(0.995);
-      filter: brightness(0.97) drop-shadow(0 0 1.5px rgba(255, 100, 0, 0.48)) drop-shadow(0 1px 2.5px rgba(220, 38, 38, 0.32));
+      filter: brightness(0.97) drop-shadow(0 0 1.5px var(--ember-glow-a)) drop-shadow(0 1px 2.5px var(--ember-glow-b));
     }
     78% {
       opacity: 0.95;
       transform: scale(1.02);
-      filter: brightness(1.18) drop-shadow(0 0 3px rgba(255, 175, 24, 0.75)) drop-shadow(0 0 4.5px rgba(220, 38, 38, 0.48));
+      filter: brightness(1.18) drop-shadow(0 0 3px var(--ember-glow-a)) drop-shadow(0 0 4.5px var(--ember-glow-b));
     }
   }
   @keyframes dtoj-fire-shimmer {
@@ -985,7 +1061,8 @@
             <a href="{{ scratchTrainingUrl }}"{% if language == 'scratch' %} class="is-on" aria-current="page"{% endif %}>Scratch训练</a>
           </nav>
         </div>
-        {% if canCreate or canSeedCurriculum %}<div class="dtoj-train-head-actions">
+        {% if canCreate or canSeedCurriculum or canReview %}<div class="dtoj-train-head-actions">
+          {% if language == 'scratch' and canReview %}<a class="dtoj-train-secondary" href="{{ reviewUrl }}">待审核作品</a>{% endif %}
           {% if language == 'scratch' and (canCreate or canSeedCurriculum) %}<a class="dtoj-train-new" href="{{ url('dtoj_scratch_course_create') }}">新建计划</a>{% elif canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建计划</a>{% endif %}
         </div>{% endif %}
       </header>
@@ -1019,7 +1096,7 @@
           {% for c in hot %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">暂时没有置顶课程。</p>{% endfor %}
         </div>
       </section>
-      {% if language == 'cpp' and gespRoadmap and gespRoadmap.length %}
+      {% if (language == 'cpp' or language == 'python') and gespRoadmap and gespRoadmap.length %}
       <section class="dtoj-train-block dtoj-gesp-roadmap" id="dtoj-gesp-roadmap">
         <h2>GESP 1~8 级备考路线图</h2>
         <p>按 2026 CCF GESP 考纲串联跨课核心编程章节与配套理论训练，点击直达对应章节。</p>
@@ -1055,14 +1132,14 @@
                 {% if ch.hotspots and ch.hotspots.length %}
                 <span class="dtoj-roadmap-hotspots">
                   {% for row in ch.hotspots %}
-                  <span class="dtoj-roadmap-hot-row" title="{% if row.count %}{{ row.label }}：已收录 {{ row.count }} 道官方真题（热度 {{ row.flames }}/5）{% else %}{{ row.label }}（热度 {{ row.flames }}/5）{% endif %}" aria-label="{% if row.count %}{{ row.label }}，已收录 {{ row.count }} 道官方真题，热度 {{ row.flames }} 星{% else %}{{ row.label }}，热度 {{ row.flames }} 星{% endif %}">
+                  <span class="dtoj-roadmap-hot-row{% if row.tone %} is-tone-{{ row.tone }}{% endif %}" title="{% if row.count %}{{ row.label }}：已收录 {{ row.count }} 道官方真题（热度 {{ row.flames }}/5）{% else %}{{ row.label }}（热度 {{ row.flames }}/5）{% endif %}" aria-label="{% if row.count %}{{ row.label }}，已收录 {{ row.count }} 道官方真题，热度 {{ row.flames }} 星{% else %}{{ row.label }}，热度 {{ row.flames }} 星{% endif %}">
                     <span class="dtoj-roadmap-hot-text">{{ row.label }}</span>
                     <span class="dtoj-roadmap-hot-flames" aria-hidden="true">
                       {% for idx in range(0, row.flames) %}
                       <svg class="dtoj-roadmap-hot-flame" viewBox="0 0 16 18" style="animation-delay: {{ (idx * 0.14) | round(2) }}s">
-                        <path d="M8.6 0.6C8.9 3.5 6.4 5.2 5.4 7.3C4.8 6.4 4.6 5.4 4.7 4.4C2.4 6.2 1.2 8.7 1.2 11.2C1.2 14.9 4.2 17.5 8 17.5C11.8 17.5 14.8 14.9 14.8 11.1C14.8 6.9 11.9 3.1 8.6 0.6Z" fill="#dc1414"/>
-                        <path d="M8.2 4.6C8.1 6.7 6.3 7.8 5.6 9.5C5.1 8.9 5.0 8.2 5.0 7.6C3.7 8.8 3.0 10.3 3.0 11.8C3.0 14.4 5.2 16.4 8 16.4C10.8 16.4 13.0 14.4 13.0 11.8C13.0 8.9 10.8 6.4 8.2 4.6Z" fill="#ff6a1a"/>
-                        <path d="M8.0 9.4C7.7 10.8 6.4 11.5 6.0 12.8C5.9 14.1 6.8 15.3 8.1 15.3C9.5 15.3 10.5 14.2 10.5 12.8C10.5 11.2 9.4 10.1 8.0 9.4Z" fill="#ffd25a"/>
+                        <path d="M8.6 0.6C8.9 3.5 6.4 5.2 5.4 7.3C4.8 6.4 4.6 5.4 4.7 4.4C2.4 6.2 1.2 8.7 1.2 11.2C1.2 14.9 4.2 17.5 8 17.5C11.8 17.5 14.8 14.9 14.8 11.1C14.8 6.9 11.9 3.1 8.6 0.6Z" fill="var(--flame-outer, #dc1414)"/>
+                        <path d="M8.2 4.6C8.1 6.7 6.3 7.8 5.6 9.5C5.1 8.9 5.0 8.2 5.0 7.6C3.7 8.8 3.0 10.3 3.0 11.8C3.0 14.4 5.2 16.4 8 16.4C10.8 16.4 13.0 14.4 13.0 11.8C13.0 8.9 10.8 6.4 8.2 4.6Z" fill="var(--flame-mid, #ff6a1a)"/>
+                        <path d="M8.0 9.4C7.7 10.8 6.4 11.5 6.0 12.8C5.9 14.1 6.8 15.3 8.1 15.3C9.5 15.3 10.5 14.2 10.5 12.8C10.5 11.2 9.4 10.1 8.0 9.4Z" fill="var(--flame-inner, #ffd25a)"/>
                       </svg>
                       {% endfor %}
                     </span>
@@ -1109,6 +1186,91 @@
           {% endfor %}
         </div>
       </section>
+      {% elif language == 'scratch' and scratchRoadmap and scratchRoadmap.length %}
+      <section class="dtoj-train-block dtoj-gesp-roadmap" id="dtoj-gesp-roadmap">
+        <h2>Scratch 4 阶段能力成长阶梯</h2>
+        <p>按图形化能力阶梯串联标准模块章节、GESP / CIE 考级与素养赛高频真题，点击直达对应章节。</p>
+        <div class="dtoj-roadmap-box">
+          <div class="dtoj-roadmap-tabs" role="tablist" aria-label="Scratch 成长阶段切换">
+            {% for st in scratchRoadmap %}
+            <div class="dtoj-roadmap-level" role="presentation">
+              <button type="button" class="dtoj-roadmap-tab{% if st.stage == activeScratchStage %} is-on{% endif %}" role="tab" id="dtoj-roadmap-tab-{{ st.stage }}" aria-controls="dtoj-roadmap-panel-{{ st.stage }}" aria-selected="{{ 'true' if st.stage == activeScratchStage else 'false' }}" data-roadmap-tab="{{ st.stage }}">第{{ st.stage }}阶段 · {{ st.shortTitle }}</button>
+              <button type="button" class="dtoj-roadmap-pin" data-roadmap-pin="{{ st.stage }}" aria-pressed="false" aria-label="固定{{ st.title }}路线" title="固定路线，刷新后直达">
+                <span class="icon icon-flag" aria-hidden="true"></span>
+                <span class="icon icon-check" aria-hidden="true"></span>
+              </button>
+            </div>
+            {% endfor %}
+          </div>
+          {% for st in scratchRoadmap %}
+          <div class="dtoj-roadmap-panel" id="dtoj-roadmap-panel-{{ st.stage }}" role="tabpanel" aria-labelledby="dtoj-roadmap-tab-{{ st.stage }}" data-roadmap-panel="{{ st.stage }}"{% if st.stage != activeScratchStage %} hidden{% endif %}>
+            <div class="dtoj-roadmap-summary">
+              <div class="dtoj-roadmap-summary-info">
+                <h3>{{ st.title }}</h3>
+                {% if st.badges and st.badges.length %}
+                <span class="dtoj-roadmap-badges">
+                  {% for badge in st.badges %}
+                  <span class="dtoj-roadmap-badge{% if '素养赛' in badge %} is-contest{% elif 'CIE' in badge %} is-cie{% endif %}">{{ badge }}</span>
+                  {% endfor %}
+                </span>
+                {% endif %}
+                <span class="dtoj-roadmap-summary-stat">{{ st.chapters.length }} 个模块章节 · {{ st.totalProblems }} 道题</span>
+                {% if loggedIn and (st.progress or st.progress == 0) %}
+                <span class="dtoj-roadmap-progress"><b><i style="width: {{ st.progress }}%"></i></b><span>{{ st.doneProblems }} / {{ st.totalProblems }}（{{ st.progress }}%）</span></span>
+                {% endif %}
+              </div>
+            </div>
+            {% if st.subtitle %}<p class="dtoj-roadmap-subtitle">{{ st.subtitle }}</p>{% endif %}
+            {% if st.chapters and st.chapters.length %}
+            <div class="dtoj-roadmap-grid">
+              {% for ch in st.chapters %}
+              <a class="dtoj-roadmap-card" href="{{ ch.url }}">
+                <span class="dtoj-roadmap-kicker" title="{{ ch.courseTitle }}">{{ ch.courseTitle }}</span>
+                <strong class="dtoj-roadmap-ch" title="章节 {{ ch.chapterIndex }}. {{ ch.chapterTitle }}">{{ ch.chapterIndex }}. {{ ch.chapterTitle }}</strong>
+                {% if ch.hotspots and ch.hotspots.length %}
+                <span class="dtoj-roadmap-hotspots">
+                  {% for row in ch.hotspots %}
+                  <span class="dtoj-roadmap-hot-row{% if row.tone %} is-tone-{{ row.tone }}{% endif %}" title="{% if row.count %}{{ row.label }}：已收录 {{ row.count }} 道官方实操真题（热度 {{ row.flames }}/5）{% else %}{{ row.label }}（热度 {{ row.flames }}/5）{% endif %}" aria-label="{% if row.count %}{{ row.label }}，已收录 {{ row.count }} 道官方实操真题，热度 {{ row.flames }} 星{% else %}{{ row.label }}，热度 {{ row.flames }} 星{% endif %}">
+                    <span class="dtoj-roadmap-hot-text">{{ row.label }}</span>
+                    <span class="dtoj-roadmap-hot-flames" aria-hidden="true">
+                      {% for idx in range(0, row.flames) %}
+                      <svg class="dtoj-roadmap-hot-flame" viewBox="0 0 16 18" style="animation-delay: {{ (idx * 0.14) | round(2) }}s">
+                        <path d="M8.6 0.6C8.9 3.5 6.4 5.2 5.4 7.3C4.8 6.4 4.6 5.4 4.7 4.4C2.4 6.2 1.2 8.7 1.2 11.2C1.2 14.9 4.2 17.5 8 17.5C11.8 17.5 14.8 14.9 14.8 11.1C14.8 6.9 11.9 3.1 8.6 0.6Z" fill="var(--flame-outer, #dc1414)"/>
+                        <path d="M8.2 4.6C8.1 6.7 6.3 7.8 5.6 9.5C5.1 8.9 5.0 8.2 5.0 7.6C3.7 8.8 3.0 10.3 3.0 11.8C3.0 14.4 5.2 16.4 8 16.4C10.8 16.4 13.0 14.4 13.0 11.8C13.0 8.9 10.8 6.4 8.2 4.6Z" fill="var(--flame-mid, #ff6a1a)"/>
+                        <path d="M8.0 9.4C7.7 10.8 6.4 11.5 6.0 12.8C5.9 14.1 6.8 15.3 8.1 15.3C9.5 15.3 10.5 14.2 10.5 12.8C10.5 11.2 9.4 10.1 8.0 9.4Z" fill="var(--flame-inner, #ffd25a)"/>
+                      </svg>
+                      {% endfor %}
+                    </span>
+                  </span>
+                  {% endfor %}
+                </span>
+                {% endif %}
+                <span class="dtoj-roadmap-meta">
+                  {% if loggedIn and (ch.progress or ch.progress == 0) %}
+                  <span>{{ ch.done }} / {{ ch.total }} 题</span>
+                  <b><i style="width: {{ ch.progress }}%"></i></b>
+                  {% else %}
+                  <span>{{ ch.total }} 题</span>
+                  {% endif %}
+                </span>
+              </a>
+              {% endfor %}
+            </div>
+            {% else %}
+            <p class="dtoj-roadmap-subtitle">本阶段标准模块章节整理中，可先在下方课程区或配套理论专项中练习。</p>
+            {% endif %}
+            {% if st.theoryCourses and st.theoryCourses.length %}
+            <div class="dtoj-roadmap-theory">
+              <span class="dtoj-roadmap-theory-label">配套理论训练</span>
+              {% for tc in st.theoryCourses %}
+              <a class="dtoj-roadmap-theory-pill" href="{{ tc.url }}"><span>{{ tc.title }}</span><em>{{ tc.problems }} 题</em></a>
+              {% endfor %}
+            </div>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      </section>
       {% endif %}
       <section class="dtoj-train-block dtoj-course-board" id="dtoj-course-board">
         <h2>全部课程</h2>
@@ -1122,7 +1284,7 @@
             <a data-name="{{ d }}" draggable="false" class="{% if direction == d %}on{% endif %}" href="{{ url(trainingRoute, query={direction: d, kind: kind, gesp: gesp or '', q: q}) }}" {% if direction == d %}aria-current="true"{% endif %}>{% if language == 'cpp' and d == '其他' %}其他课程{% else %}{{ d }}{% endif %} <span>{{ counts.direction[d] }}</span></a>
             {% endif %}
             {% endfor %}
-            {% if language == 'python' %}<a class="{% if direction == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: unclassifiedLabel, kind: kind, gesp: gesp or '', q: q}) }}" {% if direction == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.direction[unclassifiedLabel] }}</span></a>{% endif %}
+            {% if language == 'python' or (language == 'scratch' and (counts.direction[unclassifiedLabel] > 0 or direction == unclassifiedLabel)) %}<a class="{% if direction == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: unclassifiedLabel, kind: kind, gesp: gesp or '', q: q}) }}" {% if direction == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.direction[unclassifiedLabel] }}</span></a>{% endif %}
           </div>
         </div>
         <div class="dtoj-facet">
@@ -1134,10 +1296,10 @@
             <a data-name="{{ k }}" draggable="false" class="{% if kind == k %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: k, gesp: gesp or '', q: q}) }}" {% if kind == k %}aria-current="true"{% endif %}>{{ k }} <span>{{ counts.kind[k] }}</span></a>
             {% endif %}
             {% endfor %}
-            {% if language == 'python' %}<a class="{% if kind == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: unclassifiedLabel, gesp: gesp or '', q: q}) }}" {% if kind == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.kind[unclassifiedLabel] }}</span></a>{% endif %}
+            {% if language == 'python' or (language == 'scratch' and (counts.kind[unclassifiedLabel] > 0 or kind == unclassifiedLabel)) %}<a class="{% if kind == unclassifiedLabel %}on{% endif %}" href="{{ url(trainingRoute, query={direction: direction, kind: unclassifiedLabel, gesp: gesp or '', q: q}) }}" {% if kind == unclassifiedLabel %}aria-current="true"{% endif %}>未分类 <span>{{ counts.kind[unclassifiedLabel] }}</span></a>{% endif %}
           </div>
         </div>
-        {% if language == 'cpp' and gespFacets and gespFacets.length %}
+        {% if (language == 'cpp' or language == 'python') and gespFacets and gespFacets.length %}
         <div class="dtoj-facet">
           <p class="dtoj-facet-label">GESP级别</p>
           <div class="dtoj-facet-row">
@@ -1222,7 +1384,7 @@
         (function () {
           var roadmap = document.getElementById('dtoj-gesp-roadmap');
           if (!roadmap) return;
-          var storageKey = 'dtoj-gesp-roadmap-pinned-level';
+          var storageKey = '{{ "dtoj-gesp-roadmap-pinned-level" if language == "cpp" else ("dtoj-gesp-roadmap-pinned-level-" + language) }}';
           var pins = Array.from(roadmap.querySelectorAll('[data-roadmap-pin]'));
           var pinned = null;
           try { pinned = localStorage.getItem(storageKey); } catch (_) {}

@@ -287,19 +287,23 @@
         <span class="study-field__hint js-link-section-hint">关联后将自动合并课程题单至考纲练习池</span>
       </div>
 
-      {# 模式 A：GESP C++ 备考路线图章节级精确关联（与 /training 路线图同源） #}
+      {# 模式 A：三语言路线图章节级精确关联（C++/Python GESP 1~8 级 · Scratch 4 阶段能力阶梯） #}
       <div
         class="study-roadmap-picker js-roadmap-picker"
         style="display:none;"
         data-has-saved="{{ '1' if activePlan else '0' }}"
+        data-saved-lang="{{ curLang }}"
         data-saved-level="{{ curLevel }}"
         data-saved-chapters="{{ curRoadmapChapters | join(',') }}"
         data-saved-trainings="{{ curLinkedIds | join(',') }}"
       >
         <div class="study-roadmap-picker__head">
-          <div>
-            <span class="study-roadmap-picker__title js-roadmap-title">GESP 备考路线图</span>
-            <span class="study-card__sub js-roadmap-summary" style="margin-left:8px;"></span>
+          <div style="display:flex; flex-direction:column; gap:4px;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span class="study-roadmap-picker__title js-roadmap-title">备考路线图</span>
+              <span class="js-roadmap-badges" style="display:inline-flex; align-items:center; gap:5px; flex-wrap:wrap;"></span>
+            </div>
+            <span class="study-card__sub js-roadmap-summary"></span>
           </div>
           <div class="study-roadmap-picker__actions">
             <button type="button" class="study-btn study-btn--sm study-btn--accent-soft js-roadmap-select-all">全选本级路线图</button>
@@ -310,7 +314,7 @@
 
         <div class="js-roadmap-code-wrap" style="display:flex; flex-direction:column; gap:6px;">
           <div class="study-roadmap-section-label">
-            <span>本级编程章节</span>
+            <span class="js-roadmap-code-label">本级编程章节</span>
             <span class="study-card__sub js-roadmap-code-sub"></span>
           </div>
           <div class="study-roadmap-grid js-roadmap-code-grid"></div>
@@ -485,6 +489,7 @@
 <script type="application/json" id="study-level-options">{{ (levelOptionsJson or '{}') | safe }}</script>
 <script type="application/json" id="study-chapter-presets">{{ (chapterPresetsJson or '{}') | safe }}</script>
 <script type="application/json" id="study-gesp-roadmap">{{ (gespRoadmapJson or '{}') | safe }}</script>
+<script type="application/json" id="study-roadmap-by-lang">{{ (roadmapCatalogByLangJson or '{}') | safe }}</script>
 {% endblock %}
 
 {% block study_scripts %}
@@ -525,11 +530,30 @@
   var levelMap = parseJsonEl('study-level-options');
   var presetMap = parseJsonEl('study-chapter-presets');
   var roadmapMap = parseJsonEl('study-gesp-roadmap');
+  var roadmapByLang = parseJsonEl('study-roadmap-by-lang');
+  if (!roadmapByLang || typeof roadmapByLang !== 'object' || !roadmapByLang.cpp) {
+    roadmapByLang = { cpp: roadmapMap || {}, python: {}, scratch: {} };
+  }
 
+  var langSel = document.getElementById('plan-language');
   var trackSel = document.querySelector('.js-plan-track');
   var levelSel = document.querySelector('.js-plan-level');
   var focusInput = document.querySelector('.js-focus-input');
   var chipsHost = document.querySelector('.js-focus-chips');
+
+  var SCRATCH_STAGE_LEVEL_OPTIONS = [
+    { value: '1', label: '第一阶段 · 启蒙入门（1级）' },
+    { value: '2', label: '第二阶段 · 逻辑基础（2级）' },
+    { value: '3', label: '第三阶段 · 数据进阶（3级）' },
+    { value: '4', label: '第四阶段 · 算法与综合创作（4级）' }
+  ];
+
+  function resolveScratchStageKey(level) {
+    var lv = String(level || '').trim();
+    if (lv === '1' || lv === '2' || lv === '3' || lv === '4') return lv;
+    if (lv === '5' || lv === '6' || lv === '7' || lv === '8') return '4';
+    return '1';
+  }
 
   function syncChipStates() {
     if (!chipsHost || !focusInput) return;
@@ -578,7 +602,10 @@
 
   function populateLevels(track, preferredLevel) {
     if (!levelSel) return;
-    var opts = Array.isArray(levelMap[track]) ? levelMap[track] : [];
+    var lang = langSel ? langSel.value : 'cpp';
+    var opts = (lang === 'scratch' && (track === 'GESP' || track === 'CIE'))
+      ? SCRATCH_STAGE_LEVEL_OPTIONS
+      : (Array.isArray(levelMap[track]) ? levelMap[track] : []);
     if (!opts.length) return;
     levelSel.innerHTML = '';
     var matched = false;
@@ -615,9 +642,12 @@
     syncChipStates();
   }
 
-  var langSel = document.getElementById('plan-language');
   if (langSel) {
     langSel.addEventListener('change', function () {
+      if (trackSel && levelSel) {
+        populateLevels(trackSel.value, levelSel.value);
+        renderFocusChips(trackSel.value, levelSel.value, false);
+      }
       if (typeof syncLinkMode === 'function') syncLinkMode(false);
     });
   }
@@ -773,11 +803,13 @@
 
   if (roadmapPicker) {
     var rmTitleEl = roadmapPicker.querySelector('.js-roadmap-title');
+    var rmBadgesEl = roadmapPicker.querySelector('.js-roadmap-badges');
     var rmSummaryEl = roadmapPicker.querySelector('.js-roadmap-summary');
     var rmCountEl = roadmapPicker.querySelector('.js-roadmap-count');
     var rmSelectAllBtn = roadmapPicker.querySelector('.js-roadmap-select-all');
     var rmClearBtn = roadmapPicker.querySelector('.js-roadmap-clear');
     var rmCodeWrap = roadmapPicker.querySelector('.js-roadmap-code-wrap');
+    var rmCodeLabel = roadmapPicker.querySelector('.js-roadmap-code-label');
     var rmCodeSub = roadmapPicker.querySelector('.js-roadmap-code-sub');
     var rmCodeGrid = roadmapPicker.querySelector('.js-roadmap-code-grid');
     var rmTheoryWrap = roadmapPicker.querySelector('.js-roadmap-theory-wrap');
@@ -785,6 +817,7 @@
     var rmTheoryList = roadmapPicker.querySelector('.js-roadmap-theory-list');
 
     var hasSavedPlan = roadmapPicker.getAttribute('data-has-saved') === '1';
+    var savedLang = roadmapPicker.getAttribute('data-saved-lang') || 'cpp';
     var savedLevel = roadmapPicker.getAttribute('data-saved-level') || '';
     var savedChapters = (roadmapPicker.getAttribute('data-saved-chapters') || '').split(',').filter(Boolean);
     var savedTrainings = (roadmapPicker.getAttribute('data-saved-trainings') || '').split(',').map(function (s) { return s.toLowerCase(); }).filter(Boolean);
@@ -814,14 +847,44 @@
       });
     }
 
-    function renderRoadmapBundle(bundle, scope, isInit) {
-      var useSavedSelection = isInit && hasSavedPlan && String(bundle.level) === String(savedLevel) && (savedChapters.length > 0 || savedTrainings.length > 0);
+    function renderRoadmapBundle(bundle, scope, isInit, lang) {
+      var savedStageKey = savedLang === 'scratch' ? resolveScratchStageKey(savedLevel) : String(savedLevel);
+      var useSavedSelection = isInit
+        && hasSavedPlan
+        && lang === savedLang
+        && String(bundle.level) === savedStageKey
+        && (savedChapters.length > 0 || savedTrainings.length > 0);
       var allowCode = scope !== 'theory';
       var allowTheory = scope !== 'code';
+      var isScratch = lang === 'scratch';
 
-      if (rmTitleEl) rmTitleEl.textContent = bundle.label + ' 备考路线图';
+      if (rmTitleEl) {
+        rmTitleEl.textContent = isScratch
+          ? bundle.label
+          : (bundle.label + ' 备考路线图');
+      }
+      if (rmBadgesEl) {
+        rmBadgesEl.innerHTML = '';
+        var badges = Array.isArray(bundle.badges) ? bundle.badges : [];
+        badges.forEach(function (b) {
+          var pill = document.createElement('span');
+          pill.className = 'study-chip study-chip--gesp';
+          pill.style.fontSize = '11px';
+          pill.style.padding = '1px 7px';
+          pill.textContent = b;
+          rmBadgesEl.appendChild(pill);
+        });
+      }
       if (rmSummaryEl) {
-        rmSummaryEl.textContent = bundle.chapters.length + ' 个编程章节（' + bundle.totalCodeProblems + ' 题）· ' + bundle.theoryCourses.length + ' 门配套理论（' + bundle.totalTheoryProblems + ' 题）';
+        var chapterUnit = isScratch ? '个模块章节' : '个编程章节';
+        var baseSummary = bundle.chapters.length + ' ' + chapterUnit + '（' + bundle.totalCodeProblems + ' 题）· ' + bundle.theoryCourses.length + ' 门配套理论（' + bundle.totalTheoryProblems + ' 题）';
+        rmSummaryEl.textContent = bundle.subtitle ? (bundle.subtitle + ' · ' + baseSummary) : baseSummary;
+      }
+      if (rmCodeLabel) {
+        rmCodeLabel.textContent = isScratch ? '本阶段标准模块章节' : '本级编程章节';
+      }
+      if (rmSelectAllBtn) {
+        rmSelectAllBtn.textContent = isScratch ? '全选本阶段模块' : '全选本级路线图';
       }
 
       if (rmCodeGrid) rmCodeGrid.innerHTML = '';
@@ -925,7 +988,14 @@
       var track = trackSel ? trackSel.value : '';
       var level = levelSel ? levelSel.value : '';
       var scope = getSelectedScope();
-      var bundle = (lang === 'cpp' && track === 'GESP' && roadmapMap && roadmapMap[level]) ? roadmapMap[level] : null;
+      var langCatalog = (roadmapByLang && roadmapByLang[lang]) ? roadmapByLang[lang] : null;
+      var bundle = null;
+      if (lang === 'scratch') {
+        var stageKey = resolveScratchStageKey(level);
+        bundle = (langCatalog && langCatalog[stageKey]) ? langCatalog[stageKey] : null;
+      } else if ((lang === 'cpp' || lang === 'python') && track === 'GESP') {
+        bundle = (langCatalog && langCatalog[level]) ? langCatalog[level] : null;
+      }
       var hasRoadmap = !!(bundle && ((bundle.chapters && bundle.chapters.length) || (bundle.theoryCourses && bundle.theoryCourses.length)));
 
       if (hasRoadmap) {
@@ -934,9 +1004,17 @@
           picker.style.display = 'none';
           setPickerInputsDisabled(picker, true);
         }
-        if (sectionTitleEl) sectionTitleEl.textContent = '关联 GESP 备考路线图（章节与配套理论）';
-        if (sectionHintEl) sectionHintEl.textContent = '与训练中心「GESP 1~8 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';
-        renderRoadmapBundle(bundle, scope, isInit);
+        if (lang === 'scratch') {
+          if (sectionTitleEl) sectionTitleEl.textContent = '关联 Scratch 4 阶段能力阶梯（模块章节与配套理论）';
+          if (sectionHintEl) sectionHintEl.textContent = '与训练中心「Scratch 能力成长阶梯」同源，勾选本阶段模块与配套理论同步至考纲进度';
+        } else if (lang === 'python') {
+          if (sectionTitleEl) sectionTitleEl.textContent = '关联 Python GESP 备考路线图（章节与配套理论）';
+          if (sectionHintEl) sectionHintEl.textContent = '与训练中心「Python GESP 1~8 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';
+        } else {
+          if (sectionTitleEl) sectionTitleEl.textContent = '关联 GESP 备考路线图（章节与配套理论）';
+          if (sectionHintEl) sectionHintEl.textContent = '与训练中心「GESP 1~8 级备考路线图」同源，仅将勾选章节与配套理论合并进考纲进度';
+        }
+        renderRoadmapBundle(bundle, scope, isInit, lang);
       } else {
         roadmapPicker.style.display = 'none';
         setPickerInputsDisabled(roadmapPicker, true);

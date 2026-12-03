@@ -2,6 +2,8 @@ export const directions = ['CSP-X', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI', '
 export const courseKinds = ['基础入门', '算法专题', '真题训练', '集训', '日常'];
 export const pythonLearningStages = ['入门', '基础', '进阶'];
 export const pythonCourseTopics = ['Python基础', '海龟绘图', '算法训练', '综合项目', 'GESP等考', 'GESP理论专项', 'CIE等考'];
+export const scratchLearningStages = ['启蒙入门', '逻辑基础', '数据进阶', '算法与综合创作'];
+export const scratchCourseTopics = ['模块专题', 'GESP等考', 'GESP理论专项', 'CIE等考', 'CIE全国素养赛'];
 export const missingNote = '讲义待补充';
 
 export type GespLevelKey = '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | 'adv';
@@ -217,6 +219,18 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     二分图染色与匹配: '7',
 };
 
+// Python 适配章节名映射（独立存放，避免 dtoj-study/syllabus.ts 遍历 chapterGespLevelMap 时污染 C++ 考纲或产生重复章）
+export const pythonChapterGespLevelMap: Record<string, GespLevelKey> = {
+    输入输出与格式化: '1',
+    列表遍历与统计: '3',
+    二维列表与矩阵: '4',
+    字典与自定义结构: '4',
+    列表与引用语义: '4',
+    文件读写: '4',
+    自定义排序与key函数: '4',
+    Python常用容器: '5',
+};
+
 export function gespLevelLabel(k: string): string {
     if (k === 'adv') return '竞赛进阶';
     const cn = gespLevelCnMap[k];
@@ -233,11 +247,12 @@ export function chapterGespLevel(title: string): GespLevelKey | '' {
     const raw = String(title || '').trim();
     if (!raw) return '';
     if (chapterGespLevelMap[raw]) return chapterGespLevelMap[raw];
+    if (pythonChapterGespLevelMap[raw]) return pythonChapterGespLevelMap[raw];
     const stripped = raw
         .replace(/^第[^章]+章\s*/, '')
         .replace(/^\d+[.、\s]+/, '')
         .trim();
-    return chapterGespLevelMap[stripped] || '';
+    return chapterGespLevelMap[stripped] || pythonChapterGespLevelMap[stripped] || '';
 }
 
 // 基于 2023.03~2026.09 CCF GESP 官方编程真题实测考频的高频章节兜底表
@@ -247,9 +262,9 @@ export const gespHotspotChapterSet = new Set<string>([
     // GESP 二级
     '图形输出', '嵌套循环', '数位拆解',
     // GESP 三级
-    '字符串处理与模拟', '数组遍历与统计', '字符与ASCII', '位运算',
+    '字符串处理与模拟', '数组遍历与统计', '列表遍历与统计', '字符与ASCII', '位运算',
     // GESP 四级
-    '基础排序', '二维矩阵模拟', '结构体排序',
+    '基础排序', '二维矩阵模拟', '结构体排序', '自定义排序与key函数',
     // GESP 五级
     '排序贪心', '质数与素数筛', '唯一分解与约数',
     // GESP 六级
@@ -276,12 +291,12 @@ export function courseGespSummary(tdoc: { title?: string, dag?: Array<{ title?: 
     badge: string,
 } {
     const title = String(tdoc?.title || '').trim();
-    const cnMatch = title.match(/GESP([一二三四五六七八])级/);
+    const cnMatch = title.match(/GESP(?:\s*(?:C\+\+|Python|Scratch))?\s*([一二三四五六七八])级/i);
     if (cnMatch) {
         const num = gespCnToNumMap[cnMatch[1]];
         if (num) return { levels: [num], badge: `GESP ${num}级` };
     }
-    const numMatch = title.match(/GESP\s*([1-8])级/);
+    const numMatch = title.match(/GESP(?:\s*(?:C\+\+|Python|Scratch))?\s*([1-8])级/i);
     if (numMatch) {
         const num = numMatch[1] as GespLevelKey;
         return { levels: [num], badge: `GESP ${num}级` };
@@ -304,6 +319,258 @@ export function courseGespSummary(tdoc: { title?: string, dag?: Array<{ title?: 
     let badge = numBadge;
     if (hasAdv) badge = badge ? `${badge} · 竞赛进阶` : '竞赛进阶';
     return { levels, badge };
+}
+
+export type ScratchStageKey = '1' | '2' | '3' | '4';
+
+export const scratchStageKeys: ScratchStageKey[] = ['1', '2', '3', '4'];
+
+export interface ScratchStageSpec {
+    key: ScratchStageKey;
+    title: string;
+    shortTitle: string;
+    subtitle: string;
+    badges: string[];
+    chapters: string[];
+}
+
+export const scratchStageSpecs: Record<ScratchStageKey, ScratchStageSpec> = {
+    1: {
+        key: '1',
+        title: '第一阶段 · 启蒙入门',
+        shortTitle: '启蒙入门',
+        subtitle: '舞台、角色、事件与顺序交互，建立图形化编程直觉',
+        badges: ['GESP 1级', 'CIE 1级'],
+        chapters: ['界面造型与背景', '运动坐标与方向', '事件触发与顺序', '声音与外观特效'],
+    },
+    2: {
+        key: '2',
+        title: '第二阶段 · 逻辑基础',
+        shortTitle: '逻辑基础',
+        subtitle: '循环、条件分支、侦测交互、广播协作与画笔绘图',
+        badges: ['GESP 2级', 'CIE 2级'],
+        chapters: ['基础循环与嵌套', '条件分支与布尔逻辑', '碰撞侦测与交互', '消息广播与多角色', '画笔与图形绘制'],
+    },
+    3: {
+        key: '3',
+        title: '第三阶段 · 数据进阶',
+        shortTitle: '数据进阶',
+        subtitle: '变量、数学随机、克隆分身、字符串与列表操作',
+        badges: ['GESP 3级', 'CIE 3级'],
+        chapters: ['变量计分与状态', '数学与随机运算', '克隆机制与分身', '字符串拼接与处理', '列表存储与遍历'],
+    },
+    4: {
+        key: '4',
+        title: '第四阶段 · 算法与综合创作',
+        shortTitle: '算法与综合创作',
+        subtitle: '自制积木、递推枚举、排序去重与竞赛压轴实操',
+        badges: ['GESP 4级', 'CIE 4级', 'CIE素养赛'],
+        chapters: ['自制积木与模块化', '递推与规律模拟', '枚举与查找思维', '列表排序与去重', '综合创意游戏', '竞赛压轴实操'],
+    },
+};
+
+export const scratchChapterStageMap: Record<string, ScratchStageKey> = {
+    // 第一阶段 · 启蒙入门 (4)
+    界面造型与背景: '1',
+    运动坐标与方向: '1',
+    事件触发与顺序: '1',
+    声音与外观特效: '1',
+    // 第二阶段 · 逻辑基础 (5)
+    基础循环与嵌套: '2',
+    条件分支与布尔逻辑: '2',
+    碰撞侦测与交互: '2',
+    消息广播与多角色: '2',
+    画笔与图形绘制: '2',
+    // 第三阶段 · 数据进阶 (5)
+    变量计分与状态: '3',
+    数学与随机运算: '3',
+    克隆机制与分身: '3',
+    字符串拼接与处理: '3',
+    列表存储与遍历: '3',
+    // 第四阶段 · 算法与综合创作 (6)
+    自制积木与模块化: '4',
+    递推与规律模拟: '4',
+    枚举与查找思维: '4',
+    列表排序与去重: '4',
+    综合创意游戏: '4',
+    竞赛压轴实操: '4',
+};
+
+const scratchStageNameToKey: Record<string, ScratchStageKey> = {
+    启蒙入门: '1',
+    逻辑基础: '2',
+    数据进阶: '3',
+    算法与综合创作: '4',
+};
+
+const scratchLevelCnToKey: Record<string, ScratchStageKey> = {
+    一: '1',
+    二: '2',
+    三: '3',
+    四: '4',
+    1: '1',
+    2: '2',
+    3: '3',
+    4: '4',
+};
+
+export function chapterScratchStage(title: string): ScratchStageKey | '' {
+    const raw = String(title || '').trim();
+    if (!raw) return '';
+    if (scratchChapterStageMap[raw]) return scratchChapterStageMap[raw];
+    const stripped = raw
+        .replace(/^第[^章]+章\s*/, '')
+        .replace(/^\d+[.、\s]+/, '')
+        .trim();
+    return scratchChapterStageMap[stripped] || '';
+}
+
+export function courseScratchSummary(tdoc: {
+    title?: string,
+    dtoj?: { direction?: string, kind?: string },
+    dag?: Array<{ title?: string, pids?: any[] }>,
+}): {
+    stages: ScratchStageKey[],
+    stageLabel: string,
+    badge: string,
+    badges: string[],
+} {
+    const title = String(tdoc?.title || '').trim();
+    const gespMatch = title.match(/GESP(?:\s*Scratch)?\s*([一二三四1-4])级/i);
+    if (gespMatch) {
+        const key = scratchLevelCnToKey[gespMatch[1]];
+        if (key) {
+            const spec = scratchStageSpecs[key];
+            return {
+                stages: [key],
+                stageLabel: spec.shortTitle,
+                badge: `GESP ${key}级`,
+                badges: [`GESP ${key}级`],
+            };
+        }
+    }
+    const cieMatch = title.match(/CIE(?:\s*Scratch)?\s*([一二三四1-4])级/i);
+    if (cieMatch) {
+        const key = scratchLevelCnToKey[cieMatch[1]];
+        if (key) {
+            const spec = scratchStageSpecs[key];
+            return {
+                stages: [key],
+                stageLabel: spec.shortTitle,
+                badge: `CIE ${key}级`,
+                badges: [`CIE ${key}级`],
+            };
+        }
+    }
+    if (/素养赛/.test(title)) {
+        return {
+            stages: ['4'],
+            stageLabel: scratchStageSpecs['4'].shortTitle,
+            badge: 'CIE素养赛',
+            badges: ['CIE素养赛'],
+        };
+    }
+    const dag = Array.isArray(tdoc?.dag) ? tdoc.dag : [];
+    const activeNodes = dag.filter((node) => Array.isArray(node?.pids) && node.pids.length > 0);
+    const nodes = activeNodes.length ? activeNodes : dag;
+    const found = new Set<ScratchStageKey>();
+    for (const node of nodes) {
+        const st = chapterScratchStage(node?.title || '');
+        if (st) found.add(st);
+    }
+    if (!found.size) {
+        const dirKey = scratchStageNameToKey[String(tdoc?.dtoj?.direction || '').trim()];
+        if (dirKey) found.add(dirKey);
+    }
+    if (!found.size) return { stages: [], stageLabel: '', badge: '', badges: [] };
+    const stages = scratchStageKeys.filter((key) => found.has(key));
+    const badges: string[] = [];
+    for (const key of stages) {
+        for (const b of scratchStageSpecs[key].badges) {
+            if (!badges.includes(b)) badges.push(b);
+        }
+    }
+    if (stages.length === 1) {
+        const spec = scratchStageSpecs[stages[0]];
+        return {
+            stages,
+            stageLabel: spec.shortTitle,
+            badge: spec.badges.join(' · '),
+            badges,
+        };
+    }
+    const first = scratchStageSpecs[stages[0]];
+    const last = scratchStageSpecs[stages[stages.length - 1]];
+    return {
+        stages,
+        stageLabel: `${first.shortTitle}~${last.shortTitle}`,
+        badge: `第${first.key}~${last.key}阶段`,
+        badges,
+    };
+}
+
+export const luoguDifficultyLabels = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'] as const;
+export const scratchDifficultyLabels = ['启蒙', '入门', '基础', '进阶', '挑战'] as const;
+
+export interface DifficultyDisplay {
+    value: number;
+    label: string;
+    tone: string;
+    bg: string;
+    fg: string;
+    scale: 'luogu' | 'scratch';
+}
+
+const luoguDifficultyPalette: ReadonlyArray<{ bg: string, fg: string }> = [
+    { bg: '#fe4c61', fg: '#1a1a1a' },
+    { bg: '#f39c11', fg: '#1a1a1a' },
+    { bg: '#ffc116', fg: '#1a1a1a' },
+    { bg: '#52c41a', fg: '#1a1a1a' },
+    { bg: '#3498db', fg: '#1a1a1a' },
+    { bg: '#9d3dcf', fg: '#ffffff' },
+    { bg: '#0e1d69', fg: '#ffffff' },
+];
+
+const scratchDifficultyPalette: ReadonlyArray<{ bg: string, fg: string }> = [
+    { bg: '#d9f99d', fg: '#1a2e05' },
+    { bg: '#bbf7d0', fg: '#052e16' },
+    { bg: '#bae6fd', fg: '#082f49' },
+    { bg: '#fed7aa', fg: '#431407' },
+    { bg: '#e9d5ff', fg: '#3b0764' },
+];
+
+export function scratchDifficultyLabel(difficulty: unknown): string {
+    const n = Number(difficulty);
+    if (!Number.isInteger(n) || n < 1 || n > scratchDifficultyLabels.length) return '';
+    return scratchDifficultyLabels[n - 1];
+}
+
+export function difficultyDisplay(difficulty: unknown, language: string = 'cpp'): DifficultyDisplay | null {
+    const n = Number(difficulty);
+    if (!Number.isInteger(n) || n < 1) return null;
+    const lang = String(language || '').trim().toLowerCase();
+    if (lang === 'scratch') {
+        if (n > scratchDifficultyLabels.length) return null;
+        const palette = scratchDifficultyPalette[n - 1];
+        return {
+            value: n,
+            label: scratchDifficultyLabels[n - 1],
+            tone: `sc-${n}`,
+            bg: palette.bg,
+            fg: palette.fg,
+            scale: 'scratch',
+        };
+    }
+    if (n > luoguDifficultyLabels.length) return null;
+    const palette = luoguDifficultyPalette[n - 1];
+    return {
+        value: n,
+        label: luoguDifficultyLabels[n - 1],
+        tone: `lg-${n}`,
+        bg: palette.bg,
+        fg: palette.fg,
+        scale: 'luogu',
+    };
 }
 
 export type ExamBadge = {
@@ -363,7 +630,7 @@ export function officialExamBadges(tags: string[], hasGespLevel = false): ExamBa
     return [];
 }
 
-export type OfficialExamKey = 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | '省选' | 'NOI';
+export type OfficialExamKey = 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | '省选' | 'NOI' | 'CIE_CONTEST' | 'CIE';
 
 export interface ChapterHotspotRow {
     key: string;
@@ -373,7 +640,9 @@ export interface ChapterHotspotRow {
     tone: string;
 }
 
-export const hotspotIdentityOrder: readonly OfficialExamKey[] = ['GESP', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI'];
+export const hotspotIdentityOrder: readonly OfficialExamKey[] = [
+    'GESP', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI', 'CIE_CONTEST', 'CIE',
+];
 
 export const hotspotToneByKey: Record<OfficialExamKey, string> = {
     GESP: 'gesp',
@@ -382,6 +651,8 @@ export const hotspotToneByKey: Record<OfficialExamKey, string> = {
     NOIP: 'noip',
     省选: 'provincial',
     NOI: 'noi',
+    CIE_CONTEST: 'cie-contest',
+    CIE: 'cie',
 };
 
 export const hotspotLabelByKey: Record<OfficialExamKey, string> = {
@@ -391,12 +662,14 @@ export const hotspotLabelByKey: Record<OfficialExamKey, string> = {
     NOIP: 'NOIP热点',
     省选: '省选热点',
     NOI: 'NOI热点',
+    CIE_CONTEST: 'CIE素养赛热点',
+    CIE: 'CIE等考热点',
 };
 
 /**
  * 单题归类纯函数：确保每道「官方真题」只计入 1 个主考试身份、严禁重复计数
  */
-export function classifyOfficialExamKey(tags: string[]): 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | '省选' | 'NOI' | '' {
+export function classifyOfficialExamKey(tags: string[]): OfficialExamKey | '' {
     if (!Array.isArray(tags) || !tags.length) return '';
     const cleanTags = tags.map((t) => String(t || '').trim()).filter(Boolean);
     if (!cleanTags.length) return '';
@@ -425,6 +698,15 @@ export function classifyOfficialExamKey(tags: string[]): 'GESP' | 'CSP-J' | 'CSP
 
     // 否则若含 CSP-S → 'CSP-S'
     if (tagSet.has('CSP-S')) return 'CSP-S';
+
+    // 否则若含 CIE全国素养赛 或 同时含 CIE 与 (素养赛/初赛/复赛) → 'CIE_CONTEST'
+    const hasCie = cleanTags.some((t) => /(?:^|[^A-Za-z])CIE(?:[^A-Za-z]|$)/i.test(t));
+    if (hasCie) {
+        if (cleanTags.some((t) => t.includes('CIE全国素养赛') || /素养赛|初赛|复赛/.test(t))) {
+            return 'CIE_CONTEST';
+        }
+        return 'CIE';
+    }
 
     return '';
 }

@@ -2,7 +2,7 @@ import * as yaml from 'js-yaml';
 import { STATUS, STATUS_SHORT_TEXTS } from '@hydrooj/common';
 import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { tagFamily } from '../dtoj-ui/problemTag';
-import { chapterGespLevel, gesp1TheoryTopics, gespLevelLabel } from '../dtoj-training/data';
+import { chapterGespLevel, chapterScratchStage, gesp1TheoryTopics, gespLevelLabel } from '../dtoj-training/data';
 import {
     ERROR_REASON_MAP,
     MISTAKE_KIND_LABELS,
@@ -888,7 +888,14 @@ export function summarizeFailedCases(rdoc: any): string {
 
 export type ProblemLanguageTrack = 'cpp' | 'python' | 'scratch' | 'neutral';
 
-const ARTWORK_OR_TEACHING_TAG_RE = /(?:教学题|作品题|海龟绘图|turtle|scratch)/i;
+export function languageTrackLabel(track?: ProblemLanguageTrack | string | null): string {
+    if (track === 'cpp') return 'C++';
+    if (track === 'python') return 'Python';
+    if (track === 'scratch') return 'Scratch';
+    return '';
+}
+
+const ARTWORK_OR_TEACHING_TAG_RE = /(?:教学题|作品题|海龟绘图|海龟作品|turtle|scratch)/i;
 const SCRATCH_TAG_RE = /scratch/i;
 const PYTHON_TAG_RE = /(?:python|海龟|turtle|cie等考|教学题)/i;
 const CPP_TAG_RE = /(?:c\+\+|cpp|noip|csp-[js]|省选|noi|ioi)/i;
@@ -908,7 +915,7 @@ export function inferProblemLanguageTrack(pdoc: any): ProblemLanguageTrack {
     const pidText = String(pdoc.pid || '').trim();
     const tags = (Array.isArray(pdoc.tag) ? pdoc.tag : []).map((t: unknown) => String(t || '').trim());
 
-    if (/^(?:SCWORK|SCRATCH)/i.test(pidText) || tags.some((t) => SCRATCH_TAG_RE.test(t))) {
+    if (/^(?:SCWORK|SCRATCH|GSC[1-4]T)/i.test(pidText) || tags.some((t) => SCRATCH_TAG_RE.test(t))) {
         return 'scratch';
     }
     if (/^GPY[1-8]T/i.test(pidText)) {
@@ -921,6 +928,9 @@ export function inferProblemLanguageTrack(pdoc: any): ProblemLanguageTrack {
     const hasCpp = tags.some((t) => CPP_TAG_RE.test(t));
     if (hasPython && !hasCpp) return 'python';
     if (hasCpp && !hasPython) return 'cpp';
+    if (!hasPython && !hasCpp && tags.some((t) => Boolean(chapterScratchStage(t)))) {
+        return 'scratch';
+    }
 
     // 兜底检查 config.langs 是否仅限定单一语言族
     const langs: string[] = Array.isArray(pdoc?.config?.langs) ? pdoc.config.langs : [];
@@ -944,14 +954,23 @@ export function inferProblemLanguageTrack(pdoc: any): ProblemLanguageTrack {
 export function isLanguageCompatibleCandidate(
     targetLanguage: 'cpp' | 'python' | 'scratch',
     candPdoc: any,
+    options?: { allowArtwork?: boolean },
 ): boolean {
     if (!candPdoc) return false;
     const track = inferProblemLanguageTrack(candPdoc);
+    const allowArtwork = Boolean(options?.allowArtwork);
     if (targetLanguage === 'scratch') {
         return track === 'scratch';
     }
-    // 非 Scratch 体系一律排除 Scratch 与作品/海龟教学题
-    if (track === 'scratch' || isArtworkOrTeachingProblem(candPdoc)) {
+    if (track === 'scratch') {
+        return false;
+    }
+    // 作品题/海龟教学题巩固模式：仅匹配同语言作品/海龟题，防止混入纯算法 OJ 题
+    if (allowArtwork) {
+        return track === targetLanguage && isArtworkOrTeachingProblem(candPdoc);
+    }
+    // 非作品题模式：排除作品/海龟教学题
+    if (isArtworkOrTeachingProblem(candPdoc)) {
         return false;
     }
     if (targetLanguage === 'cpp') {
@@ -1421,11 +1440,12 @@ const BROAD_MATCHER_TAGS = new Set([
     '基础语法', '语法', '入门', '基础', '基础算法', '算法', '模拟', '简单模拟', '枚举', '暴力枚举',
     '综合', '综合应用', '数据结构', '数学', '竞赛', '普及', '提高', '省选', 'noi', 'noip',
     'c++', 'cpp', 'python', 'scratch', 'gesp', '官方真题', '真题', '模拟题', '练习题', '作业题',
+    'scratch作品题', 'python作品题', '海龟作品', '海龟绘图', 'turtle',
 ]);
 
 /**
  * 提取题目的核心细粒度考点标签（用于迁移巩固题检索）：
- * 1. 优先路线图章节名（如「数组遍历与统计」「图形输出」「数位拆解」）；
+ * 1. 优先路线图章节名（如「数组遍历与统计」「图形输出」「数位拆解」或 Scratch 模块标签「画笔与图形绘制」）；
  * 2. 其次为其他细粒度知识点标签（剔除「基础语法」「C++」「GESP三级」等宽泛/形式标签）；
  * 3. 仅当题目完全没有任何细粒度标签时，才退回非噪音宽泛标签。
  */
@@ -1445,7 +1465,7 @@ export function extractSpecificTopicTags(pdoc: any): { primaryTags: string[]; is
 
         if (GESP_TAG_RE.test(tag) || isNoiseKnowledgeTag(tag)) continue;
 
-        if (chapterGespLevel(tag)) {
+        if (chapterGespLevel(tag) || chapterScratchStage(tag)) {
             roadmapTags.push(tag);
         } else if (!BROAD_MATCHER_TAGS.has(lower)) {
             specificTags.push(tag);

@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DtojDataHandler, DtojPageHandler, loadTrainingHomework, queryString, suggestArtworkReview } from 'dtoj-ui';
+import { DtojDataHandler, DtojPageHandler, suggestArtworkReview } from 'dtoj-ui';
 import {
-    AccessDeniedError, Context, db, DomainModel, NotFoundError, ObjectId, param, query,
+    AccessDeniedError, Context, db, NotFoundError, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
     TrainingModel, Types, UserModel, ValidationError } from 'hydrooj';
 import {
@@ -19,7 +19,7 @@ import {
     type ScratchAiAssetItem,
 } from './scratchAiLocal';
 import { scratchCourses, type ScratchCourseSeed } from './scratchCatalog';
-import { registerScratchPlan, saveScratchVocab, scratchVocab } from './scratchPlan';
+import { registerScratchPlan } from './scratchPlan';
 import {
     SCRATCH_PROJECT_MAX_BYTES, scratchArtworkBlocks, ScratchProjectValidationError, validateScratchProject, validateScratchProjectBuffer,
 } from './scratchProject';
@@ -28,6 +28,7 @@ import {
     cleanUnreferencedScratchProjectFiles, removeScratchProjectBackdrop, removeScratchProjectSprite,
     scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
+import { recordScratchReviewOutcome } from '../dtoj-study/store';
 
 const DISPLAY_WIDTHS = new Set([480, 680, 960, 1200]);
 const SCRATCH_CODE_DEMO_BLOCKS = new Set(['extend', 'upgrade']);
@@ -1164,200 +1165,6 @@ export function scratchCourseClassification(tdoc: any) {
     };
 }
 
-class ScratchTrainingHandler extends DtojDataHandler {
-    private async courseCards(domainId: string) {
-        await ensureScratchCourses(domainId);
-        const tdocs = await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).toArray() as any[];
-        const trainingByKey = new Map<string, any>(tdocs.map((tdoc): [string, any] => [
-            String(tdoc.dtoj?.scratch?.courseKey || ''), tdoc,
-        ]));
-        const customCards = await Promise.all(tdocs.filter((tdoc) => /^(?:ai|scratch)-/.test(
-            String(tdoc.dtoj?.scratch?.courseKey || ''),
-        )).map(async (tdoc) => {
-            const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
-            const usesProblems = ['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '');
-            const rows = usesProblems ? [] : await getLessons(domainId, tdoc.docId);
-            const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
-                ? await progressMap(domainId, tdoc.docId, this.user._id) : new Map();
-            const completed = rows.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
-            const enrolled = !!status?.enroll;
-            return {
-                id: tdoc.docId.toHexString(),
-                href: usesProblems
-                    ? this.url('dtoj_training_detail', { tid: tdoc.docId })
-                    : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
-                title: tdoc.title,
-                language: 'scratch',
-                ...scratchCourseClassification(tdoc),
-                brief: String(tdoc.content || ''),
-                chapters: (tdoc.dag || []).length,
-                lessons: rows.length,
-                problems: usesProblems ? TrainingModel.getPids(tdoc.dag || []).length : 0,
-                learning: enrolled,
-                progress: rows.length ? Math.round(100 * completed / rows.length) : 0,
-                preview: (tdoc.dag || []).slice(0, 2).map((node, index) => ({
-                    n: String(index + 1).padStart(2, '0'),
-                    title: node.title,
-                    label: node.title,
-                })),
-            };
-        }));
-        const cards = (await Promise.all(scratchCourses.map(async (seed) => {
-            const tdoc = trainingByKey.get(seed.key);
-            if (!tdoc) return null;
-            const status = await TrainingModel.getStatus(domainId, tdoc.docId, this.user._id);
-            const usesProblems = ['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '');
-            const rows = usesProblems ? [] : await getLessons(domainId, tdoc.docId);
-            const prog = this.user.hasPriv(PRIV.PRIV_USER_PROFILE)
-                ? await progressMap(domainId, tdoc.docId, this.user._id) : new Map();
-            const completed = rows.filter((lesson) => prog.get(lesson._id.toHexString())?.done).length;
-            const enrolled = !!status?.enroll;
-            return {
-                id: tdoc.docId.toHexString(),
-                href: usesProblems
-                    ? this.url('dtoj_training_detail', { tid: tdoc.docId })
-                    : this.url('dtoj_scratch_course', { tid: tdoc.docId }),
-                title: seed.title,
-                language: 'scratch',
-                ...scratchCourseClassification(tdoc),
-                brief: seed.description,
-                chapters: seed.stages.length,
-                lessons: rows.length,
-                problems: usesProblems ? TrainingModel.getPids(tdoc.dag || []).length : 0,
-                learning: enrolled,
-                progress: rows.length ? Math.round(100 * completed / rows.length) : 0,
-                preview: seed.stages.slice(0, 2).map((stage, index) => ({
-                    n: String(index + 1).padStart(2, '0'),
-                    title: stage.title,
-                    label: stage.title,
-                })),
-            };
-        }))).filter((card) => card).concat(customCards);
-        const saved = ((await DomainModel.get(domainId)) as any)?.dtojTraining;
-        const order: string[] = Array.isArray(saved?.scratchOrder) ? saved.scratchOrder : [];
-        const rank = new Map(order.map((id, index) => [id, index]));
-        return cards.sort((a, b) => (rank.get(a.id) ?? order.length) - (rank.get(b.id) ?? order.length));
-    }
-
-    private matchesCourse(card: { title: string, brief: string, direction: string, kind: string },
-        q: string, direction: string, kind: string) {
-        const needle = q.trim().toLowerCase();
-        return (!direction || card.direction === direction)
-            && (!kind || card.kind === kind)
-            && (!needle || `${card.title} ${card.brief || ''}`.toLowerCase().includes(needle));
-    }
-
-    @param('q', Types.String, true)
-    @param('direction', Types.String, true)
-    @param('kind', Types.String, true)
-    @param('curriculum', Types.String, true)
-    async get(domainId: string, q = '', direction = '', kind = '', curriculum = '') {
-        const cards = await this.courseCards(domainId);
-        const vocab = await scratchVocab(domainId);
-        const directions = vocab.directions.slice();
-        const kinds = vocab.kinds.slice();
-        let vocabDirty = false;
-        for (const card of cards) {
-            if (card.direction && !directions.includes(card.direction)) {
-                directions.push(card.direction);
-                vocabDirty = true;
-            }
-            if (card.kind && !kinds.includes(card.kind)) {
-                kinds.push(card.kind);
-                vocabDirty = true;
-            }
-        }
-        if (vocabDirty) await saveScratchVocab(domainId, directions, kinds);
-        const shown = cards.filter((card) => this.matchesCourse(card, q, direction, kind));
-        const countOf = (list: string[], name: string) => list.filter((item) => item === name).length;
-        this.view('dtoj_training', {
-            pageName: 'dtoj_training_scratch',
-            trainingHomework: await loadTrainingHomework(this, domainId, 'scratch'),
-            language: 'scratch',
-            trainingTitle: 'Scratch训练',
-            trainingDescription: '从角色、事件和运动积木开始，一课做一个小作品。',
-            boardDescription: '按学习阶段和课程主题筛选图形化课程。',
-            directionLabel: '学习阶段',
-            kindLabel: '课程主题',
-            directionAllLabel: '全部阶段',
-            kindAllLabel: '全部主题',
-            unclassifiedLabel: '',
-            trainingRoute: 'dtoj_scratch_training',
-            cppTrainingUrl: this.url('training_main'),
-            pythonTrainingUrl: this.url('dtoj_training_python'),
-            scratchTrainingUrl: this.url('dtoj_scratch_training'),
-            newTrainingUrl: this.url('dtoj_training_create', { query: { language: 'scratch' } }),
-            directions,
-            kinds,
-            direction: directions.includes(direction) ? direction : '',
-            kind: kinds.includes(kind) ? kind : '',
-            q,
-            hot: [],
-            learning: cards.filter((card) => card.learning),
-            lastProblem: null,
-            courses: shown,
-            page: shown.length ? 1 : 0,
-            pages: shown.length ? 1 : 0,
-            qs: queryString({ q, direction, kind }),
-            counts: {
-                total: cards.length,
-                direction: Object.fromEntries(directions.map((name) => [name, countOf(cards.map((card) => card.direction), name)])),
-                kind: Object.fromEntries(kinds.map((name) => [name, countOf(cards.map((card) => card.kind), name)])),
-            },
-            shown: shown.length,
-            canCreate: this.user.hasPerm(PERM.PERM_CREATE_TRAINING),
-            canSort: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
-            canSeedCurriculum: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
-            pythonCurriculumUrl: this.url('dtoj_training_python'),
-            curriculumNotice: curriculum === 'created'
-                ? 'Scratch 课程计划已补齐。'
-                : (curriculum === 'exists' ? 'Scratch 课程计划已存在，没有重复创建。' : ''),
-        });
-    }
-
-    @param('ids', Types.ArrayOf(Types.String))
-    @param('q', Types.String, true)
-    @param('direction', Types.String, true)
-    @param('kind', Types.String, true)
-    async postReorder(domainId: string, ids: string[], q = '', direction = '', kind = '') {
-        this.checkPerm(PERM.PERM_EDIT_TRAINING);
-        const cards = await this.courseCards(domainId);
-        const visible = new Set(cards.filter((card) => this.matchesCourse(card, q, direction, kind)).map((card) => card.id));
-        if (visible.size !== ids.length || new Set(ids).size !== ids.length || ids.some((id) => !visible.has(id))) {
-            throw new ValidationError('ids');
-        }
-        let index = 0;
-        const scratchOrder = cards.map((card) => (visible.has(card.id) ? ids[index++] : card.id));
-        const saved = ((await DomainModel.get(domainId)) as any)?.dtojTraining || {};
-        await DomainModel.edit(domainId, { dtojTraining: { ...saved, scratchOrder } } as any);
-        this.response.body = { ok: true };
-    }
-
-    @param('names', Types.ArrayOf(Types.String))
-    @param('field', Types.String)
-    async postReorderTags(domainId: string, names: string[], field: string) {
-        this.checkPerm(PERM.PERM_EDIT_TRAINING);
-        if (field !== 'direction' && field !== 'kind') throw new ValidationError('field');
-        const { directions, kinds } = await scratchVocab(domainId);
-        const current = field === 'direction' ? directions : kinds;
-        if (names.length !== current.length || new Set(names).size !== names.length
-            || names.some((name) => !current.includes(name))) throw new ValidationError('names');
-        await saveScratchVocab(domainId, field === 'direction' ? names : directions, field === 'kind' ? names : kinds);
-        this.response.body = { ok: true };
-    }
-
-    async postCreateCurriculum() {
-        const domainId = this.domain._id;
-        this.checkPerm(PERM.PERM_EDIT_TRAINING);
-        const before = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
-        await ensureScratchCourses(domainId);
-        const after = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
-        this.response.redirect = this.url('dtoj_scratch_training', {
-            query: { curriculum: after > before ? 'created' : 'exists' },
-        });
-    }
-}
-
 class ScratchCourseHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     async get(domainId: string, tid: ObjectId) {
@@ -2194,13 +2001,35 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
     @param('pid', Types.ProblemId)
     @param('sid', Types.ObjectId)
     @param('feedback', Types.Content)
-    async postReview(domainId: string, pid: string | number, sid: ObjectId, feedback: string) {
-        const { pdoc } = await this.reviewableWork(domainId, pid, sid);
+    @param('outcome', Types.Name, true)
+    async postReview(domainId: string, pid: string | number, sid: ObjectId, feedback: string, outcome = '') {
+        const { pdoc, submission } = await this.reviewableWork(domainId, pid, sid);
         const text = feedback.trim();
         if (!text || text.length > MAX_FEEDBACK_LENGTH) throw new ValidationError('feedback');
+        const normOutcome = outcome === 'approved'
+            ? 'approved'
+            : (outcome === 'revise' || outcome === 'rejected' ? 'rejected' : '');
+        const $set: Record<string, any> = { feedback: text, reviewer: this.user._id, reviewedAt: new Date() };
+        if (normOutcome === 'approved') $set.status = 'approved';
+        else if (normOutcome === 'rejected') $set.status = 'revise';
         await db.collection(PROBLEM_SUBMISSION_COLL).updateOne({ domainId, _id: sid, status: 'submitted' }, {
-            $set: { feedback: text, reviewer: this.user._id, reviewedAt: new Date() },
+            $set,
         });
+        if (normOutcome && Number.isSafeInteger(submission?.uid) && submission.uid > 0 && Number.isSafeInteger(pdoc?.docId)) {
+            try {
+                await recordScratchReviewOutcome({
+                    domainId,
+                    uid: submission.uid,
+                    pid: pdoc.docId,
+                    outcome: normOutcome,
+                    comment: text,
+                    reviewerUid: this.user._id,
+                    source: 'practice',
+                });
+            } catch {
+                // 错题联动异常绝不阻塞原作品审核主流程
+            }
+        }
         this.response.redirect = this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid });
     }
 }
@@ -3402,7 +3231,6 @@ export async function applyScratch(ctx: Context) {
     };
     registerScratchPlan(ctx);
     ctx.Route('dtoj_scratch_library_asset', '/static/scratch-assets/:filename', ScratchLibraryAssetHandler);
-    ctx.Route('dtoj_scratch_training', '/training/scratch', ScratchTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_scratch_review', '/training/scratch/review', ScratchReviewHandler, PERM.PERM_EDIT_TRAINING);
     ctx.Route('dtoj_scratch_course', '/training/scratch/:tid', ScratchCourseHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route(

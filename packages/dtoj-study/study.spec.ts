@@ -19,6 +19,7 @@ import {
     groupMistakes,
     inferProblemLanguageTrack,
     inferTheoryTopicHintsFromQuestion,
+    isArtworkOrTeachingProblem,
     isCandidateLevelAllowed,
     isCleanTheorySingleProblem,
     isLanguageCompatibleCandidate,
@@ -26,6 +27,7 @@ import {
     isNoiseKnowledgeTag,
     isObjectiveProblem,
     isSameObjectiveQuestionText,
+    languageTrackLabel,
     mergeConsolidationSeenPids,
     parseObjectiveConfig,
     resolveObjectiveSubMistakeStates,
@@ -1109,5 +1111,99 @@ describe('overview stats, grouping, and failed case summary', () => {
             isSameObjectiveQuestionText('计算机中的 2 KB 等于多少 bit（）', cppSpecSingle),
             false,
         );
+    });
+
+    it('parses Scratch JSON-string objective config and extracts sub-question mistakes accurately (regression #229)', () => {
+        const compactJsonCfg = '{"type":"objective","answers":{"1":["A",2],"2":["B",2]}}';
+        const spacedJsonCfg = '{"type": "objective", "answers": {"1": ["C", 2]}}';
+
+        const parsedCompact = parseObjectiveConfig(compactJsonCfg);
+        assert.equal(parsedCompact.isObjective, true);
+        assert.deepEqual(Object.keys(parsedCompact.answers), ['1', '2']);
+
+        const parsedSpaced = parseObjectiveConfig(spacedJsonCfg);
+        assert.equal(parsedSpaced.isObjective, true);
+        assert.deepEqual(parsedSpaced.answers['1'], ['C', 2]);
+
+        const scratchObjProblem = {
+            pid: 'GSC1T01-Q001',
+            title: '2025年3月 GESP Scratch 一级理论真题',
+            tag: ['Scratch', 'GESP一级', '单选题'],
+            config: compactJsonCfg,
+            content: [
+                '1. 在 Scratch 中，点击绿旗积木属于哪一类积木？（ ）',
+                '{{ select(1) }}',
+                '- 事件',
+                '- 运动',
+                '',
+                '2. 下列哪个积木可以让角色向右旋转？（ ）',
+                '{{ select(2) }}',
+                '- 左转15度',
+                '- 右转15度',
+            ].join('\n'),
+        };
+        assert.equal(isObjectiveProblem(scratchObjProblem), true);
+
+        const rdoc = {
+            status: STATUS.STATUS_WRONG_ANSWER,
+            lang: '_',
+            code: "'1': A\n'2': A\n",
+            testCases: [
+                { id: 1, status: STATUS.STATUS_ACCEPTED, message: 'Correct' },
+                { id: 2, status: STATUS.STATUS_WRONG_ANSWER, message: 'Wrong Answer' },
+            ],
+        };
+        const extracted = extractObjectiveMistakes(scratchObjProblem, rdoc);
+        assert.equal(extracted.isObjective, true);
+        assert.deepEqual(extracted.correctKeys, ['1']);
+        assert.equal(extracted.wrongItems.length, 1);
+        assert.equal(extracted.wrongItems[0].answerKey, '2');
+        assert.equal(extracted.wrongItems[0].studentAnswer, 'A');
+        assert.equal(extracted.wrongItems[0].correctAnswer, 'B');
+    });
+
+    it('infers C++/Python/Scratch language tracks and matches artwork consolidation candidates without misfiltering', () => {
+        const cppAlgo = { pid: 'P1001', tag: ['C++', '循环累加与最值'], difficulty: 1 };
+        const pyAlgo = { pid: 'P2001', tag: ['Python', '基础循环与嵌套'], difficulty: 2 };
+        const pyTurtle1 = { pid: 'PYT01', tag: ['Python', '海龟绘图', '海龟作品', '画笔与图形绘制'], difficulty: 2 };
+        const pyTurtle2 = { pid: 'PYT02', tag: ['Python', '海龟绘图', '画笔与图形绘制'], difficulty: 2 };
+        const scWork1 = { pid: 'SCWORK101', tag: ['Scratch', 'Scratch作品题', '画笔与图形绘制'], difficulty: 3 };
+        const scWork2 = { pid: 'SCWORK102', tag: ['Scratch', 'Scratch作品题', '画笔与图形绘制'], difficulty: 3 };
+        const scModuleOnly = { pid: 'P9001', tag: ['克隆机制与分身'], difficulty: 3 };
+        const neutralAlgo = { pid: 'P3001', tag: ['动态规划'], difficulty: 4 };
+
+        assert.equal(inferProblemLanguageTrack(cppAlgo), 'cpp');
+        assert.equal(languageTrackLabel(inferProblemLanguageTrack(cppAlgo)), 'C++');
+        assert.equal(inferProblemLanguageTrack(pyTurtle1), 'python');
+        assert.equal(languageTrackLabel(inferProblemLanguageTrack(pyTurtle1)), 'Python');
+        assert.equal(inferProblemLanguageTrack(scWork1), 'scratch');
+        assert.equal(languageTrackLabel(inferProblemLanguageTrack(scWork1)), 'Scratch');
+        assert.equal(inferProblemLanguageTrack(scModuleOnly), 'scratch');
+        assert.equal(inferProblemLanguageTrack(neutralAlgo), 'neutral');
+        assert.equal(languageTrackLabel('neutral'), '');
+
+        // 作品题细粒度模块标签应优先于「Scratch作品题」「海龟绘图」等泛化标签
+        assert.deepEqual(extractSpecificTopicTags(scWork1).primaryTags, ['画笔与图形绘制']);
+        assert.deepEqual(extractSpecificTopicTags(pyTurtle1).primaryTags, ['画笔与图形绘制']);
+        assert.equal(isArtworkOrTeachingProblem(scWork1), true);
+        assert.equal(isArtworkOrTeachingProblem(pyTurtle1), true);
+        assert.equal(isArtworkOrTeachingProblem(cppAlgo), false);
+
+        // Scratch 作品巩固匹配：允许同语言 Scratch 题，拒绝 Python/C++
+        assert.equal(isLanguageCompatibleCandidate('scratch', scWork2, { allowArtwork: true }), true);
+        assert.equal(isLanguageCompatibleCandidate('scratch', pyTurtle2, { allowArtwork: true }), false);
+        assert.equal(isLanguageCompatibleCandidate('scratch', cppAlgo, { allowArtwork: true }), false);
+
+        // Python 海龟/教学作品巩固匹配：允许同语言 Python 海龟/作品题，不被 isArtworkOrTeachingProblem 误杀，且不混入 Scratch 或纯算法题
+        assert.equal(isLanguageCompatibleCandidate('python', pyTurtle2, { allowArtwork: true }), true);
+        assert.equal(isLanguageCompatibleCandidate('python', scWork2, { allowArtwork: true }), false);
+        assert.equal(isLanguageCompatibleCandidate('python', pyAlgo, { allowArtwork: true }), false);
+        assert.equal(isLanguageCompatibleCandidate('python', cppAlgo, { allowArtwork: true }), false);
+
+        // 普通编程题模式保持隔离：依然排除海龟/作品教学题
+        assert.equal(isLanguageCompatibleCandidate('python', pyTurtle2), false);
+        assert.equal(isLanguageCompatibleCandidate('python', pyAlgo), true);
+        assert.equal(isLanguageCompatibleCandidate('cpp', scWork2), false);
+        assert.equal(isLanguageCompatibleCandidate('cpp', pyTurtle2), false);
     });
 });

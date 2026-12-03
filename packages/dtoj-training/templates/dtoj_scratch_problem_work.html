@@ -6,4 +6,83 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_scratch_editor_workspace.html" %}
+{% if not demo and not previewOnly and not viewReference %}
+<style>
+  .scratch-toolbar button.is-mistake-active {
+    background: #fef3c7;
+    color: #92400e;
+  }
+  .scratch-toolbar button.is-mistake-active:hover {
+    background: #fde68a;
+  }
+</style>
+<script>
+(function () {
+  var workspace = document.getElementById('scratch-workspace');
+  var toolbar = workspace && workspace.querySelector('.scratch-toolbar');
+  if (!toolbar) return;
+
+  var saveUrl = (workspace.getAttribute('data-save-url') || '').trim();
+  var pidMatch = saveUrl.match(/\/problem\/(\d+)\//)
+    || window.location.pathname.match(/\/p\/([^/]+)\/scratch-editor/);
+  var pid = pidMatch ? decodeURIComponent(pidMatch[1]) : '';
+  if (!pid) return;
+
+  var btn = document.createElement('button');
+  btn.type = 'button';
+  btn.id = 'scratch-mistake-toggle';
+  btn.textContent = '加入错题本';
+  btn.title = '标记为待改进作品并同步到学习中心错题本';
+
+  var statusEl = document.getElementById('scratch-status');
+  if (statusEl && statusEl.parentNode === toolbar) {
+    toolbar.insertBefore(btn, statusEl);
+  } else {
+    toolbar.appendChild(btn);
+  }
+
+  var inBook = false;
+  var busy = false;
+  function renderState() {
+    btn.classList.toggle('is-mistake-active', inBook);
+    btn.textContent = inBook ? '已加入错题本（移出）' : '加入错题本';
+  }
+
+  btn.addEventListener('click', function () {
+    if (busy) return;
+    busy = true;
+    btn.disabled = true;
+    fetch('/study/mistakes/toggle', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
+      },
+      credentials: 'same-origin',
+      body: JSON.stringify({ pid: pid }),
+    })
+      .then(function (res) { return res.json(); })
+      .then(function (data) {
+        if (data && data.ok) {
+          inBook = Boolean(data.inBook);
+          renderState();
+          if (statusEl) {
+            statusEl.textContent = inBook ? '已加入错题本（标记待改进）' : '已移出错题本';
+          }
+        } else if (statusEl) {
+          statusEl.textContent = '错题本操作失败，请稍后重试';
+        }
+      })
+      .catch(function () {
+        if (statusEl) statusEl.textContent = '网络异常，错题本操作失败';
+      })
+      .finally(function () {
+        busy = false;
+        btn.disabled = false;
+      });
+  });
+})();
+</script>
+{% endif %}
 {% endblock %}

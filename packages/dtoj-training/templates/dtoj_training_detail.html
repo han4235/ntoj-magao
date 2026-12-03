@@ -526,6 +526,11 @@
   .dtoj-diff[data-diff="5"] { background: #3498db; color: #1a1a1a; }
   .dtoj-diff[data-diff="6"] { background: #9d3dcf; color: #fff; }
   .dtoj-diff[data-diff="7"] { background: #0e1d69; color: #fff; }
+  .dtoj-diff[data-scale="scratch"][data-diff="1"] { background: #d9f99d; color: #1a2e05; }
+  .dtoj-diff[data-scale="scratch"][data-diff="2"] { background: #bbf7d0; color: #052e16; }
+  .dtoj-diff[data-scale="scratch"][data-diff="3"] { background: #bae6fd; color: #082f49; }
+  .dtoj-diff[data-scale="scratch"][data-diff="4"] { background: #fed7aa; color: #431407; }
+  .dtoj-diff[data-scale="scratch"][data-diff="5"] { background: #e9d5ff; color: #3b0764; }
   .dtoj-rate { display: flex; align-items: center; gap: 8px; min-width: 110px; color: var(--muted); font-size: 12px; }
   .dtoj-rate b { display: block; height: 6px; border-radius: 999px; background: #e8eef5; overflow: hidden; flex: 1; }
   .dtoj-rate i { display: block; height: 100%; border-radius: inherit; background: var(--brand); }
@@ -729,7 +734,7 @@
                           <span class="is-locked" title="请先点击「参加训练计划」">{{ lesson.title }}</span>
                           {% endif %}
                         </td>
-                        <td class="dtoj-col-diff">{% if lesson.level %}<span class="dtoj-diff" data-diff="{{ lesson.difficulty }}">{{ lesson.level }}</span>{% else %}—{% endif %}</td>
+                        <td class="dtoj-col-diff">{% if lesson.level %}<span class="dtoj-diff" data-diff="{{ lesson.difficulty }}" data-scale="{{ lesson.diffScale or 'luogu' }}">{{ lesson.level }}</span>{% else %}—{% endif %}</td>
                         <td class="dtoj-col-rate">—</td>
                       </tr>
                       {% else %}
@@ -974,7 +979,7 @@
                           {% if item.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ item.problemGespTag }}</span>{% endif -%}
                           {% if item.examBadges %}{% for b in item.examBadges %}<span class="dtoj-prob-badge is-{{ b.tone }}">{{ b.label }}</span>{% endfor %}{% endif %}
                         </td>
-                        <td class="dtoj-col-diff">{% if item.level %}<span class="dtoj-diff" data-diff="{{ item.difficulty }}">{{ item.level }}</span>{% else %}—{% endif %}</td>
+                        <td class="dtoj-col-diff">{% if item.level %}<span class="dtoj-diff" data-diff="{{ item.difficulty }}" data-scale="{{ item.diffScale or 'luogu' }}">{{ item.level }}</span>{% else %}—{% endif %}</td>
                         <td class="dtoj-col-rate">
                           {% if item.rate or item.rate == 0 %}
                           <span class="dtoj-rate"><b><i style="width: {{ item.rate }}%"></i></b>{{ item.rate }}%</span>

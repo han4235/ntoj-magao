@@ -22,7 +22,7 @@ import {
 } from '../dtoj-ui/userGroups';
 import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homeworkGrading';
-import { chapterGespLevel, gespLevelLabel } from '../dtoj-training/data';
+import { chapterGespLevel, gespLevelLabel, scratchDifficultyLabel } from '../dtoj-training/data';
 import { matchConsolidationBatch, matchConsolidationProblems } from './matcher';
 import {
     buildConsolidationRefreshExcludes,
@@ -36,9 +36,11 @@ import {
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
+    inferProblemLanguageTrack,
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
     isObjectiveProblem,
+    languageTrackLabel,
     mergeConsolidationSeenPids,
     normalizeGespLevelCode,
     parseObjectiveConfig,
@@ -49,6 +51,7 @@ import {
     shouldAutoCaptureProgramming,
     summarizeFailedCases,
     TEACHER_ALL_GROUPS_VALUE,
+    type ProblemLanguageTrack,
 } from './rules';
 import {
     BACKFILL_WINDOW_DAYS,
@@ -78,6 +81,7 @@ import {
     type StudyNavCounts,
     type StudyOverviewStats,
     type StudyProblemWidgetData,
+    type TeacherNoteEntry,
     type TeacherPendingItem,
     type TeacherStudentSummaryRow,
 } from './types';
@@ -114,6 +118,16 @@ export interface HomeworkReviewedPayload {
     rid?: ObjectId | string;
     outcome: 'accepted' | 'revise';
     isArtwork?: boolean;
+}
+
+export interface ScratchReviewOutcomePayload {
+    domainId: string;
+    uid: number;
+    pid: number;
+    outcome: 'approved' | 'rejected';
+    comment?: string;
+    reviewerUid?: number;
+    source?: 'homework' | 'practice';
 }
 
 export interface ManagedStudentInfo {
@@ -218,6 +232,13 @@ function detectProblemKind(pdoc: any, isArtworkHint = false): MistakeKind {
     if (isArtworkHint || isArtworkProblem(pdoc)) return 'artwork';
     if (isObjectiveProblem(pdoc)) return 'objective';
     return 'code';
+}
+
+function formatProblemDifficultyText(difficulty: number, track: ProblemLanguageTrack): string {
+    if (track === 'scratch') {
+        return scratchDifficultyLabel(difficulty);
+    }
+    return difficultyLabel(difficulty);
 }
 
 function toObjectId(raw: unknown): ObjectId | undefined {
@@ -1259,6 +1280,184 @@ export async function handleHomeworkReviewed(payload: HomeworkReviewedPayload): 
     );
 }
 
+/**
+ * Scratch / 作品审核结果接入错题本闭环：
+ * - rejected：自动收录或更新为 artwork 错题，附带老师审核评语，并匹配 1~2 道同模块巩固题；
+ * - approved：推动原作品错题状态向前流转（未掌握→待巩固 / 巩固已完成→待验收或已掌握），
+ *   同时若该作品本身是其他错题的巩固题，则同步标记巩固通过并流转至待验收。
+ */
+export async function recordScratchReviewOutcome(payload: ScratchReviewOutcomePayload): Promise<void> {
+    if (!payload || !payload.domainId) return;
+    if (!Number.isSafeInteger(payload.uid) || payload.uid <= 0) return;
+    if (!Number.isSafeInteger(payload.pid) || payload.pid <= 0) return;
+    if (payload.outcome !== 'approved' && payload.outcome !== 'rejected') return;
+
+    await ensureStudyIndexes();
+
+    const { domainId, uid, pid, outcome } = payload;
+    const now = new Date();
+    const noteText = String(payload.comment || '').trim();
+    const teacherNoteEntry: TeacherNoteEntry | null = noteText
+        ? { uid: Number.isSafeInteger(payload.reviewerUid) && (payload.reviewerUid || 0) > 0 ? Number(payload.reviewerUid) : 0, content: noteText, createdAt: now }
+        : null;
+    const mistakeKey = buildMistakeKey('artwork', pid);
+
+    if (outcome === 'approved') {
+        const existing = await mistakeColl().findOne({
+            domainId,
+            uid,
+            mistakeKey,
+            archived: { $ne: true },
+        });
+        if (existing && existing.status !== 'mastered') {
+            const consPids = existing.consolidation?.pids || [];
+            const passedPids = existing.consolidation?.passedPids || [];
+            let nextStatus: MistakeStatus = existing.status;
+            const $set: Record<string, any> = { updatedAt: now };
+
+            if (passedPids.length > 0) {
+                nextStatus = existing.status === 'pending_review' ? 'mastered' : 'pending_review';
+                if (!existing.fixedAt) $set.fixedAt = now;
+                if (nextStatus === 'mastered') {
+                    $set.verifiedAt = now;
+                    if (payload.reviewerUid) $set.verifiedBy = payload.reviewerUid;
+                }
+            } else if (consPids.length > 0) {
+                nextStatus = existing.status === 'unmastered' ? 'consolidating' : existing.status;
+                if (!existing.fixedAt) $set.fixedAt = now;
+            } else {
+                const pdoc = await ProblemModel.get(domainId, pid, ProblemModel.PROJECTION_PUBLIC, true);
+                const matched = pdoc ? await safeMatchConsolidation(domainId, uid, pdoc, [pid]) : [];
+                if (matched.length > 0) {
+                    nextStatus = 'consolidating';
+                    $set.fixedAt = existing.fixedAt || now;
+                    $set['consolidation.pids'] = matched;
+                    $set['consolidation.assignedBy'] = 'auto';
+                    $set['consolidation.assignedAt'] = now;
+                } else {
+                    nextStatus = existing.status === 'pending_review' ? 'mastered' : 'pending_review';
+                    if (!existing.fixedAt) $set.fixedAt = now;
+                    if (nextStatus === 'mastered') {
+                        $set.verifiedAt = now;
+                        if (payload.reviewerUid) $set.verifiedBy = payload.reviewerUid;
+                    }
+                }
+            }
+            $set.status = nextStatus;
+
+            await mistakeColl().updateOne(
+                { _id: existing._id },
+                {
+                    $set,
+                    ...(teacherNoteEntry ? { $push: { teacherNotes: teacherNoteEntry } } : {}),
+                },
+            );
+        }
+
+        // 若该作品题恰好是该生其他错题的巩固题，同步标记巩固通过并推进至待验收
+        const parentMistakes = await mistakeColl().find({
+            domainId,
+            uid,
+            archived: { $ne: true },
+            'consolidation.pids': pid,
+        }).toArray();
+        for (const parent of parentMistakes) {
+            const transition = computeStatusAfterConsolidationAttempt(parent.status, true);
+            await mistakeColl().updateOne(
+                { _id: parent._id },
+                {
+                    $addToSet: { 'consolidation.passedPids': pid },
+                    $set: {
+                        ...(transition.passed ? { status: transition.nextStatus, 'consolidation.passedAt': now } : {}),
+                        updatedAt: now,
+                    },
+                },
+            );
+        }
+        return;
+    }
+
+    // outcome === 'rejected'
+    const pdoc = await ProblemModel.get(domainId, pid, ProblemModel.PROJECTION_PUBLIC, true);
+    if (!pdoc) return;
+    const meta = extractProblemMeta(pdoc);
+    const source = payload.source === 'homework' ? 'homework' : 'auto_fail';
+    const existing = await mistakeColl().findOne({ domainId, uid, mistakeKey });
+
+    const needMatch = !(existing?.consolidation?.pids?.length);
+    const matched = needMatch ? await safeMatchConsolidation(domainId, uid, pdoc, [pid]) : [];
+
+    if (!existing) {
+        const consolidation = emptyConsolidation();
+        if (matched.length) {
+            consolidation.pids = matched;
+            consolidation.assignedBy = 'auto';
+            consolidation.assignedAt = now;
+        }
+        await mistakeColl().updateOne(
+            { domainId, uid, mistakeKey },
+            {
+                $setOnInsert: {
+                    _id: new ObjectId(),
+                    domainId,
+                    uid,
+                    mistakeKey,
+                    kind: 'artwork',
+                    pid,
+                    source,
+                    status: 'unmastered',
+                    archived: false,
+                    wrongCount: 1,
+                    relapseCount: 0,
+                    errorReasons: [],
+                    folders: [],
+                    studentNote: '',
+                    teacherNotes: teacherNoteEntry ? [teacherNoteEntry] : [],
+                    consolidation,
+                    tagFamilies: meta.tagFamilies,
+                    gespLevels: meta.gespLevels,
+                    theoryTopic: meta.theoryTopic,
+                    difficulty: meta.difficulty,
+                    createdAt: now,
+                    updatedAt: now,
+                },
+            },
+            { upsert: true },
+        );
+        return;
+    }
+
+    const { relapsed } = computeStatusAfterOwnAttempt(existing.status, false, true);
+    await mistakeColl().updateOne(
+        { _id: existing._id },
+        {
+            $set: {
+                kind: 'artwork',
+                source,
+                status: 'unmastered',
+                archived: false,
+                ...(matched.length
+                    ? {
+                        'consolidation.pids': matched,
+                        'consolidation.assignedBy': 'auto',
+                        'consolidation.assignedAt': now,
+                    }
+                    : {}),
+                tagFamilies: meta.tagFamilies,
+                gespLevels: meta.gespLevels,
+                theoryTopic: meta.theoryTopic,
+                difficulty: meta.difficulty,
+                updatedAt: now,
+            },
+            $inc: {
+                wrongCount: 1,
+                ...(relapsed ? { relapseCount: 1 } : {}),
+            },
+            ...(teacherNoteEntry ? { $push: { teacherNotes: teacherNoteEntry } } : {}),
+        },
+    );
+}
+
 /** 手动加入、归档或恢复错题（支持按 mistakeId / mistakeKey 精确操作理论小题）。 */
 export async function toggleManualMistake(
     domainId: string,
@@ -1632,6 +1831,8 @@ function buildMistakeCardView(
     const primaryConsPdoc = primaryConsPid ? pdict[primaryConsPid] : null;
 
     const difficulty = Number(doc.difficulty ?? pdoc?.difficulty ?? 0) || 0;
+    const languageTrack = inferProblemLanguageTrack(pdoc);
+    const languageLabel = languageTrackLabel(languageTrack);
     const lastVerdictLabel = typeof doc.lastStatus === 'number'
         ? recordStatusLabel(doc.lastStatus)
         : (doc.kind === 'artwork' ? '待修改' : doc.kind === 'objective' ? '作答有误' : '—');
@@ -1647,6 +1848,8 @@ function buildMistakeCardView(
         mistakeKey: doc.mistakeKey,
         kind: doc.kind,
         kindLabel: MISTAKE_KIND_LABELS[doc.kind] || doc.kind,
+        languageTrack,
+        languageLabel,
         pid: doc.pid,
         problemSlug,
         problemTitle,
@@ -1667,7 +1870,7 @@ function buildMistakeCardView(
         lastVerdictLabel,
         lastVerdictTone,
         difficulty,
-        difficultyText: difficultyLabel(difficulty),
+        difficultyText: formatProblemDifficultyText(difficulty, languageTrack),
         tagFamilies: (doc.tagFamilies || [])
             .filter((id) => id && !isNoiseKnowledgeTag(id))
             .map((id) => ({ id, label: tagFamilyLabel(id) })),
@@ -2289,13 +2492,14 @@ export async function getMistakeDetailView(
         const nSubmit = Number(cpdoc?.nSubmit || 0);
         const nAccept = Number(cpdoc?.nAccept || 0);
         const passRateText = nSubmit > 0 ? `${Math.round((nAccept / nSubmit) * 100)}%` : '—';
+        const cpTrack = inferProblemLanguageTrack(cpdoc);
         return {
             docId: cpid,
             slug: cpdoc?.pid || cpid,
             title: cpdoc?.title || `题目 #${cpid}`,
             url: viewerHandler.url('problem_detail', { pid: cpdoc?.pid || cpid }),
             difficulty: Number(cpdoc?.difficulty || 0),
-            difficultyText: difficultyLabel(cpdoc?.difficulty),
+            difficultyText: formatProblemDifficultyText(Number(cpdoc?.difficulty || 0), cpTrack),
             tags: Array.isArray(cpdoc?.tag) ? cpdoc.tag.slice(0, 4) : [],
             passed,
             passedRecordUrl: acRec ? viewerHandler.url('record_detail', { rid: acRec._id.toHexString() }) : '',

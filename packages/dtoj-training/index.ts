@@ -5,20 +5,20 @@ import {
     PERM, PRIV, ProblemModel, ProblemNotFoundError, STATUS, StorageModel, TrainingModel,
     Types, UserModel, ValidationError } from 'hydrooj';
 import {
-    buildChapterHotspots, chapterGespLevel, ChapterHotspotRow, classifyOfficialExamKey,
-    courseGespSummary, courseKinds, directionBucket, directions,
+    buildChapterHotspots, chapterGespLevel, ChapterHotspotRow, chapterScratchStage, classifyOfficialExamKey,
+    courseGespSummary, courseKinds, courseScratchSummary, difficultyDisplay, directionBucket, directions,
     ExamBadge, gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
     isGespHotspotChapter, listed, markOf, noteOf, officialExamBadges, pythonCourseTopics, pythonLearningStages,
+    scratchCourseTopics, scratchLearningStages, ScratchStageKey, scratchStageKeys, scratchStageSpecs,
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
 import { removeScratchAiInboxes } from './scratchAiLocal';
 import { scratchLessonIdsForCourse } from './scratchPlan';
-import { applyScratch, scratchCourseClassification } from './scratchTraining';
+import { applyScratch, ensureScratchCourses, scratchCourseClassification } from './scratchTraining';
 
 const blankChapter = { title: '', note: '', pids: '' };
 type TrainingLanguage = 'cpp' | 'python' | 'scratch';
-const luoguLevels = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
 
 const pythonTasks = ['turtle', 'program', 'teach', 'comprehensive'] as const;
 type PythonTask = typeof pythonTasks[number];
@@ -49,12 +49,6 @@ function languageOf(tdoc: any): TrainingLanguage {
     return String(tdoc?.dtoj?.language || '').trim().toLowerCase() === 'scratch'
         ? 'scratch'
         : normalizeTrainingLanguage(tdoc?.dtoj?.language);
-}
-
-function luoguLevel(difficulty: unknown) {
-    const n = Number(difficulty);
-    if (!Number.isInteger(n) || n < 1 || n > luoguLevels.length) return '';
-    return luoguLevels[n - 1];
 }
 
 function many(raw: unknown) {
@@ -202,21 +196,110 @@ function courseIntro(title: string, tdoc: any) {
     return intro;
 }
 
+const objectiveTheoryProblemTags = new Set(['单选题', '判断题', '客观题', '理论专项']);
+const legacyScratchShellCourseKeys = new Set([
+    'blue-planet-2', 'blue-planet', 'colorful-world-2', 'creative-park',
+]);
+
+function isHiddenLegacyScratchShellCourse(tdoc: any): boolean {
+    const key = String(tdoc?.dtoj?.scratch?.courseKey || '').trim();
+    if (!legacyScratchShellCourseKeys.has(key)) return false;
+    return TrainingModel.getPids(tdoc?.dag || []).length === 0;
+}
+
+function isScratchProblemCourse(tdoc: any): boolean {
+    return TrainingModel.getPids(tdoc?.dag || []).length > 0
+        || ['program', 'work', 'comprehensive'].includes(tdoc?.dtoj?.scratchTask || '');
+}
+
+function isScratchRoadmapModuleCourse(tdoc: any): boolean {
+    const title = String(tdoc?.title || '');
+    return !/理论|初赛|复赛|考试训练/i.test(title);
+}
+
+function matchesScratchTheoryCourse(title: string, stage: ScratchStageKey, cn: string): boolean {
+    if (new RegExp(`GESP\\s*(?:Scratch\\s*)?(?:${stage}|${cn})级理论`, 'i').test(title)) return true;
+    if (stage === '4' && /CIE.*素养赛.*初赛/i.test(title)) return true;
+    return false;
+}
+
+function scratchEffectiveMark(tdoc: any): { direction: string, kind: string } {
+    const raw = markOf(tdoc);
+    const title = String(tdoc?.title || '').trim();
+    const summary = courseScratchSummary(tdoc);
+    let direction = raw.direction;
+    if (!scratchLearningStages.includes(direction)) {
+        if (summary.stages.length === 1) {
+            direction = scratchStageSpecs[summary.stages[0]].shortTitle;
+        }
+    }
+    let kind = raw.kind;
+    if (!scratchCourseTopics.includes(kind)) {
+        if (/GESP.*理论/i.test(title)) kind = 'GESP理论专项';
+        else if (/GESP/i.test(title)) kind = 'GESP等考';
+        else if (/素养赛/i.test(title)) kind = 'CIE全国素养赛';
+        else if (/CIE/i.test(title)) kind = 'CIE等考';
+        else if (summary.stages.length > 0 || isScratchRoadmapModuleCourse(tdoc)) kind = '模块专题';
+    }
+    return { direction, kind };
+}
+
+function effectiveCourseDoc(tdoc: any, language: TrainingLanguage) {
+    if (language !== 'scratch') return tdoc;
+    const mark = scratchEffectiveMark(tdoc);
+    return { ...tdoc, dtoj: { ...(tdoc.dtoj || {}), direction: mark.direction, kind: mark.kind } };
+}
+
+function supportsGespRoadmap(language: TrainingLanguage): boolean {
+    return language === 'cpp' || language === 'python';
+}
+
+function isPythonNonGespCourse(tdoc: any): boolean {
+    if (normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc) === 'teach') return true;
+    return /海龟|Turtle/i.test(String(tdoc?.title || ''));
+}
+
+function courseGespSummaryFor(tdoc: any, language: TrainingLanguage) {
+    if (!supportsGespRoadmap(language)) return { levels: [] as GespLevelKey[], badge: '' };
+    if (language === 'python' && isPythonNonGespCourse(tdoc)) return { levels: [] as GespLevelKey[], badge: '' };
+    return courseGespSummary(tdoc);
+}
+
+function isGespRoadmapProgrammingCourse(tdoc: any, language: TrainingLanguage): boolean {
+    const title = String(tdoc?.title || '');
+    if (language === 'cpp') return !/理论|初赛|复赛/.test(title);
+    if (language === 'python') {
+        if (isPythonNonGespCourse(tdoc)) return false;
+        return !/理论|初赛|复赛|考试训练/i.test(title);
+    }
+    return false;
+}
+
+function matchesGespTheoryCourse(title: string, language: TrainingLanguage, lv: string, cn: string): boolean {
+    if (language === 'cpp') return title.includes(`GESP${cn}级理论`);
+    if (language === 'python') {
+        return new RegExp(`GESP\\s*(?:Python\\s*)?(?:${lv}|${cn})级理论`, 'i').test(title);
+    }
+    return false;
+}
+
 function courseOf(tdoc: any) {
     const dag = tdoc.dag || [];
     const lessons = tdoc.dtoj?.lessons || [];
-    const mark = markOf(tdoc);
     const language = languageOf(tdoc);
+    const mark = language === 'scratch' ? scratchEffectiveMark(tdoc) : markOf(tdoc);
     const intro = courseIntro(tdoc.title, tdoc);
     const pythonTask = language === 'python' ? normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc) : '';
-    const gespSummary = language === 'cpp' ? courseGespSummary(tdoc) : { levels: [] as GespLevelKey[], badge: '' };
+    const gespEnabled = supportsGespRoadmap(language) && !(language === 'python' && isPythonNonGespCourse(tdoc));
+    const gespSummary = gespEnabled ? courseGespSummary(tdoc) : { levels: [] as GespLevelKey[], badge: '' };
+    const scratchSummary = language === 'scratch' ? courseScratchSummary(tdoc) : { stages: [] as ScratchStageKey[], stageLabel: '', badge: '', badges: [] as string[] };
     return {
         id: tdoc.docId.toHexString(),
         title: tdoc.title,
         language,
         pythonTask,
         pythonTaskLabel: pythonTaskLabel(pythonTask),
-        directionLabel: language === 'python' ? '学习阶段' : '学习方向',
+        directionLabel: language === 'python' ? '学习阶段' : (language === 'scratch' ? '成长阶段' : '学习方向'),
         kindLabel: language === 'python' ? '课程主题' : '课程类型',
         brief: language === 'python' && lessons.length && pythonTask === 'teach'
             ? `${intro ? `${intro} ` : ''}每课按“情境故事—老师示范—可视化实验—自己挑战”来学。`
@@ -228,8 +311,10 @@ function courseOf(tdoc: any) {
         kind: mark.kind,
         gespBadge: gespSummary.badge,
         gespLevels: gespSummary.levels,
+        scratchBadge: scratchSummary.badge,
+        scratchStages: scratchSummary.stages,
         preview: dag.slice(0, 2).map((node, index) => {
-            const chLevel = language === 'cpp' ? chapterGespLevel(node.title || '') : '';
+            const chLevel = gespEnabled ? chapterGespLevel(node.title || '') : '';
             return {
                 n: String(index + 1).padStart(2, '0'),
                 title: node.title || '',
@@ -285,6 +370,13 @@ async function loadVocab(domainId: string, language: TrainingLanguage = 'cpp') {
     const order = Array.isArray(saved?.order)
         ? saved.order.map((id: unknown) => String(id || '')).filter((id: string) => /^[a-f0-9]{24}$/.test(id))
         : [];
+    if (language === 'scratch') {
+        return {
+            directions: namesOf(saved?.scratchStageDirections, scratchLearningStages),
+            kinds: namesOf(saved?.scratchTopicKinds, scratchCourseTopics),
+            order,
+        };
+    }
     return {
         directions: language === 'python'
             ? namesOf(saved?.pythonDirections, pythonLearningStages)
@@ -301,8 +393,12 @@ async function saveVocab(
 ) {
     const ddoc = await DomainModel.get(domainId);
     const saved = (ddoc as any)?.dtojTraining || {};
-    const directionKey = language === 'python' ? 'pythonDirections' : 'directions';
-    const kindKey = language === 'python' ? 'pythonKinds' : 'kinds';
+    const directionKey = language === 'python'
+        ? 'pythonDirections'
+        : (language === 'scratch' ? 'scratchStageDirections' : 'directions');
+    const kindKey = language === 'python'
+        ? 'pythonKinds'
+        : (language === 'scratch' ? 'scratchTopicKinds' : 'kinds');
     await DomainModel.edit(domainId, {
         dtojTraining: { ...saved, [directionKey]: nextDirections, [kindKey]: nextKinds },
     } as any);
@@ -423,21 +519,26 @@ class DtojTrainingHandler extends DtojDataHandler {
     protected async renderLanguage(
         domainId: string, page: number, q: string, language: TrainingLanguage, curriculumNotice = '', gesp = '',
     ) {
+        if (language === 'scratch') await ensureScratchCourses(domainId);
         const vocab = await loadVocab(domainId, language);
-        const unclassifiedLabel = language === 'python' ? '未分类' : '其他';
-        const unclassifiedKindLabel = language === 'python' ? '未分类' : '';
+        const unclassifiedLabel = language === 'python' || language === 'scratch' ? '未分类' : '其他';
+        const unclassifiedKindLabel = language === 'python' || language === 'scratch' ? '未分类' : '';
         const availableDirections = Array.from(new Set([...vocab.directions, unclassifiedLabel]));
         const availableKinds = unclassifiedKindLabel
             ? Array.from(new Set([...vocab.kinds, unclassifiedKindLabel]))
             : vocab.kinds;
         const direction = pick(queryOf(this, 'direction'), availableDirections, '');
         const kind = pick(queryOf(this, 'kind'), availableKinds, '');
-        const activeGesp = language === 'cpp' ? pick(gesp || queryOf(this, 'gesp'), gespFilterKeys, '') : '';
+        const activeGesp = supportsGespRoadmap(language) ? pick(gesp || queryOf(this, 'gesp'), gespFilterKeys, '') : '';
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
         const allCourses = sortCourses(await TrainingModel.getMulti(domainId, {}).toArray(), vocab.order);
-        const languageCourses = allCourses.filter((tdoc) => languageOf(tdoc) === language);
+        const languageCourses = allCourses.filter((tdoc) => {
+            if (languageOf(tdoc) !== language) return false;
+            if (language === 'scratch' && isHiddenLegacyScratchShellCourse(tdoc)) return false;
+            return true;
+        });
         const searched = languageCourses.filter((tdoc) => !q || new RegExp(escapeRegExp(q), 'i').test(tdoc.title || ''));
         const hotDocs = searched.filter((tdoc) => tdoc.pin > 0);
         const loggedIn = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
@@ -448,7 +549,13 @@ class DtojTrainingHandler extends DtojDataHandler {
             domainId, this.user, this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN) || this.user._id,
             languageProblemIds,
         );
-        const counts = tally(searched, vocab.directions, vocab.kinds, unclassifiedLabel, unclassifiedKindLabel);
+        const counts = tally(
+            searched.map((tdoc) => effectiveCourseDoc(tdoc, language)),
+            vocab.directions,
+            vocab.kinds,
+            unclassifiedLabel,
+            unclassifiedKindLabel,
+        );
         const gespSummaryById = new Map<string, ReturnType<typeof courseGespSummary>>();
         let gespFacets: Array<{ key: GespLevelKey, label: string, shortLabel: string, count: number }> = [];
         let gespRoadmap: Array<{
@@ -479,11 +586,11 @@ class DtojTrainingHandler extends DtojDataHandler {
             doneProblems: number,
             progress: number | null,
         }> = [];
-        if (language === 'cpp') {
+        if (supportsGespRoadmap(language)) {
             const facetCounts: Record<string, number> = {};
             for (const key of gespFilterKeys) facetCounts[key] = 0;
             for (const tdoc of searched) {
-                const summary = courseGespSummary(tdoc);
+                const summary = courseGespSummaryFor(tdoc, language);
                 gespSummaryById.set(courseId(tdoc), summary);
                 for (const lv of summary.levels) {
                     if (facetCounts[lv] != null) facetCounts[lv] += 1;
@@ -520,7 +627,7 @@ class DtojTrainingHandler extends DtojDataHandler {
             for (const tdoc of languageCourses) {
                 const title = String(tdoc.title || '');
                 const cid = courseId(tdoc);
-                if (!/理论|初赛|复赛/.test(title)) {
+                if (isGespRoadmapProgrammingCourse(tdoc, language)) {
                     const dag = tdoc.dag || [];
                     for (let i = 0; i < dag.length; i++) {
                         const node = dag[i];
@@ -543,7 +650,7 @@ class DtojTrainingHandler extends DtojDataHandler {
                 }
                 for (const lv of roadmapLevels) {
                     const cn = gespLevelCnMap[lv];
-                    if (title.includes(`GESP${cn}级理论`)) {
+                    if (matchesGespTheoryCourse(title, language, lv, cn)) {
                         roadmapTheoryByLevel.get(lv)!.push({
                             id: cid,
                             title,
@@ -574,7 +681,9 @@ class DtojTrainingHandler extends DtojDataHandler {
                     if (row.status === STATUS.STATUS_ACCEPTED) acPidSet.add(+row.docId);
                 }
                 for (const row of realRows) {
-                    const examKey = classifyOfficialExamKey(row.tag || []);
+                    const tags = Array.isArray(row.tag) ? row.tag : [];
+                    if (tags.some((t: string) => objectiveTheoryProblemTags.has(String(t || '').trim()))) continue;
+                    const examKey = classifyOfficialExamKey(tags);
                     if (examKey) {
                         officialExamKeyByPid.set(+row.docId, examKey);
                     }
@@ -639,12 +748,184 @@ class DtojTrainingHandler extends DtojDataHandler {
                 };
             });
         }
+        let scratchRoadmap: Array<{
+            stage: ScratchStageKey,
+            title: string,
+            shortTitle: string,
+            subtitle: string,
+            badges: string[],
+            chapters: Array<{
+                courseId: string,
+                courseTitle: string,
+                chapterIndex: number,
+                chapterTitle: string,
+                total: number,
+                done: number,
+                progress: number | null,
+                isHotspot: boolean,
+                hotspots: ChapterHotspotRow[],
+                url: string,
+            }>,
+            theoryCourses: Array<{
+                id: string,
+                title: string,
+                kind: string,
+                problems: number,
+                url: string,
+            }>,
+            totalProblems: number,
+            doneProblems: number,
+            progress: number | null,
+        }> = [];
+        if (language === 'scratch') {
+            const roadmapChaptersByStage = new Map<ScratchStageKey, Array<{
+                courseId: string,
+                courseTitle: string,
+                chapterIndex: number,
+                chapterTitle: string,
+                pids: number[],
+                url: string,
+            }>>();
+            const roadmapTheoryByStage = new Map<ScratchStageKey, Array<{
+                id: string,
+                title: string,
+                kind: string,
+                problems: number,
+                url: string,
+            }>>();
+            for (const st of scratchStageKeys) {
+                roadmapChaptersByStage.set(st, []);
+                roadmapTheoryByStage.set(st, []);
+            }
+            const allScratchRoadmapPids = new Set<number>();
+            for (const tdoc of languageCourses) {
+                const title = String(tdoc.title || '');
+                const cid = courseId(tdoc);
+                if (isScratchRoadmapModuleCourse(tdoc)) {
+                    const dag = tdoc.dag || [];
+                    for (let i = 0; i < dag.length; i++) {
+                        const node = dag[i];
+                        const pids = (node.pids || []).map((pid: any) => +pid).filter((pid: number) => Number.isSafeInteger(pid) && pid > 0);
+                        if (!pids.length) continue;
+                        const st = chapterScratchStage(node.title || '');
+                        if (!st) continue;
+                        const bucket = roadmapChaptersByStage.get(st);
+                        if (!bucket) continue;
+                        for (const pid of pids) allScratchRoadmapPids.add(pid);
+                        bucket.push({
+                            courseId: cid,
+                            courseTitle: title,
+                            chapterIndex: i + 1,
+                            chapterTitle: node.title || '',
+                            pids,
+                            url: `${this.url('dtoj_training_detail', { tid: tdoc.docId, query: { part: '练习' } })}#chapter-${i + 1}`,
+                        });
+                    }
+                }
+                for (const st of scratchStageKeys) {
+                    const cn = gespLevelCnMap[st];
+                    if (matchesScratchTheoryCourse(title, st, cn)) {
+                        roadmapTheoryByStage.get(st)!.push({
+                            id: cid,
+                            title,
+                            kind: scratchEffectiveMark(tdoc).kind,
+                            problems: TrainingModel.getPids(tdoc.dag || []).length,
+                            url: this.url('dtoj_training_detail', { tid: tdoc.docId }),
+                        });
+                    }
+                }
+            }
+            const acPidSet = new Set<number>();
+            const officialExamKeyByPid = new Map<number, string>();
+            if (allScratchRoadmapPids.size) {
+                const pidArray = Array.from(allScratchRoadmapPids);
+                const [statusRows, realRows] = await Promise.all([
+                    loggedIn
+                        ? ProblemModel.getMultiStatus(domainId, {
+                            uid: this.user._id,
+                            docId: { $in: pidArray },
+                        }).project({ docId: 1, status: 1 }).toArray()
+                        : Promise.resolve([]),
+                    ProblemModel.getMulti(domainId, {
+                        docId: { $in: pidArray },
+                        tag: '官方真题',
+                    }).project({ docId: 1, tag: 1 }).toArray(),
+                ]);
+                for (const row of statusRows) {
+                    if (row.status === STATUS.STATUS_ACCEPTED) acPidSet.add(+row.docId);
+                }
+                for (const row of realRows) {
+                    const tags = Array.isArray(row.tag) ? row.tag : [];
+                    if (tags.some((t: string) => objectiveTheoryProblemTags.has(String(t || '').trim()))) continue;
+                    const examKey = classifyOfficialExamKey(tags);
+                    if (examKey) {
+                        officialExamKeyByPid.set(+row.docId, examKey);
+                    }
+                }
+            }
+            scratchRoadmap = scratchStageKeys.map((st) => {
+                const spec = scratchStageSpecs[st];
+                const rawChapters = roadmapChaptersByStage.get(st) || [];
+                const chapters = rawChapters.map((ch) => {
+                    const total = ch.pids.length;
+                    const done = loggedIn ? ch.pids.filter((pid) => acPidSet.has(pid)).length : 0;
+                    const progress = loggedIn && total > 0 ? Math.round((100 * done) / total) : null;
+                    const countsByExam: Record<string, number> = {};
+                    for (const pid of ch.pids) {
+                        const key = officialExamKeyByPid.get(pid);
+                        if (key) {
+                            countsByExam[key] = (countsByExam[key] || 0) + 1;
+                        }
+                    }
+                    const hotspots = buildChapterHotspots(countsByExam);
+                    return {
+                        courseId: ch.courseId,
+                        courseTitle: ch.courseTitle,
+                        chapterIndex: ch.chapterIndex,
+                        chapterTitle: ch.chapterTitle,
+                        total,
+                        done,
+                        progress,
+                        isHotspot: hotspots.length > 0,
+                        hotspots,
+                        url: ch.url,
+                    };
+                });
+                const theoryCourses = (roadmapTheoryByStage.get(st) || []).slice().sort((a, b) => {
+                    const rank = (t: string) => (t.includes('理论专项') ? 0 : (t.includes('初赛') ? 1 : 2));
+                    return rank(a.title) - rank(b.title);
+                });
+                const totalProblems = chapters.reduce((sum, ch) => sum + ch.total, 0);
+                const doneProblems = chapters.reduce((sum, ch) => sum + ch.done, 0);
+                const progress = loggedIn && totalProblems > 0 ? Math.round((100 * doneProblems) / totalProblems) : null;
+                return {
+                    stage: st,
+                    title: spec.title,
+                    shortTitle: spec.shortTitle,
+                    subtitle: spec.subtitle,
+                    badges: spec.badges,
+                    chapters,
+                    theoryCourses,
+                    totalProblems,
+                    doneProblems,
+                    progress,
+                };
+            });
+        }
         const matched = searched.filter((tdoc) => {
-            if (!listed(tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel)) {
+            if (!listed(
+                effectiveCourseDoc(tdoc, language),
+                direction,
+                kind,
+                vocab.directions,
+                unclassifiedLabel,
+                vocab.kinds,
+                unclassifiedKindLabel,
+            )) {
                 return false;
             }
             if (activeGesp) {
-                const summary = gespSummaryById.get(courseId(tdoc)) || courseGespSummary(tdoc);
+                const summary = gespSummaryById.get(courseId(tdoc)) || courseGespSummaryFor(tdoc, language);
                 return summary.levels.includes(activeGesp as GespLevelKey);
             }
             return true;
@@ -654,7 +935,10 @@ class DtojTrainingHandler extends DtojDataHandler {
         const tdocs = matched.slice((page - 1) * pageSize, page * pageSize);
         const courses = tdocs.map((tdoc) => {
             const base = courseOf(tdoc);
-            if (language === 'cpp' && activeGesp) {
+            if (language === 'scratch' && !isScratchProblemCourse(tdoc)) {
+                return { ...base, gespFocusMode: false, href: this.url('dtoj_scratch_course', { tid: tdoc.docId }) };
+            }
+            if (supportsGespRoadmap(language) && activeGesp) {
                 const activeChapters = (tdoc.dag || [])
                     .map((node: any, index: number) => ({ node, index }))
                     .filter(({ node }: { node: any }) => (node.pids || []).length > 0);
@@ -685,24 +969,35 @@ class DtojTrainingHandler extends DtojDataHandler {
             }
             return { ...base, gespFocusMode: false };
         });
+        const activeScratchStage = scratchStageKeys.find(
+            (st) => scratchStageSpecs[st].shortTitle === direction,
+        ) || '1';
         this.view('dtoj_training', {
-            pageName: language === 'python' ? 'dtoj_training_python' : 'dtoj_training',
+            pageName: language === 'python'
+                ? 'dtoj_training_python'
+                : (language === 'scratch' ? 'dtoj_training_scratch' : 'dtoj_training'),
             language,
             trainingHomework: await loadTrainingHomework(this, domainId, language),
             loggedIn,
-            trainingTitle: language === 'python' ? 'Python训练' : 'C++训练',
+            trainingTitle: language === 'python' ? 'Python训练' : (language === 'scratch' ? 'Scratch训练' : 'C++训练'),
             trainingDescription: language === 'python'
                 ? '像上课一样边学边练：先从生活情境认识知识，再看老师示范、操作可视化实验，最后完成自己的挑战。'
-                : '选择一门 C++ 课程，阅读讲义并完成对应练习。',
+                : (language === 'scratch'
+                    ? '按 4 阶段能力成长阶梯串联图形化知识模块、GESP/CIE 考级与素养赛实战，边做作品边进阶。'
+                    : '选择一门 C++ 课程，阅读讲义并完成对应练习。'),
             boardDescription: language === 'python'
                 ? '按学习阶段和课程主题筛选，找到适合自己的 Python 课程。'
-                : '按竞赛方向选择课程，用专题学习与阶段练习巩固。',
-            directionLabel: language === 'python' ? '学习阶段' : '学习方向',
+                : (language === 'scratch'
+                    ? '按成长阶段和课程类型筛选图形化模块专题、等考与竞赛课程。'
+                    : '按竞赛方向选择课程，用专题学习与阶段练习巩固。'),
+            directionLabel: language === 'python' ? '学习阶段' : (language === 'scratch' ? '成长阶段' : '学习方向'),
             kindLabel: language === 'python' ? '课程主题' : '课程类型',
-            directionAllLabel: language === 'python' ? '全部阶段' : '全部课程',
+            directionAllLabel: language === 'python' || language === 'scratch' ? '全部阶段' : '全部课程',
             kindAllLabel: language === 'python' ? '全部主题' : '全部类型',
             unclassifiedLabel,
-            trainingRoute: language === 'python' ? 'dtoj_training_python' : 'training_main',
+            trainingRoute: language === 'python'
+                ? 'dtoj_training_python'
+                : (language === 'scratch' ? 'dtoj_scratch_training' : 'training_main'),
             cppTrainingUrl: this.url('training_main'),
             pythonTrainingUrl: this.url('dtoj_training_python'),
             scratchTrainingUrl: this.url('dtoj_scratch_training'),
@@ -715,6 +1010,10 @@ class DtojTrainingHandler extends DtojDataHandler {
             gespFacets,
             gespRoadmap,
             activeRoadmapLevel: /^[1-8]$/.test(activeGesp) ? activeGesp : '1',
+            scratchRoadmap,
+            activeScratchStage,
+            canReview: language === 'scratch' && this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            reviewUrl: language === 'scratch' ? this.url('dtoj_scratch_review') : '',
             q,
             hot: hotDocs.map(courseOf),
             learning,
@@ -727,11 +1026,13 @@ class DtojTrainingHandler extends DtojDataHandler {
             shown: matched.length,
             canCreate: this.user.hasPerm(PERM.PERM_CREATE_TRAINING),
             canSort: this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
-            canSeedCurriculum: language === 'python' && this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
+            canSeedCurriculum: (language === 'python' || language === 'scratch') && this.user.hasPerm(PERM.PERM_EDIT_TRAINING),
             pythonCurriculumUrl: this.url('dtoj_training_python'),
             curriculumNotice: language === 'python'
                 ? (curriculumNotice === 'created' ? 'Python 课程计划已补齐。' : (curriculumNotice === 'exists' ? '4 门课程计划已存在，没有重复创建。' : ''))
-                : '',
+                : (language === 'scratch'
+                    ? (curriculumNotice === 'created' ? 'Scratch 课程计划已补齐。' : (curriculumNotice === 'exists' ? 'Scratch 课程计划已存在，没有重复创建。' : ''))
+                    : ''),
         });
     }
 
@@ -751,26 +1052,35 @@ class DtojTrainingHandler extends DtojDataHandler {
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const vocab = await loadVocab(domainId, language);
-        const unclassifiedLabel = language === 'python' ? '未分类' : '其他';
-        const unclassifiedKindLabel = language === 'python' ? '未分类' : '';
+        const unclassifiedLabel = language === 'python' || language === 'scratch' ? '未分类' : '其他';
+        const unclassifiedKindLabel = language === 'python' || language === 'scratch' ? '未分类' : '';
         const availableKinds = unclassifiedKindLabel
             ? Array.from(new Set([...vocab.kinds, unclassifiedKindLabel]))
             : vocab.kinds;
         direction = pick(direction, Array.from(new Set([...vocab.directions, unclassifiedLabel])), '');
         kind = pick(kind, availableKinds, '');
-        const activeGesp = language === 'cpp' ? pick(gesp, gespFilterKeys, '') : '';
+        const activeGesp = supportsGespRoadmap(language) ? pick(gesp, gespFilterKeys, '') : '';
         const query: any = {};
         if (q) query.title = { $regex: new RegExp(escapeRegExp(q), 'i') };
         await this.ctx.parallel('training/list', query, this);
         const allCourses = sortCourses(await TrainingModel.getMulti(domainId, query).toArray(), vocab.order);
         const titleRegex = q ? new RegExp(escapeRegExp(q), 'i') : null;
         const catalog = allCourses.filter((tdoc) => languageOf(tdoc) === language
+            && !(language === 'scratch' && isHiddenLegacyScratchShellCourse(tdoc))
             && (!titleRegex || titleRegex.test(String(tdoc.title || ''))));
         const matched = catalog.filter((tdoc) => {
-            if (!listed(tdoc, direction, kind, vocab.directions, unclassifiedLabel, vocab.kinds, unclassifiedKindLabel)) {
+            if (!listed(
+                effectiveCourseDoc(tdoc, language),
+                direction,
+                kind,
+                vocab.directions,
+                unclassifiedLabel,
+                vocab.kinds,
+                unclassifiedKindLabel,
+            )) {
                 return false;
             }
-            if (activeGesp) return courseGespSummary(tdoc).levels.includes(activeGesp as GespLevelKey);
+            if (activeGesp) return courseGespSummaryFor(tdoc, language).levels.includes(activeGesp as GespLevelKey);
             return true;
         });
         const pageSize = 12;
@@ -843,8 +1153,9 @@ class DtojPythonTrainingHandler extends DtojTrainingHandler {
     @param('page', Types.PositiveInt, true)
     @param('q', Types.String, true)
     @param('curriculum', Types.String, true)
-    async get(domainId: string, page = 1, q = '', curriculum = '') {
-        await this.renderLanguage(domainId, page, q, 'python', curriculum);
+    @param('gesp', Types.String, true)
+    async get(domainId: string, page = 1, q = '', curriculum = '', gesp = '') {
+        await this.renderLanguage(domainId, page, q, 'python', curriculum, gesp);
     }
 
     @param('ids', Types.ArrayOf(Types.String))
@@ -852,8 +1163,9 @@ class DtojPythonTrainingHandler extends DtojTrainingHandler {
     @param('q', Types.String, true)
     @param('direction', Types.String, true)
     @param('kind', Types.String, true)
-    async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '') {
-        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'python');
+    @param('gesp', Types.String, true)
+    async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '', gesp = '') {
+        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'python', gesp);
     }
 
     @param('names', Types.ArrayOf(Types.String))
@@ -900,6 +1212,41 @@ class DtojPythonTrainingHandler extends DtojTrainingHandler {
         }
         this.response.redirect = this.url('dtoj_training_python', {
             query: { curriculum: created.length ? 'created' : 'exists' },
+        });
+    }
+}
+
+class DtojScratchTrainingHandler extends DtojTrainingHandler {
+    @param('page', Types.PositiveInt, true)
+    @param('q', Types.String, true)
+    @param('curriculum', Types.String, true)
+    async get(domainId: string, page = 1, q = '', curriculum = '') {
+        await this.renderLanguage(domainId, page, q, 'scratch', curriculum, '');
+    }
+
+    @param('ids', Types.ArrayOf(Types.String))
+    @param('page', Types.PositiveInt, true)
+    @param('q', Types.String, true)
+    @param('direction', Types.String, true)
+    @param('kind', Types.String, true)
+    async postReorder(domainId: string, ids: string[] = [], page = 1, q = '', direction = '', kind = '') {
+        await this.reorderLanguage(domainId, ids, page, q, direction, kind, 'scratch', '');
+    }
+
+    @param('names', Types.ArrayOf(Types.String))
+    @param('field', Types.String)
+    async postReorderTags(domainId: string, names: string[] = [], field = '') {
+        await this.reorderTags(domainId, names, field, 'scratch');
+    }
+
+    async postCreateCurriculum() {
+        const domainId = this.domain._id;
+        this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        const before = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
+        await ensureScratchCourses(domainId);
+        const after = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
+        this.response.redirect = this.url('dtoj_scratch_training', {
+            query: { curriculum: after > before ? 'created' : 'exists' },
         });
     }
 }
@@ -975,11 +1322,11 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '', gesp = '') {
         const tdoc = await TrainingModel.get(domainId, tid);
         const courseLang = languageOf(tdoc);
-        if (courseLang === 'scratch' && !['program', 'work', 'comprehensive'].includes(tdoc.dtoj?.scratchTask || '')) {
+        if (courseLang === 'scratch' && !isScratchProblemCourse(tdoc)) {
             this.response.redirect = this.url('dtoj_scratch_course', { tid });
             return;
         }
-        const activeGesp = courseLang === 'cpp' ? pick(gesp, gespFilterKeys, '') : '';
+        const activeGesp = supportsGespRoadmap(courseLang) ? pick(gesp, gespFilterKeys, '') : '';
         const dag = tdoc.dag || [];
         const pids = TrainingModel.getPids(dag);
         const lessons = Array.isArray(tdoc.dtoj?.lessons) ? tdoc.dtoj.lessons : [];
@@ -1007,13 +1354,15 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                 : null;
             const workshop = classroom ? pythonTurtleWorkshopFor(lesson.title, classroom.kind) : null;
             const problem = pdict[lesson.problemDocId];
+            const lessonDiff = difficultyDisplay(problem?.difficulty, courseLang);
             lessonsByNode.get(nodeId).push({
                 ...lesson,
                 ...(classroom && workshop ? pythonLessonPresentationFor(lesson.title, classroom, workshop) : {}),
                 classroom,
                 workshop,
-                difficulty: problem?.difficulty || null,
-                level: luoguLevel(problem?.difficulty),
+                difficulty: lessonDiff ? lessonDiff.value : null,
+                level: lessonDiff ? lessonDiff.label : '',
+                diffScale: lessonDiff ? lessonDiff.scale : (courseLang === 'scratch' ? 'scratch' : 'luogu'),
                 completed: doneLessonIds.has(lesson.id),
             });
         }
@@ -1056,7 +1405,9 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                     stateKey = 'open';
                 }
             }
-            const chGespLevel = courseLang === 'cpp' ? chapterGespLevel(node.title || '') : '';
+            const chGespLevel = supportsGespRoadmap(courseLang) && !(courseLang === 'python' && isPythonNonGespCourse(tdoc))
+                ? chapterGespLevel(node.title || '')
+                : '';
             const chGespLabel = chGespLevel ? gespLevelLabel(chGespLevel) : '';
             return {
                 index: index + 1,
@@ -1082,14 +1433,17 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
                     const isOfficial = tags.includes('官方真题');
                     const problemGespTag = tags.find((tag) => /^GESP[一二三四五六七八]级$/.test(tag)) || '';
                     const examBadges = isOfficial ? officialExamBadges(tags, !!problemGespTag) : [];
+                    const diffInfo = !missing ? difficultyDisplay(pdoc.difficulty, courseLang) : null;
                     return {
                         pid,
                         show: missing ? String(pid) : (pdoc.pid || pid),
                         title: missing ? '' : (pdoc.title || ''),
                         hang: !missing && String(pdoc.title || '').startsWith('【'),
                         missing,
-                        difficulty: !missing && typeof pdoc.difficulty === 'number' && pdoc.difficulty > 0 ? pdoc.difficulty : null,
-                        level: !missing ? luoguLevel(pdoc.difficulty) : '',
+                        difficulty: diffInfo ? diffInfo.value : null,
+                        level: diffInfo ? diffInfo.label : '',
+                        diffScale: diffInfo ? diffInfo.scale : (courseLang === 'scratch' ? 'scratch' : 'luogu'),
+                        diffTone: diffInfo ? diffInfo.tone : '',
                         isNew: problemAgeMs >= 0 && problemAgeMs <= newProblemWindowMs,
                         isOfficial,
                         problemGespTag,
@@ -1866,6 +2220,7 @@ export async function apply(ctx: Context) {
     await applyScratch(ctx);
     ctx.Route('training_main', '/training', DtojTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_python', '/training/python', DtojPythonTrainingHandler, PERM.PERM_VIEW_TRAINING);
+    ctx.Route('dtoj_scratch_training', '/training/scratch', DtojScratchTrainingHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_training_create', '/training/create', DtojTrainingEditHandler);
     ctx.Route('dtoj_training_lesson_progress', '/training/:tid/lesson-progress', DtojTrainingLessonProgressHandler, PERM.PERM_VIEW_TRAINING);
     ctx.Route('dtoj_python_lesson', '/training/:tid/lesson/:lessonId', DtojPythonLessonHandler, PERM.PERM_VIEW_TRAINING);

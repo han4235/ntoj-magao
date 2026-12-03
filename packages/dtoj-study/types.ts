@@ -264,6 +264,8 @@ export interface MistakeCardView {
     theoryTopic?: string;
     roadmapChapter?: string;
     roadmapGespLevel?: string;
+    languageTrack?: 'cpp' | 'python' | 'scratch' | 'neutral';
+    languageLabel?: string;
 }
 
 export interface StudyNavCounts {
@@ -647,11 +649,15 @@ export interface RoadmapTheoryOption {
 export interface GespRoadmapLevelBundle {
     level: string;
     label: string;
+    subtitle?: string;
+    badges?: string[];
     chapters: RoadmapChapterOption[];
     theoryCourses: RoadmapTheoryOption[];
     totalCodeProblems: number;
     totalTheoryProblems: number;
 }
+
+export type RoadmapCatalogByLanguage = Record<StudyLanguage, Record<string, GespRoadmapLevelBundle>>;
 
 export interface StudyPlanView {
     id: string;

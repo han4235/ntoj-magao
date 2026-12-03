@@ -1,6 +1,11 @@
 {% extends "partials/study_shell.html" %}
 
 {% block study_content %}
+<style>
+  .study-badge--lang-cpp { background: #e8f1fb; color: #1d4ed8; }
+  .study-badge--lang-python { background: #e6f7ef; color: #047857; }
+  .study-badge--lang-scratch { background: #fef3c7; color: #b45309; }
+</style>
 {% set mistakesUrl = url('dtoj_study_mistakes') %}
 {% set overviewUrl = url('dtoj_study') %}
 {% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
@@ -8,6 +13,8 @@
 {% set curOverviewScope = overviewScope or 'all' %}
 {% set curPlanId = selectedPlanId or (planSummary and planSummary.plan and planSummary.plan.id) or '' %}
 {% set planIdParam = ('&planId=' ~ curPlanId) if curPlanId else '' %}
+{% set curSelectedLang = selectedLang or '' %}
+{% set langParam = ('&lang=' ~ curSelectedLang) if curSelectedLang else '' %}
 {% set allActivePlans = activePlans or [] %}
 
 <header class="study-page-header">
@@ -165,6 +172,31 @@
   <div class="study-plan-banner__actions">
     <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">立即配置规划</a>
   </div>
+</section>
+{% endif %}
+
+{# 语言分轨快速筛选条 #}
+{% if languageFilterOptions and languageFilterOptions.length %}
+<section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 14px;" aria-label="按语言分轨筛选概览">
+  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+    <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">语言分轨：</span>
+    <div class="study-segmented" role="tablist" aria-label="切换错题语言分轨">
+      {% for opt in languageFilterOptions %}
+      {% set oVal = opt.value if opt.value is defined else (opt.key or '') %}
+      <a
+        class="study-seg__btn{% if curSelectedLang == oVal %} is-active{% endif %}"
+        href="{{ overviewUrl }}{{ uidAmp }}scope={{ curOverviewScope }}{{ planIdParam }}{% if oVal %}&lang={{ oVal }}{% endif %}"
+        role="tab"
+        aria-selected="{{ 'true' if curSelectedLang == oVal else 'false' }}"
+      >
+        {{ opt.label }}{% if opt.count is defined %} ({{ opt.count }}){% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% if curSelectedLang %}
+  <a class="study-btn study-btn--sm" href="{{ mistakesUrl }}{{ uidAmp }}lang={{ curSelectedLang }}">查看该语言错题 →</a>
+  {% endif %}
 </section>
 {% endif %}
 
@@ -431,10 +463,16 @@
         {% for entry in queueEntries %}
         {% if entry.entryType == 'paper' and entry.paper %}
         {% set paper = entry.paper %}
+        {% set paperLangFirst = (paper.subItems and paper.subItems.length and paper.subItems[0]) or null %}
         <tr>
           <td>
             <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-              <span class="study-badge study-badge--kind-objective">理论试卷</span>
+              <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                {% if paperLangFirst and paperLangFirst.languageLabel %}
+                <span class="study-badge study-badge--lang-{{ paperLangFirst.languageTrack }}">{{ paperLangFirst.languageLabel }}</span>
+                {% endif %}
+                <span class="study-badge study-badge--kind-objective">理论试卷</span>
+              </div>
               <span class="study-card__sub">共错 {{ paper.totalCount }} 题</span>
             </div>
           </td>
@@ -507,7 +545,12 @@
         <tr>
           <td>
             <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-              <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
+              <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
+                {% if item.languageLabel %}
+                <span class="study-badge study-badge--lang-{{ item.languageTrack }}">{{ item.languageLabel }}</span>
+                {% endif %}
+                <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
+              </div>
               <span class="study-card__sub">{{ item.sourceLabel }}</span>
             </div>
           </td>

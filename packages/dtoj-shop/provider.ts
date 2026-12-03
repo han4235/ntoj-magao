@@ -1050,20 +1050,33 @@ export async function resetAndSyncShopProducts(
     return syncShopProducts(domainId, configInput, { reset: true, manual: options?.manual });
 }
 
-const PROMO_LINK_CACHE_TTL_MS = 10 * 60 * 1000;
-const promoLinkCache = new Map<string, { url: string; expiresAt: number }>();
+export interface CouponPurchaseResolution {
+    url: string;
+    fallbackUrl: string;
+    tkl?: string;
+    couponInfo?: string;
+    isTaobaoCoupon: boolean;
+}
 
-export async function resolveCouponPurchaseUrl(
+const PROMO_LINK_CACHE_TTL_MS = 10 * 60 * 1000;
+const promoLinkCache = new Map<string, { value: CouponPurchaseResolution; expiresAt: number }>();
+
+export async function resolveCouponPurchase(
     provider: ShopProviderConfig,
     item: { platform: ShopPlatform; externalId?: string; link: string; couponUrl?: string },
-): Promise<string> {
-    const fallback = normalizeLinkUrl(item.link);
-    if (!fallback || !provider.appKey) return fallback;
+): Promise<CouponPurchaseResolution> {
+    const fallbackUrl = normalizeLinkUrl(item.link);
+    const defaultRes: CouponPurchaseResolution = {
+        url: fallbackUrl,
+        fallbackUrl,
+        isTaobaoCoupon: false,
+    };
+    if (!fallbackUrl || !provider.appKey) return defaultRes;
 
-    const cacheKey = `${item.platform}|${provider.unionId || ''}|${provider.taobaoSid || ''}|${provider.pid || ''}|${item.externalId || ''}|${fallback}|${item.couponUrl || ''}`;
+    const cacheKey = `${item.platform}|${provider.unionId || ''}|${provider.taobaoSid || ''}|${provider.pid || ''}|${item.externalId || ''}|${fallbackUrl}|${item.couponUrl || ''}`;
     const cached = promoLinkCache.get(cacheKey);
     if (cached && cached.expiresAt > Date.now()) {
-        return cached.url;
+        return cached.value;
     }
 
     try {
@@ -1071,7 +1084,7 @@ export async function resolveCouponPurchaseUrl(
             const qs = new URLSearchParams({
                 appkey: provider.appKey,
                 unionId: provider.unionId,
-                materialId: fallback,
+                materialId: fallbackUrl,
                 chainType: '3',
                 ...(item.couponUrl ? { couponUrl: item.couponUrl } : {}),
             }).toString();
@@ -1085,8 +1098,9 @@ export async function resolveCouponPurchaseUrl(
                 const parsed = typeof rawResult === 'string' ? JSON.parse(rawResult) : rawResult;
                 const url = normalizeLinkUrl(parsed?.data?.shortURL || parsed?.data?.clickURL);
                 if (url) {
-                    promoLinkCache.set(cacheKey, { url, expiresAt: Date.now() + PROMO_LINK_CACHE_TTL_MS });
-                    return url;
+                    const value: CouponPurchaseResolution = { url, fallbackUrl, isTaobaoCoupon: false };
+                    promoLinkCache.set(cacheKey, { value, expiresAt: Date.now() + PROMO_LINK_CACHE_TTL_MS });
+                    return value;
                 }
             }
         }
@@ -1112,15 +1126,27 @@ export async function resolveCouponPurchaseUrl(
                 || contentItem?.item_url,
             );
             if (url) {
-                promoLinkCache.set(cacheKey, { url, expiresAt: Date.now() + PROMO_LINK_CACHE_TTL_MS });
-                return url;
+                const tkl = String(contentItem?.tkl || tbkData?.tkl || json?.tkl || '').trim() || undefined;
+                const couponInfo = String(tbkData?.coupon_info || contentItem?.coupon_info || '').trim() || undefined;
+                const isTaobaoCoupon = /uland\.taobao\.com|s\.click\.taobao\.com/i.test(url);
+                const value: CouponPurchaseResolution = { url, fallbackUrl, tkl, couponInfo, isTaobaoCoupon };
+                promoLinkCache.set(cacheKey, { value, expiresAt: Date.now() + PROMO_LINK_CACHE_TTL_MS });
+                return value;
             }
         }
     } catch {
         // Fallback silently to original link on timeout/auth expiry
     }
 
-    return fallback;
+    return defaultRes;
+}
+
+export async function resolveCouponPurchaseUrl(
+    provider: ShopProviderConfig,
+    item: { platform: ShopPlatform; externalId?: string; link: string; couponUrl?: string },
+): Promise<string> {
+    const resolved = await resolveCouponPurchase(provider, item);
+    return resolved.url;
 }
 
 export function registerProductSyncJob(ctx: Context): void {

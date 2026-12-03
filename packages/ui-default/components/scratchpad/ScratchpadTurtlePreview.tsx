@@ -2,6 +2,7 @@ import React from 'react';
 import { connect } from 'react-redux';
 import { i18n } from 'vj/utils';
 import { SKULPT_COLORSYS_MODULE_PATH, SKULPT_COLORSYS_MODULE_SOURCE } from './skulptColorsys';
+import { patchSkulptTurtleModule } from './skulptTurtleCompat';
 
 type TurtleRunStatus = 'completed' | 'failed' | 'timeout' | 'stopped';
 
@@ -281,7 +282,7 @@ const ConnectedScratchpadTurtlePreview: React.ComponentType = connect((state: an
         previousOnAfterImport?.(name);
         if (name !== 'turtle') return;
         const turtleModule = Sk.sysmodules?.quick$lookup?.(new Sk.builtin.str(name));
-        if (turtleModule?.$d?.Turtle) turtleModule.$d.Pen = turtleModule.$d.Turtle;
+        patchSkulptTurtleModule(Sk, turtleModule);
       };
       Sk.onAfterImport = onAfterImport;
       // Loading Skulpt can take time on a cold page load. Start the no-drawing

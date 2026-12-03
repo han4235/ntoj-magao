@@ -178,9 +178,15 @@ function formatClaimView(c: ShopClaimDoc) {
     };
 }
 
-function formatAwardView(a: ShopAwardDoc) {
+function formatAwardView(a: ShopAwardDoc, tiers?: ShopTier[]) {
+    const liveTier = tiers?.length
+        ? (tiers.find((t) => t.id === a.tierId) || findTierForRank(tiers, a.rank))
+        : undefined;
     return {
         ...a,
+        tierName: liveTier?.name || a.tierName,
+        minPrice: liveTier ? liveTier.minPrice : a.minPrice,
+        maxPrice: liveTier ? liveTier.maxPrice : a.maxPrice,
         statusLabel: AWARD_STATUS_LABELS[a.status] || a.status,
         expiresAtText: formatDateCN(a.expiresAt),
     };
@@ -270,7 +276,7 @@ class DtojShopHandler extends DtojPageHandler {
                 statusLabel: AWARD_STATUS_LABELS.available,
                 expiresAtText: '次月月底（预览示例）',
             }]
-            : availableAwards.map(formatAwardView);
+            : availableAwards.map((a) => formatAwardView(a, config.tiers));
 
         // Map each tier to the best matching available award (exact tier first, then downward-eligible)
         const newCutoffMs = Date.now() - 48 * 3600 * 1000;
@@ -335,7 +341,7 @@ class DtojShopHandler extends DtojPageHandler {
             currentUid,
             currMonthKey,
             prevMonthKey,
-            prevAwards: prevAwards.map(formatAwardView),
+            prevAwards: prevAwards.map((a) => formatAwardView(a, config.tiers)),
             sprintTop10,
             mySprint,
             availableAwards: displayAwards,
@@ -614,9 +620,10 @@ class DtojShopClaimsHandler extends DtojDataHandler {
         const selectedMonth = parseMonthParam(query.month, getPreviousMonthKey());
         const statusFilter = parseStatusFilter(query.status);
 
-        const [monthAwards, claims] = await Promise.all([
+        const [monthAwards, claims, config] = await Promise.all([
             getMonthAwards(domainId, selectedMonth),
             listDomainClaims(domainId, statusFilter ? { status: statusFilter } : undefined),
+            loadShopConfig(domainId),
         ]);
 
         const statusFilters = [
@@ -632,7 +639,7 @@ class DtojShopClaimsHandler extends DtojDataHandler {
             selectedMonth,
             statusFilter,
             statusFilters,
-            monthAwards: monthAwards.map(formatAwardView),
+            monthAwards: monthAwards.map((a) => formatAwardView(a, config.tiers)),
             claims: claims.map(formatClaimView),
             flashSuccess: FLASH_SUCCESS_MAP[clip(query.ok, 30)] || '',
             flashError: FLASH_ERROR_MAP[clip(query.err, 30)] || '',

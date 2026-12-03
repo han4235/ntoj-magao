@@ -446,7 +446,11 @@ class DtojShopEditHandler extends DtojDataHandler {
                     : okKey === 'reset_synced' && Number.isFinite(syncedCount)
                         ? `已清空非置顶 API 缓存并重新同步 ${syncedCount} 条商品记录${addedSuffix}。`
                         : (FLASH_SUCCESS_MAP[okKey] || '');
-        const flashError = FLASH_ERROR_MAP[clip(query.err, 30)] || '';
+        const errKey = clip(query.err, 30);
+        const baseFlashError = FLASH_ERROR_MAP[errKey] || '';
+        const flashError = (errKey === 'sync_failed' && config.provider.lastSyncError)
+            ? `同步失败：${config.provider.lastSyncError}`
+            : baseFlashError;
 
         this.view('dtoj_shop_edit', {
             pageName: 'dtoj_shop_edit',
@@ -542,7 +546,7 @@ class DtojShopEditHandler extends DtojDataHandler {
             }
 
             if (action === 'sync_now') {
-                const res = await syncShopProducts(domainId);
+                const res = await syncShopProducts(domainId, undefined, { manual: true });
                 this.response.redirect = res.error
                     ? `${editUrl}?err=sync_failed`
                     : `${editUrl}?ok=synced&n=${res.synced}&added=${res.added}`;
@@ -550,7 +554,7 @@ class DtojShopEditHandler extends DtojDataHandler {
             }
 
             if (action === 'reset_sync') {
-                const res = await resetAndSyncShopProducts(domainId);
+                const res = await resetAndSyncShopProducts(domainId, undefined, { manual: true });
                 this.response.redirect = res.error
                     ? `${editUrl}?err=sync_failed`
                     : `${editUrl}?ok=reset_synced&n=${res.synced}&added=${res.added}`;

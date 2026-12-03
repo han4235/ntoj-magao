@@ -709,8 +709,11 @@ export class CombinedShopProvider implements ShopProductProvider {
     }
 }
 
-export function createShopProvider(provider: ShopProviderConfig): ShopProductProvider | null {
-    if (!provider.enabled || provider.type === 'none') return null;
+export function createShopProvider(
+    provider: ShopProviderConfig,
+    options?: { ignoreEnabled?: boolean },
+): ShopProductProvider | null {
+    if ((!options?.ignoreEnabled && !provider.enabled) || provider.type === 'none') return null;
     if (provider.type === 'jd_union') {
         return new JdUnionProvider(provider.appKey, provider.appSecret, provider.pid);
     }
@@ -733,18 +736,32 @@ export function createShopProvider(provider: ShopProviderConfig): ShopProductPro
 export async function syncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
-    options?: { reset?: boolean },
+    options?: { reset?: boolean; manual?: boolean },
 ): Promise<{ synced: number; added: number; error?: string }> {
     const config = configInput || await loadShopConfig(domainId);
     const { provider } = config;
+    const isManual = Boolean(options?.manual);
 
-    if (!provider.enabled || provider.type === 'none' || !provider.appKey) {
-        return { synced: 0, added: 0, error: '未启用外部商品数据源或缺少 AppKey' };
+    const recordEarlyError = async (msg: string) => {
+        if (isManual) {
+            await saveShopConfig(domainId, {
+                ...config,
+                provider: { ...provider, lastSyncError: msg },
+            });
+        }
+        return { synced: 0, added: 0, error: msg };
+    };
+
+    if (provider.type === 'none' || !provider.appKey) {
+        return recordEarlyError('未选择外部商品数据源或缺少 AppKey');
+    }
+    if (!isManual && !provider.enabled) {
+        return { synced: 0, added: 0, error: '未启用定时自动同步' };
     }
 
-    const client = createShopProvider(provider);
+    const client = createShopProvider(provider, { ignoreEnabled: isManual });
     if (!client) {
-        return { synced: 0, added: 0, error: '不支持的商品数据源类型' };
+        return recordEarlyError('不支持的商品数据源类型');
     }
 
     if (options?.reset) {
@@ -816,8 +833,9 @@ export async function syncShopProducts(
 export async function resetAndSyncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
+    options?: { manual?: boolean },
 ): Promise<{ synced: number; added: number; error?: string }> {
-    return syncShopProducts(domainId, configInput, { reset: true });
+    return syncShopProducts(domainId, configInput, { reset: true, manual: options?.manual });
 }
 
 export function registerProductSyncJob(ctx: Context): void {

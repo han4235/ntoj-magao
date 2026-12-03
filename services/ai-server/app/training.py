@@ -26,6 +26,7 @@ from app.tag_taxonomy import (
     COURSE_BY_TITLE,
     PYTHON_COURSE_BY_TITLE,
     SCRATCH_COURSE_BY_TITLE,
+    is_python_l14_sync_eligible,
     route_cpp_course,
     route_python_course,
     route_scratch_course,
@@ -61,7 +62,66 @@ CSP_S_MAJORS = {
     '树链剖分', '主席树', '平衡树',
 }
 
-ACTION_LABEL = {'created': '新建课程+章节', 'chapter': '新建章节', 'appended': '追加', 'skip': '已在章节内'}
+ACTION_LABEL = {
+    'created': '新建课程+章节',
+    'chapter': '新建章节',
+    'appended': '追加',
+    'skip': '已在章节内',
+    'skip_dup': '跳过同题重名',
+}
+
+_TITLE_PREFIX_RE = re.compile(
+    r'^(?:[A-Za-z]\d{3,6}\s+)?(?:[\[【（\(][^\]】）\)]*[\]】）\)]\s*)+'
+)
+_TITLE_NOISE_RE = re.compile(r'[\s\-—–_·:：,，.。!！?？\'\"“”‘’()（）\[\]【】/\\|]+')
+_GESP_TITLE_PERIOD_RE = re.compile(r'GESP\s*(20)?(\d{2})(0[1-9]|1[0-2])', re.IGNORECASE)
+
+
+def normalize_problem_title(title: str) -> str:
+    """规范化题名：去除前缀题号/方括号场次标记、标点符号与空白并转小写。"""
+    s = str(title or '').strip()
+    if not s:
+        return ''
+    s = _TITLE_PREFIX_RE.sub('', s)
+    s = _TITLE_NOISE_RE.sub('', s)
+    return s.lower()
+
+
+def extract_exam_period(tags: list[str] | None, title: str = '') -> str | None:
+    """从标签或标题中提取规范化考次年月 YYYYMM（如 '202506'）。"""
+    for raw in tags or []:
+        t = str(raw or '').strip()
+        m = EXAM_PERIOD_RE.match(t)
+        if m:
+            return f'{m.group(1)}{int(m.group(2)):02d}'
+        m2 = re.match(r'^((?:19|20)\d{2})年(0?[1-9]|1[0-2])月认证$', t)
+        if m2:
+            return f'{m2.group(1)}{int(m2.group(2)):02d}'
+    mt = _GESP_TITLE_PERIOD_RE.search(str(title or ''))
+    if mt:
+        century = mt.group(1) or '20'
+        return f'{century}{mt.group(2)}{mt.group(3)}'
+    return None
+
+
+def find_duplicate_in_chapter(new_doc: dict, existing_docs: list[dict]) -> tuple[dict, str] | None:
+    """检查新题是否与目标 Python 章节已有题目规范化重名（或同考次同题名）。"""
+    new_norm = normalize_problem_title(str(new_doc.get('title') or ''))
+    if not new_norm:
+        return None
+    new_id = new_doc.get('docId')
+    new_period = extract_exam_period(new_doc.get('tag') or [], str(new_doc.get('title') or ''))
+    for ex in existing_docs:
+        if new_id is not None and ex.get('docId') is not None and int(ex['docId']) == int(new_id):
+            continue
+        ex_norm = normalize_problem_title(str(ex.get('title') or ''))
+        if not ex_norm or ex_norm != new_norm:
+            continue
+        ex_period = extract_exam_period(ex.get('tag') or [], str(ex.get('title') or ''))
+        if new_period and ex_period and new_period == ex_period:
+            return ex, f'同考次({new_period})同题名重题：已有 docId={ex.get("docId")}「{ex.get("title") or ""}」'
+        return ex, f'规范化题名重题：已有 docId={ex.get("docId")}「{ex.get("title") or ""}」'
+    return None
 
 # 章节是教材小节名的课程类型：只往既有章节里放，不新建
 EDU_KINDS = {'算法专题', '基础入门'}
@@ -221,6 +281,7 @@ def plan(tags: list[str], title: str) -> list[dict]:
                     'kind': r_py['kind'],
                     'direction': r_py['direction'],
                     'language': 'python',
+                    'python_task': 'program',
                     'chapter': r_py['chapter'],
                     'chapter_idx': r_py['chapter_idx'],
                     'course_chapters': r_py['course_chapters'],
@@ -252,6 +313,22 @@ def plan(tags: list[str], title: str) -> list[dict]:
             'major': r['umbrella'],
             'algo': [r['primary_tag']],
         })
+        # 单向自动同步：通用/C++ GESP 1~4 级语言无关编程题同时双挂进对应 Python 标准课章节
+        r_py_sync = is_python_l14_sync_eligible(clean_tags, title)
+        if r_py_sync:
+            targets.append({
+                'course': r_py_sync['course'],
+                'kind': r_py_sync['kind'],
+                'direction': r_py_sync['direction'],
+                'language': 'python',
+                'python_task': r_py_sync.get('python_task', 'program'),
+                'sync_from_cpp': True,
+                'chapter': r_py_sync['chapter'],
+                'chapter_idx': r_py_sync['chapter_idx'],
+                'course_chapters': r_py_sync['course_chapters'],
+                'major': r_py_sync['umbrella'],
+                'algo': [r_py_sync['primary_tag']],
+            })
 
     if '官方真题' in clean_tags and ('CSP-J' in clean_tags or 'CSP-S' in clean_tags):
         year = _extract_year(clean_tags, title)
@@ -453,6 +530,7 @@ def _merge_pymongo(
     chapter: str,
     course_chapters: list[str] | None = None,
     language: str | None = None,
+    python_task: str | None = None,
 ) -> dict:
     from pymongo import MongoClient
 
@@ -469,6 +547,8 @@ def _merge_pymongo(
             dtoj_meta: dict = {'direction': direction, 'kind': kind, 'notes': {}}
             if language:
                 dtoj_meta['language'] = language
+            if python_task:
+                dtoj_meta['pythonTask'] = python_task
             coll.insert_one({
                 '_id': tdoc_id,
                 'content': f'题库自动归档 · {course}',
@@ -489,27 +569,59 @@ def _merge_pymongo(
             )
             return {'action': 'created', 'nid': 1, 'course': course, 'chapter': chapter}
 
+        extra_set: dict = {}
+        if python_task and (t.get('dtoj') or {}).get('pythonTask') != python_task:
+            extra_set['dtoj.pythonTask'] = python_task
+
         dag = list(t.get('dag') or [])
         node = next((n for n in dag if n.get('title') == chapter), None)
         if node is None:
             nid = max([int(n.get('_id') or 0) for n in dag] + [0]) + 1
             new_node = {'_id': nid, 'title': chapter, 'requireNids': [], 'pids': [doc_id]}
             _insert_chapter_node(dag, new_node, course_chapters)
-            coll.update_one({'_id': t['_id']}, {'$set': {'dag': dag}})
+            coll.update_one({'_id': t['_id']}, {'$set': {'dag': dag, **extra_set}})
             return {'action': 'chapter', 'nid': nid, 'course': course, 'chapter': chapter}
 
         nid = node.get('_id')
         pids = list(node.get('pids') or [])
         if int(doc_id) in [int(x) for x in pids]:
+            if extra_set:
+                coll.update_one({'_id': t['_id']}, {'$set': extra_set})
             return {'action': 'skip', 'nid': nid, 'course': course, 'chapter': chapter}
 
         ids = list(dict.fromkeys([int(x) for x in pids] + [int(doc_id)]))
         diff_map: dict[int, float | int] = {}
+        fetched_docs: dict[int, dict] = {}
         for p in coll.find(
             {'domainId': DOMAIN, 'docType': PROBLEM_DOC_TYPE, 'docId': {'$in': ids}},
-            {'docId': 1, 'difficulty': 1},
+            {'docId': 1, 'difficulty': 1, 'title': 1, 'tag': 1},
         ):
-            diff_map[int(p['docId'])] = _diff_key(p.get('difficulty'))
+            pid_int = int(p['docId'])
+            diff_map[pid_int] = _diff_key(p.get('difficulty'))
+            fetched_docs[pid_int] = p
+
+        # Python 章节写入前同题查重护栏：防同场真题/同名题双份挂载
+        is_python_target = language == 'python' or (t.get('dtoj') or {}).get('language') == 'python'
+        if is_python_target and pids:
+            existing_docs = [fetched_docs[int(pid)] for pid in pids if int(pid) in fetched_docs]
+            new_problem_doc = {
+                'docId': int(doc_id),
+                'title': doc.get('title') or (fetched_docs.get(int(doc_id)) or {}).get('title') or '',
+                'tag': doc.get('tag') or (fetched_docs.get(int(doc_id)) or {}).get('tag') or [],
+            }
+            dup = find_duplicate_in_chapter(new_problem_doc, existing_docs)
+            if dup is not None:
+                dup_doc, dup_reason = dup
+                if extra_set:
+                    coll.update_one({'_id': t['_id']}, {'$set': extra_set})
+                return {
+                    'action': 'skip_dup',
+                    'nid': nid,
+                    'course': course,
+                    'chapter': chapter,
+                    'reason': dup_reason,
+                    'duplicate_doc_id': dup_doc.get('docId'),
+                }
 
         new_diff = diff_map.get(int(doc_id), 9999)
         pos = next((i for i, pid in enumerate(pids) if diff_map.get(int(pid), 9999) > new_diff), -1)
@@ -518,7 +630,7 @@ def _merge_pymongo(
         else:
             pids.insert(pos, doc_id)
         node['pids'] = pids
-        coll.update_one({'_id': t['_id']}, {'$set': {'dag': dag}})
+        coll.update_one({'_id': t['_id']}, {'$set': {'dag': dag, **extra_set}})
         return {'action': 'appended', 'nid': nid, 'course': course, 'chapter': chapter}
     finally:
         client.close()
@@ -532,16 +644,17 @@ def merge_course(
     chapter: str,
     course_chapters: list[str] | None = None,
     language: str | None = None,
+    python_task: str | None = None,
 ) -> dict:
     """查/建课程与章节，按标准章节顺序与难度升序写入 docId，返回动作描述。"""
     if _mongo_uri():
         return _merge_pymongo(
             doc, course, kind, direction, chapter,
-            course_chapters=course_chapters, language=language,
+            course_chapters=course_chapters, language=language, python_task=python_task,
         )
     return _merge_mongosh(
         doc, course, kind, direction, chapter,
-        course_chapters=course_chapters, language=language,
+        course_chapters=course_chapters, language=language, python_task=python_task,
     )
 
 
@@ -553,6 +666,7 @@ def _merge_mongosh(
     chapter: str,
     course_chapters: list[str] | None = None,
     language: str | None = None,
+    python_task: str | None = None,
 ) -> dict:
     js = f"""
 const domainId = {json.dumps(DOMAIN)};
@@ -560,16 +674,36 @@ const course = {json.dumps(course, ensure_ascii=False)};
 const chapter = {json.dumps(chapter, ensure_ascii=False)};
 const courseChapters = {json.dumps(list(course_chapters or []), ensure_ascii=False)};
 const docId = {json.dumps(doc['docId'])};
+const docTitle = {json.dumps(str(doc.get('title') or ''), ensure_ascii=False)};
+const docTags = {json.dumps(list(doc.get('tag') or []), ensure_ascii=False)};
 const kind = {json.dumps(kind, ensure_ascii=False)};
 const direction = {json.dumps(direction, ensure_ascii=False)};
 const language = {json.dumps(language or '', ensure_ascii=False)};
+const pythonTask = {json.dumps(python_task or '', ensure_ascii=False)};
+const normTitle = s => String(s || '').trim()
+  .replace(/^(?:[A-Za-z]\\d{{3,6}}\\s+)?(?:[\\[【（\\(][^\\]】）\\)]*[\\]】）\\)]\\s*)+/, '')
+  .replace(/[\\s\\-—–_·:：,，.。!！?？'"“”‘’()（）\\[\\]【】\\/\\\\|]+/g, '')
+  .toLowerCase();
+const extractPeriod = (tags, title) => {{
+  for (const raw of (tags || [])) {{
+    const s = String(raw || '').trim();
+    const m = s.match(/^((?:19|20)\\d{{2}})年(0?[1-9]|1[0-2])月(?:认证)?$/);
+    if (m) return m[1] + String(Number(m[2])).padStart(2, '0');
+  }}
+  const mt = String(title || '').match(/GESP\\s*(20)?(\\d{{2}})(0[1-9]|1[0-2])/i);
+  if (mt) return (mt[1] || '20') + mt[2] + mt[3];
+  return null;
+}};
 let t = db.document.findOne({{ domainId, docType: {TRAINING_DOC_TYPE}, title: course }});
 let action = 'appended';
 let nid = 0;
+let reason = '';
+let duplicateDocId = null;
 if (!t) {{
   const tid = new ObjectId();
   const dtoj = {{ direction, kind, notes: {{}} }};
   if (language) dtoj.language = language;
+  if (pythonTask) dtoj.pythonTask = pythonTask;
   db.document.insertOne({{
     content: '题库自动归档 · ' + course,
     owner: {OWNER}, domainId, docType: {TRAINING_DOC_TYPE}, docId: tid,
@@ -585,6 +719,8 @@ if (!t) {{
   db.domain.updateOne({{ _id: domainId }}, {{ $set: {{ dtojTraining: Object.assign({{}}, saved, {{ order }}) }} }});
   print(JSON.stringify({{ action: 'created', nid: 1, course, chapter, docId }}));
 }} else {{
+  const extraSet = {{}};
+  if (pythonTask && (!t.dtoj || t.dtoj.pythonTask !== pythonTask)) extraSet['dtoj.pythonTask'] = pythonTask;
   const dag = t.dag || [];
   let node = dag.find(n => n.title === chapter);
   if (!node) {{
@@ -609,17 +745,51 @@ if (!t) {{
       const diffKey = d => (typeof d === 'number' && Number.isFinite(d) && d > 0 ? d : 9999);
       const ids = Array.from(new Set(node.pids.map(Number).concat([Number(docId)])));
       const diffMap = new Map();
-      db.document.find({{ domainId, docType: 10, docId: {{ $in: ids }} }}, {{ docId: 1, difficulty: 1 }}).forEach(p => {{
+      const docMap = new Map();
+      db.document.find({{ domainId, docType: 10, docId: {{ $in: ids }} }}, {{ docId: 1, difficulty: 1, title: 1, tag: 1 }}).forEach(p => {{
         diffMap.set(Number(p.docId), diffKey(p.difficulty));
+        docMap.set(Number(p.docId), p);
       }});
-      const newDiff = diffMap.has(Number(docId)) ? diffMap.get(Number(docId)) : 9999;
-      const pos = node.pids.findIndex(id => (diffMap.has(Number(id)) ? diffMap.get(Number(id)) : 9999) > newDiff);
-      if (pos < 0) node.pids.push(docId);
-      else node.pids.splice(pos, 0, docId);
+      const isPythonTarget = language === 'python' || (t.dtoj && t.dtoj.language === 'python');
+      if (isPythonTarget && node.pids.length) {{
+        const curDoc = docMap.get(Number(docId)) || {{}};
+        const newT = docTitle || curDoc.title || '';
+        const newNorm = normTitle(newT);
+        const newPeriod = extractPeriod(docTags.length ? docTags : (curDoc.tag || []), newT);
+        if (newNorm) {{
+          for (const exId of node.pids) {{
+            const exDoc = docMap.get(Number(exId));
+            if (!exDoc) continue;
+            const exNorm = normTitle(exDoc.title || '');
+            if (exNorm && exNorm === newNorm) {{
+              const exPeriod = extractPeriod(exDoc.tag || [], exDoc.title || '');
+              action = 'skip_dup';
+              duplicateDocId = exDoc.docId;
+              reason = (newPeriod && exPeriod && newPeriod === exPeriod)
+                ? ('同考次(' + newPeriod + ')同题名重题：已有 docId=' + exDoc.docId + '「' + (exDoc.title || '') + '」')
+                : ('规范化题名重题：已有 docId=' + exDoc.docId + '「' + (exDoc.title || '') + '」');
+              break;
+            }}
+          }}
+        }}
+      }}
+      if (action !== 'skip_dup') {{
+        const newDiff = diffMap.has(Number(docId)) ? diffMap.get(Number(docId)) : 9999;
+        const pos = node.pids.findIndex(id => (diffMap.has(Number(id)) ? diffMap.get(Number(id)) : 9999) > newDiff);
+        if (pos < 0) node.pids.push(docId);
+        else node.pids.splice(pos, 0, docId);
+      }}
     }}
   }}
-  if (action !== 'skip') db.document.updateOne({{ _id: t._id }}, {{ $set: {{ dag }} }});
-  print(JSON.stringify({{ action, nid, course, chapter, docId }}));
+  if (action !== 'skip' && action !== 'skip_dup') {{
+    db.document.updateOne({{ _id: t._id }}, {{ $set: Object.assign({{ dag }}, extraSet) }});
+  }} else if (Object.keys(extraSet).length) {{
+    db.document.updateOne({{ _id: t._id }}, {{ $set: extraSet }});
+  }}
+  const res = {{ action, nid, course, chapter, docId }};
+  if (reason) res.reason = reason;
+  if (duplicateDocId !== null) res.duplicate_doc_id = duplicateDocId;
+  print(JSON.stringify(res));
 }}
 """
     return json.loads(_mongosh(js).splitlines()[-1])
@@ -689,8 +859,10 @@ def classify(
                 r = merge_course(
                     doc, course, target['kind'], target['direction'], chapter,
                     language=target.get('language'),
+                    python_task=target.get('python_task'),
                 )
-                lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}")
+                reason_suffix = f"（{r['reason']}）" if r.get('reason') else ''
+                lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}{reason_suffix}")
                 continue
             if dry_run:
                 lines.append(f"[dry-run] {key} → {course} / {target['chapter']}"
@@ -704,8 +876,10 @@ def classify(
                 target['chapter'],
                 course_chapters=target.get('course_chapters'),
                 language=target.get('language'),
+                python_task=target.get('python_task'),
             )
-            lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}")
+            reason_suffix = f"（{r['reason']}）" if r.get('reason') else ''
+            lines.append(f"{key} → {r['course']} / {r['chapter']}｜{ACTION_LABEL[r['action']]}{reason_suffix}")
     return lines
 
 

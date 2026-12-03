@@ -635,8 +635,12 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
             ? Object.fromEntries(this.pdoc.config.langs.map((i) => [i, setting.langs[i]?.display || i]))
             : setting.SETTINGS_BY_KEY.codeLang.range;
         this.response.body.langRange = langRange;
-        this.response.body.preferredCodeLang = this.trainingLanguage === 'python'
-            && this.trainingPythonTask === 'program' ? pythonCodeLangOf(this.pdoc) : '';
+        const isCoursePythonCode = this.trainingLanguage === 'python'
+            && this.trainingPythonTask !== 'turtle'
+            && this.trainingPythonTask !== 'teach'
+            && typeof this.pdoc.config === 'object'
+            && !['objective', 'submit_answer'].includes(this.pdoc.config.type);
+        this.response.body.preferredCodeLang = isCoursePythonCode ? pythonCodeLangOf(this.pdoc) : '';
         this.response.body.page_name = this.tdoc
             ? this.tdoc.rule === 'homework'
                 ? 'homework_detail_problem_submit'
@@ -843,6 +847,9 @@ function supportsGuidedSolution(lang = '', pythonKind = '', scratchKind = '') {
 }
 
 function pythonCodeLangOf(pdoc: ProblemDoc) {
+    if (typeof pdoc.config === 'object' && pdoc.config && ['objective', 'submit_answer'].includes(pdoc.config.type)) {
+        return '';
+    }
     // A missing langs list means all languages are accepted; use Python as the course default.
     if (!pdoc.config || typeof pdoc.config !== 'object' || !Array.isArray(pdoc.config.langs)) return 'py.py3';
     return pdoc.config.langs.find((lang) => lang === 'py.py3')

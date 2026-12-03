@@ -895,6 +895,36 @@ export function languageTrackLabel(track?: ProblemLanguageTrack | string | null)
     return '';
 }
 
+/** 根据提交记录的评测语言标识（如 `py.py3`、`cc.cc14o2`、`scratch`）推断实际作答语言轨。 */
+export function inferLanguageTrackFromRecordLang(lang?: string | null): 'cpp' | 'python' | 'scratch' | '' {
+    const raw = String(lang || '').trim().toLowerCase();
+    if (!raw) return '';
+    const prefix = raw.split(/[.\s/_-]+/)[0];
+    if (prefix === 'py' || prefix === 'py3' || prefix === 'python' || prefix === 'python3' || prefix === 'pypy' || prefix === 'pypy3') {
+        return 'python';
+    }
+    if (prefix === 'cc' || prefix === 'cpp' || prefix === 'c++' || prefix === 'c') {
+        return 'cpp';
+    }
+    if (prefix === 'scratch') {
+        return 'scratch';
+    }
+    return '';
+}
+
+/** 解析错题的归属语言轨：编程题优先按学生实际提交语言分轨，缺失时回退题目本身语言推断；客观题/作品题按题目推断。 */
+export function resolveMistakeLanguageTrack(
+    pdoc: any,
+    kind: MistakeKind,
+    recordLang?: string | null,
+): ProblemLanguageTrack {
+    if (kind === 'code') {
+        const byRecord = inferLanguageTrackFromRecordLang(recordLang);
+        if (byRecord) return byRecord;
+    }
+    return inferProblemLanguageTrack(pdoc);
+}
+
 const ARTWORK_OR_TEACHING_TAG_RE = /(?:教学题|作品题|海龟绘图|海龟作品|turtle|scratch)/i;
 const SCRATCH_TAG_RE = /scratch/i;
 const PYTHON_TAG_RE = /(?:python|海龟|turtle|cie等考|教学题)/i;
@@ -1030,46 +1060,56 @@ function extractMentionedGespLevels(doc: StudyMistakeDoc): string[] {
     return [...out];
 }
 
+/** 判断单条错题是否属于当前生效学习规划范围（双挂共享编程题优先按 `lastWrongLang` 精准分轨）。 */
+export function matchesPlanMistakeScope(
+    m: StudyMistakeDoc,
+    ctx: PlanMistakeScopeContext,
+): boolean {
+    if (!m || m.archived) return false;
+
+    // 1. 考核内容与语言题型过滤
+    if (ctx.examScope === 'code' && m.kind === 'objective') return false;
+    if (ctx.examScope === 'theory' && m.kind !== 'objective') return false;
+    if (ctx.language !== 'scratch' && m.kind === 'artwork') return false;
+    if (ctx.language === 'scratch' && m.kind === 'code') return false;
+    if (m.kind === 'code' && m.lastWrongLang) {
+        const recordTrack = inferLanguageTrackFromRecordLang(m.lastWrongLang);
+        if (recordTrack && recordTrack !== ctx.language) return false;
+    }
+
+    const targetLevel = String(ctx.examLevel || '').trim();
+
+    // 2. 精确命中已关联路线图章节 / 配套理论 / 课程题池
+    if (ctx.trainingPidSet.size > 0 && ctx.trainingPidSet.has(m.pid)) {
+        return true;
+    }
+
+    // 3. GESP 赛道：严格按级别隔离（有级别标签但非目标级别直接排除；无级别标签时按考纲知识点兜底）
+    if (ctx.examTrack === 'GESP' && /^[1-8]$/.test(targetLevel)) {
+        const mentioned = extractMentionedGespLevels(m);
+        if (mentioned.length > 0) {
+            return mentioned.includes(targetLevel);
+        }
+        if (ctx.syllabusFamilies.size > 0) {
+            return (m.tagFamilies || []).some((f) => !isNoiseKnowledgeTag(f) && ctx.syllabusFamilies.has(f));
+        }
+        return false;
+    }
+
+    // 4. 非 GESP 赛道（CSP-J/S、NOIP、CIE、CUSTOM）
+    if (ctx.syllabusFamilies.size > 0) {
+        return (m.tagFamilies || []).some((f) => !isNoiseKnowledgeTag(f) && ctx.syllabusFamilies.has(f));
+    }
+    return true;
+}
+
 /** 按当前生效学习规划范围过滤错题：题池精确命中 + 目标考级/考核内容匹配（绝不混入其他级别错题）。 */
 export function filterMistakesForPlan(
     mistakes: StudyMistakeDoc[],
     ctx: PlanMistakeScopeContext,
 ): StudyMistakeDoc[] {
     if (!Array.isArray(mistakes) || !mistakes.length) return [];
-    const targetLevel = String(ctx.examLevel || '').trim();
-
-    return mistakes.filter((m) => {
-        if (!m || m.archived) return false;
-
-        // 1. 考核内容与语言题型过滤
-        if (ctx.examScope === 'code' && m.kind === 'objective') return false;
-        if (ctx.examScope === 'theory' && m.kind !== 'objective') return false;
-        if (ctx.language !== 'scratch' && m.kind === 'artwork') return false;
-        if (ctx.language === 'scratch' && m.kind === 'code') return false;
-
-        // 2. 精确命中已关联路线图章节 / 配套理论 / 课程题池
-        if (ctx.trainingPidSet.size > 0 && ctx.trainingPidSet.has(m.pid)) {
-            return true;
-        }
-
-        // 3. GESP 赛道：严格按级别隔离（有级别标签但非目标级别直接排除；无级别标签时按考纲知识点兜底）
-        if (ctx.examTrack === 'GESP' && /^[1-8]$/.test(targetLevel)) {
-            const mentioned = extractMentionedGespLevels(m);
-            if (mentioned.length > 0) {
-                return mentioned.includes(targetLevel);
-            }
-            if (ctx.syllabusFamilies.size > 0) {
-                return (m.tagFamilies || []).some((f) => !isNoiseKnowledgeTag(f) && ctx.syllabusFamilies.has(f));
-            }
-            return false;
-        }
-
-        // 4. 非 GESP 赛道（CSP-J/S、NOIP、CIE、CUSTOM）
-        if (ctx.syllabusFamilies.size > 0) {
-            return (m.tagFamilies || []).some((f) => !isNoiseKnowledgeTag(f) && ctx.syllabusFamilies.has(f));
-        }
-        return true;
-    });
+    return mistakes.filter((m) => matchesPlanMistakeScope(m, ctx));
 }
 
 const AUTO_GENERATED_SLUG_RE = /^(?:hwpaper[0-9a-f]{12,}|clpaper[0-9a-f]{12,}|hwq\d+q\d+|paper[0-9a-f]{16,}|ait[0-9a-f]{6,})$/i;

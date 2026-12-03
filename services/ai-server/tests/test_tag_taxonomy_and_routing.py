@@ -14,12 +14,15 @@ from app.tag_taxonomy import (
     CHAPTER_GESP_LEVEL,
     CHAPTER_NOI_LEVEL,
     COURSE_BY_TITLE,
+    CPP_ONLY_SYNTAX_TAGS,
     GESP_OUT_OF_SYLLABUS_TAGS,
+    META_SKIP_TAGS,
     PYTHON_CHAPTER_RENAME,
     PYTHON_COURSE_BY_TITLE,
     PYTHON_EXCLUDED_CHAPTERS,
     PYTHON_ONLY_TAGS,
     PYTHON_STAGE_COURSES,
+    PYTHON_SYNC_MAX_GESP_LEVEL,
     PYTHON_TAG_META,
     SCRATCH_COURSE_BY_TITLE,
     SCRATCH_STAGE_COURSES,
@@ -30,6 +33,7 @@ from app.tag_taxonomy import (
     TAG_META,
     compact_taxonomy_markdown,
     has_out_of_gesp_tag,
+    is_python_l14_sync_eligible,
     resolve_knowledge_tags,
     route_cpp_course,
     route_python_course,
@@ -423,10 +427,17 @@ class PythonTagValidationTests(unittest.TestCase):
 
 
 class _FakeDocumentColl:
-    def __init__(self, training_doc: dict | None, problem_diffs: dict[int, int | None]):
+    def __init__(
+        self,
+        training_doc: dict | None,
+        problem_diffs: dict[int, int | None],
+        problem_meta: dict[int, dict] | None = None,
+    ):
         self.training_doc = training_doc
         self.problem_diffs = dict(problem_diffs)
+        self.problem_meta = dict(problem_meta or {})
         self.updates: list[tuple[dict, dict]] = []
+        self.inserted: list[dict] = []
 
     def find_one(self, query, projection=None):
         if query.get('docType') == training.TRAINING_DOC_TYPE:
@@ -435,11 +446,21 @@ class _FakeDocumentColl:
 
     def find(self, query, projection=None):
         ids = (query.get('docId') or {}).get('$in') or []
-        return [
-            {'docId': pid, 'difficulty': self.problem_diffs.get(pid)}
-            for pid in ids
-            if pid in self.problem_diffs
-        ]
+        rows = []
+        for pid in ids:
+            if pid in self.problem_diffs or pid in self.problem_meta:
+                meta = self.problem_meta.get(pid) or {}
+                rows.append({
+                    'docId': pid,
+                    'difficulty': self.problem_diffs.get(pid),
+                    'title': meta.get('title', ''),
+                    'tag': list(meta.get('tag') or []),
+                })
+        return rows
+
+    def insert_one(self, doc):
+        self.inserted.append(doc)
+        self.training_doc = doc
 
     def update_one(self, filt, update):
         self.updates.append((filt, update))
@@ -447,9 +468,23 @@ class _FakeDocumentColl:
             self.training_doc.update(update['$set'])
 
 
+class _FakeDomainColl:
+    def __init__(self):
+        self.doc = {'_id': training.DOMAIN, 'dtojTraining': {'order': []}}
+        self.updates: list[tuple[dict, dict]] = []
+
+    def find_one(self, query, projection=None):
+        return self.doc
+
+    def update_one(self, filt, update):
+        self.updates.append((filt, update))
+        if '$set' in update:
+            self.doc.update(update['$set'])
+
+
 class _FakeMongoClient:
-    def __init__(self, coll: _FakeDocumentColl):
-        self._db = {'document': coll}
+    def __init__(self, coll: _FakeDocumentColl, domain_coll: _FakeDomainColl | None = None):
+        self._db = {'document': coll, 'domain': domain_coll or _FakeDomainColl()}
 
     def __getitem__(self, name):
         return self._db
@@ -667,6 +702,154 @@ class CourseRoutingAndMergeTests(unittest.TestCase):
         self.assertEqual(r3['action'], 'appended')
         self.assertEqual(r_dup['action'], 'skip')
         self.assertEqual(tdoc['dag'][0]['pids'], [105, 101, 104, 102, 103, 106])
+
+    def test_python_l14_sync_eligibility_and_auto_dual_routing(self):
+        self.assertEqual(PYTHON_SYNC_MAX_GESP_LEVEL, 4)
+        self.assertEqual(CPP_ONLY_SYNTAX_TAGS, {'仅C++', '指针与引用', '文件操作'})
+        self.assertIn('仅C++', META_SKIP_TAGS)
+        tags_ok, issues_ok = resolve_knowledge_tags(['循环累加与最值', '仅C++'], language='cpp')
+        self.assertEqual(issues_ok, [])
+        self.assertEqual(tags_ok[0], '循环累加与最值')
+
+        # 1. L1~L4 通用/C++ 编程题自动双路由进 C++ & Python 标准课
+        l14_cases = [
+            (['变量与算术运算', '基础语法', 'GESP一级'], '买文具', '语法入门', '变量与算术运算', 'Python 语法入门', '变量与算术运算'),
+            (['图形输出', '基础语法', 'GESP二级'], '画三角形', '语法入门', '图形输出', 'Python 语法入门', '图形输出'),
+            (['数组遍历与统计', '基础语法', 'GESP三级'], '统计偶数', '进阶语法与容器', '数组遍历与统计', 'Python 进阶语法与容器', '列表遍历与统计'),
+            (['结构体排序', '排序', 'GESP四级'], '成绩排名', '排序、前缀和与双指针', '结构体排序', 'Python 排序、前缀和与双指针', '自定义排序与key函数'),
+            (['一维前缀和', '前缀和', 'GESP四级'], '区间求和', '排序、前缀和与双指针', '一维前缀和', 'Python 排序、前缀和与双指针', '一维前缀和'),
+            (['递推', '枚举', 'GESP四级'], '楼梯走法', '枚举、递推与分治', '递推', 'Python 枚举、递推与分治', '递推'),
+        ]
+        for raw_tags, title, cpp_c, cpp_ch, py_c, py_ch in l14_cases:
+            with self.subTest(tags=raw_tags, title=title):
+                elig = is_python_l14_sync_eligible(raw_tags, title)
+                self.assertIsNotNone(elig)
+                self.assertEqual(elig['course'], py_c)
+                self.assertEqual(elig['chapter'], py_ch)
+                self.assertEqual(elig['language'], 'python')
+                self.assertEqual(elig['python_task'], 'program')
+                self.assertTrue(elig['sync_from_cpp'])
+
+                targets = training.plan(raw_tags, title)
+                self.assertEqual(len(targets), 2)
+                self.assertEqual((targets[0]['course'], targets[0]['chapter']), (cpp_c, cpp_ch))
+                self.assertEqual((targets[1]['course'], targets[1]['chapter']), (py_c, py_ch))
+                self.assertEqual(targets[1]['language'], 'python')
+                self.assertEqual(targets[1]['python_task'], 'program')
+                self.assertTrue(targets[1]['sync_from_cpp'])
+
+        # 2. L5~L8 及超纲题不自动同步进 Python
+        for high_tags, title in (
+            (['二分答案', '二分', 'GESP五级'], '木材加工'),
+            (['01背包', '动态规划', 'GESP六级'], '小杨的背包'),
+            (['并查集', '数据结构', 'GESP七级'], '亲戚关系'),
+            (['树上差分', '树', 'GESP八级'], '树上路径统计'),
+            (['线段树基础', '数据结构'], '区间修改'),
+        ):
+            with self.subTest(high_tags=high_tags):
+                self.assertIsNone(is_python_l14_sync_eligible(high_tags, title))
+                targets = training.plan(high_tags, title)
+                self.assertEqual(len(targets), 1)
+                self.assertIn(targets[0]['course'], COURSE_BY_TITLE)
+
+        # 3. 仅C++ / 指针与引用 / 文件操作 / printf/scanf/freopen/sizeof/指针/cin/cout 标题被拦截
+        for blocked_tags, title in (
+            (['循环累加与最值', '仅C++'], '循环求和'),
+            (['指针与引用', '基础语法'], '交换两数'),
+            (['文件操作', '基础语法'], '读取成绩单'),
+            (['格式化输入输出', '基础语法'], '使用printf和scanf保留两位小数'),
+            (['格式化输入输出', '基础语法'], 'freopen文件输入输出'),
+            (['变量与算术运算', '基础语法'], 'sizeof查看类型字节数'),
+            (['数组遍历与统计', '基础语法'], '指针遍历数组'),
+            (['格式化输入输出', '基础语法'], 'cin与cout输入输出练习'),
+        ):
+            with self.subTest(blocked_tags=blocked_tags, title=title):
+                self.assertIsNone(is_python_l14_sync_eligible(blocked_tags, title))
+                targets = training.plan(blocked_tags, title)
+                self.assertEqual(len(targets), 1)
+                self.assertIn(targets[0]['course'], COURSE_BY_TITLE)
+
+        # 4. 显式 Python 题只进 Python 不反投 C++，且 is_python_l14_sync_eligible 返回 None
+        py_only = training.plan(['Python', '循环累加与最值'], 'Python求和')
+        self.assertEqual(len(py_only), 1)
+        self.assertEqual(py_only[0]['course'], 'Python 语法入门')
+        self.assertEqual(py_only[0]['language'], 'python')
+        self.assertEqual(py_only[0]['python_task'], 'program')
+        self.assertIsNone(is_python_l14_sync_eligible(['Python', '循环累加与最值'], 'Python求和'))
+        self.assertIsNone(is_python_l14_sync_eligible(['Scratch', '循环累加与最值'], 'Scratch循环'))
+        self.assertIsNone(is_python_l14_sync_eligible(['单选题', '循环累加与最值'], '循环单选题'))
+
+    def test_merge_pymongo_creates_python_course_with_python_task_and_dedups_by_title(self):
+        # 1. 新建 Python 标准编程课必须写入 dtoj.language='python' 和 dtoj.pythonTask='program'
+        coll_new = _FakeDocumentColl(None, {})
+        domain_coll = _FakeDomainColl()
+        fake_pymongo = mock.MagicMock()
+        fake_pymongo.MongoClient.return_value = _FakeMongoClient(coll_new, domain_coll)
+        fake_bson = mock.MagicMock()
+        fake_bson.ObjectId.return_value = '690000000000000000000001'
+
+        with mock.patch.dict('sys.modules', {'pymongo': fake_pymongo, 'bson': fake_bson}):
+            res_new = training._merge_pymongo(
+                {'docId': 201, 'title': '分月饼', 'tag': ['循环累加与最值', '2025年06月']},
+                'Python 语法入门',
+                'Python基础',
+                '入门',
+                '循环累加与最值',
+                course_chapters=list(PYTHON_COURSE_BY_TITLE['Python 语法入门'].chapters),
+                language='python',
+                python_task='program',
+            )
+        self.assertEqual(res_new['action'], 'created')
+        self.assertEqual(len(coll_new.inserted), 1)
+        self.assertEqual(coll_new.inserted[0]['dtoj']['language'], 'python')
+        self.assertEqual(coll_new.inserted[0]['dtoj']['pythonTask'], 'program')
+
+        # 2. 同 Python 章节规范化题名/同考次查重护栏：不同 docId 重名直接跳过
+        tdoc = {
+            '_id': 'py_t1',
+            'title': 'Python 语法入门',
+            'dtoj': {'language': 'python', 'pythonTask': 'program', 'direction': '入门', 'kind': 'Python基础'},
+            'dag': [
+                {'_id': 1, 'title': '循环累加与最值', 'requireNids': [], 'pids': [3870]},
+            ],
+        }
+        coll_dup = _FakeDocumentColl(
+            tdoc,
+            {3870: 1, 6741: 1, 9001: 2},
+            problem_meta={
+                3870: {'title': '分月饼', 'tag': ['GESP', 'Python一级', '2025年06月']},
+                6741: {'title': '【GESP202506一级】分月饼', 'tag': ['GESP', 'GESP一级', '2025年06月']},
+                9001: {'title': '不重名的新题', 'tag': ['GESP', 'GESP一级']},
+            },
+        )
+        fake_pymongo2 = mock.MagicMock()
+        fake_pymongo2.MongoClient.return_value = _FakeMongoClient(coll_dup)
+
+        with mock.patch.dict('sys.modules', {'pymongo': fake_pymongo2}):
+            r_dup = training._merge_pymongo(
+                {'docId': 6741, 'title': '【GESP202506一级】分月饼', 'tag': ['GESP', 'GESP一级', '2025年06月']},
+                'Python 语法入门',
+                'Python基础',
+                '入门',
+                '循环累加与最值',
+                language='python',
+                python_task='program',
+            )
+            r_ok = training._merge_pymongo(
+                {'docId': 9001, 'title': '不重名的新题', 'tag': ['GESP', 'GESP一级']},
+                'Python 语法入门',
+                'Python基础',
+                '入门',
+                '循环累加与最值',
+                language='python',
+                python_task='program',
+            )
+
+        self.assertEqual(r_dup['action'], 'skip_dup')
+        self.assertEqual(r_dup['duplicate_doc_id'], 3870)
+        self.assertIn('202506', r_dup['reason'])
+        self.assertEqual(r_ok['action'], 'appended')
+        self.assertEqual(tdoc['dag'][0]['pids'], [3870, 9001])
 
 
 if __name__ == '__main__':

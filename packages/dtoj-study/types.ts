@@ -123,6 +123,8 @@ export interface StudyMistakeDoc {
     lastStatus?: number;
     firstWrongRid?: ObjectId;
     lastWrongRid?: ObjectId;
+    /** 最近一次编程错题提交的实际评测语言（如 `py.py3`、`cc.cc14o2`），用于双挂共享题语言分轨 */
+    lastWrongLang?: string;
     fixAcRid?: ObjectId;
     wrongAnswer?: string;
     correctAnswer?: string;

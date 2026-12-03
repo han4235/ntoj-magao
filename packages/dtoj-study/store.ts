@@ -44,6 +44,7 @@ import {
     mergeConsolidationSeenPids,
     normalizeGespLevelCode,
     parseObjectiveConfig,
+    resolveMistakeLanguageTrack,
     resolveObjectiveSubMistakeStates,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
@@ -555,6 +556,7 @@ export async function ensureUserBackfill(
                     lastStatus: lastFail.status,
                     firstWrongRid: firstFail._id,
                     lastWrongRid: lastFail._id,
+                    lastWrongLang: String(lastFail.lang || '').trim(),
                     fixAcRid,
                     fixedAt,
                     errorReasons: [],
@@ -736,6 +738,7 @@ export async function ensureUserBackfill(
                 ...(wrongRec?.status !== undefined ? { lastStatus: wrongRec.status } : {}),
                 firstWrongRid: ridObj,
                 lastWrongRid: ridObj,
+                ...(kind === 'code' ? { lastWrongLang: String(wrongRec?.lang || '').trim() } : {}),
                 fixAcRid,
                 fixedAt,
                 errorReasons: [],
@@ -1020,6 +1023,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
 
     if (!shouldAutoCaptureProgramming(rdoc, isContestOrHomework)) return;
 
+    const recordLang = String(rdoc?.lang || '').trim();
     const existing = await mistakeColl().findOne({ domainId, uid, mistakeKey });
     if (!existing) {
         await mistakeColl().updateOne(
@@ -1040,6 +1044,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                     lastStatus: rdoc.status,
                     firstWrongRid: rdoc._id,
                     lastWrongRid: rdoc._id,
+                    lastWrongLang: recordLang,
                     errorReasons: [],
                     folders: [],
                     studentNote: '',
@@ -1069,6 +1074,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                 archived: false,
                 lastWrongRid: rdoc._id,
                 ...(!existing.firstWrongRid ? { firstWrongRid: rdoc._id } : {}),
+                ...(recordLang ? { lastWrongLang: recordLang } : {}),
                 lastStatus: rdoc.status,
                 ...(isContestOrHomework ? { source: 'contest' as const } : {}),
                 tagFamilies: meta.tagFamilies,
@@ -1218,6 +1224,10 @@ export async function handleHomeworkReviewed(payload: HomeworkReviewedPayload): 
 
     const mistakeKey = buildMistakeKey(kind, pid);
     const existing = await mistakeColl().findOne({ domainId, uid, mistakeKey });
+    const hwCodeRec = (kind === 'code' && ridObj)
+        ? await RecordModel.coll.findOne({ domainId, _id: ridObj }, { projection: { lang: 1 } })
+        : null;
+    const hwWrongLang = String(hwCodeRec?.lang || '').trim();
 
     if (!existing) {
         await mistakeColl().updateOne(
@@ -1237,6 +1247,7 @@ export async function handleHomeworkReviewed(payload: HomeworkReviewedPayload): 
                     relapseCount: 0,
                     firstWrongRid: ridObj,
                     lastWrongRid: ridObj,
+                    ...(kind === 'code' && hwWrongLang ? { lastWrongLang: hwWrongLang } : {}),
                     errorReasons: [],
                     folders: [],
                     studentNote: '',
@@ -1266,6 +1277,7 @@ export async function handleHomeworkReviewed(payload: HomeworkReviewedPayload): 
                 archived: false,
                 ...(ridObj ? { lastWrongRid: ridObj } : {}),
                 ...(!existing.firstWrongRid && ridObj ? { firstWrongRid: ridObj } : {}),
+                ...(kind === 'code' && hwWrongLang ? { lastWrongLang: hwWrongLang } : {}),
                 tagFamilies: meta.tagFamilies,
                 gespLevels: meta.gespLevels,
                 theoryTopic: meta.theoryTopic,
@@ -1560,6 +1572,7 @@ export async function toggleManualMistake(
         relapseCount: 0,
         ...(typeof rdoc?.status === 'number' ? { lastStatus: rdoc.status } : {}),
         ...(opts?.rid ? { firstWrongRid: opts.rid, lastWrongRid: opts.rid } : {}),
+        ...(kind === 'code' && opts?.rid ? { lastWrongLang: String(rdoc?.lang || '').trim() } : {}),
         errorReasons: [],
         folders: [],
         studentNote: '',
@@ -1822,6 +1835,7 @@ function buildMistakeCardView(
     pdict: Record<number, any>,
     handler: UrlBuilder,
     uidQuery: string,
+    recordLangOverride?: string,
 ): MistakeCardView {
     const pdoc = pdict[doc.pid];
     const statusMeta = MISTAKE_STATUS_META[doc.status] || MISTAKE_STATUS_META.unmastered;
@@ -1831,7 +1845,7 @@ function buildMistakeCardView(
     const primaryConsPdoc = primaryConsPid ? pdict[primaryConsPid] : null;
 
     const difficulty = Number(doc.difficulty ?? pdoc?.difficulty ?? 0) || 0;
-    const languageTrack = inferProblemLanguageTrack(pdoc);
+    const languageTrack = resolveMistakeLanguageTrack(pdoc, doc.kind, recordLangOverride ?? doc.lastWrongLang);
     const languageLabel = languageTrackLabel(languageTrack);
     const lastVerdictLabel = typeof doc.lastStatus === 'number'
         ? recordStatusLabel(doc.lastStatus)
@@ -2245,20 +2259,51 @@ export async function getUserMistakesAndMeta(
 
     const pidSet = new Set<number>();
     const folderSet = new Set<string>();
+    const missingLangRidMap = new Map<string, ObjectId>();
     for (const doc of docs) {
         pidSet.add(doc.pid);
         for (const cpid of doc.consolidation?.pids || []) pidSet.add(cpid);
         for (const f of doc.folders || []) {
             if (f) folderSet.add(f);
         }
+        if (doc.kind === 'code' && !String(doc.lastWrongLang || '').trim()) {
+            const fallbackRid = doc.lastWrongRid || doc.firstWrongRid;
+            if (fallbackRid instanceof ObjectId) {
+                missingLangRidMap.set(fallbackRid.toHexString(), fallbackRid);
+            }
+        }
     }
 
     const pids = [...pidSet];
-    const pdict = pids.length
-        ? await ProblemModel.getList(domainId, pids, true, false, ProblemModel.PROJECTION_LIST, true)
-        : {};
+    const missingLangRids = [...missingLangRidMap.values()];
+    const [pdict, missingLangRecords] = await Promise.all([
+        pids.length
+            ? ProblemModel.getList(domainId, pids, true, false, ProblemModel.PROJECTION_LIST, true)
+            : Promise.resolve({} as Record<number, any>),
+        missingLangRids.length
+            ? RecordModel.coll
+                .find({ domainId, _id: { $in: missingLangRids } })
+                .project({ _id: 1, lang: 1 })
+                .toArray()
+            : Promise.resolve([] as any[]),
+    ]);
 
-    const cards = docs.map((doc) => buildMistakeCardView(doc, pdict, handler, uidQuery));
+    if (missingLangRecords.length) {
+        const recordLangById = new Map<string, string>();
+        for (const rec of missingLangRecords) {
+            const lang = String(rec?.lang || '').trim();
+            if (lang && rec?._id) recordLangById.set(rec._id.toHexString(), lang);
+        }
+        for (const doc of docs) {
+            if (doc.kind === 'code' && !String(doc.lastWrongLang || '').trim()) {
+                const fallbackRid = doc.lastWrongRid || doc.firstWrongRid;
+                const foundLang = fallbackRid instanceof ObjectId ? recordLangById.get(fallbackRid.toHexString()) : '';
+                if (foundLang) doc.lastWrongLang = foundLang;
+            }
+        }
+    }
+
+    const cards = docs.map((doc) => buildMistakeCardView(doc, pdict, handler, uidQuery, doc.lastWrongLang));
     const allFolders = [...folderSet].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
 
     return {
@@ -2382,11 +2427,14 @@ export async function getMistakeDetailView(
         ...(pdoc ? { [doc.pid]: pdoc } : {}),
     };
 
-    const card = buildMistakeCardView(doc, combinedPdict, viewerHandler, uidQuery);
-
     const wrongRdoc = (doc.lastWrongRid && recordById.get(doc.lastWrongRid.toHexString()))
         || (doc.firstWrongRid && recordById.get(doc.firstWrongRid.toHexString()))
         || null;
+    if (doc.kind === 'code' && !String(doc.lastWrongLang || '').trim() && wrongRdoc?.lang) {
+        doc.lastWrongLang = String(wrongRdoc.lang).trim();
+    }
+
+    const card = buildMistakeCardView(doc, combinedPdict, viewerHandler, uidQuery, doc.lastWrongLang);
     const wrongRecord = wrongRdoc
         ? {
             rid: wrongRdoc._id.toHexString(),

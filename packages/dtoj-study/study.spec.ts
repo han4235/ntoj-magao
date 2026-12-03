@@ -17,6 +17,7 @@ import {
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
     groupMistakes,
+    inferLanguageTrackFromRecordLang,
     inferProblemLanguageTrack,
     inferTheoryTopicHintsFromQuestion,
     isArtworkOrTeachingProblem,
@@ -28,8 +29,10 @@ import {
     isObjectiveProblem,
     isSameObjectiveQuestionText,
     languageTrackLabel,
+    matchesPlanMistakeScope,
     mergeConsolidationSeenPids,
     parseObjectiveConfig,
+    resolveMistakeLanguageTrack,
     resolveObjectiveSubMistakeStates,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
@@ -1205,5 +1208,96 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.equal(isLanguageCompatibleCandidate('python', pyAlgo), true);
         assert.equal(isLanguageCompatibleCandidate('cpp', scWork2), false);
         assert.equal(isLanguageCompatibleCandidate('cpp', pyTurtle2), false);
+        // 通用/双挂共享算法题（neutral）在 Python 与 C++ 非作品题巩固推荐中均可合法命中
+        assert.equal(isLanguageCompatibleCandidate('python', neutralAlgo), true);
+        assert.equal(isLanguageCompatibleCandidate('cpp', neutralAlgo), true);
+    });
+
+    it('resolves dual-mounted shared problem language track by recordLang and isolates plan scopes', () => {
+        // 1. inferLanguageTrackFromRecordLang 前缀识别
+        assert.equal(inferLanguageTrackFromRecordLang('py.py3'), 'python');
+        assert.equal(inferLanguageTrackFromRecordLang('python'), 'python');
+        assert.equal(inferLanguageTrackFromRecordLang('python3'), 'python');
+        assert.equal(inferLanguageTrackFromRecordLang('cc.cc14o2'), 'cpp');
+        assert.equal(inferLanguageTrackFromRecordLang('cpp'), 'cpp');
+        assert.equal(inferLanguageTrackFromRecordLang('c++'), 'cpp');
+        assert.equal(inferLanguageTrackFromRecordLang('c'), 'cpp');
+        assert.equal(inferLanguageTrackFromRecordLang('c.c11'), 'cpp');
+        assert.equal(inferLanguageTrackFromRecordLang('scratch'), 'scratch');
+        assert.equal(inferLanguageTrackFromRecordLang('scratch.sb3'), 'scratch');
+        assert.equal(inferLanguageTrackFromRecordLang('java'), '');
+        assert.equal(inferLanguageTrackFromRecordLang(''), '');
+        assert.equal(inferLanguageTrackFromRecordLang(undefined), '');
+
+        // 2. 同一共享题（neutral 以及带 C++ 标签的双挂题）按实际提交语言精准归轨
+        const neutralShared = { pid: 'P5001', tag: ['循环累加', 'GESP一级'], difficulty: 1 };
+        const dualTaggedCpp = { pid: 'P5002', tag: ['C++', '数组', 'GESP三级'], difficulty: 3 };
+        assert.equal(resolveMistakeLanguageTrack(neutralShared, 'code', 'py.py3'), 'python');
+        assert.equal(resolveMistakeLanguageTrack(neutralShared, 'code', 'cc.cc14o2'), 'cpp');
+        assert.equal(resolveMistakeLanguageTrack(neutralShared, 'code', ''), 'neutral');
+        assert.equal(resolveMistakeLanguageTrack(dualTaggedCpp, 'code', 'py.py3'), 'python');
+        assert.equal(resolveMistakeLanguageTrack(dualTaggedCpp, 'code', 'cc.cc14o2'), 'cpp');
+        assert.equal(resolveMistakeLanguageTrack(dualTaggedCpp, 'code', undefined), 'cpp');
+
+        // 3. 客观题与作品题不受 recordLang 干扰
+        const cppObjective = { pid: 'G1T01', tag: ['GESP一级', '客观题'], config: { type: 'objective' } };
+        const scArtwork = { pid: 'SCWORK201', tag: ['Scratch', 'Scratch作品题'] };
+        assert.equal(resolveMistakeLanguageTrack(cppObjective, 'objective', 'py.py3'), 'cpp');
+        assert.equal(resolveMistakeLanguageTrack(scArtwork, 'artwork', 'cc.cc14o2'), 'scratch');
+
+        // 4. matchesPlanMistakeScope / filterMistakesForPlan 按 lastWrongLang 隔离双挂共享题
+        const sharedPid = 5002;
+        const pyMistake = makeMistake({
+            _id: '000000000000000000000091' as any,
+            pid: sharedPid,
+            kind: 'code',
+            lastWrongLang: 'py.py3',
+            gespLevels: ['3'],
+            tagFamilies: ['array'],
+        });
+        const cppMistake = makeMistake({
+            _id: '000000000000000000000092' as any,
+            pid: sharedPid,
+            kind: 'code',
+            lastWrongLang: 'cc.cc14o2',
+            gespLevels: ['3'],
+            tagFamilies: ['array'],
+        });
+        const legacyNoLangMistake = makeMistake({
+            _id: '000000000000000000000093' as any,
+            pid: sharedPid,
+            kind: 'code',
+            gespLevels: ['3'],
+            tagFamilies: ['array'],
+        });
+
+        const pyPlanScope = {
+            language: 'python' as const,
+            examTrack: 'GESP' as const,
+            examLevel: '3',
+            examScope: 'both' as const,
+            trainingPidSet: new Set([sharedPid]),
+            syllabusFamilies: new Set(['array']),
+        };
+        const cppPlanScope = {
+            language: 'cpp' as const,
+            examTrack: 'GESP' as const,
+            examLevel: '3',
+            examScope: 'both' as const,
+            trainingPidSet: new Set([sharedPid]),
+            syllabusFamilies: new Set(['array']),
+        };
+
+        assert.equal(matchesPlanMistakeScope(pyMistake, pyPlanScope), true);
+        assert.equal(matchesPlanMistakeScope(pyMistake, cppPlanScope), false);
+        assert.equal(matchesPlanMistakeScope(cppMistake, cppPlanScope), true);
+        assert.equal(matchesPlanMistakeScope(cppMistake, pyPlanScope), false);
+        assert.equal(matchesPlanMistakeScope(legacyNoLangMistake, pyPlanScope), true);
+        assert.equal(matchesPlanMistakeScope(legacyNoLangMistake, cppPlanScope), true);
+
+        const pyFiltered = filterMistakesForPlan([pyMistake, cppMistake], pyPlanScope);
+        const cppFiltered = filterMistakesForPlan([pyMistake, cppMistake], cppPlanScope);
+        assert.deepEqual(pyFiltered.map((d) => d.lastWrongLang), ['py.py3']);
+        assert.deepEqual(cppFiltered.map((d) => d.lastWrongLang), ['cc.cc14o2']);
     });
 });

@@ -20,7 +20,7 @@ EXAM_PERIOD_TAG_RE = re.compile(r'^(?:19|20)\d{2}年(?:0?[1-9]|1[0-2])月(?:认�
 # 外层单独管理的竞赛/题型元数据标签，不参与知识点词表校验
 META_SKIP_TAGS = {
     '官方真题', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI',
-    'CIE', 'CIE素养赛', 'GESP', 'Python', 'C++', '编程题', '单选题', '判断题', '客观题', '理论', '理论专项',
+    'CIE', 'CIE素养赛', 'GESP', 'Python', 'C++', '仅C++', '编程题', '单选题', '判断题', '客观题', '理论', '理论专项',
 }
 
 
@@ -697,6 +697,10 @@ PYTHON_EXCLUDED_CHAPTERS: frozenset[str] = frozenset({
     '指针与引用',
     '高精度运算',
 })
+
+# C++ GESP 1~4 级语言无关题目 → Python 1~4 级标准课单向自动同步配置
+PYTHON_SYNC_MAX_GESP_LEVEL = 4
+CPP_ONLY_SYNTAX_TAGS: frozenset[str] = frozenset({'仅C++', '指针与引用', '文件操作'})
 
 # 对齐 packages/dtoj-study/syllabus.ts PYTHON_GESP_RENAME 的 Python 章节适配命名
 PYTHON_CHAPTER_RENAME: dict[str, str] = {
@@ -1570,6 +1574,104 @@ def route_python_course(tags: list[str]) -> dict | None:
             if py_ch:
                 return _python_route_result(py_ch)
     return None
+
+
+_SYNC_OBJECTIVE_TAGS: frozenset[str] = frozenset({
+    '单选题', '判断题', '客观题', '理论', '理论专项', '专项试卷', '选择题', '填空题',
+})
+_SYNC_OBJECTIVE_TITLE_KEYS: tuple[str, ...] = (
+    '客观题', '单选题', '判断题', '理论专项', '专项试卷',
+)
+_SYNC_TURTLE_OR_TEACHING_TAG_KEYS: tuple[str, ...] = (
+    '海龟', 'turtle', '作品题', '教学作品', '情境教学', '综合创作', 'python作品',
+)
+_SYNC_TURTLE_OR_TEACHING_EXACT_TAGS: frozenset[str] = frozenset({'作品', '教学'})
+_SYNC_TURTLE_OR_TEACHING_TITLE_KEYS: tuple[str, ...] = (
+    '海龟', 'turtle', '作品题', '教学作品', '情境教学',
+)
+_CPP_ONLY_SYNTAX_TITLE_RE = re.compile(
+    r'(?i)(?:(?<![a-z0-9_])(?:printf|scanf|freopen|sizeof|cin|cout|getchar|putchar|'
+    r'memset|memcpy|malloc|nullptr|iostream|cstdio|iomanip)(?![a-z0-9_])|指针|引用传递)',
+)
+
+
+def is_python_l14_sync_eligible(tags: list[str], title: str = '') -> dict | None:
+    """判定通用/C++ 编程题是否符合「GESP 1~4 级单向自动同步进 Python 标准课」条件。
+
+    符合条件时返回对应的 Python 标准课程路由字典（含 `language='python'`、
+    `python_task='program'`、`sync_from_cpp=True`），否则返回 None。
+    """
+    cleaned = [str(raw or '').strip() for raw in (tags or []) if str(raw or '').strip()]
+    if not cleaned:
+        return None
+    title_str = str(title or '')
+    title_low = title_str.lower()
+
+    # 1. 排除客观题 / 理论题 / 专项试卷
+    if any(k in title_str for k in _SYNC_OBJECTIVE_TITLE_KEYS):
+        return None
+    for t in cleaned:
+        if t in _SYNC_OBJECTIVE_TAGS or '理论' in t or '客观题' in t or '专项试卷' in t:
+            return None
+
+    # 2. 排除 Scratch 题、显式 Python 题、海龟绘图 / 情境教学作品题
+    if any(k in title_low for k in _SYNC_TURTLE_OR_TEACHING_TITLE_KEYS):
+        return None
+    for t in cleaned:
+        low = t.lower()
+        if (
+            low == 'scratch'
+            or low.startswith('scratch')
+            or t.startswith('GESP Scratch')
+            or t.startswith('CIE Scratch')
+            or SCRATCH_EXAM_LEVEL_RE.match(t)
+        ):
+            return None
+        if (
+            t == 'Python'
+            or t.startswith('Python')
+            or low == 'python'
+            or t.startswith('GESP Python')
+            or t.startswith('CIE Python')
+            or PYTHON_EXAM_LEVEL_RE.match(t)
+            or t in PYTHON_ONLY_TAGS
+        ):
+            return None
+        if t in _SYNC_TURTLE_OR_TEACHING_EXACT_TAGS or any(
+            k in low for k in _SYNC_TURTLE_OR_TEACHING_TAG_KEYS
+        ):
+            return None
+
+    # 3. 排除纯 C++ 语法特化标签或标题
+    if _CPP_ONLY_SYNTAX_TITLE_RE.search(title_str):
+        return None
+    for t in cleaned:
+        if t in CPP_ONLY_SYNTAX_TAGS:
+            return None
+        alias_hit = TAG_ALIASES.get(t) or _TAG_ALIASES_LOWER.get(t.lower())
+        if alias_hit in CPP_ONLY_SYNTAX_TAGS:
+            return None
+
+    # 4. 仅当 C++ 主考点属于 GESP 1~4 级且不在 Python 排除章节中时，映射至 Python 标准课
+    cpp_route = route_cpp_course(cleaned)
+    if not cpp_route:
+        return None
+    primary_tag = cpp_route['primary_tag']
+    if primary_tag in PYTHON_EXCLUDED_CHAPTERS or primary_tag in CPP_ONLY_SYNTAX_TAGS:
+        return None
+    gesp_level = str(CHAPTER_GESP_LEVEL.get(primary_tag) or '')
+    if not (gesp_level.isdigit() and 1 <= int(gesp_level) <= PYTHON_SYNC_MAX_GESP_LEVEL):
+        return None
+
+    py_chapter = PYTHON_CHAPTER_RENAME.get(primary_tag, primary_tag)
+    if py_chapter not in PYTHON_TAG_META:
+        return None
+
+    result = _python_route_result(py_chapter)
+    result['language'] = 'python'
+    result['python_task'] = 'program'
+    result['sync_from_cpp'] = True
+    return result
 
 
 _SCRATCH_TAG_ALIASES_LOWER: dict[str, str] = {k.lower(): v for k, v in SCRATCH_TAG_ALIASES.items()}

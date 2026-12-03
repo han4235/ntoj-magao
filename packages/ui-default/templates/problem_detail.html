@@ -2,7 +2,8 @@
 {% block content %}
 {% set problemTags = pdoc.tag|default([]) %}
 {% include "partials/problem_scratch_blocks.html" %}
-{% set coursePython = trainingLanguage == 'python' and trainingPythonTask == 'program' %}
+{% set isNonCodeProblem = pdoc.config and (pdoc.config.type == 'objective' or pdoc.config.type == 'submit_answer') %}
+{% set coursePython = trainingLanguage == 'python' and trainingPythonTask != 'turtle' and trainingPythonTask != 'teach' and not isNonCodeProblem and pythonCodeLang %}
 {% set pythonProblem = coursePython or 'Python' in problemTags or 'Python作品题' in problemTags or '教学题' in problemTags or 'Turtle作品' in problemTags or '海龟绘图' in problemTags %}
 {% set pythonArtwork = 'Python作品题' in problemTags or '教学题' in problemTags %}
 <script>

@@ -534,6 +534,181 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
     }
 }
 
+const ZHETAOKE_TAOBAO_CATEGORY_QUERIES: Record<string, string[]> = {
+    外设数码: ['机械键盘', '无线鼠标', '蓝牙耳机', '护眼台灯'],
+    图书读物: ['青少年科普', '漫画书', '课外阅读名著', '编程入门'],
+    文具水杯: ['学生文具礼盒', '保温杯', '笔袋', '中性笔'],
+    益智潮玩: ['拼装积木', '磁力魔方', '盲盒手办', '毛绒公仔', '三丽鸥公仔', '咕卡手账', '拼图'],
+    运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
+    休闲零食: ['零食大礼包', '薯片', '魔芋爽', '饼干', '坚果'],
+};
+
+const TAOBAO_INFANT_RE = /(0到3岁|0-3岁|1-3岁|一岁|二岁|早教|蒙氏|学步|奶瓶|摇铃|牙胶|爬行垫|新生儿|婴幼儿|婴儿|宝宝|幼儿园小班)/i;
+const TAOBAO_SPORTS_APPAREL_RE = /(运动服饰|户外服饰|户外鞋服|鞋靴|内衣|女鞋|男鞋|运动鞋|跑鞋|板鞋|拖鞋|凉鞋|T恤|短袖|长袖|半袖|速干衣|速干裤|运动裤|休闲裤|长裤|短裤|卫衣|外套|夹克|风衣|冲锋衣|防晒衣|防晒服|皮肤衣|羽绒服|抓绒衣|棉服|背心|马甲|上衣|裤子|男裤|女裤|裙子|运动套装|健身服|瑜伽服|球衣|泳衣|泳裤|运动内衣|袜)/i;
+
+function matchesTaobaoTaxonomy(keyword: string, row: any): boolean {
+    const kw = keyword.trim();
+    if (!kw || !row || typeof row !== 'object') return false;
+    const title = String(row.tao_title || row.title || '').trim();
+    const cat1 = String(row.level_one_category_name || '').trim();
+    const cat2 = String(row.category_name || '').trim();
+    const text = `${title} ${cat1} ${cat2}`;
+    if (!title || isBlacklistedText(text)) return false;
+
+    if (kw === '外设数码') {
+        if (/打印纸|复印纸|硒鼓|墨盒|监控|摄像头|安防|插座|插线板|路由器|贴膜|手机壳/.test(text)) return false;
+    } else if (kw === '文具水杯') {
+        if (/打印纸|复印纸|收银纸|热敏纸|酒具|电热水壶|烧水壶|养生壶|茶具|咖啡|一次性/.test(text)) return false;
+    } else if (kw === '益智潮玩') {
+        if (TAOBAO_INFANT_RE.test(text)) return false;
+    } else if (kw === '运动户外') {
+        if (TAOBAO_SPORTS_APPAREL_RE.test(text) || TAOBAO_INFANT_RE.test(text)) return false;
+    } else if (kw === '休闲零食') {
+        if (/中老年|送长辈|燕麦|代餐|酒|槟榔|婴儿|宝宝/.test(text)) return false;
+    }
+    return true;
+}
+
+function normalizeHttpUrl(raw: unknown): string {
+    const s = String(raw || '').trim();
+    if (!s) return '';
+    if (s.startsWith('//')) return `https:${s}`;
+    if (/^https?:\/\//i.test(s)) return s;
+    return '';
+}
+
+function mapTaobaoRows(rows: any[], params: FetchHotItemsParams): ProviderItem[] {
+    const out: ProviderItem[] = [];
+    for (const row of rows) {
+        if (!row || typeof row !== 'object') continue;
+        const externalId = String(row.tao_id || row.code || '').trim();
+        const title = String(row.title || row.tao_title || '').trim();
+        const image = normalizeHttpUrl(row.white_image) || normalizeHttpUrl(row.pict_url);
+        const rawUrl = normalizeHttpUrl(row.item_url);
+        const link = rawUrl || (/^\d+$/.test(externalId) ? `https://item.taobao.com/item.htm?id=${externalId}` : '');
+        const price = Number(row.quanhou_jiage ?? row.size ?? NaN);
+        const sales = Math.max(0, Math.floor(Number(row.volume ?? row.sellCount ?? 0) || 0));
+        if (!externalId || !title || !image || !link || !Number.isFinite(price) || price <= 0) continue;
+        if (price < params.minPrice || price > params.maxPrice) continue;
+        out.push({
+            externalId,
+            platform: 'taobao',
+            title: title.slice(0, 120),
+            price: Math.round(price * 100) / 100,
+            sales,
+            image,
+            link,
+            category: params.keyword,
+        });
+    }
+    return out;
+}
+
+function interleaveBuckets(buckets: ProviderItem[][], limit: number): ProviderItem[] {
+    if (buckets.length <= 1) return (buckets[0] || []).slice(0, limit);
+    const out: ProviderItem[] = [];
+    for (let i = 0; out.length < limit; i++) {
+        let added = false;
+        for (const bucket of buckets) {
+            if (i < bucket.length) {
+                out.push(bucket[i]);
+                added = true;
+                if (out.length >= limit) break;
+            }
+        }
+        if (!added) break;
+    }
+    return out;
+}
+
+export class ZhetaokeTaobaoProvider implements ShopProductProvider {
+    readonly platform: ShopPlatform = 'taobao';
+
+    constructor(private readonly appKey: string) {}
+
+    async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
+        if (!this.appKey) {
+            throw new Error('折淘客凭据未配置（缺少 AppKey）');
+        }
+
+        const kw = params.keyword.trim();
+        const searchKeywords = ZHETAOKE_TAOBAO_CATEGORY_QUERIES[kw] || [kw];
+        const pageSize = 20;
+        const maxPages = searchKeywords.length > 1
+            ? 1
+            : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
+        const buckets: ProviderItem[][] = [];
+        const seen = new Set<string>();
+
+        for (const searchKw of searchKeywords) {
+            const kwRows: any[] = [];
+            for (let page = 1; page <= maxPages; page++) {
+                const qs = new URLSearchParams({
+                    appkey: this.appKey,
+                    page: String(page),
+                    page_size: String(pageSize),
+                    q: searchKw,
+                    start_price: String(params.minPrice),
+                    end_price: String(params.maxPrice),
+                    sort: 'sale_num_desc',
+                }).toString();
+
+                // eslint-disable-next-line no-await-in-loop
+                const json = await fetchJsonWithTimeout(
+                    `https://api.zhetaoke.com:10001/api/api_all.ashx?${qs}`,
+                );
+
+                if (json?.status !== undefined && Number(json.status) !== 200) {
+                    if (page === 1 && searchKeywords.length === 1) {
+                        throw new Error(`折淘客淘宝接口错误：${json.content || `status=${json.status}`}`);
+                    }
+                    break;
+                }
+                const rows = Array.isArray(json?.content) ? json.content : [];
+                if (!rows.length) break;
+                for (const row of rows) {
+                    if (!matchesTaobaoTaxonomy(kw, row)) continue;
+                    const id = String(row.tao_id || row.code || '').trim();
+                    if (!id || seen.has(id)) continue;
+                    seen.add(id);
+                    kwRows.push(row);
+                }
+                if (rows.length < pageSize) break;
+            }
+            const mapped = mapTaobaoRows(kwRows, params).sort((a, b) => b.sales - a.sales);
+            if (mapped.length) buckets.push(mapped);
+        }
+
+        return interleaveBuckets(buckets, params.limit);
+    }
+}
+
+export class CombinedShopProvider implements ShopProductProvider {
+    readonly platform: ShopPlatform = 'jd';
+
+    constructor(private readonly providers: ShopProductProvider[]) {}
+
+    async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
+        const perSourceLimit = Math.max(4, Math.ceil(params.limit / Math.max(1, this.providers.length)) + 4);
+        const results = await Promise.allSettled(
+            this.providers.map((p) => p.fetchHotItems({ ...params, limit: perSourceLimit })),
+        );
+        const buckets: ProviderItem[][] = [];
+        const errors: string[] = [];
+        for (const r of results) {
+            if (r.status === 'fulfilled') {
+                if (r.value.length) buckets.push(r.value);
+            } else {
+                errors.push(r.reason?.message || String(r.reason));
+            }
+        }
+        if (!buckets.length && errors.length === this.providers.length) {
+            throw new Error(errors.join('；'));
+        }
+        return interleaveBuckets(buckets, params.limit);
+    }
+}
+
 export function createShopProvider(provider: ShopProviderConfig): ShopProductProvider | null {
     if (!provider.enabled || provider.type === 'none') return null;
     if (provider.type === 'jd_union') {
@@ -541,6 +716,16 @@ export function createShopProvider(provider: ShopProviderConfig): ShopProductPro
     }
     if (provider.type === 'zhetaoke_jd') {
         return new ZhetaokeJdProvider(provider.appKey, provider.unionId);
+    }
+    if (provider.type === 'zhetaoke_taobao') {
+        return new ZhetaokeTaobaoProvider(provider.appKey);
+    }
+    if (provider.type === 'zhetaoke_both') {
+        const sources: ShopProductProvider[] = [new ZhetaokeTaobaoProvider(provider.appKey)];
+        if (provider.unionId) {
+            sources.unshift(new ZhetaokeJdProvider(provider.appKey, provider.unionId));
+        }
+        return sources.length > 1 ? new CombinedShopProvider(sources) : sources[0];
     }
     return null;
 }

@@ -10,7 +10,15 @@ export interface ShopTier {
     categories: string[];
 }
 
-export type ShopProviderType = 'none' | 'jd_union' | 'zhetaoke_jd';
+export type ShopProviderType = 'none' | 'jd_union' | 'zhetaoke_jd' | 'zhetaoke_taobao' | 'zhetaoke_both';
+
+export function isShopProviderType(value: unknown): value is ShopProviderType {
+    return value === 'none'
+        || value === 'jd_union'
+        || value === 'zhetaoke_jd'
+        || value === 'zhetaoke_taobao'
+        || value === 'zhetaoke_both';
+}
 
 export interface ShopProviderConfig {
     type: ShopProviderType;
@@ -176,7 +184,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
     const rawProvider = (obj.provider && typeof obj.provider === 'object')
         ? obj.provider as Record<string, unknown>
         : {};
-    const type: ShopProviderType = rawProvider.type === 'jd_union' || rawProvider.type === 'zhetaoke_jd'
+    const type: ShopProviderType = isShopProviderType(rawProvider.type)
         ? rawProvider.type
         : 'none';
     const rawMax = rawProvider.maxItemsPerCategory;

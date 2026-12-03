@@ -165,7 +165,7 @@
 
       <section class="dtoj-sheet dtoj-sheet-pad shop-edit-section">
         <h2>2. 联盟 API 数据源与自动同步</h2>
-        <p class="shop-edit-desc">接入京东联盟或折淘客（京东关键词搜索）后，系统会按档位价位与品类自动拉取高销量商品；未配置 API 时完全使用下方手动商品池。</p>
+        <p class="shop-edit-desc">接入京东联盟或折淘客（支持京东、淘宝免授权商品库、以及京东 + 淘宝双源混排）后，系统会按档位价位与品类自动拉取高销量商品；未配置 API 时完全使用下方手动商品池。</p>
         <form method="post">
           <input type="hidden" name="action" value="save_provider">
           <div class="shop-form-grid">
@@ -174,15 +174,17 @@
                 <option value="none" {% if config.provider.type == 'none' %}selected{% endif %}>关闭（仅使用手动商品池）</option>
                 <option value="jd_union" {% if config.provider.type == 'jd_union' %}selected{% endif %}>京东联盟</option>
                 <option value="zhetaoke_jd" {% if config.provider.type == 'zhetaoke_jd' %}selected{% endif %}>折淘客（京东关键词搜索）</option>
+                <option value="zhetaoke_taobao" {% if config.provider.type == 'zhetaoke_taobao' %}selected{% endif %}>折淘客（淘宝商品库 · 免授权）</option>
+                <option value="zhetaoke_both" {% if config.provider.type == 'zhetaoke_both' %}selected{% endif %}>折淘客（京东 + 淘宝双源混排）</option>
               </select>
             </label>
-            <label class="shop-field">AppKey
+            <label class="shop-field">AppKey（折淘客必填，复用同一个秘钥即可）
               <input name="appKey" value="{{ config.provider.appKey }}" autocomplete="off" maxlength="120">
             </label>
             <label class="shop-field">AppSecret（京东联盟必填，折淘客留空）
               <input type="password" name="appSecret" value="" autocomplete="new-password" maxlength="200" placeholder="{% if hasAppSecret %}已配置，留空保持不变{% else %}请输入 AppSecret{% endif %}">
             </label>
-            <label class="shop-field">京东联盟 ID（折淘客必填）
+            <label class="shop-field">京东联盟 ID（折淘客京东/双源必填，仅淘宝可留空）
               <input name="unionId" value="{{ config.provider.unionId or '' }}" autocomplete="off" maxlength="64" placeholder="例如：2038930609">
             </label>
             <label class="shop-field">推广位 PID（京东联盟可选）

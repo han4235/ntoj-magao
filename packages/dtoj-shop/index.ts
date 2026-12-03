@@ -5,6 +5,7 @@ import { places } from './data';
 import {
     getDefaultShopTiers,
     getEligibleTierIds,
+    isShopProviderType,
     loadShopConfig,
     maskProviderConfig,
     saveShopConfig,
@@ -503,8 +504,8 @@ class DtojShopEditHandler extends DtojDataHandler {
 
             if (action === 'save_provider') {
                 const current = await loadShopConfig(domainId);
-                const rawType = clip(body.providerType, 20);
-                const type: ShopProviderType = (rawType === 'jd_union' || rawType === 'zhetaoke_jd') ? rawType : 'none';
+                const rawType = clip(body.providerType, 32);
+                const type: ShopProviderType = isShopProviderType(rawType) ? rawType : 'none';
                 const rawSecret = clip(body.appSecret, 200);
                 const rawMax = String(body.maxItemsPerCategory ?? '').trim();
                 const parsedMax = rawMax === '' ? 12 : Math.floor(Number(rawMax));

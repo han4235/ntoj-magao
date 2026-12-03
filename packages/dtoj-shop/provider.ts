@@ -34,17 +34,173 @@ const UNLIMITED_FETCH_LIMIT = 100;
 const BOOK_BLOCK_RE = /(教辅|练习册|同步练习|口算|应用题|试卷|测试卷|真题卷|黄冈|五三|53天天练|必刷题|实验班|学霸笔记|字帖|描红|控笔|练字|教材全解|课堂笔记|寒假作业|暑假作业|默写|0到3岁|0-3岁|1-3岁|0-6岁|2-4岁|3-6岁|一岁|二岁|三岁|早教|蒙氏|启蒙绘本|幼儿美绘本|点读版|撕不烂|翻翻书|洞洞书|触摸书|认知卡|识字卡|宝宝|婴幼儿|婴儿|新生儿|幼儿园小班|学前班|DeepSeek|ChatGPT|AI绘画|零基础学AI|少年学AI|从入门到精通|Python编程|C\+\+|Java编程|C语言|算法竞赛|编程入门|考公|公务员|考研|雅思|托福|四六级|会计|注会|法考|一建|二建|驾考|炒股|理财|股票|基金|职场|情商|口才|人性的弱点|鬼谷子|厚黑学|成功学|狼道|羊皮卷|赚钱|副业|耽美|腐漫|霸总|总裁|甜宠|言情|后宫|恐怖|惊悚|灵异|鬼故事|成人|18禁)/i;
 
 const BOOK_CATEGORY_QUERIES = [
+    // 近代名家经典小说与散文
+    '鲁迅散文小说',
+    '骆驼祥子老舍',
+    '巴金家春秋',
+    '边城沈从文',
+    '围城钱钟书',
+    '城南旧事呼兰河传',
+    // 现当代与近几年热销名家小说
+    '平凡的世界路遥',
+    '活着余华',
+    '我与地坛史铁生',
+    '草房子曹文轩',
+    '长安的荔枝马伯庸',
+    '我的阿勒泰李娟',
+    '人世间梁晓声',
+    '人生海海麦家',
+    // 中小学必读、中外典籍、科普、杂志、科幻、动漫
     '小学必读课外书',
     '初中必读名著',
     '四大名著',
     '世界名著',
-    '鲁迅散文小说',
-    '老舍朱自清散文',
     '青少年科普百科',
     '意林读者杂志',
     '三体科幻小说',
     '半小时漫画',
 ];
+
+const BOOK_SET_RE = /(全套|全集|套装|三部曲|合订本|合集|礼盒|全[2-9]册|全[1-9]\d册|[2-9]册装|[1-9]\d册装|上下册|共[2-9]册)/;
+const BOOK_KNOWN_TITLES = [
+    '朝花夕拾', '呐喊', '彷徨', '阿q正传', '狂人日记', '骆驼祥子', '四世同堂', '茶馆',
+    '家春秋', '激流三部曲', '边城', '围城', '呼兰河传', '城南旧事', '俗世奇人',
+    '平凡的世界', '活着', '许三观卖血记', '文城', '我与地坛', '草房子', '青铜葵花', '人间草木',
+    '长安的荔枝', '太白金星有点烦', '两京十五日', '我的阿勒泰', '人世间', '人生海海',
+    '三体', '流浪地球', '四大名著', '西游记', '红楼梦', '三国演义', '水浒传', '史记', '古文观止',
+    '红星照耀中国', '红岩', '钢铁是怎样炼成的', '海底两万里', '昆虫记', '鲁滨逊漂流记',
+    '小王子', '哈利波特', '百年孤独', '福尔摩斯', '傲慢与偏见', '简爱', '老人与海',
+    '巴黎圣母院', '悲惨世界', '安徒生童话', '格林童话', '伊索寓言', '十万个为什么',
+    '半小时漫画', '如果历史是一群喵', '米小圈', '读者', '意林', '青年文摘', '博物', '好奇号', '万物',
+];
+const BOOK_NOISE_RE = /(官方正版|当当网|当当|新华书店|正版书籍|正版原著|正版书|正版|现货|包邮|完整版|无删减|精装版|平装版|精装|平装|硬壳|珍藏版|典藏版|青少版|青少年版|彩绘版|注音版|小学生|初中生|中学生|青少年|儿童|七年级|八年级|九年级|一年级|二年级|三年级|四年级|五年级|六年级|初一|初二|初三|上册|下册|必读|课外书|课外阅读|老师推荐|阅读推荐|人教版|部编版|人民文学出版社|人民教育出版社|作家出版社|202[4-9]新版|202[4-9]年|202[4-9]|新版|抖音同款|热销|畅销书|经典|原著|文学|小说|散文|作品集|全集|套装|原版|中文版|电影|电视剧|印签版|随机)/g;
+
+export function getBookDedupKey(title: string): string {
+    const raw = String(title || '').trim();
+    if (!raw) return '';
+    const pack = BOOK_SET_RE.test(raw) ? 'set' : 'single';
+    const lower = raw.toLowerCase();
+
+    const bracketMatch = raw.match(/《([^》]{2,20})》/);
+    if (bracketMatch && bracketMatch[1]) {
+        const core = bracketMatch[1].toLowerCase().replace(/[\s·\-_:：,，。!！?？/\\]+/g, '');
+        if (core.length >= 2) return `book:${pack}:${core}`;
+    }
+
+    const matchedKnown: string[] = [];
+    for (const known of BOOK_KNOWN_TITLES) {
+        if (lower.includes(known)) {
+            matchedKnown.push(known);
+            if (matchedKnown.length >= 2) break;
+        }
+    }
+    if (matchedKnown.length) {
+        matchedKnown.sort();
+        return `book:${pack}:${matchedKnown.join('+')}`;
+    }
+
+    const cleaned = lower
+        .replace(/【[^】]*】/g, ' ')
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(/（[^）]*）/g, ' ')
+        .replace(/\([^)]*\)/g, ' ')
+        .replace(BOOK_NOISE_RE, ' ')
+        .replace(/[^\u4e00-\u9fa5a-z0-9]+/g, '');
+    const fallback = cleaned.slice(0, 10) || lower.replace(/[^\u4e00-\u9fa5a-z0-9]+/g, '').slice(0, 12);
+    return fallback ? `book:${pack}:${fallback}` : '';
+}
+
+const GENERAL_PROMO_NOISE_RE = /(官方旗舰店|旗舰店|官方正版|官方正品|官方授权|品牌直营|京东自营|自营|正品保障|正品|正版|现货速发|现货|包邮|顺丰包邮|秒杀|热销|爆款|必薅|抖音同款|网红同款|明星同款|百亿补贴|限时特价|限时|特价|清仓|立减|满减|券后|买一送一|拍一发二|202[4-9]新款|202[4-9]新版|202[4-9]新品|新品上市|热卖|推荐|好物)/g;
+
+function normalizeImageDedupKey(image?: string): string {
+    const raw = String(image || '').trim();
+    if (!raw) return '';
+    const cleaned = raw
+        .replace(/^https?:\/\//i, '')
+        .split('?')[0]
+        .replace(/_\d+x\d+[^/]*$/i, '')
+        .replace(/\.(jpg|jpeg|png|webp|avif)$/i, '')
+        .toLowerCase();
+    return cleaned ? `img:${cleaned}` : '';
+}
+
+function getGeneralTitleDedupKey(title: string): string {
+    const raw = String(title || '').trim();
+    if (!raw) return '';
+    const cleaned = raw
+        .toLowerCase()
+        .replace(/【[^】]*】/g, ' ')
+        .replace(/\[[^\]]*\]/g, ' ')
+        .replace(GENERAL_PROMO_NOISE_RE, ' ')
+        .replace(/[^\u4e00-\u9fa5a-z0-9]+/g, '');
+    return cleaned.length >= 4 ? `title:${cleaned}` : '';
+}
+
+export function getItemDedupKeys(title: string, image?: string, category?: string): string[] {
+    const keys: string[] = [];
+    const imgKey = normalizeImageDedupKey(image);
+    if (imgKey) keys.push(imgKey);
+    if (category === '图书读物') {
+        const bookKey = getBookDedupKey(title);
+        if (bookKey) keys.push(bookKey);
+    } else {
+        const titleKey = getGeneralTitleDedupKey(title);
+        if (titleKey) keys.push(titleKey);
+    }
+    return keys;
+}
+
+function dedupeItemsKeepCheapest(items: ProviderItem[], category?: string): ProviderItem[] {
+    if (items.length <= 1) return items;
+    const keyToGroup = new Map<string, number>();
+    const groups: { item: ProviderItem; idx: number; keys: string[] }[] = [];
+
+    items.forEach((item, idx) => {
+        const keys = getItemDedupKeys(item.title, item.image, category || item.category);
+        let groupIdx = -1;
+        for (const k of keys) {
+            const found = keyToGroup.get(k);
+            if (found !== undefined) {
+                groupIdx = found;
+                break;
+            }
+        }
+        if (groupIdx === -1) {
+            groupIdx = groups.length;
+            groups.push({ item, idx, keys });
+            for (const k of keys) keyToGroup.set(k, groupIdx);
+            return;
+        }
+        const entry = groups[groupIdx];
+        for (const k of keys) keyToGroup.set(k, groupIdx);
+        const isBetter = item.price < entry.item.price
+            || (item.price === entry.item.price && item.sales > entry.item.sales);
+        if (isBetter) {
+            entry.item = item;
+        }
+    });
+
+    return groups
+        .sort((a, b) => a.idx - b.idx)
+        .map((entry) => entry.item);
+}
+
+async function runWithConcurrency<T>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T, index: number) => Promise<void>,
+): Promise<void> {
+    if (!items.length) return;
+    let cursor = 0;
+    const count = Math.min(Math.max(1, concurrency), items.length);
+    await Promise.all(Array.from({ length: count }, async () => {
+        while (cursor < items.length) {
+            const idx = cursor++;
+            // eslint-disable-next-line no-await-in-loop
+            await worker(items[idx], idx);
+        }
+    }));
+}
 
 const K12_BLACKLIST_RE = /(电饭煲|电饭锅|空气炸锅|炒锅|平底锅|油烟机|洗衣机|冰箱|空调|扫地|拖把|微波炉|破壁机|电热水壶|烧水壶|养生壶|插座|插线板|排插|内衣|秋衣|秋裤|保暖衣|文胸|内裤|袜子|拖鞋|睡衣|丝袜|女鞋|男鞋|中老年|送长辈|奶粉|纸尿裤|尿不湿|拉拉裤|新生儿|婴幼儿|婴儿|宝宝|满月|连体衣|哈衣|爬服|奶瓶|安抚奶嘴|卫生巾|护垫|烟|酒|茅台|白酒|啤酒|红酒|医药|保健品|褪黑素|钙片|鱼油|洗洁精|洗衣液|柔顺剂|洗发水|沐浴露|牙膏|抽纸|卷纸|卫生纸|垃圾袋|猫粮|狗粮|猫砂|宠物|生鲜|猪肉|牛肉|鸡蛋|大米|食用油|酱油|蚝油|调料|燕麦片|麦片|机油|轮胎|汽车|监控|摄像头)/i;
 
@@ -469,19 +625,19 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
         const kw = params.keyword.trim();
         const searchKeywords = ZHETAOKE_CATEGORY_QUERIES[kw] || [kw];
         const filterByTaxonomy = kw === '运动户外' || kw === '益智潮玩' || kw === '图书读物';
-        const pageSize = 20;
+        const pageSize = searchKeywords.length > 6 ? 10 : 20;
         const maxPages = searchKeywords.length > 1
             ? 1
             : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
-        const buckets: ProviderItem[][] = [];
+        const rawBuckets: ProviderItem[][] = new Array(searchKeywords.length);
         const seen = new Set<string>();
 
-        for (const searchKw of searchKeywords) {
+        await runWithConcurrency(searchKeywords, 4, async (searchKw, idx) => {
             const kwRows: any[] = [];
             for (let pageIndex = 1; pageIndex <= maxPages; pageIndex++) {
                 const qs = new URLSearchParams({
                     appkey: this.appKey,
-                    unionId: this.unionId,
+                    unionId: this.unionId!,
                     keyword: searchKw,
                     pricefrom: String(params.minPrice),
                     priceto: String(params.maxPrice),
@@ -530,27 +686,12 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
                 if (rows.length < pageSize) break;
             }
             const mapped = mapJdGoodsRows(kwRows, params).sort((a, b) => b.sales - a.sales);
-            if (mapped.length) buckets.push(mapped);
-        }
+            rawBuckets[idx] = dedupeItemsKeepCheapest(mapped, kw);
+        });
 
-        if (buckets.length <= 1) {
-            return (buckets[0] || []).slice(0, params.limit);
-        }
-
-        // Interleave sub-category buckets so every sub-type is represented evenly
-        const interleaved: ProviderItem[] = [];
-        for (let i = 0; interleaved.length < params.limit; i++) {
-            let added = false;
-            for (const bucket of buckets) {
-                if (i < bucket.length) {
-                    interleaved.push(bucket[i]);
-                    added = true;
-                    if (interleaved.length >= params.limit) break;
-                }
-            }
-            if (!added) break;
-        }
-        return interleaved;
+        const buckets = rawBuckets.filter((b) => Array.isArray(b) && b.length > 0);
+        const merged = interleaveBuckets(buckets, params.limit * 2);
+        return dedupeItemsKeepCheapest(merged, kw).slice(0, params.limit);
     }
 }
 
@@ -655,14 +796,14 @@ export class ZhetaokeTaobaoProvider implements ShopProductProvider {
 
         const kw = params.keyword.trim();
         const searchKeywords = ZHETAOKE_TAOBAO_CATEGORY_QUERIES[kw] || [kw];
-        const pageSize = 20;
+        const pageSize = searchKeywords.length > 6 ? 10 : 20;
         const maxPages = searchKeywords.length > 1
             ? 1
             : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
-        const buckets: ProviderItem[][] = [];
+        const rawBuckets: ProviderItem[][] = new Array(searchKeywords.length);
         const seen = new Set<string>();
 
-        for (const searchKw of searchKeywords) {
+        await runWithConcurrency(searchKeywords, 4, async (searchKw, idx) => {
             const kwRows: any[] = [];
             for (let page = 1; page <= maxPages; page++) {
                 const qs = new URLSearchParams({
@@ -698,10 +839,12 @@ export class ZhetaokeTaobaoProvider implements ShopProductProvider {
                 if (rows.length < pageSize) break;
             }
             const mapped = mapTaobaoRows(kwRows, params).sort((a, b) => b.sales - a.sales);
-            if (mapped.length) buckets.push(mapped);
-        }
+            rawBuckets[idx] = dedupeItemsKeepCheapest(mapped, kw);
+        });
 
-        return interleaveBuckets(buckets, params.limit);
+        const buckets = rawBuckets.filter((b) => Array.isArray(b) && b.length > 0);
+        const merged = interleaveBuckets(buckets, params.limit * 2);
+        return dedupeItemsKeepCheapest(merged, kw).slice(0, params.limit);
     }
 }
 
@@ -727,7 +870,8 @@ export class CombinedShopProvider implements ShopProductProvider {
         if (!buckets.length && errors.length === this.providers.length) {
             throw new Error(errors.join('；'));
         }
-        return interleaveBuckets(buckets, params.limit);
+        const merged = interleaveBuckets(buckets, params.limit * 2);
+        return dedupeItemsKeepCheapest(merged, params.keyword.trim()).slice(0, params.limit);
     }
 }
 
@@ -835,7 +979,7 @@ export async function syncShopProducts(
     }
 
     if (succeededBatches > 0) {
-        await cleanupApiItems(domainId, config, isBlacklistedText, 7);
+        await cleanupApiItems(domainId, config, isBlacklistedText, 7, getItemDedupKeys);
     }
 
     const error = errors.length ? errors.slice(0, 3).join('；') : undefined;

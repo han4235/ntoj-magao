@@ -385,6 +385,7 @@ export async function cleanupApiItems(
     config: ShopConfig,
     isBlacklisted: (text: string, category?: string) => boolean,
     ttlDays = 7,
+    getDedupKeys?: (title: string, image?: string, category?: string) => string[],
 ): Promise<number> {
     await ensureIndexes();
     const cutoffMs = Date.now() - Math.max(1, ttlDays) * 86400_000;
@@ -392,10 +393,11 @@ export async function cleanupApiItems(
 
     const docs = await db.collection(ITEMS_COLL)
         .find({ domainId, source: 'api', pinned: { $ne: true } })
-        .project({ _id: 1, tierId: 1, category: 1, price: 1, title: 1, syncedAt: 1 })
+        .project({ _id: 1, tierId: 1, category: 1, price: 1, sales: 1, title: 1, image: 1, syncedAt: 1 })
         .toArray();
 
     const staleIds: ObjectId[] = [];
+    const survivingDocs: any[] = [];
     for (const doc of docs) {
         const syncedMs = doc.syncedAt ? new Date(doc.syncedAt).getTime() : 0;
         const tier = tierMap.get(String(doc.tierId || ''));
@@ -410,6 +412,45 @@ export async function cleanupApiItems(
         const blacklisted = isBlacklisted(String(doc.title || ''), String(doc.category || ''));
         if (expired || invalidSlot || outOfPrice || blacklisted) {
             staleIds.push(doc._id);
+        } else if (getDedupKeys) {
+            survivingDocs.push(doc);
+        }
+    }
+
+    if (getDedupKeys && survivingDocs.length > 1) {
+        // Sort best-first (lowest price, highest sales, newest syncedAt), then keep first occurrence per tierId+key
+        survivingDocs.sort((a, b) => {
+            const pa = Number(a.price ?? Infinity);
+            const pb = Number(b.price ?? Infinity);
+            if (pa !== pb) return pa - pb;
+            const sa = Number(a.sales ?? 0);
+            const sb = Number(b.sales ?? 0);
+            if (sa !== sb) return sb - sa;
+            const ta = a.syncedAt ? new Date(a.syncedAt).getTime() : 0;
+            const tb = b.syncedAt ? new Date(b.syncedAt).getTime() : 0;
+            return tb - ta;
+        });
+
+        const seenByTier = new Map<string, Set<string>>();
+        for (const doc of survivingDocs) {
+            const tierId = String(doc.tierId || '');
+            const keys = getDedupKeys(
+                String(doc.title || ''),
+                String(doc.image || ''),
+                String(doc.category || ''),
+            );
+            if (!keys.length) continue;
+            let tierSeen = seenByTier.get(tierId);
+            if (!tierSeen) {
+                tierSeen = new Set<string>();
+                seenByTier.set(tierId, tierSeen);
+            }
+            const isDup = keys.some((k) => tierSeen!.has(k));
+            if (isDup) {
+                staleIds.push(doc._id);
+            } else {
+                for (const k of keys) tierSeen.add(k);
+            }
         }
     }
 

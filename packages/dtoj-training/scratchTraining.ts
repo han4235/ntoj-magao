@@ -2029,6 +2029,13 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
             } catch {
                 // 错题联动异常绝不阻塞原作品审核主流程
             }
+            if (normOutcome === 'approved') {
+                try {
+                    await this.ctx.parallel('problem/rp-recalc' as any, domainId, submission.uid);
+                } catch {
+                    // RP 实时重算异常绝不阻塞原作品审核主流程
+                }
+            }
         }
         this.response.redirect = this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid });
     }

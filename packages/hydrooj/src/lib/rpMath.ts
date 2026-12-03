@@ -12,6 +12,42 @@ export function calcProblemRpFromRaw(raw: number): number {
     return max(0, min(raw, log(raw) / log(1.03)));
 }
 
+export interface ProblemRpEntry {
+    docId: number;
+    owner?: number;
+    difficulty?: any;
+    nSubmit?: number;
+    nAccept?: number;
+    hidden?: boolean;
+}
+
+/**
+ * 合并单用户的标准评测得分与 Scratch 审核通过作品（每题满分 100，按 pid 去重）并计算 raw 总值：
+ * - 标准题要求 pdoc.nAccept > 0 且未隐藏；
+ * - Scratch 审核通过作品不走评测机，pdoc.nAccept 可为 0，仅要求未隐藏；
+ * - 两类均排除出题人自刷（pdoc.owner === uid）。
+ */
+export function calcCombinedProblemRaw(
+    uid: number,
+    standardScores: ReadonlyMap<number, number>,
+    approvedScratchPids: ReadonlySet<number>,
+    problemMap: ReadonlyMap<number, ProblemRpEntry>,
+): number {
+    const pids = new Set<number>([...standardScores.keys(), ...approvedScratchPids]);
+    let raw = 0;
+    for (const pid of pids) {
+        const pdoc = problemMap.get(pid);
+        if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
+        const fromScratch = approvedScratchPids.has(pid) ? 100 : 0;
+        const stdScore = standardScores.get(pid) || 0;
+        const fromStandard = stdScore > 0 && (pdoc.nAccept || 0) > 0 ? min(stdScore, 100) : 0;
+        const effectiveScore = max(fromStandard, fromScratch);
+        if (effectiveScore <= 0) continue;
+        raw += effectiveScore * getProblemWeight(pdoc);
+    }
+    return raw;
+}
+
 export function sumRpInfo(rpInfo: Record<string, unknown> | undefined | null): number {
     if (!rpInfo || typeof rpInfo !== 'object') return 0;
     let total = 0;

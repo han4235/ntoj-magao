@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+    calcCombinedProblemRaw,
     calcProblemRpFromRaw,
     formatRpChange,
     getProblemWeight,
+    ProblemRpEntry,
     resolveJoycodeBaseline,
     roundRpChange,
     sumRpInfo,
@@ -49,5 +51,24 @@ describe('realtime RP helpers', () => {
         assert.equal(formatRpChange(5.0), '+5');
         assert.equal(formatRpChange(-0.84), '-0.8');
         assert.equal(formatRpChange(0), '0');
+    });
+
+    it('merges approved Scratch artworks with standard problem scores without double counting', () => {
+        const pmap = new Map<number, ProblemRpEntry>([
+            [101, { docId: 101, owner: 1, difficulty: 1, nAccept: 0, hidden: false }], // Scratch 启蒙 (+1)
+            [102, { docId: 102, owner: 1, difficulty: 4, nAccept: 0, hidden: false }], // Scratch 进阶 (+4)
+            [103, { docId: 103, owner: 2, difficulty: 5, nAccept: 0, hidden: false }], // 自出题，不计分
+            [104, { docId: 104, owner: 1, difficulty: 3, nAccept: 10, hidden: false }], // 标准题 60 分 + Scratch 通过 -> 取 100 (+3)
+            [105, { docId: 105, owner: 1, difficulty: 2, nAccept: 0, hidden: true }], // 隐藏题，不计分
+            [106, { docId: 106, owner: 1, difficulty: 5, nAccept: 5, hidden: false }], // 普通标准题 100 分 (+5)
+        ]);
+        const standardScores = new Map<number, number>([
+            [104, 60],
+            [106, 100],
+        ]);
+        const approvedScratch = new Set<number>([101, 102, 103, 104, 105]);
+        const raw = calcCombinedProblemRaw(2, standardScores, approvedScratch, pmap);
+        // 101(+1) + 102(+4) + 104(+3) + 106(+5) = 13
+        assert.equal(raw, 13);
     });
 });

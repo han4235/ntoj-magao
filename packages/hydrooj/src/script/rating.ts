@@ -7,7 +7,7 @@ import { Counter } from '@hydrooj/utils';
 import { Context } from '../context';
 import { Tdoc, Udoc } from '../interface';
 import rating from '../lib/rating';
-import { calcProblemRpFromRaw, getProblemWeight, sumRpInfo } from '../lib/rpMath';
+import { calcCombinedProblemRaw, calcProblemRpFromRaw, getProblemWeight, ProblemRpEntry, sumRpInfo } from '../lib/rpMath';
 import { Logger } from '../logger';
 import { PRIV, STATUS } from '../model/builtin';
 import * as contest from '../model/contest';
@@ -19,6 +19,7 @@ import db from '../service/db';
 export const description = 'Calculate rp of a domain, or all domains';
 
 const logger = new Logger('script/rp');
+const SCRATCH_PROBLEM_SUBMISSION_COLL = 'dtoj_scratch_problem_submission';
 const LEVEL_DEBOUNCE_MS = 3000;
 const CONTEST_DEBOUNCE_MS = 3000;
 
@@ -40,6 +41,7 @@ export const RpTypes: Record<string, RpDef> = {
         async run(domainIds, udict, report) {
             const problems = await problem.getMulti('', { domainId: { $in: domainIds }, nAccept: { $gt: 0 }, hidden: false }).toArray();
             if (problems.length) await report({ message: `Found ${problems.length} problems in ${domainIds[0]}` });
+            const standardScored = new Map<string, number>();
             for (const pdoc of problems) {
                 const cursor = problem.getMultiStatus(
                     pdoc.domainId,
@@ -53,7 +55,38 @@ export const RpTypes: Record<string, RpDef> = {
                 const p = getProblemWeight(pdoc);
                 let psdoc;
                 while (psdoc = await cursor.next()) {
-                    udict[psdoc.uid] += min(psdoc.score, 100) * p;
+                    const effective = min(psdoc.score, 100);
+                    udict[psdoc.uid] += effective * p;
+                    standardScored.set(`${pdoc.domainId}:${psdoc.uid}:${pdoc.docId}`, effective);
+                }
+            }
+            // 合并 Scratch 作品题审核通过记录（按 domainId + uid + pid 去重，不要求 nAccept > 0）
+            const scratchApproved = await db.collection(SCRATCH_PROBLEM_SUBMISSION_COLL).aggregate<{
+                _id: { domainId: string; uid: number; pid: number };
+            }>([
+                { $match: { domainId: { $in: domainIds }, status: 'approved' } },
+                { $group: { _id: { domainId: '$domainId', uid: '$uid', pid: '$pid' } } },
+            ]).toArray();
+            if (scratchApproved.length) {
+                const scratchPids = [...new Set(scratchApproved.map((row) => Number(row._id.pid)).filter((pid) => Number.isSafeInteger(pid) && pid > 0))];
+                const scratchPdocs = scratchPids.length
+                    ? await problem.getMulti('', {
+                        domainId: { $in: domainIds },
+                        docId: { $in: scratchPids },
+                        hidden: false,
+                    }).project<{ domainId: string; docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
+                        domainId: 1, docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+                    }).toArray()
+                    : [];
+                const scratchPmap = new Map(scratchPdocs.map((pdoc) => [`${pdoc.domainId}:${pdoc.docId}`, pdoc]));
+                for (const row of scratchApproved) {
+                    const { domainId: did, uid, pid } = row._id;
+                    if (!Number.isSafeInteger(uid) || uid <= 1) continue;
+                    const pdoc = scratchPmap.get(`${did}:${pid}`);
+                    if (!pdoc || pdoc.owner === uid) continue;
+                    const prevScore = standardScored.get(`${did}:${uid}:${pid}`) || 0;
+                    if (prevScore >= 100) continue;
+                    udict[uid] += (100 - prevScore) * getProblemWeight(pdoc);
                 }
             }
             for (const key in udict) udict[key] = calcProblemRpFromRaw(udict[key]);
@@ -212,28 +245,38 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
     if (!domainId || !Number.isSafeInteger(uid) || uid <= 1) return null;
     const udoc = await UserModel.getById(domainId, uid);
     if (!udoc?.hasPriv(PRIV.PRIV_USER_PROFILE)) return null;
-    const psdocs = await problem.getMultiStatus(domainId, {
-        uid,
-        rid: { $ne: null },
-        score: { $gt: 0 },
-    }).project<{ docId: number; score?: number }>({ docId: 1, score: 1 }).toArray();
+    const [psdocs, approvedScratchRaw] = await Promise.all([
+        problem.getMultiStatus(domainId, {
+            uid,
+            rid: { $ne: null },
+            score: { $gt: 0 },
+        }).project<{ docId: number; score?: number }>({ docId: 1, score: 1 }).toArray(),
+        db.collection(SCRATCH_PROBLEM_SUBMISSION_COLL).distinct('pid', {
+            domainId,
+            uid,
+            status: 'approved',
+        }),
+    ]);
+    const standardScores = new Map<number, number>();
+    for (const psdoc of psdocs) {
+        const score = Number(psdoc.score) || 0;
+        if (score > 0) standardScores.set(psdoc.docId, score);
+    }
+    const approvedScratchPids = new Set<number>(
+        approvedScratchRaw.map((pid: any) => Number(pid)).filter((pid: number) => Number.isSafeInteger(pid) && pid > 0),
+    );
+    const allPids = [...new Set<number>([...standardScores.keys(), ...approvedScratchPids])];
     let raw = 0;
-    if (psdocs.length) {
-        const pids = psdocs.map((doc) => doc.docId);
+    if (allPids.length) {
         const pdocs = await problem.getMulti('', {
             domainId,
-            docId: { $in: pids },
-            nAccept: { $gt: 0 },
+            docId: { $in: allPids },
             hidden: false,
-        }).project<{ docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
-            docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+        }).project<ProblemRpEntry>({
+            docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1,
         }).toArray();
-        const pmap = new Map(pdocs.map((pdoc) => [pdoc.docId, pdoc]));
-        for (const psdoc of psdocs) {
-            const pdoc = pmap.get(psdoc.docId);
-            if (!pdoc || pdoc.owner === uid) continue;
-            raw += min(Number(psdoc.score) || 0, 100) * getProblemWeight(pdoc);
-        }
+        const pmap = new Map<number, ProblemRpEntry>(pdocs.map((pdoc) => [pdoc.docId, pdoc]));
+        raw = calcCombinedProblemRaw(uid, standardScores, approvedScratchPids, pmap);
     }
     const problemRp = calcProblemRpFromRaw(raw);
     await syncUsersRpPart(domainId, 'problem', new Map([[uid, problemRp]]));
@@ -343,6 +386,11 @@ export const apply = (ctx: Context) => {
     ctx.on('domain/user-rpdelta' as any, async (domainId: string, uid: number, rpdelta: number) => {
         syncUsersRpPart(domainId, 'delta', new Map([[uid, Number(rpdelta) || 0]])).catch((err) => {
             logger.warn('syncUsersRpPart delta(%s, %d) failed: %s', domainId, uid, err instanceof Error ? err.message : String(err));
+        });
+    });
+    ctx.on('problem/rp-recalc' as any, async (domainId: string, uid: number) => {
+        recalcUserProblemRp(domainId, uid).catch((err) => {
+            logger.warn('recalcUserProblemRp(%s, %d) failed: %s', domainId, uid, err instanceof Error ? err.message : String(err));
         });
     });
 };

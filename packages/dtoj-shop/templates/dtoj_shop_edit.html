@@ -184,11 +184,14 @@
             <label class="shop-field">AppSecret（京东联盟必填，折淘客留空）
               <input type="password" name="appSecret" value="" autocomplete="new-password" maxlength="200" placeholder="{% if hasAppSecret %}已配置，留空保持不变{% else %}请输入 AppSecret{% endif %}">
             </label>
-            <label class="shop-field">京东联盟 ID（折淘客京东/双源必填，仅淘宝可留空）
+            <label class="shop-field">京东联盟 ID（折淘客京东/双源必填，京东领券转链生效）
               <input name="unionId" value="{{ config.provider.unionId or '' }}" autocomplete="off" maxlength="64" placeholder="例如：2038930609">
             </label>
-            <label class="shop-field">推广位 PID（京东联盟可选）
-              <input name="pid" value="{{ config.provider.pid or '' }}" autocomplete="off" maxlength="120">
+            <label class="shop-field">淘宝授权 SID（淘宝领券转链可选，见折淘客授权管理）
+              <input name="taobaoSid" value="{{ config.provider.taobaoSid or '' }}" autocomplete="off" maxlength="64" placeholder="授权淘宝联盟后获取的数字 SID">
+            </label>
+            <label class="shop-field">推广位 PID（淘宝领券转链必填 mm_xxx，京东联盟可选）
+              <input name="pid" value="{{ config.provider.pid or '' }}" autocomplete="off" maxlength="120" placeholder="例如：mm_123456_789012_345678">
             </label>
             <label class="shop-field">每品类最多保留商品数（0 表示不限）
               <input type="number" name="maxItemsPerCategory" value="{{ config.provider.maxItemsPerCategory if config.provider.maxItemsPerCategory is defined else 12 }}" min="0" step="1">

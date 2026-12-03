@@ -125,8 +125,8 @@
                 <td>
                   <div><strong>{{ c.itemTitle }}</strong></div>
                   <div style="font-size:12px;margin:2px 0 6px;">¥{{ c.itemPrice }} · {% if c.itemPlatform == 'jd' %}京东{% else %}淘宝{% endif %}</div>
-                  <a class="shop-btn shop-btn--sm" href="{{ c.itemLink }}" target="_blank" rel="noopener noreferrer">
-                    去{% if c.itemPlatform == 'jd' %}京东{% else %}淘宝{% endif %}采购 ↗
+                  <a class="shop-btn shop-btn--sm" href="{{ url('dtoj_shop_go') }}?claimId={{ c._id }}" target="_blank" rel="noopener noreferrer">
+                    去{% if c.itemPlatform == 'jd' %}京东{% else %}淘宝{% endif %}领券采购 ↗
                   </a>
                 </td>
                 <td style="max-width:200px;word-break:break-word;">{{ c.studentNote or '—' }}</td>

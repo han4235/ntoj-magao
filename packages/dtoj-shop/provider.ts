@@ -12,6 +12,8 @@ export interface ProviderItem {
     image: string;
     link: string;
     category: string;
+    couponUrl?: string;
+    couponAmount?: number;
 }
 
 export interface FetchHotItemsParams {
@@ -430,6 +432,10 @@ function mapJdGoodsRows(list: any[], params: FetchHotItemsParams): ProviderItem[
         const link = normalizeLinkUrl(rawUrl || (row.skuId ? `https://item.jd.com/${encodeURIComponent(String(row.skuId))}.html` : ''));
         if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
         if (price < params.minPrice || price > params.maxPrice) continue;
+        const coupons = Array.isArray(row.couponInfo?.couponList) ? row.couponInfo.couponList : [];
+        const bestCoupon = coupons.find((c: any) => c?.isBest === 1 && c?.link) || coupons.find((c: any) => c?.link);
+        const couponUrl = bestCoupon?.link ? normalizeLinkUrl(String(bestCoupon.link)) : '';
+        const couponAmount = Number(bestCoupon?.discount ?? 0) || 0;
         items.push({
             externalId,
             platform: 'jd',
@@ -439,6 +445,8 @@ function mapJdGoodsRows(list: any[], params: FetchHotItemsParams): ProviderItem[
             image,
             link,
             category: params.keyword,
+            ...(couponUrl ? { couponUrl } : {}),
+            ...(couponAmount > 0 ? { couponAmount } : {}),
         });
     }
     return items;
@@ -788,6 +796,7 @@ function mapTaobaoRows(rows: any[], params: FetchHotItemsParams): ProviderItem[]
         const sales = Math.max(0, Math.floor(Number(row.volume ?? row.sellCount ?? 0) || 0));
         if (!externalId || !title || !image || !link || !Number.isFinite(price) || price <= 0) continue;
         if (price < params.minPrice || price > params.maxPrice) continue;
+        const couponAmount = Number(row.coupon_info_money ?? 0) || 0;
         out.push({
             externalId,
             platform: 'taobao',
@@ -797,6 +806,7 @@ function mapTaobaoRows(rows: any[], params: FetchHotItemsParams): ProviderItem[]
             image,
             link,
             category: params.keyword,
+            ...(couponAmount > 0 ? { couponAmount } : {}),
         });
     }
     return out;
@@ -1038,6 +1048,79 @@ export async function resetAndSyncShopProducts(
     options?: { manual?: boolean },
 ): Promise<{ synced: number; added: number; error?: string }> {
     return syncShopProducts(domainId, configInput, { reset: true, manual: options?.manual });
+}
+
+const PROMO_LINK_CACHE_TTL_MS = 10 * 60 * 1000;
+const promoLinkCache = new Map<string, { url: string; expiresAt: number }>();
+
+export async function resolveCouponPurchaseUrl(
+    provider: ShopProviderConfig,
+    item: { platform: ShopPlatform; externalId?: string; link: string; couponUrl?: string },
+): Promise<string> {
+    const fallback = normalizeLinkUrl(item.link);
+    if (!fallback || !provider.appKey) return fallback;
+
+    const cacheKey = `${item.platform}|${provider.unionId || ''}|${provider.taobaoSid || ''}|${provider.pid || ''}|${item.externalId || ''}|${fallback}|${item.couponUrl || ''}`;
+    const cached = promoLinkCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+        return cached.url;
+    }
+
+    try {
+        if (item.platform === 'jd' && provider.unionId) {
+            const qs = new URLSearchParams({
+                appkey: provider.appKey,
+                unionId: provider.unionId,
+                materialId: fallback,
+                chainType: '3',
+                ...(item.couponUrl ? { couponUrl: item.couponUrl } : {}),
+            }).toString();
+            const json = await fetchJsonWithTimeout(
+                `http://api.zhetaoke.com:20000/api/open_jing_union_open_promotion_byunionid_get.ashx?${qs}`,
+            );
+            const resp = json?.jd_union_open_promotion_byunionid_get_response
+                || json?.jd_union_open_promotion_byunionid_get_responce;
+            const rawResult = resp?.result;
+            if (rawResult) {
+                const parsed = typeof rawResult === 'string' ? JSON.parse(rawResult) : rawResult;
+                const url = normalizeLinkUrl(parsed?.data?.shortURL || parsed?.data?.clickURL);
+                if (url) {
+                    promoLinkCache.set(cacheKey, { url, expiresAt: Date.now() + PROMO_LINK_CACHE_TTL_MS });
+                    return url;
+                }
+            }
+        }
+
+        if (item.platform === 'taobao' && provider.taobaoSid && provider.pid && item.externalId) {
+            const qs = new URLSearchParams({
+                appkey: provider.appKey,
+                sid: provider.taobaoSid,
+                pid: provider.pid,
+                num_iid: item.externalId,
+                signurl: '5',
+            }).toString();
+            const json = await fetchJsonWithTimeout(
+                `https://api.zhetaoke.com:10001/api/open_gaoyongzhuanlian.ashx?${qs}`,
+            );
+            const tbkData = json?.tbk_privilege_get_response?.result?.data;
+            const contentItem = Array.isArray(json?.content) ? json.content[0] : null;
+            const url = normalizeLinkUrl(
+                tbkData?.coupon_click_url
+                || tbkData?.item_url
+                || contentItem?.coupon_click_url
+                || contentItem?.shorturl
+                || contentItem?.item_url,
+            );
+            if (url) {
+                promoLinkCache.set(cacheKey, { url, expiresAt: Date.now() + PROMO_LINK_CACHE_TTL_MS });
+                return url;
+            }
+        }
+    } catch {
+        // Fallback silently to original link on timeout/auth expiry
+    }
+
+    return fallback;
 }
 
 export function registerProductSyncJob(ctx: Context): void {

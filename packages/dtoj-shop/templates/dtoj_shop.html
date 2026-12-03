@@ -154,6 +154,11 @@
   }
   .shop-card__meta { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-top: auto; }
   .shop-card__price { font-size: 16px; font-weight: 800; color: #dc2626; font-variant-numeric: tabular-nums; }
+  .shop-card__coupon {
+    display: inline-block; margin-left: 4px; padding: 1px 5px; border-radius: 4px;
+    background: #fef2f2; border: 1px solid #fecaca; color: #dc2626; font-size: 10px; font-weight: 700;
+    vertical-align: middle;
+  }
   .shop-card__sales { font-size: 11px; color: var(--muted); }
   .shop-card__actions { display: flex; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line); align-items: center; }
   .shop-card__body > .shop-card__actions:nth-child(2) { margin-top: auto; }
@@ -429,13 +434,15 @@
                 <h3 class="shop-card__title" title="{{ item.title }}">{{ item.title }}</h3>
                 {% if showPriceInfo %}
                 <div class="shop-card__meta">
-                  <span class="shop-card__price">¥{{ item.price }}</span>
+                  <span>
+                    <span class="shop-card__price">¥{{ item.price }}</span>{% if item.couponAmount and item.couponAmount > 0 %}<span class="shop-card__coupon">券省¥{{ item.couponAmount }}</span>{% endif %}
+                  </span>
                   {% if item.salesText %}<span class="shop-card__sales">月销 {{ item.salesText }}</span>{% endif %}
                 </div>
                 {% endif %}
                 <div class="shop-card__actions">
                   {% if showPriceInfo and item.link %}
-                  <a class="shop-btn shop-btn--sm" href="{{ item.link }}" target="_blank" rel="noopener noreferrer">查看详情 ↗</a>
+                  <a class="shop-btn shop-btn--sm" href="{{ url('dtoj_shop_go') }}?itemId={{ item._id }}" target="_blank" rel="noopener noreferrer">{% if item.couponAmount and item.couponAmount > 0 %}领券查看 ↗{% else %}查看详情 ↗{% endif %}</a>
                   {% endif %}
                   {% if tier.claimAward %}
                   <button

@@ -26,6 +26,7 @@ export interface ShopProviderConfig {
     appSecret: string;
     pid?: string;
     unionId?: string;
+    taobaoSid?: string;
     enabled: boolean;
     maxItemsPerCategory?: number;
     lastSyncAt?: string;
@@ -37,6 +38,7 @@ export interface MaskedShopProviderConfig {
     appKey: string;
     pid?: string;
     unionId?: string;
+    taobaoSid?: string;
     enabled: boolean;
     maxItemsPerCategory?: number;
     lastSyncAt?: string;
@@ -197,6 +199,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
         appSecret: clip(rawProvider.appSecret, 256),
         pid: clip(rawProvider.pid, 128) || undefined,
         unionId: clip(rawProvider.unionId, 64) || undefined,
+        taobaoSid: clip(rawProvider.taobaoSid, 64) || undefined,
         enabled: Boolean(rawProvider.enabled) && type !== 'none',
         maxItemsPerCategory,
         lastSyncAt: clip(rawProvider.lastSyncAt, 64) || undefined,
@@ -223,6 +226,7 @@ export function maskProviderConfig(provider: ShopProviderConfig): MaskedShopProv
         appKey: provider.appKey,
         pid: provider.pid,
         unionId: provider.unionId,
+        taobaoSid: provider.taobaoSid,
         enabled: provider.enabled,
         maxItemsPerCategory: provider.maxItemsPerCategory,
         lastSyncAt: provider.lastSyncAt,

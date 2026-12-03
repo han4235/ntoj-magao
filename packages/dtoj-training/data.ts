@@ -219,9 +219,23 @@ export const chapterGespLevelMap: Record<string, GespLevelKey> = {
     二分图染色与匹配: '7',
 };
 
+// GESP Python 一级考纲涵盖的海龟绘图基础章节（精准对应 2026 CCF GESP Python 1 级海龟绘图要求）
+export const pythonGesp1TurtleChapters = [
+    '认识小海龟：前进与转向',
+    '抬笔落笔与坐标定位',
+    '画笔颜色、粗细与填色',
+    '圆形、弧线与简单组合画',
+    '循环画正多边形与五角星',
+] as const;
+
 // Python 适配章节名映射（独立存放，避免 dtoj-study/syllabus.ts 遍历 chapterGespLevelMap 时污染 C++ 考纲或产生重复章）
 export const pythonChapterGespLevelMap: Record<string, GespLevelKey> = {
     输入输出与格式化: '1',
+    '认识小海龟：前进与转向': '1',
+    抬笔落笔与坐标定位: '1',
+    '画笔颜色、粗细与填色': '1',
+    '圆形、弧线与简单组合画': '1',
+    循环画正多边形与五角星: '1',
     列表遍历与统计: '3',
     二维列表与矩阵: '4',
     字典与自定义结构: '4',

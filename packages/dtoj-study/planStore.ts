@@ -35,6 +35,8 @@ import {
     formatDateInput,
     formatExamLevelLabel,
     formatPlanBadge,
+    isPythonGesp1TurtleChapter,
+    PYTHON_GESP1_TURTLE_CHAPTERS,
     resolveScratchStageKey,
     sanitizePlanInput,
 } from './syllabus';
@@ -506,18 +508,18 @@ export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<R
             }
         } else if (lang === 'python') {
             const pythonTask = String((tdoc as any)?.dtoj?.pythonTask || '').trim().toLowerCase();
-            if (!/理论|初赛|复赛|考试训练|海龟|Turtle/i.test(title) && pythonTask !== 'teach') {
+            if (!/理论|初赛|复赛|考试训练/i.test(title) && pythonTask !== 'teach') {
                 for (let i = 0; i < dag.length; i += 1) {
                     const node = dag[i];
                     const pids = Array.isArray(node?.pids)
                         ? [...new Set(node.pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0))]
                         : [];
                     if (!pids.length) continue;
-                    const lv = chapterGespLevel(node?.title || '');
+                    const chTitle = String(node?.title || '').trim();
+                    const lv = chapterGespLevel(chTitle) || (isPythonGesp1TurtleChapter(chTitle) ? '1' : '');
                     if (!lv || lv === 'adv') continue;
                     const bucket = pyChapters.get(lv);
                     if (!bucket) continue;
-                    const chTitle = String(node?.title || '').trim();
                     bucket.push({
                         key: `${cid}:${i + 1}`,
                         trainingId: cid,
@@ -605,7 +607,18 @@ export async function buildRoadmapCatalogByLanguage(domainId: string): Promise<R
     }
     for (const lv of pythonGespLevels) {
         const cn = gespLevelCnMap[lv] || lv;
-        const pCh = pyChapters.get(lv) || [];
+        const rawPCh = pyChapters.get(lv) || [];
+        const pCh = lv === '1'
+            ? rawPCh.slice().sort((a, b) => {
+                const aIdx = PYTHON_GESP1_TURTLE_CHAPTERS.indexOf(stripChapterOrderPrefix(a.chapterTitle));
+                const bIdx = PYTHON_GESP1_TURTLE_CHAPTERS.indexOf(stripChapterOrderPrefix(b.chapterTitle));
+                const aIsTurtle = aIdx !== -1;
+                const bIsTurtle = bIdx !== -1;
+                if (aIsTurtle !== bIsTurtle) return aIsTurtle ? 1 : -1;
+                if (aIsTurtle && bIsTurtle) return aIdx - bIdx;
+                return 0;
+            })
+            : rawPCh;
         const pTh = sortTheoryCourses(pyTheory.get(lv) || []);
         python[lv] = {
             level: lv,

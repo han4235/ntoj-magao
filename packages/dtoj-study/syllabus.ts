@@ -95,6 +95,23 @@ const PYTHON_GESP_RENAME: Record<string, string> = {
     STL容器: 'Python常用容器',
 };
 
+/** Python GESP 1 级海龟绘图标准考纲章节（按教学顺序紧随原 6 个基础语法章之后） */
+export const PYTHON_GESP1_TURTLE_CHAPTERS: readonly string[] = [
+    '认识小海龟：前进与转向',
+    '抬笔落笔与坐标定位',
+    '画笔颜色、粗细与填色',
+    '圆形、弧线与简单组合画',
+    '循环画正多边形与五角星',
+];
+
+const PYTHON_GESP1_TURTLE_CHAPTER_SET = new Set<string>(PYTHON_GESP1_TURTLE_CHAPTERS);
+
+/** 判断章节标题是否为 Python GESP 1 级官方海龟绘图章节 */
+export function isPythonGesp1TurtleChapter(title: string): boolean {
+    const cleaned = stripChapterPrefix(title) || String(title || '').trim();
+    return PYTHON_GESP1_TURTLE_CHAPTER_SET.has(cleaned);
+}
+
 /** 精排章节语义表（覆盖 GESP 1~8 级高频核心章节，避免同族章节误判） */
 const CHAPTER_SEMANTICS: Record<string, { tagFamilies: string[]; keywords: string[] }> = {
     // GESP 1
@@ -105,6 +122,27 @@ const CHAPTER_SEMANTICS: Record<string, { tagFamilies: string[]; keywords: strin
     多分支与复合条件: { tagFamilies: ['basic'], keywords: ['多分支与复合条件', '多分支', 'switch', '复合条件', '逻辑运算'] },
     循环累加与最值: { tagFamilies: ['basic'], keywords: ['循环累加与最值', '单层循环', '循环结构', '累加', '最值'] },
     循环控制与规律: { tagFamilies: ['basic', 'enumerate'], keywords: ['循环控制与规律', '循环控制', 'break', 'continue', '找规律'] },
+    // GESP 1 Python 海龟绘图（仅归属 Python GESP 1 级）
+    '认识小海龟：前进与转向': {
+        tagFamilies: ['basic'],
+        keywords: ['认识小海龟：前进与转向', 'turtle', '海龟', '海龟绘图', 'Turtle指令与图形绘制', '前进', '后退', '转向', 'forward', 'backward', 'left', 'right', 'setheading', 'seth'],
+    },
+    抬笔落笔与坐标定位: {
+        tagFamilies: ['basic'],
+        keywords: ['抬笔落笔与坐标定位', 'turtle', '海龟', '海龟绘图', 'Turtle指令与图形绘制', '抬笔', '落笔', 'penup', 'pendown', 'goto', 'setpos', 'home', '坐标'],
+    },
+    '画笔颜色、粗细与填色': {
+        tagFamilies: ['basic'],
+        keywords: ['画笔颜色、粗细与填色', 'turtle', '海龟', '海龟绘图', 'Turtle指令与图形绘制', '画笔颜色', 'pencolor', 'fillcolor', 'color', 'pensize', 'width', '粗细', '填色', 'begin_fill', 'end_fill'],
+    },
+    '圆形、弧线与简单组合画': {
+        tagFamilies: ['basic', 'enumerate'],
+        keywords: ['圆形、弧线与简单组合画', 'turtle', '海龟', '海龟绘图', 'Turtle指令与图形绘制', 'circle', 'dot', '圆形', '画圆', '弧线', '组合画'],
+    },
+    循环画正多边形与五角星: {
+        tagFamilies: ['basic', 'enumerate'],
+        keywords: ['循环画正多边形与五角星', 'turtle', '海龟', '海龟绘图', 'Turtle指令与图形绘制', '正多边形', '多边形', '五角星', '循环画', '外角'],
+    },
     // GESP 2
     嵌套循环: { tagFamilies: ['basic'], keywords: ['嵌套循环', '多重循环', '二重循环'] },
     图形输出: { tagFamilies: ['basic', 'enumerate'], keywords: ['图形输出', '打印图形', '图案', '字符画'] },
@@ -830,6 +868,19 @@ function buildGespCodeSpecs(language: StudyLanguage, examLevel: string): Syllabu
             keywords: sem.keywords,
         }));
     }
+    if (language === 'python' && examLevel === '1') {
+        for (const turtleName of PYTHON_GESP1_TURTLE_CHAPTERS) {
+            const sem = inferChapterSemantics(turtleName);
+            specs.push(toSpec({
+                key: `gesp:1:${turtleName}`,
+                name: turtleName,
+                kind: 'code',
+                isHotspot: false,
+                tagFamilies: sem.tagFamilies,
+                keywords: sem.keywords,
+            }));
+        }
+    }
     return specs;
 }
 
@@ -1480,6 +1531,8 @@ function scoreProblemForChapterStrict(ps: PreparedSpec, pdoc: any): number {
     return 0;
 }
 
+const TURTLE_GENERIC_KEYWORDS = new Set(['turtle', '海龟', '海龟绘图', 'turtle指令与图形绘制']);
+
 function matchItemToSpecKeys(
     prepared: PreparedSpec[],
     item: {
@@ -1492,41 +1545,58 @@ function matchItemToSpecKeys(
     },
 ): string[] {
     const strongKeys: string[] = [];
+    const specificTurtleKeys: string[] = [];
+    const genericTurtleKeys: string[] = [];
     const familyKeys: string[] = [];
     const normTags = item.tags.map(normalizeText).filter(Boolean);
     const normTitle = normalizeText(item.title);
     const normTopic = normalizeText(item.theoryTopic);
+    const itemHasTurtle = normTags.some((t) => /turtle|海龟/i.test(t)) || /turtle|海龟/i.test(normTitle);
 
     for (const ps of prepared) {
         if (item.pid > 0 && ps.pidSet.has(item.pid)) {
             strongKeys.push(ps.spec.key);
             continue;
         }
-        if (ps.spec.kind !== item.kind) continue;
+        const isTurtleChapter = ps.normKeywords.includes('turtle') || ps.normKeywords.includes('海龟');
+        const isTurtleCrossKind = item.kind === 'theory'
+            && ps.spec.kind === 'code'
+            && itemHasTurtle
+            && isTurtleChapter;
+        if (ps.spec.kind !== item.kind && !isTurtleCrossKind) continue;
 
         let strongHit = false;
+        let specificTurtleHit = false;
         if (normTopic && ps.normKeywords.includes(normTopic)) {
             strongHit = true;
+            if (isTurtleChapter && !TURTLE_GENERIC_KEYWORDS.has(normTopic)) specificTurtleHit = true;
         }
         if (!strongHit && ps.normName && (normTags.some((t) => t === ps.normName) || (ps.normName.length >= 2 && normTitle.includes(ps.normName)))) {
             strongHit = true;
+            if (isTurtleChapter) specificTurtleHit = true;
         }
-        if (!strongHit) {
+        if (!strongHit || (isTurtleChapter && !specificTurtleHit)) {
             for (const kw of ps.normKeywords) {
-                if (normTags.some((t) => t === kw || (kw.length >= 2 && t.includes(kw)))) {
-                    strongHit = true;
+                const matched = normTags.some((t) => t === kw || (kw.length >= 2 && t.includes(kw)))
+                    || (kw.length >= 2 && normTitle.includes(kw));
+                if (!matched) continue;
+                strongHit = true;
+                if (isTurtleChapter && !TURTLE_GENERIC_KEYWORDS.has(kw)) {
+                    specificTurtleHit = true;
                     break;
                 }
-                if (kw.length >= 2 && normTitle.includes(kw)) {
-                    strongHit = true;
-                    break;
-                }
+                if (!isTurtleChapter) break;
             }
         }
 
         if (strongHit) {
-            strongKeys.push(ps.spec.key);
-        } else {
+            if (isTurtleChapter) {
+                if (specificTurtleHit) specificTurtleKeys.push(ps.spec.key);
+                else genericTurtleKeys.push(ps.spec.key);
+            } else {
+                strongKeys.push(ps.spec.key);
+            }
+        } else if (!isTurtleCrossKind) {
             // 严禁仅靠 basic / enumerate 这类宽泛大类把无关错题误归入具体考纲章节（如「图形输出」「嵌套循环」）
             const specificChapterFamilies = [...ps.familySet].filter((f) => !BROAD_TAG_FAMILIES.has(f));
             if (
@@ -1539,7 +1609,9 @@ function matchItemToSpecKeys(
         }
     }
 
-    return strongKeys.length > 0 ? strongKeys : familyKeys;
+    const turtleKeys = specificTurtleKeys.length > 0 ? specificTurtleKeys : genericTurtleKeys;
+    const allStrongKeys = [...strongKeys, ...turtleKeys];
+    return allStrongKeys.length > 0 ? allStrongKeys : familyKeys;
 }
 
 /** 10. 计算考纲章节覆盖与掌握矩阵 */

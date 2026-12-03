@@ -8,7 +8,8 @@ import {
     buildChapterHotspots, chapterGespLevel, ChapterHotspotRow, chapterScratchStage, classifyOfficialExamKey,
     courseGespSummary, courseKinds, courseScratchSummary, difficultyDisplay, directionBucket, directions,
     ExamBadge, gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
-    isGespHotspotChapter, listed, markOf, noteOf, officialExamBadges, pythonCourseTopics, pythonLearningStages,
+    isGespHotspotChapter, listed, markOf, noteOf, officialExamBadges, pythonCourseTopics,
+    pythonGesp1TurtleChapters, pythonLearningStages,
     scratchCourseTopics, scratchLearningStages, ScratchStageKey, scratchStageKeys, scratchStageSpecs,
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
@@ -255,8 +256,21 @@ function supportsGespRoadmap(language: TrainingLanguage): boolean {
 }
 
 function isPythonNonGespCourse(tdoc: any): boolean {
-    if (normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc) === 'teach') return true;
+    const task = normalizePythonTask(tdoc?.dtoj?.pythonTask, tdoc);
+    if (task === 'teach') return true;
+    if (task === 'turtle') return false;
     return /海龟|Turtle/i.test(String(tdoc?.title || ''));
+}
+
+function pythonGesp1TurtleOrder(title: string): number {
+    const raw = String(title || '').trim();
+    const direct = (pythonGesp1TurtleChapters as readonly string[]).indexOf(raw);
+    if (direct >= 0) return direct;
+    const stripped = raw
+        .replace(/^第[^章]+章\s*/, '')
+        .replace(/^\d+[.、\s]+/, '')
+        .trim();
+    return (pythonGesp1TurtleChapters as readonly string[]).indexOf(stripped);
 }
 
 function courseGespSummaryFor(tdoc: any, language: TrainingLanguage) {
@@ -696,7 +710,18 @@ class DtojTrainingHandler extends DtojDataHandler {
             }
             gespRoadmap = roadmapLevels.map((lv) => {
                 const cn = gespLevelCnMap[lv];
-                const rawChapters = roadmapChaptersByLevel.get(lv) || [];
+                const rawChapters = (roadmapChaptersByLevel.get(lv) || []).slice();
+                if (language === 'python' && lv === '1') {
+                    rawChapters.sort((a, b) => {
+                        const oa = pythonGesp1TurtleOrder(a.chapterTitle);
+                        const ob = pythonGesp1TurtleOrder(b.chapterTitle);
+                        const aTurtle = oa >= 0;
+                        const bTurtle = ob >= 0;
+                        if (aTurtle !== bTurtle) return aTurtle ? 1 : -1;
+                        if (aTurtle && bTurtle) return oa - ob;
+                        return 0;
+                    });
+                }
                 const chapters = rawChapters.map((ch) => {
                     const total = ch.pids.length;
                     const done = loggedIn ? ch.pids.filter((pid) => acPidSet.has(pid)).length : 0;

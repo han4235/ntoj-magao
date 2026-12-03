@@ -443,6 +443,103 @@ describe('buildSyllabusSpec & presets', () => {
         assert.equal(stage3Theory.length, 1);
         assert.ok(stage3Theory[0].name.includes('三级理论'));
     });
+
+    it('appends 5 Python GESP 1 Turtle chapters without polluting C++ GESP 1 or Scratch', () => {
+        const expectedTurtleChapters = [
+            '认识小海龟：前进与转向',
+            '抬笔落笔与坐标定位',
+            '画笔颜色、粗细与填色',
+            '圆形、弧线与简单组合画',
+            '循环画正多边形与五角星',
+        ];
+
+        const pyGesp1Code = buildSyllabusSpec({
+            language: 'python',
+            examTrack: 'GESP',
+            examLevel: '1',
+            examScope: 'code',
+        });
+        assert.equal(pyGesp1Code.length, 11);
+        assert.deepEqual(
+            pyGesp1Code.map((s) => s.name),
+            [
+                '变量与算术运算',
+                '输入输出与格式化',
+                '基础条件判断',
+                '多分支与复合条件',
+                '循环累加与最值',
+                '循环控制与规律',
+                ...expectedTurtleChapters,
+            ],
+        );
+        for (const spec of pyGesp1Code.slice(6)) {
+            assert.equal(spec.kind, 'code');
+            assert.equal(spec.isHotspot, false);
+            assert.ok(spec.keywords.includes('Turtle指令与图形绘制'));
+        }
+
+        // C++ GESP 1 级严格保持原 6 个 code 章节（不受海龟章节污染）
+        const cppGesp1Code = buildSyllabusSpec({
+            language: 'cpp',
+            examTrack: 'GESP',
+            examLevel: '1',
+            examScope: 'code',
+        });
+        assert.equal(cppGesp1Code.length, 6);
+        assert.deepEqual(
+            cppGesp1Code.map((s) => s.name),
+            [
+                '变量与算术运算',
+                '格式化输入输出',
+                '基础条件判断',
+                '多分支与复合条件',
+                '循环累加与最值',
+                '循环控制与规律',
+            ],
+        );
+
+        // Scratch GESP 1 级保持原有 4 章不变
+        const scratchGesp1Code = buildSyllabusSpec({
+            language: 'scratch',
+            examTrack: 'GESP',
+            examLevel: '1',
+            examScope: 'code',
+        });
+        assert.equal(scratchGesp1Code.length, 4);
+        assert.ok(scratchGesp1Code.every((s) => !expectedTurtleChapters.includes(s.name)));
+
+        // 路线图精确勾选模式可正确解析海龟课程章节的直达 URL 与题量
+        const turtleCourseId = '65d1b2c3d4e5f60718293a4b';
+        const roadmapSpecs = buildSyllabusSpec(
+            {
+                language: 'python',
+                examTrack: 'GESP',
+                examLevel: '1',
+                examScope: 'code',
+                linkedRoadmapChapters: [`${turtleCourseId}:1`, `${turtleCourseId}:4`],
+            },
+            [
+                {
+                    docId: turtleCourseId,
+                    title: 'Python 海龟绘图 GESP 1级精讲',
+                    dag: [
+                        { title: '1. 认识小海龟：前进与转向', pids: [7101, 7102] },
+                        { title: '2. 抬笔落笔与坐标定位', pids: [7103] },
+                        { title: '3. 画笔颜色、粗细与填色', pids: [7104] },
+                        { title: '4. 圆形、弧线与简单组合画', pids: [7105, 7106, 7107] },
+                    ],
+                },
+            ],
+        );
+        assert.equal(roadmapSpecs.length, 2);
+        assert.equal(roadmapSpecs[0].name, '1. 认识小海龟：前进与转向');
+        assert.equal(roadmapSpecs[0].isHotspot, false);
+        assert.deepEqual(roadmapSpecs[0].trainingPids, [7101, 7102]);
+        assert.ok(roadmapSpecs[0].roadmapUrl?.includes(`/training/${turtleCourseId}`) && roadmapSpecs[0].roadmapUrl?.includes('gesp=1#chapter-1'));
+        assert.equal(roadmapSpecs[1].name, '4. 圆形、弧线与简单组合画');
+        assert.deepEqual(roadmapSpecs[1].trainingPids, [7105, 7106, 7107]);
+        assert.ok(roadmapSpecs[1].roadmapUrl?.includes('gesp=1#chapter-4'));
+    });
 });
 
 describe('computeWeeklyQuotaProgress', () => {
@@ -633,6 +730,103 @@ describe('computeSyllabusMatrix', () => {
         assert.ok(bucketRow);
         assert.equal(structRow!.solvedCount, 1);
         assert.equal(bucketRow!.solvedCount, 0);
+    });
+
+    it('maps GESP Python 1 Turtle theory mistakes to Turtle chapters without bleeding into non-Turtle theory', () => {
+        const pyGesp1Specs = buildSyllabusSpec({
+            language: 'python',
+            examTrack: 'GESP',
+            examLevel: '1',
+            examScope: 'both',
+        });
+
+        const turtleGenericProb = makeProblem(3001, {
+            title: 'GESP Python 1级海龟绘图理论真题',
+            tag: ['GESP', 'GESP Python 1级', '理论专项', 'Turtle指令与图形绘制'],
+            config: "type: objective\nanswers:\n  '1': ['A', 2]",
+        });
+        const turtleCircleProb = makeProblem(3002, {
+            title: 'turtle.circle 绘制圆形与弧线',
+            tag: ['GESP', 'GESP Python 1级', '理论专项', 'Turtle指令与图形绘制'],
+            config: "type: objective\nanswers:\n  '1': ['B', 2]",
+        });
+        const nonTurtleLoopProb = makeProblem(3003, {
+            title: 'GESP Python 1级循环结构真题',
+            tag: ['GESP', 'GESP Python 1级', '理论专项', '循环结构与程序跟踪'],
+            config: "type: objective\nanswers:\n  '1': ['C', 2]",
+        });
+
+        const genericMistake = makeMistake({
+            _id: 'tm1' as any,
+            kind: 'objective',
+            pid: 3001,
+            subKey: '1',
+            questionNumber: 1,
+            status: 'unmastered',
+            tagFamilies: ['basic'],
+        });
+        const circleMistake = makeMistake({
+            _id: 'tm2' as any,
+            kind: 'objective',
+            pid: 3002,
+            subKey: '1',
+            questionNumber: 1,
+            status: 'unmastered',
+            tagFamilies: ['basic'],
+        });
+        const loopMistake = makeMistake({
+            _id: 'tm3' as any,
+            kind: 'objective',
+            pid: 3003,
+            subKey: '1',
+            questionNumber: 1,
+            status: 'unmastered',
+            theoryTopic: 'loops',
+            tagFamilies: ['basic'],
+        });
+
+        // 泛化 Turtle 标签理论错题应命中海龟章节，不误入循环理论专题
+        const genericMatrix = computeSyllabusMatrix({
+            specs: pyGesp1Specs,
+            solvedPdocs: [],
+            activeMistakes: [genericMistake],
+            focusChapters: [],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId: { 3001: turtleGenericProb },
+        });
+        const turtleChapterNames = [
+            '认识小海龟：前进与转向',
+            '抬笔落笔与坐标定位',
+            '画笔颜色、粗细与填色',
+            '圆形、弧线与简单组合画',
+            '循环画正多边形与五角星',
+        ];
+        const hitTurtleRows = genericMatrix.chapters.filter((c) => turtleChapterNames.includes(c.name) && c.mistakeCount > 0);
+        assert.ok(hitTurtleRows.length > 0, 'Turtle theory mistake should hit at least one Turtle chapter');
+        const loopsTheoryInGeneric = genericMatrix.chapters.find((c) => c.name === '循环结构与程序跟踪');
+        assert.equal(loopsTheoryInGeneric?.mistakeCount, 0);
+
+        // 带细分考点（circle/圆形/弧线）的 Turtle 理论错题应精准命中「圆形、弧线与简单组合画」
+        const specificMatrix = computeSyllabusMatrix({
+            specs: pyGesp1Specs,
+            solvedPdocs: [],
+            activeMistakes: [circleMistake, loopMistake],
+            focusChapters: [],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (p) => `/p/${p.pid}`,
+            pdictByDocId: { 3002: turtleCircleProb, 3003: nonTurtleLoopProb },
+        });
+        const circleRow = specificMatrix.chapters.find((c) => c.name === '圆形、弧线与简单组合画');
+        const penupRow = specificMatrix.chapters.find((c) => c.name === '抬笔落笔与坐标定位');
+        const polygonRow = specificMatrix.chapters.find((c) => c.name === '循环画正多边形与五角星');
+        const loopsTheoryRow = specificMatrix.chapters.find((c) => c.name === '循环结构与程序跟踪');
+        assert.equal(circleRow?.mistakeCount, 1);
+        assert.equal(penupRow?.mistakeCount, 0);
+        assert.equal(polygonRow?.mistakeCount, 0);
+        assert.equal(loopsTheoryRow?.mistakeCount, 1);
     });
 });
 

@@ -33,6 +33,39 @@ const UNLIMITED_FETCH_LIMIT = 100;
 
 const BOOK_BLOCK_RE = /(教辅|练习册|同步练习|口算|应用题|试卷|测试卷|真题卷|黄冈|五三|53天天练|必刷题|实验班|学霸笔记|字帖|描红|控笔|练字|教材全解|课堂笔记|寒假作业|暑假作业|默写|0到3岁|0-3岁|1-3岁|0-6岁|2-4岁|3-6岁|一岁|二岁|三岁|早教|蒙氏|启蒙绘本|幼儿美绘本|点读版|撕不烂|翻翻书|洞洞书|触摸书|认知卡|识字卡|宝宝|婴幼儿|婴儿|新生儿|幼儿园小班|学前班|DeepSeek|ChatGPT|AI绘画|零基础学AI|少年学AI|从入门到精通|Python编程|C\+\+|Java编程|C语言|算法竞赛|编程入门|考公|公务员|考研|雅思|托福|四六级|会计|注会|法考|一建|二建|驾考|炒股|理财|股票|基金|职场|情商|口才|人性的弱点|鬼谷子|厚黑学|成功学|狼道|羊皮卷|赚钱|副业|耽美|腐漫|霸总|总裁|甜宠|言情|后宫|恐怖|惊悚|灵异|鬼故事|成人|18禁)/i;
 
+const TOY_BLOCK_RE = /(非卖品|不可售|仅展示|空盒|展示盒|亚克力展示|防尘罩|保护套|保护壳|娃衣|手机壳|贴膜|数据线|充电宝|保温杯|水杯|马克杯|水壶|吸管杯|毛巾|浴巾|袜子|拖鞋|睡衣|短袖|T恤|卫衣|书包|雨伞|抱枕套|被套|床单|新生儿|婴幼儿|婴儿|宝宝|摇铃|牙胶|爬行垫|学步|奶瓶|健身架|0到3岁|0-3岁|1-3岁)/i;
+
+const TOY_CATEGORY_QUERIES = [
+    // 顶流潮玩 IP 盲盒 / 公仔
+    '泡泡玛特盲盒',
+    '吉伊卡哇公仔',
+    '蜡笔小新盲盒',
+    '三丽鸥公仔',
+    '名创优品公仔',
+    '宝可梦手办',
+    // 大牌拼装 & 科技益智
+    '乐高积木',
+    '我的世界积木',
+    '布鲁可积木人',
+    '高达拼装模型',
+    '计客华容道',
+    '若客3D拼装',
+    '磁力魔方',
+    // 桌游 & 学生爆款卡牌 / 解压 / 手账
+    '三国杀桌游',
+    '小马宝莉卡游',
+    '蛋仔派对盲盒',
+    '捏捏乐解压',
+    '咕卡手账',
+];
+
+function applyToySalesFloor(items: ProviderItem[], minSales = 50): ProviderItem[] {
+    const hot = items.filter((it) => it.sales >= minSales);
+    if (hot.length) return hot;
+    const warm = items.filter((it) => it.sales >= 10);
+    return warm.length ? warm : items;
+}
+
 const BOOK_CATEGORY_QUERIES = [
     // 近代名家经典小说与散文
     '鲁迅散文小说',
@@ -287,9 +320,9 @@ function matchesJdTaxonomy(keyword: string, row: any): boolean {
 
     if (kw === '益智潮玩') {
         if (cid1 === '母婴' || BLOCKED_CID1_NAMES.has(cid1)) return false;
-        if (/新生儿|婴幼儿|婴儿|宝宝|摇铃|牙胶|爬行垫|学步|奶瓶|健身架/.test(titleAndCid)) return false;
+        if (TOY_BLOCK_RE.test(titleAndCid)) return false;
         if (cid1 === '玩具乐器') return true;
-        return /潮玩|盲盒|手办|动漫周边|桌游|魔方|积木|拼装模型|毛绒|公仔|玩偶|咕卡|手账|手帐|手工|DIY|贴纸|三丽鸥|库洛米/i.test(titleAndCid);
+        return /潮玩|盲盒|手办|动漫周边|桌游|魔方|积木|拼装模型|毛绒|公仔|玩偶|咕卡|手账|手帐|手工|DIY|贴纸|三丽鸥|库洛米|泡泡玛特|吉伊卡哇|卡游|宝可梦|蛋仔|捏捏乐/i.test(titleAndCid);
     }
 
     if (kw === '运动户外') {
@@ -326,6 +359,7 @@ export function isBlacklistedText(text: string, category?: string): boolean {
     const s = String(text || '');
     if (K12_BLACKLIST_RE.test(s)) return true;
     if (category === '图书读物' && BOOK_BLOCK_RE.test(s)) return true;
+    if (category === '益智潮玩' && TOY_BLOCK_RE.test(s)) return true;
     return false;
 }
 
@@ -603,7 +637,7 @@ export class JdUnionProvider implements ShopProductProvider {
 const ZHETAOKE_CATEGORY_QUERIES: Record<string, string[]> = {
     图书读物: BOOK_CATEGORY_QUERIES,
     运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
-    益智潮玩: ['拼装积木', '磁力魔方', '盲盒手办', '毛绒公仔', '三丽鸥公仔', '咕卡手账', '拼图'],
+    益智潮玩: TOY_CATEGORY_QUERIES,
 };
 
 export class ZhetaokeJdProvider implements ShopProductProvider {
@@ -686,7 +720,8 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
                 if (rows.length < pageSize) break;
             }
             const mapped = mapJdGoodsRows(kwRows, params).sort((a, b) => b.sales - a.sales);
-            rawBuckets[idx] = dedupeItemsKeepCheapest(mapped, kw);
+            const filtered = kw === '益智潮玩' ? applyToySalesFloor(mapped, 50) : mapped;
+            rawBuckets[idx] = dedupeItemsKeepCheapest(filtered, kw);
         });
 
         const buckets = rawBuckets.filter((b) => Array.isArray(b) && b.length > 0);
@@ -699,7 +734,7 @@ const ZHETAOKE_TAOBAO_CATEGORY_QUERIES: Record<string, string[]> = {
     外设数码: ['机械键盘', '无线鼠标', '蓝牙耳机', '护眼台灯'],
     图书读物: BOOK_CATEGORY_QUERIES,
     文具水杯: ['学生文具礼盒', '保温杯', '笔袋', '中性笔'],
-    益智潮玩: ['拼装积木', '磁力魔方', '盲盒手办', '毛绒公仔', '三丽鸥公仔', '咕卡手账', '拼图'],
+    益智潮玩: TOY_CATEGORY_QUERIES,
     运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
     休闲零食: ['零食大礼包', '薯片', '魔芋爽', '饼干', '坚果'],
 };
@@ -723,7 +758,7 @@ function matchesTaobaoTaxonomy(keyword: string, row: any): boolean {
     } else if (kw === '文具水杯') {
         if (/打印纸|复印纸|收银纸|热敏纸|酒具|电热水壶|烧水壶|养生壶|茶具|咖啡|一次性/.test(text)) return false;
     } else if (kw === '益智潮玩') {
-        if (TAOBAO_INFANT_RE.test(text)) return false;
+        if (TAOBAO_INFANT_RE.test(text) || TOY_BLOCK_RE.test(text)) return false;
     } else if (kw === '运动户外') {
         if (TAOBAO_SPORTS_APPAREL_RE.test(text) || TAOBAO_INFANT_RE.test(text)) return false;
     } else if (kw === '休闲零食') {
@@ -839,7 +874,8 @@ export class ZhetaokeTaobaoProvider implements ShopProductProvider {
                 if (rows.length < pageSize) break;
             }
             const mapped = mapTaobaoRows(kwRows, params).sort((a, b) => b.sales - a.sales);
-            rawBuckets[idx] = dedupeItemsKeepCheapest(mapped, kw);
+            const filtered = kw === '益智潮玩' ? applyToySalesFloor(mapped, 50) : mapped;
+            rawBuckets[idx] = dedupeItemsKeepCheapest(filtered, kw);
         });
 
         const buckets = rawBuckets.filter((b) => Array.isArray(b) && b.length > 0);

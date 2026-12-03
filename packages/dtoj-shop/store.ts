@@ -20,6 +20,8 @@ export interface ShopItemDoc {
     sales?: number;
     image: string;
     link: string;
+    couponUrl?: string;
+    couponAmount?: number;
     createdAt?: Date;
     syncedAt: Date;
 }
@@ -53,6 +55,8 @@ export interface ApiShopItemInput {
     image: string;
     link: string;
     category: string;
+    couponUrl?: string;
+    couponAmount?: number;
 }
 
 export interface ShopClaimItemSnapshot {
@@ -221,6 +225,24 @@ export async function hasNewShopItems(domainId: string, withinHours = 48): Promi
     return Boolean(doc);
 }
 
+export async function getShopItemById(domainId: string, itemId: string): Promise<ShopItemDoc | null> {
+    await ensureIndexes();
+    if (!ObjectId.isValid(itemId)) return null;
+    return db.collection(ITEMS_COLL).findOne({
+        domainId,
+        _id: new ObjectId(itemId),
+    }) as Promise<ShopItemDoc | null>;
+}
+
+export async function getShopClaimById(domainId: string, claimId: string): Promise<ShopClaimDoc | null> {
+    await ensureIndexes();
+    if (!ObjectId.isValid(claimId)) return null;
+    return db.collection(CLAIMS_COLL).findOne({
+        domainId,
+        _id: new ObjectId(claimId),
+    }) as Promise<ShopClaimDoc | null>;
+}
+
 export async function listShopItems(domainId: string, filter: ShopItemFilter = {}): Promise<ShopItemDoc[]> {
     await ensureIndexes();
     await migrateLegacyShopItems(domainId);
@@ -327,6 +349,11 @@ export async function upsertApiItems(
             : 0;
         if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
 
+        const couponUrl = item.couponUrl ? httpUrl(item.couponUrl) : '';
+        const couponAmount = Number.isFinite(Number(item.couponAmount)) && Number(item.couponAmount) > 0
+            ? Math.round(Number(item.couponAmount) * 100) / 100
+            : 0;
+
         const res = await db.collection(ITEMS_COLL).updateOne(
             { domainId, tierId, category, source: 'api', externalId },
             {
@@ -337,6 +364,8 @@ export async function upsertApiItems(
                     sales,
                     image,
                     link,
+                    ...(couponUrl ? { couponUrl } : {}),
+                    ...(couponAmount > 0 ? { couponAmount } : {}),
                     syncedAt: now,
                 },
                 $setOnInsert: {

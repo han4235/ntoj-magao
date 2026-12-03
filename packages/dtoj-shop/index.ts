@@ -26,11 +26,18 @@ import {
     type ShopAwardDoc,
     type ShopAwardStatus,
 } from './monthly';
-import { registerProductSyncJob, resetAndSyncShopProducts, syncShopProducts } from './provider';
+import {
+    registerProductSyncJob,
+    resetAndSyncShopProducts,
+    resolveCouponPurchaseUrl,
+    syncShopProducts,
+} from './provider';
 import {
     cancelUserPendingClaim,
     createClaim,
     deleteShopItem,
+    getShopClaimById,
+    getShopItemById,
     hasNewShopItems,
     listDomainClaims,
     listShopItems,
@@ -529,6 +536,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                         appSecret: rawSecret || current.provider.appSecret,
                         pid: clip(body.pid, 120),
                         unionId: clip(body.unionId, 64),
+                        taobaoSid: clip(body.taobaoSid, 64),
                         enabled: body.enabled === '1' || body.enabled === 'on' || body.enabled === true,
                         maxItemsPerCategory,
                     },
@@ -704,6 +712,57 @@ class DtojShopClaimsHandler extends DtojDataHandler {
     }
 }
 
+class DtojShopGoHandler extends DtojDataHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const itemId = clip(query.itemId, 64);
+        const claimId = clip(query.claimId, 64);
+        const shopUrl = this.url('dtoj_shop');
+
+        const config = await loadShopConfig(domainId);
+        let target: { platform: 'jd' | 'taobao'; externalId?: string; link: string; couponUrl?: string } | null = null;
+
+        if (claimId) {
+            const claim = await getShopClaimById(domainId, claimId);
+            if (claim) {
+                const linkedItem = claim.itemId ? await getShopItemById(domainId, claim.itemId) : null;
+                if (linkedItem) {
+                    target = {
+                        platform: linkedItem.platform,
+                        externalId: linkedItem.externalId,
+                        link: linkedItem.link,
+                        couponUrl: linkedItem.couponUrl,
+                    };
+                } else if (claim.itemSnapshot?.link) {
+                    target = {
+                        platform: claim.itemSnapshot.platform,
+                        link: claim.itemSnapshot.link,
+                    };
+                }
+            }
+        } else if (itemId) {
+            const item = await getShopItemById(domainId, itemId);
+            if (item) {
+                target = {
+                    platform: item.platform,
+                    externalId: item.externalId,
+                    link: item.link,
+                    couponUrl: item.couponUrl,
+                };
+            }
+        }
+
+        if (!target || !target.link) {
+            this.response.redirect = shopUrl;
+            return;
+        }
+
+        const finalUrl = await resolveCouponPurchaseUrl(config.provider, target);
+        this.response.redirect = finalUrl || target.link || shopUrl;
+    }
+}
+
 class DtojThemeHandler extends DtojPlaceHandler {
     place = 'theme';
     pageName = 'dtoj_theme';
@@ -725,6 +784,7 @@ const titles = {
 
 export async function apply(ctx: Context) {
     ctx.Route('dtoj_shop', '/coin/shop', DtojShopHandler);
+    ctx.Route('dtoj_shop_go', '/coin/shop/go', DtojShopGoHandler);
     ctx.Route('dtoj_shop_award_badge', '/coin/shop/award-badge', DtojShopAwardBadgeHandler);
     ctx.Route('dtoj_shop_claim', '/coin/shop/claim', DtojShopClaimHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_shop_claim_cancel', '/coin/shop/claim/cancel', DtojShopClaimCancelHandler, PRIV.PRIV_USER_PROFILE);

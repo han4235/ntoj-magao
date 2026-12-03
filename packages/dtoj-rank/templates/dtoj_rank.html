@@ -389,7 +389,7 @@
             <h2>1. 总分构成与实时更新</h2>
             <ul>
               <li><strong>总分公式</strong>：<code>当前 RP = 题目 RP + 乐叮岛 3 星闯关 RP + 计分比赛 RP</code>（若存在管理员调整项会一并计入）。</li>
-              <li><strong>实时更新</strong>：提交评测、闯关同步或比赛结算后实时更新当前 RP；榜单支持点击「当前 RP」「近 7 天 RP 变化」「近 30 天 RP 变化」列头进行升序 / 降序排序。</li>
+              <li><strong>实时更新</strong>：提交评测、Scratch 作品审核通过、闯关同步或比赛结算后实时更新当前 RP；榜单支持点击「当前 RP」「近 7 天 RP 变化」「近 30 天 RP 变化」列头进行升序 / 降序排序。</li>
               <li><strong>近 7 天 / 近 30 天变化</strong>：按当前时刻往前滚动推算 <code>7 × 24</code> 小时 / <code>30 × 24</code> 小时的实时增减量。</li>
             </ul>
           </div>
@@ -399,24 +399,26 @@
             <table class="dtoj-rank__weights" aria-label="题目难度权重对照表">
               <thead>
                 <tr>
-                  <th>难度标签</th>
+                  <th>C++ / Python 难度</th>
+                  <th>Scratch 难度</th>
                   <th class="num">数值</th>
                   <th class="num">权重</th>
                   <th class="num">满分原始分</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td>入门</td><td class="num">1</td><td class="num">0.01</td><td class="num">+1</td></tr>
-                <tr><td>普及−</td><td class="num">2</td><td class="num">0.02</td><td class="num">+2</td></tr>
-                <tr><td>普及/提高−</td><td class="num">3</td><td class="num">0.03</td><td class="num">+3</td></tr>
-                <tr><td>普及+/提高</td><td class="num">4</td><td class="num">0.04</td><td class="num">+4</td></tr>
-                <tr><td>提高+/省选−</td><td class="num">5</td><td class="num">0.05</td><td class="num">+5</td></tr>
-                <tr><td>省选/NOI−</td><td class="num">6</td><td class="num">0.06</td><td class="num">+6</td></tr>
-                <tr><td>NOI/NOI+/CTSC</td><td class="num">7</td><td class="num">0.07</td><td class="num">+7</td></tr>
-                <tr><td>未设置（—）</td><td class="num">1~10*</td><td class="num">0.01~0.10</td><td class="num">+1~+10</td></tr>
+                <tr><td>入门</td><td>启蒙</td><td class="num">1</td><td class="num">0.01</td><td class="num">+1</td></tr>
+                <tr><td>普及−</td><td>入门</td><td class="num">2</td><td class="num">0.02</td><td class="num">+2</td></tr>
+                <tr><td>普及/提高−</td><td>基础</td><td class="num">3</td><td class="num">0.03</td><td class="num">+3</td></tr>
+                <tr><td>普及+/提高</td><td>进阶</td><td class="num">4</td><td class="num">0.04</td><td class="num">+4</td></tr>
+                <tr><td>提高+/省选−</td><td>挑战</td><td class="num">5</td><td class="num">0.05</td><td class="num">+5</td></tr>
+                <tr><td>省选/NOI−</td><td>—</td><td class="num">6</td><td class="num">0.06</td><td class="num">+6</td></tr>
+                <tr><td>NOI/NOI+/CTSC</td><td>—</td><td class="num">7</td><td class="num">0.07</td><td class="num">+7</td></tr>
+                <tr><td>未设置（—）</td><td>—</td><td class="num">1~10*</td><td class="num">0.01~0.10</td><td class="num">+1~+10</td></tr>
               </tbody>
             </table>
             <p style="margin-top: 6px; font-size: 12px;">* 未设置难度的题目按提交通过率估算数值（1~10），无提交记录时默认按 5 计算。</p>
+            <p style="margin-top: 4px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入原始分（启蒙 +1 ~ 挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按评测最高分计入。</p>
           </div>
           <div class="dtoj-rank__guide-card">
             <h2>3. 题目 RP 折算与防刷水题机制</h2>

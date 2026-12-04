@@ -7,7 +7,7 @@ import { Counter } from '@hydrooj/utils';
 import { Context } from '../context';
 import { Tdoc, Udoc } from '../interface';
 import rating from '../lib/rating';
-import { calcCombinedProblemRaw, calcProblemRpFromRaw, getProblemWeight, ProblemRpEntry, sumRpInfo } from '../lib/rpMath';
+import { calcCombinedProblemRaw, calcProblemEntryRaw, calcProblemRpFromRaw, getProblemWeight, ProblemRpEntry, sumRpInfo } from '../lib/rpMath';
 import { Logger } from '../logger';
 import { PRIV, STATUS } from '../model/builtin';
 import * as contest from '../model/contest';
@@ -52,11 +52,11 @@ export const RpTypes: Record<string, RpDef> = {
                         score: { $gt: 0 },
                     },
                 );
-                const p = getProblemWeight(pdoc);
                 let psdoc;
                 while (psdoc = await cursor.next()) {
                     const effective = min(psdoc.score, 100);
-                    udict[psdoc.uid] += effective * p;
+                    const entryRaw = calcProblemEntryRaw(pdoc, effective);
+                    if (entryRaw > 0) udict[psdoc.uid] += entryRaw;
                     standardScored.set(`${pdoc.domainId}:${psdoc.uid}:${pdoc.docId}`, effective);
                 }
             }
@@ -74,8 +74,8 @@ export const RpTypes: Record<string, RpDef> = {
                         domainId: { $in: domainIds },
                         docId: { $in: scratchPids },
                         hidden: false,
-                    }).project<{ domainId: string; docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
-                        domainId: 1, docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+                    }).project<{ domainId: string; docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number; config?: unknown }>({
+                        domainId: 1, docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
                     }).toArray()
                     : [];
                 const scratchPmap = new Map(scratchPdocs.map((pdoc) => [`${pdoc.domainId}:${pdoc.docId}`, pdoc]));
@@ -86,7 +86,8 @@ export const RpTypes: Record<string, RpDef> = {
                     if (!pdoc || pdoc.owner === uid) continue;
                     const prevScore = standardScored.get(`${did}:${uid}:${pid}`) || 0;
                     if (prevScore >= 100) continue;
-                    udict[uid] += (100 - prevScore) * getProblemWeight(pdoc);
+                    const deltaRaw = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prevScore);
+                    if (deltaRaw > 0) udict[uid] += deltaRaw;
                 }
             }
             for (const key in udict) udict[key] = calcProblemRpFromRaw(udict[key]);
@@ -273,7 +274,7 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
             docId: { $in: allPids },
             hidden: false,
         }).project<ProblemRpEntry>({
-            docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1,
+            docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1, config: 1,
         }).toArray();
         const pmap = new Map<number, ProblemRpEntry>(pdocs.map((pdoc) => [pdoc.docId, pdoc]));
         raw = calcCombinedProblemRaw(uid, standardScores, approvedScratchPids, pmap);

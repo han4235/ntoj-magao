@@ -2,9 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
     calcCombinedProblemRaw,
+    calcProblemEntryRaw,
     calcProblemRpFromRaw,
     formatRpChange,
+    getObjectiveMaxRaw,
     getProblemWeight,
+    parseObjectiveQuestionCount,
     ProblemRpEntry,
     resolveJoycodeBaseline,
     roundRpChange,
@@ -70,5 +73,115 @@ describe('realtime RP helpers', () => {
         const raw = calcCombinedProblemRaw(2, standardScores, approvedScratch, pmap);
         // 101(+1) + 102(+4) + 104(+3) + 106(+5) = 13
         assert.equal(raw, 13);
+    });
+
+    it('parses objective question count from object, JSON string, and YAML string', () => {
+        const makeJsonConfig = (n: number) => JSON.stringify({
+            type: 'objective',
+            answers: Object.fromEntries(Array.from({ length: n }, (_, i) => [String(i + 1), ['A', 2]])),
+        });
+        const makeYamlConfig = (n: number, quote: '' | "'" | '"' = "'") => [
+            'type: objective',
+            'answers:',
+            ...Array.from({ length: n }, (_, i) => `  ${quote}${i + 1}${quote}:\n    - A\n    - 2`),
+            'subtasks:',
+            '  - score: 100',
+        ].join('\n');
+
+        for (const count of [1, 5, 15, 25, 35]) {
+            assert.equal(parseObjectiveQuestionCount(makeJsonConfig(count)), count);
+            assert.equal(parseObjectiveQuestionCount(makeYamlConfig(count, "'")), count);
+            assert.equal(parseObjectiveQuestionCount(makeYamlConfig(count, '"')), count);
+            assert.equal(parseObjectiveQuestionCount(makeYamlConfig(count, '')), count);
+            assert.equal(parseObjectiveQuestionCount(JSON.parse(makeJsonConfig(count))), count);
+        }
+
+        assert.equal(parseObjectiveQuestionCount('type: objective\nanswers: {}\n'), 0);
+        assert.equal(parseObjectiveQuestionCount({ type: 'objective' }), 0);
+        assert.equal(parseObjectiveQuestionCount(null), null);
+        assert.equal(parseObjectiveQuestionCount(undefined), null);
+        assert.equal(parseObjectiveQuestionCount(''), null);
+        assert.equal(parseObjectiveQuestionCount('type: default\ntime: 1000ms\n'), null);
+        assert.equal(parseObjectiveQuestionCount('{"type":"default","time":"1000ms"}'), null);
+        assert.equal(parseObjectiveQuestionCount({ type: 'default' }), null);
+    });
+
+    it('maps objective question count to 5-tier max raw caps', () => {
+        assert.equal(getObjectiveMaxRaw(0), 0);
+        assert.equal(getObjectiveMaxRaw(-3), 0);
+        assert.equal(getObjectiveMaxRaw(1), 0.05);
+        assert.equal(getObjectiveMaxRaw(2), 0.5);
+        assert.equal(getObjectiveMaxRaw(10), 0.5);
+        assert.equal(getObjectiveMaxRaw(11), 1.0);
+        assert.equal(getObjectiveMaxRaw(20), 1.0);
+        assert.equal(getObjectiveMaxRaw(21), 1.5);
+        assert.equal(getObjectiveMaxRaw(30), 1.5);
+        assert.equal(getObjectiveMaxRaw(31), 2.0);
+        assert.equal(getObjectiveMaxRaw(50), 2.0);
+    });
+
+    it('calculates single-entry raw for 1-question and multi-question objective problems', () => {
+        const oneQuestion: ProblemRpEntry = {
+            docId: 201,
+            difficulty: 5,
+            nAccept: 10,
+            config: '{"type":"objective","answers":{"1":["A",100]}}',
+        };
+        assert.equal(calcProblemEntryRaw(oneQuestion, 0), 0);
+        assert.equal(calcProblemEntryRaw(oneQuestion, 99), 0);
+        assert.equal(calcProblemEntryRaw(oneQuestion, 100), 0.05);
+
+        const paper25: ProblemRpEntry = {
+            docId: 202,
+            difficulty: 5,
+            nAccept: 10,
+            config: [
+                'type: objective',
+                'answers:',
+                ...Array.from({ length: 25 }, (_, i) => `  '${i + 1}': ['A', 4]`),
+            ].join('\n'),
+        };
+        assert.equal(calcProblemEntryRaw(paper25, 59), 0);
+        assert.ok(Math.abs(calcProblemEntryRaw(paper25, 60) - 0.9) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw(paper25, 80) - 1.2) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw(paper25, 100) - 1.5) < 1e-12);
+
+        const emptyObjective: ProblemRpEntry = {
+            docId: 203,
+            difficulty: 5,
+            nAccept: 10,
+            config: 'type: objective\n',
+        };
+        assert.equal(calcProblemEntryRaw(emptyObjective, 100), 0);
+    });
+
+    it('combines coding, Scratch, and objective problems cleanly in calcCombinedProblemRaw', () => {
+        const makeObjectiveYaml = (n: number) => [
+            'type: objective',
+            'answers:',
+            ...Array.from({ length: n }, (_, i) => `  ${i + 1}: ['A', 2]`),
+        ].join('\n');
+
+        const pmap = new Map<number, ProblemRpEntry>([
+            [301, { docId: 301, owner: 1, difficulty: 4, nAccept: 10, hidden: false }], // 编程题 100 分 (+4)
+            [302, { docId: 302, owner: 1, difficulty: 2, nAccept: 0, hidden: false }], // Scratch 作品通过 (+2)
+            [303, { docId: 303, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(1) }], // 1 题客观题 100 分 (+0.05)
+            [304, { docId: 304, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(1) }], // 1 题客观题 50 分 (+0)
+            [305, { docId: 305, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(15) }], // 15 题试卷 80 分 (+0.8)
+            [306, { docId: 306, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(35) }], // 35 题试卷 59 分 (+0)
+            [307, { docId: 307, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(35) }], // 35 题试卷 100 分 (+2.0)
+        ]);
+        const standardScores = new Map<number, number>([
+            [301, 100],
+            [303, 100],
+            [304, 50],
+            [305, 80],
+            [306, 59],
+            [307, 100],
+        ]);
+        const approvedScratch = new Set<number>([302]);
+        const raw = calcCombinedProblemRaw(2, standardScores, approvedScratch, pmap);
+        // 4 + 2 + 0.05 + 0 + 0.8 + 0 + 2.0 = 8.85
+        assert.ok(Math.abs(raw - 8.85) < 1e-12);
     });
 });

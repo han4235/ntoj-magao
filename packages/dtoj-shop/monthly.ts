@@ -4,6 +4,7 @@ import {
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
 import { calcProblemRpFromRaw, getProblemWeight, roundRpChange } from 'hydrooj/src/lib/rpMath';
+import { defaultTeacherDomainRole } from 'hydrooj/src/model/user';
 import { loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 
 const logger = new Logger('dtoj-shop-monthly');
@@ -14,6 +15,8 @@ const LEADERBOARD_CACHE_TTL_MS = 60 * 1000;
 const LEADERBOARD_CACHE_MAX = 128;
 const SETTLEMENT_INTERVAL_MS = 60 * 60 * 1000;
 const SETTLEMENT_BOOT_DELAY_MS = 15 * 1000;
+const SHOP_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN | PERM.PERM_MANAGE_GROUP
+    | PERM.PERM_MANAGE_GROUP_ALL | PERM.PERM_MANAGE_STUDENT;
 
 export const SHOP_AWARDS_COLL = 'dtoj_shop_awards';
 
@@ -68,6 +71,12 @@ interface LeaderboardCacheEntry {
 }
 
 const leaderboardCache = new Map<string, LeaderboardCacheEntry>();
+
+export function isShopRankingStaff(role: string, perm: bigint, priv: number): boolean {
+    return role === 'root' || role === defaultTeacherDomainRole()
+        || Boolean(priv & PRIV.PRIV_MANAGE_ALL_DOMAIN)
+        || Boolean(perm & SHOP_STAFF_PERMISSIONS);
+}
 
 function awardsColl() {
     return db.collection('dtoj_shop_awards');
@@ -281,9 +290,8 @@ export async function computeMonthlyDeltaLeaderboard(
         if (!udoc) continue;
         const priv = Number(udoc.priv) || 0;
         if (!(priv & PRIV.PRIV_USER_PROFILE)) continue;
-        const effectiveRole = (priv & PRIV.PRIV_MANAGE_ALL_DOMAIN) ? 'root' : (dudoc.role || 'default');
-        const perm = rolePermMap.get(effectiveRole) ?? 0n;
-        if ((perm & PERM.PERM_EDIT_DOMAIN) === PERM.PERM_EDIT_DOMAIN) continue;
+        const role = dudoc.role || 'default';
+        if (isShopRankingStaff(role, rolePermMap.get(role) ?? 0n, priv)) continue;
 
         eligibleDocs.push({
             uid: dudoc.uid,

@@ -244,12 +244,9 @@
   </div>
   <div class="study-page-header__actions">
     {% if shell.isSelf or shell.isTeacherViewer %}
-    <form method="post" action="{{ url('dtoj_study_backfill') }}" class="study-inline-form">
-      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
-      <button type="submit" class="study-btn" title="扫描并同步所有历史提交中尚未收录的错题">
-        {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重新扫描历史{% else %}扫描更早历史{% endif %}
-      </button>
-    </form>
+    <button type="button" class="study-btn js-open-backfill-modal" title="按自定义时间段或全部历史扫描并补录错题">
+      {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重新扫描历史{% else %}扫描更早历史{% endif %}
+    </button>
     {% endif %}
   </div>
 </header>
@@ -495,6 +492,9 @@
   </section>
   {% endif %}
 {% endif %}
+
+{% set backfillRedirect = mistakesUrl ~ shell.uidQuery %}
+{% include "partials/study_backfill_modal.html" %}
 {% endblock %}
 
 {% block study_scripts %}

@@ -42,6 +42,7 @@ import {
     computeOverviewStats,
     filterMistakesForPlan,
     groupMistakes,
+    parseBackfillDateRange,
 } from './rules';
 import {
     activateArchivedPlan,
@@ -151,6 +152,7 @@ const FLASH_OK_MAP: Record<string, string> = {
 
 const FLASH_ERR_MAP: Record<string, string> = {
     invalid_params: '提交参数不完整或格式无效，请检查后重试。',
+    invalid_date_range: '自定义时间段格式无效或开始日期晚于结束日期，请重新选择后重试。',
     not_found: '未找到对应的错题或题目。',
     empty_note: '批注内容不能为空。',
     empty_name: '模板名称不能为空。',
@@ -801,10 +803,35 @@ class DtojStudyBackfillHandler extends DtojPageHandler {
     async post() {
         const target = await resolveStudentTarget(this);
         const body = (this.request.body || {}) as Record<string, unknown>;
-        const mode = body.mode === 'recent90' ? 'recent90' : 'all';
+        const rawMode = clip(body.mode, 20);
         const fallbackUrl = `${this.url('dtoj_study_mistakes')}${target.uidQuery}`;
         const backPath = resolveSafeBackPath(this, fallbackUrl, clip(body.redirect, 400));
 
+        if (rawMode === 'range') {
+            const parsedRange = parseBackfillDateRange({
+                fromDate: body.fromDate,
+                toDate: body.toDate,
+                days: body.days,
+            });
+            if (!parsedRange) {
+                this.response.redirect = withQueryParams(backPath, { err: 'invalid_date_range' });
+                return;
+            }
+            try {
+                const { addedCount } = await ensureUserBackfill(target.domainId, target.targetUid, {
+                    mode: 'range',
+                    startMs: parsedRange.startMs,
+                    endMs: parsedRange.endMs,
+                });
+                this.response.redirect = withQueryParams(backPath, { ok: 'backfill_done', n: addedCount });
+            } catch (err) {
+                logger.error('ensureUserBackfill(range) failed: %o', err);
+                this.response.redirect = withQueryParams(backPath, { err: 'action_failed' });
+            }
+            return;
+        }
+
+        const mode = rawMode === 'recent90' ? 'recent90' : 'all';
         try {
             const { addedCount } = await ensureUserBackfill(target.domainId, target.targetUid, mode);
             this.response.redirect = withQueryParams(backPath, { ok: 'backfill_done', n: addedCount });

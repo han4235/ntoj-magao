@@ -1,0 +1,436 @@
+{# 历史错题扫描自定义时间段弹窗（供学习总览页与错题本页复用） #}
+{% if shell.isSelf or shell.isTeacherViewer %}
+<style>
+  .study-bf-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 1200;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(28, 40, 51, 0.45);
+    backdrop-filter: blur(2px);
+  }
+  .study-bf-modal.is-open {
+    display: flex;
+  }
+  .study-bf-modal__dialog {
+    width: 100%;
+    max-width: 480px;
+    background: var(--study-surface, #ffffff);
+    border: 1px solid var(--study-border, #d8e1ea);
+    border-radius: 14px;
+    box-shadow: 0 18px 44px rgba(28, 40, 51, 0.2);
+    overflow: hidden;
+    color: var(--study-ink, #1c2833);
+  }
+  .study-bf-modal__head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 18px 20px 14px;
+    border-bottom: 1px solid #edf2f6;
+  }
+  .study-bf-modal__title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--study-ink, #1c2833);
+    line-height: 1.35;
+  }
+  .study-bf-modal__sub {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--study-muted, #526375);
+    line-height: 1.5;
+  }
+  .study-bf-modal__close {
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--study-muted, #526375);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease;
+  }
+  .study-bf-modal__close:hover {
+    background: var(--study-hover, #f1f5f9);
+    color: var(--study-ink, #1c2833);
+  }
+  .study-bf-modal__body {
+    padding: 16px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+  .study-bf-field__label {
+    display: block;
+    margin-bottom: 8px;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--study-muted, #526375);
+  }
+  .study-bf-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .study-bf-preset {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--study-border, #d8e1ea);
+    border-radius: 8px;
+    background: var(--study-surface, #ffffff);
+    color: var(--study-ink, #1c2833);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  }
+  .study-bf-preset:hover {
+    background: var(--study-hover, #f1f5f9);
+    border-color: var(--study-border-strong, #c0cedb);
+  }
+  .study-bf-preset.is-active {
+    background: var(--study-accent-soft, #eaf2f8);
+    border-color: var(--study-accent, #2f5d82);
+    color: var(--study-accent-deep, #214561);
+  }
+  .study-bf-range {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 10px;
+  }
+  .study-bf-range__item {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .study-bf-range__sublabel {
+    font-size: 12px;
+    color: var(--study-muted, #526375);
+  }
+  .study-bf-range__input {
+    width: 100%;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--study-border, #d8e1ea);
+    border-radius: 8px;
+    background: var(--study-surface, #ffffff);
+    color: var(--study-ink, #1c2833);
+    font-size: 13.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-bf-range__input:focus {
+    outline: none;
+    border-color: var(--study-accent, #2f5d82);
+    box-shadow: 0 0 0 2px rgba(47, 93, 130, 0.14);
+  }
+  .study-bf-range__input:disabled {
+    background: var(--study-subtle, #f7f9fb);
+    color: #9aa7b4;
+    cursor: not-allowed;
+  }
+  .study-bf-range__sep {
+    padding-top: 18px;
+    color: var(--study-muted, #526375);
+    font-weight: 600;
+  }
+  .study-bf-hint {
+    margin: 8px 0 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--study-accent-soft, #eaf2f8);
+    border: 1px solid var(--study-accent-border, #bed3e3);
+    color: var(--study-accent-deep, #214561);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .study-bf-err {
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--st-unmastered-bg, #fff2f0);
+    border: 1px solid var(--st-unmastered-bd, #f6c9c2);
+    color: var(--st-unmastered-fg, #c94a38);
+    font-size: 12.5px;
+    line-height: 1.45;
+  }
+  .study-bf-modal__foot {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+    padding: 12px 20px 16px;
+    border-top: 1px solid #edf2f6;
+    background: var(--study-subtle, #f7f9fb);
+  }
+  @media (max-width: 520px) {
+    .study-bf-range {
+      grid-template-columns: 1fr;
+      gap: 8px;
+    }
+    .study-bf-range__sep {
+      display: none;
+    }
+  }
+</style>
+
+<div
+  class="study-bf-modal js-backfill-modal"
+  role="dialog"
+  aria-modal="true"
+  aria-labelledby="study-bf-modal-title"
+  hidden
+>
+  <div class="study-bf-modal__dialog">
+    <div class="study-bf-modal__head">
+      <div>
+        <h2 class="study-bf-modal__title" id="study-bf-modal-title">扫描历史错题</h2>
+        <p class="study-bf-modal__sub">默认已自动同步近 90 天，可按指定时间段回溯补录；已有错题不会重复添加。</p>
+      </div>
+      <button type="button" class="study-bf-modal__close js-backfill-close" aria-label="关闭弹窗">×</button>
+    </div>
+
+    <form method="post" action="{{ url('dtoj_study_backfill') }}" class="js-backfill-form">
+      {% if not shell.isSelf %}
+      <input type="hidden" name="uid" value="{{ shell.targetUid }}">
+      {% endif %}
+      {% if backfillRedirect %}
+      <input type="hidden" name="redirect" value="{{ backfillRedirect }}">
+      {% endif %}
+      <input type="hidden" name="mode" value="range" class="js-backfill-mode">
+
+      <div class="study-bf-modal__body">
+        <div>
+          <span class="study-bf-field__label">快捷时间段</span>
+          <div class="study-bf-presets" role="group" aria-label="快捷时间段预设">
+            <button type="button" class="study-bf-preset js-backfill-preset" data-mode="range" data-days="7">近 7 天</button>
+            <button type="button" class="study-bf-preset js-backfill-preset is-active" data-mode="range" data-days="30">近 30 天</button>
+            <button type="button" class="study-bf-preset js-backfill-preset" data-mode="range" data-days="90">近 90 天</button>
+            <button type="button" class="study-bf-preset js-backfill-preset" data-mode="range" data-days="180">近 180 天</button>
+            <button type="button" class="study-bf-preset js-backfill-preset" data-mode="all">全部历史</button>
+          </div>
+        </div>
+
+        <div>
+          <span class="study-bf-field__label">自定义时间段</span>
+          <div class="study-bf-range">
+            <label class="study-bf-range__item">
+              <span class="study-bf-range__sublabel">开始日期</span>
+              <input type="date" name="fromDate" class="study-bf-range__input js-backfill-from">
+            </label>
+            <span class="study-bf-range__sep" aria-hidden="true">~</span>
+            <label class="study-bf-range__item">
+              <span class="study-bf-range__sublabel">结束日期</span>
+              <input type="date" name="toDate" class="study-bf-range__input js-backfill-to">
+            </label>
+          </div>
+          <p class="study-bf-hint js-backfill-all-hint" hidden>将扫描全部历史，最多 2,500 条记录。</p>
+        </div>
+
+        <p class="study-bf-err js-backfill-err" role="alert" hidden></p>
+      </div>
+
+      <div class="study-bf-modal__foot">
+        <button type="button" class="study-btn js-backfill-close">取消</button>
+        <button type="submit" class="study-btn study-btn--primary js-backfill-submit">开始扫描</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<script>
+(function () {
+  if (window.__dtojStudyBackfillInit) return;
+  window.__dtojStudyBackfillInit = true;
+
+  // 若 URL 携带 ?err=invalid_date_range 且顶部尚未展示对应提示，则在主区域顶部补充错误提示条
+  try {
+    var params = new URLSearchParams(window.location.search || '');
+    if (params.get('err') === 'invalid_date_range') {
+      var mainEl = document.querySelector('.study-main');
+      var errText = '请选择有效的起止日期（开始日期不能晚于结束日期）';
+      var hasSameFlash = false;
+      document.querySelectorAll('.study-flash--err').forEach(function (el) {
+        if ((el.textContent || '').indexOf(errText) !== -1) hasSameFlash = true;
+      });
+      if (mainEl && !hasSameFlash) {
+        var flash = document.createElement('div');
+        flash.className = 'study-flash study-flash--err';
+        flash.setAttribute('role', 'alert');
+        flash.textContent = '! ' + errText;
+        mainEl.insertBefore(flash, mainEl.firstChild);
+      }
+    }
+  } catch (e) {}
+
+  var modal = document.querySelector('.js-backfill-modal');
+  if (!modal) return;
+
+  var form = modal.querySelector('.js-backfill-form');
+  var modeInput = modal.querySelector('.js-backfill-mode');
+  var fromInput = modal.querySelector('.js-backfill-from');
+  var toInput = modal.querySelector('.js-backfill-to');
+  var allHint = modal.querySelector('.js-backfill-all-hint');
+  var errBox = modal.querySelector('.js-backfill-err');
+  var submitBtn = modal.querySelector('.js-backfill-submit');
+  var presetBtns = modal.querySelectorAll('.js-backfill-preset');
+  var openBtns = document.querySelectorAll('.js-open-backfill-modal');
+  var closeBtns = modal.querySelectorAll('.js-backfill-close');
+
+  function formatDate(d) {
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1).padStart(2, '0');
+    var day = String(d.getDate()).padStart(2, '0');
+    return y + '-' + m + '-' + day;
+  }
+
+  function getTodayLocal() {
+    var now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  }
+
+  function showErr(msg) {
+    if (!errBox) return;
+    if (msg) {
+      errBox.textContent = msg;
+      errBox.hidden = false;
+    } else {
+      errBox.textContent = '';
+      errBox.hidden = true;
+    }
+  }
+
+  function setPresetActive(targetBtn) {
+    presetBtns.forEach(function (btn) {
+      btn.classList.toggle('is-active', btn === targetBtn);
+    });
+  }
+
+  function applyRangeDays(days, activeBtn) {
+    var end = getTodayLocal();
+    var start = new Date(end.getTime());
+    start.setDate(start.getDate() - Math.max(0, days - 1));
+    if (modeInput) modeInput.value = 'range';
+    if (fromInput) {
+      fromInput.disabled = false;
+      fromInput.value = formatDate(start);
+    }
+    if (toInput) {
+      toInput.disabled = false;
+      toInput.value = formatDate(end);
+    }
+    if (allHint) allHint.hidden = true;
+    setPresetActive(activeBtn || null);
+    showErr('');
+  }
+
+  function applyAllMode(activeBtn) {
+    if (modeInput) modeInput.value = 'all';
+    if (fromInput) fromInput.disabled = true;
+    if (toInput) toInput.disabled = true;
+    if (allHint) allHint.hidden = false;
+    setPresetActive(activeBtn || null);
+    showErr('');
+  }
+
+  function resetToDefault30Days() {
+    var defaultBtn = modal.querySelector('.js-backfill-preset[data-days="30"]');
+    applyRangeDays(30, defaultBtn);
+    if (submitBtn) {
+      submitBtn.disabled = false;
+      submitBtn.textContent = '开始扫描';
+    }
+  }
+
+  function openModal() {
+    resetToDefault30Days();
+    modal.hidden = false;
+    modal.classList.add('is-open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeModal() {
+    modal.classList.remove('is-open');
+    modal.hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  openBtns.forEach(function (btn) {
+    btn.addEventListener('click', openModal);
+  });
+
+  closeBtns.forEach(function (btn) {
+    btn.addEventListener('click', closeModal);
+  });
+
+  modal.addEventListener('click', function (ev) {
+    if (ev.target === modal) closeModal();
+  });
+
+  document.addEventListener('keydown', function (ev) {
+    if (ev.key === 'Escape' && modal.classList.contains('is-open')) {
+      closeModal();
+    }
+  });
+
+  presetBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var mode = btn.getAttribute('data-mode');
+      if (mode === 'all') {
+        applyAllMode(btn);
+      } else {
+        var days = parseInt(btn.getAttribute('data-days') || '30', 10);
+        applyRangeDays(days, btn);
+      }
+    });
+  });
+
+  function onDateManualChange() {
+    if (modeInput) modeInput.value = 'range';
+    if (fromInput) fromInput.disabled = false;
+    if (toInput) toInput.disabled = false;
+    if (allHint) allHint.hidden = true;
+    setPresetActive(null);
+    showErr('');
+  }
+
+  if (fromInput) fromInput.addEventListener('input', onDateManualChange);
+  if (toInput) toInput.addEventListener('input', onDateManualChange);
+
+  if (form) {
+    form.addEventListener('submit', function (ev) {
+      var mode = modeInput ? modeInput.value : 'range';
+      if (mode === 'range') {
+        var f = fromInput ? fromInput.value : '';
+        var t = toInput ? toInput.value : '';
+        if (!f || !t || f > t) {
+          ev.preventDefault();
+          showErr('请选择有效的起止日期（开始日期不能晚于结束日期）');
+          return;
+        }
+      }
+      if (submitBtn) {
+        if (submitBtn.disabled) {
+          ev.preventDefault();
+          return;
+        }
+        submitBtn.disabled = true;
+        submitBtn.textContent = '扫描中…';
+      }
+    });
+  }
+})();
+</script>
+{% endif %}

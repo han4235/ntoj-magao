@@ -37,11 +37,10 @@
     </select>
     {% endif %}
 
-    {% if (shell.isSelf or shell.isTeacherViewer) and shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}
-    <form method="post" action="{{ url('dtoj_study_backfill') }}" class="study-inline-form">
-      {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
-      <button type="submit" class="study-btn" title="已默认同步近 90 天提交记录，点击可扫描全部更早历史错题">扫描更早历史</button>
-    </form>
+    {% if shell.isSelf or shell.isTeacherViewer %}
+    <button type="button" class="study-btn js-open-backfill-modal" title="默认已自动同步近 90 天提交记录，可按指定时间段或全部历史回溯补录错题">
+      {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重新扫描历史{% else %}扫描更早历史{% endif %}
+    </button>
     {% endif %}
 
     <a class="study-btn study-btn--primary" href="{{ mistakesUrl }}{{ shell.uidQuery }}">进入错题本</a>
@@ -639,17 +638,17 @@
       日常刷题、比赛与作业中未通过的编程题及理论小题会自动收录进错题本。{% if shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}也可以点击下方按钮扫描 90 天前的更早提交记录。{% endif %}
     </p>
     <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
-      {% if (shell.isSelf or shell.isTeacherViewer) and shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}
-      <form method="post" action="{{ url('dtoj_study_backfill') }}" class="study-inline-form">
-        {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
-        <button type="submit" class="study-btn study-btn--primary study-btn--sm">扫描更早历史</button>
-      </form>
+      {% if shell.isSelf or shell.isTeacherViewer %}
+      <button type="button" class="study-btn study-btn--primary study-btn--sm js-open-backfill-modal">扫描更早历史</button>
       {% endif %}
       <a class="study-btn study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看错题本</a>
     </div>
   </div>
   {% endif %}
 </section>
+
+{% set backfillRedirect = overviewUrl ~ shell.uidQuery %}
+{% include "partials/study_backfill_modal.html" %}
 {% endblock %}
 
 {% block study_scripts %}

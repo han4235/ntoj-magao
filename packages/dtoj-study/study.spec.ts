@@ -44,6 +44,7 @@ import {
     languageTrackLabel,
     matchesPlanMistakeScope,
     mergeConsolidationSeenPids,
+    parseBackfillDateRange,
     parseObjectiveConfig,
     pickHigherPriorityMistakeSource,
     resolveMistakeLanguageTrack,
@@ -1612,5 +1613,98 @@ describe('mistake source resolution & unified capture rules', () => {
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'homework', wrongCount: 1 })), false);
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'contest', wrongCount: 1 })), false);
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'manual', wrongCount: 1 })), false);
+    });
+});
+
+describe('parseBackfillDateRange', () => {
+    it('parses explicit YYYY-MM-DD range using UTC+8 natural day boundaries', () => {
+        const res = parseBackfillDateRange({
+            fromDate: '2026-11-01',
+            toDate: '2026-11-30',
+            nowMs: Date.parse('2026-12-04T09:00:00Z'),
+        });
+        assert.deepEqual(res, {
+            startMs: Date.parse('2026-10-31T16:00:00.000Z'),
+            endMs: Date.parse('2026-11-30T15:59:59.999Z'),
+            fromLabel: '2026-11-01',
+            toLabel: '2026-11-30',
+        });
+
+        // 单日区间与闰年 2 月 29 日均应合法
+        const leapDay = parseBackfillDateRange({
+            fromDate: '2024-02-29',
+            toDate: '2024-02-29',
+        });
+        assert.deepEqual(leapDay, {
+            startMs: Date.parse('2024-02-28T16:00:00.000Z'),
+            endMs: Date.parse('2024-02-29T15:59:59.999Z'),
+            fromLabel: '2024-02-29',
+            toLabel: '2024-02-29',
+        });
+    });
+
+    it('defaults missing end date to today (UTC+8) and missing start date to toDate - 30 days', () => {
+        // UTC 2026-12-03T16:30:00Z 对应北京时间 2026-12-04 00:30:00（跨日边界）
+        const nowMs = Date.parse('2026-12-03T16:30:00.000Z');
+        const onlyFrom = parseBackfillDateRange({
+            fromDate: '2026-12-01',
+            nowMs,
+        });
+        assert.deepEqual(onlyFrom, {
+            startMs: Date.parse('2026-11-30T16:00:00.000Z'),
+            endMs: Date.parse('2026-12-04T15:59:59.999Z'),
+            fromLabel: '2026-12-01',
+            toLabel: '2026-12-04',
+        });
+
+        const onlyTo = parseBackfillDateRange({
+            toDate: '2026-12-04',
+            nowMs,
+        });
+        assert.deepEqual(onlyTo, {
+            startMs: Date.parse('2026-11-03T16:00:00.000Z'),
+            endMs: Date.parse('2026-12-04T15:59:59.999Z'),
+            fromLabel: '2026-11-04',
+            toLabel: '2026-12-04',
+        });
+    });
+
+    it('supports positive integer days shortcut (1~3650) with UTC+8 midnight startMs and nowMs endMs', () => {
+        const nowMs = Date.parse('2026-12-04T09:05:00.000Z'); // 2026-12-04 17:05:00+08:00
+        assert.deepEqual(parseBackfillDateRange({ days: 7, nowMs }), {
+            startMs: Date.parse('2026-11-26T16:00:00.000Z'),
+            endMs: nowMs,
+            fromLabel: '2026-11-27',
+            toLabel: '2026-12-04',
+        });
+        assert.deepEqual(parseBackfillDateRange({ days: '30', nowMs }), {
+            startMs: Date.parse('2026-11-03T16:00:00.000Z'),
+            endMs: nowMs,
+            fromLabel: '2026-11-04',
+            toLabel: '2026-12-04',
+        });
+        assert.ok(parseBackfillDateRange({ days: 1, nowMs }));
+        assert.ok(parseBackfillDateRange({ days: 3650, nowMs }));
+    });
+
+    it('returns null on invalid calendar dates, inverted range, invalid days, or empty input', () => {
+        const nowMs = Date.parse('2026-12-04T09:00:00.000Z');
+        // 非法日历日
+        assert.equal(parseBackfillDateRange({ fromDate: '2026-02-30', toDate: '2026-03-01', nowMs }), null);
+        assert.equal(parseBackfillDateRange({ fromDate: '2026-02-29', toDate: '2026-03-01', nowMs }), null);
+        assert.equal(parseBackfillDateRange({ fromDate: '2026-13-01', toDate: '2026-12-01', nowMs }), null);
+        assert.equal(parseBackfillDateRange({ fromDate: '2026/11/01', toDate: '2026-11-30', nowMs }), null);
+        // 起止倒挂
+        assert.equal(parseBackfillDateRange({ fromDate: '2026-12-05', toDate: '2026-12-01', nowMs }), null);
+        // 仅传未来起始日（大于今天）导致 startMs > endMs
+        assert.equal(parseBackfillDateRange({ fromDate: '2026-12-10', nowMs }), null);
+        // 非法 days
+        assert.equal(parseBackfillDateRange({ days: 0, nowMs }), null);
+        assert.equal(parseBackfillDateRange({ days: -7, nowMs }), null);
+        assert.equal(parseBackfillDateRange({ days: 3651, nowMs }), null);
+        assert.equal(parseBackfillDateRange({ days: '30.5', nowMs }), null);
+        assert.equal(parseBackfillDateRange({ days: 'abc', nowMs }), null);
+        // 均未传
+        assert.equal(parseBackfillDateRange({ nowMs }), null);
     });
 });

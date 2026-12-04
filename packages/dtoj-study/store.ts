@@ -321,17 +321,33 @@ async function resolveProblemTokens(domainId: string, rawPids: string, excludePi
     return resolved;
 }
 
+export type BackfillOptions =
+    | 'recent90'
+    | 'all'
+    | { mode: 'range'; startMs: number; endMs: number };
+
 /**
  * 首次访问或显式触发的历史错题回溯。
  * - recent90：自动跳过已完成近 90 天扫描的用户；
- * - all：扩大扫描范围并写入 allBackfilledAt。
+ * - all：扩大扫描范围并写入 allBackfilledAt；
+ * - { mode: 'range', startMs, endMs }：按指定时间段回扫，并对区间内未 AC 的编程题额外核查区间后的跨区间 AC。
  */
 export async function ensureUserBackfill(
     domainId: string,
     uid: number,
-    mode: 'recent90' | 'all' = 'recent90',
+    modeOrOptions: BackfillOptions = 'recent90',
 ): Promise<{ addedCount: number }> {
     if (!domainId || !Number.isSafeInteger(uid) || uid <= 0) return { addedCount: 0 };
+    const isRange = typeof modeOrOptions === 'object' && modeOrOptions !== null && modeOrOptions.mode === 'range';
+    const mode: 'recent90' | 'all' | 'range' = isRange
+        ? 'range'
+        : (modeOrOptions === 'all' ? 'all' : 'recent90');
+    const rangeStartMs = isRange ? modeOrOptions.startMs : 0;
+    const rangeEndMs = isRange ? modeOrOptions.endMs : 0;
+    if (isRange && (!Number.isFinite(rangeStartMs) || !Number.isFinite(rangeEndMs) || rangeStartMs > rangeEndMs)) {
+        return { addedCount: 0 };
+    }
+
     await ensureStudyIndexes();
 
     const meta = await metaColl().findOne({ domainId, uid });
@@ -339,18 +355,34 @@ export async function ensureUserBackfill(
         return { addedCount: 0 };
     }
 
-    const lockKey = `${domainId}:${uid}:${mode}`;
+    const lockKey = isRange
+        ? `${domainId}:${uid}:range:${Math.floor(rangeStartMs)}:${Math.ceil(rangeEndMs)}`
+        : `${domainId}:${uid}:${mode}`;
     const existingTask = inflightBackfills.get(lockKey);
     if (existingTask) return existingTask;
 
     const task = (async () => {
         const cutoffSec = Math.floor((Date.now() - BACKFILL_WINDOW_DAYS * 86400 * 1000) / 1000);
+        const rangeStartSec = isRange ? Math.floor(rangeStartMs / 1000) : 0;
+        const rangeEndSec = isRange ? Math.ceil(rangeEndMs / 1000) : 0;
         const recordFilter: Record<string, any> = {
             domainId,
             uid,
-            ...(mode === 'recent90' ? { _id: { $gte: ObjectId.createFromTime(cutoffSec) } } : {}),
+            ...(mode === 'recent90'
+                ? { _id: { $gte: ObjectId.createFromTime(cutoffSec) } }
+                : mode === 'range'
+                    ? { _id: { $gte: ObjectId.createFromTime(rangeStartSec), $lte: ObjectId.createFromTime(rangeEndSec) } }
+                    : {}),
         };
         const recordLimit = mode === 'recent90' ? 600 : 2500;
+        const reviewFilter: Record<string, any> = {
+            domainId,
+            uid,
+            outcome: 'revise',
+            ...(mode === 'range'
+                ? { updatedAt: { $gte: new Date(rangeStartMs), $lte: new Date(rangeEndMs) } }
+                : {}),
+        };
 
         const [records, reviseReviews, existingDocs] = await Promise.all([
             RecordModel.coll
@@ -364,7 +396,7 @@ export async function ensureUserBackfill(
                 })
                 .toArray(),
             db.collection(HOMEWORK_REVIEW_COLL)
-                .find({ domainId, uid, outcome: 'revise' })
+                .find(reviewFilter)
                 .sort({ updatedAt: -1 })
                 .limit(500)
                 .toArray() as Promise<HomeworkReviewDoc[]>,
@@ -792,6 +824,49 @@ export async function ensureUserBackfill(
             });
         }
 
+        // 跨区间 AC 精准判定：range 模式下对区间内尚未 AC 的编程题额外查一次区间后的 AC，避免误标为 unmastered
+        if (isRange) {
+            const unfixedCodeDocs = toInsert.filter((doc) => doc.kind === 'code' && doc.status === 'unmastered');
+            const unfixedPids = [...new Set(unfixedCodeDocs.map((doc) => doc.pid))];
+            if (unfixedPids.length) {
+                const afterEndAcRecords = await RecordModel.coll
+                    .find({
+                        domainId,
+                        uid,
+                        pid: { $in: unfixedPids },
+                        status: STATUS.STATUS_ACCEPTED,
+                        _id: { $gt: ObjectId.createFromTime(rangeEndSec) },
+                    })
+                    .sort({ _id: 1 })
+                    .project({ _id: 1, pid: 1, judgeAt: 1 })
+                    .toArray();
+                const firstAfterAcByPid = new Map<number, any>();
+                for (const rec of afterEndAcRecords) {
+                    if (!firstAfterAcByPid.has(rec.pid)) {
+                        firstAfterAcByPid.set(rec.pid, rec);
+                    }
+                }
+                for (const doc of unfixedCodeDocs) {
+                    const afterAc = firstAfterAcByPid.get(doc.pid);
+                    if (!afterAc) continue;
+                    doc.status = 'consolidating';
+                    doc.fixAcRid = afterAc._id;
+                    doc.fixedAt = afterAc.judgeAt instanceof Date ? afterAc.judgeAt : afterAc._id.getTimestamp();
+                    doc.updatedAt = doc.fixedAt;
+                    const pdoc = pdict[doc.pid];
+                    if (pdoc && consolidatingMatchBudget > 0) {
+                        consolidatingMatchBudget -= 1;
+                        const matched = await safeMatchConsolidation(domainId, uid, pdoc, [doc.pid]);
+                        if (matched.length) {
+                            doc.consolidation.pids = matched;
+                            doc.consolidation.assignedBy = 'auto';
+                            doc.consolidation.assignedAt = now;
+                        }
+                    }
+                }
+            }
+        }
+
         let addedCount = 0;
         if (toInsert.length) {
             try {
@@ -820,7 +895,7 @@ export async function ensureUserBackfill(
             {
                 $set: {
                     updatedAt: finishedAt,
-                    recent90BackfilledAt: meta?.recent90BackfilledAt || finishedAt,
+                    ...(mode !== 'range' ? { recent90BackfilledAt: meta?.recent90BackfilledAt || finishedAt } : {}),
                     ...(mode === 'all' ? { allBackfilledAt: finishedAt } : {}),
                 },
             },

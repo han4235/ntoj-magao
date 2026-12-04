@@ -1921,3 +1921,95 @@ export function isSameObjectiveQuestionText(sourcePreview: unknown, candPdoc: an
     const probe = srcFp.slice(0, Math.min(28, srcFp.length));
     return candFp.includes(probe);
 }
+
+const BACKFILL_YMD_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+function firstTrimmedString(raw: unknown): string {
+    const val = Array.isArray(raw) ? raw[0] : raw;
+    if (val === undefined || val === null) return '';
+    return String(val).trim();
+}
+
+function formatUtc8Ymd(ms: number): string {
+    const shifted = new Date(ms + UTC8_OFFSET_MS);
+    const y = shifted.getUTCFullYear();
+    const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+    const d = String(shifted.getUTCDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+}
+
+function parseUtc8YmdStartMs(ymd: string): number | null {
+    const m = ymd.match(BACKFILL_YMD_RE);
+    if (!m) return null;
+    const year = Number(m[1]);
+    const month = Number(m[2]);
+    const day = Number(m[3]);
+    if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+    const utcMidnight = Date.UTC(year, month - 1, day);
+    const check = new Date(utcMidnight);
+    if (
+        check.getUTCFullYear() !== year
+        || check.getUTCMonth() !== month - 1
+        || check.getUTCDate() !== day
+    ) {
+        return null;
+    }
+    return utcMidnight - UTC8_OFFSET_MS;
+}
+
+/**
+ * 解析自定义历史回扫时间段（统一按东八区 UTC+8 自然日计算）。
+ * - 传了 fromDate 和/或 toDate：仅传 fromDate 时 toDate 默认今天；仅传 toDate 时 fromDate 默认往前 30 天；起止倒挂或非法日历日返回 null。
+ * - 未传日期但传了合法正整数 days（1~3650）：以 nowMs 为 endMs，startMs 为往前 days 天的 UTC+8 零点。
+ * - 均未传返回 null。
+ */
+export function parseBackfillDateRange(input: {
+    fromDate?: unknown;
+    toDate?: unknown;
+    days?: unknown;
+    nowMs?: number;
+}): { startMs: number; endMs: number; fromLabel: string; toLabel: string } | null {
+    const now = typeof input?.nowMs === 'number' && Number.isFinite(input.nowMs) ? input.nowMs : Date.now();
+    const rawFrom = firstTrimmedString(input?.fromDate);
+    const rawTo = firstTrimmedString(input?.toDate);
+
+    if (rawFrom || rawTo) {
+        let fromStartMs: number | null = null;
+        let toStartMs: number | null = null;
+        let fromLabel = rawFrom;
+        let toLabel = rawTo;
+
+        if (rawFrom) {
+            fromStartMs = parseUtc8YmdStartMs(rawFrom);
+            if (fromStartMs === null) return null;
+        }
+        if (rawTo) {
+            toStartMs = parseUtc8YmdStartMs(rawTo);
+            if (toStartMs === null) return null;
+        }
+
+        if (fromStartMs !== null && toStartMs === null) {
+            toLabel = formatUtc8Ymd(now);
+            toStartMs = parseUtc8YmdStartMs(toLabel)!;
+        } else if (fromStartMs === null && toStartMs !== null) {
+            fromStartMs = toStartMs - 30 * DAY_MS;
+            fromLabel = formatUtc8Ymd(fromStartMs);
+        }
+
+        const startMs = fromStartMs!;
+        const endMs = toStartMs! + DAY_MS - 1;
+        if (startMs > endMs) return null;
+        return { startMs, endMs, fromLabel, toLabel };
+    }
+
+    const rawDays = firstTrimmedString(input?.days);
+    if (!rawDays || !/^\d+$/.test(rawDays)) return null;
+    const days = Number(rawDays);
+    if (!Number.isSafeInteger(days) || days < 1 || days > 3650) return null;
+
+    const toLabel = formatUtc8Ymd(now);
+    const todayStartMs = parseUtc8YmdStartMs(toLabel)!;
+    const startMs = todayStartMs - days * DAY_MS;
+    const fromLabel = formatUtc8Ymd(startMs);
+    return { startMs, endMs: now, fromLabel, toLabel };
+}

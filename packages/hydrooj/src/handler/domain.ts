@@ -1,6 +1,7 @@
 import { load } from 'js-yaml';
 import { Dictionary } from 'lodash';
 import moment from 'moment-timezone';
+import type { ObjectId } from 'mongodb';
 import path from 'path';
 import Schema from 'schemastery';
 import type { Context } from '../context';
@@ -430,15 +431,25 @@ class DomainUserGroupHandler extends ManageHandler {
         };
     }
 
-    @param('name', Types.Name)
+    @param('groupId', Types.ObjectId)
     @param('owner', Types.Username)
-    async postSetOwner(domainId: string, name: string, owner: string) {
+    async postSetOwner(domainId: string, groupId: ObjectId, owner: string) {
         const account = await user.getByUname(domainId, owner);
         if (!account || account._id <= 2 || !account.hasPerm(PERM.PERM_MANAGE_GROUP, PERM.PERM_MANAGE_GROUP_ALL)) {
             throw new ValidationError('owner', null, '请选择有小组管理权限的教师或管理员账号');
         }
-        const result = await user.setGroupOwner(domainId, name, account._id);
-        if (!result.matchedCount) throw new ValidationError('name', null, '小组不存在');
+        const result = await user.setGroupOwner(domainId, groupId, account._id);
+        if (!result.matchedCount) throw new ValidationError('groupId', null, '小组不存在');
+        this.back();
+    }
+
+    @param('groupId', Types.ObjectId)
+    @param('displayName', Types.ShortString)
+    async postRename(domainId: string, groupId: ObjectId, displayName: string) {
+        const label = displayName.trim();
+        if (!label) throw new ValidationError('displayName', null, '请输入班级名称');
+        const result = await user.setGroupDisplayName(domainId, groupId, label);
+        if (!result.matchedCount) throw new ValidationError('groupId', null, '小组不存在');
         this.back();
     }
 

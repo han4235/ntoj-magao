@@ -106,7 +106,7 @@
     {% if fromHomework %}<input type="hidden" name="fromHomework" value="{{ fromHomework }}">{% endif %}
     {% if classroomReturnUrl %}<input type="hidden" name="classroomSource" value="{{ classroomSource }}">{% endif %}
     <label>课时名称<input name="title" type="text" maxlength="100" required value="{{ editValues.title if editValues else '' }}" placeholder="例如：循环结构 · 第 1 课"></label>
-    <label>班级（分组）<select name="group" required><option value="">请选择班级</option>{% for group in groups %}<option value="{{ group }}"{% if editValues and group == editValues.group %} selected{% endif %}>{{ group }}</option>{% endfor %}</select></label>
+    <label>班级（分组）<select name="group" required><option value="">请选择班级</option>{% for group in groups %}<option value="{{ group.name }}"{% if editValues and group.name == editValues.group %} selected{% endif %}>{{ group.label }}</option>{% endfor %}</select></label>
     <div class="times">
       <label>开始时间<input name="startAt" type="datetime-local" required value="{{ editValues.startAt if editValues else '' }}"><small>北京时间</small></label>
       <label>结束时间<input name="endAt" type="datetime-local" required value="{{ editValues.endAt if editValues else '' }}"><small>需晚于开始时间</small></label>

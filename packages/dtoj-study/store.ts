@@ -2781,10 +2781,10 @@ export async function getTeacherManagedStudents(
     actor: GroupActorLike,
     options?: { selectedGroup?: string; includeAllGroups?: boolean },
 ): Promise<{
-    groups: Array<{ name: string; uids: number[]; owned: boolean }>;
-    ownedGroups: Array<{ name: string; uids: number[]; owned: boolean }>;
-    otherGroups: Array<{ name: string; uids: number[]; owned: boolean }>;
-    activeGroups: Array<{ name: string; uids: number[]; owned: boolean }>;
+    groups: Array<{ name: string; displayName?: string; uids: number[]; owned: boolean }>;
+    ownedGroups: Array<{ name: string; displayName?: string; uids: number[]; owned: boolean }>;
+    otherGroups: Array<{ name: string; displayName?: string; uids: number[]; owned: boolean }>;
+    activeGroups: Array<{ name: string; displayName?: string; uids: number[]; owned: boolean }>;
     effectiveScope: 'mine' | 'all' | 'group';
     normalizedSelectedGroup: string;
     isAdmin: boolean;
@@ -2899,9 +2899,9 @@ export async function listTeacherWorkspaceData(
         students,
     } = await getTeacherManagedStudents(domainId, actor, { selectedGroup: filters.group });
 
-    const toGroupOption = (g: { name: string; uids: number[]; owned: boolean }) => ({
+    const toGroupOption = (g: (typeof groups)[number]) => ({
         name: g.name,
-        label: g.name,
+        label: g.displayName || g.name,
         count: g.uids.length,
         owned: g.owned,
     });

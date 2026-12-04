@@ -722,6 +722,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 }
             }
             const classroomPids = [...new Set(activeDocs.flatMap((lesson) => lesson.pids || []))];
+            const groupLabels = new Map(visibleGroups.map((group) => [group.name, group.displayName || group.name]));
             const classroomNeedsJc = activeDocs.some((lesson) => parseJoycodeLevelIds(lesson.joycodeLevels).length > 0);
             const [classroomPdict, classroomCatalog] = await Promise.all([
                 ProblemModel.getList(domainId, classroomPids, true, false),
@@ -748,6 +749,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                     id: lesson._id,
                     title: lesson.title,
                     group: lesson.group,
+                    groupLabel: groupLabels.get(lesson.group) || lesson.group,
                     upcoming: lesson.startAt > now,
                     start: moment(lesson.startAt).tz(tz).format('YYYY-MM-DD HH:mm'),
                     end: moment(lesson.endAt).tz(tz).format('YYYY-MM-DD HH:mm'),
@@ -977,6 +979,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
                 const owners = [...ownerUidsOf(gdoc)];
                 return {
                     name: gdoc.name,
+                    label: gdoc.displayName || gdoc.name,
                     owners,
                     // 老组没有 owner，标成「管理员」，跟小组管理页的叫法一致
                     ownerName: typeof gdoc.owner === 'number'
@@ -3598,6 +3601,7 @@ class DtojGroupHandler extends DtojDataHandler {
         this.view('dtoj_domain_group', {
             groups: groups.map((gdoc) => ({
                 name: gdoc.name,
+                displayName: gdoc.displayName || gdoc.name,
                 mine: gdoc.owner === this.user._id,
                 creator: creators[gdoc.name],
                 uids: [...(gdoc.uids || [])],
@@ -4110,7 +4114,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
             };
         }
         this.view('dtoj_lesson_prep_edit', {
-            groups: groups.map((group) => group.name),
+            groups: groups.map((group) => ({ name: group.name, label: group.displayName || group.name })),
             trainingOptions,
             lesson: null,
             prefill,
@@ -4287,7 +4291,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
             lessonEditDoc(domainId, this, id), lessonGroups(domainId, this), lessonTrainingOptions(domainId, this),
         ]);
         this.view('dtoj_lesson_prep_edit', {
-            groups: groups.map((group) => group.name),
+            groups: groups.map((group) => ({ name: group.name, label: group.displayName || group.name })),
             trainingOptions,
             merged: merged === '1',
             classroomSource,

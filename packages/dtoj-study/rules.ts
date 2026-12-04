@@ -1396,6 +1396,7 @@ export const TEACHER_ALL_GROUPS_VALUE = '__all__';
 
 export interface TeacherGroupLike {
     name: string;
+    displayName?: string;
     owner?: number;
     maintainers?: number[];
     uids?: number[];
@@ -1403,6 +1404,7 @@ export interface TeacherGroupLike {
 
 export interface NormalizedTeacherGroup {
     name: string;
+    displayName?: string;
     uids: number[];
     owned: boolean;
 }
@@ -1443,7 +1445,9 @@ export function resolveTeacherGroupScope(
                 uidSet.add(uid);
             }
         }
-        normalized.push({ name, uids: [...uidSet], owned });
+        normalized.push({
+            name, uids: [...uidSet], owned, ...(g.displayName ? { displayName: g.displayName } : {}),
+        });
     }
 
     const ownedGroups = normalized
@@ -1474,10 +1478,11 @@ export function resolveTeacherGroupScope(
 
     const groupNamesByUid = new Map<number, string[]>();
     for (const g of activeGroups) {
+        const label = g.displayName || g.name;
         for (const uid of g.uids) {
             const list = groupNamesByUid.get(uid);
-            if (list) list.push(g.name);
-            else groupNamesByUid.set(uid, [g.name]);
+            if (list) list.push(label);
+            else groupNamesByUid.set(uid, [label]);
         }
     }
 

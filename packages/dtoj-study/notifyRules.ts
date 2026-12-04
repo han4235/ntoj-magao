@@ -8,6 +8,7 @@ import { formatCleanProblemTitle } from './rules';
 
 export interface GroupLikeForNotify {
     name?: string;
+    displayName?: string;
     uids?: number[];
     owner?: number;
     maintainers?: number[];
@@ -57,7 +58,7 @@ export function resolveStudentGroupTeachers(
     let className = '';
     for (const g of groups || []) {
         if (!Array.isArray(g?.uids) || !g.uids.includes(studentUid)) continue;
-        if (!className && g.name) className = String(g.name).trim();
+        if (!className) className = String(g.displayName || g.name || '').trim();
         const candidates = [g.owner, ...(Array.isArray(g.maintainers) ? g.maintainers : [])];
         for (const raw of candidates) {
             const uid = Number(raw);

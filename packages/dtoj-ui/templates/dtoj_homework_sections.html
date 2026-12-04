@@ -568,7 +568,7 @@
                         {% if classroomGroups.includes(g.name) %}
                         <label class="dtoj-hw-group-option" data-filter-group data-owners="{{ g.owners|join(' ') }}">
                           <input type="checkbox" name="classGroup" value="{{ g.name }}" data-filter-option{% if classGroup.includes(g.name) %} checked{% endif %}>
-                          <span>{{ g.name }}</span>
+                          <span>{{ g.label or g.name }}</span>
                         </label>
                         {% endif %}
                         {% endfor %}
@@ -596,7 +596,7 @@
           <li class="dtoj-classroom-item">
             <div class="dtoj-classroom-card-head">
               <svg class="dtoj-classroom-lines" viewBox="0 0 320 180" aria-hidden="true"><path d="M-10 40c70 36 120 8 190-28s90-20 150 8"/><path d="M40 -20c30 70 20 110-10 170"/><path d="M210 8c48 42 70 30 120-16"/><path d="M250 50c36 48 28 90 8 140"/></svg>
-              <span class="dtoj-classroom-label">{{ lesson.group }}</span>
+              <span class="dtoj-classroom-label">{{ lesson.groupLabel or lesson.group }}</span>
               <span class="dtoj-classroom-card-count">{% if lesson.upcoming %}未开始 · {% endif %}{% if lesson.problems.length and lesson.joycodeLevels and lesson.joycodeLevels.length %}{{ lesson.problems.length }} 题 · {{ lesson.joycodeLevels.length }} 关{% elif lesson.joycodeLevels and lesson.joycodeLevels.length %}{{ lesson.joycodeLevels.length }} 关乐叮岛{% else %}{{ lesson.problems.length }} 道题{% endif %}</span>
               <h3 class="dtoj-classroom-title">{{ lesson.title }}</h3>
             </div>
@@ -717,9 +717,9 @@
                           <span>全部小组</span>
                         </label>
                         {% for g in groupOptions %}
-                        <label class="dtoj-hw-group-option" data-filter-group data-owners="{{ g.owners|join(' ') }}" title="{{ g.name }}{% if g.ownerName %} · {{ g.ownerName }}{% endif %}">
+                        <label class="dtoj-hw-group-option" data-filter-group data-owners="{{ g.owners|join(' ') }}" title="{{ g.label or g.name }}{% if g.ownerName %} · {{ g.ownerName }}{% endif %}">
                           <input type="checkbox" name="group" value="{{ g.name }}" data-filter-option{% if group.includes(g.name) %} checked{% endif %}>
-                          <span>{{ g.name }}{% if isAdmin and g.ownerName %} · {{ g.ownerName }}{% endif %}</span>
+                          <span>{{ g.label or g.name }}{% if isAdmin and g.ownerName %} · {{ g.ownerName }}{% endif %}</span>
                         </label>
                         {% endfor %}
                         <span class="dtoj-hw-tags-empty" data-filter-empty hidden>这个教师名下还没有小组</span>

@@ -1030,7 +1030,7 @@ class DtojStudyMistakeVerifyHandler extends DtojPageHandler {
 
 /** 9a. 教师按理论试卷批量验收 `/study/mistakes/verify-batch` */
 class DtojStudyMistakeVerifyBatchHandler extends DtojPageHandler {
-    async post(domainId: string) {
+    async post({ domainId }: { domainId: string }) {
         const body = (this.request.body || {}) as Record<string, unknown>;
         const rawIds = Array.isArray(body.ids)
             ? body.ids.map((x) => String(x || ''))

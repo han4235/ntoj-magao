@@ -4,7 +4,7 @@ import {
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
 import {
-    calcProblemRpFromRaw, formatRpChange, getProblemWeight, roundRpChange,
+    calcProblemEntryRaw, calcProblemRpFromRaw, formatRpChange, ProblemRpEntry, roundRpChange,
 } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 
@@ -38,50 +38,89 @@ async function computeHistoricalProblemRp(
 ): Promise<{ problem7: Map<number, number>; problem30: Map<number, number> }> {
     const problems = await ProblemModel.getMulti('', {
         domainId,
-        nAccept: { $gt: 0 },
         hidden: false,
-    }).project<{ docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
-        docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+    }).project<ProblemRpEntry>({
+        docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
     }).toArray();
     const problem7 = new Map<number, number>();
     const problem30 = new Map<number, number>();
     if (!problems.length) return { problem7, problem30 };
 
-    const pmap = new Map(problems.map((pdoc) => [pdoc.docId, {
-        owner: pdoc.owner,
-        weight: getProblemWeight(pdoc),
-    }]));
+    const pmap = new Map<number, ProblemRpEntry>(problems.map((pdoc) => [pdoc.docId, pdoc]));
     const oid7End = ObjectId.createFromTime(Math.floor(cutoff7Ms / 1000) + 1);
     const oid30End = ObjectId.createFromTime(Math.floor(cutoff30Ms / 1000) + 1);
-    const rows = await RecordModel.coll.aggregate<{
-        _id: { uid: number; pid: number };
-        score7: number;
-        score30: number;
-    }>([
-        { $match: {
-            domainId,
-            _id: { $lt: oid7End },
-            score: { $gt: 0 },
-            contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
-        } },
-        { $group: {
-            _id: { uid: '$uid', pid: '$pid' },
-            score7: { $max: '$score' },
-            score30: { $max: { $cond: [{ $lt: ['$_id', oid30End] }, '$score', 0] } },
-        } },
-    ]).toArray();
+    const cutoff7Date = new Date(cutoff7Ms);
+    const cutoff30Date = new Date(cutoff30Ms);
+    const [rows, scratchRows] = await Promise.all([
+        RecordModel.coll.aggregate<{
+            _id: { uid: number; pid: number };
+            score7: number;
+            score30: number;
+        }>([
+            { $match: {
+                domainId,
+                _id: { $lt: oid7End },
+                score: { $gt: 0 },
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            } },
+            { $group: {
+                _id: { uid: '$uid', pid: '$pid' },
+                score7: { $max: '$score' },
+                score30: { $max: { $cond: [{ $lt: ['$_id', oid30End] }, '$score', 0] } },
+            } },
+        ]).toArray(),
+        db.collection('dtoj_scratch_problem_submission').aggregate<{
+            _id: { uid: number; pid: number };
+            has7: number;
+            has30: number;
+        }>([
+            { $match: {
+                domainId,
+                status: 'approved',
+                reviewedAt: { $lt: cutoff7Date },
+            } },
+            { $group: {
+                _id: { uid: '$uid', pid: '$pid' },
+                has7: { $max: 1 },
+                has30: { $max: { $cond: [{ $lt: ['$reviewedAt', cutoff30Date] }, 1, 0] } },
+            } },
+        ]).toArray(),
+    ]);
 
     const raw7 = new Map<number, number>();
     const raw30 = new Map<number, number>();
+    const stdScore7 = new Map<string, number>();
+    const stdScore30 = new Map<string, number>();
     for (const row of rows) {
         const uid = row._id.uid;
-        const pinfo = pmap.get(row._id.pid);
-        if (!pinfo || pinfo.owner === uid) continue;
+        const pdoc = pmap.get(row._id.pid);
+        if (!pdoc || pdoc.owner === uid || (pdoc.nAccept || 0) <= 0) continue;
+        const key = `${uid}:${row._id.pid}`;
         if (row.score7 > 0) {
-            raw7.set(uid, (raw7.get(uid) ?? 0) + Math.min(row.score7, 100) * pinfo.weight);
+            const delta = calcProblemEntryRaw(pdoc, row.score7);
+            if (delta > 0) raw7.set(uid, (raw7.get(uid) ?? 0) + delta);
+            stdScore7.set(key, Math.min(row.score7, 100));
         }
         if (row.score30 > 0) {
-            raw30.set(uid, (raw30.get(uid) ?? 0) + Math.min(row.score30, 100) * pinfo.weight);
+            const delta = calcProblemEntryRaw(pdoc, row.score30);
+            if (delta > 0) raw30.set(uid, (raw30.get(uid) ?? 0) + delta);
+            stdScore30.set(key, Math.min(row.score30, 100));
+        }
+    }
+    for (const row of scratchRows) {
+        const uid = row._id.uid;
+        const pdoc = pmap.get(row._id.pid);
+        if (!pdoc || pdoc.owner === uid) continue;
+        const key = `${uid}:${row._id.pid}`;
+        if (row.has7 > 0) {
+            const prev = stdScore7.get(key) || 0;
+            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
+            if (diff > 0) raw7.set(uid, (raw7.get(uid) ?? 0) + diff);
+        }
+        if (row.has30 > 0) {
+            const prev = stdScore30.get(key) || 0;
+            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
+            if (diff > 0) raw30.set(uid, (raw30.get(uid) ?? 0) + diff);
         }
     }
     for (const [uid, raw] of raw7) problem7.set(uid, calcProblemRpFromRaw(raw));

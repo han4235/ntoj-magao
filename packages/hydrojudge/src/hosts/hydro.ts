@@ -66,21 +66,30 @@ export default class Hydro implements Session {
         });
         if (!res.body.links) throw new FormatError('problem not exist');
         const queue = new PQueue({ concurrency: 10 });
-        let error = null;
-        queue.on('error', (e) => {
-            error = e;
-        });
-        for (const name in res.body.links) {
+        const downloads = Object.entries<string>(res.body.links).map(([name, url]) => (
             queue.add(async () => {
                 using span = ctx.startChildSpan('judge.fetchFile', { name });
                 if (name.includes('/')) await fs.ensureDir(path.dirname(files[name]));
-                const w = fs.createWriteStream(files[name]);
-                await pipeRequest(this.get(res.body.links[name]), w, 60000, name);
-                span.setStatus({ code: SpanStatusCode.OK });
-            });
-        }
-        await queue.onIdle();
-        if (error) throw error;
+                for (let attempt = 0; ; attempt++) {
+                    const stream = fs.createWriteStream(files[name]);
+                    try {
+                        // eslint-disable-next-line no-await-in-loop
+                        await pipeRequest(this.get(url), stream, 60000, name);
+                        span.setStatus({ code: SpanStatusCode.OK });
+                        return;
+                    } catch (e) {
+                        // eslint-disable-next-line no-await-in-loop
+                        if (!stream.closed) await new Promise<void>((resolve) => stream.once('close', resolve));
+                        if (attempt >= 2 || !/DownloadError\(.*?, (502|503|504)\)$/.test(e.message)) throw e;
+                        log.warn('Retrying testdata download for %s/%s: %s', namespace, name, e.message);
+                        // eslint-disable-next-line no-await-in-loop
+                        await new Promise((resolve) => setTimeout(resolve, 500 * (attempt + 1)));
+                    }
+                }
+            })
+        ));
+        const failed = (await Promise.allSettled(downloads)).find((result) => result.status === 'rejected');
+        if (failed?.status === 'rejected') throw failed.reason;
         return null;
     }
 
@@ -107,14 +116,15 @@ export default class Hydro implements Session {
         return null;
     }
 
-    send(rid: string, key: 'next' | 'end', data: Partial<JudgeResultBody>) {
+    send(rid: string, key: 'next' | 'end', data: Partial<JudgeResultBody>, taskId?: string) {
         if (data.case && typeof data.case.message === 'string') data.case.message = removeNixPath(data.case.message);
         if (typeof data.message === 'string') data.message = removeNixPath(data.message);
         if (typeof data.compilerText === 'string') data.compilerText = removeNixPath(data.compilerText);
-        this.ws.send(JSON.stringify({ ...data, rid, key }));
+        this.ws.send(JSON.stringify({ ...data, rid, key, taskId }));
     }
 
     getReporter(t: JudgeTask) {
+        const taskId = (t.request as typeof t.request & { _id?: string })._id;
         const next = (data: Partial<JudgeResultBody>) => {
             log.debug('Next: %o', data);
             const performanceMode = getConfig('performance') || t.meta.rejudge || t.meta.hackRejudge;
@@ -124,13 +134,13 @@ export default class Hydro implements Session {
                 // TODO use rate-limited send
                 // FIXME handle fields like score, time, memory, etc
             } else {
-                this.send(t.request.rid, 'next', data);
+                this.send(t.request.rid, 'next', data, taskId);
             }
         };
         const end = (data: Partial<JudgeResultBody>) => {
             log.info('End: %o', data);
             if (t.callbackCache) data.cases = t.callbackCache;
-            this.send(t.request.rid, 'end', data);
+            this.send(t.request.rid, 'end', data, taskId);
         };
         return { next, end };
     }
@@ -142,7 +152,7 @@ export default class Hydro implements Session {
                 Authorization: `Bearer ${this.config.cookie.split('sid=')[1].split(';')[0]}`,
             },
         });
-        const config: { prio?: number, concurrency?: number, lang?: string[] } = {};
+        const config: { prio?: number, concurrency?: number, lang?: string[], taskIdentity: boolean } = { taskIdentity: true };
         if (this.config.minPriority !== undefined) config.prio = this.config.minPriority;
         if (this.config.concurrency !== undefined) config.concurrency = this.config.concurrency;
         if (this.config.lang?.length) config.lang = this.config.lang;

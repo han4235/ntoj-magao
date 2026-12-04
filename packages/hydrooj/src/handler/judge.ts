@@ -32,6 +32,7 @@ import {
 } from '../service/server';
 
 const logger = new Logger('judge');
+const judgeInactivityTimeout = 10 * 60 * 1000;
 
 function parseCaseResult(body: TestCase): Required<TestCase> {
     return {
@@ -186,11 +187,13 @@ export class JudgeResultCallbackContext {
         return this.operationPromise;
     }
 
-    reset() {
+    reset(retryTask = this.task) {
         return this.operationPromise.then(async () => {
             const rdoc = await record.reset(this.task.domainId, this.task.rid, false);
             this.ctx.broadcast('record/change', rdoc);
-            return task.add(this.task);
+            const id = await task.add(retryTask);
+            this.resolve(null);
+            return id;
         });
     }
 
@@ -275,6 +278,8 @@ export class JudgeConnectionHandler extends ConnectionHandler {
     concurrency = 1;
     consumer: Consumer = null;
     tasks: Record<string, JudgeResultCallbackContext> = {};
+    private taskIdentity = false;
+    private taskTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
     async prepare() {
         logger.info('Judge daemon connected from ', this.request.ip);
@@ -302,8 +307,24 @@ export class JudgeConnectionHandler extends ConnectionHandler {
         this.tasks[rid] = context;
         this.send({ task: t });
         this.tasks[rid].next({ status: STATUS.STATUS_FETCHED });
-        await this.tasks[rid];
-        delete this.tasks[rid];
+        if (this.taskIdentity && t.type === 'judge' && t.meta?.rejudge !== 'controlled') {
+            const timer = setTimeout(() => {
+                this.taskTimers.delete(rid);
+                delete this.tasks[rid];
+                const retried = t.retriedAfterTimeout === true;
+                logger.warn('Judge task %s timed out without progress. Retrying: %s', rid, !retried);
+                const recovery = retried
+                    ? context.end({ status: STATUS.STATUS_SYSTEM_ERROR, message: 'Judge task timed out without progress.' })
+                    : context.reset({ ...t, retriedAfterTimeout: true });
+                recovery.catch((error) => {
+                    logger.error('Judge timeout recovery failed for %s: %o', rid, error);
+                    context.end();
+                });
+            }, judgeInactivityTimeout);
+            this.taskTimers.set(rid, timer);
+        }
+        await context;
+        if (this.tasks[rid] === context) delete this.tasks[rid];
     }
 
     async message(msg) {
@@ -318,11 +339,22 @@ export class JudgeConnectionHandler extends ConnectionHandler {
                 logger.warn('Unknown judge rid reported: %s', msg.rid);
                 return;
             }
+            if (this.taskIdentity && msg.taskId !== t.task._id?.toString()) {
+                logger.warn('Ignoring stale judge result for %s', msg.rid);
+                return;
+            }
+            const timer = this.taskTimers.get(msg.rid);
+            if (msg.key === 'next') timer?.refresh();
+            else if (timer) {
+                clearTimeout(timer);
+                this.taskTimers.delete(msg.rid);
+            }
             if (msg.key === 'next') t.next(msg);
             if (msg.key === 'end') t.end(msg.nop ? undefined : { judger: this.user._id, ...msg });
         } else if (msg.key === 'status') {
             await updateJudge(msg.info);
         } else if (msg.key === 'config') {
+            if (!this.consumer && msg.taskIdentity === true) this.taskIdentity = true;
             if (Number.isSafeInteger(msg.prio)) {
                 this.query.priority = { $gt: msg.prio };
                 this.consumer?.setQuery(this.query);
@@ -348,6 +380,8 @@ export class JudgeConnectionHandler extends ConnectionHandler {
 
     async cleanup() {
         this.consumer?.destroy();
+        for (const timer of this.taskTimers.values()) clearTimeout(timer);
+        this.taskTimers.clear();
         logger.info('Judge daemon disconnected from ', this.request.ip);
         await Promise.all(Object.values(this.tasks).map((cb) => cb.reset()));
     }

@@ -84,19 +84,19 @@ export function extractGespLevelsFromText(text: unknown): string[] {
     return GESP_LEVEL_ORDER.filter((lv) => out.has(lv));
 }
 
-/** 噪音过滤后的有效编程失败状态（排除 CE、待评测、系统异常及 Hack 状态） */
+/** 噪音过滤后的有效编程失败状态（包含 WA/TLE/MLE/OLE/RE/CE，排除待评测、系统异常及 Hack 状态） */
 const NOISE_FREE_FAILURE_STATUSES = new Set<number>([
     STATUS.STATUS_WRONG_ANSWER,
     STATUS.STATUS_TIME_LIMIT_EXCEEDED,
     STATUS.STATUS_MEMORY_LIMIT_EXCEEDED,
     STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED,
     STATUS.STATUS_RUNTIME_ERROR,
+    STATUS.STATUS_COMPILE_ERROR,
 ]);
 
-/** 永远不自动收入错题本的状态（AC、CE、评测中、系统/忽略/格式/Hack 评测记录） */
+/** 永远不自动收入错题本的状态（AC、评测中、系统/忽略/格式/Hack 评测记录） */
 const NON_CAPTURABLE_STATUSES = new Set<number>([
     STATUS.STATUS_ACCEPTED,
-    STATUS.STATUS_COMPILE_ERROR,
     STATUS.STATUS_WAITING,
     STATUS.STATUS_FETCHED,
     STATUS.STATUS_COMPILING,
@@ -292,7 +292,7 @@ export function extractObjectiveMistakes(pdoc: any, rdoc: any): ExtractedObjecti
     return { isObjective: true, wrongItems, correctKeys };
 }
 
-/** 仅对有学习价值的编程题失败状态（WA / TLE / MLE / RE / OLE）返回 true。 */
+/** 仅对有学习价值的编程题失败状态（WA / TLE / MLE / OLE / RE / CE）返回 true。 */
 export function isNoiseFreeProgrammingFailure(status: number): boolean {
     return NOISE_FREE_FAILURE_STATUSES.has(status);
 }
@@ -374,7 +374,7 @@ export function shouldCleanupSingleFailOnAc(
     return true;
 }
 
-/** 判断编程题提交是否应自动收录进错题本（排除 CE 与非终态/系统异常）。 */
+/** 判断编程题提交是否应自动收录进错题本（排除 AC 与非终态/系统异常）。 */
 export function shouldAutoCaptureProgramming(rdoc: any, isContestOrHomework: boolean): boolean {
     if (!rdoc || typeof rdoc.status !== 'number') return false;
     if (NON_CAPTURABLE_STATUSES.has(rdoc.status)) return false;

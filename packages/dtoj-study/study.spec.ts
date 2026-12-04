@@ -147,10 +147,10 @@ describe('programming capture rules', () => {
             STATUS.STATUS_MEMORY_LIMIT_EXCEEDED,
             STATUS.STATUS_OUTPUT_LIMIT_EXCEEDED,
             STATUS.STATUS_RUNTIME_ERROR,
+            STATUS.STATUS_COMPILE_ERROR,
         ];
         const expectedFalse = [
             STATUS.STATUS_ACCEPTED,
-            STATUS.STATUS_COMPILE_ERROR,
             STATUS.STATUS_WAITING,
             STATUS.STATUS_FETCHED,
             STATUS.STATUS_COMPILING,
@@ -169,14 +169,14 @@ describe('programming capture rules', () => {
         for (const s of expectedFalse) assert.equal(isNoiseFreeProgrammingFailure(s), false, `status ${s}`);
     });
 
-    it('captures meaningful failures while skipping CE, AC, pending and system statuses', () => {
+    it('captures meaningful failures including CE while skipping AC, pending and system statuses', () => {
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_WRONG_ANSWER, score: 0 }, false), true);
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_TIME_LIMIT_EXCEEDED, score: 60 }, false), true);
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_RUNTIME_ERROR, score: 20 }, true), true);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_COMPILE_ERROR, score: 0 }, false), true);
+        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_COMPILE_ERROR, score: 0 }, true), true);
 
-        // CE / AC / pending / system 均不收录
-        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_COMPILE_ERROR, score: 0 }, false), false);
-        assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_COMPILE_ERROR, score: 0 }, true), false);
+        // AC / pending / system 均不收录
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_ACCEPTED, score: 100 }, true), false);
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_SYSTEM_ERROR, score: 0 }, true), false);
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_JUDGING, score: 0 }, true), false);
@@ -187,6 +187,46 @@ describe('programming capture rules', () => {
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_HACKED, score: 40 }, true), true);
         assert.equal(shouldAutoCaptureProgramming({ status: STATUS.STATUS_HACKED, score: 100 }, true), false);
         assert.equal(shouldAutoCaptureProgramming(null, true), false);
+    });
+
+    it('counts CE toward noise-free failures for backfill (2x CE + AC and 1 CE + 1 WA + AC)', () => {
+        const countNoiseFree = (statuses: number[]) => statuses.filter((s) => isNoiseFreeProgrammingFailure(s)).length;
+
+        // 2 次 CE 后 AC -> 有效失败 2 次，应收录
+        const twoCeThenAc = [STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_ACCEPTED];
+        assert.equal(countNoiseFree(twoCeThenAc), 2);
+        assert.equal(
+            shouldBackfillCodeMistake({
+                hasAc: true,
+                noiseFreeFailCount: countNoiseFree(twoCeThenAc),
+                strictExamFailCount: 0,
+            }),
+            true,
+        );
+
+        // 1 次 CE + 1 次 WA 后 AC -> 有效失败 2 次，应收录
+        const oneCeOneWaThenAc = [STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_WRONG_ANSWER, STATUS.STATUS_ACCEPTED];
+        assert.equal(countNoiseFree(oneCeOneWaThenAc), 2);
+        assert.equal(
+            shouldBackfillCodeMistake({
+                hasAc: true,
+                noiseFreeFailCount: countNoiseFree(oneCeOneWaThenAc),
+                strictExamFailCount: 0,
+            }),
+            true,
+        );
+
+        // 仅 1 次 CE 后立刻 AC（非比赛/作业）-> 视为手滑，不收录
+        const singleCeThenAc = [STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_ACCEPTED];
+        assert.equal(countNoiseFree(singleCeThenAc), 1);
+        assert.equal(
+            shouldBackfillCodeMistake({
+                hasAc: true,
+                noiseFreeFailCount: countNoiseFree(singleCeThenAc),
+                strictExamFailCount: 0,
+            }),
+            false,
+        );
     });
 });
 

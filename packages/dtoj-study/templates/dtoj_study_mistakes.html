@@ -257,7 +257,6 @@
   <input type="hidden" name="uid" value="{{ shell.targetUid }}">
   {% endif %}
   <input type="hidden" name="view" value="{{ activeView }}" class="js-view-input">
-  <input type="hidden" name="lang" value="{{ activeLang }}" class="js-lang-input">
   {% if filters and filters.gesp %}
   <input type="hidden" name="gesp" value="{{ filters.gesp }}" class="js-gesp-input">
   {% endif %}
@@ -271,20 +270,28 @@
   <div class="study-filter-row">
     <div class="study-lang-bar" role="group" aria-label="按语言分轨筛选">
       <span class="study-lang-bar__label">语言分轨</span>
-      <div class="study-segmented">
+      <select name="lang" class="study-select js-auto-submit" aria-label="按语言分轨筛选">
         {% if filterOptions and filterOptions.languages and filterOptions.languages.length %}
+          {% set hasAllLang = false %}
+          {% for opt in filterOptions.languages %}
+            {% set oVal = opt.value if opt.value is defined else (opt.key or '') %}
+            {% if not oVal %}{% set hasAllLang = true %}{% endif %}
+          {% endfor %}
+          {% if not hasAllLang %}
+          <option value=""{% if not activeLang %} selected{% endif %}>全部语言</option>
+          {% endif %}
           {% for opt in filterOptions.languages %}
           {% set oVal = opt.value if opt.value is defined else (opt.key or '') %}
           {% set oLabel = opt.label or opt %}
-          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == oVal %} is-active{% endif %}" data-lang="{{ oVal }}">{{ oLabel }}{% if opt.count is defined %} ({{ opt.count }}){% endif %}</button>
+          <option value="{{ oVal }}"{% if activeLang == oVal %} selected{% endif %}>{{ oLabel }}{% if opt.count is defined %} ({{ opt.count }}){% endif %}</option>
           {% endfor %}
         {% else %}
-          <button type="button" class="study-seg__btn js-lang-btn{% if not activeLang %} is-active{% endif %}" data-lang="">全部</button>
-          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == 'cpp' %} is-active{% endif %}" data-lang="cpp">C++</button>
-          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == 'python' %} is-active{% endif %}" data-lang="python">Python</button>
-          <button type="button" class="study-seg__btn js-lang-btn{% if activeLang == 'scratch' %} is-active{% endif %}" data-lang="scratch">Scratch</button>
+          <option value=""{% if not activeLang %} selected{% endif %}>全部语言</option>
+          <option value="cpp"{% if activeLang == 'cpp' %} selected{% endif %}>C++</option>
+          <option value="python"{% if activeLang == 'python' %} selected{% endif %}>Python</option>
+          <option value="scratch"{% if activeLang == 'scratch' %} selected{% endif %}>Scratch</option>
         {% endif %}
-      </div>
+      </select>
     </div>
 
     <div class="study-filter-search">
@@ -297,7 +304,6 @@
         aria-label="搜索错题"
       >
       <button type="submit" class="study-btn study-btn--primary study-btn--sm" style="height:36px; padding:0 14px;">筛选</button>
-      <a class="study-btn study-btn--sm" style="height:36px; padding:0 12px;" href="{{ mistakesUrl }}{{ shell.uidQuery }}">重置</a>
     </div>
 
     <div class="study-segmented" role="group" aria-label="错题归拢视图">
@@ -507,14 +513,6 @@
   form.querySelectorAll('.js-view-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
       if (viewInput) viewInput.value = btn.getAttribute('data-view') || 'list';
-      form.submit();
-    });
-  });
-
-  var langInput = form.querySelector('.js-lang-input');
-  form.querySelectorAll('.js-lang-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      if (langInput) langInput.value = btn.getAttribute('data-lang') || '';
       form.submit();
     });
   });

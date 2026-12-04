@@ -20,6 +20,7 @@ import {
     getMonthAwards,
     getPreviousMonthKey,
     getUserAvailableAwards,
+    isShopRankingStaff,
     registerMonthlySettlementJob,
     revokeAwardAndPromote,
     settleMonthAwards,
@@ -242,7 +243,7 @@ class DtojShopHandler extends DtojPageHandler {
             inAwardZone: boolean;
             gapToCutoff: number;
         } | null = null;
-        if (currentUid) {
+        if (currentUid && !isShopRankingStaff(this.user.role, this.user.perm, this.user.priv)) {
             const myRow = sprintAll.find((r) => r.uid === currentUid);
             const cutoffRow = sprintAll[maxAwardRank - 1];
             const inAwardZone = Boolean(myRow && myRow.rank <= maxAwardRank);

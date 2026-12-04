@@ -1,5 +1,56 @@
 {% extends "domain_base.html" %}
 {% block domain_content %}
+<style>
+  .domain-group {
+    overflow-x: auto;
+  }
+
+  .domain-group > .data-table {
+    table-layout: auto;
+  }
+
+  .domain-group .col--checkbox {
+    width: 3.5rem;
+  }
+
+  .domain-group .col--group {
+    width: 1%;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .domain-group .col--user {
+    width: 100%;
+    min-width: 16rem;
+  }
+
+  .domain-group .group-owner {
+    width: 9rem;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .domain-group .group-owner summary {
+    cursor: pointer;
+  }
+
+  .domain-group .group-owner summary small {
+    margin-inline-start: 0.4rem;
+    text-decoration: underline;
+  }
+
+  .domain-group .group-owner form {
+    margin-block-start: 0.5rem;
+  }
+
+  .domain-group .group-owner .textbox {
+    margin-bottom: 0.5rem;
+  }
+
+  .domain-group .group-owner .button {
+    margin: 0;
+  }
+</style>
 <div class="section">
   <div class="section__header">
     <h1 class="section__title">{{ _('{0}: Groups').format(domain.name) }}</h1>
@@ -42,15 +93,18 @@
           <td class="col--user"><input type="text" value="{{ gdoc.uids.join(',') }}" data-gid="{{ gdoc.name }}"></input></td>
           <td>
             {% set owner = groupOwners[gdoc.owner] if gdoc.owner else null %}
-            <form method="post">
-              <input type="hidden" name="operation" value="set_owner">
-              <input type="hidden" name="name" value="{{ gdoc.name }}">
-              <label>
-                {% if owner %}{{ owner.displayName or owner.uname }}{% else %}未设置{% endif %}
-                <input class="textbox" type="text" name="owner" value="{{ owner.uname if owner else '' }}" placeholder="教师或管理员用户名" required>
-              </label>
-              <button class="rounded button" type="submit">保存负责人</button>
-            </form>
+            <details class="group-owner" name="group-owner">
+              <summary>
+                {{ owner.displayName or owner.uname if owner else '未设置' }}
+                <small>{% if owner %}编辑{% else %}设置{% endif %}</small>
+              </summary>
+              <form method="post">
+                <input type="hidden" name="operation" value="set_owner">
+                <input type="hidden" name="name" value="{{ gdoc.name }}">
+                <input class="textbox" type="text" name="owner" value="{{ owner.uname if owner else '' }}" aria-label="教师或管理员用户名" placeholder="输入用户名" required>
+                <button class="rounded button" type="submit">保存负责人</button>
+              </form>
+            </details>
           </td>
         </tr>
         {%- endfor -%}

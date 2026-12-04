@@ -16,6 +16,7 @@
         <col class="col--checkbox">
         <col class="col--group">
         <col class="col--user">
+        <col>
       </colgroup>
       <thead>
         <tr>
@@ -26,6 +27,7 @@
           </th>
           <th class="col--group">{{ _('Group Name') }}</th>
           <th class="col--user">{{ _('Users') }}</th>
+          <th>小组负责人</th>
         </tr>
       </thead>
       <tbody>
@@ -38,6 +40,18 @@
           </td>
           <td class="col--group">{{ gdoc.name }}<br><small class="supplementary group-member-count">{{ gdoc.uids.length }} {{ _('members') }}</small></td>
           <td class="col--user"><input type="text" value="{{ gdoc.uids.join(',') }}" data-gid="{{ gdoc.name }}"></input></td>
+          <td>
+            {% set owner = groupOwners[gdoc.owner] if gdoc.owner else null %}
+            <form method="post">
+              <input type="hidden" name="operation" value="set_owner">
+              <input type="hidden" name="name" value="{{ gdoc.name }}">
+              <label>
+                {% if owner %}{{ owner.displayName or owner.uname }}{% else %}未设置{% endif %}
+                <input class="textbox" type="text" name="owner" value="{{ owner.uname if owner else '' }}" placeholder="教师或管理员用户名" required>
+              </label>
+              <button class="rounded button" type="submit">保存负责人</button>
+            </form>
+          </td>
         </tr>
         {%- endfor -%}
       </tbody>

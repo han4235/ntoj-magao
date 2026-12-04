@@ -599,6 +599,10 @@ class UserModel {
         return collGroup.updateOne({ domainId, name }, { $set: { uids } }, { upsert: true });
     }
 
+    static setGroupOwner(domainId: string, name: string, owner: number) {
+        return collGroup.updateOne({ domainId, name }, { $set: { owner } });
+    }
+
     /**
      * 建组。名字已被占用时什么都不改，靠 upsertedCount 说明到底建上没有 ——
      * 调用方不能先查再建，否则两个人同时建同名组会互相盖掉 owner。

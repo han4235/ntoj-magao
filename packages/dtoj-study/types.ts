@@ -8,7 +8,7 @@ export const MIGRATION_TARGET_COUNT = 2;
 
 export type MistakeKind = 'code' | 'objective' | 'artwork';
 
-export type MistakeSource = 'auto_fail' | 'contest' | 'homework' | 'manual';
+export type MistakeSource = 'auto_fail' | 'classroom' | 'contest' | 'homework' | 'manual';
 
 export type MistakeStatus = 'unmastered' | 'consolidating' | 'pending_review' | 'mastered';
 
@@ -57,6 +57,7 @@ export const MISTAKE_KIND_LABELS: Record<MistakeKind, string> = {
 
 export const MISTAKE_SOURCE_LABELS: Record<MistakeSource, string> = {
     auto_fail: '日常刷题',
+    classroom: '课堂练习',
     contest: '比赛错题',
     homework: '作业错题',
     manual: '手动收录',

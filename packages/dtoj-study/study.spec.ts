@@ -39,21 +39,27 @@ import {
     isNoiseKnowledgeTag,
     isObjectiveProblem,
     isSameObjectiveQuestionText,
+    isStrictExamSource,
+    isVirtualContestId,
     languageTrackLabel,
     matchesPlanMistakeScope,
     mergeConsolidationSeenPids,
     parseObjectiveConfig,
+    pickHigherPriorityMistakeSource,
     resolveMistakeLanguageTrack,
     resolveObjectiveSubMistakeStates,
+    resolveRecordMistakeSource,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
     selectBatchFromQualityPool,
     shouldAutoCaptureProgramming,
+    shouldBackfillCodeMistake,
+    shouldCleanupSingleFailOnAc,
     summarizeFailedCases,
     TEACHER_ALL_GROUPS_VALUE,
 } from './rules';
-import { ERROR_REASON_MAP } from './types';
+import { ERROR_REASON_MAP, MISTAKE_SOURCE_LABELS } from './types';
 import type { MistakeCardView, MistakeStatus, StudyMistakeDoc, TeacherPendingItem } from './types';
 
 function makeMistake(overrides: Partial<StudyMistakeDoc> = {}): StudyMistakeDoc {
@@ -1472,5 +1478,139 @@ describe('study mistake notifications (site + wechat)', () => {
         assert.equal(noted.wechat[0].kind, 'qa');
         assert.equal(noted.wechat[0].thing6, '丁立睿');
         assert.ok(noted.site?.body.params[2].includes('循环边界'));
+    });
+});
+
+describe('mistake source resolution & unified capture rules', () => {
+    const fakeObjId = (hex: string) => ({ toHexString: () => hex, toString: () => hex });
+
+    it('exposes classroom label in MISTAKE_SOURCE_LABELS', () => {
+        assert.equal(MISTAKE_SOURCE_LABELS.classroom, '课堂练习');
+    });
+
+    it('resolves classroom, homework, contest, and auto_fail accurately', () => {
+        assert.equal(
+            resolveRecordMistakeSource({ submissionOrigin: 'classroom' }),
+            'classroom',
+        );
+        assert.equal(
+            resolveRecordMistakeSource({
+                submissionClassroomId: fakeObjId('675000000000000000000001'),
+                contest: fakeObjId('675000000000000000000002'),
+            }),
+            'classroom',
+        );
+        // 作业记录携带 contest ObjectId 时必须归为 homework 而非 contest
+        assert.equal(
+            resolveRecordMistakeSource({
+                submissionOrigin: 'homework',
+                contest: fakeObjId('675000000000000000000003'),
+            }),
+            'homework',
+        );
+        assert.equal(
+            resolveRecordMistakeSource({
+                contest: fakeObjId('675000000000000000000004'),
+            }),
+            'contest',
+        );
+        // 虚拟比赛 ID（0000...）归为 auto_fail
+        assert.equal(isVirtualContestId(fakeObjId('000000000000000000000000')), true);
+        assert.equal(
+            resolveRecordMistakeSource({
+                contest: fakeObjId('000000000000000000000000'),
+            }),
+            'auto_fail',
+        );
+        assert.equal(resolveRecordMistakeSource({}), 'auto_fail');
+    });
+
+    it('classifies strict exam sources and preserves source priority', () => {
+        assert.equal(isStrictExamSource('homework'), true);
+        assert.equal(isStrictExamSource('contest'), true);
+        assert.equal(isStrictExamSource('classroom'), false);
+        assert.equal(isStrictExamSource('auto_fail'), false);
+        assert.equal(isStrictExamSource('manual'), false);
+
+        assert.equal(pickHigherPriorityMistakeSource('auto_fail', 'classroom'), 'classroom');
+        assert.equal(pickHigherPriorityMistakeSource('classroom', 'contest'), 'contest');
+        assert.equal(pickHigherPriorityMistakeSource('contest', 'homework'), 'homework');
+        // homework 不可被 contest / classroom / auto_fail 降级覆盖
+        assert.equal(pickHigherPriorityMistakeSource('homework', 'contest'), 'homework');
+        assert.equal(pickHigherPriorityMistakeSource('homework', 'classroom'), 'homework');
+        assert.equal(pickHigherPriorityMistakeSource('homework', 'auto_fail'), 'homework');
+        assert.equal(pickHigherPriorityMistakeSource('manual', 'auto_fail'), 'manual');
+    });
+
+    it('matches backfill code capture policy with real-time rules', () => {
+        // 已 AC 且仅失败 1 次（非作业/比赛）→ 不收录
+        assert.equal(
+            shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 1, strictExamFailCount: 0 }),
+            false,
+        );
+        // 已 AC 但失败 ≥ 2 次 → 收录
+        assert.equal(
+            shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 2, strictExamFailCount: 0 }),
+            true,
+        );
+        // 未 AC 且失败 1 次 → 收录
+        assert.equal(
+            shouldBackfillCodeMistake({ hasAc: false, noiseFreeFailCount: 1, strictExamFailCount: 0 }),
+            true,
+        );
+        // 作业/比赛失败 1 次（即使后续已 AC）→ 收录
+        assert.equal(
+            shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 1, strictExamFailCount: 1 }),
+            true,
+        );
+        // 无任何有效失败 → 不收录
+        assert.equal(
+            shouldBackfillCodeMistake({ hasAc: false, noiseFreeFailCount: 0, strictExamFailCount: 0 }),
+            false,
+        );
+    });
+
+    it('cleans up only single-fail unannotated auto_fail/classroom mistakes on AC', () => {
+        const base = makeMistake({ source: 'auto_fail', wrongCount: 1, relapseCount: 0 });
+        assert.equal(shouldCleanupSingleFailOnAc(base), true);
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'classroom', wrongCount: 1, relapseCount: 0 })), true);
+
+        // 失败 ≥ 2 次不清理
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'auto_fail', wrongCount: 2 })), false);
+        // 复发过不清理
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'classroom', wrongCount: 1, relapseCount: 1 })), false);
+        // 有学生批注或老师批注不清理
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'auto_fail', wrongCount: 1, studentNote: '边界写错了' })), false);
+        assert.equal(
+            shouldCleanupSingleFailOnAc(
+                makeMistake({
+                    source: 'classroom',
+                    wrongCount: 1,
+                    teacherNotes: [{ uid: 3, content: '注意特判', createdAt: new Date() }],
+                }),
+            ),
+            false,
+        );
+        // 教师手动指定巩固题不清理
+        assert.equal(
+            shouldCleanupSingleFailOnAc(
+                makeMistake({
+                    source: 'auto_fail',
+                    wrongCount: 1,
+                    consolidation: {
+                        pids: [201],
+                        assignedBy: 'teacher',
+                        passedPids: [],
+                        passedRids: [],
+                        retryCount: 0,
+                    },
+                }),
+            ),
+            false,
+        );
+        // 作业、比赛、手动收录不清理
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'homework', wrongCount: 1 })), false);
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'contest', wrongCount: 1 })), false);
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'manual', wrongCount: 1 })), false);
     });
 });

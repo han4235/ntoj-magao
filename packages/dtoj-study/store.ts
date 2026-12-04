@@ -41,16 +41,22 @@ import {
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
     isObjectiveProblem,
+    isStrictExamSource,
+    isVirtualContestId,
     languageTrackLabel,
     mergeConsolidationSeenPids,
     normalizeGespLevelCode,
     parseObjectiveConfig,
+    pickHigherPriorityMistakeSource,
     resolveMistakeLanguageTrack,
     resolveObjectiveSubMistakeStates,
+    resolveRecordMistakeSource,
     resolveTeacherGroupScope,
     sanitizeErrorReasons,
     sanitizeFolders,
     shouldAutoCaptureProgramming,
+    shouldBackfillCodeMistake,
+    shouldCleanupSingleFailOnAc,
     summarizeFailedCases,
     TEACHER_ALL_GROUPS_VALUE,
     type ProblemLanguageTrack,
@@ -75,6 +81,7 @@ import {
     type MistakeCardView,
     type MistakeDetailView,
     type MistakeKind,
+    type MistakeSource,
     type MistakeStatus,
     type ObjectiveSubMistake,
     type PaperSiblingItem,
@@ -212,15 +219,6 @@ export function recordStatusTone(status?: number): string {
     if (status === STATUS.STATUS_TIME_LIMIT_EXCEEDED) return 'time-limit';
     if (status === STATUS.STATUS_MEMORY_LIMIT_EXCEEDED) return 'memory-limit';
     return STATUS_CODES[status as STATUS] || '';
-}
-
-/** 判断是否为虚拟比赛 ID（如自测 PRETEST / 数据生成 GENERATE 等 0000...）。 */
-function isVirtualContestId(contest: unknown): boolean {
-    if (!contest) return false;
-    const hex = typeof contest === 'object' && contest !== null && 'toHexString' in contest
-        ? (contest as ObjectId).toHexString()
-        : String(contest);
-    return hex.startsWith('0000');
 }
 
 function isArtworkProblem(pdoc: { tag?: string[] } | null | undefined): boolean {
@@ -361,7 +359,8 @@ export async function ensureUserBackfill(
                 .limit(recordLimit)
                 .project({
                     _id: 1, domainId: 1, uid: 1, pid: 1, status: 1, score: 1,
-                    contest: 1, code: 1, lang: 1, judgeAt: 1, testCases: 1,
+                    contest: 1, submissionOrigin: 1, submissionClassroomId: 1,
+                    code: 1, lang: 1, judgeAt: 1, testCases: 1,
                 })
                 .toArray(),
             db.collection(HOMEWORK_REVIEW_COLL)
@@ -371,11 +370,15 @@ export async function ensureUserBackfill(
                 .toArray() as Promise<HomeworkReviewDoc[]>,
             mistakeColl()
                 .find({ domainId, uid })
-                .project<{ mistakeKey: string }>({ mistakeKey: 1 })
+                .project<{ _id: ObjectId; mistakeKey: string; source: MistakeSource }>({ _id: 1, mistakeKey: 1, source: 1 })
                 .toArray(),
         ]);
 
         const seenKeys = new Set<string>(existingDocs.map((d) => d.mistakeKey));
+        const existingByKey = new Map<string, { _id: ObjectId; source: MistakeSource }>(
+            existingDocs.map((d) => [d.mistakeKey, { _id: d._id, source: d.source }]),
+        );
+        const homeworkFixIds: ObjectId[] = [];
         const validRecords = records.filter(
             (r: any) => Number.isSafeInteger(r.pid) && r.pid > 0 && !isVirtualContestId(r.contest),
         );
@@ -417,7 +420,9 @@ export async function ensureUserBackfill(
                     lastWrongRid: ObjectId;
                     lastWrongAt: Date;
                     latestWrong: ObjectiveSubMistake;
-                    fromContest: boolean;
+                    source: Exclude<MistakeSource, 'manual'>;
+                    hasHomework: boolean;
+                    hasContest: boolean;
                     fixedLater: boolean;
                 }>();
 
@@ -425,7 +430,7 @@ export async function ensureUserBackfill(
                     if (INTERIM_JUDGE_STATUSES.has(rdoc.status)) continue;
                     const extracted = extractObjectiveMistakes(pdoc, rdoc);
                     if (!extracted.isObjective) continue;
-                    const isContest = Boolean(rdoc.contest && !isVirtualContestId(rdoc.contest));
+                    const recSource = resolveRecordMistakeSource(rdoc);
                     const recTime: Date = rdoc.judgeAt instanceof Date ? rdoc.judgeAt : rdoc._id.getTimestamp();
 
                     for (const item of extracted.wrongItems) {
@@ -437,7 +442,9 @@ export async function ensureUserBackfill(
                                 lastWrongRid: rdoc._id,
                                 lastWrongAt: recTime,
                                 latestWrong: item,
-                                fromContest: isContest,
+                                source: recSource,
+                                hasHomework: recSource === 'homework',
+                                hasContest: recSource === 'contest',
                                 fixedLater: false,
                             });
                         } else {
@@ -445,7 +452,9 @@ export async function ensureUserBackfill(
                             prev.lastWrongRid = rdoc._id;
                             prev.lastWrongAt = recTime;
                             prev.latestWrong = item;
-                            if (isContest) prev.fromContest = true;
+                            prev.source = pickHigherPriorityMistakeSource(prev.source, recSource) as Exclude<MistakeSource, 'manual'>;
+                            if (recSource === 'homework') prev.hasHomework = true;
+                            if (recSource === 'contest') prev.hasContest = true;
                             prev.fixedLater = false;
                         }
                     }
@@ -457,9 +466,15 @@ export async function ensureUserBackfill(
                 }
 
                 for (const [answerKey, info] of subTracker) {
-                    if (info.fixedLater) continue;
                     const mistakeKey = buildMistakeKey('objective', pid, answerKey);
-                    if (seenKeys.has(mistakeKey)) continue;
+                    if (seenKeys.has(mistakeKey)) {
+                        const existing = existingByKey.get(mistakeKey);
+                        if (existing && existing.source === 'contest' && info.hasHomework && !info.hasContest) {
+                            homeworkFixIds.push(existing._id);
+                        }
+                        continue;
+                    }
+                    if (info.fixedLater) continue;
                     seenKeys.add(mistakeKey);
                     toInsert.push({
                         _id: new ObjectId(),
@@ -471,7 +486,7 @@ export async function ensureUserBackfill(
                         subKey: answerKey,
                         questionNumber: info.latestWrong.questionNumber,
                         questionPreview: info.latestWrong.preview,
-                        source: info.fromContest ? 'contest' : 'auto_fail',
+                        source: info.source,
                         status: 'unmastered',
                         archived: false,
                         wrongCount: info.wrongCount,
@@ -496,22 +511,43 @@ export async function ensureUserBackfill(
                 }
             } else if (!isArtworkProblem(pdoc)) {
                 const mistakeKey = buildMistakeKey('code', pid);
-                if (seenKeys.has(mistakeKey)) continue;
-
                 const hasAc = ordered.some((r) => r.status === STATUS.STATUS_ACCEPTED);
                 const noiseFreeFails = ordered.filter((r) => isNoiseFreeProgrammingFailure(r.status));
-                const contestFails = ordered.filter(
-                    (r) => Boolean(r.contest && !isVirtualContestId(r.contest)) && shouldAutoCaptureProgramming(r, true),
-                );
-                const shouldCapture = (!hasAc && noiseFreeFails.length > 0) || contestFails.length > 0;
-                if (!shouldCapture) continue;
-
-                const capturedFails = ordered.filter((r) => {
-                    const isContest = Boolean(r.contest && !isVirtualContestId(r.contest));
-                    return isNoiseFreeProgrammingFailure(r.status)
-                        || (isContest && shouldAutoCaptureProgramming(r, true));
+                const strictExamFails = ordered.filter((r) => {
+                    const src = resolveRecordMistakeSource(r);
+                    return isStrictExamSource(src) && shouldAutoCaptureProgramming(r, true);
                 });
-                if (!capturedFails.length) continue;
+                const capturedFails = ordered.filter((r) => {
+                    const src = resolveRecordMistakeSource(r);
+                    return isNoiseFreeProgrammingFailure(r.status)
+                        || (isStrictExamSource(src) && shouldAutoCaptureProgramming(r, true));
+                });
+
+                if (seenKeys.has(mistakeKey)) {
+                    const existing = existingByKey.get(mistakeKey);
+                    if (existing && existing.source === 'contest' && capturedFails.length > 0) {
+                        const failSources = capturedFails.map((r) => resolveRecordMistakeSource(r));
+                        if (failSources.includes('homework') && !failSources.includes('contest')) {
+                            homeworkFixIds.push(existing._id);
+                        }
+                    }
+                    continue;
+                }
+
+                const shouldCapture = shouldBackfillCodeMistake({
+                    hasAc,
+                    noiseFreeFailCount: noiseFreeFails.length,
+                    strictExamFailCount: strictExamFails.length,
+                });
+                if (!shouldCapture || !capturedFails.length) continue;
+
+                let resolvedSource: Exclude<MistakeSource, 'manual'> = 'auto_fail';
+                for (const r of capturedFails) {
+                    resolvedSource = pickHigherPriorityMistakeSource(
+                        resolvedSource,
+                        resolveRecordMistakeSource(r),
+                    ) as Exclude<MistakeSource, 'manual'>;
+                }
 
                 const firstFail = capturedFails[0];
                 const lastFail = capturedFails[capturedFails.length - 1];
@@ -549,7 +585,7 @@ export async function ensureUserBackfill(
                     mistakeKey,
                     kind: 'code',
                     pid,
-                    source: contestFails.length > 0 ? 'contest' : 'auto_fail',
+                    source: resolvedSource,
                     status,
                     archived: false,
                     wrongCount: capturedFails.length,
@@ -771,6 +807,13 @@ export async function ensureUserBackfill(
             }
         }
 
+        if (homeworkFixIds.length) {
+            await mistakeColl().updateMany(
+                { _id: { $in: homeworkFixIds }, source: 'contest' },
+                { $set: { source: 'homework', updatedAt: now } },
+            );
+        }
+
         const finishedAt = new Date();
         await metaColl().updateOne(
             { domainId, uid },
@@ -816,7 +859,8 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
     if (!pdoc) return;
 
     const now = new Date();
-    const isContestOrHomework = Boolean(rdoc.contest && !isVirtualContestId(rdoc.contest));
+    const recSource = resolveRecordMistakeSource(rdoc);
+    const isStrictExam = isStrictExamSource(recSource);
     const meta = extractProblemMeta(pdoc);
 
     // Step A: 检查是否命中该学生任何“待巩固”错题的迁移题列表
@@ -892,7 +936,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                             subKey: wrong.answerKey,
                             questionNumber: wrong.questionNumber,
                             questionPreview: wrong.preview,
-                            source: isContestOrHomework ? 'contest' : 'auto_fail',
+                            source: recSource,
                             status: 'unmastered',
                             archived: false,
                             wrongCount: 1,
@@ -920,13 +964,14 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                 continue;
             }
 
-            if (existing.archived && !isContestOrHomework) continue;
+            if (existing.archived && !isStrictExam) continue;
 
             const { nextStatus, relapsed } = computeStatusAfterOwnAttempt(
                 existing.status,
                 false,
-                isContestOrHomework,
+                isStrictExam,
             );
+            const nextSource = pickHigherPriorityMistakeSource(existing.source, recSource);
             await mistakeColl().updateOne(
                 { _id: existing._id },
                 {
@@ -940,7 +985,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                         correctAnswer: wrong.correctAnswer,
                         questionNumber: wrong.questionNumber,
                         questionPreview: wrong.preview,
-                        ...(isContestOrHomework ? { source: 'contest' as const } : {}),
+                        ...(nextSource !== existing.source ? { source: nextSource } : {}),
                         tagFamilies: meta.tagFamilies,
                         gespLevels: meta.gespLevels,
                         theoryTopic: meta.theoryTopic,
@@ -966,7 +1011,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
             });
             if (!existing) continue;
 
-            const { nextStatus } = computeStatusAfterOwnAttempt(existing.status, true, isContestOrHomework);
+            const { nextStatus } = computeStatusAfterOwnAttempt(existing.status, true, isStrictExam);
             const needConsolidation = !(existing.consolidation?.pids?.length);
             const matchedPids = needConsolidation
                 ? await safeMatchConsolidation(domainId, uid, pdoc, [pid])
@@ -1006,7 +1051,12 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
         });
         if (!existing) return;
 
-        const { nextStatus } = computeStatusAfterOwnAttempt(existing.status, true, isContestOrHomework);
+        if (shouldCleanupSingleFailOnAc(existing)) {
+            await mistakeColl().deleteOne({ _id: existing._id });
+            return;
+        }
+
+        const { nextStatus } = computeStatusAfterOwnAttempt(existing.status, true, isStrictExam);
         const needConsolidation = !(existing.consolidation?.pids?.length);
         const matchedPids = needConsolidation
             ? await safeMatchConsolidation(domainId, uid, pdoc, [pid])
@@ -1033,7 +1083,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
         return;
     }
 
-    if (!shouldAutoCaptureProgramming(rdoc, isContestOrHomework)) return;
+    if (!shouldAutoCaptureProgramming(rdoc, isStrictExam)) return;
 
     const recordLang = String(rdoc?.lang || '').trim();
     const existing = await mistakeColl().findOne({ domainId, uid, mistakeKey });
@@ -1048,7 +1098,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                     mistakeKey,
                     kind: 'code',
                     pid,
-                    source: isContestOrHomework ? 'contest' : 'auto_fail',
+                    source: recSource,
                     status: 'unmastered',
                     archived: false,
                     wrongCount: 1,
@@ -1075,9 +1125,10 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
         return;
     }
 
-    if (existing.archived && !isContestOrHomework) return;
+    if (existing.archived && !isStrictExam) return;
 
-    const { nextStatus, relapsed } = computeStatusAfterOwnAttempt(existing.status, false, isContestOrHomework);
+    const { nextStatus, relapsed } = computeStatusAfterOwnAttempt(existing.status, false, isStrictExam);
+    const nextSource = pickHigherPriorityMistakeSource(existing.source, recSource);
     await mistakeColl().updateOne(
         { _id: existing._id },
         {
@@ -1088,7 +1139,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                 ...(!existing.firstWrongRid ? { firstWrongRid: rdoc._id } : {}),
                 ...(recordLang ? { lastWrongLang: recordLang } : {}),
                 lastStatus: rdoc.status,
-                ...(isContestOrHomework ? { source: 'contest' as const } : {}),
+                ...(nextSource !== existing.source ? { source: nextSource } : {}),
                 tagFamilies: meta.tagFamilies,
                 gespLevels: meta.gespLevels,
                 theoryTopic: meta.theoryTopic,

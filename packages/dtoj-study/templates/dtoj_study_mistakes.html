@@ -386,6 +386,7 @@
         {% endfor %}
       {% else %}
         <option value="auto_fail"{% if filters and filters.source == 'auto_fail' %} selected{% endif %}>日常刷题</option>
+        <option value="classroom"{% if filters and filters.source == 'classroom' %} selected{% endif %}>课堂练习</option>
         <option value="contest"{% if filters and filters.source == 'contest' %} selected{% endif %}>比赛错题</option>
         <option value="homework"{% if filters and filters.source == 'homework' %} selected{% endif %}>作业错题</option>
         <option value="manual"{% if filters and filters.source == 'manual' %} selected{% endif %}>手动收录</option>

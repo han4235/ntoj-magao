@@ -20,6 +20,7 @@ import type {
     MistakeDisplayEntry,
     MistakeKind,
     MistakePaperGroupView,
+    MistakeSource,
     MistakeStatus,
     ObjectiveSubMistake,
     ProblemStudyMeta,
@@ -294,6 +295,83 @@ export function extractObjectiveMistakes(pdoc: any, rdoc: any): ExtractedObjecti
 /** 仅对有学习价值的编程题失败状态（WA / TLE / MLE / RE / OLE）返回 true。 */
 export function isNoiseFreeProgrammingFailure(status: number): boolean {
     return NOISE_FREE_FAILURE_STATUSES.has(status);
+}
+
+/** 判断是否为虚拟比赛 ID（如自测 PRETEST / 数据生成 GENERATE 等 0000...）。 */
+export function isVirtualContestId(contest: unknown): boolean {
+    if (!contest) return false;
+    const hex = typeof contest === 'object' && contest !== null && typeof (contest as any).toHexString === 'function'
+        ? (contest as { toHexString: () => string }).toHexString()
+        : String(contest).trim();
+    return hex.startsWith('0000');
+}
+
+/** 根据评测记录上下文判定错题来源（课堂练习 > 作业 > 真实比赛 > 日常刷题）。 */
+export function resolveRecordMistakeSource(rdoc: any): Exclude<MistakeSource, 'manual'> {
+    const origin = String(rdoc?.submissionOrigin || '').trim();
+    const classroomId = rdoc?.submissionClassroomId;
+    const hasClassroomId = Boolean(
+        classroomId
+        && (typeof classroomId === 'object' && typeof classroomId.toHexString === 'function'
+            ? classroomId.toHexString().trim()
+            : String(classroomId).trim()),
+    );
+    if (origin === 'classroom' || hasClassroomId) return 'classroom';
+    if (origin === 'homework') return 'homework';
+    if (rdoc?.contest && !isVirtualContestId(rdoc.contest)) {
+        const hex = typeof rdoc.contest === 'object' && typeof rdoc.contest.toHexString === 'function'
+            ? rdoc.contest.toHexString().trim()
+            : String(rdoc.contest).trim();
+        if (hex) return 'contest';
+    }
+    return 'auto_fail';
+}
+
+/** 判断错题来源是否属于严格考核场景（比赛或作业）。 */
+export function isStrictExamSource(source: MistakeSource): boolean {
+    return source === 'contest' || source === 'homework';
+}
+
+const MISTAKE_SOURCE_PRIORITY: Record<MistakeSource, number> = {
+    auto_fail: 1,
+    manual: 1,
+    classroom: 2,
+    contest: 3,
+    homework: 4,
+};
+
+/** 合并错题来源优先级（homework > contest > classroom > auto_fail），确保高优先级不被低优先级覆盖。 */
+export function pickHigherPriorityMistakeSource(
+    current: MistakeSource,
+    incoming: Exclude<MistakeSource, 'manual'>,
+): MistakeSource {
+    return MISTAKE_SOURCE_PRIORITY[incoming] > (MISTAKE_SOURCE_PRIORITY[current] ?? 0)
+        ? incoming
+        : current;
+}
+
+/** 历史回扫编程题是否应收录进错题本（与实时采集+单次失败立即AC自动清理口径一致）。 */
+export function shouldBackfillCodeMistake(params: {
+    hasAc: boolean;
+    noiseFreeFailCount: number;
+    strictExamFailCount: number;
+}): boolean {
+    return params.strictExamFailCount > 0
+        || (!params.hasAc && params.noiseFreeFailCount >= 1)
+        || params.noiseFreeFailCount >= 2;
+}
+
+/** 实时 AC 时判断是否应静默清理「日常/课堂单次失败且无人工痕迹」的临时错题记录。 */
+export function shouldCleanupSingleFailOnAc(
+    doc: Pick<StudyMistakeDoc, 'source' | 'wrongCount' | 'relapseCount' | 'studentNote' | 'teacherNotes' | 'consolidation'>,
+): boolean {
+    if (doc.source !== 'auto_fail' && doc.source !== 'classroom') return false;
+    if ((doc.wrongCount || 0) > 1) return false;
+    if ((doc.relapseCount || 0) !== 0) return false;
+    if (String(doc.studentNote || '').trim()) return false;
+    if (doc.teacherNotes && doc.teacherNotes.length > 0) return false;
+    if (doc.consolidation?.assignedBy === 'teacher') return false;
+    return true;
 }
 
 /** 判断编程题提交是否应自动收录进错题本（排除 CE 与非终态/系统异常）。 */

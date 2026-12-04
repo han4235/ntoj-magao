@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import type { IncomingMessage } from 'http';
 import os from 'os';
 import path from 'path';
 import { Duplex, PassThrough, Writable } from 'stream';
@@ -348,6 +349,7 @@ export async function extractZip<T>(zipOrEntries: ZipReader<T> | Entry[], dest: 
 export async function pipeRequest(req: superagent.Request, w: fs.WriteStream, timeout?: number, name?: string) {
     try {
         await new Promise((resolve, reject) => {
+            w.once('error', reject);
             w.on('finish', () => {
                 resolve(null);
             });
@@ -355,8 +357,11 @@ export async function pipeRequest(req: superagent.Request, w: fs.WriteStream, ti
                 response: Math.min(10000, timeout),
                 deadline: timeout,
             }).parse((resp, cb) => {
-                if (resp.statusCode !== 200) throw new Error(`${resp.statusCode}`);
-                else {
+                if (resp.statusCode !== 200) {
+                    const error = new Error(`${resp.statusCode}`);
+                    (resp as unknown as IncomingMessage).resume();
+                    reject(error);
+                } else {
                     resp.pipe(w);
                     resp.on('end', () => {
                         cb(null, undefined);
@@ -369,6 +374,7 @@ export async function pipeRequest(req: superagent.Request, w: fs.WriteStream, ti
             }).catch(reject);
         });
     } catch (e: any) {
+        w.destroy();
         throw new Error(`Download${e.errno === 'ETIMEDOUT' ? 'Timedout' : 'Error'}(${name ? `${name}, ` : ''}${e.message})`);
     }
 }

@@ -51,7 +51,7 @@ async function computeHistoricalProblemRp(
     const oid30End = ObjectId.createFromTime(Math.floor(cutoff30Ms / 1000) + 1);
     const cutoff7Date = new Date(cutoff7Ms);
     const cutoff30Date = new Date(cutoff30Ms);
-    const [rows, scratchRows] = await Promise.all([
+    const [rows, scratchRows, statusRows] = await Promise.all([
         RecordModel.coll.aggregate<{
             _id: { uid: number; pid: number };
             score7: number;
@@ -85,7 +85,19 @@ async function computeHistoricalProblemRp(
                 has30: { $max: { $cond: [{ $lt: ['$reviewedAt', cutoff30Date] }, 1, 0] } },
             } },
         ]).toArray(),
+        ProblemModel.getMultiStatus(domainId, {
+            rid: { $ne: null },
+            score: { $gt: 0 },
+        }).project<{ uid: number; docId: number; score?: number }>({
+            uid: 1, docId: 1, score: 1,
+        }).toArray(),
     ]);
+
+    const currentStatusScore = new Map<string, number>();
+    for (const st of statusRows) {
+        const sc = Math.min(Number(st.score) || 0, 100);
+        if (sc > 0) currentStatusScore.set(`${st.uid}:${st.docId}`, sc);
+    }
 
     const raw7 = new Map<number, number>();
     const raw30 = new Map<number, number>();
@@ -96,15 +108,19 @@ async function computeHistoricalProblemRp(
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid || (pdoc.nAccept || 0) <= 0) continue;
         const key = `${uid}:${row._id.pid}`;
-        if (row.score7 > 0) {
-            const delta = calcProblemEntryRaw(pdoc, row.score7);
+        const cap = currentStatusScore.get(key) || 0;
+        if (cap <= 0) continue;
+        const s7 = Math.min(row.score7, cap);
+        const s30 = Math.min(row.score30, cap);
+        if (s7 > 0) {
+            const delta = calcProblemEntryRaw(pdoc, s7);
             if (delta > 0) raw7.set(uid, (raw7.get(uid) ?? 0) + delta);
-            stdScore7.set(key, Math.min(row.score7, 100));
+            stdScore7.set(key, s7);
         }
-        if (row.score30 > 0) {
-            const delta = calcProblemEntryRaw(pdoc, row.score30);
+        if (s30 > 0) {
+            const delta = calcProblemEntryRaw(pdoc, s30);
             if (delta > 0) raw30.set(uid, (raw30.get(uid) ?? 0) + delta);
-            stdScore30.set(key, Math.min(row.score30, 100));
+            stdScore30.set(key, s30);
         }
     }
     for (const row of scratchRows) {
@@ -213,14 +229,19 @@ class DtojRankHandler extends DtojDataHandler {
             );
             const map = new Map<number, [number, number]>();
             for (const doc of docs) {
-                const nowRp = Number(doc.rp) || 0;
-                const deltaRp = Number(doc.rpInfo?.delta) || 0;
+                const curProblem = Number(doc.rpInfo?.problem) || 0;
+                const curContest = Number(doc.rpInfo?.contest) || 0;
+                const curJoycode = Number(doc.rpInfo?.joycode) || 0;
                 const [joy7, joy30] = joycodeBaselines.get(doc.uid) ?? [0, 0];
-                const prev7 = (historical.problem7.get(doc.uid) ?? 0) + (historical.contest7.get(doc.uid) ?? 0) + joy7 + deltaRp;
-                const prev30 = (historical.problem30.get(doc.uid) ?? 0) + (historical.contest30.get(doc.uid) ?? 0) + joy30 + deltaRp;
+                const change7 = Math.max(0, curProblem - (historical.problem7.get(doc.uid) ?? 0))
+                    + Math.max(0, curJoycode - joy7)
+                    + (curContest - (historical.contest7.get(doc.uid) ?? 0));
+                const change30 = Math.max(0, curProblem - (historical.problem30.get(doc.uid) ?? 0))
+                    + Math.max(0, curJoycode - joy30)
+                    + (curContest - (historical.contest30.get(doc.uid) ?? 0));
                 map.set(doc.uid, [
-                    roundRpChange(nowRp - prev7),
-                    roundRpChange(nowRp - prev30),
+                    roundRpChange(change7),
+                    roundRpChange(change30),
                 ]);
             }
             return map;

@@ -138,7 +138,7 @@
       {% for g in groups %}
       <div class="dtoj-groups__row" data-creator="{{ g.creator }}">
         <div class="dtoj-groups__main">
-          <h2 class="dtoj-groups__name">{{ g.name }}</h2>
+          <h2 class="dtoj-groups__name">{{ g.displayName }}</h2>
           <p class="dtoj-groups__meta">
             <span>{{ g.creator }} 创建</span>
             <span>{% if g.uids.length %}{{ g.uids.length }} 人{% else %}还没有成员{% endif %}</span>

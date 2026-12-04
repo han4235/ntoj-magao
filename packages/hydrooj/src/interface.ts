@@ -118,6 +118,8 @@ export interface GDoc {
     _id: ObjectId;
     domainId: string;
     name: string;
+    /** Visible class name. Existing assignments continue to use name. */
+    displayName?: string;
     uids: number[];
     /** 建组人。老数据没有这个字段，一律按「管理员组」处理（见 dtoj-ui 的小组管理） */
     owner?: number;

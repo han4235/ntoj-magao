@@ -30,24 +30,24 @@
     overflow-wrap: anywhere;
   }
 
-  .domain-group .group-owner summary {
+  .domain-group .group-editor summary {
     cursor: pointer;
   }
 
-  .domain-group .group-owner summary small {
+  .domain-group .group-editor summary small {
     margin-inline-start: 0.4rem;
     text-decoration: underline;
   }
 
-  .domain-group .group-owner form {
+  .domain-group .group-editor form {
     margin-block-start: 0.5rem;
   }
 
-  .domain-group .group-owner .textbox {
+  .domain-group .group-editor .textbox {
     margin-bottom: 0.5rem;
   }
 
-  .domain-group .group-owner .button {
+  .domain-group .group-editor .button {
     margin: 0;
   }
 </style>
@@ -89,18 +89,29 @@
               <input type="checkbox" data-checkbox-group="group" data-checkbox-range>
             </label>
           </td>
-          <td class="col--group">{{ gdoc.name }}<br><small class="supplementary group-member-count">{{ gdoc.uids.length }} {{ _('members') }}</small></td>
+          <td class="col--group">
+            <details class="group-editor" name="group-edit">
+              <summary>{{ gdoc.displayName or gdoc.name }} <small>改名</small></summary>
+              <form method="post">
+                <input type="hidden" name="operation" value="rename">
+                <input type="hidden" name="groupId" value="{{ gdoc._id }}">
+                <input class="textbox" type="text" name="displayName" value="{{ gdoc.displayName or gdoc.name }}" aria-label="班级名称" maxlength="255" required>
+                <button class="rounded button" type="submit">保存班名</button>
+              </form>
+            </details>
+            <small class="supplementary group-member-count">{{ gdoc.uids.length }} {{ _('members') }}</small>
+          </td>
           <td class="col--user"><input type="text" value="{{ gdoc.uids.join(',') }}" data-gid="{{ gdoc.name }}"></input></td>
           <td>
             {% set owner = groupOwners[gdoc.owner] if gdoc.owner else null %}
-            <details class="group-owner" name="group-owner">
+            <details class="group-owner group-editor" name="group-edit">
               <summary>
                 {{ owner.displayName or owner.uname if owner else '未设置' }}
                 <small>{% if owner %}编辑{% else %}设置{% endif %}</small>
               </summary>
               <form method="post">
                 <input type="hidden" name="operation" value="set_owner">
-                <input type="hidden" name="name" value="{{ gdoc.name }}">
+                <input type="hidden" name="groupId" value="{{ gdoc._id }}">
                 <input class="textbox" type="text" name="owner" value="{{ owner.uname if owner else '' }}" aria-label="教师或管理员用户名" placeholder="输入用户名" required>
                 <button class="rounded button" type="submit">保存负责人</button>
               </form>

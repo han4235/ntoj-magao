@@ -599,8 +599,12 @@ class UserModel {
         return collGroup.updateOne({ domainId, name }, { $set: { uids } }, { upsert: true });
     }
 
-    static setGroupOwner(domainId: string, name: string, owner: number) {
-        return collGroup.updateOne({ domainId, name }, { $set: { owner } });
+    static setGroupOwner(domainId: string, groupId: ObjectId, owner: number) {
+        return collGroup.updateOne({ domainId, _id: groupId }, { $set: { owner } });
+    }
+
+    static setGroupDisplayName(domainId: string, groupId: ObjectId, displayName: string) {
+        return collGroup.updateOne({ domainId, _id: groupId }, { $set: { displayName } });
     }
 
     /**

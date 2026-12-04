@@ -5,7 +5,7 @@ import {
     Types, UserModel, canViewAllDomainRecords, param,
 } from 'hydrooj';
 import { RecordNotFoundError } from 'hydrooj/src/error';
-import difficultyAlgorithm from 'hydrooj/src/lib/difficulty';
+import { calcProblemEntryRaw, roundRpChange } from 'hydrooj/src/lib/rpMath';
 import * as contest from 'hydrooj/src/model/contest';
 import {
     RecordDetailConnectionHandler,
@@ -223,7 +223,7 @@ class DtojRecordHandler extends DtojDataHandler {
         const [udict, pdict, studentNotes, contexts] = await Promise.all([
             UserModel.getList(domainId, rdocs.map((rdoc) => rdoc.uid)),
             this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
-                ? ProblemModel.getList(domainId, rdocs.map((rdoc) => rdoc.pid), canViewHidden, false, ProblemModel.PROJECTION_LIST)
+                ? ProblemModel.getList(domainId, rdocs.map((rdoc) => rdoc.pid), canViewHidden, false, [...ProblemModel.PROJECTION_LIST, 'config'])
                 : {},
             canViewAllRecords ? studentNotesForUsers(domainId, rdocs.map((rdoc) => rdoc.uid)) : {},
             contextIds.length
@@ -273,9 +273,10 @@ class DtojRecordHandler extends DtojDataHandler {
             const isFirstAc = rdoc.status === STATUS.STATUS_ACCEPTED
                 && visible && !pdoc.hidden && rdoc.uid !== pdoc.owner
                 && firstAcRidByPair.get(`${rdoc.uid}:${rdoc.pid}`) === rdoc._id.toHexString();
-            const rpGain = isFirstAc
-                ? Math.max(1, Math.round(+pdoc.difficulty || difficultyAlgorithm(pdoc.nSubmit, pdoc.nAccept) || 5))
-                : null;
+            const rawGain = isFirstAc
+                ? roundRpChange(calcProblemEntryRaw(pdoc, typeof rdoc.score === 'number' ? rdoc.score : 100))
+                : 0;
+            const rpGain = rawGain > 0 ? rawGain : null;
             const udoc = udict[rdoc.uid];
             const rule = contextRules.get(String(rdoc.contest));
             const origin = rdoc.submissionOrigin || (rdoc.contest

@@ -109,7 +109,7 @@ describe('realtime RP helpers', () => {
     it('maps objective question count to 5-tier max raw caps', () => {
         assert.equal(getObjectiveMaxRaw(0), 0);
         assert.equal(getObjectiveMaxRaw(-3), 0);
-        assert.equal(getObjectiveMaxRaw(1), 0.05);
+        assert.equal(getObjectiveMaxRaw(1), 0);
         assert.equal(getObjectiveMaxRaw(2), 0.5);
         assert.equal(getObjectiveMaxRaw(10), 0.5);
         assert.equal(getObjectiveMaxRaw(11), 1.0);
@@ -125,26 +125,41 @@ describe('realtime RP helpers', () => {
             docId: 201,
             difficulty: 5,
             nAccept: 10,
-            config: '{"type":"objective","answers":{"1":["A",100]}}',
+            config: '{"type":"objective","answers":{"1":["A",2]}}',
         };
         assert.equal(calcProblemEntryRaw(oneQuestion, 0), 0);
-        assert.equal(calcProblemEntryRaw(oneQuestion, 99), 0);
-        assert.equal(calcProblemEntryRaw(oneQuestion, 100), 0.05);
+        assert.equal(calcProblemEntryRaw(oneQuestion, 2), 0);
+        assert.equal(calcProblemEntryRaw(oneQuestion, 100), 0);
 
-        const paper25: ProblemRpEntry = {
+        // 20 题试卷每题 2 分，总分 40 分（模拟真实客观卷）
+        const paper20Total40: ProblemRpEntry = {
+            docId: 204,
+            difficulty: 3,
+            nAccept: 10,
+            config: JSON.stringify({
+                type: 'objective',
+                answers: Object.fromEntries(Array.from({ length: 20 }, (_, i) => [String(i + 1), ['A', 2]])),
+            }),
+        };
+        assert.equal(calcProblemEntryRaw(paper20Total40, 22), 0); // 55% < 60%
+        assert.ok(Math.abs(calcProblemEntryRaw(paper20Total40, 24) - 0.6) < 1e-12); // 60% * 1.0
+        assert.ok(Math.abs(calcProblemEntryRaw(paper20Total40, 40) - 1.0) < 1e-12); // 100% * 1.0
+
+        // 25 题 GESP 卷每题 2 分，总分 50 分
+        const paper25Total50: ProblemRpEntry = {
             docId: 202,
             difficulty: 5,
             nAccept: 10,
             config: [
                 'type: objective',
                 'answers:',
-                ...Array.from({ length: 25 }, (_, i) => `  '${i + 1}': ['A', 4]`),
+                ...Array.from({ length: 25 }, (_, i) => `  '${i + 1}': ['A', 2]`),
             ].join('\n'),
         };
-        assert.equal(calcProblemEntryRaw(paper25, 59), 0);
-        assert.ok(Math.abs(calcProblemEntryRaw(paper25, 60) - 0.9) < 1e-12);
-        assert.ok(Math.abs(calcProblemEntryRaw(paper25, 80) - 1.2) < 1e-12);
-        assert.ok(Math.abs(calcProblemEntryRaw(paper25, 100) - 1.5) < 1e-12);
+        assert.equal(calcProblemEntryRaw(paper25Total50, 28), 0); // 56% < 60%
+        assert.ok(Math.abs(calcProblemEntryRaw(paper25Total50, 30) - 0.9) < 1e-12); // 60% * 1.5
+        assert.ok(Math.abs(calcProblemEntryRaw(paper25Total50, 40) - 1.2) < 1e-12); // 80% * 1.5
+        assert.ok(Math.abs(calcProblemEntryRaw(paper25Total50, 50) - 1.5) < 1e-12); // 100% * 1.5
 
         const emptyObjective: ProblemRpEntry = {
             docId: 203,
@@ -165,23 +180,23 @@ describe('realtime RP helpers', () => {
         const pmap = new Map<number, ProblemRpEntry>([
             [301, { docId: 301, owner: 1, difficulty: 4, nAccept: 10, hidden: false }], // 编程题 100 分 (+4)
             [302, { docId: 302, owner: 1, difficulty: 2, nAccept: 0, hidden: false }], // Scratch 作品通过 (+2)
-            [303, { docId: 303, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(1) }], // 1 题客观题 100 分 (+0.05)
-            [304, { docId: 304, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(1) }], // 1 题客观题 50 分 (+0)
-            [305, { docId: 305, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(15) }], // 15 题试卷 80 分 (+0.8)
-            [306, { docId: 306, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(35) }], // 35 题试卷 59 分 (+0)
-            [307, { docId: 307, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(35) }], // 35 题试卷 100 分 (+2.0)
+            [303, { docId: 303, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(1) }], // 1 题客观小题 (+0)
+            [304, { docId: 304, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(1) }], // 1 题客观小题 (+0)
+            [305, { docId: 305, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(15) }], // 15 题总分 30，得 24 分 (80% -> +0.8)
+            [306, { docId: 306, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(35) }], // 35 题总分 70，得 40 分 (57.1% -> +0)
+            [307, { docId: 307, owner: 1, difficulty: 5, nAccept: 20, hidden: false, config: makeObjectiveYaml(35) }], // 35 题总分 70，得 70 分 (100% -> +2.0)
         ]);
         const standardScores = new Map<number, number>([
             [301, 100],
-            [303, 100],
-            [304, 50],
-            [305, 80],
-            [306, 59],
-            [307, 100],
+            [303, 2],
+            [304, 1],
+            [305, 24],
+            [306, 40],
+            [307, 70],
         ]);
         const approvedScratch = new Set<number>([302]);
         const raw = calcCombinedProblemRaw(2, standardScores, approvedScratch, pmap);
-        // 4 + 2 + 0.05 + 0 + 0.8 + 0 + 2.0 = 8.85
-        assert.ok(Math.abs(raw - 8.85) < 1e-12);
+        // 4 + 2 + 0 + 0 + 0.8 + 0 + 2.0 = 8.8
+        assert.ok(Math.abs(raw - 8.8) < 1e-12);
     });
 });

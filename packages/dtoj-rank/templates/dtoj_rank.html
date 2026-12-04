@@ -419,7 +419,7 @@
             </table>
             <p style="margin-top: 6px; font-size: 12px;">* 未设置难度的题目按提交通过率估算数值（1~10），无提交记录时默认按 5 计算。</p>
             <h2 style="margin-top: 14px;">理论试卷 / 客观题计分对照</h2>
-            <p>理论试卷与客观题按<strong>小题数量</strong>分档计算原始分，低于 60 分不计分（防乱蒙刷分）；所有理论题与编程 / 作品题共同累加原始分 <code>raw</code> 后进入统一的线性 / 对数 RP 折算。</p>
+            <p>理论试卷按<strong>小题数量</strong>分档计算原始分，单道客观小题不计 RP，多题试卷得分率低于 60% 不计分（防乱蒙刷分）；所有理论卷与编程 / 作品题共同累加原始分 <code>raw</code> 后进入统一的线性 / 对数 RP 折算。</p>
             <table class="dtoj-rank__weights" aria-label="理论试卷与客观题计分对照表">
               <thead>
                 <tr>
@@ -429,11 +429,11 @@
                 </tr>
               </thead>
               <tbody>
-                <tr><td>1 题（单道客观小题）</td><td class="num">+0.05</td><td>仅答对满分（100 分）计分</td></tr>
-                <tr><td>2 ~ 10 题（小测 / 小卷）</td><td class="num">+0.5</td><td>最高分 ≥ 60 按得分率折算</td></tr>
-                <tr><td>11 ~ 20 题（中型专项卷）</td><td class="num">+1.0</td><td>最高分 ≥ 60 按得分率折算</td></tr>
-                <tr><td>21 ~ 30 题（GESP 标准 25 题卷）</td><td class="num">+1.5</td><td>最高分 ≥ 60 按得分率折算</td></tr>
-                <tr><td>31 题及以上（CIE 35 题 / CSP 初赛卷）</td><td class="num">+2.0</td><td>最高分 ≥ 60 按得分率折算</td></tr>
+                <tr><td>1 题（单道客观小题）</td><td class="num">0</td><td>不计 RP</td></tr>
+                <tr><td>2 ~ 10 题（小测 / 小卷）</td><td class="num">+0.5</td><td>得分率 ≥ 60% 按比例折算</td></tr>
+                <tr><td>11 ~ 20 题（中型专项卷）</td><td class="num">+1.0</td><td>得分率 ≥ 60% 按比例折算</td></tr>
+                <tr><td>21 ~ 30 题（GESP 标准 25 题卷）</td><td class="num">+1.5</td><td>得分率 ≥ 60% 按比例折算</td></tr>
+                <tr><td>31 题及以上（CIE 35 题 / CSP 初赛卷）</td><td class="num">+2.0</td><td>得分率 ≥ 60% 按比例折算</td></tr>
               </tbody>
             </table>
             <p style="margin-top: 6px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入原始分（启蒙 +1 ~ 挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按上方客观题题量规则计入。</p>

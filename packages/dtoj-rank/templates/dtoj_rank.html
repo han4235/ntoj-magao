@@ -292,7 +292,7 @@
   }
   .dtoj-rank__weights td { color: var(--ink); }
   .dtoj-rank__weights tr:last-child td { border-bottom: 0; }
-  .dtoj-rank__weights .num { text-align: right; }
+  .dtoj-rank__weights .num { text-align: right; white-space: nowrap; }
   .dtoj-rank__levels {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
@@ -447,10 +447,28 @@
               <li><strong>对数衰减区（<code>raw &gt; 174.6</code>）</strong>：每多涨 1 RP 需要累计原始分在当前基础上多刷 3%，防止靠狂刷简单题无限涨分。参考：<code>raw = 200</code> 约 <code>179.3</code>、<code>raw = 300</code> 约 <code>192.9</code>、<code>raw = 500</code> 约 <code>210.2</code>、<code>raw = 1000</code> 约 <code>233.7</code>。</li>
             </ul>
             <h2 style="margin-top: 14px;">4. 闯关与计分比赛</h2>
-            <ul>
-              <li><strong>乐叮岛 3 星闯关</strong>：按乐叮岛已核验的 3 星主线闯关进度自动汇总同步。</li>
-              <li><strong>计分比赛</strong>：取最近 10 场已结束的计分（Rated）比赛，按赛后 Elo 等级分换算 <code>max(1, rating / 4 - 375)</code>。</li>
-            </ul>
+            <p><strong>乐叮岛（Joycode）3 星闯关</strong>：已绑定 OJ 账号的学生在主线 11 章（830 关）取得<strong>已核验 3 星（满星）</strong>后，按关卡难度分档累加，<strong>独立计入总分、不参与题目 RP 的对数衰减</strong>。</p>
+            <table class="dtoj-rank__weights" aria-label="乐叮岛 3 星闯关计分对照表">
+              <thead>
+                <tr>
+                  <th>闯关档位</th>
+                  <th>覆盖章节 / 小节</th>
+                  <th class="num">关卡数</th>
+                  <th class="num">单关 3 星</th>
+                  <th class="num">档位满分</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr><td>L1 启蒙</td><td>第 1–2 章（基础篇、循环篇）</td><td class="num">90</td><td class="num">+0.10</td><td class="num">+9.0</td></tr>
+                <tr><td>L2 基础语法</td><td>第 3–4 章（变量篇、分支篇）</td><td class="num">170</td><td class="num">+0.15</td><td class="num">+25.5</td></tr>
+                <tr><td>L3 结构进阶</td><td>第 5–6 章（循环嵌套、数列）</td><td class="num">150</td><td class="num">+0.20</td><td class="num">+30.0</td></tr>
+                <tr><td>L4 函数与数据</td><td>第 7–9 章（函数、列表与递推、函数进阶）</td><td class="num">260</td><td class="num">+0.25</td><td class="num">+65.0</td></tr>
+                <tr><td>L5 递归与侦测</td><td>第 10 章（递归函数）、第 11.1–11.3 节</td><td class="num">130</td><td class="num">+0.40</td><td class="num">+52.0</td></tr>
+                <tr><td>L6 迷宫搜索</td><td>第 11.4–11.5 节（BFS / DFS）</td><td class="num">30</td><td class="num">+0.60</td><td class="num">+18.0</td></tr>
+              </tbody>
+            </table>
+            <p style="margin-top: 6px; font-size: 12px;">* 全主线 830 关满 3 星合计 <strong>+199.5 RP</strong>。1–2 星、防作弊待复核 / 驳回成绩、冒险模式及乐叮岛独立比赛不计入日常闯关 RP；同一关卡多语言（积木 / Python / C++）均 3 星仅计 1 次，约 3 分钟自动同步。</p>
+            <p style="margin-top: 10px;"><strong>计分比赛</strong>：取最近 10 场已结束的计分（Rated）比赛，按赛后 Elo 等级分换算 <code>max(1, rating / 4 - 375)</code>。</p>
           </div>
           <div class="dtoj-rank__guide-card is-wide">
             <h2>5. 等级徽章（LV 0 ~ LV 10）与站内排名对照</h2>

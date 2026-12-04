@@ -416,11 +416,30 @@ class DomainJoinApplicationsHandler extends ManageHandler {
 
 class DomainUserGroupHandler extends ManageHandler {
     async get({ domainId }) {
+        const groups = await user.listGroup(domainId);
+        const ownerIds = [...new Set(groups.map((group) => group.owner).filter((uid) => typeof uid === 'number' && uid > 0))];
+        const owners = await user.getList(domainId, ownerIds);
         this.response.template = 'domain_group.html';
         this.response.body = {
             domain: this.domain,
-            groups: await user.listGroup(domainId),
+            groups,
+            groupOwners: Object.fromEntries(ownerIds.map((uid) => [uid, {
+                uname: owners[uid].uname,
+                displayName: owners[uid].displayName,
+            }])),
         };
+    }
+
+    @param('name', Types.Name)
+    @param('owner', Types.Username)
+    async postSetOwner(domainId: string, name: string, owner: string) {
+        const account = await user.getByUname(domainId, owner);
+        if (!account || account._id <= 2 || !account.hasPerm(PERM.PERM_MANAGE_GROUP, PERM.PERM_MANAGE_GROUP_ALL)) {
+            throw new ValidationError('owner', null, '请选择有小组管理权限的教师或管理员账号');
+        }
+        const result = await user.setGroupOwner(domainId, name, account._id);
+        if (!result.matchedCount) throw new ValidationError('name', null, '小组不存在');
+        this.back();
     }
 
     @param('name', Types.Name)

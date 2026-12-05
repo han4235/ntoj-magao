@@ -949,13 +949,12 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
 
     for (const doc of consolidatingDocs) {
         if (rdoc.status === STATUS.STATUS_ACCEPTED) {
-            const { nextStatus, passed } = computeStatusAfterConsolidationAttempt(doc.status, true);
+            const { passed } = computeStatusAfterConsolidationAttempt(doc.status, true);
             if (passed) {
                 await mistakeColl().updateOne(
-                    { _id: doc._id },
+                    { _id: doc._id, status: 'consolidating', 'consolidation.pids': pid },
                     {
                         $set: {
-                            status: nextStatus,
                             'consolidation.passedAt': now,
                             updatedAt: now,
                         },
@@ -965,17 +964,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
                         },
                     },
                 );
-                if (nextStatus === 'pending_review' && doc.status !== 'pending_review') {
-                    scheduleNotifyTeachersPendingReview({
-                        domainId,
-                        studentUid: uid,
-                        mistakeId: doc._id,
-                        pid: doc.pid,
-                        questionNumber: doc.questionNumber,
-                        subKey: doc.subKey,
-                        consolidationPid: pid,
-                    });
-                }
+                await queueClassifiedMistakeForReview(domainId, doc._id, uid);
             }
         } else if (isNoiseFreeProgrammingFailure(rdoc.status)) {
             await mistakeColl().updateOne(
@@ -1465,7 +1454,7 @@ export async function recordScratchReviewOutcome(payload: ScratchReviewOutcomePa
             let nextStatus: MistakeStatus = existing.status;
             const $set: Record<string, any> = { updatedAt: now };
 
-            if (passedPids.length > 0) {
+            if (passedPids.length > 0 && !(existing.status === 'consolidating' && existing.consolidation?.passedAt)) {
                 nextStatus = existing.status === 'pending_review' ? 'mastered' : 'pending_review';
                 if (!existing.fixedAt) $set.fixedAt = now;
                 if (nextStatus === 'mastered') {
@@ -1514,25 +1503,17 @@ export async function recordScratchReviewOutcome(payload: ScratchReviewOutcomePa
         for (const parent of parentMistakes) {
             const transition = computeStatusAfterConsolidationAttempt(parent.status, true);
             await mistakeColl().updateOne(
-                { _id: parent._id },
+                { _id: parent._id, status: parent.status, 'consolidation.pids': pid },
                 {
                     $addToSet: { 'consolidation.passedPids': pid },
                     $set: {
-                        ...(transition.passed ? { status: transition.nextStatus, 'consolidation.passedAt': now } : {}),
+                        ...(transition.passed ? { 'consolidation.passedAt': now } : {}),
                         updatedAt: now,
                     },
                 },
             );
             if (transition.passed && transition.nextStatus === 'pending_review' && parent.status !== 'pending_review') {
-                scheduleNotifyTeachersPendingReview({
-                    domainId,
-                    studentUid: uid,
-                    mistakeId: parent._id,
-                    pid: parent.pid,
-                    questionNumber: parent.questionNumber,
-                    subKey: parent.subKey,
-                    consolidationPid: pid,
-                });
+                await queueClassifiedMistakeForReview(domainId, parent._id, uid);
             }
         }
         return;
@@ -1739,6 +1720,27 @@ export async function toggleManualMistake(
 }
 
 /** 学生保存自己的错因标签、自定义文件夹与复盘笔记。 */
+async function queueClassifiedMistakeForReview(domainId: string, mistakeId: ObjectId, uid: number) {
+    const doc = await mistakeColl().findOneAndUpdate(
+        {
+            _id: mistakeId, domainId, uid, status: 'consolidating', archived: { $ne: true },
+            'consolidation.passedAt': { $exists: true },
+            'errorReasons.0': { $exists: true },
+        },
+        { $set: { status: 'pending_review', updatedAt: new Date() } },
+        { returnDocument: 'after' },
+    );
+    if (doc) scheduleNotifyTeachersPendingReview({
+        domainId,
+        studentUid: uid,
+        mistakeId,
+        pid: doc.pid,
+        questionNumber: doc.questionNumber,
+        subKey: doc.subKey,
+        consolidationPid: doc.consolidation?.passedPids?.[0],
+    });
+}
+
 export async function updateStudentAnnotation(
     domainId: string,
     mistakeId: ObjectId,
@@ -1749,7 +1751,12 @@ export async function updateStudentAnnotation(
     const folders = sanitizeFolders(data.folders);
     const now = new Date();
     const res = await mistakeColl().updateOne(
-        { _id: mistakeId, domainId, uid },
+        {
+            _id: mistakeId, domainId, uid,
+            ...(!errorReasons.length ? {
+                $nor: [{ status: 'consolidating', 'consolidation.passedAt': { $exists: true } }],
+            } : {}),
+        },
         {
             $set: {
                 errorReasons,
@@ -1762,6 +1769,14 @@ export async function updateStudentAnnotation(
             },
         },
     );
+    if (!res.matchedCount && !errorReasons.length) {
+        const awaiting = await mistakeColl().findOne({
+            _id: mistakeId, domainId, uid, status: 'consolidating',
+            'consolidation.passedAt': { $exists: true },
+        });
+        if (awaiting) throw new ValidationError('errorReasons', null, '请选择至少一个错因标签');
+    }
+    if (res.matchedCount && errorReasons.length) await queueClassifiedMistakeForReview(domainId, mistakeId, uid);
     return res.matchedCount > 0;
 }
 
@@ -3153,6 +3168,15 @@ export async function getProblemWidgetData(
     const status = hit?.status || '';
     const statusMeta = status ? MISTAKE_STATUS_META[status] : null;
     const ridStr = rid ? (typeof rid === 'string' ? rid : rid.toHexString()) : undefined;
+    const awaiting = ridStr ? await mistakeColl().find({
+        domainId, uid, status: 'consolidating', archived: { $ne: true },
+        'consolidation.pids': pid,
+        'errorReasons.0': { $exists: false },
+    }).project({ _id: 1, pid: 1, questionNumber: 1 }).toArray() : [];
+    const classificationLinks = awaiting.map((doc) => ({
+        label: doc.questionNumber ? `填写第 ${doc.questionNumber} 小题错因` : `填写题目 #${doc.pid} 的错因`,
+        url: `${handler.url('dtoj_study_mistake_detail', { id: doc._id.toHexString() })}#study-classification`,
+    }));
 
     return {
         inBook: Boolean(hit),
@@ -3165,5 +3189,6 @@ export async function getProblemWidgetData(
         studyUrl: handler.url('dtoj_study_mistakes'),
         pid,
         ...(ridStr ? { rid: ridStr } : {}),
+        ...(classificationLinks.length ? { classificationLinks } : {}),
     };
 }

@@ -159,6 +159,13 @@
 </section>
 
 {# 教师验收确认条 / 自主确认兜底 #}
+{% if awaitingClassification %}
+<section class="study-verify-banner" aria-label="错因分类待填写">
+  <h2 class="study-verify-banner__title">巩固题已通过，等待填写错因</h2>
+  <p class="study-verify-banner__desc">至少保存一个错因标签后，这道错题才会进入待验收队列。</p>
+  {% if canEditClassification %}<a class="study-btn study-btn--accent-soft study-btn--sm" href="#study-classification">填写错因分类</a>{% endif %}
+</section>
+{% endif %}
 {% if canTeacherAct and card.status == 'pending_review' %}
 <section class="study-verify-banner" aria-label="教师掌握验收">
   <div class="study-verify-banner__row">
@@ -193,14 +200,14 @@
   <div class="study-verify-banner__row">
     <div>
       <h2 class="study-verify-banner__title" style="font-size:14px;">教师验收快捷操作</h2>
-      <p class="study-verify-banner__desc">当前状态为「{{ card.statusLabel }}」，若已面授核查过学生掌握情况，可直接确认掌握或重新安排巩固题。</p>
+      <p class="study-verify-banner__desc">{% if awaitingClassification %}错因标签保存前，可重新安排巩固题。{% else %}当前状态为「{{ card.statusLabel }}」，若已面授核查过学生掌握情况，可直接确认掌握或重新安排巩固题。{% endif %}</p>
     </div>
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-inline-form">
+      {% if not awaitingClassification %}<form method="post" action="{{ url('dtoj_study_mistake_verify', { id: card.id }) }}" class="study-inline-form">
         <input type="hidden" name="decision" value="confirm">
         {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
         <button type="submit" class="study-btn study-btn--success study-btn--sm">✓ 直接确认已掌握</button>
-      </form>
+      </form>{% endif %}
     </div>
   </div>
   <details class="study-reject-details">
@@ -538,7 +545,7 @@
     {% set selectedReasonKeys = [] %}
     {% for er in (card.errorReasons or []) %}{% set _ = selectedReasonKeys.push(er.key) %}{% endfor %}
 
-    <section class="study-card" aria-label="错因归类与学生复盘笔记">
+    <section id="study-classification" class="study-card" aria-label="错因归类与学生复盘笔记">
       <div class="study-card__head">
         <h2 class="study-card__title">错因归类与学生复盘笔记</h2>
         {% if detail.studentNoteAtText %}

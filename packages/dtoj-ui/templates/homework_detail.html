@@ -5,6 +5,8 @@
 {% import "components/user.html" as user with context %}
 {% import "components/problem_order.html" as problemOrder %}
 {% block content %}
+<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
+<script defer src="/static/scratchblocks/solution.js?v=5"></script>
 {{ set(UiContext, 'tdoc', tdoc) }}
 {{ set(UiContext, 'tsdoc', tsdoc) }}
 {% include "dtoj_style.html" %}
@@ -54,7 +56,7 @@
     <div class="dtoj-hw-review-meta">
       <strong>{% if review.historical %}历史提交{% else %}第 {{ review.attemptNumber }} 次提交{% endif %} · {{ '教师确认通过' if review.outcome == 'accepted' else '教师要求订正' }}</strong>
     </div>
-    <div class="typo richmedia dtoj-hw-review-content">{{ review.feedback|markdown|safe }}</div>
+    <div class="typo richmedia dtoj-hw-review-content" data-scratch-feedback>{{ review.feedback|markdown|safe }}</div>
     {% if review.attachments and review.attachments.length %}
     <div class="dtoj-hw-review-files">
       <strong>老师提供的附件</strong>

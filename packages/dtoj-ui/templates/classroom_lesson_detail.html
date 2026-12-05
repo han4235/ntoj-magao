@@ -3,6 +3,8 @@
 {% import "components/user.html" as user with context %}
 {% import "components/problem_order.html" as problemOrder %}
 {% block content %}
+<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
+<script defer src="/static/scratchblocks/solution.js?v=5"></script>
 {% include "dtoj_style.html" %}
 {% include "partials/dtoj_homework_header_style.html" %}
 <style>
@@ -294,7 +296,7 @@
                       {% for review in problem.reviews %}
                       <div class="dtoj-classroom-review {{ 'is-pass' if review.outcome == 'accepted' else 'is-revise' }}">
                         <strong>第 {{ review.attemptNumber }} 次提交 · {{ '教师确认通过' if review.outcome == 'accepted' else '教师要求订正' }}</strong>
-                        <div class="typo richmedia">{{ review.feedback|markdown|safe }}</div>
+                        <div class="typo richmedia" data-scratch-feedback>{{ review.feedback|markdown|safe }}</div>
                         {% if review.attachments and review.attachments.length %}
                         <ul>
                           {% for attachment in review.attachments %}

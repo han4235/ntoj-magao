@@ -39,6 +39,7 @@ import { applyInboxNotices } from './inboxNotices';
 import { applyJoycodeRp } from './joycodeRp';
 import { applyJoycodeSso } from './joycodeSso';
 import { officialExamBadges } from '../dtoj-training/data';
+import { SCRATCH_PROJECT_MAX_BYTES, scratchArtworkBlocks, ScratchProjectValidationError } from '../dtoj-training/scratchProject';
 import { notifyGroupSubmission } from './groupActivity';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObjective';
@@ -1620,6 +1621,38 @@ async function classroomGradeLesson(handler: Handler, domainId: string, id: Obje
 }
 
 /** Merge visible submissions without changing current assignment progress. */
+function gradeScratchBlocksUrl(handler: Handler, record: { _id: ObjectId; lang?: string; files?: { code?: string } }) {
+    return record.lang === 'scratch' && record.files?.code
+        ? handler.url('record_detail', { rid: record._id, query: { scratchView: true } })
+        : '';
+}
+
+async function homeworkAiSubmission(record: { code?: string; lang?: string; files?: { code?: string } }) {
+    if (record.lang === 'scratch') {
+        const fileId = record.files?.code?.split('#')[0];
+        if (!fileId) throw new ValidationError('rid', null, '这条提交没有 Scratch 项目附件。');
+        const stream = await StorageModel.get(`submission/${fileId}`);
+        const chunks: Buffer[] = [];
+        let size = 0;
+        for await (const chunk of stream) {
+            const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+            size += bytes.length;
+            if (size > SCRATCH_PROJECT_MAX_BYTES) throw new ValidationError('rid', null, 'Scratch 项目超过 20 MB。');
+            chunks.push(bytes);
+        }
+        try {
+            return scratchArtworkBlocks(Buffer.concat(chunks));
+        } catch (error) {
+            if (!(error instanceof ScratchProjectValidationError)) throw error;
+            throw new ValidationError('rid', null, error.message);
+        }
+    }
+    if (typeof record.code !== 'string' || !record.code.trim()) {
+        throw new ValidationError('rid', null, '这条提交没有可供 AI 阅读的代码。');
+    }
+    return record.code;
+}
+
 async function gradeSubmissionTimeline(
     handler: Handler, domainId: string, uid: number, problems: {
         pid: number; submissions: any[];
@@ -1694,12 +1727,14 @@ async function gradeSubmissionTimeline(
         const [reviews, records] = await Promise.all([
             listHomeworkReviews(domainId, options.reviewTid, uid, rids),
             options.showCode && codeRids.length ? RecordModel.getMulti(domainId, { uid, _id: { $in: codeRids } })
-                .project({ _id: 1, code: 1 }).toArray() : [],
+                .project({ _id: 1, code: 1, lang: 1, files: 1 }).toArray() : [],
         ]);
         const byRid = new Map(reviews.map((review) => [String(review.rid), review]));
-        const codeByRid = new Map(records.map((record) => [String(record._id), record.code]));
+        const recordsByRid = new Map(records.map((record) => [String(record._id), record]));
         for (const submission of historical) {
-            const code = codeByRid.get(String(submission.rid));
+            const record = recordsByRid.get(String(submission.rid));
+            const code = record?.code;
+            if (record) submission.scratchBlocksUrl = gradeScratchBlocksUrl(handler, record);
             if (typeof code === 'string' && code.trim()) {
                 submission.codeAvailable = true;
                 submission.code = code.slice(0, 12000);
@@ -1816,7 +1851,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
             const scope = { uid: selected.uid, pid: { $in: required } };
             const [plain, referenced] = required.length ? await Promise.all([
                 RecordModel.getMulti(domainId, { ...scope, contest: null })
-                    .project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, submissionOrigin: 1 })
+                    .project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, files: 1, submissionOrigin: 1 })
                     .sort({ _id: -1 }).limit(300).toArray(),
                 RecordModel.getMulti(domainId, { ...scope, _id: { $in: referencedIds } })
                     .project({ _id: 1, pid: 1, status: 1, lang: 1, contest: 1, submissionOrigin: 1 }).toArray(),
@@ -1861,6 +1896,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
                         isPending: isHomeworkJudgePending(record.status),
                         submittedAt: record._id.getTimestamp(),
                         lang: record.lang || '',
+                        scratchBlocksUrl: record.contest ? '' : gradeScratchBlocksUrl(this, record),
                         codeAvailable: !!code.trim(),
                         code: code.slice(0, 12000),
                         codeTruncated: code.length > 12000,
@@ -2114,7 +2150,7 @@ class DtojClassroomGradeAiHandler extends DtojDataHandler {
             const rdoc = await RecordModel.get(domainId, rid);
             if (!rdoc || rdoc.uid !== uid || rdoc.pid !== pid || rdoc.contest) throw new NotFoundError('classroom submission');
             if (rdoc.status === STATUS.STATUS_ACCEPTED) throw new ValidationError('rid', null, '已通过的提交不需要 AI 批改。');
-            if (typeof rdoc.code !== 'string' || !rdoc.code.trim()) throw new ValidationError('rid', null, '这条提交没有可供 AI 阅读的代码。');
+            const submission = await homeworkAiSubmission(rdoc);
             const pdoc = await ProblemModel.get(domainId, pid, ProblemModel.PROJECTION_PUBLIC, true);
             const statement = homeworkReviewStatement(pdoc?.content);
             if (!statement.trim()) throw new ValidationError('pid', null, '未读取到题目题面，无法生成 AI 批改建议。');
@@ -2131,7 +2167,7 @@ class DtojClassroomGradeAiHandler extends DtojDataHandler {
                 language: rdoc.lang || '未知',
                 isObjective,
                 expectedAnswers: expectedAnswer,
-                submission: truncateUtf8(rdoc.code, 30 * 1024),
+                submission: truncateUtf8(submission, 30 * 1024),
             }), model.trim());
             this.response.body = { feedback };
         } catch (error: any) {
@@ -2642,7 +2678,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                 .map((entry) => [entry.rid.toHexString(), entry.rid] as const)).values()];
             const records = rids.length ? await RecordModel.getMulti(domainId, {
                 uid: selected.uid, contest: tid, _id: { $in: rids },
-            }).project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1 }).toArray() : [];
+            }).project({ _id: 1, pid: 1, status: 1, lang: 1, code: 1, files: 1 }).toArray() : [];
             const rdict = new Map<string, typeof records[number]>();
             for (const record of records) rdict.set(record._id.toHexString(), record);
             const reviewDocs = await listHomeworkReviews(domainId, tid, selected.uid, rids);
@@ -2668,6 +2704,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                         isPending: status !== undefined && isHomeworkJudgePending(status),
                         submittedAt: rdoc?._id?.getTimestamp?.() || rid.getTimestamp(),
                         lang: rdoc?.lang || '',
+                        scratchBlocksUrl: canReviewCode && rdoc ? gradeScratchBlocksUrl(this, rdoc) : '',
                         codeAvailable: canReviewCode && !!code.trim(),
                         code: canReviewCode ? code.slice(0, 12000) : '',
                         codeTruncated: canReviewCode && code.length > 12000,
@@ -2878,7 +2915,7 @@ class DtojHomeworkGradeAiHandler extends DtojDataHandler {
             const { tdoc, rdoc } = await reviewableHomeworkSubmission(this, domainId, tid, uid, pid, rid);
             if (!canReviewHomeworkCode(this, tdoc)) throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
             if (rdoc.status === STATUS.STATUS_ACCEPTED) throw new ValidationError('rid', null, '已通过的提交不需要 AI 批改。');
-            if (typeof rdoc.code !== 'string' || !rdoc.code.trim()) throw new ValidationError('rid', null, '这条提交没有可供 AI 阅读的代码。');
+            const submission = await homeworkAiSubmission(rdoc);
             // ProblemModel.get parses testdata config into a display-only object and drops answers.
             // Keep the raw config here because objective grading needs its answer key.
             const pdoc = await ProblemModel.get(domainId, pid, ProblemModel.PROJECTION_PUBLIC, true);
@@ -2898,7 +2935,7 @@ class DtojHomeworkGradeAiHandler extends DtojDataHandler {
                 language: rdoc.lang || '未知',
                 isObjective,
                 expectedAnswers: expectedAnswer,
-                submission: truncateUtf8(rdoc.code, 30 * 1024),
+                submission: truncateUtf8(submission, 30 * 1024),
             });
             const feedback = await requestHomeworkAiFeedback(prompt, model.trim());
             this.response.body = { feedback };

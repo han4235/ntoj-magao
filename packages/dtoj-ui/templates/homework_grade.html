@@ -1,5 +1,7 @@
 {% extends "layout/basic.html" %}
 {% block content %}
+<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
+<script defer src="/static/scratchblocks/solution.js?v=5"></script>
 {% include "dtoj_style.html" %}
 <style>
   .dtoj-hw-grade { --grade-ink: #111827; --grade-muted: #5f6b7a; --grade-line: rgba(30, 41, 59, 0.1); --grade-blue: #1e40af; }
@@ -191,7 +193,7 @@
                     <span>批注：{{ datetimeSpan(note.sentAt)|safe }}</span>
                   </div>
                   <strong>历史结论：{{ '确认通过' if note.outcome == 'accepted' else '需要订正' }}</strong>
-                  <div class="typo richmedia dtoj-hg-saved-content">{{ note.feedback|markdown|safe }}</div>
+                  <div class="typo richmedia dtoj-hg-saved-content" data-scratch-feedback>{{ note.feedback|markdown|safe }}</div>
                   {% if note.attachments.length %}
                   <ul>{% for attachment in note.attachments %}<li><a href="{{ attachment.url }}">{{ attachment.filename }}</a></li>{% endfor %}</ul>
                   {% endif %}
@@ -284,7 +286,12 @@
                     {% elif not problem.canReviewCode %}
                     <p class="dtoj-hg-empty">当前账号没有查看提交代码和批改的权限。</p>
                     {% else %}
-                    {% if submission.codeAvailable %}
+                    {% if submission.scratchBlocksUrl %}
+                    <details class="dtoj-hg-code">
+                      <summary>查看本次提交积木</summary>
+                      <iframe title="Scratch 提交积木" src="{{ submission.scratchBlocksUrl }}" loading="lazy" style="width:100%;height:680px;border:0;display:block"></iframe>
+                    </details>
+                    {% elif submission.codeAvailable %}
                     <details class="dtoj-hg-code">
                       <summary>查看本次提交代码</summary>
                       <pre><code>{{ submission.code }}</code></pre>
@@ -296,7 +303,7 @@
                     {% for reviewEntry in submission.reviewEntries %}
                     <div class="dtoj-hg-saved">
                       <strong>{{ '教师确认通过' if reviewEntry.outcome == 'accepted' else '教师要求订正' }} · 第 {{ loop.index }} 条批注</strong>
-                      <div class="typo richmedia dtoj-hg-saved-content">{{ reviewEntry.feedback|markdown|safe }}</div>
+                      <div class="typo richmedia dtoj-hg-saved-content" data-scratch-feedback>{{ reviewEntry.feedback|markdown|safe }}</div>
                       {% if reviewEntry.attachments and reviewEntry.attachments.length %}
                       <div class="dtoj-hg-existing-attachments">
                         <strong>已发送给学生的附件</strong>
@@ -338,7 +345,7 @@
                         <textarea name="feedback" maxlength="20000" placeholder="输入批改意见，或直接粘贴截图…"></textarea>
                       </label>
                       <div class="dtoj-hg-review-actions">
-                        {% if submission.codeAvailable and not submission.isAccepted %}
+                        {% if (submission.codeAvailable or submission.scratchBlocksUrl) and not submission.isAccepted %}
                         <label class="dtoj-hg-model-select">AI 模型
                           <select name="model" aria-label="选择 AI 批改模型">
                             <option value="" data-ai-default-model="homework">系统默认</option>

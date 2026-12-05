@@ -13,8 +13,22 @@ import {
     roundRpChange,
     sumRpInfo,
 } from 'hydrooj/src/lib/rpMath';
+import { parseConfig } from 'hydrooj/src/lib/testdataConfig';
 
 describe('realtime RP helpers', () => {
+    it('preserves the real paper maximum in the public configuration summary', async () => {
+        const config = await parseConfig([
+            'type: objective',
+            'answers:',
+            ...Array.from({ length: 25 }, (_, i) => `  '${i + 1}': ['A', 2]`),
+        ].join('\n'), []);
+        assert.equal(config.count, 25);
+        assert.equal(config.objectiveTotalScore, 50);
+        assert.equal('answers' in config, false);
+        assert.equal(calcProblemEntryRaw({ docId: 252, config }, 50), 1.5);
+        assert.equal(calcProblemEntryRaw({ docId: 252, config }, 28), 0);
+    });
+
     it('computes problem RP weight and log-capped score consistently', () => {
         assert.equal(getProblemWeight({ difficulty: 5, nSubmit: 100, nAccept: 50 }), 0.05);
         assert.equal(calcProblemRpFromRaw(0), 0);

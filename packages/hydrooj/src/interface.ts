@@ -153,6 +153,7 @@ export type BaseUserDict = Record<number, BaseUser>;
 export interface ProblemConfig {
     redirect?: [string, string];
     count: number;
+    objectiveTotalScore?: number;
     memoryMax: number;
     memoryMin: number;
     timeMax: number;

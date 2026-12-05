@@ -49,6 +49,11 @@ function parseObjectiveObject(obj: Record<string, unknown>): ObjectivePaperMeta 
     if (typeof obj.type !== 'string' || obj.type.trim().toLowerCase() !== 'objective') return null;
     const { answers } = obj;
     if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
+        const { count, objectiveTotalScore } = obj;
+        if (typeof count === 'number' && Number.isSafeInteger(count) && count >= 0
+            && typeof objectiveTotalScore === 'number' && Number.isFinite(objectiveTotalScore) && objectiveTotalScore >= 0) {
+            return { questionCount: count, totalScore: objectiveTotalScore };
+        }
         return { questionCount: 0, totalScore: 0 };
     }
     const entries = Object.values(answers as Record<string, unknown>);

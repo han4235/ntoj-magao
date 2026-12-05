@@ -3,6 +3,7 @@ import { normalizeSubtasks, ProblemConfigFile, readSubtasksFromFiles } from '@hy
 import { readYamlCases } from '@hydrooj/common/cases';
 import { parseMemoryMB, parseTimeMS } from '@hydrooj/utils';
 import type { ProblemConfig } from '../interface';
+import { parseObjectivePaperMeta } from './rpMath';
 
 export async function parseConfig(config: string | ProblemConfigFile = {}, files: string[]) {
     const cfg: ProblemConfigFile = typeof config === 'string'
@@ -17,6 +18,8 @@ export async function parseConfig(config: string | ProblemConfigFile = {}, files
         type: cfg.type || 'default',
         hackable: cfg.validator && cfg.checker && !['default', 'strict'].includes(cfg.checker_type),
     };
+    const objectiveMeta = parseObjectivePaperMeta(cfg);
+    if (objectiveMeta) result.objectiveTotalScore = objectiveMeta.totalScore;
     if (cfg.subType) result.subType = cfg.subType;
     if (cfg.target) result.target = cfg.target;
     result.count ||= Math.sum(readSubtasksFromFiles(files, cfg).map((i) => i.cases.length));

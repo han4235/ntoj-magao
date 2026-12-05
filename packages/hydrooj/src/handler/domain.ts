@@ -133,7 +133,8 @@ class DomainUserHandler extends ManageHandler {
     @query('page', Types.PositiveInt, true)
     @query('sortRole', Types.Range(['asc', 'desc']), true)
     @query('find', Types.PositiveInt, true)
-    async get({ domainId }, format = 'default', page = 1, sortRole?: 'asc' | 'desc', find?: number) {
+    @query('q', Types.Content, true)
+    async get({ domainId }, format = 'default', page = 1, sortRole?: 'asc' | 'desc', find?: number, q = '') {
         const showDefault = system.get('server.showDefaultRole') || domainId !== 'system';
         const [dudocs, roles] = await Promise.all([
             domain.collUser.aggregate([
@@ -209,6 +210,16 @@ class DomainUserHandler extends ManageHandler {
                 if (byRole !== 0) return byRole;
                 return a._id - b._id;
             });
+        const searchQuery = String(q || '').trim();
+        if (searchQuery) {
+            const needle = searchQuery.toLowerCase();
+            visibleUsers = visibleUsers.filter((udoc) => (
+                String(udoc._id).includes(needle)
+                || String(udoc.uname || '').toLowerCase().includes(needle)
+                || String(udoc.studentNote || '').toLowerCase().includes(needle)
+                || String(udoc.displayName || '').toLowerCase().includes(needle)
+            ));
+        }
         if (find) {
             visibleUsers = visibleUsers.filter((udoc) => udoc._id === find);
             page = 1;
@@ -218,7 +229,7 @@ class DomainUserHandler extends ManageHandler {
         page = Math.min(Math.max(1, page), upcount);
         const udocs = visibleUsers.slice((page - 1) * DOMAIN_USER_PAGE_SIZE, page * DOMAIN_USER_PAGE_SIZE);
         this.response.body = {
-            roles, rudocs, domain: this.domain, udocs, page, upcount, ucount, sortRole,
+            roles, rudocs, domain: this.domain, udocs, page, upcount, ucount, sortRole, q: searchQuery,
             studentRole: system.get('default.userRole') || '学生',
         };
     }

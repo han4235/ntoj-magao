@@ -69,11 +69,18 @@
     <h1 class="section__title">{{ _('{0}: Users').format(domain.name) }}</h1>
   </div>
   <div class="domain-users__toolbar">
-    <input type="search" class="textbox rounded domain-users__search" name="user_search" placeholder="{{ _('Search UID, username, or note') }}" autocomplete="off">
+    <form method="get" class="domain-users__search-form" style="display:flex;align-items:center;gap:8px;flex:1 1 320px;max-width:460px;">
+      {% if sortRole %}<input type="hidden" name="sortRole" value="{{ sortRole }}">{% endif %}
+      <input type="search" class="textbox rounded domain-users__search" name="q" value="{{ q or '' }}" placeholder="{{ _('Search UID, username, or note') }}" autocomplete="off" style="flex:1 1 auto;min-width:180px;">
+      <button type="submit" class="rounded button" style="height:36px;padding:0 14px;white-space:nowrap;">{{ _('Search') }}</button>
+    </form>
     <button type="button" class="primary rounded button" name="add_user">{{ _('Add User') }}</button>
     <span class="domain-users__page-meta">{{ _('{0} users total').format(ucount) }}</span>
   </div>
-  {% set _userListQs = ('sortRole=' + sortRole) if sortRole else '' %}
+  {% set _qsParts = [] %}
+  {% if sortRole %}{% set _ = _qsParts.push('sortRole=' + sortRole) %}{% endif %}
+  {% if q %}{% set _ = _qsParts.push('q=' + (q | urlencode)) %}{% endif %}
+  {% set _userListQs = _qsParts.join('&') %}
   {{ noscript_note.render() }}
   <div class="section__body no-padding domain-users">
     <table class="data-table" data-student-note-url="{{ url('dtoj_student_note') }}">

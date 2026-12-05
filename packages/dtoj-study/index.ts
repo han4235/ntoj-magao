@@ -559,8 +559,8 @@ class DtojStudyMistakesHandler extends DtojPageHandler {
         const query = (this.request.query || {}) as Record<string, unknown>;
         const rawView = clip(query.view || query.groupBy, 20);
         const view: 'list' | 'topic' | 'reason' | 'gesp' = (
-            rawView === 'topic' || rawView === 'reason' || rawView === 'gesp'
-        ) ? rawView : 'list';
+            rawView === 'list' || rawView === 'topic' || rawView === 'reason'
+        ) ? rawView : 'gesp';
 
         const rawPids = clip(query.pids, 600);
         const pidList = rawPids

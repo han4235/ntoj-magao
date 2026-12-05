@@ -302,6 +302,10 @@ function timeText(date: Date, timeZone: string) {
     return date.toLocaleString('sv-SE', { timeZone }).slice(0, 16);
 }
 
+function coversAssignmentRoster(assignees: readonly number[], roster: ReadonlySet<number>): boolean {
+    return roster.size > 0 && [...roster].every((uid) => assignees.includes(uid));
+}
+
 /**
  * 「添加作业」弹层里可勾的分组与人员。
  *
@@ -1391,10 +1395,12 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 };
             }).sort((a, b) => (a.done - b.done) || (a.uid - b.uid))
             : null;
+        const rosterSet = new Set(rosterUids);
         const problems = personalProblems.map((problem) => ({
             ...problem,
             group: groupProgress?.byPid[problem.pid] || null,
             assignees: lesson.problemAssignees?.[problem.pid] || [],
+            assigneesCoverRoster: coversAssignmentRoster(lesson.problemAssignees?.[problem.pid] || [], rosterSet),
         }));
         const acceptedCount = personalProblems.filter((problem) => problem.state === 'accepted').length
             + joycodeLevels.filter((lv) => lv.passed).length;
@@ -3030,7 +3036,7 @@ class DtojHomeworkProblemAssigneesHandler extends DtojDataHandler {
         if (picked.some((uid) => !eligible.has(uid))) throw new ValidationError('assignees');
 
         const problemAssignees = { ...(tdoc.problemAssignees || {}) };
-        if (picked.length) problemAssignees[pid] = picked;
+        if (picked.length && !coversAssignmentRoster(picked, roster || eligible)) problemAssignees[pid] = picked;
         else delete problemAssignees[pid];
         await ContestModel.edit(domainId, tid, { problemAssignees });
         this.response.redirect = this.url('homework_detail', { tid });
@@ -3126,11 +3132,12 @@ class DtojClassroomProblemAssigneesHandler extends DtojDataHandler {
         const group = (await manageableGroups(domainId, this.user)).find((item) => item.name === lesson.group);
         if (!group) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
         const picked = [...new Set(assignees.map(Number))];
-        if (picked.some((uid) => !group.uids?.includes(uid))) throw new ValidationError('assignees');
+        const roster = new Set(group.uids || []);
+        if (picked.some((uid) => !roster.has(uid))) throw new ValidationError('assignees');
 
         const field = `problemAssignees.${pid}`;
         const filter = { _id: id, domainId, group: lesson.group, owner: lesson.owner, pids: pid };
-        const result = await db.collection(LESSON_COLL).updateOne(filter, picked.length
+        const result = await db.collection(LESSON_COLL).updateOne(filter, picked.length && !coversAssignmentRoster(picked, roster)
             ? { $set: { [field]: picked, updatedAt: new Date() } }
             : { $unset: { [field]: '' }, $set: { updatedAt: new Date() } });
         if (!result.matchedCount) throw new ValidationError('pid');
@@ -4994,6 +5001,8 @@ export async function apply(ctx: Context) {
             const members = students.students.filter((student) => !stat?.roster || stat.roster.has(student.uid));
             const studentNotes = await studentNotesForUsers(tdoc.domainId, members.map((member) => member.uid));
             body.hwProblemMembers = members.map((member) => ({ ...member, note: studentNotes[member.uid] || '' }));
+            const roster = stat?.roster || new Set(members.map((member) => member.uid));
+            body.hwWholeRosterPids = tdoc.pids.filter((pid: number) => coversAssignmentRoster(tdoc.problemAssignees?.[pid] || [], roster));
         }
         // 自己的完成度：每道题与乐叮岛关卡都通过才算做完。core 的 psdict 按查看者自己算，
         // 所以老师看这页时它永远是空的，不能拿它判断学生做没做完。

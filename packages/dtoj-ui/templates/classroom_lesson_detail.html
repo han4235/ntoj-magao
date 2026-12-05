@@ -273,9 +273,9 @@
                       <small>题目编号 {{ problem.pid }}</small>
                       {% if canAssignProblems and problem.url %}
                       <details class="dtoj-classroom-assignees">
-                        <summary>{% if problem.assignees.length %}指定 {{ problem.group.total }} 人{% else %}全组完成{% endif %}</summary>
+                        <summary>{% if problem.assignees.length and not problem.assigneesCoverRoster %}指定 {{ problem.group.total }} 人{% else %}全组完成{% endif %}</summary>
                         <form class="dtoj-classroom-assignees-form" method="post" action="{{ url('dtoj_classroom_problem_assignees', id=lessonId, pid=problem.pid) }}">
-                          <p class="dtoj-classroom-assignees-hint">勾选需要完成此题的组员。清空后保存即恢复全组完成。</p>
+                          <p class="dtoj-classroom-assignees-hint">勾选需要完成此题的组员。全选或不勾选时，按全组完成处理。</p>
                           <div class="dtoj-classroom-assignees-list">
                             {% for member in problemMembers %}
                             <label>

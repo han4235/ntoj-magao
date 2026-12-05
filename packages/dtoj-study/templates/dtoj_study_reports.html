@@ -9,7 +9,7 @@
       <span class="study-badge study-badge--accent" style="vertical-align:middle; margin-left:6px;">{{ activePlanBadge }}</span>
       {% endif %}
     </h1>
-    <p class="study-page-header__sub">按周、按月或自定义周期生成并永久存档学情数据快照，附教练评述与纯净 A4 打印 / PDF 视图（方便分享家长）。</p>
+    <p class="study-page-header__sub">{% if canGenerate %}按周、按月或自定义周期生成并永久存档学情数据快照，附教练评述与纯净 A4 打印 / PDF 视图（方便分享家长）。{% else %}查看已存档的阶段学情报告。{% endif %}</p>
   </div>
   <div class="study-page-header__actions">
     <a class="study-btn" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">查看实时考纲学情</a>
@@ -159,7 +159,7 @@
   <div class="study-card">
     <div class="study-empty">
       <p class="study-empty__title">还没有存档的学情报告</p>
-      <p class="study-empty__desc">在上方选择一个统计周期，点击「生成并存档学情报告」，系统将自动汇总刷题数据、薄弱考点、错因分布与近两周训练清单，并支持一键导出 A4 PDF 分享给家长或老师。</p>
+      <p class="study-empty__desc">{% if canGenerate %}在上方选择一个统计周期，点击「生成并存档学情报告」，系统将自动汇总刷题数据、薄弱考点、错因分布与近两周训练清单，并支持一键导出 A4 PDF 分享给家长或老师。{% else %}老师生成报告后，报告会显示在这里。{% endif %}</p>
     </div>
   </div>
   {% endif %}

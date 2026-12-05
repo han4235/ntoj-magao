@@ -1378,7 +1378,8 @@ class DtojStudyPlanHandler extends DtojPageHandler {
         const target = await resolveStudentTarget(this);
         const query = (this.request.query || {}) as Record<string, unknown>;
         const selectedPlanId = clip(query.planId, 32);
-        const isAddMode = clip(query.mode, 16) === 'add';
+        const canEditPlan = target.isTeacherViewer;
+        const isAddMode = canEditPlan && clip(query.mode, 16) === 'add';
 
         const [metaData, plans, allTrainings, roadmapCatalogByLang, teacherPending] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
@@ -1405,7 +1406,6 @@ class DtojStudyPlanHandler extends DtojPageHandler {
             editingPlan?.examScope || 'both',
         );
 
-        const canEditPlan = target.isSelf || target.isTeacherViewer;
         const shell = buildShell('plan', target, metaData.counts, metaData.backfillInfo, teacherPending);
         const { flashOk, flashErr } = readFlashMessages(this);
 
@@ -1436,6 +1436,7 @@ class DtojStudyPlanHandler extends DtojPageHandler {
 class DtojStudyPlanSaveHandler extends DtojPageHandler {
     async post() {
         const target = await resolveStudentTarget(this);
+        if (!target.isTeacherViewer) throw new ForbiddenError();
         const body = (this.request.body || {}) as Record<string, unknown>;
         const planUrl = this.url('dtoj_study_plan');
         const uidParam = target.isSelf ? undefined : target.targetUid;
@@ -1447,7 +1448,7 @@ class DtojStudyPlanSaveHandler extends DtojPageHandler {
         try {
             const saved = await saveStudentPlan(target.domainId, target.targetUid, body, {
                 uid: this.user._id,
-                role: target.isSelf ? 'student' : 'teacher',
+                role: 'teacher',
                 planId,
                 addParallel,
                 createNew: isTruthyFlag(body.createNew),
@@ -1472,6 +1473,7 @@ class DtojStudyPlanActivateHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
     async post(_domainId: string, id: ObjectId) {
         const target = await resolveStudentTarget(this);
+        if (!target.isTeacherViewer) throw new ForbiddenError();
         const planUrl = this.url('dtoj_study_plan');
         const uidParam = target.isSelf ? undefined : target.targetUid;
 
@@ -1494,6 +1496,7 @@ class DtojStudyPlanPrimaryHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
     async post(_domainId: string, id: ObjectId) {
         const target = await resolveStudentTarget(this);
+        if (!target.isTeacherViewer) throw new ForbiddenError();
         const planUrl = this.url('dtoj_study_plan');
         const uidParam = target.isSelf ? undefined : target.targetUid;
         try {
@@ -1514,6 +1517,7 @@ class DtojStudyPlanArchiveHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
     async post(_domainId: string, id: ObjectId) {
         const target = await resolveStudentTarget(this);
+        if (!target.isTeacherViewer) throw new ForbiddenError();
         const planUrl = this.url('dtoj_study_plan');
         const uidParam = target.isSelf ? undefined : target.targetUid;
         try {
@@ -1534,6 +1538,7 @@ class DtojStudyPlanDeleteHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
     async post(_domainId: string, id: ObjectId) {
         const target = await resolveStudentTarget(this);
+        if (!target.isTeacherViewer) throw new ForbiddenError();
         const planUrl = this.url('dtoj_study_plan');
         const uidParam = target.isSelf ? undefined : target.targetUid;
 
@@ -1557,7 +1562,7 @@ class DtojStudyReportsHandler extends DtojPageHandler {
         const [metaData, reports, aiQuota, plans, teacherPending] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             listUserReports(target.domainId, target.targetUid, this, target.uidQuery),
-            getAiQuotaStatus(target.domainId, this.user._id, target.canManageAnyStudent),
+            target.isTeacherViewer ? getAiQuotaStatus(target.domainId, this.user._id, target.canManageAnyStudent) : Promise.resolve(null),
             getUserPlans(target.domainId, target.targetUid),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
         ]);
@@ -1575,7 +1580,7 @@ class DtojStudyReportsHandler extends DtojPageHandler {
             activePlanBadge,
             defaultCustomStart: defaultPeriod.startInput,
             defaultCustomEnd: defaultPeriod.endInput,
-            canGenerate: target.isSelf || target.isTeacherViewer,
+            canGenerate: target.isTeacherViewer,
             flashOk,
             flashErr,
         });
@@ -1586,7 +1591,7 @@ class DtojStudyReportsHandler extends DtojPageHandler {
 class DtojStudyReportGenerateHandler extends DtojPageHandler {
     async post() {
         const target = await resolveStudentTarget(this);
-        if (!target.isSelf && !target.isTeacherViewer) {
+        if (!target.isTeacherViewer) {
             throw new ForbiddenError();
         }
 
@@ -1604,7 +1609,7 @@ class DtojStudyReportGenerateHandler extends DtojPageHandler {
                 target.targetUid,
                 {
                     uid: this.user._id,
-                    role: target.isSelf ? 'student' : 'teacher',
+                    role: 'teacher',
                     isTeacher: target.canManageAnyStudent,
                 },
                 { preset, startDate, endDate, withAi },
@@ -1649,8 +1654,8 @@ class DtojStudyReportDetailHandler extends DtojPageHandler {
             shell,
             report,
             canEditRemark: canTeacherAct,
-            canRetryAi: doc.uid === this.user._id || canTeacherAct,
-            canDelete: doc.uid === this.user._id || canTeacherAct,
+            canRetryAi: canTeacherAct,
+            canDelete: canTeacherAct,
             flashOk,
             flashErr,
         });
@@ -1725,7 +1730,7 @@ class DtojStudyReportRetryAiHandler extends DtojPageHandler {
         if (!doc) throw new NotFoundError('StudyReport');
         const isOwner = doc.uid === this.user._id;
         const isTeacher = await canActAsTeacherFor(domainId, this.user, doc.uid);
-        if (!isOwner && !isTeacher) throw new ForbiddenError();
+        if (!isTeacher) throw new ForbiddenError();
 
         const uidParam = isOwner ? undefined : doc.uid;
         const detailUrl = this.url('dtoj_study_report_detail', { id: id.toHexString() });
@@ -1750,7 +1755,7 @@ class DtojStudyReportDeleteHandler extends DtojPageHandler {
 
         const isOwner = doc.uid === this.user._id;
         const isTeacher = await canActAsTeacherFor(domainId, this.user, doc.uid);
-        if (!isOwner && !isTeacher) {
+        if (!isTeacher) {
             throw new ForbiddenError();
         }
 

@@ -22,7 +22,7 @@
     <h1 class="study-page-header__title">
       {% if shell.isSelf %}学习规划与考级目标{% else %}{{ shell.targetName }} 的学习规划与考级目标{% endif %}
     </h1>
-    <p class="study-page-header__sub">设定目标考级 / 竞赛路线、每周训练配额与关联课程，自动驱动考纲覆盖矩阵与近期训练方向。</p>
+    <p class="study-page-header__sub">{% if canEditPlan %}设定目标考级 / 竞赛路线、每周训练配额与关联课程，自动驱动考纲覆盖矩阵与近期训练方向。{% else %}查看考级目标、每周训练配额和关联课程。{% endif %}</p>
   </div>
   <div class="study-page-header__actions">
     <a class="study-btn study-btn--accent-soft" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">查看考纲进度与训练方向 →</a>
@@ -38,7 +38,7 @@
       <span class="study-badge study-badge--accent">{{ allActivePlans.length }} / {{ maxActivePlans or 4 }}</span>
     </h2>
     <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-      <span class="study-card__sub">支持跨赛道或多级别并行备考，点击目标即可切换编辑</span>
+      {% if canEditPlan %}<span class="study-card__sub">支持跨赛道或多级别并行备考，点击目标即可切换编辑</span>{% endif %}
       {% if canEditPlan %}
         {% if canAddParallel %}
         <a class="study-btn study-btn--primary study-btn--sm" href="{{ planBaseUrl }}{{ uidAmp }}mode=add#plan-editor">+ 新增并行目标</a>
@@ -66,7 +66,7 @@
             {% if p.templateName %}
             <span class="study-chip study-chip--gesp">模板：{{ p.templateName }}</span>
             {% endif %}
-            {% if isEditingThis %}
+            {% if canEditPlan and isEditingThis %}
             <span class="study-chip study-chip--folder">正在下方编辑</span>
             {% endif %}
           </div>
@@ -431,8 +431,8 @@
 </section>
 {% elif not activePlan %}
 <section class="study-empty" aria-label="尚未配置学习规划">
-  <p class="study-empty__title">该学生尚未配置学习规划</p>
-  <p class="study-empty__desc">目前处于只读查看模式，暂无法代为修改该学生的备考规划。</p>
+  <p class="study-empty__title">尚未配置学习规划</p>
+  <p class="study-empty__desc">老师配置后，学习规划会显示在这里。</p>
 </section>
 {% endif %}
 
@@ -444,7 +444,7 @@
       历史阶段规划
       <span class="study-badge study-badge--neutral">{{ archivedPlans.length }}</span>
     </h2>
-    <span class="study-card__sub">可随时重新启用历史阶段目标</span>
+    {% if canEditPlan %}<span class="study-card__sub">可随时重新启用历史阶段目标</span>{% endif %}
   </div>
 
   <div class="study-archive-list">

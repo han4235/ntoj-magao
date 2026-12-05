@@ -921,7 +921,8 @@
       const title = document.createElement('h3');
       title.textContent = '样例 ' + (index + 1);
       pairs.appendChild(title);
-      [['in', sample.input, '输入'], ['out', sample.output, '输出']].forEach(function ([extension, value, label]) {
+      const outputLabel = '输出变量 ' + (job.payload.outputVariable || 'result');
+      [['in', sample.input, '输入'], ['out', sample.output, outputLabel]].forEach(function ([extension, value, label]) {
         const link = document.createElement('a');
         link.download = (index + 1) + '.' + extension;
         link.href = URL.createObjectURL(new Blob([value], { type: 'text/plain;charset=utf-8' }));

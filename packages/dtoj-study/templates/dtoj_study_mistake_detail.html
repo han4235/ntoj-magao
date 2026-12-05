@@ -562,7 +562,7 @@
                 name="errorReasons"
                 value="{{ r.key }}"
                 {% if r.key in selectedReasonKeys %} checked{% endif %}
-                {% if not canEditStudent %} disabled{% endif %}
+                {% if not canEditClassification %} disabled{% endif %}
               >
               <span class="study-reason-pill__text">{{ r.label }}</span>
             </label>
@@ -583,9 +583,9 @@
             style="width:100%;"
             value="{{ (card.folders or []) | join(', ') }}"
             placeholder="例如：期中复习, 边界易错, GESP冲刺"
-            {% if not canEditStudent %} readonly{% endif %}
+            {% if not canEditClassification %} readonly{% endif %}
           >
-          {% if canEditStudent and detail.allFolders and detail.allFolders.length %}
+          {% if canEditClassification and detail.allFolders and detail.allFolders.length %}
           <div class="study-folder-quick" aria-label="已有文件夹快捷添加">
             {% for fl in detail.allFolders %}
             <button type="button" class="study-folder-quick__btn js-folder-chip" data-folder="{{ fl }}">+ {{ fl }}</button>
@@ -608,9 +608,9 @@
           >{{ detail.studentNote or '' }}</textarea>
         </div>
 
-        {% if canEditStudent %}
+        {% if canEditClassification %}
         <div style="display:flex; justify-content:flex-end;">
-          <button type="submit" class="study-btn study-btn--primary">保存错因与复盘笔记</button>
+          <button type="submit" class="study-btn study-btn--primary">{% if canEditStudent %}保存错因与复盘笔记{% else %}保存错因分类{% endif %}</button>
         </div>
         {% endif %}
       </form>

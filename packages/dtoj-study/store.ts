@@ -1743,11 +1743,10 @@ export async function updateStudentAnnotation(
     domainId: string,
     mistakeId: ObjectId,
     uid: number,
-    data: { errorReasons: unknown; folders: unknown; studentNote: string },
+    data: { errorReasons: unknown; folders: unknown; studentNote?: string },
 ): Promise<boolean> {
     const errorReasons = sanitizeErrorReasons(data.errorReasons);
     const folders = sanitizeFolders(data.folders);
-    const studentNote = String(data.studentNote ?? '').trim().slice(0, 5000);
     const now = new Date();
     const res = await mistakeColl().updateOne(
         { _id: mistakeId, domainId, uid },
@@ -1755,8 +1754,10 @@ export async function updateStudentAnnotation(
             $set: {
                 errorReasons,
                 folders,
-                studentNote,
-                studentNoteAt: now,
+                ...(data.studentNote !== undefined ? {
+                    studentNote: data.studentNote.trim().slice(0, 5000),
+                    studentNoteAt: now,
+                } : {}),
                 updatedAt: now,
             },
         },

@@ -123,6 +123,7 @@ const FLASH_OK_MAP: Record<string, string> = {
     restored: '已从归档恢复到错题本。',
     archived: '已将该错题移出活跃列表（可在「显示已移出」中随时恢复）。',
     annotated: '错因标签、文件夹与复盘笔记已保存。',
+    classification_saved: '错因标签和分类文件夹已保存。',
     teacher_note: '教师批注已添加。',
     consolidation_refreshed: '已重新为你匹配同考点迁移巩固题。',
     consolidation_pool_exhausted: '当前考点同级别未 AC 题已全部展示（不降级推荐），请先完成当前巩固题或由老师手动指定。',
@@ -719,6 +720,7 @@ class DtojStudyMistakeDetailHandler extends DtojPageHandler {
             aiQuota,
             canRunAi,
             canEditStudent,
+            canEditClassification: canEditStudent || canTeacherAct,
             canTeacherAct,
             canSelfConfirmFallback,
             flashOk,
@@ -842,13 +844,14 @@ class DtojStudyBackfillHandler extends DtojPageHandler {
     }
 }
 
-/** 6. 保存学生错因标签、文件夹与复盘笔记 `/study/mistakes/:id/annotate` */
+/** 6. 保存错因分类及学生本人的复盘笔记 `/study/mistakes/:id/annotate` */
 class DtojStudyMistakeAnnotateHandler extends DtojPageHandler {
     @param('id', Types.ObjectId)
     async post(domainId: string, id: ObjectId) {
         const doc = await getMistakeDoc(domainId, id);
         if (!doc) throw new NotFoundError('Mistake');
-        if (doc.uid !== this.user._id) throw new ForbiddenError();
+        const isSelf = doc.uid === this.user._id;
+        if (!isSelf && !(await canActAsTeacherFor(domainId, this.user, doc.uid))) throw new ForbiddenError();
 
         const body = (this.request.body || {}) as Record<string, unknown>;
         const folderParts = [body.folders, body.customFolders, body.newFolder]
@@ -857,16 +860,19 @@ class DtojStudyMistakeAnnotateHandler extends DtojPageHandler {
             .join(',');
 
         const detailUrl = this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
+        const uid = isSelf ? undefined : doc.uid;
         try {
-            await updateStudentAnnotation(domainId, id, this.user._id, {
+            const saved = await updateStudentAnnotation(domainId, id, doc.uid, {
                 errorReasons: body.errorReasons,
                 folders: folderParts,
-                studentNote: String(body.studentNote ?? ''),
+                ...(isSelf ? { studentNote: String(body.studentNote ?? '') } : {}),
             });
-            this.response.redirect = withQueryParams(detailUrl, { ok: 'annotated' });
+            this.response.redirect = withQueryParams(detailUrl, saved
+                ? { uid, ok: isSelf ? 'annotated' : 'classification_saved' }
+                : { uid, err: 'not_found' });
         } catch (err) {
             logger.warn('updateStudentAnnotation failed: %o', err);
-            this.response.redirect = withQueryParams(detailUrl, { err: 'action_failed' });
+            this.response.redirect = withQueryParams(detailUrl, { uid, err: 'action_failed' });
         }
     }
 }

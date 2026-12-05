@@ -6,6 +6,7 @@ import Icon from 'vj/components/react/IconComponent';
 import { request } from 'vj/utils';
 
 const emojis = [
+  '❓', '❗',
   '😀', '😃', '😄', '😁', '😆', '😅', '😂', '🤣',
   '😊', '🙂', '😉', '😍', '🥰', '😘', '😎', '🤔',
   '🤗', '🥳', '😭', '😱', '😴', '🙏', '👏', '👍',

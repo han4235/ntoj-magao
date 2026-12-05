@@ -11,6 +11,7 @@ import {
   delay, i18n, loadReactRedux, pjax, request, tpl,
 } from 'vj/utils';
 import { openDB } from 'vj/utils/db';
+import { fetchLatestObjectiveAnswers } from 'vj/utils/objective';
 
 class ProblemPageExtender {
   isExtended = false;
@@ -370,7 +371,10 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
     }
     async function clearAns() {
       if (!(await confirm(i18n('All changes will be lost. Are you sure to clear all answers?')))) return;
-      await db.delete('solutions', `${cacheKey}#objective`);
+      await db.put('solutions', {
+        id: `${cacheKey}#objective`,
+        value: '{}',
+      });
       window.location.reload();
     }
 
@@ -401,9 +405,32 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
 
     async function loadAns() {
       const saved = await db.get('solutions', `${cacheKey}#objective`);
-      if (typeof saved?.value !== 'string') return;
-      const isValidOption = (v) => v.length === 1 && v.charCodeAt(0) >= 65 && v.charCodeAt(0) <= 90;
-      Object.assign(ans, JSON.parse(saved?.value || '{}'));
+      let restored: Record<string, any> | null = null;
+      if (typeof saved?.value === 'string') {
+        try {
+          restored = JSON.parse(saved.value || '{}');
+        } catch {
+          restored = null;
+        }
+      } else {
+        try {
+          restored = await fetchLatestObjectiveAnswers({
+            uid: UserContext._id,
+            problemDocId: UiContext.pdoc.docId,
+            tdoc: UiContext.tdoc,
+            tsdoc: UiContext.tsdoc,
+            canViewRecord: UiContext.canViewRecord,
+            getSubmissionsUrl: UiContext.getSubmissionsUrl,
+            getRecordDetailUrl: UiContext.getRecordDetailUrl,
+            getJson: (url, qs) => request.get(url, qs, { timeout: 5000 }),
+          });
+        } catch {
+          restored = null;
+        }
+      }
+      if (!restored || typeof restored !== 'object') return;
+      const isValidOption = (v) => typeof v === 'string' && v.length === 1 && v.charCodeAt(0) >= 65 && v.charCodeAt(0) <= 90;
+      Object.assign(ans, restored);
       for (const [id, val] of Object.entries(ans)) {
         if (Array.isArray(val)) {
           for (const v of val) {
@@ -422,18 +449,22 @@ const page = new NamedPage(['problem_detail', 'contest_detail_problem', 'homewor
       $('.problem-content .typo').append(document.getElementsByClassName('nav__item--round').length
         ? `<input type="submit" disabled class="button rounded primary disabled" value="${i18n('Login to Submit')}" />`
         : `<input type="submit" class="button rounded primary" value="${i18n('Submit')}" />`);
-      $('.objective-input[type!=checkbox]').on('input', (e: JQuery.TriggeredEvent<HTMLInputElement>) => {
+      $('.objective-input[type!=checkbox]').on('input change', (e: JQuery.TriggeredEvent<HTMLInputElement>) => {
+        if (ans[e.target.name] === e.target.value) return;
         ans[e.target.name] = e.target.value;
         saveAns();
       });
-      $('input.objective-input[type=checkbox]').on('input', (e: JQuery.TriggeredEvent<HTMLInputElement>) => {
+      $('input.objective-input[type=checkbox]').on('input change', (e: JQuery.TriggeredEvent<HTMLInputElement>) => {
+        const current = Array.isArray(ans[e.target.name]) ? ans[e.target.name] : [];
+        let next: string[];
         if (e.target.checked) {
-          ans[e.target.name] ||= [];
-          ans[e.target.name].push(e.target.value);
-          ans[e.target.name] = [...new Set(ans[e.target.name])].sort((a: string, b: string) => a.charCodeAt(0) - b.charCodeAt(0));
+          next = [...new Set([...current, e.target.value])].sort((a: string, b: string) => a.charCodeAt(0) - b.charCodeAt(0));
         } else {
-          ans[e.target.name] = ans[e.target.name].filter((v) => v !== e.target.value);
+          next = current.filter((v) => v !== e.target.value);
         }
+        if (_.isEqual(current, next)) return;
+        if (next.length) ans[e.target.name] = next;
+        else delete ans[e.target.name];
         saveAns();
       });
       $('input[type="submit"]').on('click', (e) => {

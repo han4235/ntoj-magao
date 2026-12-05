@@ -2,7 +2,7 @@
 
 {% block study_content %}
 {% set mistakesUrl = url('dtoj_study_mistakes') %}
-{% set activeView = (filters and filters.view) or 'list' %}
+{% set activeView = (filters and filters.view) or 'gesp' %}
 {% set activeLang = (filters and filters.lang) or '' %}
 <style>
   .study-badge--lang-cpp { background: #e8f1fb; color: #1d4ed8; }
@@ -512,7 +512,7 @@
   var viewInput = form.querySelector('.js-view-input');
   form.querySelectorAll('.js-view-btn').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      if (viewInput) viewInput.value = btn.getAttribute('data-view') || 'list';
+      if (viewInput) viewInput.value = btn.getAttribute('data-view') || 'gesp';
       form.submit();
     });
   });

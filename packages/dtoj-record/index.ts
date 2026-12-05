@@ -196,10 +196,21 @@ class DtojRecordHandler extends DtojDataHandler {
         if (lang) q.lang = lang;
         if (typeof status === 'number') q.status = status;
         // 来源：practice=题库练习，contest=作业/比赛，空=全部。
-        // 学生只能看到自己的作业提交；查看他人或本题全部提交时仍只返回题库记录，避免比赛期间泄题。
+        // 题目默认列表包含公开练习和本人提交，其他人的作业/比赛记录仍不可见。
         const selfOnly = q.uid !== undefined && q.uid === this.user._id;
         let src = source === 'practice' || source === 'contest' ? source : '';
-        if (!canViewAllRecords && !selfOnly) src = 'practice';
+        if (!canViewAllRecords && !selfOnly) {
+            if (problemRecordList && q.uid === undefined && !src && !fullStatus
+                && !tid && !trid && this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+                q.$or = [
+                    { contest: null },
+                    {
+                        uid: this.user._id,
+                        contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+                    },
+                ];
+            } else src = 'practice';
+        }
         if (src === 'practice') q.contest = null;
         else if (src === 'contest') q.contest = { $ne: null };
         const artworkIds = (await ProblemModel.getMulti(domainId, {

@@ -1025,6 +1025,7 @@ export interface StudyReportDetailView {
 }
 
 export interface StudyProblemWidgetData {
+    classificationLinks?: Array<{ label: string; url: string }>;
     inBook: boolean;
     mistakeId: string;
     status: MistakeStatus | '';

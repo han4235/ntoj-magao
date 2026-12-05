@@ -159,6 +159,7 @@ const FLASH_ERR_MAP: Record<string, string> = {
     empty_name: '模板名称不能为空。',
     no_groups: '请至少选择一个要下发的班级小组。',
     invalid_pids: '未找到有效题号，请输入如 P1001 或 1001 后重试。',
+    classification_required: '请选择并保存至少一个错因标签，再提交验收。',
     forbidden: '你没有权限执行该操作。',
     action_failed: '操作未能完成，请刷新页面后重试。',
     max_active_plans: `最多同时启用 ${MAX_ACTIVE_PLANS} 个并行目标，请先归档已完成的目标后再新增或恢复。`,
@@ -721,6 +722,7 @@ class DtojStudyMistakeDetailHandler extends DtojPageHandler {
             canRunAi,
             canEditStudent,
             canEditClassification: canEditStudent || canTeacherAct,
+            awaitingClassification: doc.status === 'consolidating' && Boolean(doc.consolidation?.passedAt),
             canTeacherAct,
             canSelfConfirmFallback,
             flashOk,
@@ -872,7 +874,9 @@ class DtojStudyMistakeAnnotateHandler extends DtojPageHandler {
                 : { uid, err: 'not_found' });
         } catch (err) {
             logger.warn('updateStudentAnnotation failed: %o', err);
-            this.response.redirect = withQueryParams(detailUrl, { uid, err: 'action_failed' });
+            const errKey = err instanceof ValidationError && err.params?.[0] === 'errorReasons'
+                ? 'classification_required' : 'action_failed';
+            this.response.redirect = withQueryParams(detailUrl, { uid, err: errKey });
         }
     }
 }
@@ -1000,6 +1004,10 @@ class DtojStudyMistakeVerifyHandler extends DtojPageHandler {
             ? this.url('dtoj_study_teacher')
             : this.url('dtoj_study_mistake_detail', { id: id.toHexString() });
         const redirectTarget = clip(body.redirect, 400) || defaultRedirect;
+        if (decision === 'confirm' && doc.status === 'consolidating' && doc.consolidation?.passedAt) {
+            this.response.redirect = withQueryParams(redirectTarget, { uid: uidParam, err: 'classification_required' });
+            return;
+        }
 
         try {
             const noteText = String(body.note ?? '');
@@ -1071,6 +1079,10 @@ class DtojStudyMistakeVerifyBatchHandler extends DtojPageHandler {
         }
 
         const decision = body.decision === 'reject' ? 'reject' : 'confirm';
+        if (decision === 'confirm' && docs.some((doc) => doc.status === 'consolidating' && doc.consolidation?.passedAt)) {
+            this.response.redirect = withQueryParams(redirectTarget, { err: 'classification_required' });
+            return;
+        }
         const noteText = String(body.note ?? '');
         try {
             await verifyMistakeBatch(domainId, docs.map((d) => d._id), this.user._id, decision, {

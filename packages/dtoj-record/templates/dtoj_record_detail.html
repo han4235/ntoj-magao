@@ -109,6 +109,14 @@
           </div>
           {% if studyMistake %}
           <div class="dtoj-record-study" data-record-study-widget style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#d5dde4);">
+            {% if studyMistake.classificationLinks and studyMistake.classificationLinks.length %}
+            <p>巩固题通过后，需保存至少一个错因标签才能进入待验收。</p>
+            <ul>
+              {% for item in studyMistake.classificationLinks %}
+              <li><a href="{{ item.url }}">{{ item.label }}</a></li>
+              {% endfor %}
+            </ul>
+            {% endif %}
             <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
               <span style="font-size:13px;font-weight:600;color:var(--ink,#1c2833);">个人错题本</span>
               {% if studyMistake.inBook %}

@@ -80,6 +80,16 @@ function findTestdataOutFile(pdoc: ProblemDoc, caseId: number) {
     return undefined;
 }
 
+function findScratchSampleFiles(pdoc: ProblemDoc, caseId: number) {
+    const suffix = `-${caseId}.in`;
+    const names = new Set((pdoc.data || []).map((file) => file.name));
+    const inputs = [...names].filter((name) => /^scratch-sample-[a-f0-9]{16}-[1-9]\d*\.in$/.test(name)
+        && name.endsWith(suffix) && names.has(`${name.slice(0, -3)}.out`));
+    if (inputs.length !== 1) return null;
+    const [input] = inputs;
+    return { input, output: `${input.slice(0, -3)}.out` };
+}
+
 function testdataSize(pdoc: ProblemDoc, filename?: string) {
     if (!filename) return undefined;
     return (pdoc.data || []).find((f) => f.name === filename)?.size;
@@ -162,10 +172,13 @@ function caseFilenames(
     pdoc: ProblemDoc,
     indexMap: Map<string, number>,
     tc: { id?: number; subtaskId?: number },
+    lang: string,
 ): CaseFilePair {
     const caseId = indexMap.get(`${tc.subtaskId ?? 0}:${tc.id ?? 0}`) ?? tc.id ?? 0;
-    const input = findTestdataInFile(pdoc, caseId);
-    const output = findTestdataOutFile(pdoc, caseId);
+    // Generated Scratch samples use one subtask and name files by the original case ID.
+    const sample = lang === 'scratch' ? findScratchSampleFiles(pdoc, tc.id ?? 0) : null;
+    const input = sample?.input ?? findTestdataInFile(pdoc, caseId);
+    const output = sample?.output ?? findTestdataOutFile(pdoc, caseId);
     return {
         input,
         output,
@@ -205,7 +218,7 @@ export function buildCaseFileUrlMap(
         const key = `${tc.subtaskId ?? 0}:${tc.id ?? 0}`;
         const {
             input, output, inputSize, outputSize,
-        } = caseFilenames(pdoc, indexMap, tc);
+        } = caseFilenames(pdoc, indexMap, tc, rdoc.lang);
         if (!input && !output) continue;
         map[key] = {
             in: input ? testdataDownloadUrl(handler, pdoc, input) : undefined,
@@ -251,7 +264,7 @@ export function buildDtojRecordDetailView(
         for (const tc of uniqueCases) {
             if (tc.status === STATUS.STATUS_ACCEPTED) continue;
             const caseNo = indexMap.get(`${tc.subtaskId ?? 0}:${tc.id ?? 0}`) ?? tc.id ?? 0;
-            const filename = caseFilenames(pdoc, indexMap, tc).input || findTestdataFile(pdoc, caseNo);
+            const filename = caseFilenames(pdoc, indexMap, tc, rdoc.lang).input || findTestdataFile(pdoc, caseNo);
             if (!filename) continue;
             downloads.push({
                 num: caseLabels[`${tc.subtaskId ?? 0}:${tc.id ?? 0}`] ?? String(tc.id ?? 0),

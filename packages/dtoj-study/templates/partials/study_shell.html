@@ -3747,7 +3747,7 @@
         </div>
         <div class="study-context-banner__actions">
           {% if shell.canManageAnyStudent %}
-          <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_teacher') }}">返回班级工作台</a>
+          <a class="study-btn study-btn--primary study-btn--sm" data-study-teacher-return href="{{ url('dtoj_study_teacher') }}">返回班级工作台</a>
           {% endif %}
           <a class="study-btn study-btn--sm" href="{{ url('dtoj_study') }}">回到本人学习中心</a>
         </div>
@@ -3855,5 +3855,35 @@
     </div>
   </div>
 </div>
+{% if shell.canManageAnyStudent %}
+<script>
+  (() => {
+    const filters = document.querySelector('[data-study-teacher-filters]');
+    const back = document.querySelector('[data-study-teacher-return]');
+    if (!filters && !back) return;
+
+    const teacherPath = filters ? filters.dataset.studyTeacherFilters : back.getAttribute('href');
+    const storageKey = 'study-teacher-filters:' + teacherPath + ':{{ handler.user._id }}';
+    try {
+      if (filters) {
+        const params = new URLSearchParams();
+        if (filters.dataset.tab) params.set('tab', filters.dataset.tab);
+        if (filters.dataset.group) params.set('group', filters.dataset.group);
+        if (filters.dataset.search) params.set('q', filters.dataset.search);
+        sessionStorage.setItem(storageKey, params.toString());
+      } else {
+        const saved = sessionStorage.getItem(storageKey);
+        if (saved) {
+          const target = new URL(teacherPath, window.location.origin);
+          target.search = saved;
+          back.href = target.href;
+        }
+      }
+    } catch {
+      // The default link remains usable when browser storage is unavailable.
+    }
+  })();
+</script>
+{% endif %}
 {% block study_scripts %}{% endblock %}
 {% endblock %}

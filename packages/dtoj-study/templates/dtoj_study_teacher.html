@@ -8,7 +8,7 @@
 {% set totalUnmastered = (summary.totalUnmastered if (summary and summary.totalUnmastered is defined) else ((summary and summary.unmasteredCount) or 0)) %}
 {% set avgMasteryRate = (summary.avgMasteryRate if (summary and summary.avgMasteryRate is defined) else ((summary and summary.averageMasteryRate) or 0)) %}
 
-<header class="study-page-header">
+<header class="study-page-header" data-study-teacher-filters="{{ teacherUrl }}" data-tab="{{ curTab }}" data-group="{{ selectedGroup or '' }}" data-search="{{ searchQ or '' }}">
   <div>
     <h1 class="study-page-header__title">班级验收与学情工作台</h1>
     <p class="study-page-header__sub">集中验收名下学生的迁移巩固成果，实时追踪班级错题积压与个人薄弱考点。</p>

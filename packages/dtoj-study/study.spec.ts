@@ -1689,6 +1689,36 @@ describe('mistake source resolution & unified capture rules', () => {
         assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: '' }, 'homework'), true);
         assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: '' }, 'contest'), true);
     });
+
+    it('does not falsely match C++/Dev-C++/g++ as increment operator in inferTheoryTopicHintsFromQuestion', () => {
+        assert.deepEqual(
+            inferTheoryTopicHintsFromQuestion('第 14 题 以下 C++ 代码中存在几处错误（ ）。 代码片段'),
+            [],
+        );
+        assert.deepEqual(
+            inferTheoryTopicHintsFromQuestion('关于 g++ 编译器说法正确的是'),
+            ['计算机基础与流程图', '计算机基础与开发环境'],
+        );
+        // 真正的自增运算符（如 i++ 或 ++i）仍正常命中
+        assert.ok(
+            inferTheoryTopicHintsFromQuestion('执行 i++ 后变量的值为').includes('运算符与表达式'),
+        );
+        // 兼容无连字符的 G3T01Q001 与带连字符的 G3T01-Q001
+        assert.equal(
+            isCleanTheorySingleProblem({
+                pid: 'G3T01Q001',
+                config: "type: objective\nanswers:\n  '1': ['D', 2]\n",
+            }).isStandardSpec,
+            true,
+        );
+        assert.equal(
+            isCleanTheorySingleProblem({
+                pid: 'G3T01-Q001',
+                config: "type: objective\nanswers:\n  '1': ['D', 2]\n",
+            }).isStandardSpec,
+            true,
+        );
+    });
 });
 
 describe('parseBackfillDateRange', () => {

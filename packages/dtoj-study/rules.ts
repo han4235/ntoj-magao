@@ -1790,7 +1790,7 @@ export function resolveObjectiveSubMistakeStates<
 }
 
 const TEMP_OBJECTIVE_PID_RE = /^(?:hwq\d+q\d+|hwpaper[0-9a-f]{12,}|clpaper[0-9a-f]{12,}|paper[0-9a-f]{16,})/i;
-const STANDARD_THEORY_SINGLE_PID_RE = /^(?:G[1-8]T\d+-Q\d+|GPY[1-8]T\d+-Q\d+|CSP[JS]TQ\d+)/i;
+const STANDARD_THEORY_SINGLE_PID_RE = /^(?:G[1-8]T\d+-?Q\d+|GPY[1-8]T\d+-?Q\d+|CSP[JS]TQ\d+)/i;
 
 /** 判断客观题是否为干净的「1 题 1 练」理论独立单题（排除 15~66 题大卷与临时 hwq 拆题）。 */
 export function isCleanTheorySingleProblem(pdoc: any): { ok: boolean; isStandardSpec: boolean; answerCount: number } {
@@ -1903,10 +1903,12 @@ const THEORY_QUESTION_TOPIC_RULES: Array<{ re: RegExp; topics: string[] }> = [
 export function inferTheoryTopicHintsFromQuestion(questionText: unknown): string[] {
     const raw = String(questionText || '').trim();
     if (!raw) return [];
+    // 剔除语言/编译器名中的 ++（如 C++ / Dev-C++ / g++），避免误触发自增运算符（++）考点规则
+    const normalized = raw.replace(/\b(?:dev-)?[cg]\+\+/gi, ' ');
     const out: string[] = [];
     const seen = new Set<string>();
     for (const rule of THEORY_QUESTION_TOPIC_RULES) {
-        if (rule.re.test(raw)) {
+        if (rule.re.test(normalized)) {
             for (const topic of rule.topics) {
                 if (!seen.has(topic)) {
                     seen.add(topic);

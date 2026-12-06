@@ -5,7 +5,18 @@ import { chapterGespLevel } from './gespChapterLevel';
 const { log, max, min } = Math;
 
 export type RpTierBucket = 1 | 2 | 3 | 4;
-export type RpBucketTotals = Record<RpTierBucket, number>;
+export type RpLaneKey = 'd1' | 'd2' | 'obj' | 'd3p';
+export type RpTierMap = Record<RpTierBucket, number>;
+export interface RpBucketTotals {
+    /** 车道 1：入门（difficulty=1，含 Scratch 启蒙）按 GESP 级别分档累计 */
+    d1: RpTierMap;
+    /** 车道 2：普及−（difficulty=2，含 Scratch 入门）按 GESP 级别分档累计 */
+    d2: RpTierMap;
+    /** 车道 3：客观理论卷（多小题试卷）按 GESP 级别分档累计 */
+    obj: RpTierMap;
+    /** 车道 4：普及/提高− 及以上（difficulty≥3，含 Scratch 基础~挑战）直通叠加 */
+    d3p: number;
+}
 
 /** 入门难度（difficulty=1）按 GESP 级别细化后的满分基础分：G1/未标级 0.6、G2 0.8、G3 1.0、G4+ 1.2 */
 export const ENTRY_DIFFICULTY_1_BASE_RAW: Record<RpTierBucket, number> = {
@@ -15,11 +26,23 @@ export const ENTRY_DIFFICULTY_1_BASE_RAW: Record<RpTierBucket, number> = {
     4: 1.2,
 };
 
-/** 嵌套累计对数缓坡缓冲带参数（满额区内 1:1 计入，超额后按 full + k * ln(1 + (x - full) / k) 平滑减速） */
-export const RP_TIER_BUCKET_CURVES = {
-    1: { full: 18, k: 8 },
-    2: { full: 55, k: 12 },
-    3: { full: 115, k: 15 },
+/** 四车道各自的对数缓坡缓冲带参数（满额区内 1:1 计入，超额后按 full + k * ln(1 + (x - full) / k) 平滑减速） */
+export const RP_LANE_CURVES = {
+    d1: {
+        1: { full: 18, k: 8 },
+        2: { full: 32, k: 8 },
+        3: { full: 55, k: 10 },
+        4: { full: 85, k: 12 },
+    },
+    d2: {
+        2: { full: 24, k: 6 },
+        3: { full: 56, k: 10 },
+    },
+    obj: {
+        1: { full: 4, k: 2.5 },
+        2: { full: 10, k: 4 },
+        3: { full: 18, k: 6 },
+    },
 } as const;
 
 const GESP_ANY_TEXT_RE = /GESP(?:\s*\d{4,6})?\s*([一二三四五六七八1-8])级/ig;
@@ -128,8 +151,22 @@ export function applyLogSoftTail(value: number, full: number, k: number): number
     return full + k * log(1 + (value - full) / k);
 }
 
+/** 解析题目所属 RP 独立车道（客观理论卷 obj / 入门 d1 / 普及− d2 / 高难度直通 d3p），不同难度互不挤占。 */
+export function resolveProblemRpLane(pdoc: ProblemRpEntry): RpLaneKey {
+    if (parseObjectivePaperMeta(pdoc?.config) !== null) return 'obj';
+    const difficulty = +pdoc?.difficulty || difficultyAlgorithm(pdoc?.nSubmit || 0, pdoc?.nAccept || 0) || 5;
+    if (difficulty <= 1) return 'd1';
+    if (difficulty === 2) return 'd2';
+    return 'd3p';
+}
+
 export function createEmptyRpBuckets(): RpBucketTotals {
-    return { 1: 0, 2: 0, 3: 0, 4: 0 };
+    return {
+        d1: { 1: 0, 2: 0, 3: 0, 4: 0 },
+        d2: { 1: 0, 2: 0, 3: 0, 4: 0 },
+        obj: { 1: 0, 2: 0, 3: 0, 4: 0 },
+        d3p: 0,
+    };
 }
 
 export function addProblemEntryToBuckets(
@@ -138,20 +175,47 @@ export function addProblemEntryToBuckets(
     rawDelta: number,
 ): void {
     if (!Number.isFinite(rawDelta) || rawDelta <= 0) return;
+    const lane = resolveProblemRpLane(pdoc);
+    if (lane === 'd3p') {
+        buckets.d3p += rawDelta;
+        return;
+    }
     const bucket = resolveProblemRpBucket(pdoc);
-    buckets[bucket] += rawDelta;
+    buckets[lane][bucket] += rawDelta;
 }
 
-/** 计算嵌套累计对数缓坡折算后的有效原始分：G1(18,k=8) → G1~2(55,k=12) → G1~3(115,k=15) → +G4+。 */
-export function calcEffectiveRawFromBuckets(buckets: Partial<Record<RpTierBucket, number>>): number {
-    const g1 = max(0, Number(buckets[1]) || 0);
-    const g2 = max(0, Number(buckets[2]) || 0);
-    const g3 = max(0, Number(buckets[3]) || 0);
-    const g4 = max(0, Number(buckets[4]) || 0);
-    const eff1 = applyLogSoftTail(g1, RP_TIER_BUCKET_CURVES[1].full, RP_TIER_BUCKET_CURVES[1].k);
-    const eff12 = applyLogSoftTail(eff1 + g2, RP_TIER_BUCKET_CURVES[2].full, RP_TIER_BUCKET_CURVES[2].k);
-    const eff123 = applyLogSoftTail(eff12 + g3, RP_TIER_BUCKET_CURVES[3].full, RP_TIER_BUCKET_CURVES[3].k);
-    return eff123 + g4;
+function readTier(map: Partial<RpTierMap> | undefined, tier: RpTierBucket): number {
+    return max(0, Number(map?.[tier]) || 0);
+}
+
+/**
+ * 计算四车道各自折算后的总有效原始分（四条车道互不挤占）：
+ * - 车道 1（入门 d1）：G1(18,k=8) → G1~2(32,k=8) → G1~3(55,k=10) → 全部入门含 G4+(85,k=12)
+ * - 车道 2（普及− d2）：G1~2(24,k=6) → G1~3(56,k=10) → +G4+ 普及−
+ * - 车道 3（客观理论卷 obj）：G1(4,k=2.5) → G1~2(10,k=4) → G1~3(18,k=6) → +G4+ 理论卷
+ * - 车道 4（d3+ 高难度直通车）：1:1 直接叠加
+ */
+export function calcEffectiveRawFromBuckets(buckets: Partial<RpBucketTotals>): number {
+    const d1_1 = applyLogSoftTail(readTier(buckets.d1, 1), RP_LANE_CURVES.d1[1].full, RP_LANE_CURVES.d1[1].k);
+    const d1_12 = applyLogSoftTail(d1_1 + readTier(buckets.d1, 2), RP_LANE_CURVES.d1[2].full, RP_LANE_CURVES.d1[2].k);
+    const d1_123 = applyLogSoftTail(d1_12 + readTier(buckets.d1, 3), RP_LANE_CURVES.d1[3].full, RP_LANE_CURVES.d1[3].k);
+    const d1Eff = applyLogSoftTail(d1_123 + readTier(buckets.d1, 4), RP_LANE_CURVES.d1[4].full, RP_LANE_CURVES.d1[4].k);
+
+    const d2_12 = applyLogSoftTail(
+        readTier(buckets.d2, 1) + readTier(buckets.d2, 2),
+        RP_LANE_CURVES.d2[2].full,
+        RP_LANE_CURVES.d2[2].k,
+    );
+    const d2_123 = applyLogSoftTail(d2_12 + readTier(buckets.d2, 3), RP_LANE_CURVES.d2[3].full, RP_LANE_CURVES.d2[3].k);
+    const d2Eff = d2_123 + readTier(buckets.d2, 4);
+
+    const obj_1 = applyLogSoftTail(readTier(buckets.obj, 1), RP_LANE_CURVES.obj[1].full, RP_LANE_CURVES.obj[1].k);
+    const obj_12 = applyLogSoftTail(obj_1 + readTier(buckets.obj, 2), RP_LANE_CURVES.obj[2].full, RP_LANE_CURVES.obj[2].k);
+    const obj_123 = applyLogSoftTail(obj_12 + readTier(buckets.obj, 3), RP_LANE_CURVES.obj[3].full, RP_LANE_CURVES.obj[3].k);
+    const objEff = obj_123 + readTier(buckets.obj, 4);
+
+    const d3pEff = max(0, Number(buckets.d3p) || 0);
+    return d1Eff + d2Eff + objEff + d3pEff;
 }
 
 export function calcProblemRpFromRaw(raw: number): number {
@@ -160,7 +224,7 @@ export function calcProblemRpFromRaw(raw: number): number {
     return min(raw, log(raw) / log(1.03));
 }
 
-export function calcProblemRpFromBuckets(buckets: Partial<Record<RpTierBucket, number>>): number {
+export function calcProblemRpFromBuckets(buckets: Partial<RpBucketTotals>): number {
     return calcProblemRpFromRaw(calcEffectiveRawFromBuckets(buckets));
 }
 
@@ -383,8 +447,9 @@ export function calcCombinedProblemRaw(
     approvedScratchPids: ReadonlySet<number>,
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
 ): number {
-    const buckets = calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap);
-    return buckets[1] + buckets[2] + buckets[3] + buckets[4];
+    const b = calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap);
+    const sumTier = (m: RpTierMap) => m[1] + m[2] + m[3] + m[4];
+    return sumTier(b.d1) + sumTier(b.d2) + sumTier(b.obj) + b.d3p;
 }
 
 export function calcCombinedProblemRp(

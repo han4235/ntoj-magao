@@ -441,14 +441,14 @@
             <p style="margin-top: 6px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入对应档位（启蒙 +0.6、入门 +2、基础 +3、进阶 +4、挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按上方客观题题量规则计入。</p>
           </div>
           <div class="dtoj-rank__guide-card">
-            <h2>3. 题目 RP 分级折算与防刷水题机制</h2>
-            <p>为保证题目 RP 与 GESP 等级估分一致、防止靠狂刷低级水题跨级涨分，题目先按 <strong>GESP 级别分桶</strong> 采用<strong>嵌套累计对数缓坡</strong>折算，再在总有效分超过 <code>174.6</code> 后衔接全局对数衰减（<code>log₁.₀₃</code>）：</p>
+            <h2>3. 题目 RP 四车道分级折算与防刷水题机制</h2>
+            <p>为保证题目 RP 与 GESP 等级估分一致，同时确保<strong>不同难度与理论卷之间互不挤占</strong>，系统将题目按难度/题型拆分为 <strong>4 条独立车道</strong>，车道内按 GESP 级别设满额区与对数缓坡（<code>full + k·ln(1 + (x-full)/k)</code>），四车道相加超过 <code>174.6</code> 后衔接全局对数衰减（<code>log₁.₀₃</code>）：</p>
             <ul>
-              <li><strong>GESP 1 级桶（含未标级入门题）</strong>：累计 <code>≤ 18</code>（约 30 题）内 <strong>1:1 满额计分</strong>；超出后按 <code>18 + 8·ln(1 + (x-18)/8)</code> 平滑减速，允许勤奋刷题适度超分至缓冲带（刷穿 1 级题库约 <code>41.5</code>，不会跨进 2 级区间 <code>45~80</code>）。</li>
-              <li><strong>GESP 1~2 级累计桶</strong>：<code>(1 级折算分 + 2 级基础分)</code> 在 <code>≤ 55</code> 内 1:1 满额，超出后按 <code>k=12</code> 对数缓坡减速（刷穿 1~2 级约 <code>89</code>，不会跨进 3 级区间 <code>90~150</code>）。</li>
-              <li><strong>GESP 1~3 级累计桶</strong>：<code>(1~2 级折算分 + 3 级基础分)</code> 在 <code>≤ 115</code> 内 1:1 满额，超出后按 <code>k=15</code> 对数缓坡减速（刷穿 1~3 级约 <code>168</code>，不会跨进 4 级区间 <code>170~189</code>）。</li>
-              <li><strong>GESP 4 级及以上（含普及/提高− 及以上无级标编程题）</strong>：基础分直接 1:1 叠加，总有效分超过 <code>174.6</code> 后进入 <code>log₁.₀₃</code> 对数衰减区（<code>200</code> 约 <code>179.3</code>、<code>300</code> 约 <code>192.9</code>、<code>500</code> 约 <code>210.2</code>）。</li>
-              <li><strong>跳级不吃亏</strong>：高一级累计桶自动包容低级额度，直接挑战 G2/G3/G4+ 题目的同学无需回头刷低级水题即可满额拿分。</li>
+              <li><strong>车道 1 · 入门题（d1 / Scratch 启蒙）</strong>：按 GESP 级别嵌套缓坡——<code>G1 ≤ 18</code>（约 30 题，<code>k=8</code>，刷穿约 <code>41.5 &lt; 45</code>）、<code>G1~2 ≤ 32</code>（<code>k=8</code>）、<code>G1~3 ≤ 55</code>（<code>k=10</code>）、全部入门含 G4+ <code>≤ 85</code>（<code>k=12</code>），防止靠狂刷全站入门题跨进高段位。</li>
+              <li><strong>车道 2 · 普及− 题（d2 / Scratch 入门）</strong>：完全独立于入门题——<code>G1~2 ≤ 24</code>（12 题，<code>k=6</code>）、<code>G1~3 ≤ 56</code>（28 题，<code>k=10</code>）、<code>G4+</code> 直接 1:1 叠加；刷满入门题后再挑战同级普及− 仍 100% 拿满 <code>+2.0</code>。</li>
+              <li><strong>车道 3 · 客观理论卷（多小题试卷）</strong>：独立小车道不与编程入门抢额度——<code>G1 ≤ 4</code>（<code>k=2.5</code>）、<code>G1~2 ≤ 10</code>（<code>k=4</code>）、<code>G1~3 ≤ 18</code>（<code>k=6</code>）、<code>G4+</code> 直接叠加。</li>
+              <li><strong>车道 4 · 高难度直通车（d3 普及/提高− ~ d7 NOI / Scratch 基础~挑战）</strong>：无任何低级衰减，1:1 满额叠加；四车道总有效分超过 <code>174.6</code> 后统一进入 <code>log₁.₀₃</code>（<code>200</code> 约 <code>179.3</code>、<code>300</code> 约 <code>192.9</code>、<code>500</code> 约 <code>210.2</code>）。</li>
+              <li><strong>跳级不吃亏</strong>：每条车道内高一级满额线均自动包容低级额度，直接挑战高难度/高级别题目无需回头刷低级水题即可满额拿分。</li>
             </ul>
             <h2 style="margin-top: 14px;">4. 闯关与计分比赛</h2>
             <p><strong>乐叮岛（Joycode）3 星闯关</strong>：已绑定 OJ 账号的学生在主线 11 章（830 关）取得<strong>已核验 3 星（满星）</strong>后，按关卡难度分档累加，<strong>独立计入总分、不参与题目 RP 的对数衰减</strong>。</p>

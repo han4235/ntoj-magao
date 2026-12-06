@@ -6,6 +6,70 @@
   {{ set(UiContext, 'socketUrl', "record-detail-conn?domainId=" + rdoc.domainId + "&rid=" + rdoc._id) }}
 {% endif %}
 {% include "dtoj_style.html" %}
+{% if recordNoteSection and recordNoteSection.isScratch %}
+<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
+<script defer src="/static/scratchblocks/solution.js?v=5"></script>
+{% endif %}
+{% if recordNoteSection and recordNoteSection.visible %}
+<style>
+  .dtoj-record-notes { margin-top: 18px; padding: 20px 22px; overflow: visible; }
+  .dtoj-rn-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .dtoj-rn-head h2 { margin: 0; font-size: 16px; font-weight: 800; color: var(--ink, #1c2833); display: flex; align-items: center; gap: 8px; }
+  .dtoj-rn-count { display: inline-flex; align-items: center; justify-content: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #e8f1ff; color: #1d4ed8; font-size: 12px; font-weight: 700; }
+  .dtoj-rn-sub { margin: 4px 0 0; font-size: 12.5px; color: var(--muted, #52606d); }
+  .dtoj-rn-list { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
+  .dtoj-rn-item { padding: 14px 16px; border: 1px solid #dde6f2; border-radius: 12px; background: #fafcff; }
+  .dtoj-rn-item-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 8px; flex-wrap: wrap; }
+  .dtoj-rn-item-meta { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+  .dtoj-rn-item-meta strong { color: var(--ink, #1c2833); font-weight: 700; }
+  .dtoj-rn-item-time { color: var(--muted, #52606d); font-size: 12px; }
+  .dtoj-rn-tag { padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: #4338ca; font-size: 11px; font-weight: 600; }
+  .dtoj-rn-delete-form { margin: 0; }
+  .dtoj-rn-delete-btn { border: 1px solid #f0c9c9; background: #fff; color: #b91c1c; border-radius: 7px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
+  .dtoj-rn-delete-btn:hover { background: #fef2f2; border-color: #e29b9b; }
+  .dtoj-rn-content { font-size: 14px; line-height: 1.68; color: var(--ink, #1c2833); word-break: break-word; }
+  .dtoj-rn-content > :first-child { margin-top: 0; }
+  .dtoj-rn-content > :last-child { margin-bottom: 0; }
+  .dtoj-rn-files { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #d8e2ef; }
+  .dtoj-rn-thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 8px; }
+  .dtoj-rn-thumb { display: inline-block; border: 1px solid #d5e0ee; border-radius: 8px; overflow: hidden; background: #fff; }
+  .dtoj-rn-thumb img { display: block; max-width: 240px; max-height: 160px; object-fit: contain; }
+  .dtoj-rn-file-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12.5px; }
+  .dtoj-rn-file-list small { color: var(--muted, #52606d); margin-left: 4px; }
+  .dtoj-rn-empty { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #f6f8fb; color: var(--muted, #52606d); font-size: 13px; }
+  .dtoj-rn-form { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line, #e2e8f0); }
+  .dtoj-rn-field { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+  .dtoj-rn-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ink, #1c2833); }
+  .dtoj-rn-field textarea { width: 100%; min-height: 108px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; line-height: 1.6; resize: vertical; background: #fff; color: var(--ink, #1c2833); box-sizing: border-box; }
+  .dtoj-rn-field textarea:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14); }
+  .dtoj-rn-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .dtoj-rn-model-select { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--muted, #52606d); }
+  .dtoj-rn-model-select select { height: 34px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 13px; color: var(--ink, #1c2833); }
+  .dtoj-rn-footer { display: flex; flex-direction: column; gap: 8px; }
+  .dtoj-rn-hint { margin: 0; font-size: 12px; color: var(--muted, #52606d); }
+  .dtoj-rn-pending-files { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+  .dtoj-rn-pending-files li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #d5e0ee; border-radius: 8px; background: #f8fafc; font-size: 12.5px; }
+  .dtoj-rn-pending-files img { max-width: 96px; max-height: 64px; border-radius: 4px; object-fit: contain; }
+  .dtoj-rn-pending-files button { border: 0; background: transparent; color: #b91c1c; font-size: 12px; cursor: pointer; padding: 2px 4px; }
+  .dtoj-rn-submit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .dtoj-rn-state { font-size: 12.5px; color: #2563eb; }
+  .dtoj-rn-state.is-error { color: #b91c1c; }
+  .dtoj-rn-emoji-control { position: relative; }
+  .dtoj-rn-emoji-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--ink, #1c2833); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .dtoj-rn-emoji-toggle:hover { border-color: #9db5d8; background: #f4f7fb; }
+  .dtoj-rn-emoji-picker[hidden] { display: none; }
+  .dtoj-rn-emoji-picker { position: absolute; z-index: 25; top: calc(100% + 6px); right: 0; width: min(300px, calc(100vw - 48px)); padding: 10px; border: 1px solid #d5e0ee; border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.14); }
+  .dtoj-rn-emoji-picker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--ink, #1c2833); }
+  .dtoj-rn-emoji-picker-head button { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted, #52606d); font-size: 18px; line-height: 1; cursor: pointer; }
+  .dtoj-rn-emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+  .dtoj-rn-emoji-grid button { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+  .dtoj-rn-emoji-grid button:hover { background: #edf3ff; }
+  .dtoj-rn-side-jump { display: block; margin-top: 14px; padding: 8px 10px; border-radius: 8px; background: #eef5ff; border: 1px solid #c7daf5; color: #1d4ed8 !important; font-size: 12.5px; font-weight: 700; text-align: center; text-decoration: none; }
+  .dtoj-rn-side-jump:hover { background: #e0edff; border-color: #93b8ee; }
+  .dtoj-rn-side-jump.is-empty { background: #fff; color: #2f5d82 !important; border-color: #cbd5e1; }
+  .dtoj-rn-side-jump.is-empty:hover { background: #f8fafc; }
+</style>
+{% endif %}
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-record-detail-page" data-record-id="{{ rdoc._id }}" data-accepted-status="{{ STATUS.STATUS_ACCEPTED }}">
     <div class="dtoj-shell">
@@ -80,6 +144,113 @@
             </div>
           </section>
           {% endif %}
+
+          {% if recordNoteSection and recordNoteSection.visible %}
+          <section id="record-notes" class="dtoj-sheet dtoj-record-notes" aria-labelledby="dtoj-record-notes-title">
+            <header class="dtoj-rn-head">
+              <div>
+                <h2 id="dtoj-record-notes-title">老师批注{% if recordNoteSection.notes.length %} <span class="dtoj-rn-count">{{ recordNoteSection.notes.length }}</span>{% endif %}</h2>
+                <p class="dtoj-rn-sub">仅提交者本人与管辖老师可见；发送批注后会同步站内消息与微信提醒。</p>
+              </div>
+            </header>
+            {% if recordNoteSection.notes.length %}
+            <div class="dtoj-rn-list">
+              {% for note in recordNoteSection.notes %}
+              <article class="dtoj-rn-item" data-note-id="{{ note.id }}">
+                <div class="dtoj-rn-item-head">
+                  <div class="dtoj-rn-item-meta">
+                    <strong>{{ note.authorName }}</strong>
+                    <span class="dtoj-rn-item-time">{{ datetimeSpan(note.createdAt, false)|safe }}</span>
+                    {% if note.source == 'ai' %}<span class="dtoj-rn-tag">AI 辅助起草</span>{% endif %}
+                  </div>
+                  {% if note.canDelete %}
+                  <form method="post" action="{{ note.deleteUrl }}" class="dtoj-rn-delete-form" onsubmit="return confirm('确定删除这条批注吗？删除后无法恢复。');">
+                    <button type="submit" class="dtoj-rn-delete-btn">删除</button>
+                  </form>
+                  {% endif %}
+                </div>
+                {% if note.content %}
+                <div class="typo richmedia dtoj-rn-content" data-scratch-feedback>{{ note.content|markdown|safe }}</div>
+                {% endif %}
+                {% if note.attachments and note.attachments.length %}
+                <div class="dtoj-rn-files">
+                  {% set hasImages = false %}
+                  {% for att in note.attachments %}{% if att.isImage %}{% set hasImages = true %}{% endif %}{% endfor %}
+                  {% if hasImages %}
+                  <div class="dtoj-rn-thumbs">
+                    {% for att in note.attachments %}
+                    {% if att.isImage %}
+                    <a class="dtoj-rn-thumb" href="{{ att.previewUrl }}" target="_blank" rel="noopener" title="新标签查看 {{ att.filename }}">
+                      <img src="{{ att.previewUrl }}" alt="{{ att.filename }}" loading="lazy">
+                    </a>
+                    {% endif %}
+                    {% endfor %}
+                  </div>
+                  {% endif %}
+                  <ul class="dtoj-rn-file-list">
+                    {% for att in note.attachments %}
+                    <li>
+                      <a href="{{ att.downloadUrl }}">下载 {{ att.filename }}</a>
+                      <small>{{ att.sizeKb }} KB</small>
+                    </li>
+                    {% endfor %}
+                  </ul>
+                </div>
+                {% endif %}
+              </article>
+              {% endfor %}
+            </div>
+            {% else %}
+            <p class="dtoj-rn-empty">还没有老师批注，在下方输入点评、点击 AI 草稿，或直接粘贴截图即可发送给学生。</p>
+            {% endif %}
+            {% if recordNoteSection.canAnnotate %}
+            <form class="dtoj-rn-form" method="post" enctype="multipart/form-data" action="{{ recordNoteSection.saveUrl }}" data-record-note-form>
+              <input type="hidden" name="source" value="manual" data-record-note-source>
+              <label class="dtoj-rn-field">
+                <span class="dtoj-rn-field-head">
+                  <span>新增批注（支持 Markdown 与代码块）</span>
+                  <span class="dtoj-rn-emoji-control">
+                    <button class="dtoj-rn-emoji-toggle" type="button" data-rn-emoji-toggle aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false" title="插入表情">😊 表情</button>
+                    <div class="dtoj-rn-emoji-picker" data-rn-emoji-picker role="dialog" aria-label="选择表情" hidden>
+                      <div class="dtoj-rn-emoji-picker-head">
+                        <strong>选择表情</strong>
+                        <button type="button" data-rn-emoji-close aria-label="关闭表情选择器">×</button>
+                      </div>
+                      <div class="dtoj-rn-emoji-grid" data-rn-emoji-grid></div>
+                    </div>
+                  </span>
+                </span>
+                <textarea name="feedback" maxlength="20000" rows="5" placeholder="输入批注意见，或直接 Ctrl/Cmd+V 粘贴截图…"></textarea>
+              </label>
+              <div class="dtoj-rn-toolbar">
+                {% if recordNoteSection.canAiDraft %}
+                <label class="dtoj-rn-model-select">
+                  <span>AI 模型</span>
+                  <select name="model" aria-label="选择 AI 批注模型">
+                    <option value="" data-ai-default-model="homework">系统默认</option>
+                    <option value="deepseek-flash">DeepSeek Flash</option>
+                    <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+                    <option value="gemini-flash">Gemini Flash（免费）</option>
+                    <option value="gpt-6-luna">gpt-6-luna</option>
+                  </select>
+                </label>
+                <button type="button" class="dtoj-btn dtoj-btn--ghost" data-record-note-ai data-url="{{ recordNoteSection.aiUrl }}">生成 AI 批注草稿</button>
+                {% endif %}
+                <input type="file" name="attachments" multiple hidden data-record-note-file-input>
+                <button type="button" class="dtoj-btn dtoj-btn--ghost" data-record-note-add-file>添加附件</button>
+              </div>
+              <div class="dtoj-rn-footer">
+                <p class="dtoj-rn-hint">每次发送会追加一条新批注；每条最多 5 个附件，单文件 ≤ 20 MB，合计 ≤ 50 MB。</p>
+                <ul class="dtoj-rn-pending-files" data-record-note-pending hidden aria-live="polite"></ul>
+                <div class="dtoj-rn-submit-row">
+                  <button type="submit" class="dtoj-go">发送批注</button>
+                  <span class="dtoj-rn-state" aria-live="polite" data-record-note-state></span>
+                </div>
+              </div>
+            </form>
+            {% endif %}
+          </section>
+          {% endif %}
         </div>
 
         <aside class="dtoj-record-side dtoj-sheet">
@@ -107,6 +278,13 @@
               {% include 'dtoj_record_detail_summary.html' %}
             {% endif %}
           </div>
+          {% if recordNoteSection and recordNoteSection.visible %}
+          {% if recordNoteSection.notes.length %}
+          <a href="#record-notes" class="dtoj-rn-side-jump">查看 {{ recordNoteSection.notes.length }} 条老师批注 ↓</a>
+          {% elif recordNoteSection.canAnnotate %}
+          <a href="#record-notes" class="dtoj-rn-side-jump is-empty">给这条提交写批注 ↓</a>
+          {% endif %}
+          {% endif %}
           {% if studyMistake %}
           <div class="dtoj-record-study" data-record-study-widget style="margin-top:14px;padding-top:12px;border-top:1px solid var(--line,#d5dde4);">
             {% if studyMistake.classificationLinks and studyMistake.classificationLinks.length %}
@@ -578,4 +756,187 @@
   if (summaryRoot) new MutationObserver(syncSidebarFromSummary).observe(summaryRoot, mo);
 })();
 </script>
+{% if recordNoteSection and recordNoteSection.visible %}
+<script>
+(function () {
+  var notesSection = document.getElementById('record-notes');
+  if (!notesSection) return;
+  if (window.jQuery) {
+    window.jQuery(notesSection).trigger('vjContentNew');
+  }
+})();
+</script>
+{% endif %}
+{% if recordNoteSection and recordNoteSection.canAnnotate %}
+<script>
+(function () {
+  var notesSection = document.getElementById('record-notes');
+  var form = notesSection && notesSection.querySelector('[data-record-note-form]');
+  if (!form) return;
+  var feedback = form.querySelector('textarea[name="feedback"]');
+  var sourceInput = form.querySelector('[data-record-note-source]');
+  var fileInput = form.querySelector('[data-record-note-file-input]');
+  var pendingList = form.querySelector('[data-record-note-pending]');
+  var state = form.querySelector('[data-record-note-state]');
+  var addFileBtn = form.querySelector('[data-record-note-add-file]');
+  var aiBtn = form.querySelector('[data-record-note-ai]');
+  var screenshotTypes = ['image/png', 'image/jpeg', 'image/webp'];
+  var emojis = [
+    '👍', '👏', '🎉', '🌟', '💡', '🔥', '✅', '💪',
+    '😊', '😄', '🤔', '👀', '📌', '📝', '✨', '🚀',
+    '⚠️', '❗', '❓', '🔍', '🛠️', '🧩', '📚', '🎯',
+  ];
+
+  function syncPendingFiles() {
+    if (!fileInput || !pendingList || !feedback) return;
+    feedback.setCustomValidity('');
+    pendingList.replaceChildren();
+    Array.from(fileInput.files).forEach(function (file, index) {
+      var item = document.createElement('li');
+      if (screenshotTypes.indexOf(file.type) >= 0) {
+        var preview = document.createElement('img');
+        var objUrl = URL.createObjectURL(file);
+        preview.onload = preview.onerror = function () { URL.revokeObjectURL(objUrl); };
+        preview.src = objUrl;
+        preview.alt = file.name;
+        item.append(preview);
+      }
+      var nameSpan = document.createElement('span');
+      nameSpan.textContent = file.name;
+      item.append(nameSpan);
+      var remove = document.createElement('button');
+      remove.type = 'button';
+      remove.textContent = '移除';
+      remove.setAttribute('aria-label', '移除 ' + file.name);
+      remove.addEventListener('click', function () {
+        var dt = new DataTransfer();
+        Array.from(fileInput.files).forEach(function (entry, i) {
+          if (i !== index) dt.items.add(entry);
+        });
+        fileInput.files = dt.files;
+        syncPendingFiles();
+      });
+      item.append(remove);
+      pendingList.append(item);
+    });
+    pendingList.hidden = !fileInput.files.length;
+  }
+
+  if (addFileBtn && fileInput) {
+    addFileBtn.addEventListener('click', function () { fileInput.click(); });
+    fileInput.addEventListener('change', syncPendingFiles);
+  }
+
+  if (feedback && fileInput && state) {
+    feedback.addEventListener('paste', function (event) {
+      var items = Array.from((event.clipboardData && event.clipboardData.items) || [])
+        .filter(function (item) { return item.kind === 'file' && item.type.indexOf('image/') === 0; });
+      if (!items.length) return;
+      event.preventDefault();
+      var pasted = items.map(function (item) { return item.getAsFile(); }).filter(Boolean);
+      var files = Array.from(fileInput.files).concat(pasted);
+      var err = '';
+      if (!pasted.length || items.some(function (item) { return screenshotTypes.indexOf(item.type) < 0; })) {
+        err = '请粘贴 PNG、JPG 或 WebP 截图。';
+      } else if (files.length > 5) {
+        err = '每条批注最多添加 5 个附件。';
+      } else if (files.some(function (file) { return file.size > 20 * 1024 * 1024; })) {
+        err = '单个附件不能超过 20 MB。';
+      } else if (files.reduce(function (sum, file) { return sum + file.size; }, 0) > 50 * 1024 * 1024) {
+        err = '附件总大小不能超过 50 MB。';
+      }
+      state.classList.toggle('is-error', Boolean(err));
+      state.textContent = err || '截图已添加，可继续输入文字。';
+      if (err) return;
+      var dt = new DataTransfer();
+      files.forEach(function (file) { dt.items.add(file); });
+      fileInput.files = dt.files;
+      syncPendingFiles();
+    });
+    feedback.addEventListener('input', function () {
+      feedback.setCustomValidity('');
+    });
+  }
+
+  if (aiBtn && feedback && sourceInput && state) {
+    aiBtn.addEventListener('click', async function () {
+      aiBtn.disabled = true;
+      aiBtn.textContent = '正在生成草稿…';
+      state.classList.remove('is-error');
+      state.textContent = 'AI 正在阅读题面与提交代码，请稍候。';
+      try {
+        var data = new FormData();
+        var modelSelect = form.querySelector('select[name="model"]');
+        if (modelSelect) data.append('model', modelSelect.value || '');
+        var response = await fetch(aiBtn.getAttribute('data-url'), {
+          method: 'POST',
+          credentials: 'same-origin',
+          body: data,
+        });
+        var result = await response.json();
+        if (!response.ok || result.error) throw new Error(result.error || 'AI 批注草稿暂时不可用。');
+        feedback.value = result.feedback || '';
+        sourceInput.value = 'ai';
+        state.textContent = '草稿已填入输入框，核对修改后再点击「发送批注」。';
+        feedback.focus();
+      } catch (error) {
+        state.classList.add('is-error');
+        state.textContent = (error && error.message) || 'AI 批注草稿暂时不可用，请稍后再试。';
+      } finally {
+        aiBtn.disabled = false;
+        aiBtn.textContent = '生成 AI 批注草稿';
+      }
+    });
+  }
+
+  form.addEventListener('submit', function (event) {
+    if (!feedback || !fileInput) return;
+    if (feedback.value.trim() || fileInput.files.length) return;
+    event.preventDefault();
+    feedback.setCustomValidity('请输入批注内容或粘贴/添加截图。');
+    feedback.reportValidity();
+  });
+
+  var emojiToggle = form.querySelector('[data-rn-emoji-toggle]');
+  var emojiPicker = form.querySelector('[data-rn-emoji-picker]');
+  var emojiGrid = form.querySelector('[data-rn-emoji-grid]');
+  var emojiClose = form.querySelector('[data-rn-emoji-close]');
+  function closeEmojiPicker() {
+    if (!emojiPicker || !emojiToggle) return;
+    emojiPicker.hidden = true;
+    emojiToggle.setAttribute('aria-expanded', 'false');
+  }
+  if (emojiToggle && emojiPicker && emojiGrid && feedback) {
+    emojis.forEach(function (ch) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = ch;
+      btn.addEventListener('click', function () {
+        var start = feedback.selectionStart || feedback.value.length;
+        var end = feedback.selectionEnd || start;
+        feedback.value = feedback.value.slice(0, start) + ch + feedback.value.slice(end);
+        feedback.focus();
+        var pos = start + ch.length;
+        feedback.setSelectionRange(pos, pos);
+        closeEmojiPicker();
+      });
+      emojiGrid.append(btn);
+    });
+    emojiToggle.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var opening = emojiPicker.hidden;
+      emojiPicker.hidden = !opening;
+      emojiToggle.setAttribute('aria-expanded', opening ? 'true' : 'false');
+    });
+    if (emojiClose) emojiClose.addEventListener('click', closeEmojiPicker);
+    document.addEventListener('click', function (e) {
+      if (!emojiPicker.hidden && !emojiPicker.contains(e.target) && e.target !== emojiToggle) {
+        closeEmojiPicker();
+      }
+    });
+  }
+})();
+</script>
+{% if recordNoteSection.canAiDraft %}{% include 'partials/dtoj_ai_default_model.html' %}{% endif %}
+{% endif %}
 {% endblock %}

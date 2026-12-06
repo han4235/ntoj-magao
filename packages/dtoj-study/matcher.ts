@@ -232,9 +232,14 @@ export async function matchConsolidationBatch(
                     ? /^GSC[1-4]T/i
                     : /^(?:G[1-8]T|CSP[JS]TQ)/i);
 
+        const effectiveLevels = meta.gespLevels.length
+            ? meta.gespLevels
+            : (targetLevelNum > 0 ? [String(targetLevelNum)] : []);
+
         const isCleanSingleForLang = (doc: any) => (
             isCompatibleObjective(doc)
             && isCleanTheorySingleProblem(doc).ok
+            && isCandidateLevelAllowed(effectiveLevels, extractProblemMeta(doc).gespLevels).allowed
             && !isSameObjectiveQuestionText(options?.questionPreview, doc)
         );
 
@@ -281,10 +286,6 @@ export async function matchConsolidationBatch(
         if (!collected.length) {
             return { pids: [], nextSeenPids: [], exhausted: true, poolSize: 0 };
         }
-
-        const effectiveLevels = meta.gespLevels.length
-            ? meta.gespLevels
-            : (targetLevelNum > 0 ? [String(targetLevelNum)] : []);
 
         const scored = collected
             .map((cand) => {

@@ -15,6 +15,7 @@ import {
     ProblemRpEntry,
     resolveJoycodeBaseline,
     resolveProblemRpBucket,
+    resolveProblemRpLane,
     roundRpChange,
     sumRpInfo,
 } from 'hydrooj/src/lib/rpMath';
@@ -252,41 +253,89 @@ describe('realtime RP helpers', () => {
         assert.equal(calcProblemEntryRaw({ difficulty: 3, tag: ['GESP五级'] }, 100), 3);
     });
 
-    it('applies nested cumulative logarithmic soft-tail buffers without penalizing jump-level students', () => {
+    it('applies 4 independent lanes (d1/d2/obj/d3p) without cross-difficulty crowding', () => {
+        // 车道分类校验
+        assert.equal(resolveProblemRpLane({ difficulty: 1, tag: ['GESP一级'] }), 'd1');
+        assert.equal(resolveProblemRpLane({ difficulty: 2, tag: ['GESP一级'] }), 'd2');
+        assert.equal(resolveProblemRpLane({ difficulty: 3, tag: ['GESP三级'] }), 'd3p');
+        assert.equal(resolveProblemRpLane({ difficulty: 5, pid: 'SCPROG009', tag: ['Scratch'] }), 'd3p');
+        assert.equal(
+            resolveProblemRpLane({ difficulty: 1, config: "type: objective\nanswers:\n  '1': ['A', 2]\n  '2': ['B', 2]\n" }),
+            'obj',
+        );
+
         // 满额区内 1:1 计分
         assert.equal(applyLogSoftTail(18, 18, 8), 18);
-        assert.equal(calcProblemRpFromBuckets({ 1: 18 }), 18);
+        assert.equal(calcProblemRpFromBuckets({ d1: { 1: 18, 2: 0, 3: 0, 4: 0 } }), 18);
 
-        // G1 狂刷 52 题（raw = 31.2）→ 约 25.8（处于 G1 15~30）
-        const g1_52 = calcProblemRpFromBuckets({ 1: 52 * 0.6 });
+        // G1 入门狂刷 52 题（raw = 31.2）→ 约 25.8（处于 G1 15~30）
+        const g1_52 = calcProblemRpFromBuckets({ d1: { 1: 52 * 0.6, 2: 0, 3: 0, 4: 0 } });
         assert.ok(g1_52 > 25 && g1_52 < 26.5);
 
-        // G1 刷穿全站 269 题（raw = 161.4）→ 允许适度超分（>30），但绝不跨进 G2 下限 45
-        const g1_all = calcProblemRpFromBuckets({ 1: 269 * 0.6 });
+        // G1 入门刷穿全站 269 题（raw = 161.4）→ 允许适度超分（>30），但绝不跨进 G2 下限 45
+        const g1_all = calcProblemRpFromBuckets({ d1: { 1: 269 * 0.6, 2: 0, 3: 0, 4: 0 } });
         assert.ok(g1_all > 38 && g1_all < 45);
 
-        // G1+G2 刷穿 → 绝不跨进 G3 下限 90
-        const g12_all = calcProblemRpFromBuckets({ 1: 161.4, 2: 200 });
+        // 关键特性：刷满 G1 入门后，再做同级普及−(+2)、高难度 d3(+3) 或 G1 理论卷(+1.5) 完全不被入门题挤占！
+        const withHarderAndObj = calcProblemRpFromBuckets({
+            d1: { 1: 269 * 0.6, 2: 0, 3: 0, 4: 0 },
+            d2: { 1: 2, 2: 0, 3: 0, 4: 0 },
+            obj: { 1: 1.5, 2: 0, 3: 0, 4: 0 },
+            d3p: 3,
+        });
+        assert.ok(Math.abs((withHarderAndObj - g1_all) - 6.5) < 1e-12);
+
+        // G1~2 入门 + G1~2 普及− 全部刷穿 → 绝不跨进 G3 下限 90
+        const g12_all = calcProblemRpFromBuckets({
+            d1: { 1: 161.4, 2: 46.4, 3: 0, 4: 0 },
+            d2: { 1: 48, 2: 54, 3: 0, 4: 0 },
+        });
         assert.ok(g12_all > 80 && g12_all < 90);
 
-        // G1+G2+G3 刷穿 → 绝不跨进 G4 下限 170
-        const g123_all = calcProblemRpFromBuckets({ 1: 161.4, 2: 200, 3: 400 });
+        // G1~3 入门 + G1~3 普及− 全部刷穿 → 绝不跨进 G4 下限 170
+        const g123_all = calcProblemRpFromBuckets({
+            d1: { 1: 161.4, 2: 46.4, 3: 130, 4: 0 },
+            d2: { 1: 48, 2: 54, 3: 266, 4: 0 },
+        });
         assert.ok(g123_all > 150 && g123_all < 170);
 
-        // 跳级学生（0 道 G1/G2，直接刷 G3 到 100）→ 无需回头刷低级题，100% 满额拿到 100
-        assert.equal(calcProblemRpFromBuckets({ 3: 100 }), 100);
+        // 全站所有入门题（含 G4+ 225 道入门模板题）全刷穿 → 绝不跨进 G4 下限 170
+        const d1_all = calcProblemRpFromBuckets({
+            d1: { 1: 161.4, 2: 46.4, 3: 130, 4: 270 },
+        });
+        assert.ok(d1_all > 100 && d1_all < 140);
+
+        // 跳级学生（0 道 G1/G2，直接刷 G3 入门 40 + G3 普及− 40 + d3p 20）→ 无需回头刷低级题，100% 拿满 100
+        assert.equal(
+            calcProblemRpFromBuckets({
+                d1: { 1: 0, 2: 0, 3: 40, 4: 0 },
+                d2: { 1: 0, 2: 0, 3: 40, 4: 0 },
+                d3p: 20,
+            }),
+            100,
+        );
 
         // 严格单调递增：即使在超额区多刷一题也始终有正增量
-        assert.ok(calcEffectiveRawFromBuckets({ 1: 50 }) < calcEffectiveRawFromBuckets({ 1: 50.6 }));
+        assert.ok(
+            calcEffectiveRawFromBuckets({ d1: { 1: 50, 2: 0, 3: 0, 4: 0 } })
+            < calcEffectiveRawFromBuckets({ d1: { 1: 50.6, 2: 0, 3: 0, 4: 0 } }),
+        );
 
-        // calcCombinedProblemRp 端到端验证：50 道 G1 入门（raw=30）落入对数缓坡而非 50 分
+        // calcCombinedProblemRp 端到端验证：50 道 G1 入门（raw=30 → ~25.3）+ 2 道 G1 普及−（+4，完全不被挤占）
         const pmap = new Map<number, ProblemRpEntry>();
         const scores = new Map<number, number>();
         for (let i = 1; i <= 50; i++) {
             pmap.set(i, { docId: i, owner: 1, difficulty: 1, nAccept: 10, hidden: false, tag: ['GESP一级'] });
             scores.set(i, 100);
         }
-        const g1Rp = calcCombinedProblemRp(2, scores, new Set(), pmap);
-        assert.ok(g1Rp > 24 && g1Rp < 26);
+        const g1OnlyRp = calcCombinedProblemRp(2, scores, new Set(), pmap);
+        assert.ok(g1OnlyRp > 24 && g1OnlyRp < 26);
+
+        pmap.set(51, { docId: 51, owner: 1, difficulty: 2, nAccept: 10, hidden: false, tag: ['GESP一级'] });
+        pmap.set(52, { docId: 52, owner: 1, difficulty: 2, nAccept: 10, hidden: false, tag: ['GESP一级'] });
+        scores.set(51, 100);
+        scores.set(52, 100);
+        const withG1D2Rp = calcCombinedProblemRp(2, scores, new Set(), pmap);
+        assert.ok(Math.abs((withG1D2Rp - g1OnlyRp) - 4) < 1e-12);
     });
 });

@@ -196,10 +196,13 @@
             <label class="shop-field">每品类最多保留商品数（0 表示不限）
               <input type="number" name="maxItemsPerCategory" value="{{ config.provider.maxItemsPerCategory if config.provider.maxItemsPerCategory is defined else 12 }}" min="0" step="1">
             </label>
+            <label class="shop-field">自动同步间隔（小时）
+              <input type="number" name="syncIntervalHours" value="{{ config.provider.syncIntervalHours }}" min="1" step="1" required>
+            </label>
           </div>
           <label style="display:inline-flex;align-items:center;gap:8px;font-size:13px;font-weight:600;">
             <input type="checkbox" name="enabled" value="1" {% if config.provider.enabled %}checked{% endif %}>
-            启用定时自动同步（每 12 小时自动更新一次）
+            启用定时自动同步
           </label>
           <div class="shop-actions-bar">
             <button type="submit" class="shop-btn shop-btn--primary">保存数据源配置</button>

@@ -28,6 +28,7 @@ export interface ShopProviderConfig {
     unionId?: string;
     taobaoSid?: string;
     enabled: boolean;
+    syncIntervalHours: number;
     maxItemsPerCategory?: number;
     lastSyncAt?: string;
     lastSyncError?: string;
@@ -40,6 +41,7 @@ export interface MaskedShopProviderConfig {
     unionId?: string;
     taobaoSid?: string;
     enabled: boolean;
+    syncIntervalHours: number;
     maxItemsPerCategory?: number;
     lastSyncAt?: string;
     lastSyncError?: string;
@@ -135,6 +137,7 @@ export function getDefaultShopConfig(): ShopConfig {
             appSecret: '',
             pid: '',
             enabled: false,
+            syncIntervalHours: 12,
             maxItemsPerCategory: 12,
         },
         excludeUids: [],
@@ -192,6 +195,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
     const rawMax = rawProvider.maxItemsPerCategory;
     const parsedMax = rawMax === '' || rawMax === undefined || rawMax === null ? NaN : Math.floor(Number(rawMax));
     const maxItemsPerCategory = Number.isFinite(parsedMax) && parsedMax >= 0 ? parsedMax : 12;
+    const interval = Number(rawProvider.syncIntervalHours);
 
     const provider: ShopProviderConfig = {
         type,
@@ -201,6 +205,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
         unionId: clip(rawProvider.unionId, 64) || undefined,
         taobaoSid: clip(rawProvider.taobaoSid, 64) || undefined,
         enabled: Boolean(rawProvider.enabled) && type !== 'none',
+        syncIntervalHours: Number.isSafeInteger(interval) && interval >= 1 ? interval : 12,
         maxItemsPerCategory,
         lastSyncAt: clip(rawProvider.lastSyncAt, 64) || undefined,
         lastSyncError: clip(rawProvider.lastSyncError, 300) || undefined,
@@ -228,6 +233,7 @@ export function maskProviderConfig(provider: ShopProviderConfig): MaskedShopProv
         unionId: provider.unionId,
         taobaoSid: provider.taobaoSid,
         enabled: provider.enabled,
+        syncIntervalHours: provider.syncIntervalHours,
         maxItemsPerCategory: provider.maxItemsPerCategory,
         lastSyncAt: provider.lastSyncAt,
         lastSyncError: provider.lastSyncError,

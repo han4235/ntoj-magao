@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
-import { Context, db } from 'hydrooj';
-import { loadShopConfig, saveShopConfig, ShopConfig, ShopProviderConfig } from './config';
+import { Context, db, DomainModel } from 'hydrooj';
+import { loadShopConfig, ShopConfig, ShopProviderConfig } from './config';
 import { cleanupApiItems, clearUnpinnedApiItems, ShopPlatform, upsertApiItems } from './store';
 
 export interface ProviderItem {
@@ -29,7 +29,8 @@ export interface ShopProductProvider {
 }
 
 const FETCH_TIMEOUT_MS = 8000;
-const DAILY_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000;
+const SYNC_CHECK_INTERVAL_MS = 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_ITEMS_PER_CATEGORY = 12;
 const UNLIMITED_FETCH_LIMIT = 100;
 
@@ -369,7 +370,7 @@ function isBlacklistedRow(row: any): boolean {
     return isBlacklistedText(buildRowHaystack(row));
 }
 
-let dailySyncTimer: NodeJS.Timeout | null = null;
+let productSyncTimer: NodeJS.Timeout | null = null;
 
 function md5Upper(input: string): string {
     return crypto.createHash('md5').update(input, 'utf8').digest('hex').toUpperCase();
@@ -956,10 +957,7 @@ export async function syncShopProducts(
 
     const recordEarlyError = async (msg: string) => {
         if (isManual) {
-            await saveShopConfig(domainId, {
-                ...config,
-                provider: { ...provider, lastSyncError: msg },
-            });
+            await DomainModel.edit(domainId, { 'dtojShopConfig.provider.lastSyncError': msg });
         }
         return { synced: 0, added: 0, error: msg };
     };
@@ -1029,15 +1027,10 @@ export async function syncShopProducts(
     }
 
     const error = errors.length ? errors.slice(0, 3).join('；') : undefined;
-    const updatedConfig: ShopConfig = {
-        ...config,
-        provider: {
-            ...provider,
-            lastSyncAt: new Date().toISOString(),
-            lastSyncError: error,
-        },
-    };
-    await saveShopConfig(domainId, updatedConfig);
+    await DomainModel.edit(domainId, {
+        'dtojShopConfig.provider.lastSyncAt': new Date().toISOString(),
+        'dtojShopConfig.provider.lastSyncError': error || '',
+    });
 
     return { synced, added, error };
 }
@@ -1150,9 +1143,12 @@ export async function resolveCouponPurchaseUrl(
 }
 
 export function registerProductSyncJob(ctx: Context): void {
-    if (dailySyncTimer) return;
+    if (productSyncTimer) return;
 
+    let running = false;
     const run = async () => {
+        if (running) return;
+        running = true;
         try {
             const domains = await db.collection('domain')
                 .find({ 'dtojShopConfig.provider.enabled': true } as any)
@@ -1162,25 +1158,33 @@ export function registerProductSyncJob(ctx: Context): void {
                 const domainId = String(doc._id || '');
                 if (!domainId) continue;
                 try {
-                    await syncShopProducts(domainId);
+                    const config = await loadShopConfig(domainId);
+                    const { provider } = config;
+                    if (!provider.enabled || !provider.appKey) continue;
+                    const lastSyncMs = Date.parse(provider.lastSyncAt || '');
+                    if (Number.isFinite(lastSyncMs)
+                        && (Date.now() - lastSyncMs) / HOUR_MS < provider.syncIntervalHours) continue;
+                    await syncShopProducts(domainId, config);
                 } catch (err) {
-                    console.error('[dtoj-shop] daily product sync failed for domain:', domainId, err);
+                    console.error('[dtoj-shop] automatic product sync failed for domain:', domainId, err);
                 }
             }
         } catch (err) {
-            console.error('[dtoj-shop] daily product sync scan failed:', err);
+            console.error('[dtoj-shop] automatic product sync scan failed:', err);
+        } finally {
+            running = false;
         }
     };
 
-    dailySyncTimer = setInterval(() => {
+    productSyncTimer = setInterval(() => {
         void run();
-    }, DAILY_SYNC_INTERVAL_MS);
-    dailySyncTimer.unref();
+    }, SYNC_CHECK_INTERVAL_MS);
+    productSyncTimer.unref();
 
     (ctx as any)?.on?.('dispose', () => {
-        if (dailySyncTimer) {
-            clearInterval(dailySyncTimer);
-            dailySyncTimer = null;
+        if (productSyncTimer) {
+            clearInterval(productSyncTimer);
+            productSyncTimer = null;
         }
     });
 }

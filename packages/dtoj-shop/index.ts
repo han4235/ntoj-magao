@@ -531,6 +531,11 @@ class DtojShopEditHandler extends DtojDataHandler {
 
             if (action === 'save_provider') {
                 const current = await loadShopConfig(domainId);
+                const syncIntervalHours = Number(body.syncIntervalHours ?? current.provider.syncIntervalHours);
+                if (!Number.isSafeInteger(syncIntervalHours) || syncIntervalHours < 1) {
+                    this.response.redirect = `${editUrl}?err=invalid_params`;
+                    return;
+                }
                 const rawType = clip(body.providerType, 32);
                 const type: ShopProviderType = isShopProviderType(rawType) ? rawType : 'none';
                 const rawSecret = clip(body.appSecret, 200);
@@ -548,6 +553,7 @@ class DtojShopEditHandler extends DtojDataHandler {
                         unionId: clip(body.unionId, 64),
                         taobaoSid: clip(body.taobaoSid, 64),
                         enabled: body.enabled === '1' || body.enabled === 'on' || body.enabled === true,
+                        syncIntervalHours,
                         maxItemsPerCategory,
                     },
                 };

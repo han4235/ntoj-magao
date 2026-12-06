@@ -277,16 +277,16 @@
         <div class="shop-section-head">
           <h2>月度 RP 增量榜</h2>
           <div class="shop-tabs" role="tablist">
-            <button type="button" class="shop-tab js-board-tab" data-board="curr">
+            <button type="button" class="shop-tab is-active js-board-tab" data-board="curr">
               本月实时冲刺榜（Top 10 · {{ currMonthKey }}）
             </button>
-            <button type="button" class="shop-tab is-active js-board-tab" data-board="prev">
+            <button type="button" class="shop-tab js-board-tab" data-board="prev">
               上月获奖名单（已锁定 · {{ prevMonthKey }}）
             </button>
           </div>
         </div>
 
-        <div class="shop-panel is-active" data-board-panel="prev">
+        <div class="shop-panel" data-board-panel="prev">
           {% if prevAwards.length %}
           <div class="dtoj-table-scroll">
             <table>
@@ -317,7 +317,7 @@
           {% endif %}
         </div>
 
-        <div class="shop-panel" data-board-panel="curr">
+        <div class="shop-panel is-active" data-board-panel="curr">
           {% if mySprint %}
           <div class="shop-sprint-hint">
             {% if mySprint.rank %}

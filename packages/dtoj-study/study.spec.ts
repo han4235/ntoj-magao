@@ -193,34 +193,45 @@ describe('programming capture rules', () => {
         assert.equal(shouldAutoCaptureProgramming(null, true), false);
     });
 
-    it('counts CE toward noise-free failures for backfill (2x CE + AC and 1 CE + 1 WA + AC)', () => {
+    it('counts CE toward noise-free failures for backfill (4x CE/WA + AC persists; 1~3x + AC cleans up)', () => {
         const countNoiseFree = (statuses: number[]) => statuses.filter((s) => isNoiseFreeProgrammingFailure(s)).length;
 
-        // 2 次 CE 后 AC -> 有效失败 2 次，应收录
-        const twoCeThenAc = [STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_ACCEPTED];
-        assert.equal(countNoiseFree(twoCeThenAc), 2);
+        // 4 次 CE/WA 后 AC -> 有效失败 4 次，应收录
+        const fourFailsThenAc = [
+            STATUS.STATUS_COMPILE_ERROR,
+            STATUS.STATUS_COMPILE_ERROR,
+            STATUS.STATUS_WRONG_ANSWER,
+            STATUS.STATUS_WRONG_ANSWER,
+            STATUS.STATUS_ACCEPTED,
+        ];
+        assert.equal(countNoiseFree(fourFailsThenAc), 4);
         assert.equal(
             shouldBackfillCodeMistake({
                 hasAc: true,
-                noiseFreeFailCount: countNoiseFree(twoCeThenAc),
+                noiseFreeFailCount: countNoiseFree(fourFailsThenAc),
                 strictExamFailCount: 0,
             }),
             true,
         );
 
-        // 1 次 CE + 1 次 WA 后 AC -> 有效失败 2 次，应收录
-        const oneCeOneWaThenAc = [STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_WRONG_ANSWER, STATUS.STATUS_ACCEPTED];
-        assert.equal(countNoiseFree(oneCeOneWaThenAc), 2);
+        // 3 次以内 CE/WA 后立刻 AC（非比赛）-> 视为正常调试，不收录
+        const threeFailsThenAc = [
+            STATUS.STATUS_COMPILE_ERROR,
+            STATUS.STATUS_WRONG_ANSWER,
+            STATUS.STATUS_WRONG_ANSWER,
+            STATUS.STATUS_ACCEPTED,
+        ];
+        assert.equal(countNoiseFree(threeFailsThenAc), 3);
         assert.equal(
             shouldBackfillCodeMistake({
                 hasAc: true,
-                noiseFreeFailCount: countNoiseFree(oneCeOneWaThenAc),
+                noiseFreeFailCount: countNoiseFree(threeFailsThenAc),
                 strictExamFailCount: 0,
             }),
-            true,
+            false,
         );
 
-        // 仅 1 次 CE 后立刻 AC（非比赛/作业）-> 视为手滑，不收录
+        // 仅 1 次 CE 后立刻 AC（非比赛）-> 不收录
         const singleCeThenAc = [STATUS.STATUS_COMPILE_ERROR, STATUS.STATUS_ACCEPTED];
         assert.equal(countNoiseFree(singleCeThenAc), 1);
         assert.equal(
@@ -1588,14 +1599,18 @@ describe('mistake source resolution & unified capture rules', () => {
     });
 
     it('matches backfill code capture policy with real-time rules', () => {
-        // 已 AC 且仅失败 1 次（非作业/比赛）→ 不收录
+        // 已 AC 且失败 1~3 次（日常/课堂/作业）→ 不收录
         assert.equal(
             shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 1, strictExamFailCount: 0 }),
             false,
         );
-        // 已 AC 但失败 ≥ 2 次 → 收录
         assert.equal(
-            shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 2, strictExamFailCount: 0 }),
+            shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 3, strictExamFailCount: 0 }),
+            false,
+        );
+        // 已 AC 但失败 ≥ 4 次 → 收录
+        assert.equal(
+            shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 4, strictExamFailCount: 0 }),
             true,
         );
         // 未 AC 且失败 1 次 → 收录
@@ -1603,7 +1618,7 @@ describe('mistake source resolution & unified capture rules', () => {
             shouldBackfillCodeMistake({ hasAc: false, noiseFreeFailCount: 1, strictExamFailCount: 0 }),
             true,
         );
-        // 作业/比赛失败 1 次（即使后续已 AC）→ 收录
+        // 比赛失败 1 次（即使后续已 AC）→ 收录
         assert.equal(
             shouldBackfillCodeMistake({ hasAc: true, noiseFreeFailCount: 1, strictExamFailCount: 1 }),
             true,
@@ -1615,13 +1630,15 @@ describe('mistake source resolution & unified capture rules', () => {
         );
     });
 
-    it('cleans up only single-fail unannotated auto_fail/classroom mistakes on AC', () => {
+    it('cleans up unannotated auto_fail/classroom/homework mistakes with <4 failures on AC', () => {
         const base = makeMistake({ source: 'auto_fail', wrongCount: 1, relapseCount: 0 });
         assert.equal(shouldCleanupSingleFailOnAc(base), true);
-        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'classroom', wrongCount: 1, relapseCount: 0 })), true);
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'classroom', wrongCount: 2, relapseCount: 0 })), true);
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'homework', wrongCount: 3, relapseCount: 0 })), true);
 
-        // 失败 ≥ 2 次不清理
-        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'auto_fail', wrongCount: 2 })), false);
+        // 失败 ≥ 4 次不清理
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'auto_fail', wrongCount: 4 })), false);
+        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'homework', wrongCount: 4 })), false);
         // 复发过不清理
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'classroom', wrongCount: 1, relapseCount: 1 })), false);
         // 有学生批注或老师批注不清理
@@ -1653,8 +1670,7 @@ describe('mistake source resolution & unified capture rules', () => {
             ),
             false,
         );
-        // 作业、比赛、手动收录不清理
-        assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'homework', wrongCount: 1 })), false);
+        // 比赛、手动收录不清理
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'contest', wrongCount: 1 })), false);
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'manual', wrongCount: 1 })), false);
     });

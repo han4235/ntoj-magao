@@ -546,10 +546,9 @@ export async function ensureUserBackfill(
             } else if (!isArtworkProblem(pdoc)) {
                 const mistakeKey = buildMistakeKey('code', pid);
                 const hasAc = ordered.some((r) => r.status === STATUS.STATUS_ACCEPTED);
-                const noiseFreeFails = ordered.filter((r) => isNoiseFreeProgrammingFailure(r.status));
-                const strictExamFails = ordered.filter((r) => {
+                const contestFails = ordered.filter((r) => {
                     const src = resolveRecordMistakeSource(r);
-                    return isStrictExamSource(src) && shouldAutoCaptureProgramming(r, true);
+                    return src === 'contest' && shouldAutoCaptureProgramming(r, true);
                 });
                 const capturedFails = ordered.filter((r) => {
                     const src = resolveRecordMistakeSource(r);
@@ -570,8 +569,8 @@ export async function ensureUserBackfill(
 
                 const shouldCapture = shouldBackfillCodeMistake({
                     hasAc,
-                    noiseFreeFailCount: noiseFreeFails.length,
-                    strictExamFailCount: strictExamFails.length,
+                    noiseFreeFailCount: capturedFails.length,
+                    strictExamFailCount: contestFails.length,
                 });
                 if (!shouldCapture || !capturedFails.length) continue;
 

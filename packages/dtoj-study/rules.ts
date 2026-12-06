@@ -350,7 +350,10 @@ export function pickHigherPriorityMistakeSource(
         : current;
 }
 
-/** 历史回扫编程题是否应收录进错题本（与实时采集+单次失败立即AC自动清理口径一致）。 */
+/** 日常/课堂/作业编程题在 AC 后仍永久留存错题本的累计失败次数门槛（1~3 次内自行调通 AC 静默清理，≥ 4 次留存）。 */
+export const CODE_MISTAKE_PERSIST_FAIL_THRESHOLD = 4;
+
+/** 历史回扫编程题是否应收录进错题本（与实时采集+1~3次失败AC自动清理口径一致；比赛仍为错1次即留存）。 */
 export function shouldBackfillCodeMistake(params: {
     hasAc: boolean;
     noiseFreeFailCount: number;
@@ -358,15 +361,15 @@ export function shouldBackfillCodeMistake(params: {
 }): boolean {
     return params.strictExamFailCount > 0
         || (!params.hasAc && params.noiseFreeFailCount >= 1)
-        || params.noiseFreeFailCount >= 2;
+        || params.noiseFreeFailCount >= CODE_MISTAKE_PERSIST_FAIL_THRESHOLD;
 }
 
-/** 实时 AC 时判断是否应静默清理「日常/课堂单次失败且无人工痕迹」的临时错题记录。 */
+/** 实时 AC 时判断是否应静默清理「日常/课堂/作业失败不足 4 次且无人工痕迹」的临时错题记录（比赛/手动收录不清理）。 */
 export function shouldCleanupSingleFailOnAc(
     doc: Pick<StudyMistakeDoc, 'source' | 'wrongCount' | 'relapseCount' | 'studentNote' | 'teacherNotes' | 'consolidation'>,
 ): boolean {
-    if (doc.source !== 'auto_fail' && doc.source !== 'classroom') return false;
-    if ((doc.wrongCount || 0) > 1) return false;
+    if (doc.source !== 'auto_fail' && doc.source !== 'classroom' && doc.source !== 'homework') return false;
+    if ((doc.wrongCount || 0) >= CODE_MISTAKE_PERSIST_FAIL_THRESHOLD) return false;
     if ((doc.relapseCount || 0) !== 0) return false;
     if (String(doc.studentNote || '').trim()) return false;
     if (doc.teacherNotes && doc.teacherNotes.length > 0) return false;

@@ -195,6 +195,7 @@
           <form method="post" action="{{ url('dtoj_study_mistake_verify_batch') }}" class="study-inline-form">
             <input type="hidden" name="ids" value="{{ paper.itemIdsCsv }}">
             <input type="hidden" name="decision" value="confirm">
+            <input type="hidden" name="redirect" value="{{ teacherUrl }}?tab={{ curTab }}{{ filterParams }}">
             <button type="submit" class="study-btn study-btn--success study-btn--sm">✓ 确认本卷全部 {{ paper.totalCount }} 题已掌握</button>
           </form>
 
@@ -206,6 +207,7 @@
           <form method="post" action="{{ url('dtoj_study_mistake_verify_batch') }}" class="study-reject-box">
             <input type="hidden" name="ids" value="{{ paper.itemIdsCsv }}">
             <input type="hidden" name="decision" value="reject">
+            <input type="hidden" name="redirect" value="{{ teacherUrl }}?tab={{ curTab }}{{ filterParams }}">
             <textarea name="note" rows="2" class="study-textarea" placeholder="填写整卷打回理由或复习建议（可选）"></textarea>
             <div style="display:flex; justify-content:flex-end;">
               <button type="submit" class="study-btn study-btn--danger study-btn--sm" style="height:32px;">确认打回全部 {{ paper.totalCount }} 题</button>
@@ -281,6 +283,7 @@
           <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: item.id }) }}" class="study-inline-form">
             <input type="hidden" name="decision" value="confirm">
             <input type="hidden" name="from" value="teacher">
+            <input type="hidden" name="redirect" value="{{ teacherUrl }}?tab={{ curTab }}{{ filterParams }}">
             <button type="submit" class="study-btn study-btn--success study-btn--sm">✓ 确认已掌握</button>
           </form>
 
@@ -292,6 +295,7 @@
           <form method="post" action="{{ url('dtoj_study_mistake_verify', { id: item.id }) }}" class="study-reject-box">
             <input type="hidden" name="decision" value="reject">
             <input type="hidden" name="from" value="teacher">
+            <input type="hidden" name="redirect" value="{{ teacherUrl }}?tab={{ curTab }}{{ filterParams }}">
             <textarea name="note" rows="2" class="study-textarea" placeholder="填写打回理由或复习建议（可选）"></textarea>
             <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
               <input type="text" name="pids" class="study-input" style="flex:1; min-width:170px; height:32px; font-size:12.5px;" placeholder="指定新巩固题号，如 P1001, P1002（可选）">

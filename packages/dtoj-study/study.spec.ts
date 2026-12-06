@@ -1857,4 +1857,13 @@ describe('formatObjectiveStemMarkdown & mistake detail markdown rendering', () =
         assert.match(shellTpl, /localStorage\.setItem\(storageKey,\s*serialized\)/);
         assert.match(shellTpl, /sessionStorage\.getItem\(storageKey\)\s*\|\|\s*localStorage\.getItem\(storageKey\)/);
     });
+
+    it('preserves group/tab/search filters on teacher workbench verify and reject forms', () => {
+        const teacherTpl = fs.readFileSync(
+            path.join(__dirname, 'templates/dtoj_study_teacher.html'),
+            'utf8',
+        );
+        const matches = teacherTpl.match(/<input type="hidden" name="redirect" value="\{\{ teacherUrl \}\}\?tab=\{\{ curTab \}\}\{\{ filterParams \}\}">/g) || [];
+        assert.equal(matches.length, 4);
+    });
 });

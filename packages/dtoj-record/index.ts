@@ -1,8 +1,9 @@
+import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import {
     Context, ContestModel, db, ForbiddenError, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
     STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, SettingModel, StorageModel, TrainingModel,
-    Types, UserModel, canViewAllDomainRecords, param,
+    Types, UserModel, ValidationError, canViewAllDomainRecords, param,
 } from 'hydrooj';
 import { RecordNotFoundError } from 'hydrooj/src/error';
 import { calcProblemEntryRaw, roundRpChange } from 'hydrooj/src/lib/rpMath';
@@ -17,9 +18,25 @@ import {
     canViewRecordSourceCode,
 } from './recordAccess';
 import {
-    DtojDataHandler, dropEarlierRoutes, getTurtleArtwork, isPythonArtworkProblem, listTurtleArtworksForProblem,
-    listTurtleArtworksForRecordList, queryString, studentNotesForUsers,
+    canManageGroups, DtojDataHandler, dropEarlierRoutes, getTurtleArtwork,
+    HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES, HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT,
+    HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES, HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS,
+    homeworkAiSubmission, homeworkReviewAttachmentLimitError, homeworkReviewStatement,
+    isPythonArtworkProblem, listTurtleArtworksForProblem, listTurtleArtworksForRecordList,
+    managesAllGroups, normalizeHomeworkReviewAnswers, parseHomeworkReviewConfig,
+    queryString, requestHomeworkAiFeedback, sanitizeHomeworkAttachmentFilename,
+    studentNotesForUsers, truncateUtf8,
 } from 'dtoj-ui';
+import type { HomeworkReviewAttachment } from 'dtoj-ui';
+import {
+    buildRecordNoteAiPrompt, canDeleteRecordNote, canTeacherAnnotateStudent, canViewRecordNotes,
+    isAnnotatableRecord, isAnnotatableRecordOrigin, isExcludedRecordContest,
+    isPreviewableImageFilename,
+} from './recordNoteRules';
+import {
+    countRecordNotesByRids, createRecordNote, deleteRecordNote, getRecordNote,
+    listRecordNotes, notifyRecordNoteCreated, resolveManagedStudentScope,
+} from './recordNotes';
 import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
     canViewProblemTestdataFiles, dedupeTestCases, recordStatusTone,
@@ -227,7 +244,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 || row.submissionOrigin === 'homework' || row.submissionOrigin === 'contest')
                 && !RecordModel.RECORD_PRETEST.equals(row.contest) && !RecordModel.RECORD_GENERATE.equals(row.contest))
             .map((row) => row.contest);
-        const [udict, pdict, studentNotes, contexts] = await Promise.all([
+        const [udict, pdict, studentNotes, contexts, noteCountByRid, managedScope] = await Promise.all([
             UserModel.getList(domainId, rdocs.map((rdoc) => rdoc.uid)),
             this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
                 ? ProblemModel.getList(domainId, rdocs.map((rdoc) => rdoc.pid), canViewHidden, false, [...ProblemModel.PROJECTION_LIST, 'config'])
@@ -236,6 +253,12 @@ class DtojRecordHandler extends DtojDataHandler {
             contextIds.length
                 ? ContestModel.getMulti(domainId, { docId: { $in: contextIds } }).project({ docId: 1, rule: 1 }).toArray()
                 : [],
+            fullStatus || !rdocs.length
+                ? Promise.resolve(new Map<string, number>())
+                : countRecordNotesByRids(domainId, rdocs.map((rdoc) => rdoc._id)),
+            fullStatus || !rdocs.length
+                ? Promise.resolve(null)
+                : resolveManagedStudentScope(domainId, this.user),
         ]);
         const contextRules = new Map(contexts.map((doc) => [String(doc.docId), doc.rule]));
         const acPairMap = new Map<string, { uid: number, pid: number }>();
@@ -299,12 +322,19 @@ class DtojRecordHandler extends DtojDataHandler {
             } else if (rule && rdoc.contest && origin === (rule === 'homework' ? 'homework' : 'contest')) {
                 sourceUrl = this.url(rule === 'homework' ? 'homework_detail' : 'contest_detail', { tid: rdoc.contest });
             }
+            const rawNoteCount = noteCountByRid.get(rdoc._id.toHexString()) || 0;
+            const noteCount = rawNoteCount > 0
+                && isAnnotatableRecordOrigin(origin)
+                && canViewRecordNotes(this.user._id, rdoc.uid, managedScope)
+                ? rawNoteCount
+                : 0;
             return {
                 id: rdoc._id,
                 statusKey: recordStatusLabel(rdoc.status),
                 code: recordStatusTone(rdoc.status),
                 progress: running.has(rdoc.status) && typeof rdoc.progress === 'number' ? rdoc.progress : null,
                 rpGain,
+                noteCount,
                 score: typeof rdoc.score === 'number' ? rdoc.score : '—',
                 time: rdoc.time ? `${Math.round(rdoc.time)}ms` : '—',
                 memory: rdoc.memory ? memoryText(rdoc.memory) : '—',
@@ -775,7 +805,262 @@ class DtojRecordDetailHandler extends RecordDetailHandler {
             udoc: body.udoc,
         }));
         body.codeLocked = !allowCode && !isOwnOrTeammate;
+        body.recordNoteSection = null;
+        const contestDoc = body.tdoc
+            || (this.rdoc.contest && !isExcludedRecordContest(this.rdoc.contest)
+                ? await ContestModel.get(domainId, this.rdoc.contest).catch(() => null)
+                : null);
+        if (isAnnotatableRecord(this.rdoc, contestDoc)) {
+            const managedScope = await resolveManagedStudentScope(domainId, this.user);
+            const canAnnotate = canTeacherAnnotateStudent(this.user._id, this.rdoc.uid, managedScope);
+            const canViewNotes = canViewRecordNotes(this.user._id, this.rdoc.uid, managedScope);
+            if (canViewNotes) {
+                const rawNotes = await listRecordNotes(domainId, rid);
+                if (canAnnotate || rawNotes.length > 0) {
+                    const authorUids = [...new Set(rawNotes.map((item) => item.authorUid))];
+                    const authorDict = authorUids.length
+                        ? await UserModel.getListForRender(domainId, authorUids, ['displayName'])
+                        : {};
+                    const managesAll = managesAllGroups(this.user);
+                    const canManage = canManageGroups(this.user);
+                    const notes = rawNotes.map((item) => {
+                        const author = authorDict[item.authorUid];
+                        return {
+                            id: item._id.toHexString(),
+                            authorName: String(author?.displayName || author?.uname || `用户#${item.authorUid}`),
+                            source: item.source,
+                            content: item.content,
+                            createdAt: item.createdAt,
+                            canDelete: canDeleteRecordNote(this.user._id, item.authorUid, managesAll, canManage),
+                            deleteUrl: this.url('record_note_delete', { rid, nid: item._id }),
+                            attachments: (item.attachments || []).map((att) => ({
+                                id: att.id,
+                                filename: att.filename,
+                                sizeKb: Math.max(0.1, Math.round((att.size / 1024) * 10) / 10),
+                                isImage: isPreviewableImageFilename(att.filename),
+                                downloadUrl: this.url('record_note_attachment', { rid, nid: item._id, aid: att.id }),
+                                previewUrl: this.url('record_note_attachment', {
+                                    rid, nid: item._id, aid: att.id, query: { inline: true },
+                                }),
+                            })),
+                        };
+                    });
+                    const hasReadableSubmission = allowCode && (
+                        (typeof this.rdoc.code === 'string' && this.rdoc.code.trim().length > 0)
+                        || (this.rdoc.lang === 'scratch' && !!this.rdoc.files?.code)
+                    );
+                    body.recordNoteSection = {
+                        visible: true,
+                        canAnnotate,
+                        canAiDraft: canAnnotate && hasReadableSubmission,
+                        isScratch: isScratch || notes.some((n) => n.content.includes('```scratchblocks')),
+                        notes,
+                        saveUrl: this.url('record_note_save', { rid }),
+                        aiUrl: this.url('record_note_ai', { rid }),
+                    };
+                }
+            }
+        }
         this.response.template = 'dtoj_record_detail.html';
+    }
+}
+
+async function loadAnnotatableRecord(domainId: string, rid: ObjectId) {
+    const rdoc = await RecordModel.get(domainId, rid);
+    if (!rdoc) throw new RecordNotFoundError(rid);
+    const contestDoc = rdoc.contest && !isExcludedRecordContest(rdoc.contest)
+        ? await ContestModel.get(domainId, rdoc.contest).catch(() => null)
+        : null;
+    return { rdoc, contestDoc };
+}
+
+class DtojRecordNoteSaveHandler extends DtojDataHandler {
+    @param('rid', Types.ObjectId)
+    @param('source', Types.String, true)
+    @param('feedback', Types.String, true)
+    async post(domainId: string, rid: ObjectId, source = 'manual', feedback = '') {
+        const { rdoc, contestDoc } = await loadAnnotatableRecord(domainId, rid);
+        if (!isAnnotatableRecord(rdoc, contestDoc)) {
+            throw new ValidationError('rid', null, '仅支持对独立练习提交（题库/训练/比赛）发送批注。');
+        }
+        const managedScope = await resolveManagedStudentScope(domainId, this.user);
+        if (!canTeacherAnnotateStudent(this.user._id, rdoc.uid, managedScope)) {
+            throw new ForbiddenError();
+        }
+        const text = String(feedback || '').trim();
+        if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+            throw new ValidationError('feedback', null, `批注内容不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
+        }
+        const rawUploads = this.request.files?.attachments;
+        const uploadFiles = (Array.isArray(rawUploads) ? rawUploads : rawUploads ? [rawUploads] : [])
+            .filter((file) => !!file.originalFilename);
+        if (!text && !uploadFiles.length) {
+            throw new ValidationError('feedback', null, '请输入批注内容或添加截图附件。');
+        }
+        const limitError = homeworkReviewAttachmentLimitError([], uploadFiles);
+        if (limitError === 'count') {
+            throw new ValidationError('attachments', null, `每条批注最多添加 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT} 个附件。`);
+        }
+        if (limitError === 'file-size') {
+            throw new ValidationError('attachments', null, `单个附件不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB。`);
+        }
+        if (limitError === 'total-size') {
+            throw new ValidationError('attachments', null, `每条批注的附件总大小不能超过 ${HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES / 1024 / 1024} MB。`);
+        }
+
+        const nid = new ObjectId();
+        const storedPaths: string[] = [];
+        const uploadedAttachments: HomeworkReviewAttachment[] = [];
+        try {
+            for (const file of uploadFiles) {
+                const filename = sanitizeHomeworkAttachmentFilename(file.originalFilename);
+                const aid = randomUUID();
+                const path = `record-note/${domainId}/${rid.toHexString()}/${nid.toHexString()}/${aid}-${filename}`;
+                // eslint-disable-next-line no-await-in-loop
+                await StorageModel.put(path, file.filepath, this.user._id);
+                storedPaths.push(path);
+                // eslint-disable-next-line no-await-in-loop
+                if (!await StorageModel.getMeta(path)) {
+                    throw new ValidationError('attachments', null, '附件保存失败，请重试。');
+                }
+                uploadedAttachments.push({ id: aid, path, filename, size: file.size });
+            }
+            await createRecordNote({
+                _id: nid,
+                domainId,
+                rid,
+                uid: rdoc.uid,
+                pid: rdoc.pid,
+                authorUid: this.user._id,
+                source: source === 'ai' ? 'ai' : 'manual',
+                content: text,
+                attachments: uploadedAttachments,
+            });
+        } catch (error) {
+            if (storedPaths.length) await StorageModel.del(storedPaths, this.user._id).catch(() => undefined);
+            throw error;
+        }
+
+        const pdoc = await ProblemModel.get(domainId, rdoc.pid).catch(() => null);
+        await notifyRecordNoteCreated(this.ctx as any, {
+            domainId,
+            rid,
+            teacherUid: this.user._id,
+            studentUid: rdoc.uid,
+            problemTitle: pdoc?.title || `P${rdoc.pid}`,
+            pid: rdoc.pid,
+            noteContent: text,
+            hasAttachments: uploadedAttachments.length > 0,
+        });
+        this.response.redirect = `${this.url('record_detail', { rid })}#record-notes`;
+    }
+}
+
+class DtojRecordNoteDeleteHandler extends DtojDataHandler {
+    @param('rid', Types.ObjectId)
+    @param('nid', Types.ObjectId)
+    async post(domainId: string, rid: ObjectId, nid: ObjectId) {
+        const note = await getRecordNote(domainId, rid, nid);
+        if (!note) throw new NotFoundError('record note');
+        if (!canDeleteRecordNote(
+            this.user._id,
+            note.authorUid,
+            managesAllGroups(this.user),
+            canManageGroups(this.user),
+        )) {
+            throw new ForbiddenError();
+        }
+        await deleteRecordNote(domainId, rid, nid);
+        const paths = (note.attachments || []).map((att) => att.path).filter(Boolean);
+        if (paths.length) await StorageModel.del(paths, this.user._id).catch(() => undefined);
+        this.response.redirect = `${this.url('record_detail', { rid })}#record-notes`;
+    }
+}
+
+class DtojRecordNoteAttachmentHandler extends DtojDataHandler {
+    @param('rid', Types.ObjectId)
+    @param('nid', Types.ObjectId)
+    @param('aid', Types.String)
+    @param('inline', Types.Boolean, true)
+    async get(domainId: string, rid: ObjectId, nid: ObjectId, aid: string, inline = false) {
+        const { rdoc, contestDoc } = await loadAnnotatableRecord(domainId, rid);
+        if (!isAnnotatableRecord(rdoc, contestDoc)) throw new NotFoundError('record note attachment');
+        const managedScope = await resolveManagedStudentScope(domainId, this.user);
+        if (!canViewRecordNotes(this.user._id, rdoc.uid, managedScope)) {
+            throw new ForbiddenError();
+        }
+        const note = await getRecordNote(domainId, rid, nid);
+        const attachment = (note?.attachments || []).find((item) => item.id === aid);
+        if (!attachment || !await StorageModel.getMeta(attachment.path)) {
+            throw new NotFoundError('record note attachment');
+        }
+        this.response.addHeader('Cache-Control', 'private, no-store');
+        const useInline = inline && isPreviewableImageFilename(attachment.filename);
+        this.response.redirect = await StorageModel.signDownloadLink(
+            attachment.path,
+            useInline ? undefined : attachment.filename,
+            false,
+            'user',
+        );
+    }
+}
+
+class DtojRecordNoteAiHandler extends DtojDataHandler {
+    @param('rid', Types.ObjectId)
+    @param('model', Types.String, true)
+    async post(domainId: string, rid: ObjectId, model = '') {
+        this.response.type = 'application/json';
+        try {
+            const { rdoc, contestDoc } = await loadAnnotatableRecord(domainId, rid);
+            if (!isAnnotatableRecord(rdoc, contestDoc)) {
+                throw new ValidationError('rid', null, '仅支持对独立练习提交生成 AI 批注草稿。');
+            }
+            const managedScope = await resolveManagedStudentScope(domainId, this.user);
+            if (!canTeacherAnnotateStudent(this.user._id, rdoc.uid, managedScope)) {
+                throw new ForbiddenError();
+            }
+            const isOwnOrTeammate = rdoc.uid === this.user._id
+                || await contest.isOwnOrTeammateRecord(domainId, rdoc, this.user._id);
+            const psdoc = await ProblemModel.getStatus(domainId, rdoc.pid, this.user._id);
+            if (!canViewRecordSourceCode(this.user, rdoc, psdoc, isOwnOrTeammate)) {
+                throw new ForbiddenError(PERM.PERM_READ_RECORD_CODE);
+            }
+            const submission = await homeworkAiSubmission(rdoc);
+            const pdoc = await ProblemModel.get(domainId, rdoc.pid, ProblemModel.PROJECTION_PUBLIC, true);
+            const statement = homeworkReviewStatement(pdoc?.content);
+            if (!statement.trim()) {
+                throw new ValidationError('pid', null, '未读取到题目题面，无法生成 AI 批注草稿。');
+            }
+            const problemConfig = parseHomeworkReviewConfig(pdoc?.config);
+            const isObjective = problemConfig?.type === 'objective';
+            const expectedAnswers = isObjective ? normalizeHomeworkReviewAnswers(problemConfig?.answers) : null;
+            if (isObjective && !expectedAnswers) {
+                throw new ValidationError('pid', null, '未读取到客观题标准答案，请先检查题目评测配置。');
+            }
+            const judgeStatus = STATUS_SHORT_TEXTS[rdoc.status as STATUS] || String(rdoc.status);
+            const prompt = buildRecordNoteAiPrompt({
+                title: pdoc?.title || `P${rdoc.pid}`,
+                judgeStatus,
+                isAccepted: rdoc.status === STATUS.STATUS_ACCEPTED,
+                score: typeof rdoc.score === 'number' ? rdoc.score : null,
+                timeText: rdoc.time ? `${Math.round(rdoc.time)}ms` : '',
+                memoryText: rdoc.memory ? memoryText(rdoc.memory) : '',
+                statement: truncateUtf8(statement, 24 * 1024),
+                language: SettingModel.langs[rdoc.lang]?.display || rdoc.lang || '未知',
+                isScratch: rdoc.lang === 'scratch',
+                isObjective,
+                expectedAnswers,
+                submission: truncateUtf8(submission, 30 * 1024),
+            });
+            const feedback = await requestHomeworkAiFeedback(prompt, model.trim());
+            this.response.body = { feedback };
+        } catch (error: any) {
+            this.response.status = error instanceof ForbiddenError ? 403
+                : error instanceof ValidationError ? 400
+                    : error instanceof RecordNotFoundError || error instanceof NotFoundError ? 404
+                        : 502;
+            this.response.body = { error: error?.message || 'AI 批注草稿暂时不可用，请稍后再试。' };
+        }
     }
 }
 
@@ -829,6 +1114,10 @@ export async function apply(ctx: Context) {
     // Handler performs owner, context-manager, and read-code permission checks itself.
     ctx.Route('turtle_artwork_record', '/p/:pid/artwork/record/:sid', DtojTurtleArtworkRecordHandler);
     ctx.Route('record_detail', '/record/:rid', DtojRecordDetailHandler);
+    ctx.Route('record_note_save', '/record/:rid/notes', DtojRecordNoteSaveHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('record_note_delete', '/record/:rid/notes/:nid/delete', DtojRecordNoteDeleteHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('record_note_attachment', '/record/:rid/notes/:nid/attachment/:aid', DtojRecordNoteAttachmentHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('record_note_ai', '/record/:rid/note-ai', DtojRecordNoteAiHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Connection('record_detail_conn', '/record-detail-conn', DtojRecordDetailConnectionHandler);
     dropEarlierRoutes(ctx, ['/record', '/record/:rid']);
     dropEarlierWs(ctx, '/record-detail-conn');

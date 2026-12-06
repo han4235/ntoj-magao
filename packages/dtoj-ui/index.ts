@@ -50,6 +50,20 @@ import {
 } from './turtleArtwork';
 export { suggestArtworkReview };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
+export {
+    HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, requestHomeworkAiFeedback, truncateUtf8,
+} from './homeworkGrading';
+export {
+    homeworkReviewAttachmentLimitError, HOMEWORK_REVIEW_ATTACHMENT_MAX_BYTES,
+    HOMEWORK_REVIEW_ATTACHMENT_MAX_COUNT, HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES,
+    sanitizeHomeworkAttachmentFilename,
+} from './homeworkReviewAttachment';
+export type { HomeworkReviewAttachment } from './homeworkReviewAttachment';
+export {
+    homeworkReviewStatement, normalizeHomeworkReviewAnswers, parseHomeworkReviewConfig,
+} from './homeworkReviewPrompt';
+export { canManageGroups, manageableGroups, managesAllGroups } from './userGroups';
+export { jumpURL, thingText, wechatTime } from './wechatHomeworkFields';
 
 import { resolveProblemDifficulty } from 'hydrooj/src/lib/difficultyDisplay';
 
@@ -1631,7 +1645,7 @@ function gradeScratchBlocksUrl(handler: Handler, record: { _id: ObjectId; lang?:
         : '';
 }
 
-async function homeworkAiSubmission(record: { code?: string; lang?: string; files?: { code?: string } }) {
+export async function homeworkAiSubmission(record: { code?: string; lang?: string; files?: { code?: string } }) {
     if (record.lang === 'scratch') {
         const fileId = record.files?.code?.split('#')[0];
         if (!fileId) throw new ValidationError('rid', null, '这条提交没有 Scratch 项目附件。');

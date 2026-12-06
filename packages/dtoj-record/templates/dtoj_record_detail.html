@@ -23,11 +23,14 @@
   .dtoj-rn-item-meta { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; }
   .dtoj-rn-item-meta strong { color: var(--ink, #1c2833); font-weight: 700; }
   .dtoj-rn-item-time { color: var(--muted, #52606d); font-size: 12px; }
-  .dtoj-rn-tag { padding: 1px 7px; border-radius: 999px; background: #eef2ff; color: #4338ca; font-size: 11px; font-weight: 600; }
   .dtoj-rn-delete-form { margin: 0; }
   .dtoj-rn-delete-btn { border: 1px solid #f0c9c9; background: #fff; color: #b91c1c; border-radius: 7px; padding: 3px 9px; font-size: 12px; cursor: pointer; }
   .dtoj-rn-delete-btn:hover { background: #fef2f2; border-color: #e29b9b; }
   .dtoj-rn-content { font-size: 14px; line-height: 1.68; color: var(--ink, #1c2833); word-break: break-word; }
+  .dtoj-rn-content h1, .dtoj-rn-content h2, .dtoj-rn-content h3 { font-weight: 700; line-height: 1.45; margin: 12px 0 6px; color: var(--ink, #1c2833); }
+  .dtoj-rn-content h1 { font-size: 16.5px; }
+  .dtoj-rn-content h2 { font-size: 15.5px; }
+  .dtoj-rn-content h3 { font-size: 14.5px; }
   .dtoj-rn-content > :first-child { margin-top: 0; }
   .dtoj-rn-content > :last-child { margin-bottom: 0; }
   .dtoj-rn-files { margin-top: 10px; padding-top: 10px; border-top: 1px dashed #d8e2ef; }
@@ -37,21 +40,28 @@
   .dtoj-rn-file-list { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 12.5px; }
   .dtoj-rn-file-list small { color: var(--muted, #52606d); margin-left: 4px; }
   .dtoj-rn-empty { margin: 0 0 14px; padding: 12px 14px; border-radius: 10px; background: #f6f8fb; color: var(--muted, #52606d); font-size: 13px; }
-  .dtoj-rn-form { display: flex; flex-direction: column; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line, #e2e8f0); }
+  .dtoj-rn-form { display: flex; flex-direction: column; gap: 12px; padding-top: 14px; border-top: 1px solid var(--line, #e2e8f0); }
   .dtoj-rn-field { display: flex; flex-direction: column; gap: 6px; margin: 0; }
   .dtoj-rn-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 700; color: var(--ink, #1c2833); }
-  .dtoj-rn-field textarea { width: 100%; min-height: 108px; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; line-height: 1.6; resize: vertical; background: #fff; color: var(--ink, #1c2833); box-sizing: border-box; }
+  .dtoj-rn-field textarea { width: 100%; min-height: 108px; margin: 0; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 14px; line-height: 1.6; resize: vertical; background: #fff; color: var(--ink, #1c2833); box-sizing: border-box; }
   .dtoj-rn-field textarea:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14); }
-  .dtoj-rn-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-  .dtoj-rn-model-select { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-size: 12.5px; color: var(--muted, #52606d); }
-  .dtoj-rn-model-select select { height: 34px; padding: 0 8px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; font-size: 13px; color: var(--ink, #1c2833); }
-  .dtoj-rn-footer { display: flex; flex-direction: column; gap: 8px; }
+  .dtoj-record-notes .dtoj-rn-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .dtoj-record-notes .dtoj-rn-model-select { display: inline-flex; align-items: center; gap: 8px; margin: 0; }
+  .dtoj-record-notes .dtoj-rn-model-select label { display: inline; margin: 0; font-size: 13px; font-weight: 600; color: var(--muted, #52606d); white-space: nowrap; }
+  .dtoj-record-notes .dtoj-rn-model-select select { display: inline-block; box-sizing: border-box; width: auto; min-width: 196px; max-width: 100%; height: 36px; margin: 0; padding: 0 30px 0 10px; border: 1px solid #cbd5e1; border-radius: 8px; background-color: #fff; font-size: 13px; line-height: 34px; color: var(--ink, #1c2833); }
+  .dtoj-record-notes .dtoj-rn-model-select select:focus { outline: none; border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.14); }
+  .dtoj-record-notes .dtoj-rn-tool-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 36px; margin: 0; padding: 0 14px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: #1e40af; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; white-space: nowrap; }
+  .dtoj-record-notes .dtoj-rn-tool-btn:hover { border-color: #93b8ee; background: #f4f8ff; }
+  .dtoj-record-notes .dtoj-rn-tool-btn:disabled { opacity: 0.6; cursor: wait; }
+  .dtoj-rn-footer { display: flex; flex-direction: column; gap: 10px; }
   .dtoj-rn-hint { margin: 0; font-size: 12px; color: var(--muted, #52606d); }
   .dtoj-rn-pending-files { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
   .dtoj-rn-pending-files li { display: inline-flex; align-items: center; gap: 8px; padding: 6px 10px; border: 1px solid #d5e0ee; border-radius: 8px; background: #f8fafc; font-size: 12.5px; }
   .dtoj-rn-pending-files img { max-width: 96px; max-height: 64px; border-radius: 4px; object-fit: contain; }
   .dtoj-rn-pending-files button { border: 0; background: transparent; color: #b91c1c; font-size: 12px; cursor: pointer; padding: 2px 4px; }
   .dtoj-rn-submit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .dtoj-record-notes .dtoj-rn-submit-btn { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; height: 38px; margin: 0; padding: 0 22px; border: 1px solid #1e40af; border-radius: 9px; background: #1e40af; color: #fff; font-size: 14px; font-weight: 700; line-height: 1; cursor: pointer; white-space: nowrap; }
+  .dtoj-record-notes .dtoj-rn-submit-btn:hover { background: #1d3690; border-color: #1d3690; }
   .dtoj-rn-state { font-size: 12.5px; color: #2563eb; }
   .dtoj-rn-state.is-error { color: #b91c1c; }
   .dtoj-rn-emoji-control { position: relative; }
@@ -161,7 +171,6 @@
                   <div class="dtoj-rn-item-meta">
                     <strong>{{ note.authorName }}</strong>
                     <span class="dtoj-rn-item-time">{{ datetimeSpan(note.createdAt, false)|safe }}</span>
-                    {% if note.source == 'ai' %}<span class="dtoj-rn-tag">AI 辅助起草</span>{% endif %}
                   </div>
                   {% if note.canDelete %}
                   <form method="post" action="{{ note.deleteUrl }}" class="dtoj-rn-delete-form" onsubmit="return confirm('确定删除这条批注吗？删除后无法恢复。');">
@@ -224,26 +233,26 @@
               </label>
               <div class="dtoj-rn-toolbar">
                 {% if recordNoteSection.canAiDraft %}
-                <label class="dtoj-rn-model-select">
-                  <span>AI 模型</span>
-                  <select name="model" aria-label="选择 AI 批注模型">
+                <div class="dtoj-rn-model-select">
+                  <label for="dtoj-rn-model-picker">AI 模型</label>
+                  <select id="dtoj-rn-model-picker" name="model" aria-label="选择 AI 批注模型">
                     <option value="" data-ai-default-model="homework">系统默认</option>
                     <option value="deepseek-flash">DeepSeek Flash</option>
                     <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
                     <option value="gemini-flash">Gemini Flash（免费）</option>
                     <option value="gpt-6-luna">gpt-6-luna</option>
                   </select>
-                </label>
-                <button type="button" class="dtoj-btn dtoj-btn--ghost" data-record-note-ai data-url="{{ recordNoteSection.aiUrl }}">生成 AI 批注草稿</button>
+                </div>
+                <button type="button" class="dtoj-rn-tool-btn" data-record-note-ai data-url="{{ recordNoteSection.aiUrl }}">生成 AI 批注草稿</button>
                 {% endif %}
                 <input type="file" name="attachments" multiple hidden data-record-note-file-input>
-                <button type="button" class="dtoj-btn dtoj-btn--ghost" data-record-note-add-file>添加附件</button>
+                <button type="button" class="dtoj-rn-tool-btn" data-record-note-add-file>添加附件</button>
               </div>
               <div class="dtoj-rn-footer">
                 <p class="dtoj-rn-hint">每次发送会追加一条新批注；每条最多 5 个附件，单文件 ≤ 20 MB，合计 ≤ 50 MB。</p>
                 <ul class="dtoj-rn-pending-files" data-record-note-pending hidden aria-live="polite"></ul>
                 <div class="dtoj-rn-submit-row">
-                  <button type="submit" class="dtoj-go">发送批注</button>
+                  <button type="submit" class="dtoj-rn-submit-btn">发送批注</button>
                   <span class="dtoj-rn-state" aria-live="polite" data-record-note-state></span>
                 </div>
               </div>

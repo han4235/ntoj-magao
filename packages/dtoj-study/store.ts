@@ -58,6 +58,7 @@ import {
     sanitizeFolders,
     shouldAutoCaptureProgramming,
     shouldBackfillCodeMistake,
+    shouldCaptureObjectiveWrongItem,
     shouldCleanupSingleFailOnAc,
     summarizeFailedCases,
     TEACHER_ALL_GROUPS_VALUE,
@@ -468,6 +469,7 @@ export async function ensureUserBackfill(
                     const recTime: Date = rdoc.judgeAt instanceof Date ? rdoc.judgeAt : rdoc._id.getTimestamp();
 
                     for (const item of extracted.wrongItems) {
+                        if (!shouldCaptureObjectiveWrongItem(item, recSource)) continue;
                         const prev = subTracker.get(item.answerKey);
                         if (!prev) {
                             subTracker.set(item.answerKey, {
@@ -984,6 +986,7 @@ export async function handleRecordJudged(rdoc: any, passedPdoc?: any): Promise<v
         if (!extracted.isObjective) return;
 
         for (const wrong of extracted.wrongItems) {
+            if (!shouldCaptureObjectiveWrongItem(wrong, recSource)) continue;
             const mistakeKey = buildMistakeKey('objective', pid, wrong.answerKey);
             const existing = await mistakeColl().findOne({ domainId, uid, mistakeKey });
 

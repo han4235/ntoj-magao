@@ -377,6 +377,15 @@ export function shouldCleanupSingleFailOnAc(
     return true;
 }
 
+/** 判断客观题错题小题是否应自动收入错题本（作业/比赛含空白未答；日常/课堂仅收录实际选错的小题）。 */
+export function shouldCaptureObjectiveWrongItem(
+    wrong: Pick<ObjectiveSubMistake, 'studentAnswer'>,
+    source: MistakeSource,
+): boolean {
+    if (String(wrong?.studentAnswer || '').trim()) return true;
+    return isStrictExamSource(source);
+}
+
 /** 判断编程题提交是否应自动收录进错题本（排除 AC 与非终态/系统异常）。 */
 export function shouldAutoCaptureProgramming(rdoc: any, isContestOrHomework: boolean): boolean {
     if (!rdoc || typeof rdoc.status !== 'number') return false;

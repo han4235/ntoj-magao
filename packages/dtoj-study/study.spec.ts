@@ -60,6 +60,7 @@ import {
     selectBatchFromQualityPool,
     shouldAutoCaptureProgramming,
     shouldBackfillCodeMistake,
+    shouldCaptureObjectiveWrongItem,
     shouldCleanupSingleFailOnAc,
     summarizeFailedCases,
     TEACHER_ALL_GROUPS_VALUE,
@@ -1673,6 +1674,20 @@ describe('mistake source resolution & unified capture rules', () => {
         // 比赛、手动收录不清理
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'contest', wrongCount: 1 })), false);
         assert.equal(shouldCleanupSingleFailOnAc(makeMistake({ source: 'manual', wrongCount: 1 })), false);
+    });
+
+    it('skips blank objective answers in daily/classroom practice while keeping them in homework/contest', () => {
+        // 实际选错的答案在所有场景下均错 1 次即收录
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: 'B' }, 'auto_fail'), true);
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: 'B' }, 'classroom'), true);
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: 'B' }, 'homework'), true);
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: 'B' }, 'contest'), true);
+
+        // 空白未答：日常/课堂不收录，作业/比赛照常收录
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: '' }, 'auto_fail'), false);
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: '   ' }, 'classroom'), false);
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: '' }, 'homework'), true);
+        assert.equal(shouldCaptureObjectiveWrongItem({ studentAnswer: '' }, 'contest'), true);
     });
 });
 

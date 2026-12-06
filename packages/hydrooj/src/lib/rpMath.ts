@@ -9,7 +9,8 @@ export function getProblemWeight(pdoc: { difficulty?: any; nSubmit?: number; nAc
 
 export function calcProblemRpFromRaw(raw: number): number {
     if (!Number.isFinite(raw) || raw <= 0) return 0;
-    return max(0, min(raw, log(raw) / log(1.03)));
+    if (raw <= 2) return raw;
+    return min(raw, log(raw) / log(1.03));
 }
 
 export interface ProblemRpEntry {

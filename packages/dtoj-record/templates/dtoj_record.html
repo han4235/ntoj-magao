@@ -261,7 +261,7 @@
                   <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>
                   {% if row.progress is number %} {{ row.progress }}%{% endif %}
                 </span>
-                {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题可增加 +{{ row.rpGain }} RP">+{{ row.rpGain }}</span>{% endif %}
+                {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题原始分 +{{ row.rpGain }}（题目累计 174.6 分内 1:1 计入 RP）">+{{ row.rpGain }}</span>{% endif %}
               </td>
               <td>{{ row.score }}</td>
               <td>{{ row.time }}</td>

@@ -440,10 +440,9 @@
           </div>
           <div class="dtoj-rank__guide-card">
             <h2>3. 题目 RP 折算与防刷水题机制</h2>
-            <p>题目最终 RP 取直线与对数曲线的较小值：<code>题目 RP = max(0, min(raw, log₁.₀₃(raw)))</code>，按累计原始分 <code>raw</code> 分为三个阶段：</p>
+            <p>题目最终 RP 在线性段 1:1 计分、超过 <code>174.6</code> 后取对数衰减（<code>log₁.₀₃(raw)</code>），按累计原始分 <code>raw</code> 分为两个阶段：</p>
             <ul>
-              <li><strong>起步门槛（<code>raw ≤ 1</code>）</strong>：题目 RP 为 <code>0</code>；至少超过 1 分原始分（如 AC 2 道「入门」或 1 道「普及−」）后开始计分。</li>
-              <li><strong>线性涨分区（<code>1.03 &lt; raw ≤ 174.6</code>）</strong>：<strong>1:1 实打实涨分</strong>，刷多少原始分就涨多少题目 RP（例如 AC 一道「普及/提高−」直接 +3 RP）。</li>
+              <li><strong>线性涨分区（<code>0 &lt; raw ≤ 174.6</code>）</strong>：<strong>1:1 实打实涨分</strong>，刷多少原始分就涨多少题目 RP（例如 AC 一道「入门」直接 +1 RP、一道「普及/提高−」直接 +3 RP，小测满卷直接 +0.5 RP）。</li>
               <li><strong>对数衰减区（<code>raw &gt; 174.6</code>）</strong>：每多涨 1 RP 需要累计原始分在当前基础上多刷 3%，防止靠狂刷简单题无限涨分。参考：<code>raw = 200</code> 约 <code>179.3</code>、<code>raw = 300</code> 约 <code>192.9</code>、<code>raw = 500</code> 约 <code>210.2</code>、<code>raw = 1000</code> 约 <code>233.7</code>。</li>
             </ul>
             <h2 style="margin-top: 14px;">4. 闯关与计分比赛</h2>

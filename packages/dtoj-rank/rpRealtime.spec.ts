@@ -33,8 +33,13 @@ describe('realtime RP helpers', () => {
         assert.equal(getProblemWeight({ difficulty: 5, nSubmit: 100, nAccept: 50 }), 0.05);
         assert.equal(calcProblemRpFromRaw(0), 0);
         assert.equal(calcProblemRpFromRaw(-10), 0);
+        assert.equal(calcProblemRpFromRaw(0.5), 0.5);
+        assert.equal(calcProblemRpFromRaw(1), 1);
+        assert.equal(calcProblemRpFromRaw(1.03), 1.03);
+        assert.equal(calcProblemRpFromRaw(1.5), 1.5);
         assert.equal(calcProblemRpFromRaw(2), 2);
         assert.equal(calcProblemRpFromRaw(100), 100);
+        assert.equal(calcProblemRpFromRaw(174), 174);
         const raw = 300;
         const expected = Math.log(raw) / Math.log(1.03);
         assert.ok(Math.abs(calcProblemRpFromRaw(raw) - expected) < 1e-12);

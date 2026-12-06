@@ -12,6 +12,7 @@ import {
     RecordDetailHandler,
 } from 'hydrooj/src/handler/record';
 import {
+    applyRecordListVisibilityFilter,
     canViewPracticeRecordDetail,
     canViewRecordSourceCode,
 } from './recordAccess';
@@ -196,23 +197,18 @@ class DtojRecordHandler extends DtojDataHandler {
         if (lang) q.lang = lang;
         if (typeof status === 'number') q.status = status;
         // 来源：practice=题库练习，contest=作业/比赛，空=全部。
-        // 题目默认列表包含公开练习和本人提交，其他人的作业/比赛记录仍不可见。
-        const selfOnly = q.uid !== undefined && q.uid === this.user._id;
-        let src = source === 'practice' || source === 'contest' ? source : '';
-        if (!canViewAllRecords && !selfOnly) {
-            if (problemRecordList && q.uid === undefined && !src && !fullStatus
-                && !tid && !trid && this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
-                q.$or = [
-                    { contest: null },
-                    {
-                        uid: this.user._id,
-                        contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
-                    },
-                ];
-            } else src = 'practice';
-        }
-        if (src === 'practice') q.contest = null;
-        else if (src === 'contest') q.contest = { $ne: null };
+        // 题目默认列表包含公开练习和本人提交；题目右侧抽屉（fullStatus）默认仅展示本人全部提交。
+        const src = applyRecordListVisibilityFilter({
+            q,
+            source,
+            canViewAllRecords,
+            problemRecordList,
+            fullStatus,
+            hasContext: !!(tid || trid),
+            hasUserProfile: this.user.hasPriv(PRIV.PRIV_USER_PROFILE),
+            viewerUid: this.user._id,
+            excludedContests: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE],
+        });
         const artworkIds = (await ProblemModel.getMulti(domainId, {
             tag: { $in: ['Python作品题', '教学题', 'Turtle作品'] },
         }).project({ docId: 1 }).toArray()).map((doc) => doc.docId);

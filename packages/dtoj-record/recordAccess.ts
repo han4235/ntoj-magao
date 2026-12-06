@@ -39,3 +39,5 @@ export function canViewPracticeRecordDetail(
     if (rdoc.contest) return false;
     return user.hasPerm(PERM.PERM_VIEW_PROBLEM);
 }
+
+export { applyRecordListVisibilityFilter, RecordVisibilityFilterInput } from './recordVisibilityFilter';

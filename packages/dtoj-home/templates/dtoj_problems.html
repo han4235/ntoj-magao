@@ -163,6 +163,11 @@
   .dtoj-bank-lv[data-diff="5"] { background: #3498db; color: #1a1a1a; }
   .dtoj-bank-lv[data-diff="6"] { background: #9d3dcf; color: #fff; }
   .dtoj-bank-lv[data-diff="7"] { background: #0e1d69; color: #fff; }
+  .dtoj-bank-lv[data-scale="scratch"][data-diff="1"] { background: #d9f99d; color: #1a2e05; }
+  .dtoj-bank-lv[data-scale="scratch"][data-diff="2"] { background: #bbf7d0; color: #052e16; }
+  .dtoj-bank-lv[data-scale="scratch"][data-diff="3"] { background: #bae6fd; color: #082f49; }
+  .dtoj-bank-lv[data-scale="scratch"][data-diff="4"] { background: #fed7aa; color: #431407; }
+  .dtoj-bank-lv[data-scale="scratch"][data-diff="5"] { background: #e9d5ff; color: #3b0764; }
   .dtoj-bank-score {
     display: inline-flex;
     align-items: center;
@@ -472,7 +477,7 @@
                     {% else %}<span class="dtoj-bank-none">—</span>{% endif %}
                   </td>
                   {% endif %}
-                  <td class="dtoj-bank-diff">{% if p.level %}<span class="dtoj-bank-lv" data-diff="{{ p.diff }}">{{ p.level }}</span>{% else %}<span class="dtoj-bank-none">—</span>{% endif %}{% if p.rating.count %}<span class="dtoj-bank-score" title="{{ p.rating.title }}">★{{ p.rating.overallText }}</span>{% endif %}</td>
+                  <td class="dtoj-bank-diff">{% if p.level %}<span class="dtoj-bank-lv" data-diff="{{ p.diff }}" data-scale="{{ p.scale or 'luogu' }}"{% if p.scale == 'scratch' %} title="Scratch 难度：{{ p.level }}"{% endif %}>{{ p.level }}</span>{% else %}<span class="dtoj-bank-none">—</span>{% endif %}{% if p.rating.count %}<span class="dtoj-bank-score" title="{{ p.rating.title }}">★{{ p.rating.overallText }}</span>{% endif %}</td>
                   <td>
                     <div class="dtoj-bank-rate">
                       <i>{% if p.rate is number %}<b style="width: {{ p.rate }}%"></b>{% endif %}</i>

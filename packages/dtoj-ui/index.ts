@@ -51,7 +51,8 @@ import {
 export { suggestArtworkReview };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
 
-const TRAINING_LUOGU_LEVELS = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
+import { resolveProblemDifficulty } from 'hydrooj/src/lib/difficultyDisplay';
+
 const NEW_PROBLEM_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 
 function trainingProblemBadges(pdoc: any, nowMs: number) {
@@ -59,6 +60,7 @@ function trainingProblemBadges(pdoc: any, nowMs: number) {
         return {
             difficulty: null as number | null,
             level: '',
+            scale: 'luogu' as 'luogu' | 'scratch',
             isNew: false,
             isOfficial: false,
             problemGespTag: '',
@@ -69,14 +71,16 @@ function trainingProblemBadges(pdoc: any, nowMs: number) {
     const isOfficial = tags.includes('官方真题');
     const problemGespTag = tags.find((tag) => /^GESP[一二三四五六七八]级$/.test(tag)) || '';
     const examBadges = isOfficial ? officialExamBadges(tags, !!problemGespTag) : [];
-    const diffNum = Number(pdoc.difficulty);
-    const difficulty = Number.isInteger(diffNum) && diffNum >= 1 && diffNum <= TRAINING_LUOGU_LEVELS.length ? diffNum : null;
-    const level = difficulty ? TRAINING_LUOGU_LEVELS[difficulty - 1] : '';
+    const diffInfo = resolveProblemDifficulty(pdoc);
+    const difficulty = diffInfo ? diffInfo.value : null;
+    const level = diffInfo ? diffInfo.label : '';
+    const scale = diffInfo ? diffInfo.scale : 'luogu';
     const createdMs = pdoc._id && typeof pdoc._id.getTimestamp === 'function' ? pdoc._id.getTimestamp().getTime() : NaN;
     const ageMs = Number.isFinite(createdMs) ? nowMs - createdMs : Infinity;
     return {
         difficulty,
         level,
+        scale,
         isNew: ageMs >= 0 && ageMs <= NEW_PROBLEM_WINDOW_MS,
         isOfficial,
         problemGespTag,

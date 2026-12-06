@@ -22,13 +22,15 @@ import {
 } from './store';
 import { HERO_BG_PUBLIC_PATH, readHeroBackground, saveHeroBackgroundUpload } from './heroUpload';
 
-const levelNames = ['入门', '普及−', '普及/提高−', '普及+/提高', '提高+/省选−', '省选/NOI−', 'NOI/NOI+/CTSC'];
+import {
+    DifficultyScale,
+    LUOGU_DIFFICULTY_LABELS,
+    resolveProblemDifficulty,
+    SCRATCH_DIFFICULTY_LABELS,
+} from 'hydrooj/src/lib/difficultyDisplay';
 
-function problemLevel(pdoc: { difficulty?: number }) {
-    const n = Number(pdoc.difficulty);
-    if (!Number.isInteger(n) || n < 1 || n > levelNames.length) return '';
-    return levelNames[n - 1];
-}
+const levelNames = [...LUOGU_DIFFICULTY_LABELS];
+const scratchLevelNames = [...SCRATCH_DIFFICULTY_LABELS];
 
 function passRate(nSubmit = 0, nAccept = 0) {
     if (!nSubmit) return null;
@@ -384,6 +386,7 @@ interface CachedProblemCard {
     kind: ProblemKind;
     sourceId: string;
     level: string;
+    scale: DifficultyScale;
     diff: number;
     rank: number;
     rate: number | null;
@@ -429,6 +432,7 @@ function toCachedProblemCard(pdoc: any): CachedProblemCard {
     const kind: ProblemKind = theory ? 'theory' : teaching ? 'teaching' : 'programming';
     const origin = bankSources.find((item) => tags.some((name) => item.tags.test(name.trim())))
         || bankSources.find((item) => item.pid.test(pid));
+    const diffInfo = resolveProblemDifficulty({ ...pdoc, pid, tag: tags });
     return {
         title: pdoc.title,
         hang: title.startsWith('【'),
@@ -441,7 +445,8 @@ function toCachedProblemCard(pdoc: any): CachedProblemCard {
         objective,
         kind,
         sourceId: origin?.id || 'other',
-        level: problemLevel(pdoc),
+        level: diffInfo ? diffInfo.label : '',
+        scale: diffInfo ? diffInfo.scale : 'luogu',
         diff: Number.isInteger(Number(pdoc.difficulty)) ? Number(pdoc.difficulty) : 0,
         rank: Number(pdoc.difficulty) || 0,
         rate: passRate(pdoc.nSubmit, pdoc.nAccept),
@@ -460,6 +465,7 @@ function toPublicProblemCard(card: CachedProblemCard) {
         tags: card.tags,
         objective: card.objective,
         level: card.level,
+        scale: card.scale,
         diff: card.diff,
         rank: card.rank,
         rate: card.rate,
@@ -529,7 +535,11 @@ class DtojProblemHandler extends DtojDataHandler {
             .flatMap((part) => part.slice('category:'.length).replace(/，/g, ',').split(',').map((category) => category.trim()).filter(Boolean));
         const searchText = queryParts.filter((part) => !part.startsWith('category:')).join(' ');
         const keyword = searchText.toLowerCase();
-        const wanted = levelNames.includes(diff) ? diff : '';
+        const isScratchFilter = /^(?:scratch|scratch作品题|图形化)$/i.test(tag.trim())
+            || selectedCategories.some((c) => /^(?:scratch|scratch作品题|图形化)$/i.test(c.trim()));
+        const activeLevels = isScratchFilter ? scratchLevelNames : levelNames;
+        const wanted = activeLevels.includes(diff) ? diff : '';
+        const wantedNum = wanted ? activeLevels.indexOf(wanted) + 1 : 0;
         const order = ['old', 'id', 'easy', 'hard'].includes(sort) ? sort : 'new';
         const kinds = [
             { id: '', label: '全部' },
@@ -545,7 +555,13 @@ class DtojProblemHandler extends DtojDataHandler {
             if (HOMEWORK_COPY_PID.test(card.pid)) return false;
             if (visibleIds && !visibleIds.has(card.docId)) return false;
             if (activeKind && card.kind !== activeKind) return false;
-            if (wanted && card.level !== wanted) return false;
+            if (wantedNum) {
+                if (isScratchFilter) {
+                    if (card.scale !== 'scratch' || card.diff !== wantedNum) return false;
+                } else if (card.diff !== wantedNum) {
+                    return false;
+                }
+            }
             if (tag && !card.tags.includes(tag)) return false;
             if (activeAlgorithm && !card.tags.includes(activeAlgorithm)) return false;
             if (activeSource && card.sourceId !== activeSource) return false;
@@ -594,7 +610,7 @@ class DtojProblemHandler extends DtojDataHandler {
             algorithm: activeAlgorithm,
             clearFilterQs: queryString({ ...listQuery, q: searchText, tag: '', diff: '', source: '', algorithm: '' }),
             difficultySortQs: queryString({ ...listQuery, sort: order === 'easy' ? 'hard' : 'easy' }),
-            levels: levelNames,
+            levels: activeLevels,
             total: matched.length,
             q,
             searchText,

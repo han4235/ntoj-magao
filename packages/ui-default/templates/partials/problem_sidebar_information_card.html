@@ -1,6 +1,26 @@
 {% import "components/user.html" as user with context %}
 {% set levelRaw = pdoc['difficulty'] or 0 %}
-{% set levelName = '入门' if levelRaw == 1 else ('普及−' if levelRaw == 2 else ('普及/提高−' if levelRaw == 3 else ('普及+/提高' if levelRaw == 4 else ('提高+/省选−' if levelRaw == 5 else ('省选/NOI−' if levelRaw == 6 else ('NOI/NOI+/CTSC' if levelRaw == 7 else '')))))) %}
+{% set _pidStr = (pdoc.pid or '')|string|upper %}
+{% set _isScratchProb = _pidStr.startsWith('SCPROG') or _pidStr.startsWith('SCWORK') %}
+{% if not _isScratchProb and pdoc.tag %}
+  {% for _t in pdoc.tag %}
+    {% set _tl = (_t or '')|string|trim|lower %}
+    {% if _tl == 'scratch' or _tl == 'scratch作品题' or _tl == '图形化' %}{% set _isScratchProb = true %}{% endif %}
+  {% endfor %}
+{% endif %}
+{% if not _isScratchProb and pdoc.config and pdoc.config.langs and pdoc.config.langs.length %}
+  {% set _allScratch = true %}
+  {% for _l in pdoc.config.langs %}
+    {% if not ((_l or '')|string|trim|lower).startsWith('scratch') %}{% set _allScratch = false %}{% endif %}
+  {% endfor %}
+  {% if _allScratch %}{% set _isScratchProb = true %}{% endif %}
+{% endif %}
+{% set levelScale = 'scratch' if (_isScratchProb and levelRaw >= 1 and levelRaw <= 5) else 'luogu' %}
+{% if levelScale == 'scratch' %}
+  {% set levelName = '启蒙' if levelRaw == 1 else ('入门' if levelRaw == 2 else ('基础' if levelRaw == 3 else ('进阶' if levelRaw == 4 else ('挑战' if levelRaw == 5 else '')))) %}
+{% else %}
+  {% set levelName = '入门' if levelRaw == 1 else ('普及−' if levelRaw == 2 else ('普及/提高−' if levelRaw == 3 else ('普及+/提高' if levelRaw == 4 else ('提高+/省选−' if levelRaw == 5 else ('省选/NOI−' if levelRaw == 6 else ('NOI/NOI+/CTSC' if levelRaw == 7 else '')))))) %}
+{% endif %}
 <section class="section side dtoj-side-card">
   <h2>题目信息</h2>
   <div class="dtoj-side-id">
@@ -40,7 +60,7 @@
   {% endif %}
   {% if not contestProblem %}
   <div class="dtoj-side-line">
-    <span>难度 {% if levelName %}<b class="dtoj-side-lv" data-diff="{{ levelRaw }}">{{ levelName }}</b>{% else %}<b>暂无</b>{% endif %}</span>
+    <span>难度 {% if levelName %}<b class="dtoj-side-lv" data-diff="{{ levelRaw }}" data-scale="{{ levelScale }}">{{ levelName }}</b>{% else %}<b>暂无</b>{% endif %}</span>
     <span>通过率 <b>{% if pdoc.nSubmit %}{{ ((pdoc.nAccept / pdoc.nSubmit) * 100)|round(0, 'floor') }}%{% else %}0%{% endif %}</b></span>
     <span>历史记录 {% if psdoc and (psdoc.status or psdoc.status == 0) %}<a href="{{ url('record_detail', rid=psdoc.rid) }}">{{ _(model.builtin.STATUS_TEXTS[psdoc.status]) }}</a>{% else %}<b>暂无</b>{% endif %}</span>
   </div>

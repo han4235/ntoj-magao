@@ -115,6 +115,11 @@
   .qs-diff-bar button[data-diff="5"] { background: #1d4ed8; color: #fff; border-color: transparent; }
   .qs-diff-bar button[data-diff="6"] { background: #7e22ce; color: #fff; border-color: transparent; }
   .qs-diff-bar button[data-diff="7"] { background: #0e1d69; color: #fff; border-color: transparent; }
+  .qs-diff-bar[data-scale="scratch"] button[data-diff="1"] { background: #d9f99d; color: #1a2e05; }
+  .qs-diff-bar[data-scale="scratch"] button[data-diff="2"] { background: #bbf7d0; color: #052e16; }
+  .qs-diff-bar[data-scale="scratch"] button[data-diff="3"] { background: #bae6fd; color: #082f49; }
+  .qs-diff-bar[data-scale="scratch"] button[data-diff="4"] { background: #fed7aa; color: #431407; }
+  .qs-diff-bar[data-scale="scratch"] button[data-diff="5"] { background: #e9d5ff; color: #3b0764; }
   .qs-diff-bar button.is-on {
     box-shadow: 0 0 0 2px #fff, 0 0 0 4px #1e40af;
   }
@@ -334,11 +339,35 @@
             </div>
             {% set d = pdoc['difficulty'] or 0 %}
             {% set pick = d if d == 1 or d == 2 or d == 3 or d == 4 or d == 5 or d == 6 or d == 7 else '' %}
+            {% set _editPid = (pdoc.pid or '')|string|upper if pdoc else '' %}
+            {% set _editIsScratch = _editPid.startsWith('SCPROG') or _editPid.startsWith('SCWORK') %}
+            {% if not _editIsScratch and pdoc and pdoc.tag %}
+              {% for _t in pdoc.tag %}
+                {% set _tl = (_t or '')|string|trim|lower %}
+                {% if _tl == 'scratch' or _tl == 'scratch作品题' or _tl == '图形化' %}{% set _editIsScratch = true %}{% endif %}
+              {% endfor %}
+            {% endif %}
+            {% if not _editIsScratch and pdoc and pdoc.config and pdoc.config.langs and pdoc.config.langs.length %}
+              {% set _allScratchEdit = true %}
+              {% for _l in pdoc.config.langs %}
+                {% if not ((_l or '')|string|trim|lower).startsWith('scratch') %}{% set _allScratchEdit = false %}{% endif %}
+              {% endfor %}
+              {% if _allScratchEdit %}{% set _editIsScratch = true %}{% endif %}
+            {% endif %}
             <div class="qs-diff">
               <span class="qs-diff-label">难度</span>
               <input type="hidden" name="difficulty" value="{{ pick }}">
-              <div class="qs-diff-bar" data-diff-bar>
+              <div class="qs-diff-bar" data-diff-bar data-scale="{{ 'scratch' if _editIsScratch else 'luogu' }}">
                 <button type="button" data-diff="" class="{{ 'is-on' if pick == '' else '' }}">不设定</button>
+                {% if _editIsScratch %}
+                <button type="button" data-diff="1" class="{{ 'is-on' if pick == 1 else '' }}">启蒙</button>
+                <button type="button" data-diff="2" class="{{ 'is-on' if pick == 2 else '' }}">入门</button>
+                <button type="button" data-diff="3" class="{{ 'is-on' if pick == 3 else '' }}">基础</button>
+                <button type="button" data-diff="4" class="{{ 'is-on' if pick == 4 else '' }}">进阶</button>
+                <button type="button" data-diff="5" class="{{ 'is-on' if pick == 5 else '' }}">挑战</button>
+                {% if pick == 6 %}<button type="button" data-diff="6" class="is-on">省选/NOI−</button>{% endif %}
+                {% if pick == 7 %}<button type="button" data-diff="7" class="is-on">NOI/NOI+/CTSC</button>{% endif %}
+                {% else %}
                 <button type="button" data-diff="1" class="{{ 'is-on' if pick == 1 else '' }}">入门</button>
                 <button type="button" data-diff="2" class="{{ 'is-on' if pick == 2 else '' }}">普及−</button>
                 <button type="button" data-diff="3" class="{{ 'is-on' if pick == 3 else '' }}">普及/提高−</button>
@@ -346,6 +375,7 @@
                 <button type="button" data-diff="5" class="{{ 'is-on' if pick == 5 else '' }}">提高+/省选−</button>
                 <button type="button" data-diff="6" class="{{ 'is-on' if pick == 6 else '' }}">省选/NOI−</button>
                 <button type="button" data-diff="7" class="{{ 'is-on' if pick == 7 else '' }}">NOI/NOI+/CTSC</button>
+                {% endif %}
               </div>
             </div>
             <div class="qs-editor-block">

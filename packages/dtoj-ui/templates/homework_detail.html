@@ -317,6 +317,11 @@
   .dtoj-hw-view .dtoj-diff[data-diff="5"] { background: #3498db; color: #1a1a1a; }
   .dtoj-hw-view .dtoj-diff[data-diff="6"] { background: #9d3dcf; color: #fff; }
   .dtoj-hw-view .dtoj-diff[data-diff="7"] { background: #0e1d69; color: #fff; }
+  .dtoj-hw-view .dtoj-diff[data-scale="scratch"][data-diff="1"] { background: #d9f99d; color: #1a2e05; }
+  .dtoj-hw-view .dtoj-diff[data-scale="scratch"][data-diff="2"] { background: #bbf7d0; color: #052e16; }
+  .dtoj-hw-view .dtoj-diff[data-scale="scratch"][data-diff="3"] { background: #bae6fd; color: #082f49; }
+  .dtoj-hw-view .dtoj-diff[data-scale="scratch"][data-diff="4"] { background: #fed7aa; color: #431407; }
+  .dtoj-hw-view .dtoj-diff[data-scale="scratch"][data-diff="5"] { background: #e9d5ff; color: #3b0764; }
   .dtoj-hw-view .dtoj-hw-assignees { margin-top: 8px; color: var(--muted); font-size: 12px; font-weight: 500; }
   .dtoj-hw-view .dtoj-hw-assignees summary { width: fit-content; cursor: pointer; color: var(--brand-deep); font-weight: 700; }
   .dtoj-hw-view .dtoj-hw-assignees summary:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -1012,7 +1017,7 @@
                   {%- if meta.isOfficial %}<span class="dtoj-prob-badge is-official">官方真题</span>{% endif -%}
                   {%- if meta.problemGespTag %}<span class="dtoj-prob-badge is-gesp">{{ meta.problemGespTag }}</span>{% endif -%}
                   {%- if meta.examBadges %}{% for b in meta.examBadges %}<span class="dtoj-prob-badge is-{{ b.tone }}">{{ b.label }}</span>{% endfor %}{% endif -%}
-                  {%- if meta.level %}<span class="dtoj-diff" data-diff="{{ meta.difficulty }}">{{ meta.level }}</span>{% endif -%}
+                  {%- if meta.level %}<span class="dtoj-diff" data-diff="{{ meta.difficulty }}" data-scale="{{ meta.scale or 'luogu' }}">{{ meta.level }}</span>{% endif -%}
                 {%- endif -%}
                 {%- endmacro -%}
                 <tbody{% if canReorderProblems %} data-order-list{% endif %}>

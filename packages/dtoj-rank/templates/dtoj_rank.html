@@ -394,32 +394,34 @@
             </ul>
           </div>
           <div class="dtoj-rank__guide-card">
-            <h2>2. 题目难度权重</h2>
-            <p><strong>编程题 &amp; Scratch 作品题</strong>按难度权重计分，每题仅取历史最高分（上限 100 分，自己创建的题目不计分），累计原始分：<code>raw = Σ(min(score, 100) × 难度 / 100)</code>。</p>
+            <h2>2. 题目难度与分级基础分</h2>
+            <p><strong>编程题 &amp; Scratch 作品题</strong>按难度与 GESP 级别计算基础分，每题仅取历史最高分（上限 100 分，自己创建的题目不计分）；其中「入门（数值 1）」按 GESP 级别细化为 <code>0.6 / 0.8 / 1.0 / 1.2</code>，普及− 及以上仍按 <code>+2 ~ +7</code> 计分。</p>
             <table class="dtoj-rank__weights" aria-label="题目难度权重对照表">
               <thead>
                 <tr>
                   <th>C++ / Python 难度</th>
                   <th>Scratch 难度</th>
                   <th class="num">数值</th>
-                  <th class="num">权重</th>
-                  <th class="num">满分原始分</th>
+                  <th class="num">满分基础分</th>
                 </tr>
               </thead>
               <tbody>
-                <tr><td>入门</td><td>启蒙</td><td class="num">1</td><td class="num">0.01</td><td class="num">+1</td></tr>
-                <tr><td>普及−</td><td>入门</td><td class="num">2</td><td class="num">0.02</td><td class="num">+2</td></tr>
-                <tr><td>普及/提高−</td><td>基础</td><td class="num">3</td><td class="num">0.03</td><td class="num">+3</td></tr>
-                <tr><td>普及+/提高</td><td>进阶</td><td class="num">4</td><td class="num">0.04</td><td class="num">+4</td></tr>
-                <tr><td>提高+/省选−</td><td>挑战</td><td class="num">5</td><td class="num">0.05</td><td class="num">+5</td></tr>
-                <tr><td>省选/NOI−</td><td>—</td><td class="num">6</td><td class="num">0.06</td><td class="num">+6</td></tr>
-                <tr><td>NOI/NOI+/CTSC</td><td>—</td><td class="num">7</td><td class="num">0.07</td><td class="num">+7</td></tr>
-                <tr><td>未设置（—）</td><td>—</td><td class="num">1~10*</td><td class="num">0.01~0.10</td><td class="num">+1~+10</td></tr>
+                <tr><td>入门（GESP 1 级 / 未标级）</td><td>启蒙</td><td class="num">1</td><td class="num">+0.6</td></tr>
+                <tr><td>入门（GESP 2 级）</td><td>—</td><td class="num">1</td><td class="num">+0.8</td></tr>
+                <tr><td>入门（GESP 3 级）</td><td>—</td><td class="num">1</td><td class="num">+1.0</td></tr>
+                <tr><td>入门（GESP 4 级及以上）</td><td>—</td><td class="num">1</td><td class="num">+1.2</td></tr>
+                <tr><td>普及−</td><td>入门</td><td class="num">2</td><td class="num">+2.0</td></tr>
+                <tr><td>普及/提高−</td><td>基础</td><td class="num">3</td><td class="num">+3.0</td></tr>
+                <tr><td>普及+/提高</td><td>进阶</td><td class="num">4</td><td class="num">+4.0</td></tr>
+                <tr><td>提高+/省选−</td><td>挑战</td><td class="num">5</td><td class="num">+5.0</td></tr>
+                <tr><td>省选/NOI−</td><td>—</td><td class="num">6</td><td class="num">+6.0</td></tr>
+                <tr><td>NOI/NOI+/CTSC</td><td>—</td><td class="num">7</td><td class="num">+7.0</td></tr>
+                <tr><td>未设置（—）</td><td>—</td><td class="num">1~10*</td><td class="num">+1~+10</td></tr>
               </tbody>
             </table>
             <p style="margin-top: 6px; font-size: 12px;">* 未设置难度的题目按提交通过率估算数值（1~10），无提交记录时默认按 5 计算。</p>
             <h2 style="margin-top: 14px;">理论试卷 / 客观题计分对照</h2>
-            <p>理论试卷按<strong>小题数量</strong>分档计算原始分，单道客观小题不计 RP，多题试卷得分率低于 60% 不计分（防乱蒙刷分）；所有理论卷与编程 / 作品题共同累加原始分 <code>raw</code> 后进入统一的线性 / 对数 RP 折算。</p>
+            <p>理论试卷按<strong>小题数量</strong>分档计算基础分，单道客观小题不计 RP，多题试卷得分率低于 60% 不计分（防乱蒙刷分）；理论卷与编程 / 作品题均按自身 GESP 级别（无级标按难度兜底）归入对应级别桶折算。</p>
             <table class="dtoj-rank__weights" aria-label="理论试卷与客观题计分对照表">
               <thead>
                 <tr>
@@ -436,14 +438,17 @@
                 <tr><td>31 题及以上（CIE 35 题 / CSP 初赛卷）</td><td class="num">+2.0</td><td>得分率 ≥ 60% 按比例折算</td></tr>
               </tbody>
             </table>
-            <p style="margin-top: 6px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入原始分（启蒙 +1 ~ 挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按上方客观题题量规则计入。</p>
+            <p style="margin-top: 6px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入对应档位（启蒙 +0.6、入门 +2、基础 +3、进阶 +4、挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按上方客观题题量规则计入。</p>
           </div>
           <div class="dtoj-rank__guide-card">
-            <h2>3. 题目 RP 折算与防刷水题机制</h2>
-            <p>题目最终 RP 在线性段 1:1 计分、超过 <code>174.6</code> 后取对数衰减（<code>log₁.₀₃(raw)</code>），按累计原始分 <code>raw</code> 分为两个阶段：</p>
+            <h2>3. 题目 RP 分级折算与防刷水题机制</h2>
+            <p>为保证题目 RP 与 GESP 等级估分一致、防止靠狂刷低级水题跨级涨分，题目先按 <strong>GESP 级别分桶</strong> 采用<strong>嵌套累计对数缓坡</strong>折算，再在总有效分超过 <code>174.6</code> 后衔接全局对数衰减（<code>log₁.₀₃</code>）：</p>
             <ul>
-              <li><strong>线性涨分区（<code>0 &lt; raw ≤ 174.6</code>）</strong>：<strong>1:1 实打实涨分</strong>，刷多少原始分就涨多少题目 RP（例如 AC 一道「入门」直接 +1 RP、一道「普及/提高−」直接 +3 RP，小测满卷直接 +0.5 RP）。</li>
-              <li><strong>对数衰减区（<code>raw &gt; 174.6</code>）</strong>：每多涨 1 RP 需要累计原始分在当前基础上多刷 3%，防止靠狂刷简单题无限涨分。参考：<code>raw = 200</code> 约 <code>179.3</code>、<code>raw = 300</code> 约 <code>192.9</code>、<code>raw = 500</code> 约 <code>210.2</code>、<code>raw = 1000</code> 约 <code>233.7</code>。</li>
+              <li><strong>GESP 1 级桶（含未标级入门题）</strong>：累计 <code>≤ 18</code>（约 30 题）内 <strong>1:1 满额计分</strong>；超出后按 <code>18 + 8·ln(1 + (x-18)/8)</code> 平滑减速，允许勤奋刷题适度超分至缓冲带（刷穿 1 级题库约 <code>41.5</code>，不会跨进 2 级区间 <code>45~80</code>）。</li>
+              <li><strong>GESP 1~2 级累计桶</strong>：<code>(1 级折算分 + 2 级基础分)</code> 在 <code>≤ 55</code> 内 1:1 满额，超出后按 <code>k=12</code> 对数缓坡减速（刷穿 1~2 级约 <code>89</code>，不会跨进 3 级区间 <code>90~150</code>）。</li>
+              <li><strong>GESP 1~3 级累计桶</strong>：<code>(1~2 级折算分 + 3 级基础分)</code> 在 <code>≤ 115</code> 内 1:1 满额，超出后按 <code>k=15</code> 对数缓坡减速（刷穿 1~3 级约 <code>168</code>，不会跨进 4 级区间 <code>170~189</code>）。</li>
+              <li><strong>GESP 4 级及以上（含普及/提高− 及以上无级标编程题）</strong>：基础分直接 1:1 叠加，总有效分超过 <code>174.6</code> 后进入 <code>log₁.₀₃</code> 对数衰减区（<code>200</code> 约 <code>179.3</code>、<code>300</code> 约 <code>192.9</code>、<code>500</code> 约 <code>210.2</code>）。</li>
+              <li><strong>跳级不吃亏</strong>：高一级累计桶自动包容低级额度，直接挑战 G2/G3/G4+ 题目的同学无需回头刷低级水题即可满额拿分。</li>
             </ul>
             <h2 style="margin-top: 14px;">4. 闯关与计分比赛</h2>
             <p><strong>乐叮岛（Joycode）3 星闯关</strong>：已绑定 OJ 账号的学生在主线 11 章（830 关）取得<strong>已核验 3 星（满星）</strong>后，按关卡难度分档累加，<strong>独立计入总分、不参与题目 RP 的对数衰减</strong>。</p>
@@ -531,7 +536,7 @@
                     <tr><td>CSP-S 一等奖</td><td class="num">243 ~ 265+</td><td class="num">325 ~ 400+</td></tr>
                   </tbody>
                 </table>
-                <p style="margin-top: 8px; font-size: 12px;">注：<code>174</code> 分以下为 1:1 线性涨分区，可直接对应 GESP 1~4 级进度；超过 <code>174.6</code> 分进入对数衰减区，建议通过计分模拟赛拉开高段位区分度。</p>
+                <p style="margin-top: 8px; font-size: 12px;">注：GESP 1~3 级各自设有满额区与对数缓坡缓冲带，仅靠狂刷低级题无法跨级进入高一档参考区间；挑战 G4+ 题目且总有效分超过 <code>174.6</code> 后进入全局对数衰减区，建议结合计分模拟赛检验高段位实战上限。</p>
               </div>
             </div>
           </div>

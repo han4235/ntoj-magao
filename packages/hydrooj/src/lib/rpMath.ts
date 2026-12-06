@@ -1,10 +1,157 @@
 import difficultyAlgorithm from './difficulty';
+import { isScratchProblem } from './difficultyDisplay';
+import { chapterGespLevel } from './gespChapterLevel';
 
 const { log, max, min } = Math;
 
-export function getProblemWeight(pdoc: { difficulty?: any; nSubmit?: number; nAccept?: number }): number {
+export type RpTierBucket = 1 | 2 | 3 | 4;
+export type RpBucketTotals = Record<RpTierBucket, number>;
+
+/** 入门难度（difficulty=1）按 GESP 级别细化后的满分基础分：G1/未标级 0.6、G2 0.8、G3 1.0、G4+ 1.2 */
+export const ENTRY_DIFFICULTY_1_BASE_RAW: Record<RpTierBucket, number> = {
+    1: 0.6,
+    2: 0.8,
+    3: 1.0,
+    4: 1.2,
+};
+
+/** 嵌套累计对数缓坡缓冲带参数（满额区内 1:1 计入，超额后按 full + k * ln(1 + (x - full) / k) 平滑减速） */
+export const RP_TIER_BUCKET_CURVES = {
+    1: { full: 18, k: 8 },
+    2: { full: 55, k: 12 },
+    3: { full: 115, k: 15 },
+} as const;
+
+const GESP_ANY_TEXT_RE = /GESP(?:\s*\d{4,6})?\s*([一二三四五六七八1-8])级/ig;
+const GESP_PID_PREFIX_RE = /^(?:G|GPY|GSC)([1-8])T\d+/i;
+const GESP_ADV_TAG_RE = /竞赛进阶|提高|省选|noip|csp-s/i;
+const GESP_CN_TO_NUM: Record<string, number> = {
+    一: 1,
+    二: 2,
+    三: 3,
+    四: 4,
+    五: 5,
+    六: 6,
+    七: 7,
+    八: 8,
+};
+
+function extractGespNumericLevels(text: unknown): number[] {
+    const raw = String(text ?? '');
+    if (!raw) return [];
+    const out: number[] = [];
+    for (const m of raw.matchAll(GESP_ANY_TEXT_RE)) {
+        const num = GESP_CN_TO_NUM[m[1]] || Number(m[1]);
+        if (Number.isInteger(num) && num >= 1 && num <= 8) out.push(num);
+    }
+    return out;
+}
+
+/**
+ * 解析题目所属 RP 分级桶（1=GESP 1级, 2=GESP 2级, 3=GESP 3级, 4=GESP 4级及以上/竞赛进阶）：
+ * 1. 优先取题目标签（GESPx级 / 课程章节映射）、标题、标准 GESP 题号前缀中的最高 GESP 级别；
+ * 2. 无 GESP 级别时按难度兜底：
+ *    - Scratch 作品题与客观理论卷：d1→1、d2→2、d3→3、d4+→4；
+ *    - 普通编程题（C++/Python）：d1→1、d2→2、d3+→4（普及/提高− 及以上不进 G1~G3 缓冲带）。
+ */
+export function resolveProblemRpBucket(pdoc: ProblemRpEntry): RpTierBucket {
+    let maxNum = 0;
+    let hasAdv = false;
+
+    if (Array.isArray(pdoc?.tag)) {
+        for (const rawTag of pdoc.tag) {
+            const tag = String(rawTag ?? '').trim();
+            if (!tag) continue;
+            for (const lv of extractGespNumericLevels(tag)) {
+                if (lv > maxNum) maxNum = lv;
+            }
+            const chLv = chapterGespLevel(tag);
+            if (chLv === 'adv') {
+                hasAdv = true;
+            } else if (chLv) {
+                const n = Number(chLv);
+                if (Number.isInteger(n) && n > maxNum) maxNum = n;
+            }
+            if (!maxNum && GESP_ADV_TAG_RE.test(tag)) {
+                hasAdv = true;
+            }
+        }
+    }
+
+    for (const lv of extractGespNumericLevels(pdoc?.title)) {
+        if (lv > maxNum) maxNum = lv;
+    }
+
+    const pidMatch = String(pdoc?.pid ?? '').trim().match(GESP_PID_PREFIX_RE);
+    if (pidMatch?.[1]) {
+        const n = Number(pidMatch[1]);
+        if (Number.isInteger(n) && n > maxNum) maxNum = n;
+    }
+
+    if (maxNum > 0) {
+        if (maxNum === 1) return 1;
+        if (maxNum === 2) return 2;
+        if (maxNum === 3) return 3;
+        return 4;
+    }
+    if (hasAdv) return 4;
+
+    const difficulty = +pdoc?.difficulty || difficultyAlgorithm(pdoc?.nSubmit || 0, pdoc?.nAccept || 0) || 5;
+    if (difficulty <= 1) return 1;
+    if (difficulty === 2) return 2;
+    if (difficulty === 3) {
+        const isObj = parseObjectivePaperMeta(pdoc?.config) !== null;
+        if (isScratchProblem(pdoc) || isObj) return 3;
+        return 4;
+    }
+    return 4;
+}
+
+/** 旧版按纯难度线性权重的计算函数（仅用于 2026-11 及更早历史月榜冻结兼容）。 */
+export function getLegacyProblemWeight(pdoc: { difficulty?: any; nSubmit?: number; nAccept?: number }): number {
     const difficulty = +pdoc.difficulty || difficultyAlgorithm(pdoc.nSubmit || 0, pdoc.nAccept || 0) || 5;
     return difficulty / 100;
+}
+
+/** 计算编程题 / Scratch 作品题的每分权重（difficulty=1 按 GESP 级别细化为 0.006/0.008/0.010/0.012，d2~d7 保持 0.02~0.07）。 */
+export function getProblemWeight(pdoc: ProblemRpEntry): number {
+    const difficulty = +pdoc.difficulty || difficultyAlgorithm(pdoc.nSubmit || 0, pdoc.nAccept || 0) || 5;
+    if (difficulty === 1) {
+        return ENTRY_DIFFICULTY_1_BASE_RAW[resolveProblemRpBucket(pdoc)] / 100;
+    }
+    return difficulty / 100;
+}
+
+export function applyLogSoftTail(value: number, full: number, k: number): number {
+    if (!Number.isFinite(value) || value <= 0) return 0;
+    if (value <= full || k <= 0) return value;
+    return full + k * log(1 + (value - full) / k);
+}
+
+export function createEmptyRpBuckets(): RpBucketTotals {
+    return { 1: 0, 2: 0, 3: 0, 4: 0 };
+}
+
+export function addProblemEntryToBuckets(
+    buckets: RpBucketTotals,
+    pdoc: ProblemRpEntry,
+    rawDelta: number,
+): void {
+    if (!Number.isFinite(rawDelta) || rawDelta <= 0) return;
+    const bucket = resolveProblemRpBucket(pdoc);
+    buckets[bucket] += rawDelta;
+}
+
+/** 计算嵌套累计对数缓坡折算后的有效原始分：G1(18,k=8) → G1~2(55,k=12) → G1~3(115,k=15) → +G4+。 */
+export function calcEffectiveRawFromBuckets(buckets: Partial<Record<RpTierBucket, number>>): number {
+    const g1 = max(0, Number(buckets[1]) || 0);
+    const g2 = max(0, Number(buckets[2]) || 0);
+    const g3 = max(0, Number(buckets[3]) || 0);
+    const g4 = max(0, Number(buckets[4]) || 0);
+    const eff1 = applyLogSoftTail(g1, RP_TIER_BUCKET_CURVES[1].full, RP_TIER_BUCKET_CURVES[1].k);
+    const eff12 = applyLogSoftTail(eff1 + g2, RP_TIER_BUCKET_CURVES[2].full, RP_TIER_BUCKET_CURVES[2].k);
+    const eff123 = applyLogSoftTail(eff12 + g3, RP_TIER_BUCKET_CURVES[3].full, RP_TIER_BUCKET_CURVES[3].k);
+    return eff123 + g4;
 }
 
 export function calcProblemRpFromRaw(raw: number): number {
@@ -13,8 +160,15 @@ export function calcProblemRpFromRaw(raw: number): number {
     return min(raw, log(raw) / log(1.03));
 }
 
+export function calcProblemRpFromBuckets(buckets: Partial<Record<RpTierBucket, number>>): number {
+    return calcProblemRpFromRaw(calcEffectiveRawFromBuckets(buckets));
+}
+
 export interface ProblemRpEntry {
-    docId: number;
+    docId?: number;
+    pid?: string | number | null;
+    title?: unknown;
+    tag?: unknown;
     owner?: number;
     difficulty?: any;
     nSubmit?: number;
@@ -196,19 +350,19 @@ export function calcProblemEntryRaw(pdoc: ProblemRpEntry, effectiveScore: number
 }
 
 /**
- * 合并单用户的标准评测得分与 Scratch 审核通过作品（每题满分 100，按 pid 去重）并计算 raw 总值：
+ * 合并单用户的标准评测得分与 Scratch 审核通过作品（每题满分 100，按 pid 去重）并按分级桶累计 raw：
  * - 标准题要求 pdoc.nAccept > 0 且未隐藏；
  * - Scratch 审核通过作品不走评测机，pdoc.nAccept 可为 0，仅要求未隐藏；
  * - 两类均排除出题人自刷（pdoc.owner === uid）。
  */
-export function calcCombinedProblemRaw(
+export function calcCombinedProblemBuckets(
     uid: number,
     standardScores: ReadonlyMap<number, number>,
     approvedScratchPids: ReadonlySet<number>,
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
-): number {
+): RpBucketTotals {
     const pids = new Set<number>([...standardScores.keys(), ...approvedScratchPids]);
-    let raw = 0;
+    const buckets = createEmptyRpBuckets();
     for (const pid of pids) {
         const pdoc = problemMap.get(pid);
         if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
@@ -217,9 +371,31 @@ export function calcCombinedProblemRaw(
         const fromStandard = stdScore > 0 && (pdoc.nAccept || 0) > 0 ? min(stdScore, 100) : 0;
         const effectiveScore = max(fromStandard, fromScratch);
         if (effectiveScore <= 0) continue;
-        raw += calcProblemEntryRaw(pdoc, effectiveScore);
+        const entryRaw = calcProblemEntryRaw(pdoc, effectiveScore);
+        if (entryRaw > 0) addProblemEntryToBuckets(buckets, pdoc, entryRaw);
     }
-    return raw;
+    return buckets;
+}
+
+export function calcCombinedProblemRaw(
+    uid: number,
+    standardScores: ReadonlyMap<number, number>,
+    approvedScratchPids: ReadonlySet<number>,
+    problemMap: ReadonlyMap<number, ProblemRpEntry>,
+): number {
+    const buckets = calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap);
+    return buckets[1] + buckets[2] + buckets[3] + buckets[4];
+}
+
+export function calcCombinedProblemRp(
+    uid: number,
+    standardScores: ReadonlyMap<number, number>,
+    approvedScratchPids: ReadonlySet<number>,
+    problemMap: ReadonlyMap<number, ProblemRpEntry>,
+): number {
+    return calcProblemRpFromBuckets(
+        calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap),
+    );
 }
 
 export function sumRpInfo(rpInfo: Record<string, unknown> | undefined | null): number {

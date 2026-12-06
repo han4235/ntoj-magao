@@ -3,7 +3,17 @@ import {
     ContestModel, Context, DomainModel, Logger, MessageModel, PERM, PRIV, ProblemModel, RecordModel, UserModel, db,
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
-import { calcProblemRpFromRaw, getProblemWeight, roundRpChange } from 'hydrooj/src/lib/rpMath';
+import {
+    addProblemEntryToBuckets,
+    calcProblemEntryRaw,
+    calcProblemRpFromBuckets,
+    calcProblemRpFromRaw,
+    createEmptyRpBuckets,
+    getLegacyProblemWeight,
+    ProblemRpEntry,
+    roundRpChange,
+    RpBucketTotals,
+} from 'hydrooj/src/lib/rpMath';
 import { defaultTeacherDomainRole } from 'hydrooj/src/model/user';
 import { loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 
@@ -19,6 +29,8 @@ const SHOP_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN | PERM.PERM_MANAGE_GROUP
     | PERM.PERM_MANAGE_GROUP_ALL | PERM.PERM_MANAGE_STUDENT;
 
 export const SHOP_AWARDS_COLL = 'dtoj_shop_awards';
+/** 自 2026-12 起月度冲刺榜全面启用 GESP 分级分桶新口径；2026-11 及更早历史月份冻结沿用旧口径不改动。 */
+export const BUCKETED_RP_START_MONTH = '2026-12';
 
 export interface MonthlyAwardTier {
     id: string;
@@ -122,59 +134,132 @@ async function computeProblemRpAtBounds(
     startMs: number,
     endMs: number,
     isCurrentMonth: boolean,
+    useBucketedRp: boolean,
 ): Promise<{ start: Map<number, number>; end: Map<number, number> }> {
     const start = new Map<number, number>();
     const end = new Map<number, number>();
     const problems = await ProblemModel.getMulti('', {
         domainId,
-        nAccept: { $gt: 0 },
         hidden: false,
-    }).project<{ docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number }>({
-        docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1,
+        ...(!useBucketedRp ? { nAccept: { $gt: 0 } } : {}),
+    }).project<ProblemRpEntry>({
+        docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
     }).toArray();
     if (!problems.length) return { start, end };
 
-    const pmap = new Map(problems.map((pdoc) => [pdoc.docId, {
-        owner: pdoc.owner,
-        weight: getProblemWeight(pdoc),
-    }]));
+    const pmap = new Map<number, ProblemRpEntry>(problems.map((pdoc) => [pdoc.docId!, pdoc]));
     const oidStart = ObjectId.createFromTime(Math.floor(startMs / 1000));
     const oidEnd = ObjectId.createFromTime(
         isCurrentMonth ? Math.floor(endMs / 1000) + 1 : Math.floor(endMs / 1000),
     );
-    const rows = await RecordModel.coll.aggregate<{
-        _id: { uid: number; pid: number };
-        scoreStart: number;
-        scoreEnd: number;
-    }>([
-        { $match: {
-            domainId,
-            _id: { $lt: oidEnd },
-            score: { $gt: 0 },
-            contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
-        } },
-        { $group: {
-            _id: { uid: '$uid', pid: '$pid' },
-            scoreEnd: { $max: '$score' },
-            scoreStart: { $max: { $cond: [{ $lt: ['$_id', oidStart] }, '$score', 0] } },
-        } },
-    ]).toArray();
+    const startDate = new Date(startMs);
+    const endDate = new Date(endMs);
 
-    const rawStart = new Map<number, number>();
-    const rawEnd = new Map<number, number>();
+    const [rows, scratchRows] = await Promise.all([
+        RecordModel.coll.aggregate<{
+            _id: { uid: number; pid: number };
+            scoreStart: number;
+            scoreEnd: number;
+        }>([
+            { $match: {
+                domainId,
+                _id: { $lt: oidEnd },
+                score: { $gt: 0 },
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            } },
+            { $group: {
+                _id: { uid: '$uid', pid: '$pid' },
+                scoreEnd: { $max: '$score' },
+                scoreStart: { $max: { $cond: [{ $lt: ['$_id', oidStart] }, '$score', 0] } },
+            } },
+        ]).toArray(),
+        useBucketedRp
+            ? db.collection('dtoj_scratch_problem_submission').aggregate<{
+                _id: { uid: number; pid: number };
+                hasEnd: number;
+                hasStart: number;
+            }>([
+                { $match: {
+                    domainId,
+                    status: 'approved',
+                    reviewedAt: { $lt: endDate },
+                } },
+                { $group: {
+                    _id: { uid: '$uid', pid: '$pid' },
+                    hasEnd: { $max: 1 },
+                    hasStart: { $max: { $cond: [{ $lt: ['$reviewedAt', startDate] }, 1, 0] } },
+                } },
+            ]).toArray()
+            : Promise.resolve([]),
+    ]);
+
+    if (!useBucketedRp) {
+        const rawStart = new Map<number, number>();
+        const rawEnd = new Map<number, number>();
+        for (const row of rows) {
+            const uid = row._id.uid;
+            const pdoc = pmap.get(row._id.pid);
+            if (!pdoc || pdoc.owner === uid) continue;
+            const weight = getLegacyProblemWeight(pdoc);
+            if (row.scoreStart > 0) {
+                rawStart.set(uid, (rawStart.get(uid) ?? 0) + Math.min(row.scoreStart, 100) * weight);
+            }
+            if (row.scoreEnd > 0) {
+                rawEnd.set(uid, (rawEnd.get(uid) ?? 0) + Math.min(row.scoreEnd, 100) * weight);
+            }
+        }
+        for (const [uid, raw] of rawStart) start.set(uid, calcProblemRpFromRaw(raw));
+        for (const [uid, raw] of rawEnd) end.set(uid, calcProblemRpFromRaw(raw));
+        return { start, end };
+    }
+
+    const bucketsStart = new Map<number, RpBucketTotals>();
+    const bucketsEnd = new Map<number, RpBucketTotals>();
+    const addBucketDelta = (map: Map<number, RpBucketTotals>, uid: number, pdoc: ProblemRpEntry, delta: number) => {
+        if (delta <= 0) return;
+        let b = map.get(uid);
+        if (!b) {
+            b = createEmptyRpBuckets();
+            map.set(uid, b);
+        }
+        addProblemEntryToBuckets(b, pdoc, delta);
+    };
+    const stdScoreStart = new Map<string, number>();
+    const stdScoreEnd = new Map<string, number>();
     for (const row of rows) {
         const uid = row._id.uid;
-        const pinfo = pmap.get(row._id.pid);
-        if (!pinfo || pinfo.owner === uid) continue;
+        const pdoc = pmap.get(row._id.pid);
+        if (!pdoc || pdoc.owner === uid || (pdoc.nAccept || 0) <= 0) continue;
+        const key = `${uid}:${row._id.pid}`;
         if (row.scoreStart > 0) {
-            rawStart.set(uid, (rawStart.get(uid) ?? 0) + Math.min(row.scoreStart, 100) * pinfo.weight);
+            const delta = calcProblemEntryRaw(pdoc, row.scoreStart);
+            if (delta > 0) addBucketDelta(bucketsStart, uid, pdoc, delta);
+            stdScoreStart.set(key, Math.min(row.scoreStart, 100));
         }
         if (row.scoreEnd > 0) {
-            rawEnd.set(uid, (rawEnd.get(uid) ?? 0) + Math.min(row.scoreEnd, 100) * pinfo.weight);
+            const delta = calcProblemEntryRaw(pdoc, row.scoreEnd);
+            if (delta > 0) addBucketDelta(bucketsEnd, uid, pdoc, delta);
+            stdScoreEnd.set(key, Math.min(row.scoreEnd, 100));
         }
     }
-    for (const [uid, raw] of rawStart) start.set(uid, calcProblemRpFromRaw(raw));
-    for (const [uid, raw] of rawEnd) end.set(uid, calcProblemRpFromRaw(raw));
+    for (const row of scratchRows) {
+        const uid = row._id.uid;
+        const pdoc = pmap.get(row._id.pid);
+        if (!pdoc || pdoc.owner === uid) continue;
+        const key = `${uid}:${row._id.pid}`;
+        if (row.hasStart > 0) {
+            const prev = stdScoreStart.get(key) || 0;
+            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
+            if (diff > 0) addBucketDelta(bucketsStart, uid, pdoc, diff);
+        }
+        if (row.hasEnd > 0) {
+            const prev = stdScoreEnd.get(key) || 0;
+            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
+            if (diff > 0) addBucketDelta(bucketsEnd, uid, pdoc, diff);
+        }
+    }
+    for (const [uid, b] of bucketsStart) start.set(uid, calcProblemRpFromBuckets(b));
+    for (const [uid, b] of bucketsEnd) end.set(uid, calcProblemRpFromBuckets(b));
     return { start, end };
 }
 
@@ -255,7 +340,7 @@ export async function computeMonthlyDeltaLeaderboard(
             })
             .toArray(),
         DomainModel.getRoles(domainId),
-        computeProblemRpAtBounds(domainId, startMs, periodEndMs, isCurrentMonth),
+        computeProblemRpAtBounds(domainId, startMs, periodEndMs, isCurrentMonth, monthKey >= BUCKETED_RP_START_MONTH),
         computeContestRpAt(domainId, startCutoffMs),
         computeContestRpAt(domainId, endCutoffMs),
     ]);

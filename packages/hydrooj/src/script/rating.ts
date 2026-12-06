@@ -7,7 +7,18 @@ import { Counter } from '@hydrooj/utils';
 import { Context } from '../context';
 import { Tdoc, Udoc } from '../interface';
 import rating from '../lib/rating';
-import { calcCombinedProblemRaw, calcProblemEntryRaw, calcProblemRpFromRaw, getProblemWeight, ProblemRpEntry, sumRpInfo } from '../lib/rpMath';
+import {
+    addProblemEntryToBuckets,
+    calcCombinedProblemRp,
+    calcProblemEntryRaw,
+    calcProblemRpFromBuckets,
+    calcProblemRpFromRaw,
+    createEmptyRpBuckets,
+    getProblemWeight,
+    ProblemRpEntry,
+    RpBucketTotals,
+    sumRpInfo,
+} from '../lib/rpMath';
 import { Logger } from '../logger';
 import { PRIV, STATUS } from '../model/builtin';
 import * as contest from '../model/contest';
@@ -44,10 +55,20 @@ export const RpTypes: Record<string, RpDef> = {
                 nAccept: { $gt: 0 },
                 hidden: false,
             }).project<ProblemRpEntry & { domainId: string }>({
-                domainId: 1, docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
+                domainId: 1, docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
             }).toArray();
             if (problems.length) await report({ message: `Found ${problems.length} problems in ${domainIds[0]}` });
             const standardScored = new Map<string, number>();
+            const userBuckets = new Map<number, RpBucketTotals>();
+            const addUserRaw = (uid: number, pdoc: ProblemRpEntry, delta: number) => {
+                if (delta <= 0) return;
+                let buckets = userBuckets.get(uid);
+                if (!buckets) {
+                    buckets = createEmptyRpBuckets();
+                    userBuckets.set(uid, buckets);
+                }
+                addProblemEntryToBuckets(buckets, pdoc, delta);
+            };
             for (const pdoc of problems) {
                 const cursor = problem.getMultiStatus(
                     pdoc.domainId,
@@ -62,7 +83,7 @@ export const RpTypes: Record<string, RpDef> = {
                 while (psdoc = await cursor.next()) {
                     const effective = min(psdoc.score, 100);
                     const entryRaw = calcProblemEntryRaw(pdoc, effective);
-                    if (entryRaw > 0) udict[psdoc.uid] += entryRaw;
+                    if (entryRaw > 0) addUserRaw(psdoc.uid, pdoc, entryRaw);
                     standardScored.set(`${pdoc.domainId}:${psdoc.uid}:${pdoc.docId}`, effective);
                 }
             }
@@ -80,8 +101,8 @@ export const RpTypes: Record<string, RpDef> = {
                         domainId: { $in: domainIds },
                         docId: { $in: scratchPids },
                         hidden: false,
-                    }).project<{ domainId: string; docId: number; owner: number; difficulty?: any; nSubmit?: number; nAccept?: number; config?: unknown }>({
-                        domainId: 1, docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
+                    }).project<ProblemRpEntry & { domainId: string }>({
+                        domainId: 1, docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
                     }).toArray()
                     : [];
                 const scratchPmap = new Map(scratchPdocs.map((pdoc) => [`${pdoc.domainId}:${pdoc.docId}`, pdoc]));
@@ -93,10 +114,10 @@ export const RpTypes: Record<string, RpDef> = {
                     const prevScore = standardScored.get(`${did}:${uid}:${pid}`) || 0;
                     if (prevScore >= 100) continue;
                     const deltaRaw = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prevScore);
-                    if (deltaRaw > 0) udict[uid] += deltaRaw;
+                    if (deltaRaw > 0) addUserRaw(uid, pdoc, deltaRaw);
                 }
             }
-            for (const key in udict) udict[key] = calcProblemRpFromRaw(udict[key]);
+            for (const [uid, buckets] of userBuckets) udict[uid] = calcProblemRpFromBuckets(buckets);
         },
         hidden: false,
         base: 0,
@@ -273,19 +294,18 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
         approvedScratchRaw.map((pid: any) => Number(pid)).filter((pid: number) => Number.isSafeInteger(pid) && pid > 0),
     );
     const allPids = [...new Set<number>([...standardScores.keys(), ...approvedScratchPids])];
-    let raw = 0;
+    let problemRp = 0;
     if (allPids.length) {
         const pdocs = await problem.getMulti('', {
             domainId,
             docId: { $in: allPids },
             hidden: false,
         }).project<ProblemRpEntry>({
-            docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1, config: 1,
+            docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1, config: 1,
         }).toArray();
-        const pmap = new Map<number, ProblemRpEntry>(pdocs.map((pdoc) => [pdoc.docId, pdoc]));
-        raw = calcCombinedProblemRaw(uid, standardScores, approvedScratchPids, pmap);
+        const pmap = new Map<number, ProblemRpEntry>(pdocs.map((pdoc) => [pdoc.docId!, pdoc]));
+        problemRp = calcCombinedProblemRp(uid, standardScores, approvedScratchPids, pmap);
     }
-    const problemRp = calcProblemRpFromRaw(raw);
     await syncUsersRpPart(domainId, 'problem', new Map([[uid, problemRp]]));
     return problemRp;
 }

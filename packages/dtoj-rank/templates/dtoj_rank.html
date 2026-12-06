@@ -386,11 +386,11 @@
         </summary>
         <div class="dtoj-rank__guide-body">
           <div class="dtoj-rank__guide-card is-wide">
-            <h2>1. 总分构成与实时更新</h2>
+            <h2>1. 双轨计分总览与实时更新</h2>
             <ul>
-              <li><strong>总分公式</strong>：<code>当前 RP = 题目 RP + 乐叮岛 3 星闯关 RP + 计分比赛 RP</code>（若存在管理员调整项会一并计入）。</li>
-              <li><strong>实时更新</strong>：提交评测、Scratch 作品审核通过、闯关同步或比赛结算后实时更新当前 RP；榜单支持点击「当前 RP」「近 7 天 RP 变化」「近 30 天 RP 变化」列头进行升序 / 降序排序。</li>
-              <li><strong>近 7 天 / 近 30 天变化</strong>：按当前时刻往前滚动推算 <code>7 × 24</code> 小时 / <code>30 × 24</code> 小时的实时增减量。</li>
+              <li><strong>实力 RP（本页总榜，对标 GESP 考级水平）</strong>：<code>当前实力 RP = 题目实力 RP + 乐叮岛柔和折算（≤ 12） + 计分比赛 RP</code>（若存在管理员调整项会一并计入）。</li>
+              <li><strong>月度活跃分（商城领礼专用）</strong>：在 <a href="{{ url('dtoj_shop') }}">商城冲刺榜</a> 每月 1 日从 <code>0</code> 重新起跑，只计当月新 AC 题目（四车道独立满额）+ 当月新增乐叮岛（100% 全额计入）+ 比赛增量，老生新生公平同场竞技。</li>
+              <li><strong>实时更新 &amp; 7/30 天变化</strong>：提交评测、Scratch 审核通过、闯关同步或比赛结算后实时更新；点击列头可按当前实力 RP 或近 7/30 天实力 RP 变化排序。</li>
             </ul>
           </div>
           <div class="dtoj-rank__guide-card">
@@ -441,17 +441,16 @@
             <p style="margin-top: 6px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入对应档位（启蒙 +0.6、入门 +2、基础 +3、进阶 +4、挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按上方客观题题量规则计入。</p>
           </div>
           <div class="dtoj-rank__guide-card">
-            <h2>3. 题目 RP 四车道分级折算与防刷水题机制</h2>
-            <p>为保证题目 RP 与 GESP 等级估分一致，同时确保<strong>不同难度与理论卷之间互不挤占</strong>，系统将题目按难度/题型拆分为 <strong>4 条独立车道</strong>，车道内按 GESP 级别设满额区与对数缓坡（<code>full + k·ln(1 + (x-full)/k)</code>），四车道相加超过 <code>174.6</code> 后衔接全局对数衰减（<code>log₁.₀₃</code>）：</p>
+            <h2>3. 题目实力 RP 折算与防刷水题机制（免疫题库扩容）</h2>
+            <p>为让总榜与 GESP 水平估分长期准确、<strong>无论题库扩到多少题都不膨胀</strong>，系统将所有有效题目按<strong>单题基础分从高到低排序</strong>，以衰减因子 <code>0.98</code> 逐题加权求和：<code>题目实力 RP = Σ sᵢ × 0.98ⁱ</code>（等比级数数学上界严格为 <code>50 × 单题分</code>）：</p>
             <ul>
-              <li><strong>车道 1 · 入门题（d1 / Scratch 启蒙）</strong>：按 GESP 级别嵌套缓坡——<code>G1 ≤ 18</code>（约 30 题，<code>k=8</code>，刷穿约 <code>41.5 &lt; 45</code>）、<code>G1~2 ≤ 32</code>（<code>k=8</code>）、<code>G1~3 ≤ 55</code>（<code>k=10</code>）、全部入门含 G4+ <code>≤ 85</code>（<code>k=12</code>），防止靠狂刷全站入门题跨进高段位。</li>
-              <li><strong>车道 2 · 普及− 题（d2 / Scratch 入门）</strong>：完全独立于入门题——<code>G1~2 ≤ 24</code>（12 题，<code>k=6</code>）、<code>G1~3 ≤ 56</code>（28 题，<code>k=10</code>）、<code>G4+</code> 直接 1:1 叠加；刷满入门题后再挑战同级普及− 仍 100% 拿满 <code>+2.0</code>。</li>
-              <li><strong>车道 3 · 客观理论卷（多小题试卷）</strong>：独立小车道不与编程入门抢额度——<code>G1 ≤ 4</code>（<code>k=2.5</code>）、<code>G1~2 ≤ 10</code>（<code>k=4</code>）、<code>G1~3 ≤ 18</code>（<code>k=6</code>）、<code>G4+</code> 直接叠加。</li>
-              <li><strong>车道 4 · 高难度直通车（d3 普及/提高− ~ d7 NOI / Scratch 基础~挑战）</strong>：无任何低级衰减，1:1 满额叠加；四车道总有效分超过 <code>174.6</code> 后统一进入 <code>log₁.₀₃</code>（<code>200</code> 约 <code>179.3</code>、<code>300</code> 约 <code>192.9</code>、<code>500</code> 约 <code>210.2</code>）。</li>
-              <li><strong>跳级不吃亏</strong>：每条车道内高一级满额线均自动包容低级额度，直接挑战高难度/高级别题目无需回头刷低级水题即可满额拿分。</li>
+              <li><strong>单刷低级水题永远无法跨级</strong>：哪怕刷穿全站所有题目，纯刷 G1 入门（<code>0.6</code>）严格 <code>&lt; 30</code>、纯刷普及−（<code>2.0</code>）严格 <code>&lt; 100</code>、纯刷普及/提高−（<code>3.0</code>）严格 <code>&lt; 150</code>、纯刷普及+/提高（<code>4.0</code>）严格 <code>&lt; 200</code>。</li>
+              <li><strong>攻克难题立刻大幅涨分、绝不被水题挤占</strong>：新 AC 一道更高难度的题会直接排到队列最前面拿满权重，不会受到之前刷过多少入门题的拖累；反之高段位同学回头刷入门水题权重极低。</li>
+              <li><strong>跳级不吃亏 &amp; 严格单调递增</strong>：直接做高难度题从第 1 位满权起算；每新 AC 任何一道题总分都严格递增。</li>
+              <li><strong>商城冲刺榜走独立「月度活跃分」</strong>：每月 1 日从 <code>0</code> 起跑，按四车道满额线（G1 入门单月前 30 题 1:1，普及− / 理论卷 / d3+ 各自独立不挤占）统计当月有效刷题量，老学员绝不因历史积累多而在月榜吃亏。</li>
             </ul>
-            <h2 style="margin-top: 14px;">4. 闯关与计分比赛</h2>
-            <p><strong>乐叮岛（Joycode）3 星闯关</strong>：已绑定 OJ 账号的学生在主线 11 章（830 关）取得<strong>已核验 3 星（满星）</strong>后，按关卡难度分档累加，<strong>独立计入总分、不参与题目 RP 的对数衰减</strong>。</p>
+            <h2 style="margin-top: 14px;">4. 乐叮岛闯关与计分比赛</h2>
+            <p><strong>乐叮岛（Joycode）3 星闯关</strong>：主线 11 章（830 关）取得已核验 3 星后按关卡难度累计原始闯关分（全通关 <strong>+199.5</strong>）。列表「闯关」列展示<strong>真实原始分</strong>；计入总<strong>实力 RP</strong> 时采用柔和封顶（<code>≤ 4</code> 1:1 计入，超出按 <code>4 + 8·(1 - e^{-(x-4)/8})</code> 渐近封顶 <strong>12</strong>），而在<strong>商城月度活跃分</strong>中当月新增闯关分 <strong>100% 全额计入</strong>。</p>
             <table class="dtoj-rank__weights" aria-label="乐叮岛 3 星闯关计分对照表">
               <thead>
                 <tr>
@@ -492,8 +491,8 @@
             </div>
           </div>
           <div class="dtoj-rank__guide-card is-wide">
-            <h2>6. 题目 RP 与 GESP / CSP-J/S 水平参考对照</h2>
-            <p>以下按<strong>纯题目 RP</strong>（不含乐叮岛闯关）结合常规有效训练量估算，仅供日常学习进度自测；高段位可叠加计分模拟赛检验实战上限：</p>
+            <h2>6. 题目实力 RP 与 GESP / CSP-J/S 水平参考对照</h2>
+            <p>以下按<strong>纯题目实力 RP</strong>（<code>Σ sᵢ × 0.98ⁱ</code>，不含乐叮岛闯关）结合常规有效训练量估算，仅供日常学习进度自测；高段位可叠加计分模拟赛检验实战上限：</p>
             <div class="dtoj-rank__ref-grid">
               <div class="dtoj-rank__ref-box">
                 <h3>GESP 1 ~ 8 级参考区间</h3>
@@ -502,18 +501,18 @@
                     <tr>
                       <th>等级</th>
                       <th>核心训练方向</th>
-                      <th class="num">纯题目 RP</th>
+                      <th class="num">纯题目实力 RP</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><td>GESP 1 级</td><td>顺序 / 分支 / 简单循环</td><td class="num">15 ~ 30</td></tr>
-                    <tr><td>GESP 2 级</td><td>嵌套循环 / 数位 / 简单模拟</td><td class="num">45 ~ 80</td></tr>
-                    <tr><td>GESP 3 级</td><td>一维数组 / 字符串 / 进制位运算</td><td class="num">90 ~ 150</td></tr>
-                    <tr><td>GESP 4 级</td><td>二维数组 / 函数 / 排序 / 递推</td><td class="num">170 ~ 189</td></tr>
-                    <tr><td>GESP 5 级</td><td>数论 / 高精度 / 二分 / 贪心</td><td class="num">191 ~ 207</td></tr>
-                    <tr><td>GESP 6 级</td><td>基础 DP / 树 / DFS / BFS</td><td class="num">207 ~ 219</td></tr>
-                    <tr><td>GESP 7 级</td><td>复杂 DP / 图论 / 最短路 / MST</td><td class="num">219 ~ 232</td></tr>
-                    <tr><td>GESP 8 级</td><td>组合数学 / 树上算法 / 高级图论</td><td class="num">232 ~ 245</td></tr>
+                    <tr><td>GESP 1 级</td><td>顺序 / 分支 / 简单循环</td><td class="num">12 ~ 25</td></tr>
+                    <tr><td>GESP 2 级</td><td>嵌套循环 / 数位 / 简单模拟</td><td class="num">30 ~ 55</td></tr>
+                    <tr><td>GESP 3 级</td><td>一维数组 / 字符串 / 进制位运算</td><td class="num">60 ~ 95</td></tr>
+                    <tr><td>GESP 4 级</td><td>二维数组 / 函数 / 排序 / 递推</td><td class="num">100 ~ 135</td></tr>
+                    <tr><td>GESP 5 级</td><td>数论 / 高精度 / 二分 / 贪心</td><td class="num">135 ~ 165</td></tr>
+                    <tr><td>GESP 6 级</td><td>基础 DP / 树 / DFS / BFS</td><td class="num">165 ~ 195</td></tr>
+                    <tr><td>GESP 7 级</td><td>复杂 DP / 图论 / 最短路 / MST</td><td class="num">195 ~ 225</td></tr>
+                    <tr><td>GESP 8 级</td><td>组合数学 / 树上算法 / 高级图论</td><td class="num">225 ~ 255+</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -523,20 +522,20 @@
                   <thead>
                     <tr>
                       <th>赛事与奖项</th>
-                      <th class="num">纯题目 RP</th>
+                      <th class="num">纯题目实力 RP</th>
                       <th class="num">含计分赛估算</th>
                     </tr>
                   </thead>
                   <tbody>
-                    <tr><td>CSP-J 三等奖</td><td class="num">120 ~ 182</td><td class="num">130 ~ 200</td></tr>
-                    <tr><td>CSP-J 二等奖</td><td class="num">182 ~ 203</td><td class="num">200 ~ 230</td></tr>
-                    <tr><td>CSP-J 一等奖</td><td class="num">203 ~ 224</td><td class="num">240 ~ 285</td></tr>
-                    <tr><td>CSP-S 三等奖</td><td class="num">210 ~ 226</td><td class="num">245 ~ 285</td></tr>
-                    <tr><td>CSP-S 二等奖</td><td class="num">226 ~ 243</td><td class="num">280 ~ 335</td></tr>
-                    <tr><td>CSP-S 一等奖</td><td class="num">243 ~ 265+</td><td class="num">325 ~ 400+</td></tr>
+                    <tr><td>CSP-J 三等奖</td><td class="num">75 ~ 115</td><td class="num">85 ~ 130</td></tr>
+                    <tr><td>CSP-J 二等奖</td><td class="num">115 ~ 150</td><td class="num">130 ~ 175</td></tr>
+                    <tr><td>CSP-J 一等奖</td><td class="num">150 ~ 190</td><td class="num">175 ~ 230</td></tr>
+                    <tr><td>CSP-S 三等奖</td><td class="num">165 ~ 200</td><td class="num">195 ~ 245</td></tr>
+                    <tr><td>CSP-S 二等奖</td><td class="num">200 ~ 235</td><td class="num">245 ~ 300</td></tr>
+                    <tr><td>CSP-S 一等奖</td><td class="num">235 ~ 275+</td><td class="num">300 ~ 380+</td></tr>
                   </tbody>
                 </table>
-                <p style="margin-top: 8px; font-size: 12px;">注：GESP 1~3 级各自设有满额区与对数缓坡缓冲带，仅靠狂刷低级题无法跨级进入高一档参考区间；挑战 G4+ 题目且总有效分超过 <code>174.6</code> 后进入全局对数衰减区，建议结合计分模拟赛检验高段位实战上限。</p>
+                <p style="margin-top: 8px; font-size: 12px;">注：按降序指数加权（<code>0.98ⁱ</code>）计算，各难度均有严格数学上限（G1 入门 &lt; 30、普及− &lt; 100、普及/提高− &lt; 150），无论题库如何扩容估分均不膨胀；建议高段位结合计分模拟赛检验实战上限。</p>
               </div>
             </div>
           </div>
@@ -578,7 +577,7 @@
                   </td>
                   <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}</td>
                   <td class="col--part"><span class="dtoj-rank__part">{{ row.problemRp }}</span></td>
-                  <td class="col--part"><span class="dtoj-rank__part">{{ row.joycodeRp }}</span></td>
+                  <td class="col--part"><span class="dtoj-rank__part" title="乐叮岛原始闯关分 {{ row.joycodeRp }}（柔和折算计入实力 RP +{{ row.joycodeStrengthRp }}，上限 12；商城月度活跃分按本月新增 100% 计入）">{{ row.joycodeRp }}</span></td>
                   <td class="col--part"><span class="dtoj-rank__part">{{ row.contestRp }}</span></td>
                   <td class="col--rp">
                     <span class="dtoj-rank__score">{{ row.now }}</span>

@@ -297,20 +297,20 @@
 
       <section class="shop-rule-banner" aria-label="冲榜计分说明">
         <div class="shop-rule-banner__head">
-          <h2 class="shop-rule-banner__title">冲榜计分说明：越级挑战涨分更快</h2>
-          <a class="shop-rule-banner__link" href="{{ url('dtoj_rank') }}">查看完整 RP 规则 →</a>
+          <h2 class="shop-rule-banner__title">冲榜计分说明：每月归零重新起跑，越级挑战涨分更快</h2>
+          <a class="shop-rule-banner__link" href="{{ url('dtoj_rank') }}">查看完整双轨 RP 规则 →</a>
         </div>
-        <p class="shop-rule-banner__intro">为了让积分真正反映编程实力、防止靠狂刷简单题拉大分差，题目按 <strong>难度与 GESP 级别</strong> 分车道独立计分：</p>
+        <p class="shop-rule-banner__intro">商城冲刺榜按<strong>「本月活跃分」</strong>排名，每月 1 日所有同学从 <code>0</code> 同场起跑，只统计本月新通过的题目、乐叮岛闯关（本月新增 100% 全额计入）与计分比赛：</p>
         <ul class="shop-rule-banner__list">
-          <li><strong>同级入门题刷满会减速</strong>：每个级别的入门题都有满额涨分区（如 1 级入门题约 30 道内 1:1 涨分）；刷超后继续刷同级入门题仍有一点点鼓励分，但会越涨越慢，单靠刷低级入门题无法跨进高一级分数段。</li>
-          <li><strong>换难度、升难度或做理论卷互不挤占</strong>：就算本级入门题已经刷满，再去挑战同级的<strong>普及−、提高题或理论真题卷</strong>都走独立赛道，立刻 1:1 拿满应得分数，不会被前面的入门题拖慢。</li>
-          <li><strong>跳级直接刷难题不吃亏</strong>：高段位同学完全不用回头刷 1 级、2 级简单题，直接做自己当前水平的难题就能拿满全额分数。</li>
+          <li><strong>老生新生同一条起跑线</strong>：无论之前做过多少题，每月 1 日满额额度都会重置，高段位老生不会被历史做题量拖慢本月涨幅。</li>
+          <li><strong>单月入门有充分试炼区，刷超会减速</strong>：单月内 1 级入门前 30 题 1:1 满额加分，刷超后继续刷同级入门题仍有鼓励分但会越涨越慢，避免靠狂刷低级水题霸榜。</li>
+          <li><strong>换难度、升难度或做理论卷互不挤占</strong>：本月入门题刷满后，去做普及−、提高题或理论真题卷都走独立赛道，立刻 1:1 拿满应得分数。</li>
         </ul>
       </section>
 
       <section class="dtoj-sheet dtoj-sheet-pad" aria-label="月度增量榜">
         <div class="shop-section-head">
-          <h2>月度 RP 增量榜</h2>
+          <h2>月度活跃冲刺榜</h2>
           <div class="shop-tabs" role="tablist">
             <button type="button" class="shop-tab is-active js-board-tab" data-board="curr">
               本月实时冲刺榜（Top 10 · {{ currMonthKey }}）
@@ -356,14 +356,14 @@
           {% if mySprint %}
           <div class="shop-sprint-hint">
             {% if mySprint.rank %}
-              你本月当前排名 <strong>第 {{ mySprint.rank }} 名</strong>（本月 RP 增量 <strong>+{{ mySprint.rpDelta }}</strong>）。
+              你本月当前排名 <strong>第 {{ mySprint.rank }} 名</strong>（本月活跃分 <strong>+{{ mySprint.rpDelta }}</strong>）。
               {% if mySprint.inAwardZone %}
                 已进入前 {{ mySprint.cutoffRank }} 名领奖区，继续保持！
               {% else %}
-                距离第 {{ mySprint.cutoffRank }} 名领奖线仅差 <strong>{{ mySprint.gapToCutoff }}</strong> RP，加油冲刺！
+                距离第 {{ mySprint.cutoffRank }} 名领奖线仅差 <strong>{{ mySprint.gapToCutoff }}</strong> 分，加油冲刺！
               {% endif %}
             {% else %}
-              你本月尚未产生 RP 增量，刷题或参加比赛即可登上本月冲刺榜（前 {{ mySprint.cutoffRank }} 名可免费领礼）。
+              你本月尚未产生活跃分，刷题、乐叮岛闯关或参加比赛即可登上本月冲刺榜（前 {{ mySprint.cutoffRank }} 名可免费领礼）。
             {% endif %}
           </div>
           {% endif %}
@@ -375,8 +375,8 @@
                 <tr>
                   <th>实时名次</th>
                   <th>同学</th>
-                  <th>本月 RP 增量</th>
-                  <th>当前总 RP</th>
+                  <th>本月活跃分</th>
+                  <th>当前实力 RP</th>
                   <th>预计档位</th>
                 </tr>
               </thead>

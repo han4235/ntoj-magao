@@ -452,6 +452,60 @@ export function calcCombinedProblemRaw(
     return sumTier(b.d1) + sumTier(b.d2) + sumTier(b.obj) + b.d3p;
 }
 
+/** 轨道一（实力 RP）：题目按单题基础分降序的指数衰减因子（Σ s_i · 0.98^i，等比级数上界 50·s，终身免疫题库扩容） */
+export const PROBLEM_STRENGTH_DECAY_FACTOR = 0.98;
+/** 乐叮岛闯关分计入总实力 RP 的柔和折算参数：≤4 1:1 计入，超出后按 4 + 8*(1 - e^{-(x-4)/8}) 柔和封顶 12 */
+export const JOYCODE_STRENGTH_FULL = 4;
+export const JOYCODE_STRENGTH_CAP = 12;
+
+/** 按单题基础分从高到低排序并以 0.98^i 指数衰减求和，计算轨道一「题目实力 RP」。 */
+export function calcProblemStrengthRpFromScores(scores: Iterable<number>): number {
+    const valid: number[] = [];
+    for (const raw of scores) {
+        if (Number.isFinite(raw) && raw > 0) valid.push(raw);
+    }
+    if (!valid.length) return 0;
+    valid.sort((a, b) => b - a);
+    let sum = 0;
+    let weight = 1;
+    for (const value of valid) {
+        sum += value * weight;
+        weight *= PROBLEM_STRENGTH_DECAY_FACTOR;
+    }
+    return sum;
+}
+
+/** 将乐叮岛原始闯关分柔和折算为计入总实力 RP 的分值（≤4 1:1，超出按柔和封顶渐近逼近 12；商城月度活跃分仍 100% 全额计入）。 */
+export function calcJoycodeStrengthRp(rawJoycode: number): number {
+    const val = Number(rawJoycode);
+    if (!Number.isFinite(val) || val <= 0) return 0;
+    if (val <= JOYCODE_STRENGTH_FULL) return val;
+    const headroom = JOYCODE_STRENGTH_CAP - JOYCODE_STRENGTH_FULL;
+    return JOYCODE_STRENGTH_FULL + headroom * (1 - Math.exp(-(val - JOYCODE_STRENGTH_FULL) / headroom));
+}
+
+export function calcCombinedProblemStrengthRp(
+    uid: number,
+    standardScores: ReadonlyMap<number, number>,
+    approvedScratchPids: ReadonlySet<number>,
+    problemMap: ReadonlyMap<number, ProblemRpEntry>,
+): number {
+    const pids = new Set<number>([...standardScores.keys(), ...approvedScratchPids]);
+    const scores: number[] = [];
+    for (const pid of pids) {
+        const pdoc = problemMap.get(pid);
+        if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
+        const fromScratch = approvedScratchPids.has(pid) ? 100 : 0;
+        const stdScore = standardScores.get(pid) || 0;
+        const fromStandard = stdScore > 0 && (pdoc.nAccept || 0) > 0 ? min(stdScore, 100) : 0;
+        const effectiveScore = max(fromStandard, fromScratch);
+        if (effectiveScore <= 0) continue;
+        const entryRaw = calcProblemEntryRaw(pdoc, effectiveScore);
+        if (entryRaw > 0) scores.push(entryRaw);
+    }
+    return calcProblemStrengthRpFromScores(scores);
+}
+
 export function calcCombinedProblemRp(
     uid: number,
     standardScores: ReadonlyMap<number, number>,
@@ -466,9 +520,10 @@ export function calcCombinedProblemRp(
 export function sumRpInfo(rpInfo: Record<string, unknown> | undefined | null): number {
     if (!rpInfo || typeof rpInfo !== 'object') return 0;
     let total = 0;
-    for (const value of Object.values(rpInfo)) {
+    for (const [key, value] of Object.entries(rpInfo)) {
         const n = Number(value);
-        if (Number.isFinite(n)) total += n;
+        if (!Number.isFinite(n)) continue;
+        total += key === 'joycode' ? calcJoycodeStrengthRp(n) : n;
     }
     return max(0, total);
 }

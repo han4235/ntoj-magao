@@ -8,15 +8,12 @@ import { Context } from '../context';
 import { Tdoc, Udoc } from '../interface';
 import rating from '../lib/rating';
 import {
-    addProblemEntryToBuckets,
-    calcCombinedProblemRp,
+    calcCombinedProblemStrengthRp,
     calcProblemEntryRaw,
-    calcProblemRpFromBuckets,
     calcProblemRpFromRaw,
-    createEmptyRpBuckets,
+    calcProblemStrengthRpFromScores,
     getProblemWeight,
     ProblemRpEntry,
-    RpBucketTotals,
     sumRpInfo,
 } from '../lib/rpMath';
 import { Logger } from '../logger';
@@ -59,15 +56,17 @@ export const RpTypes: Record<string, RpDef> = {
             }).toArray();
             if (problems.length) await report({ message: `Found ${problems.length} problems in ${domainIds[0]}` });
             const standardScored = new Map<string, number>();
-            const userBuckets = new Map<number, RpBucketTotals>();
-            const addUserRaw = (uid: number, pdoc: ProblemRpEntry, delta: number) => {
-                if (delta <= 0) return;
-                let buckets = userBuckets.get(uid);
-                if (!buckets) {
-                    buckets = createEmptyRpBuckets();
-                    userBuckets.set(uid, buckets);
+            // 按 uid -> (domainId:docId -> 单题基础分) 去重合并标准题与 Scratch 作品题，随后走轨道一降序 0.98^i 加权
+            const userProblemScores = new Map<number, Map<string, number>>();
+            const setUserProblemScore = (uid: number, key: string, entryRaw: number) => {
+                if (entryRaw <= 0) return;
+                let pidMap = userProblemScores.get(uid);
+                if (!pidMap) {
+                    pidMap = new Map<string, number>();
+                    userProblemScores.set(uid, pidMap);
                 }
-                addProblemEntryToBuckets(buckets, pdoc, delta);
+                const prev = pidMap.get(key) || 0;
+                if (entryRaw > prev) pidMap.set(key, entryRaw);
             };
             for (const pdoc of problems) {
                 const cursor = problem.getMultiStatus(
@@ -83,7 +82,8 @@ export const RpTypes: Record<string, RpDef> = {
                 while (psdoc = await cursor.next()) {
                     const effective = min(psdoc.score, 100);
                     const entryRaw = calcProblemEntryRaw(pdoc, effective);
-                    if (entryRaw > 0) addUserRaw(psdoc.uid, pdoc, entryRaw);
+                    const key = `${pdoc.domainId}:${pdoc.docId}`;
+                    if (entryRaw > 0) setUserProblemScore(psdoc.uid, key, entryRaw);
                     standardScored.set(`${pdoc.domainId}:${psdoc.uid}:${pdoc.docId}`, effective);
                 }
             }
@@ -113,11 +113,13 @@ export const RpTypes: Record<string, RpDef> = {
                     if (!pdoc || pdoc.owner === uid) continue;
                     const prevScore = standardScored.get(`${did}:${uid}:${pid}`) || 0;
                     if (prevScore >= 100) continue;
-                    const deltaRaw = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prevScore);
-                    if (deltaRaw > 0) addUserRaw(uid, pdoc, deltaRaw);
+                    const fullRaw = calcProblemEntryRaw(pdoc, 100);
+                    if (fullRaw > 0) setUserProblemScore(uid, `${did}:${pid}`, fullRaw);
                 }
             }
-            for (const [uid, buckets] of userBuckets) udict[uid] = calcProblemRpFromBuckets(buckets);
+            for (const [uid, pidMap] of userProblemScores) {
+                udict[uid] = calcProblemStrengthRpFromScores(pidMap.values());
+            }
         },
         hidden: false,
         base: 0,
@@ -304,7 +306,7 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
             docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1, config: 1,
         }).toArray();
         const pmap = new Map<number, ProblemRpEntry>(pdocs.map((pdoc) => [pdoc.docId!, pdoc]));
-        problemRp = calcCombinedProblemRp(uid, standardScores, approvedScratchPids, pmap);
+        problemRp = calcCombinedProblemStrengthRp(uid, standardScores, approvedScratchPids, pmap);
     }
     await syncUsersRpPart(domainId, 'problem', new Map([[uid, problemRp]]));
     return problemRp;
@@ -342,7 +344,7 @@ export function scheduleContestRp(domainId: string, delayMs = CONTEST_DEBOUNCE_M
 
 async function runInDomain(domainId: string, report: Report) {
     const results: Record<keyof typeof RpTypes, ND> = {};
-    const udict = Counter();
+    const userRpInfo = new Map<number, Record<string, number>>();
     await db.collection('domain.user').updateMany({ domainId }, { $set: { rpInfo: {} } });
     for (const type in RpTypes) {
         results[type] = new Proxy({}, { get: (self, key) => self[key] || RpTypes[type].base });
@@ -351,15 +353,21 @@ async function runInDomain(domainId: string, report: Report) {
         for (const uid in results[type]) {
             const udoc = await UserModel.getById(domainId, +uid);
             if (!udoc?.hasPriv(PRIV.PRIV_USER_PROFILE)) continue;
-            bulk.find({ domainId, uid: +uid }).updateOne({ $set: { [`rpInfo.${type}`]: results[type][uid] } });
-            udict[+uid] += results[type][uid];
+            const numUid = +uid;
+            bulk.find({ domainId, uid: numUid }).updateOne({ $set: { [`rpInfo.${type}`]: results[type][uid] } });
+            let info = userRpInfo.get(numUid);
+            if (!info) {
+                info = {};
+                userRpInfo.set(numUid, info);
+            }
+            info[type] = results[type][uid];
         }
         if (bulk.batches.length) await bulk.execute();
     }
     await domain.setMultiUserInDomain(domainId, {}, { rp: 0 });
     const bulk = db.collection('domain.user').initializeUnorderedBulkOp();
-    for (const uid in udict) {
-        bulk.find({ domainId, uid: +uid }).upsert().update({ $set: { rp: Math.max(0, udict[uid]) } });
+    for (const [uid, info] of userRpInfo) {
+        bulk.find({ domainId, uid }).upsert().update({ $set: { rp: sumRpInfo(info) } });
     }
     if (bulk.batches.length) await bulk.execute();
     await calcLevel(domainId, report);

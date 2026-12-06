@@ -4,7 +4,8 @@ import {
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
 import {
-    calcProblemEntryRaw, calcProblemRpFromRaw, formatRpChange, ProblemRpEntry, roundRpChange,
+    addProblemEntryToBuckets, calcProblemEntryRaw, calcProblemRpFromBuckets, createEmptyRpBuckets,
+    formatRpChange, ProblemRpEntry, roundRpChange, RpBucketTotals,
 } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 
@@ -40,13 +41,13 @@ async function computeHistoricalProblemRp(
         domainId,
         hidden: false,
     }).project<ProblemRpEntry>({
-        docId: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
+        docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
     }).toArray();
     const problem7 = new Map<number, number>();
     const problem30 = new Map<number, number>();
     if (!problems.length) return { problem7, problem30 };
 
-    const pmap = new Map<number, ProblemRpEntry>(problems.map((pdoc) => [pdoc.docId, pdoc]));
+    const pmap = new Map<number, ProblemRpEntry>(problems.map((pdoc) => [pdoc.docId!, pdoc]));
     const oid7End = ObjectId.createFromTime(Math.floor(cutoff7Ms / 1000) + 1);
     const oid30End = ObjectId.createFromTime(Math.floor(cutoff30Ms / 1000) + 1);
     const cutoff7Date = new Date(cutoff7Ms);
@@ -99,8 +100,17 @@ async function computeHistoricalProblemRp(
         if (sc > 0) currentStatusScore.set(`${st.uid}:${st.docId}`, sc);
     }
 
-    const raw7 = new Map<number, number>();
-    const raw30 = new Map<number, number>();
+    const buckets7 = new Map<number, RpBucketTotals>();
+    const buckets30 = new Map<number, RpBucketTotals>();
+    const addBucketDelta = (map: Map<number, RpBucketTotals>, uid: number, pdoc: ProblemRpEntry, delta: number) => {
+        if (delta <= 0) return;
+        let b = map.get(uid);
+        if (!b) {
+            b = createEmptyRpBuckets();
+            map.set(uid, b);
+        }
+        addProblemEntryToBuckets(b, pdoc, delta);
+    };
     const stdScore7 = new Map<string, number>();
     const stdScore30 = new Map<string, number>();
     for (const row of rows) {
@@ -114,12 +124,12 @@ async function computeHistoricalProblemRp(
         const s30 = Math.min(row.score30, cap);
         if (s7 > 0) {
             const delta = calcProblemEntryRaw(pdoc, s7);
-            if (delta > 0) raw7.set(uid, (raw7.get(uid) ?? 0) + delta);
+            if (delta > 0) addBucketDelta(buckets7, uid, pdoc, delta);
             stdScore7.set(key, s7);
         }
         if (s30 > 0) {
             const delta = calcProblemEntryRaw(pdoc, s30);
-            if (delta > 0) raw30.set(uid, (raw30.get(uid) ?? 0) + delta);
+            if (delta > 0) addBucketDelta(buckets30, uid, pdoc, delta);
             stdScore30.set(key, s30);
         }
     }
@@ -131,16 +141,16 @@ async function computeHistoricalProblemRp(
         if (row.has7 > 0) {
             const prev = stdScore7.get(key) || 0;
             const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
-            if (diff > 0) raw7.set(uid, (raw7.get(uid) ?? 0) + diff);
+            if (diff > 0) addBucketDelta(buckets7, uid, pdoc, diff);
         }
         if (row.has30 > 0) {
             const prev = stdScore30.get(key) || 0;
             const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
-            if (diff > 0) raw30.set(uid, (raw30.get(uid) ?? 0) + diff);
+            if (diff > 0) addBucketDelta(buckets30, uid, pdoc, diff);
         }
     }
-    for (const [uid, raw] of raw7) problem7.set(uid, calcProblemRpFromRaw(raw));
-    for (const [uid, raw] of raw30) problem30.set(uid, calcProblemRpFromRaw(raw));
+    for (const [uid, b] of buckets7) problem7.set(uid, calcProblemRpFromBuckets(b));
+    for (const [uid, b] of buckets30) problem30.set(uid, calcProblemRpFromBuckets(b));
     return { problem7, problem30 };
 }
 

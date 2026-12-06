@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+    applyLogSoftTail,
     calcCombinedProblemRaw,
+    calcCombinedProblemRp,
+    calcEffectiveRawFromBuckets,
     calcProblemEntryRaw,
+    calcProblemRpFromBuckets,
     calcProblemRpFromRaw,
     formatRpChange,
     getObjectiveMaxRaw,
@@ -10,6 +14,7 @@ import {
     parseObjectiveQuestionCount,
     ProblemRpEntry,
     resolveJoycodeBaseline,
+    resolveProblemRpBucket,
     roundRpChange,
     sumRpInfo,
 } from 'hydrooj/src/lib/rpMath';
@@ -77,7 +82,7 @@ describe('realtime RP helpers', () => {
 
     it('merges approved Scratch artworks with standard problem scores without double counting', () => {
         const pmap = new Map<number, ProblemRpEntry>([
-            [101, { docId: 101, owner: 1, difficulty: 1, nAccept: 0, hidden: false }], // Scratch 启蒙 (+1)
+            [101, { docId: 101, owner: 1, difficulty: 1, nAccept: 0, hidden: false }], // Scratch 启蒙 (+0.6)
             [102, { docId: 102, owner: 1, difficulty: 4, nAccept: 0, hidden: false }], // Scratch 进阶 (+4)
             [103, { docId: 103, owner: 2, difficulty: 5, nAccept: 0, hidden: false }], // 自出题，不计分
             [104, { docId: 104, owner: 1, difficulty: 3, nAccept: 10, hidden: false }], // 标准题 60 分 + Scratch 通过 -> 取 100 (+3)
@@ -90,8 +95,8 @@ describe('realtime RP helpers', () => {
         ]);
         const approvedScratch = new Set<number>([101, 102, 103, 104, 105]);
         const raw = calcCombinedProblemRaw(2, standardScores, approvedScratch, pmap);
-        // 101(+1) + 102(+4) + 104(+3) + 106(+5) = 13
-        assert.equal(raw, 13);
+        // 101(+0.6) + 102(+4) + 104(+3) + 106(+5) = 12.6
+        assert.ok(Math.abs(raw - 12.6) < 1e-12);
     });
 
     it('parses objective question count from object, JSON string, and YAML string', () => {
@@ -217,5 +222,71 @@ describe('realtime RP helpers', () => {
         const raw = calcCombinedProblemRaw(2, standardScores, approvedScratch, pmap);
         // 4 + 2 + 0 + 0 + 0.8 + 0 + 2.0 = 8.8
         assert.ok(Math.abs(raw - 8.8) < 1e-12);
+    });
+
+    it('resolves GESP tier buckets and refined difficulty=1 base weights accurately', () => {
+        // 显式 GESP 标签与章节映射
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['GESP一级'] }), 1);
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['变量与算术运算'] }), 1);
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['嵌套循环'] }), 2);
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['一维数组'] }), 3);
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['二维数组'] }), 4);
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['线段树基础'] }), 4);
+        // 标题与 GESP 理论卷题号
+        assert.equal(resolveProblemRpBucket({ difficulty: 2, title: 'GESP202509三级客观题' }), 3);
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, pid: 'G2T01PAPER' }), 2);
+        // 无 GESP 标签按难度兜底（Scratch d3 归 3 桶，普通编程 d3 归 4 桶）
+        assert.equal(resolveProblemRpBucket({ difficulty: 1, tag: ['Python基础'] }), 1);
+        assert.equal(resolveProblemRpBucket({ difficulty: 2, tag: ['模拟'] }), 2);
+        assert.equal(resolveProblemRpBucket({ difficulty: 3, tag: ['贪心'] }), 4);
+        assert.equal(resolveProblemRpBucket({ difficulty: 3, pid: 'SCPROG001', tag: ['Scratch'] }), 3);
+        assert.equal(resolveProblemRpBucket({ difficulty: 4, pid: 'SCPROG002', tag: ['Scratch'] }), 4);
+
+        // 入门题（difficulty=1）按 GESP 级别细化基础分
+        assert.ok(Math.abs(calcProblemEntryRaw({ difficulty: 1, tag: ['GESP一级'] }, 100) - 0.6) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw({ difficulty: 1, tag: ['GESP二级'] }, 100) - 0.8) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw({ difficulty: 1, tag: ['GESP三级'] }, 100) - 1.0) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw({ difficulty: 1, tag: ['GESP四级'] }, 100) - 1.2) < 1e-12);
+        // 普及− 及以上仍按 2~7 计分
+        assert.equal(calcProblemEntryRaw({ difficulty: 2, tag: ['GESP二级'] }, 100), 2);
+        assert.equal(calcProblemEntryRaw({ difficulty: 3, tag: ['GESP五级'] }, 100), 3);
+    });
+
+    it('applies nested cumulative logarithmic soft-tail buffers without penalizing jump-level students', () => {
+        // 满额区内 1:1 计分
+        assert.equal(applyLogSoftTail(18, 18, 8), 18);
+        assert.equal(calcProblemRpFromBuckets({ 1: 18 }), 18);
+
+        // G1 狂刷 52 题（raw = 31.2）→ 约 25.8（处于 G1 15~30）
+        const g1_52 = calcProblemRpFromBuckets({ 1: 52 * 0.6 });
+        assert.ok(g1_52 > 25 && g1_52 < 26.5);
+
+        // G1 刷穿全站 269 题（raw = 161.4）→ 允许适度超分（>30），但绝不跨进 G2 下限 45
+        const g1_all = calcProblemRpFromBuckets({ 1: 269 * 0.6 });
+        assert.ok(g1_all > 38 && g1_all < 45);
+
+        // G1+G2 刷穿 → 绝不跨进 G3 下限 90
+        const g12_all = calcProblemRpFromBuckets({ 1: 161.4, 2: 200 });
+        assert.ok(g12_all > 80 && g12_all < 90);
+
+        // G1+G2+G3 刷穿 → 绝不跨进 G4 下限 170
+        const g123_all = calcProblemRpFromBuckets({ 1: 161.4, 2: 200, 3: 400 });
+        assert.ok(g123_all > 150 && g123_all < 170);
+
+        // 跳级学生（0 道 G1/G2，直接刷 G3 到 100）→ 无需回头刷低级题，100% 满额拿到 100
+        assert.equal(calcProblemRpFromBuckets({ 3: 100 }), 100);
+
+        // 严格单调递增：即使在超额区多刷一题也始终有正增量
+        assert.ok(calcEffectiveRawFromBuckets({ 1: 50 }) < calcEffectiveRawFromBuckets({ 1: 50.6 }));
+
+        // calcCombinedProblemRp 端到端验证：50 道 G1 入门（raw=30）落入对数缓坡而非 50 分
+        const pmap = new Map<number, ProblemRpEntry>();
+        const scores = new Map<number, number>();
+        for (let i = 1; i <= 50; i++) {
+            pmap.set(i, { docId: i, owner: 1, difficulty: 1, nAccept: 10, hidden: false, tag: ['GESP一级'] });
+            scores.set(i, 100);
+        }
+        const g1Rp = calcCombinedProblemRp(2, scores, new Set(), pmap);
+        assert.ok(g1Rp > 24 && g1Rp < 26);
     });
 });

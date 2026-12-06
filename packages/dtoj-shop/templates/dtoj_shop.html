@@ -399,7 +399,7 @@
           {% if tier.items.length %}
           <div class="shop-grid" data-tier-grid="{{ tier.id }}">
             {% for item in tier.items %}
-            <article class="shop-card" data-cat="{{ item.category }}" data-dedup="{{ item.dedupKey }}" data-item-id="{{ item._id }}" data-tier-id="{{ tier.id }}">
+            <article class="shop-card" data-cat="{{ item.category }}" data-cat-rank="{{ item.categoryRank }}" data-new-time="{{ item.createdMs if item.isNew else 0 }}" data-pinned="{{ '1' if item.pinned else '0' }}" data-dedup="{{ item.dedupKey }}" data-item-id="{{ item._id }}" data-tier-id="{{ tier.id }}">
               <div class="shop-card__media">
                 <img class="shop-card__img" src="{{ item.image }}" alt="{{ item.title }}" loading="lazy" referrerpolicy="no-referrer">
                 <div class="shop-card__badges">
@@ -790,9 +790,13 @@
           existingBadge.remove();
         }
         var grid = card.parentElement;
-        if (pinned && grid) {
-          grid.insertBefore(card, grid.firstElementChild);
-        }
+        card.dataset.pinned = pinned ? '1' : '0';
+        Array.from(grid.querySelectorAll('.shop-card')).sort(function (a, b) {
+          return Number(a.dataset.catRank) - Number(b.dataset.catRank)
+            || Number(Boolean(Number(b.dataset.newTime))) - Number(Boolean(Number(a.dataset.newTime)))
+            || Number(b.dataset.pinned) - Number(a.dataset.pinned)
+            || Number(b.dataset.newTime) - Number(a.dataset.newTime);
+        }).forEach(function (item) { grid.appendChild(item); });
         var st = tierState[tierId] || { cat: '', page: 1 };
         applyCategoryFilter(tierId, st.cat, st.page);
       }).catch(function () {

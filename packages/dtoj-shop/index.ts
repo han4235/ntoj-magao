@@ -305,6 +305,7 @@ class DtojShopHandler extends DtojPageHandler {
                         category: it.category,
                         pinned: it.pinned,
                         isNew: createdMs > newCutoffMs,
+                        createdMs,
                         salesText: showPriceInfo ? formatSales(it.sales) : '',
                         dedupKey: it.externalId || (showPriceInfo ? it.link : '') || it.title || String(it._id),
                     };
@@ -315,12 +316,20 @@ class DtojShopHandler extends DtojPageHandler {
             const catSet = new Set<string>();
             for (const c of tier.categories) if (c && populatedCats.has(c)) catSet.add(c);
             for (const c of populatedCats) catSet.add(c);
+            const categoryRanks = new Map([...catSet].map((name, rank) => [name, rank]));
+            const orderedItems = tierItems.map((item) => ({
+                ...item,
+                categoryRank: categoryRanks.get(item.category) ?? categoryRanks.size,
+            })).sort((a, b) => a.categoryRank - b.categoryRank
+                || Number(b.isNew) - Number(a.isNew)
+                || Number(b.pinned) - Number(a.pinned)
+                || (a.isNew ? b.createdMs - a.createdMs : 0));
             const exactAward = displayAwards.find((a) => a.tierId === tier.id);
             const fallbackAward = displayAwards.find((a) =>
                 getEligibleTierIds(config.tiers, a.tierId).includes(tier.id));
             return {
                 ...tier,
-                items: tierItems,
+                items: orderedItems,
                 uniqueCount,
                 hasNew: newCats.size > 0,
                 filterCategories: [...catSet].map((name) => ({ name, isNew: newCats.has(name) })),

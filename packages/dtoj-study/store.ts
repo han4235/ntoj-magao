@@ -37,6 +37,7 @@ import {
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
+    formatObjectiveStemMarkdown,
     inferProblemLanguageTrack,
     isNoiseFreeProgrammingFailure,
     isNoiseKnowledgeTag,
@@ -2672,6 +2673,16 @@ export async function getMistakeDetailView(
             }
         }
         if (!markdown) markdown = doc.questionPreview || '';
+        const additionalFileNames = Array.isArray(pdoc?.additional_file)
+            ? pdoc.additional_file.map((f: any) => String(f?.name || '')).filter(Boolean)
+            : [];
+        const fileBaseUrl = pdoc && additionalFileNames.length
+            ? `${viewerHandler.url('problem_detail', { pid: pdoc.pid || pdoc.docId }).replace(/\/+$/, '')}/file`
+            : '';
+        markdown = formatObjectiveStemMarkdown(markdown, {
+            fileBaseUrl,
+            additionalFileNames,
+        });
         const fallbackCorrect = Object.hasOwn(parsedCfg.answers, resolvedKey)
             ? formatObjectiveAnswer(parsedCfg.answers[resolvedKey])
             : '';

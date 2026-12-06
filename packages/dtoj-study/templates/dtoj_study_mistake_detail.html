@@ -1,6 +1,8 @@
 {% extends "partials/study_shell.html" %}
 
 {% block study_content %}
+<script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
+<script defer src="/static/scratchblocks/solution.js?v=5"></script>
 <style>
   .study-badge--lang-cpp { background: #e8f1fb; color: #1d4ed8; }
   .study-badge--lang-python { background: #e6f7ef; color: #047857; }
@@ -336,7 +338,7 @@
         {% endif %}
       </div>
 
-      <div class="study-objective-stem">{{ detail.objectiveDetail.markdown or card.questionPreview or '（暂无题干文本，可点击右上角查看原试卷）' }}</div>
+      <div class="study-objective-stem study-md richmedia" data-scratch-feedback>{{ (detail.objectiveDetail.markdown or card.questionPreview or '（暂无题干文本，可点击右上角查看原试卷）') | markdown | safe }}</div>
 
       <div class="study-answer-compare">
         <div class="study-answer-box study-answer-box--wrong">
@@ -531,7 +533,7 @@
             </div>
             <span class="study-note-item__time">{{ rev.sentAtText }}</span>
           </div>
-          <div class="study-note-item__body">{{ rev.feedback }}</div>
+          <div class="study-md richmedia study-note-item__md" data-scratch-feedback>{{ (rev.feedback or '') | markdown | safe }}</div>
         </article>
         {% endfor %}
       </div>
@@ -640,7 +642,7 @@
             <span class="study-note-item__author">{{ note.name or '授课教师' }}</span>
             <span class="study-note-item__time">{{ note.createdAtText }}</span>
           </div>
-          <div class="study-note-item__body">{{ note.content }}</div>
+          <div class="study-md richmedia study-note-item__md" data-scratch-feedback>{{ (note.content or '') | markdown | safe }}</div>
         </article>
         {% endfor %}
       </div>

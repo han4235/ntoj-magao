@@ -2018,3 +2018,52 @@ export function parseBackfillDateRange(input: {
     const fromLabel = formatUtc8Ymd(startMs);
     return { startMs, endMs: now, fromLabel, toLabel };
 }
+
+/**
+ * 清理理论客观题题干 Markdown，便于在错题详情页以只读 Markdown 正确渲染：
+ * - 将题面附件引用 `file://...` 解析为目标题目文件 URL（跳过围栏代码块）
+ * - 移除 `{{ select(...) }}` / `{{ multiselect(...) }}` / `{{ dropdown(...) }}` 交互表单标记
+ * - 将 `{{ input(...) }}` / `{{ textarea(...) }}` 占位符转换为可读的填空下划线
+ */
+export function formatObjectiveStemMarkdown(
+    markdown: string,
+    options?: { fileBaseUrl?: string, additionalFileNames?: string[] },
+): string {
+    const raw = String(markdown || '').replace(/\r\n?/g, '\n');
+    if (!raw.trim()) return '';
+
+    const fileBaseUrl = String(options?.fileBaseUrl || '').replace(/\/+$/, '');
+    const fileSet = new Set(
+        (options?.additionalFileNames || []).map((name) => String(name || '')).filter(Boolean),
+    );
+
+    const transformSegment = (segment: string): string => {
+        let out = segment;
+        if (fileBaseUrl && fileSet.size > 0) {
+            out = out.replace(/file:\/\/([^ \n)\\"]+)/g, (full, fileinfo: string) => {
+                let filename = fileinfo.split('?')[0];
+                try {
+                    filename = decodeURIComponent(filename);
+                } catch {
+                    // keep raw filename when percent-decoding fails
+                }
+                if (!fileSet.has(filename)) return full;
+                return `${fileBaseUrl}/${fileinfo}`;
+            });
+        }
+        out = out
+            .replace(/^[ \t]*\{\{\s*(?:select|multiselect|dropdown)\(\d+(?:-\d+)?\)(?:\[[^\]]*\])?\s*\}\}[ \t]*$/gm, '')
+            .replace(/\{\{\s*(?:select|multiselect|dropdown)\(\d+(?:-\d+)?\)(?:\[[^\]]*\])?\s*\}\}/g, '')
+            .replace(/\{\{\s*(?:input|textarea)\(\d+(?:-\d+)?\)(?:\[[^\]]*\])?\s*\}\}/g, '______');
+        return out;
+    };
+
+    const parts = raw.split(/(```[\s\S]*?```)/g);
+    const cleaned = parts
+        .map((part, idx) => (idx % 2 === 1 ? part : transformSegment(part)))
+        .join('')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+
+    return cleaned;
+}

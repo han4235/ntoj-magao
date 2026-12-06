@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { STATUS } from '@hydrooj/common';
 import {
@@ -27,6 +29,7 @@ import {
     formatCleanProblemTitle,
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
+    formatObjectiveStemMarkdown,
     groupMistakes,
     inferLanguageTrackFromRecordLang,
     inferProblemLanguageTrack,
@@ -1746,5 +1749,59 @@ describe('parseBackfillDateRange', () => {
         assert.equal(parseBackfillDateRange({ days: 'abc', nowMs }), null);
         // 均未传
         assert.equal(parseBackfillDateRange({ nowMs }), null);
+    });
+});
+
+describe('formatObjectiveStemMarkdown & mistake detail markdown rendering', () => {
+    it('strips interactive objective markers, resolves file:// attachments, and preserves fenced code blocks', () => {
+        const raw = [
+            '### 第 1 题',
+            '',
+            '观察下图并填空：值为 {{ input(1-1) }}。',
+            '![示意图](file://fig%201.png?v=2) ![未知图](file://missing.png)',
+            '',
+            '```cpp',
+            '// {{ select(1) }} and file://fig%201.png should stay untouched',
+            'int x = 1;',
+            '```',
+            '',
+            '{{ select(1) }}',
+            '- A. 1',
+            '- B. 2',
+            '{{ multiselect(2-1)[A,B] }}',
+        ].join('\n');
+
+        const cleaned = formatObjectiveStemMarkdown(raw, {
+            fileBaseUrl: '/d/test/p/P1001/file/',
+            additionalFileNames: ['fig 1.png'],
+        });
+
+        assert.ok(cleaned.includes('值为 ______。'));
+        assert.ok(cleaned.includes('![示意图](/d/test/p/P1001/file/fig%201.png?v=2)'));
+        assert.ok(cleaned.includes('![未知图](file://missing.png)'));
+        assert.ok(cleaned.includes('// {{ select(1) }} and file://fig%201.png should stay untouched'));
+        assert.ok(!cleaned.includes('\n{{ select(1) }}'));
+        assert.ok(!cleaned.includes('{{ multiselect(2-1)[A,B] }}'));
+        assert.ok(cleaned.includes('- A. 1\n- B. 2'));
+    });
+
+    it('renders homework reviews, teacher notes, and objective stems as richmedia Markdown in mistake detail template', () => {
+        const tpl = fs.readFileSync(
+            path.join(__dirname, 'templates/dtoj_study_mistake_detail.html'),
+            'utf8',
+        );
+        assert.match(tpl, /\/static\/scratchblocks\/solution\.js/);
+        assert.match(
+            tpl,
+            /class="study-md richmedia study-note-item__md" data-scratch-feedback>\{\{\s*\(rev\.feedback or ''\)\s*\|\s*markdown\s*\|\s*safe\s*\}\}/,
+        );
+        assert.match(
+            tpl,
+            /class="study-md richmedia study-note-item__md" data-scratch-feedback>\{\{\s*\(note\.content or ''\)\s*\|\s*markdown\s*\|\s*safe\s*\}\}/,
+        );
+        assert.match(
+            tpl,
+            /class="study-objective-stem study-md richmedia" data-scratch-feedback>\{\{[\s\S]*detail\.objectiveDetail\.markdown[\s\S]*\|\s*markdown\s*\|\s*safe\s*\}\}/,
+        );
     });
 });

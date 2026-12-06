@@ -1,10 +1,16 @@
-import type { GespLevelKey } from '../hydrooj/src/lib/gespChapterLevel';
-export {
+import {
     chapterGespLevel,
     chapterGespLevelMap,
     pythonChapterGespLevelMap,
     type GespLevelKey,
 } from '../hydrooj/src/lib/gespChapterLevel';
+
+export {
+    chapterGespLevel,
+    chapterGespLevelMap,
+    pythonChapterGespLevelMap,
+    type GespLevelKey,
+};
 
 export const directions = ['CSP-X', 'CSP-J', 'CSP-S', 'NOIP', '省选', 'NOI', 'GESP', '其他'];
 export const courseKinds = ['基础入门', '算法专题', '真题训练', '集训', '日常'];

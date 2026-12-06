@@ -37,6 +37,28 @@
   .shop-award-item__meta strong { color: #92400e; }
   .shop-award-item__exp { font-size: 12px; color: #92400e; margin-top: 2px; }
 
+  .shop-rule-banner {
+    background: linear-gradient(135deg, #f8fbff 0%, #eef5ff 100%);
+    border: 1px solid #cfe0fc; border-radius: 16px; padding: 16px 20px;
+    display: flex; flex-direction: column; gap: 8px; color: #1e3a8a;
+  }
+  .shop-rule-banner__head {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+  }
+  .shop-rule-banner__title {
+    margin: 0; font-size: 15px; font-weight: 800; color: #1e3a8a;
+  }
+  .shop-rule-banner__link, a.shop-rule-banner__link, a.shop-rule-banner__link:visited {
+    font-size: 12px; font-weight: 700; color: #2563eb !important; text-decoration: none; white-space: nowrap;
+  }
+  .shop-rule-banner__link:hover { text-decoration: underline; color: #1d4ed8 !important; }
+  .shop-rule-banner__intro { margin: 0; font-size: 13px; line-height: 1.6; color: #334155; }
+  .shop-rule-banner__list {
+    margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px;
+    font-size: 13px; line-height: 1.65; color: #334155;
+  }
+  .shop-rule-banner__list strong { color: #1e3a8a; }
+
   .shop-section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
   .shop-section-head h2 { margin: 0; font-size: 18px; font-weight: 700; color: var(--ink); }
   .shop-tabs { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -272,6 +294,19 @@
         {% endfor %}
       </section>
       {% endif %}
+
+      <section class="shop-rule-banner" aria-label="冲榜计分说明">
+        <div class="shop-rule-banner__head">
+          <h2 class="shop-rule-banner__title">冲榜计分说明：越级挑战涨分更快</h2>
+          <a class="shop-rule-banner__link" href="{{ url('ranking') }}">查看完整 RP 规则 →</a>
+        </div>
+        <p class="shop-rule-banner__intro">为了让积分真正反映编程实力、防止靠狂刷简单题拉大分差，题目按 <strong>GESP 级别</strong> 分段计分：</p>
+        <ul class="shop-rule-banner__list">
+          <li><strong>同级刷满会减速</strong>：每个级别都有满额涨分区（如 1 级基础题约 30 道内 1:1 涨分）；刷超后继续刷同级题仍有一点点鼓励分，但会越涨越慢，单靠刷低级题无法跨进高一级分数段。</li>
+          <li><strong>向上挑战立刻全额涨分</strong>：当前级别练扎实后，去挑战下一级或更高难度的题，马上恢复满额加分，而且难度越高单题分值也越高。</li>
+          <li><strong>跳级直接刷难题不吃亏</strong>：高段位同学完全不用回头刷 1 级、2 级简单题，直接做自己当前水平的题就能拿满全额分数。</li>
+        </ul>
+      </section>
 
       <section class="dtoj-sheet dtoj-sheet-pad" aria-label="月度增量榜">
         <div class="shop-section-head">

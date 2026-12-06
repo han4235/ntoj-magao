@@ -3911,9 +3911,11 @@
         if (filters.dataset.tab) params.set('tab', filters.dataset.tab);
         if (filters.dataset.group) params.set('group', filters.dataset.group);
         if (filters.dataset.search) params.set('q', filters.dataset.search);
-        sessionStorage.setItem(storageKey, params.toString());
+        const serialized = params.toString();
+        sessionStorage.setItem(storageKey, serialized);
+        localStorage.setItem(storageKey, serialized);
       } else {
-        const saved = sessionStorage.getItem(storageKey);
+        const saved = sessionStorage.getItem(storageKey) || localStorage.getItem(storageKey);
         if (saved) {
           const target = new URL(teacherPath, window.location.origin);
           target.search = saved;

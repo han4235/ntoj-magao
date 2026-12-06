@@ -1848,4 +1848,13 @@ describe('formatObjectiveStemMarkdown & mistake detail markdown rendering', () =
             { studentAnswer: '', correctAnswer: 'A', hasWrongAnswer: false },
         );
     });
+
+    it('persists teacher workbench return filters in localStorage for cross-tab navigation', () => {
+        const shellTpl = fs.readFileSync(
+            path.join(__dirname, 'templates/partials/study_shell.html'),
+            'utf8',
+        );
+        assert.match(shellTpl, /localStorage\.setItem\(storageKey,\s*serialized\)/);
+        assert.match(shellTpl, /sessionStorage\.getItem\(storageKey\)\s*\|\|\s*localStorage\.getItem\(storageKey\)/);
+    });
 });

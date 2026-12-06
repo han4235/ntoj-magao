@@ -50,6 +50,7 @@ import {
     parseObjectiveConfig,
     pickHigherPriorityMistakeSource,
     resolveMistakeLanguageTrack,
+    resolveObjectiveAnswerComparison,
     resolveObjectiveSubMistakeStates,
     resolveRecordMistakeSource,
     resolveTeacherGroupScope,
@@ -1688,6 +1689,8 @@ export async function toggleManualMistake(
 
     const meta = extractProblemMeta(pdoc);
     const rdoc = opts?.rid ? await RecordModel.get(domainId, opts.rid) : null;
+    const isWrongRecord = !!rdoc && rdoc.status !== STATUS.STATUS_ACCEPTED;
+    const isAcRecord = !!rdoc && rdoc.status === STATUS.STATUS_ACCEPTED;
     const newDoc: StudyMistakeDoc = {
         _id: new ObjectId(),
         domainId,
@@ -1697,13 +1700,14 @@ export async function toggleManualMistake(
         pid,
         ...(subKey ? { subKey } : {}),
         source: 'manual',
-        status: 'unmastered',
+        status: isAcRecord ? 'consolidating' : 'unmastered',
         archived: false,
-        wrongCount: 1,
+        wrongCount: isWrongRecord ? 1 : 0,
         relapseCount: 0,
         ...(typeof rdoc?.status === 'number' ? { lastStatus: rdoc.status } : {}),
-        ...(opts?.rid ? { firstWrongRid: opts.rid, lastWrongRid: opts.rid } : {}),
-        ...(kind === 'code' && opts?.rid ? { lastWrongLang: String(rdoc?.lang || '').trim() } : {}),
+        ...(isWrongRecord && opts?.rid ? { firstWrongRid: opts.rid, lastWrongRid: opts.rid } : {}),
+        ...(isAcRecord && opts?.rid ? { fixAcRid: opts.rid, fixedAt: rdoc.judgeAt || rdoc._id.getTimestamp() } : {}),
+        ...(kind === 'code' && isWrongRecord && opts?.rid ? { lastWrongLang: String(rdoc?.lang || '').trim() } : {}),
         errorReasons: [],
         folders: [],
         studentNote: '',
@@ -2601,6 +2605,9 @@ export async function getMistakeDetailView(
     }
 
     const card = buildMistakeCardView(doc, combinedPdict, viewerHandler, uidQuery, doc.lastWrongLang);
+    if (doc.source === 'manual' && !doc.wrongAnswer && (!wrongRdoc || wrongRdoc.status === STATUS.STATUS_ACCEPTED)) {
+        card.wrongCount = 0;
+    }
     const wrongRecord = wrongRdoc
         ? {
             rid: wrongRdoc._id.toHexString(),
@@ -2686,12 +2693,20 @@ export async function getMistakeDetailView(
         const fallbackCorrect = Object.hasOwn(parsedCfg.answers, resolvedKey)
             ? formatObjectiveAnswer(parsedCfg.answers[resolvedKey])
             : '';
+        const answerCompare = resolveObjectiveAnswerComparison({
+            studentAnswer: doc.wrongAnswer || extractedStudentAnswer || '',
+            correctAnswer: doc.correctAnswer || extractedCorrectAnswer || fallbackCorrect,
+            source: doc.source,
+            wrongRecordStatus: wrongRdoc?.status,
+            hasRecordedWrongAnswer: Boolean(doc.wrongAnswer),
+        });
         objectiveDetail = {
             questionNumber,
             answerKey: resolvedKey,
             markdown,
-            studentAnswer: doc.wrongAnswer || extractedStudentAnswer || '',
-            correctAnswer: doc.correctAnswer || extractedCorrectAnswer || fallbackCorrect,
+            studentAnswer: answerCompare.studentAnswer,
+            correctAnswer: answerCompare.correctAnswer,
+            hasWrongAnswer: answerCompare.hasWrongAnswer,
         };
     }
 

@@ -2067,3 +2067,26 @@ export function formatObjectiveStemMarkdown(
 
     return cleaned;
 }
+
+/**
+ * 判定客观题错题详情中的作答对比展示：
+ * - 若来源为手动收录且无真实错选记录，或提取到的作答与标准答案一致（如已 AC 题被手动收录），
+ *   则标记 `hasWrongAnswer: false`，前端以中性样式展示，避免把正确答案标红成「你的错选答案」。
+ */
+export function resolveObjectiveAnswerComparison(params: {
+    studentAnswer?: string | null;
+    correctAnswer?: string | null;
+    source?: string | null;
+    wrongRecordStatus?: number;
+    hasRecordedWrongAnswer?: boolean;
+}): { studentAnswer: string; correctAnswer: string; hasWrongAnswer: boolean } {
+    const studentAnswer = String(params.studentAnswer || '').trim();
+    const correctAnswer = String(params.correctAnswer || '').trim();
+    const normalizedStudent = studentAnswer.toUpperCase();
+    const normalizedCorrect = correctAnswer.toUpperCase();
+    const sameAsCorrect = Boolean(normalizedStudent && normalizedCorrect && normalizedStudent === normalizedCorrect);
+    const fromAcOnly = params.wrongRecordStatus === STATUS.STATUS_ACCEPTED && !params.hasRecordedWrongAnswer;
+    const manualWithoutSubmission = params.source === 'manual' && !studentAnswer && params.wrongRecordStatus === undefined;
+    const hasWrongAnswer = !sameAsCorrect && !fromAcOnly && !manualWithoutSubmission;
+    return { studentAnswer, correctAnswer, hasWrongAnswer };
+}

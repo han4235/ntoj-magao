@@ -346,6 +346,7 @@ export interface MistakeDetailView {
         markdown: string;
         studentAnswer: string;
         correctAnswer: string;
+        hasWrongAnswer: boolean;
     } | null;
     homeworkReviews: HomeworkReviewSummary[];
     consolidationProblems: ConsolidationProblemCard[];

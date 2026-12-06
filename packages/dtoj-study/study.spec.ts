@@ -30,6 +30,7 @@ import {
     formatCleanQuestionPreview,
     formatObjectiveAnswer,
     formatObjectiveStemMarkdown,
+    resolveObjectiveAnswerComparison,
     groupMistakes,
     inferLanguageTrackFromRecordLang,
     inferProblemLanguageTrack,
@@ -1802,6 +1803,49 @@ describe('formatObjectiveStemMarkdown & mistake detail markdown rendering', () =
         assert.match(
             tpl,
             /class="study-objective-stem study-md richmedia" data-scratch-feedback>\{\{[\s\S]*detail\.objectiveDetail\.markdown[\s\S]*\|\s*markdown\s*\|\s*safe\s*\}\}/,
+        );
+    });
+
+    it('marks manual-collected AC objective answers as neutral instead of wrong', () => {
+        assert.deepEqual(
+            resolveObjectiveAnswerComparison({
+                studentAnswer: 'A',
+                correctAnswer: 'A',
+                source: 'manual',
+                wrongRecordStatus: STATUS.STATUS_ACCEPTED,
+                hasRecordedWrongAnswer: false,
+            }),
+            { studentAnswer: 'A', correctAnswer: 'A', hasWrongAnswer: false },
+        );
+        assert.deepEqual(
+            resolveObjectiveAnswerComparison({
+                studentAnswer: 'B',
+                correctAnswer: 'A',
+                source: 'auto_fail',
+                wrongRecordStatus: STATUS.STATUS_WRONG_ANSWER,
+                hasRecordedWrongAnswer: true,
+            }),
+            { studentAnswer: 'B', correctAnswer: 'A', hasWrongAnswer: true },
+        );
+        assert.deepEqual(
+            resolveObjectiveAnswerComparison({
+                studentAnswer: '',
+                correctAnswer: 'A',
+                source: 'auto_fail',
+                wrongRecordStatus: STATUS.STATUS_WRONG_ANSWER,
+                hasRecordedWrongAnswer: false,
+            }),
+            { studentAnswer: '', correctAnswer: 'A', hasWrongAnswer: true },
+        );
+        assert.deepEqual(
+            resolveObjectiveAnswerComparison({
+                studentAnswer: '',
+                correctAnswer: 'A',
+                source: 'manual',
+                wrongRecordStatus: undefined,
+                hasRecordedWrongAnswer: false,
+            }),
+            { studentAnswer: '', correctAnswer: 'A', hasWrongAnswer: false },
         );
     });
 });

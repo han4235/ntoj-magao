@@ -82,7 +82,9 @@
         {% for fam in (card.tagFamilies or []) %}
         <span class="study-chip">{{ fam.label }}</span>
         {% endfor %}
+        {% if card.wrongCount and card.wrongCount > 0 %}
         <span class="study-chip">累计错误 {{ card.wrongCount }} 次</span>
+        {% endif %}
         {% if card.relapseCount and card.relapseCount > 0 %}
         <span class="study-chip study-chip--relapse">复发 {{ card.relapseCount }} 次</span>
         {% endif %}
@@ -341,10 +343,17 @@
       <div class="study-objective-stem study-md richmedia" data-scratch-feedback>{{ (detail.objectiveDetail.markdown or card.questionPreview or '（暂无题干文本，可点击右上角查看原试卷）') | markdown | safe }}</div>
 
       <div class="study-answer-compare">
+        {% if detail.objectiveDetail.hasWrongAnswer %}
         <div class="study-answer-box study-answer-box--wrong">
           <div class="study-answer-box__label">你的错选答案</div>
           <div class="study-answer-box__val">{{ detail.objectiveDetail.studentAnswer or '（未作答）' }}</div>
         </div>
+        {% else %}
+        <div class="study-answer-box study-answer-box--neutral">
+          <div class="study-answer-box__label">最近作答（无错选记录）</div>
+          <div class="study-answer-box__val">{{ detail.objectiveDetail.studentAnswer or '（暂无作答）' }}</div>
+        </div>
+        {% endif %}
         <div class="study-answer-box study-answer-box--correct">
           <div class="study-answer-box__label">标准答案</div>
           <div class="study-answer-box__val">{{ detail.objectiveDetail.correctAnswer or '—' }}</div>

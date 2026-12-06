@@ -38,6 +38,9 @@ import {
     listRecordNotes, notifyRecordNoteCreated, resolveManagedStudentScope,
 } from './recordNotes';
 import {
+    enqueuePracticeWechatDigest, startPracticeWechatDigestWorker,
+} from './practiceWechatDigest';
+import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
     canViewProblemTestdataFiles, dedupeTestCases, recordStatusTone,
 } from './dtojRecordDetail';
@@ -1121,6 +1124,10 @@ export async function apply(ctx: Context) {
     ctx.Connection('record_detail_conn', '/record-detail-conn', DtojRecordDetailConnectionHandler);
     dropEarlierRoutes(ctx, ['/record', '/record/:rid']);
     dropEarlierWs(ctx, '/record-detail-conn');
+    ctx.on('record/judge', async (rdoc, _updated, pdoc, callback: any) => {
+        await enqueuePracticeWechatDigest(rdoc.domainId, rdoc, pdoc, !!callback?.meta?.rejudge);
+    });
+    startPracticeWechatDigestWorker(ctx);
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, { dtoj_record: '评测记录', record_detail: '记录详情' });
     }

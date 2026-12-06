@@ -4,10 +4,13 @@ import {
     applyLogSoftTail,
     calcCombinedProblemRaw,
     calcCombinedProblemRp,
+    calcCombinedProblemStrengthRp,
     calcEffectiveRawFromBuckets,
+    calcJoycodeStrengthRp,
     calcProblemEntryRaw,
     calcProblemRpFromBuckets,
     calcProblemRpFromRaw,
+    calcProblemStrengthRpFromScores,
     formatRpChange,
     getObjectiveMaxRaw,
     getProblemWeight,
@@ -51,8 +54,16 @@ describe('realtime RP helpers', () => {
         assert.ok(Math.abs(calcProblemRpFromRaw(raw) - expected) < 1e-12);
     });
 
-    it('sums rpInfo parts safely and clamps below zero', () => {
+    it('sums rpInfo parts safely, applies Joycode soft cap, and clamps below zero', () => {
+        // joycode <= 4 时 1:1 计入
         assert.equal(sumRpInfo({ problem: 58.7, joycode: 1.3, contest: 0 }), 60);
+        assert.equal(calcJoycodeStrengthRp(0), 0);
+        assert.equal(calcJoycodeStrengthRp(4), 4);
+        // joycode > 4 时柔和折算且严格封顶 12
+        const jc22 = calcJoycodeStrengthRp(22.2);
+        assert.ok(jc22 > 11 && jc22 < 11.4);
+        assert.ok(calcJoycodeStrengthRp(199.5) < 12 && calcJoycodeStrengthRp(199.5) > 11.99);
+        assert.ok(Math.abs(sumRpInfo({ problem: 14.3, joycode: 22.2, contest: 0 }) - (14.3 + jc22)) < 1e-12);
         assert.equal(sumRpInfo({ problem: 5, delta: -10 }), 0);
         assert.equal(sumRpInfo(null), 0);
     });
@@ -337,5 +348,39 @@ describe('realtime RP helpers', () => {
         scores.set(52, 100);
         const withG1D2Rp = calcCombinedProblemRp(2, scores, new Set(), pmap);
         assert.ok(Math.abs((withG1D2Rp - g1OnlyRp) - 4) < 1e-12);
+    });
+
+    it('computes Track 1 descending 0.98^i strength RP with strict scale-invariant caps', () => {
+        assert.equal(calcProblemStrengthRpFromScores([]), 0);
+        assert.equal(calcProblemStrengthRpFromScores([2]), 2);
+        // 降序排列：无论输入顺序如何，难题永远排在最前面
+        assert.ok(
+            Math.abs(
+                calcProblemStrengthRpFromScores([0.6, 4.0, 2.0])
+                - (4.0 + 2.0 * 0.98 + 0.6 * 0.98 * 0.98),
+            ) < 1e-12,
+        );
+        // 题库无限扩容上限证明：1000 道 G1 入门(0.6) 严格 < 30；1000 道普及−(2.0) 严格 < 100
+        const g1Thousand = calcProblemStrengthRpFromScores(Array.from({ length: 1000 }, () => 0.6));
+        assert.ok(g1Thousand > 29.9 && g1Thousand < 30);
+        const d2Thousand = calcProblemStrengthRpFromScores(Array.from({ length: 1000 }, () => 2.0));
+        assert.ok(d2Thousand > 99.9 && d2Thousand < 100);
+
+        // 刷满 100 道 G1 入门后新做 1 道 d4(4.0)：难题直接跃居首位大幅涨分，远超再刷 1 道入门题
+        const base100G1 = calcProblemStrengthRpFromScores(Array.from({ length: 100 }, () => 0.6));
+        const plus1G1 = calcProblemStrengthRpFromScores(Array.from({ length: 101 }, () => 0.6));
+        const plus1D4 = calcProblemStrengthRpFromScores([...Array.from({ length: 100 }, () => 0.6), 4.0]);
+        assert.ok(plus1G1 > base100G1);
+        assert.ok((plus1D4 - base100G1) > 3.4);
+        assert.ok((plus1G1 - base100G1) < 0.1);
+
+        // calcCombinedProblemStrengthRp 合并标准题与 Scratch 审核通过作品并排除出题人/隐藏题
+        const pmap = new Map<number, ProblemRpEntry>([
+            [1, { docId: 1, owner: 1, difficulty: 4, nAccept: 5, hidden: false }],
+            [2, { docId: 2, owner: 1, difficulty: 2, nAccept: 0, hidden: false }],
+            [3, { docId: 3, owner: 2, difficulty: 5, nAccept: 5, hidden: false }], // 自出题不计
+        ]);
+        const combined = calcCombinedProblemStrengthRp(2, new Map([[1, 100], [3, 100]]), new Set([2]), pmap);
+        assert.ok(Math.abs(combined - (4 + 2 * 0.98)) < 1e-12);
     });
 });

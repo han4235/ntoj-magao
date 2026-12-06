@@ -5,8 +5,8 @@ import {
 import rating from 'hydrooj/src/lib/rating';
 import {
     addProblemEntryToBuckets,
+    calcEffectiveRawFromBuckets,
     calcProblemEntryRaw,
-    calcProblemRpFromBuckets,
     calcProblemRpFromRaw,
     createEmptyRpBuckets,
     getLegacyProblemWeight,
@@ -29,7 +29,7 @@ const SHOP_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN | PERM.PERM_MANAGE_GROUP
     | PERM.PERM_MANAGE_GROUP_ALL | PERM.PERM_MANAGE_STUDENT;
 
 export const SHOP_AWARDS_COLL = 'dtoj_shop_awards';
-/** 自 2026-12 起月度冲刺榜全面启用 GESP 分级分桶新口径；2026-11 及更早历史月份冻结沿用旧口径不改动。 */
+/** 自 2026-12 起商城月榜启用轨道二「每月归零的四车道月度活跃分」；2026-11 及更早历史月份冻结沿用旧口径不改动。 */
 export const BUCKETED_RP_START_MONTH = '2026-12';
 
 export interface MonthlyAwardTier {
@@ -213,53 +213,54 @@ async function computeProblemRpAtBounds(
         return { start, end };
     }
 
-    const bucketsStart = new Map<number, RpBucketTotals>();
-    const bucketsEnd = new Map<number, RpBucketTotals>();
-    const addBucketDelta = (map: Map<number, RpBucketTotals>, uid: number, pdoc: ProblemRpEntry, delta: number) => {
-        if (delta <= 0) return;
-        let b = map.get(uid);
-        if (!b) {
-            b = createEmptyRpBuckets();
-            map.set(uid, b);
+    // 轨道二（月度活跃分）：每月 1 号从 0 起跑，仅对本月净新增题目按四车道满额线折算（不截全局 174.6），老生新生公平起跑
+    const pairScores = new Map<string, { uid: number; pid: number; effStart: number; effEnd: number }>();
+    const upsertPair = (uid: number, pid: number, effStart: number, effEnd: number) => {
+        const key = `${uid}:${pid}`;
+        const existing = pairScores.get(key);
+        if (!existing) {
+            pairScores.set(key, { uid, pid, effStart, effEnd });
+        } else {
+            if (effStart > existing.effStart) existing.effStart = effStart;
+            if (effEnd > existing.effEnd) existing.effEnd = effEnd;
         }
-        addProblemEntryToBuckets(b, pdoc, delta);
     };
-    const stdScoreStart = new Map<string, number>();
-    const stdScoreEnd = new Map<string, number>();
     for (const row of rows) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid || (pdoc.nAccept || 0) <= 0) continue;
-        const key = `${uid}:${row._id.pid}`;
-        if (row.scoreStart > 0) {
-            const delta = calcProblemEntryRaw(pdoc, row.scoreStart);
-            if (delta > 0) addBucketDelta(bucketsStart, uid, pdoc, delta);
-            stdScoreStart.set(key, Math.min(row.scoreStart, 100));
-        }
-        if (row.scoreEnd > 0) {
-            const delta = calcProblemEntryRaw(pdoc, row.scoreEnd);
-            if (delta > 0) addBucketDelta(bucketsEnd, uid, pdoc, delta);
-            stdScoreEnd.set(key, Math.min(row.scoreEnd, 100));
-        }
+        upsertPair(
+            uid,
+            row._id.pid,
+            row.scoreStart > 0 ? Math.min(row.scoreStart, 100) : 0,
+            row.scoreEnd > 0 ? Math.min(row.scoreEnd, 100) : 0,
+        );
     }
     for (const row of scratchRows) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid) continue;
-        const key = `${uid}:${row._id.pid}`;
-        if (row.hasStart > 0) {
-            const prev = stdScoreStart.get(key) || 0;
-            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
-            if (diff > 0) addBucketDelta(bucketsStart, uid, pdoc, diff);
-        }
-        if (row.hasEnd > 0) {
-            const prev = stdScoreEnd.get(key) || 0;
-            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
-            if (diff > 0) addBucketDelta(bucketsEnd, uid, pdoc, diff);
-        }
+        upsertPair(uid, row._id.pid, row.hasStart > 0 ? 100 : 0, row.hasEnd > 0 ? 100 : 0);
     }
-    for (const [uid, b] of bucketsStart) start.set(uid, calcProblemRpFromBuckets(b));
-    for (const [uid, b] of bucketsEnd) end.set(uid, calcProblemRpFromBuckets(b));
+
+    const monthBuckets = new Map<number, RpBucketTotals>();
+    for (const item of pairScores.values()) {
+        const pdoc = pmap.get(item.pid);
+        if (!pdoc) continue;
+        const rawStart = item.effStart > 0 ? calcProblemEntryRaw(pdoc, item.effStart) : 0;
+        const rawEnd = item.effEnd > 0 ? calcProblemEntryRaw(pdoc, item.effEnd) : 0;
+        const deltaRaw = rawEnd - rawStart;
+        if (deltaRaw <= 0) continue;
+        let b = monthBuckets.get(item.uid);
+        if (!b) {
+            b = createEmptyRpBuckets();
+            monthBuckets.set(item.uid, b);
+        }
+        addProblemEntryToBuckets(b, pdoc, deltaRaw);
+    }
+    for (const [uid, b] of monthBuckets) {
+        end.set(uid, calcEffectiveRawFromBuckets(b));
+    }
     return { start, end };
 }
 

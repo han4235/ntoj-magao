@@ -4,8 +4,8 @@ import {
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
 import {
-    addProblemEntryToBuckets, calcProblemEntryRaw, calcProblemRpFromBuckets, createEmptyRpBuckets,
-    formatRpChange, ProblemRpEntry, roundRpChange, RpBucketTotals,
+    calcJoycodeStrengthRp, calcProblemEntryRaw, calcProblemStrengthRpFromScores,
+    formatRpChange, ProblemRpEntry, roundRpChange,
 } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 
@@ -100,19 +100,18 @@ async function computeHistoricalProblemRp(
         if (sc > 0) currentStatusScore.set(`${st.uid}:${st.docId}`, sc);
     }
 
-    const buckets7 = new Map<number, RpBucketTotals>();
-    const buckets30 = new Map<number, RpBucketTotals>();
-    const addBucketDelta = (map: Map<number, RpBucketTotals>, uid: number, pdoc: ProblemRpEntry, delta: number) => {
-        if (delta <= 0) return;
-        let b = map.get(uid);
-        if (!b) {
-            b = createEmptyRpBuckets();
-            map.set(uid, b);
+    const scores7 = new Map<number, Map<number, number>>();
+    const scores30 = new Map<number, Map<number, number>>();
+    const setHistScore = (map: Map<number, Map<number, number>>, uid: number, pid: number, entryRaw: number) => {
+        if (entryRaw <= 0) return;
+        let pidMap = map.get(uid);
+        if (!pidMap) {
+            pidMap = new Map<number, number>();
+            map.set(uid, pidMap);
         }
-        addProblemEntryToBuckets(b, pdoc, delta);
+        const prev = pidMap.get(pid) || 0;
+        if (entryRaw > prev) pidMap.set(pid, entryRaw);
     };
-    const stdScore7 = new Map<string, number>();
-    const stdScore30 = new Map<string, number>();
     for (const row of rows) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
@@ -122,35 +121,20 @@ async function computeHistoricalProblemRp(
         if (cap <= 0) continue;
         const s7 = Math.min(row.score7, cap);
         const s30 = Math.min(row.score30, cap);
-        if (s7 > 0) {
-            const delta = calcProblemEntryRaw(pdoc, s7);
-            if (delta > 0) addBucketDelta(buckets7, uid, pdoc, delta);
-            stdScore7.set(key, s7);
-        }
-        if (s30 > 0) {
-            const delta = calcProblemEntryRaw(pdoc, s30);
-            if (delta > 0) addBucketDelta(buckets30, uid, pdoc, delta);
-            stdScore30.set(key, s30);
-        }
+        if (s7 > 0) setHistScore(scores7, uid, row._id.pid, calcProblemEntryRaw(pdoc, s7));
+        if (s30 > 0) setHistScore(scores30, uid, row._id.pid, calcProblemEntryRaw(pdoc, s30));
     }
     for (const row of scratchRows) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid) continue;
-        const key = `${uid}:${row._id.pid}`;
-        if (row.has7 > 0) {
-            const prev = stdScore7.get(key) || 0;
-            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
-            if (diff > 0) addBucketDelta(buckets7, uid, pdoc, diff);
-        }
-        if (row.has30 > 0) {
-            const prev = stdScore30.get(key) || 0;
-            const diff = calcProblemEntryRaw(pdoc, 100) - calcProblemEntryRaw(pdoc, prev);
-            if (diff > 0) addBucketDelta(buckets30, uid, pdoc, diff);
-        }
+        const fullRaw = calcProblemEntryRaw(pdoc, 100);
+        if (fullRaw <= 0) continue;
+        if (row.has7 > 0) setHistScore(scores7, uid, row._id.pid, fullRaw);
+        if (row.has30 > 0) setHistScore(scores30, uid, row._id.pid, fullRaw);
     }
-    for (const [uid, b] of buckets7) problem7.set(uid, calcProblemRpFromBuckets(b));
-    for (const [uid, b] of buckets30) problem30.set(uid, calcProblemRpFromBuckets(b));
+    for (const [uid, pidMap] of scores7) problem7.set(uid, calcProblemStrengthRpFromScores(pidMap.values()));
+    for (const [uid, pidMap] of scores30) problem30.set(uid, calcProblemStrengthRpFromScores(pidMap.values()));
     return { problem7, problem30 };
 }
 
@@ -243,11 +227,12 @@ class DtojRankHandler extends DtojDataHandler {
                 const curContest = Number(doc.rpInfo?.contest) || 0;
                 const curJoycode = Number(doc.rpInfo?.joycode) || 0;
                 const [joy7, joy30] = joycodeBaselines.get(doc.uid) ?? [0, 0];
+                const curJoyStrength = calcJoycodeStrengthRp(curJoycode);
                 const change7 = Math.max(0, curProblem - (historical.problem7.get(doc.uid) ?? 0))
-                    + Math.max(0, curJoycode - joy7)
+                    + Math.max(0, curJoyStrength - calcJoycodeStrengthRp(joy7))
                     + (curContest - (historical.contest7.get(doc.uid) ?? 0));
                 const change30 = Math.max(0, curProblem - (historical.problem30.get(doc.uid) ?? 0))
-                    + Math.max(0, curJoycode - joy30)
+                    + Math.max(0, curJoyStrength - calcJoycodeStrengthRp(joy30))
                     + (curContest - (historical.contest30.get(doc.uid) ?? 0));
                 map.set(doc.uid, [
                     roundRpChange(change7),
@@ -328,12 +313,14 @@ class DtojRankHandler extends DtojDataHandler {
             const now = Math.round(Number(dudoc.rp) || 0);
             const rpInfo = ((udoc as any)?.rpInfo ?? (dudoc as any).rpInfo ?? {}) as Record<string, unknown>;
             const [c7, c30] = changesByUid.get(dudoc.uid) ?? [0, 0];
+            const rawJoycode = Number(rpInfo.joycode) || 0;
             return {
                 rank: sortBy === 'rp' && !ascending && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
                 udoc,
                 mainLanguage: languages[0]?.[0],
                 problemRp: formatRpPart(rpInfo.problem),
-                joycodeRp: formatRpPart(rpInfo.joycode),
+                joycodeRp: formatRpPart(rawJoycode),
+                joycodeStrengthRp: formatRpPart(calcJoycodeStrengthRp(rawJoycode)),
                 contestRp: formatRpPart(rpInfo.contest),
                 now,
                 changes: [

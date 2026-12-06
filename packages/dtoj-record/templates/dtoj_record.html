@@ -261,7 +261,7 @@
                   <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>
                   {% if row.progress is number %} {{ row.progress }}%{% endif %}
                 </span>
-                {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题基础分 +{{ row.rpGain }}（按难度与 GESP 级别分车道累计：不同难度互不挤占，满额区内 1:1 计入 RP，超额后进入对数缓坡）">+{{ row.rpGain }}</span>{% endif %}
+                {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}
               </td>
               <td>{{ row.score }}</td>
               <td>{{ row.time }}</td>

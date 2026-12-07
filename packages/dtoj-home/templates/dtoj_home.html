@@ -251,46 +251,6 @@
       </script>
       {% endif %}
 
-      {% if recommends.fresh|length or recommends.review|length %}
-      <section class="dtoj-reco">
-        <header class="dtoj-reco-head">
-          <div>
-            <h2>为你推荐</h2>
-            <p>按你最近的做题情况挑的：新题往前走，老题回头补。</p>
-          </div>
-          <a href="{{ url('dtoj_problems') }}">去题库</a>
-        </header>
-        {% if recommends.fresh|length %}
-        <p class="dtoj-reco-group">推荐新题</p>
-        <div class="dtoj-reco-list">
-          {% for item in recommends.fresh %}
-          <a class="dtoj-reco-item" href="{{ item.url }}">
-            <strong>{{ item.title }}</strong>
-            <span class="dtoj-reco-meta">
-              <em data-diff="{{ item.difficulty }}">{{ item.difficultyText }}</em>
-              {% if item.ratingText %}<em>{{ item.ratingText }}</em>{% endif %}
-              {% if item.passRateText %}<em>{{ item.passRateText }}</em>{% endif %}
-            </span>
-          </a>
-          {% endfor %}
-        </div>
-        {% endif %}
-        {% if recommends.review|length %}
-        <p class="dtoj-reco-group">考古老题</p>
-        <div class="dtoj-reco-list">
-          {% for item in recommends.review %}
-          <a class="dtoj-reco-item" href="{{ item.url }}">
-            <strong>{{ item.title }}</strong>
-            <span class="dtoj-reco-meta">
-              <em data-diff="{{ item.difficulty }}">{{ item.difficultyText }}</em>
-            </span>
-          </a>
-          {% endfor %}
-        </div>
-        {% endif %}
-      </section>
-      {% endif %}
-
       {% if canEditHome %}
       <p class="dtoj-home-admin">
         <a href="{{ url('dtoj_home_edit_hub') }}">管理首页配置</a>

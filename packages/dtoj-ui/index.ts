@@ -137,6 +137,7 @@ import {
     isSubjectTrackAdmin,
     normalizeSubjectTrack,
     normalizeSubjectTracks,
+    notifyAdminsNewStudents,
     setGroupSubjectTrack,
     setUserSubjectTracks,
     SUBJECT_TRACK_LABELS,
@@ -3853,16 +3854,24 @@ class DtojDomainUserHandler extends DtojDataHandler {
         if (!names.length) throw new ValidationError('usernames');
         const result = await createStudents(domainId, names, this.request.ip);
         const requestedTracks = normalizeSubjectTracks(this.request.body?.tracks);
-        if (requestedTracks.length) {
-            const targetUnames = [...result.created, ...result.linked];
-            const uids: number[] = [];
-            for (const uname of targetUnames) {
-                // eslint-disable-next-line no-await-in-loop
-                const udoc = await UserModel.getByUname('system', uname);
-                if (udoc?._id) uids.push(udoc._id);
-            }
-            if (uids.length) {
-                await batchSetUserSubjectTracks(domainId, this.user, uids, requestedTracks, 'add');
+        const targetUnames = [...result.created, ...result.linked];
+        const addedStudents: Array<{ uid: number; uname: string }> = [];
+        for (const uname of targetUnames) {
+            // eslint-disable-next-line no-await-in-loop
+            const udoc = await UserModel.getByUname('system', uname);
+            if (udoc?._id) addedStudents.push({ uid: udoc._id, uname: udoc.uname });
+        }
+        if (requestedTracks.length && addedStudents.length) {
+            await batchSetUserSubjectTracks(domainId, this.user, addedStudents.map((s) => s.uid), requestedTracks, 'add');
+        }
+        if (addedStudents.length) {
+            try {
+                await notifyAdminsNewStudents(domainId, addedStudents, {
+                    excludeUid: this.user._id,
+                    source: `由 ${this.user.displayName || this.user.uname} 添加`,
+                });
+            } catch {
+                // 站内信通知失败不影响建号结果
             }
         }
         await OplogModel.log(this, 'dtoj.domain.createStudents', {
@@ -4862,6 +4871,29 @@ export async function apply(ctx: Context) {
     ctx.on('handler/after/HomeMessages#get', (that) => {
         that.user.unreadMsg = 0;
     });
+
+    // 新生自助注册后不默认分配学科权限，并给域管理员发送站内信提醒分班/开通学科。
+    const notifyOnRegister = async (that: any) => {
+        try {
+            const uname = String(that.request?.body?.uname || that.args?.uname || '').trim();
+            const uid = Number(that.session?.uid || that.user?._id || 0);
+            let target: { uid: number; uname: string } | null = null;
+            if (uid > 2) {
+                const udoc = await UserModel.getById('system', uid);
+                if (udoc?._id) target = { uid: udoc._id, uname: udoc.uname };
+            } else if (uname) {
+                const udoc = await UserModel.getByUname('system', uname);
+                if (udoc?._id) target = { uid: udoc._id, uname: udoc.uname };
+            }
+            if (!target) return;
+            const domainId = String(that.args?.domainId || that.domain?._id || 'system');
+            await notifyAdminsNewStudents(domainId, [target], { source: '自助注册' });
+        } catch {
+            // 通知失败不影响注册流程
+        }
+    };
+    ctx.on('handler/after/UserRegister#post', notifyOnRegister);
+    ctx.on('handler/after/UserRegisterWithCode#post', notifyOnRegister);
 
     // 通知类消息的正文要在后端出口翻好，见 inboxNotices.ts
     applyInboxNotices(ctx);

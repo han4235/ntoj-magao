@@ -149,10 +149,10 @@
       <textarea id="dtoj-students-usernames" name="usernames" required autocomplete="off" placeholder="一行一个账号，例如：&#10;zhangsan&#10;lisi"></textarea>
       {% if operatorTracks and operatorTracks.length %}
       <div style="margin:8px 0 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;">
-        <span style="color:var(--muted);font-weight:700;">初始开通学科：</span>
+        <span style="color:var(--muted);font-weight:700;">初始开通学科（可选，默认不分配）：</span>
         {% for t in operatorTracks %}
         <label class="dtoj-students__track-check" style="margin:0;color:var(--ink);">
-          <input type="checkbox" name="tracks" value="{{ t }}" checked> {{ trackLabels[t] }}
+          <input type="checkbox" name="tracks" value="{{ t }}"> {{ trackLabels[t] }}
         </label>
         {% endfor %}
       </div>

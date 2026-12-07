@@ -160,7 +160,7 @@
         </section>
 
         <!-- ================= 主功能多 Tab 切换（支持 URL Hash） ================= -->
-        <nav class="dtoj-dm-tabs" role="tablist" aria-label="紫钻中心模块导航">
+        <nav class="dtoj-dm-tabs" id="dm-main-tabs" style="scroll-margin-top:88px;" role="tablist" aria-label="紫钻中心模块导航">
           <button type="button" class="dtoj-dm-tab is-active js-dm-main-tab" data-tab="games" role="tab" aria-selected="true">
             🎮 紫钻游乐场
           </button>
@@ -1689,8 +1689,8 @@
   }
   window.addEventListener('hashchange', function () { syncFromHash(true); });
 
-  syncFromHash(Boolean(window.location.hash));
   renderAll();
+  syncFromHash(Boolean(window.location.hash));
 })();
 </script>
 {% endblock %}

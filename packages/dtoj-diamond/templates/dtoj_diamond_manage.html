@@ -499,7 +499,7 @@
                   点亮 18 张闪卡 · 解锁神秘商店档位
                   <select name="cardShopTier18" class="dtoj-dm-select">
                     {% for t in shopTiers %}
-                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier18Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-18') %} selected{% endif %}>{{ t.name }}（{{ t.minPrice }}~{{ t.maxPrice }}元档）</option>
+                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier18Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-18') %} selected{% endif %}>{{ t.name }}</option>
                     {% endfor %}
                   </select>
                 </label>
@@ -507,7 +507,7 @@
                   集齐 26 张全图鉴 · 解锁神秘商店档位
                   <select name="cardShopTier26" class="dtoj-dm-select">
                     {% for t in shopTiers %}
-                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier26Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-26') %} selected{% endif %}>{{ t.name }}（{{ t.minPrice }}~{{ t.maxPrice }}元档）</option>
+                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier26Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-26') %} selected{% endif %}>{{ t.name }}</option>
                     {% endfor %}
                   </select>
                 </label>

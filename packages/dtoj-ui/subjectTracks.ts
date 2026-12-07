@@ -1,5 +1,5 @@
 import {
-    db, DomainModel, ForbiddenError, PERM, PRIV,
+    db, DomainModel, ForbiddenError, MessageModel, PERM, PRIV,
 } from 'hydrooj';
 import {
     appendSubjectTracks,
@@ -176,6 +176,47 @@ export async function getGroupSubjectTrack(
     const doc = await db.collection('user.group')
         .findOne({ domainId, name: groupName }, { projection: { track: 1 } });
     return normalizeSubjectTrack(doc?.track);
+}
+
+export async function domainAdminUids(domainId: string): Promise<number[]> {
+    const ddoc = await DomainModel.get(domainId);
+    const roles = Object.entries(ddoc?.roles || {})
+        .filter(([, perm]) => (BigInt(perm) & PERM.PERM_EDIT_DOMAIN) === PERM.PERM_EDIT_DOMAIN)
+        .map(([role]) => role);
+    roles.push('root');
+    const dudocs = await DomainModel.getMultiUserInDomain(domainId, { role: { $in: roles } })
+        .project<{ uid: number }>({ uid: 1 })
+        .toArray();
+    return [...new Set(dudocs.map((d) => d.uid).filter((uid) => Number.isSafeInteger(uid) && uid > 2))];
+}
+
+/**
+ * 新生加入时给域管理员发送站内信，提醒前往「学科权限」或「管理小组」分配语言权限。
+ */
+export async function notifyAdminsNewStudents(
+    domainId: string,
+    students: Array<{ uid: number; uname: string }>,
+    options?: { excludeUid?: number; source?: string },
+): Promise<number> {
+    if (!students.length) return 0;
+    const admins = (await domainAdminUids(domainId))
+        .filter((uid) => uid !== options?.excludeUid);
+    if (!admins.length) return 0;
+
+    const first = students[0];
+    const fromUid = first.uid > 0 ? first.uid : 1;
+    const prefix = options?.source ? `（${options.source}）` : '';
+    const text = students.length === 1
+        ? `新生「${first.uname}」（UID #${first.uid}）已加入${prefix}，当前暂未分配学科权限，请前往 [学科权限](/domain/tracks?q=${encodeURIComponent(first.uname)}) 或 [管理小组](/group) 为其分班/开通学科。`
+        : `新增 ${students.length} 名学生${prefix}：${students.slice(0, 10).map((s) => `${s.uname}(#${s.uid})`).join('、')}${students.length > 10 ? ' 等' : ''}，请前往 [学科权限](/domain/tracks?track=none) 或 [管理小组](/group) 为其分班/开通学科。`;
+
+    await Promise.all(admins.map((adminUid) => MessageModel.send(
+        fromUid,
+        adminUid,
+        text,
+        MessageModel.FLAG_UNREAD,
+    )));
+    return admins.length;
 }
 
 export async function setGroupSubjectTrack(

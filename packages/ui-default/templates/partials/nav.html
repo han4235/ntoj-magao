@@ -744,28 +744,6 @@
               </div>
             </div>
           </li>
-          <li class="menu__seperator"></li>
-          <li class="menu__item">
-            <a href="{{ url('home_settings', category='domain') }}" class="menu__link">
-              <span class="icon icon-web"></span> @ {{ handler.domain['name'] }}
-            </a>
-          </li>
-          <li class="menu__seperator"></li>
-          <li class="menu__item">
-            <a href="{{ url('home_settings', category='account') }}" class="menu__link">
-              <span class="icon icon-wrench"></span> {{ _('home_account') }}
-            </a>
-          </li>
-          <li class="menu__item">
-            <a href="{{ url('home_settings', category='preference') }}" class="menu__link">
-              <span class="icon icon-sliders"></span> {{ _('home_preference') }}
-            </a>
-          </li>
-          <li class="menu__item">
-            <a href="{{ url('home_security') }}" class="menu__link">
-              <span class="icon icon-security"></span> {{ _('home_security') }}
-            </a>
-          </li>
           {% if ui.getNodes('UserDropdown').length %}
             <li class="menu__seperator"></li>
             {%- for item in ui.getNodes('UserDropdown') -%} {% if item.checker(handler) %}

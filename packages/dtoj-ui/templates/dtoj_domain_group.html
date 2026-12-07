@@ -68,20 +68,34 @@
     color: #1e40af;
     font-weight: 700;
   }
-  .dtoj-groups__track-form {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
+  .dtoj-domain-main .dtoj-groups__track-form {
+    display: inline-flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 6px !important;
+    flex-wrap: nowrap !important;
+    margin: 0 !important;
   }
-  .dtoj-groups__track-select {
-    min-height: 32px;
-    padding: 0 8px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: #fff;
+  .dtoj-domain-main .dtoj-groups__track-select {
+    display: inline-block !important;
+    width: 112px !important;
+    height: 34px !important;
+    min-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 24px 0 10px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 8px !important;
+    background-color: #fff !important;
     font: inherit;
-    font-size: 12px;
+    font-size: 12px !important;
+  }
+  .dtoj-domain-main .dtoj-groups__track-form .button.rounded {
+    height: 34px !important;
+    min-height: 34px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    font-size: 12px !important;
+    white-space: nowrap !important;
   }
   .dtoj-groups__members {
     margin: 8px 0 0;
@@ -185,8 +199,8 @@
               {% endfor %}
             </select>
             <button type="submit" class="rounded button">设学科</button>
-            {% if g.track and g.uids.length and g.track in operatorTracks %}
-            <button type="submit" name="syncMembers" value="1" class="rounded button" title="为当前全班成员追加该学科权限">下发全班</button>
+            {% if g.uids.length %}
+            <button type="submit" name="syncMembers" value="1" class="rounded button" title="保存所选默认学科并一键追加给当前全班成员">设学科并下发全班</button>
             {% endif %}
           </form>
           {% endif %}

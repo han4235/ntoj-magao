@@ -3686,7 +3686,9 @@ function requireGroupManager(handler: Handler) {
 /** 取出这个组并要求归我管。不存在的组、别人的组，一律按没权限处理，不区分对待。 */
 async function requireMyGroup(handler: Handler, domainId: string, name: string) {
     const [gdoc] = await UserModel.listGroup(domainId, undefined, [name]);
-    if (!gdoc || !ownsGroup(handler.user, gdoc)) throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+    if (!gdoc || (!ownsGroup(handler.user, gdoc) && !handler.user.hasPerm(PERM.PERM_EDIT_DOMAIN))) {
+        throw new PermissionError(PERM.PERM_MANAGE_GROUP);
+    }
     return gdoc;
 }
 
@@ -3758,7 +3760,7 @@ class DtojGroupCreateHandler extends DtojDataHandler {
 
 /** 修改班级默认学科，并可选一键追加下发给当前全班成员。 */
 class DtojGroupTrackHandler extends DtojDataHandler {
-    @param('name', Types.Name)
+    @param('name', Types.String)
     @param('track', Types.String, true)
     @param('syncMembers', Types.String, true)
     async post(domainId: string, name: string, track = '', syncMembers = '') {

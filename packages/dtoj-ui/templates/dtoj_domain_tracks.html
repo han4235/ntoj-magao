@@ -26,15 +26,18 @@
     background: #f8fafc;
     font-size: 13px;
   }
-  .dtoj-tracks__checks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .dtoj-tracks__checks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; }
   .dtoj-tracks__check {
-    display: inline-flex;
+    display: inline-flex !important;
     align-items: center;
     gap: 5px;
+    margin: 0 !important;
+    white-space: nowrap;
     font-weight: 600;
     cursor: pointer;
     user-select: none;
   }
+  .dtoj-tracks__check input[type="checkbox"] { margin: 0 !important; }
   .dtoj-tracks__badge {
     display: inline-flex;
     align-items: center;

@@ -127,11 +127,11 @@
                 <label class="shop-field">档位名称
                   <input name="tier_name" value="{{ tier.name }}" maxlength="30" required>
                 </label>
-                <label class="shop-field">起始名次
-                  <input type="number" name="tier_rankStart" value="{{ tier.rankStart }}" min="1" max="100" required>
+                <label class="shop-field">起始名次（0=闪卡专属）
+                  <input type="number" name="tier_rankStart" value="{{ tier.rankStart }}" min="0" max="100" required>
                 </label>
-                <label class="shop-field">结束名次
-                  <input type="number" name="tier_rankEnd" value="{{ tier.rankEnd }}" min="1" max="100" required>
+                <label class="shop-field">结束名次（0=闪卡专属）
+                  <input type="number" name="tier_rankEnd" value="{{ tier.rankEnd }}" min="0" max="100" required>
                 </label>
                 <label class="shop-field">最低价 (元)
                   <input type="number" name="tier_minPrice" value="{{ tier.minPrice }}" min="1" max="9999" required>
@@ -347,8 +347,8 @@
       '<div class="shop-form-grid">'
       + '<label class="shop-field">档位标识 (ID)<input name="tier_id" value="tier-' + idx + '" maxlength="32" required></label>'
       + '<label class="shop-field">档位名称<input name="tier_name" value="自定义档位" maxlength="30" required></label>'
-      + '<label class="shop-field">起始名次<input type="number" name="tier_rankStart" value="' + idx + '" min="1" max="100" required></label>'
-      + '<label class="shop-field">结束名次<input type="number" name="tier_rankEnd" value="' + idx + '" min="1" max="100" required></label>'
+      + '<label class="shop-field">起始名次（0=闪卡专属）<input type="number" name="tier_rankStart" value="' + idx + '" min="0" max="100" required></label>'
+      + '<label class="shop-field">结束名次（0=闪卡专属）<input type="number" name="tier_rankEnd" value="' + idx + '" min="0" max="100" required></label>'
       + '<label class="shop-field">最低价 (元)<input type="number" name="tier_minPrice" value="20" min="1" max="9999" required></label>'
       + '<label class="shop-field">最高价 (元)<input type="number" name="tier_maxPrice" value="50" min="1" max="9999" required></label>'
       + '</div>'

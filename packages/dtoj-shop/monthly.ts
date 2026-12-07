@@ -439,6 +439,7 @@ export async function computeMonthlyDeltaLeaderboard(
 
 function findTierForRank(tiers: MonthlyAwardTier[], rank: number): MonthlyAwardTier | null {
     for (const tier of tiers) {
+        if (tier.rankStart <= 0 || tier.rankEnd <= 0) continue;
         if (rank >= tier.rankStart && rank <= tier.rankEnd) return tier;
     }
     return null;

@@ -61,6 +61,7 @@ import {
     loadAvailableShopTiers,
     loadDiamondConfig,
     requestVoucherRedeem,
+    resetCardDexCycle,
     resolveDiamondManagerScope,
     saveDiamondConfig,
     saveVoucherTemplate,
@@ -172,6 +173,7 @@ function buildHallUrls(handler: DtojPageHandler) {
         equip: handler.url('dtoj_diamond_api_equip'),
         claimMilestone: handler.url('dtoj_diamond_api_claim_milestone'),
         claimCardReward: handler.url('dtoj_diamond_api_claim_card_reward'),
+        resetCardCycle: handler.url('dtoj_diamond_api_reset_card_cycle'),
         voucherRedeem: handler.url('dtoj_diamond_api_voucher_redeem'),
         login: handler.url('user_login'),
     };
@@ -262,6 +264,11 @@ async function buildStudentHallPayload(domainId: string, uid: number) {
         Array.isArray(account.claimedCardRewards) ? account.claimedCardRewards : [],
         config,
         shopTiers,
+        {
+            cycle: account.cardDexCycle,
+            completedCount: account.cardDexCompletedCount,
+            cycleStartedAt: account.cardDexCycleStartedAt || account.createdAt,
+        },
     );
 
     return {
@@ -716,6 +723,34 @@ class DtojDiamondClaimCardRewardHandler extends DtojPageHandler {
     }
 }
 
+/** POST /diamond/api/reset-card-cycle — 集齐 26 张且过冷却期后归档荣誉开启新一轮集卡 */
+class DtojDiamondResetCardCycleHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        try {
+            const result = await resetCardDexCycle({
+                domainId,
+                uid: Number(this.user._id),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'reset_failed';
+            if (code.startsWith('cycle_cooldown:')) {
+                const days = code.split(':')[1] || '?';
+                sendJson(this, { ok: false, error: 'cycle_cooldown', message: `距离开启新一轮还需冷却 ${days} 天` }, 400);
+                return;
+            }
+            const msgMap: Record<string, string> = {
+                staff_cannot_reset_cycle: '教职账号为全览模式，无需轮回重置',
+                cycle_cards_incomplete: '需先集齐全部 26 张闪卡才能归档开启新一轮',
+                cycle_rewards_unclaimed: '请先领取本轮已解锁的神秘商店礼物后再开启新一轮',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '开启新一轮失败' }, 400);
+        }
+    }
+}
+
 /** POST /diamond/api/voucher/redeem */
 class DtojDiamondVoucherRedeemHandler extends DtojPageHandler {
     async post() {
@@ -849,8 +884,9 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
                 },
                 cardShopLink: {
                     enabled: body.cardShopEnabled === undefined ? true : parseBool(body.cardShopEnabled),
-                    tier18Id: clip(body.cardShopTier18, 40) || 'tier-3',
-                    tier26Id: clip(body.cardShopTier26, 40) || 'tier-2',
+                    tier18Id: clip(body.cardShopTier18, 40) || 'tier-card-18',
+                    tier26Id: clip(body.cardShopTier26, 40) || 'tier-card-26',
+                    cycleCooldownDays: Math.floor(Number(body.cardCycleCooldownDays ?? 150)),
                 },
             });
             respondManage(this, true, 'config_saved', { config: updated });
@@ -1072,6 +1108,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_api_equip', '/diamond/api/equip', DtojDiamondEquipHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_milestone', '/diamond/api/claim-milestone', DtojDiamondClaimMilestoneHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_card_reward', '/diamond/api/claim-card-reward', DtojDiamondClaimCardRewardHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_reset_card_cycle', '/diamond/api/reset-card-cycle', DtojDiamondResetCardCycleHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_voucher_redeem', '/diamond/api/voucher/redeem', DtojDiamondVoucherRedeemHandler, PRIV.PRIV_USER_PROFILE);
 
     // 管理台写操作 API（全部使用清晰独立子路径）

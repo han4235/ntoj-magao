@@ -395,6 +395,7 @@ export interface CardShopLinkConfig {
     enabled: boolean;
     tier18Id: string;
     tier26Id: string;
+    cycleCooldownDays: number;
 }
 
 export interface DiamondConfig {
@@ -439,18 +440,18 @@ export const FLASHCARD_SHOP_GOALS: readonly FlashcardShopGoalDef[] = [
     {
         id: 'card_shop_18',
         requiredCount: 18,
-        title: '闪卡达人 · 神秘商店三档小礼',
-        subtitle: '累计点亮 18 张闪卡，免费解锁 1 次神秘商店挑礼资格',
+        title: '闪卡达人 · 闪卡小礼',
+        subtitle: '本轮点亮 18 张闪卡，免费解锁 1 次神秘商店闪卡小礼资格',
         configField: 'tier18Id',
-        defaultTierId: 'tier-3',
+        defaultTierId: 'tier-card-18',
     },
     {
         id: 'card_shop_26',
         requiredCount: 26,
-        title: '全图鉴大师 · 神秘商店二档好礼',
-        subtitle: '集齐全部 26 张闪卡，免费解锁 1 次神秘商店进阶挑礼资格',
+        title: '全图鉴大师 · 闪卡精选',
+        subtitle: '本轮集齐全部 26 张闪卡，免费解锁 1 次神秘商店闪卡精选资格',
         configField: 'tier26Id',
-        defaultTierId: 'tier-2',
+        defaultTierId: 'tier-card-26',
     },
 ];
 
@@ -936,8 +937,9 @@ export function getDefaultDiamondConfig(): DiamondConfig {
         },
         cardShopLink: {
             enabled: true,
-            tier18Id: 'tier-3',
-            tier26Id: 'tier-2',
+            tier18Id: 'tier-card-18',
+            tier26Id: 'tier-card-26',
+            cycleCooldownDays: 150,
         },
         globalFocusLock: emptyFocusLock(),
         groupFocusLocks: {},
@@ -1049,6 +1051,10 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
         : {};
     const tier18Id = String(rawCardShop.tier18Id ?? def.cardShopLink.tier18Id).trim().slice(0, 40) || def.cardShopLink.tier18Id;
     const tier26Id = String(rawCardShop.tier26Id ?? def.cardShopLink.tier26Id).trim().slice(0, 40) || def.cardShopLink.tier26Id;
+    const rawCooldown = Math.floor(Number(rawCardShop.cycleCooldownDays));
+    const cycleCooldownDays = Number.isFinite(rawCooldown) && rawCooldown >= 30 && rawCooldown <= 365
+        ? rawCooldown
+        : def.cardShopLink.cycleCooldownDays;
     return {
         enabled: obj.enabled !== false,
         dailyGameLimit,
@@ -1062,6 +1068,7 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
             enabled: rawCardShop.enabled !== false,
             tier18Id,
             tier26Id,
+            cycleCooldownDays,
         },
         globalFocusLock: normalizeFocusLock(obj.globalFocusLock),
         groupFocusLocks,
@@ -1122,15 +1129,16 @@ export function getGameMeta(gameId: DiamondGameId): DiamondGameMeta | undefined 
  * 根据当前段位阶序返回盲盒稀有度权重；达到 10 抽保底时强制剔除 N 档确保 R+。
  */
 export function getBoxRarityWeights(tierOrder: number, forceRarePlus = false): Record<ItemRarity, number> {
+    // 权重总和 200：青铜~铂金 SSR 1.5%、钻石 2.5%、星耀 3.5%、王者 4.0%（契合一学期 4~5 个月集齐 26 张节奏）
     let base: Record<ItemRarity, number>;
     if (tierOrder >= DIAMOND_TIER_MAP.king.order) {
-        base = { N: 36, R: 35, SR: 21, SSR: 8 };
+        base = { N: 80, R: 70, SR: 42, SSR: 8 };
     } else if (tierOrder >= DIAMOND_TIER_MAP.star.order) {
-        base = { N: 42, R: 34, SR: 18, SSR: 6 };
+        base = { N: 89, R: 68, SR: 36, SSR: 7 };
     } else if (tierOrder >= DIAMOND_TIER_MAP.diamond.order) {
-        base = { N: 48, R: 33, SR: 15, SSR: 4 };
+        base = { N: 99, R: 66, SR: 30, SSR: 5 };
     } else {
-        base = { N: 58, R: 30, SR: 10, SSR: 2 };
+        base = { N: 117, R: 60, SR: 20, SSR: 3 };
     }
     if (!forceRarePlus) return base;
     return { N: 0, R: base.R, SR: base.SR, SSR: base.SSR };

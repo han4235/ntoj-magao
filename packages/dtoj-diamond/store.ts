@@ -107,6 +107,9 @@ export interface DiamondAccountDoc {
     quarterMedals: QuarterMedalRecord[];
     claimedMilestones: string[];
     claimedCardRewards?: string[];
+    cardDexCycle?: number;
+    cardDexCompletedCount?: number;
+    cardDexCycleStartedAt?: Date;
     promotedTiers: DiamondTierId[];
     boxPityCounter: number;
     equippedFrameId: string;
@@ -1199,9 +1202,11 @@ export async function loadAvailableShopTiers(domainId: string): Promise<ShopTier
         // dtoj-shop 未加载时退回默认档位元数据
     }
     return [
-        { id: 'tier-1', name: '一档大奖', minPrice: 60, maxPrice: 150 },
-        { id: 'tier-2', name: '二档好礼', minPrice: 30, maxPrice: 60 },
-        { id: 'tier-3', name: '三档小礼', minPrice: 10, maxPrice: 30 },
+        { id: 'tier-1', name: '第 1 名专属', minPrice: 80, maxPrice: 150 },
+        { id: 'tier-2', name: '第 2-3 名', minPrice: 40, maxPrice: 80 },
+        { id: 'tier-3', name: '第 4-5 名', minPrice: 20, maxPrice: 40 },
+        { id: 'tier-card-26', name: '闪卡精选', minPrice: 15, maxPrice: 30 },
+        { id: 'tier-card-18', name: '闪卡小礼', minPrice: 5, maxPrice: 15 },
     ];
 }
 
@@ -1210,6 +1215,12 @@ export interface CardDexRewardsState {
     shopUrl: string;
     ownedCardCount: number;
     totalCardCount: number;
+    cycle: number;
+    completedCount: number;
+    cooldownDays: number;
+    remainingCooldownDays: number;
+    canResetCycle: boolean;
+    resetHint: string;
     series: Array<{
         id: string;
         category: string;
@@ -1241,6 +1252,12 @@ export function computeCardDexRewards(
     claimedIds: readonly string[],
     config: DiamondConfig,
     shopTiers: readonly ShopTierBrief[],
+    cycleInfo?: {
+        cycle?: number;
+        completedCount?: number;
+        cycleStartedAt?: Date | null;
+        now?: Date;
+    },
 ): CardDexRewardsState {
     const claimedSet = new Set(claimedIds || []);
     const totalCardCount = DIAMOND_CARDS.length;
@@ -1264,7 +1281,7 @@ export function computeCardDexRewards(
         };
     });
 
-    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-3', name: '三档小礼', minPrice: 10, maxPrice: 30 };
+    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-card-18', name: '闪卡小礼', minPrice: 5, maxPrice: 15 };
     const shopGoals = FLASHCARD_SHOP_GOALS.map((g) => {
         const wantTierId = config.cardShopLink?.[g.configField] || g.defaultTierId;
         const matched = shopTiers.find((t) => t.id === wantTierId) || fallbackTier;
@@ -1285,11 +1302,38 @@ export function computeCardDexRewards(
         };
     });
 
+    const cycle = Math.max(1, Math.floor(Number(cycleInfo?.cycle) || 1));
+    const completedCount = Math.max(0, Math.floor(Number(cycleInfo?.completedCount) || 0));
+    const cooldownDays = Math.max(30, Math.floor(Number(config.cardShopLink?.cycleCooldownDays) || 150));
+    const nowMs = (cycleInfo?.now || new Date()).getTime();
+    const startMs = cycleInfo?.cycleStartedAt ? new Date(cycleInfo.cycleStartedAt).getTime() : nowMs;
+    const elapsedDays = Math.max(0, Math.floor((nowMs - startMs) / (24 * 60 * 60 * 1000)));
+    const remainingCooldownDays = Math.max(0, cooldownDays - elapsedDays);
+    const allCardsOwned = ownedCardCount >= totalCardCount;
+    const allShopClaimed = shopGoals.every((g) => !g.enabled || g.claimed);
+    const canResetCycle = allCardsOwned && allShopClaimed && remainingCooldownDays === 0;
+    let resetHint = '';
+    if (!allCardsOwned) {
+        resetHint = `集齐全部 ${totalCardCount} 张并领完本轮礼物后，每 ${cooldownDays} 天可归档荣誉开启下一轮`;
+    } else if (!allShopClaimed) {
+        resetHint = '请先领取本轮已解锁的神秘商店礼物，再开启新一轮集卡';
+    } else if (remainingCooldownDays > 0) {
+        resetHint = `本轮集卡已圆满！距离开启第 ${cycle + 1} 轮还需冷却 ${remainingCooldownDays} 天（每 ${cooldownDays} 天可轮回 1 次）`;
+    } else {
+        resetHint = `可归档本轮全图鉴荣誉（点亮全图鉴 ×${completedCount + 1}），清空闪卡开启第 ${cycle + 1} 轮全新收集！`;
+    }
+
     return {
         shopLinkEnabled: Boolean(config.cardShopLink?.enabled !== false),
         shopUrl,
         ownedCardCount,
         totalCardCount,
+        cycle,
+        completedCount,
+        cooldownDays,
+        remainingCooldownDays,
+        canResetCycle,
+        resetHint,
         series,
         shopGoals,
     };
@@ -1389,9 +1433,10 @@ export async function claimCardDexReward(input: {
     );
     if (!updated) throw new Error('card_reward_already_claimed');
 
-    const awardId = `${input.domainId}:diamond_dex:${rewardId}:${input.uid}`;
+    const cycle = Math.max(1, Math.floor(Number(account.cardDexCycle) || 1));
+    const awardId = `${input.domainId}:diamond_dex:c${cycle}:${rewardId}:${input.uid}`;
     const expiresAt = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
-    const tierDisplayName = `${tier.name}（闪卡图鉴兑换）`;
+    const tierDisplayName = `${tier.name}（第${cycle}轮闪卡图鉴）`;
     await db.collection('dtoj_shop_awards' as any).updateOne(
         { _id: awardId },
         {
@@ -1450,6 +1495,89 @@ export async function claimCardDexReward(input: {
         tierName: tier.name,
         shopUrl,
         balanceAfter: updated.balance,
+    };
+}
+
+export async function resetCardDexCycle(input: {
+    domainId: string;
+    uid: number;
+    isStaff?: boolean;
+    now?: Date;
+}): Promise<{
+    nextCycle: number;
+    completedCount: number;
+    clearedCards: number;
+}> {
+    await ensureDiamondIndexes();
+    if (input.isStaff) throw new Error('staff_cannot_reset_cycle');
+    const now = input.now || new Date();
+    const [account, inv, config, shopTiers] = await Promise.all([
+        getOrCreateAccount(input.domainId, input.uid, now),
+        listUserInventory(input.domainId, input.uid),
+        loadDiamondConfig(input.domainId),
+        loadAvailableShopTiers(input.domainId),
+    ]);
+    const ownedCardIds = new Set(inv.filter((d) => d.kind === 'card').map((d) => d.itemId));
+    const state = computeCardDexRewards(
+        input.domainId,
+        ownedCardIds,
+        Array.isArray(account.claimedCardRewards) ? account.claimedCardRewards : [],
+        config,
+        shopTiers,
+        {
+            cycle: account.cardDexCycle,
+            completedCount: account.cardDexCompletedCount,
+            cycleStartedAt: account.cardDexCycleStartedAt || account.createdAt,
+            now,
+        },
+    );
+    if (state.ownedCardCount < state.totalCardCount) {
+        throw new Error('cycle_cards_incomplete');
+    }
+    if (!state.shopGoals.every((g) => !g.enabled || g.claimed)) {
+        throw new Error('cycle_rewards_unclaimed');
+    }
+    if (state.remainingCooldownDays > 0) {
+        throw new Error(`cycle_cooldown:${state.remainingCooldownDays}`);
+    }
+
+    const delRes = await db.collection(DIAMOND_INVENTORY_COLL).deleteMany({
+        domainId: input.domainId,
+        uid: input.uid,
+        kind: 'card',
+    });
+    const nextCycle = state.cycle + 1;
+    const completedCount = state.completedCount + 1;
+    await db.collection(DIAMOND_ACCOUNT_COLL).updateOne(
+        { _id: account._id },
+        {
+            $set: {
+                cardDexCycle: nextCycle,
+                cardDexCompletedCount: completedCount,
+                cardDexCycleStartedAt: now,
+                claimedCardRewards: [],
+                updatedAt: now,
+            },
+        },
+    );
+    await appendLedger({
+        domainId: input.domainId,
+        uid: input.uid,
+        kind: 'milestone',
+        deltaBalance: 0,
+        deltaSeasonPoints: 0,
+        balanceAfter: account.balance,
+        seasonPointsAfter: account.seasonPoints,
+        seasonKey: account.seasonKey,
+        title: `闪卡图鉴归档 · 开启第 ${nextCycle} 轮`,
+        detail: `已点亮「全图鉴荣誉 ×${completedCount}」，清空 ${delRes.deletedCount} 张闪卡开启新一轮收集（装扮与紫钻全部保留）`,
+        refId: `card_cycle:${nextCycle}`,
+        createdAt: now,
+    });
+    return {
+        nextCycle,
+        completedCount,
+        clearedCards: delRes.deletedCount,
     };
 }
 

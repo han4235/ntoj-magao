@@ -360,6 +360,7 @@
     equip: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/equip',
     claimMilestone: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-milestone',
     claimCardReward: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-card-reward',
+    resetCardCycle: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/reset-card-cycle',
     voucherRedeem: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/voucher/redeem',
   };
 
@@ -881,7 +882,21 @@
             + '</div>';
         }).join('');
 
-        rewardsPanel.innerHTML = (shopCardsHtml ? ('<div class="dtoj-dm-form-grid dtoj-dm-form-grid--2" style="align-items:stretch;">' + shopCardsHtml + '</div>') : '')
+        var cycleNum = Number(dexRewards.cycle || 1);
+        var compNum = Number(dexRewards.completedCount || 0);
+        var cycleBarHtml = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">'
+          + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#4c1d95;">'
+          + '<span style="font-weight:800;padding:2px 9px;border-radius:999px;background:#7e22ce;color:#fff;">第 ' + cycleNum + ' 轮集卡</span>'
+          + (compNum > 0 ? ('<span style="font-weight:800;padding:2px 9px;border-radius:999px;background:#fef3c7;color:#92400e;">🎴 全图鉴荣誉 ×' + compNum + '</span>') : '')
+          + '<span style="color:var(--dm-muted);">' + escapeHtml(dexRewards.resetHint || '') + '</span>'
+          + '</div>'
+          + (LOGGED_IN && !IS_STAFF && dexRewards.canResetCycle
+            ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-reset-card-cycle">🐉 归档荣誉 · 开启第 ' + (cycleNum + 1) + ' 轮</button>'
+            : '')
+          + '</div>';
+
+        rewardsPanel.innerHTML = cycleBarHtml
+          + (shopCardsHtml ? ('<div class="dtoj-dm-form-grid dtoj-dm-form-grid--2" style="align-items:stretch;">' + shopCardsHtml + '</div>') : '')
           + (seriesHtml ? ('<div class="dtoj-dm-form-grid dtoj-dm-form-grid--4" style="align-items:stretch;">' + seriesHtml + '</div>') : '');
       }
     }
@@ -1584,9 +1599,24 @@
     });
   });
 
-  // 闪卡图鉴奖励领取（系列紫钻 / 神秘商店领奖资格）
+  // 闪卡图鉴奖励领取（系列紫钻 / 神秘商店领奖资格 / 归档轮回）
   if ($('#dm-card-rewards-panel')) {
     $('#dm-card-rewards-panel').addEventListener('click', function (e) {
+      var resetBtn = e.target.closest('.js-dm-reset-card-cycle');
+      if (resetBtn && !resetBtn.disabled) {
+        if (!window.confirm('确认归档本轮 26/26 全图鉴荣誉并开启新一轮集卡？\n（你的紫钻余额、段位、所有头像框与称号都将完整保留，仅清空 26 张闪卡重新收集并可再次兑换礼物）')) {
+          return;
+        }
+        resetBtn.disabled = true;
+        apiPost(URLS.resetCardCycle, {}).then(function (res) {
+          showToast('🐉 已点亮「全图鉴荣誉 ×' + (res.completedCount || 1) + '」，开启第 ' + (res.nextCycle || 2) + ' 轮集卡！', 'ok');
+          refreshSummary(false);
+        }).catch(function (err) {
+          showToast(err.message || '开启新一轮失败', 'err');
+          resetBtn.disabled = false;
+        });
+        return;
+      }
       var btn = e.target.closest('.js-dm-claim-card-reward');
       if (!btn || btn.disabled) return;
       var rid = btn.getAttribute('data-reward-id') || '';

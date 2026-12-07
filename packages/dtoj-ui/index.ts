@@ -3727,6 +3727,7 @@ class DtojGroupHandler extends DtojDataHandler {
             members,
             names: await memberNames(domainId, [...uids]),
             canManageAll: managesAllGroups(this.user),
+            isDomainAdmin: this.user.hasPerm(PERM.PERM_EDIT_DOMAIN),
             operatorTracks,
             trackLabels: SUBJECT_TRACK_LABELS,
             syncedCount: Number.isFinite(synced) && synced > 0 ? synced : 0,
@@ -4931,9 +4932,13 @@ export async function apply(ctx: Context) {
     // 得排除掉有 PERM_EDIT_DOMAIN 的人：core 的 domain_group / domain_user 文案就是
     // 「管理小组」「管理用户」，不判断的话管理员侧栏会出现两遍同名项。
     const teacherOnly = (handler: Handler) => !handler.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
+    const domainManageNodes = global.Hydro.ui.nodes.DomainManage as Array<{ name?: string }> | undefined;
+    if (Array.isArray(domainManageNodes)) {
+        const legacyIdx = domainManageNodes.findIndex((n) => n?.name === 'domain_group');
+        if (legacyIdx >= 0) domainManageNodes.splice(legacyIdx, 1);
+    }
     global.Hydro.ui.inject('DomainManage', 'dtoj_group', { family: 'Access Control', icon: 'user' },
-        (handler: Handler) => teacherOnly(handler)
-            && handler.user.hasPerm(PERM.PERM_MANAGE_GROUP, PERM.PERM_MANAGE_GROUP_ALL));
+        (handler: Handler) => handler.user.hasPerm(PERM.PERM_EDIT_DOMAIN, PERM.PERM_MANAGE_GROUP, PERM.PERM_MANAGE_GROUP_ALL));
     global.Hydro.ui.inject('DomainManage', 'dtoj_domain_user', { family: 'Access Control', icon: 'user' },
         (handler: Handler) => teacherOnly(handler) && handler.user.hasPerm(PERM.PERM_MANAGE_STUDENT));
     global.Hydro.ui.inject('DomainManage', 'dtoj_domain_tracks', { family: 'Access Control', icon: 'flag' },

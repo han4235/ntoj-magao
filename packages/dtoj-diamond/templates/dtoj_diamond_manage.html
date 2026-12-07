@@ -1,0 +1,1030 @@
+{% set page_name = pageName or "dtoj_diamond_manage" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+{% if diamondDecorationCss %}
+<style>{{ diamondDecorationCss | safe }}</style>
+{% endif %}
+{% include "partials/dtoj_diamond_styles.html" %}
+
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home dtoj-dm-page">
+    <div class="dtoj-shell">
+      <div class="dtoj-dm-root" id="dm-manage-app">
+
+        <!-- ================= 顶部标题与角色导览 ================= -->
+        <header class="dtoj-dm-hero" style="padding:20px 24px;">
+          <div class="dtoj-dm-hero__top" style="margin-bottom:0;padding-bottom:0;border-bottom:none;">
+            <div>
+              <div class="dtoj-dm-quick-row" style="margin-bottom:8px;">
+                <span class="dtoj-dm-season-pill">⚙️ 紫钻激励与课堂管理台</span>
+                {% if isAdmin %}
+                <span class="dtoj-dm-season-pill dtoj-dm-season-pill--gold">👑 管理员全站权限</span>
+                {% else %}
+                <span class="dtoj-dm-season-pill dtoj-dm-season-pill--emerald">🎓 带班老师（本组管理权限）</span>
+                {% endif %}
+                {% if seasonLabel or seasonKey %}
+                <span class="dtoj-dm-season-pill">当前赛季：{{ seasonLabel or seasonKey }}</span>
+                {% endif %}
+              </div>
+              <h1 style="margin:0;font-size:clamp(22px,3vw,28px);font-weight:900;color:#0f172a;letter-spacing:-0.02em;">紫钻积分管理中心</h1>
+              <p style="margin:6px 0 0;font-size:13px;color:#64748b;max-width:56rem;">
+                管理上课专注锁、给学生人工发/扣紫钻、核销课堂特权券{% if isAdmin %}，以及配置全站掉落区间、暴击率与每日游戏限次{% endif %}。
+              </p>
+            </div>
+            <div class="dtoj-dm-hero__tools">
+              <a class="dtoj-dm-btn dtoj-dm-btn--ghost-dark" href="{{ urls.hall if urls and urls.hall else url('dtoj_diamond') }}">← 返回紫钻大厅</a>
+            </div>
+          </div>
+        </header>
+
+        {% if flashSuccess %}
+        <div class="dtoj-dm-flash dtoj-dm-flash--ok">{{ flashSuccess }}</div>
+        {% endif %}
+        {% if flashError %}
+        <div class="dtoj-dm-flash dtoj-dm-flash--err">{{ flashError }}</div>
+        {% endif %}
+
+        <!-- ================= 顶部统计概览（4 指标） ================= -->
+        <section class="dtoj-dm-kpi-grid" aria-label="核心数据概览">
+          <div class="dtoj-dm-kpi">
+            <div class="dtoj-dm-kpi__label">参与紫钻学生数</div>
+            <div class="dtoj-dm-kpi__val">{{ overview.stats.activeStudents if overview and overview.stats else 0 }}</div>
+          </div>
+          <div class="dtoj-dm-kpi dtoj-dm-kpi--purple">
+            <div class="dtoj-dm-kpi__label">本月累计产钻</div>
+            <div class="dtoj-dm-kpi__val">{{ overview.stats.monthEarned if overview and overview.stats else 0 }}</div>
+          </div>
+          <div class="dtoj-dm-kpi dtoj-dm-kpi--gold">
+            <div class="dtoj-dm-kpi__label">本月最强王者人数</div>
+            <div class="dtoj-dm-kpi__val">{{ overview.stats.monthKings if overview and overview.stats else 0 }}</div>
+          </div>
+          <div class="dtoj-dm-kpi dtoj-dm-kpi--rose">
+            <div class="dtoj-dm-kpi__label">待核销课堂特权券</div>
+            <div class="dtoj-dm-kpi__val">{{ overview.stats.pendingVouchers if overview and overview.stats else 0 }}</div>
+          </div>
+        </section>
+
+        <!-- ================= 第一排：上课专注锁 + 人工发/扣钻 ================= -->
+        <div class="dtoj-dm-manage-grid">
+
+          <!-- 1. 上课专注锁控制卡 -->
+          <section class="dtoj-dm-card" aria-label="上课专注锁控制">
+            <div class="dtoj-dm-section-head">
+              <div>
+                <h2 class="dtoj-dm-section-title">🔒 上课专注锁控制</h2>
+                <p class="dtoj-dm-section-sub">
+                  锁定期间学生<strong>暂停进入小游戏</strong>，但做题掉钻、升段、领礼盒与宝箱完全照常。
+                </p>
+              </div>
+            </div>
+
+            <form id="dm-focus-form" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="dtoj-dm-form-grid--2">
+                <label class="dtoj-dm-field">
+                  控制范围
+                  <select id="dm-focus-target" class="dtoj-dm-select">
+                    {% if isAdmin %}
+                    <option value="global:">🌐 全站所有学生</option>
+                    {% endif %}
+                    {% for g in managedGroups or [] %}
+                    <option value="group:{{ g.name }}">👥 {{ g.name }}（{{ g.memberCount }}人）{% if g.lockActive %} [锁定中]{% endif %}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+
+                <label class="dtoj-dm-field">
+                  锁定时长 / 解除操作
+                  <select id="dm-focus-mode" class="dtoj-dm-select">
+                    <option value="lock:1">锁定 1 小时</option>
+                    <option value="lock:2" selected>锁定 2 小时</option>
+                    <option value="lock:3">锁定 3 小时</option>
+                    <option value="lock:0">长期锁定（直到手动解除）</option>
+                    <option value="unlock:0">立即手动解除锁定</option>
+                  </select>
+                </label>
+              </div>
+
+              <label class="dtoj-dm-field">
+                锁定提示语（学生可见，选填）
+                <input type="text" id="dm-focus-reason" class="dtoj-dm-input" maxlength="120" placeholder="例如：周末 C++ 面授课专注练习时段">
+              </label>
+
+              <div class="dtoj-dm-quick-row">
+                <button type="submit" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-focus-submit">应用专注锁设置</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-focus-quick" data-mode="lock:1">快锁 1h</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-focus-quick" data-mode="lock:2">快锁 2h</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-focus-quick" data-mode="lock:3">快锁 3h</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm js-dm-focus-quick" data-mode="unlock:0">手动解除</button>
+              </div>
+            </form>
+
+            <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--dm-line);">
+              <div style="font-size:12px;font-weight:800;color:var(--dm-muted);margin-bottom:8px;">当前生效中的专注锁</div>
+              {% set activeGroupLocks = (managedGroups | selectattr('lockActive')) if managedGroups else [] %}
+              {% if (config and config.globalFocusActive) or activeGroupLocks.length %}
+              <div style="display:flex;flex-direction:column;gap:8px;">
+                {% if config and config.globalFocusActive %}
+                <div class="dtoj-dm-lock-chip">
+                  <div>
+                    <strong style="color:#4c1d95;">🌐 全站专注锁</strong>
+                    <span style="color:var(--dm-muted);margin-left:6px;">至 {{ config.globalFocusUntilText or '手动解除' }}</span>
+                    {% if config.globalFocusLock and config.globalFocusLock.reason %}
+                    <div style="color:#5b21b6;margin-top:2px;">{{ config.globalFocusLock.reason }}</div>
+                    {% endif %}
+                  </div>
+                  {% if isAdmin %}
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm js-dm-unlock-one" data-scope="global" data-group="">立即解除</button>
+                  {% endif %}
+                </div>
+                {% endif %}
+
+                {% for g in activeGroupLocks %}
+                <div class="dtoj-dm-lock-chip">
+                  <div>
+                    <strong style="color:#4c1d95;">👥 {{ g.name }}</strong>
+                    <span style="color:var(--dm-muted);margin-left:6px;">至 {{ g.lockUntilText or '手动解除' }}{% if g.lockUpdatedBy %} · {{ g.lockUpdatedBy }}{% endif %}</span>
+                    {% if g.lockReason %}
+                    <div style="color:#5b21b6;margin-top:2px;">{{ g.lockReason }}</div>
+                    {% endif %}
+                  </div>
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm js-dm-unlock-one" data-scope="group" data-group="{{ g.name }}">立即解除</button>
+                </div>
+                {% endfor %}
+              </div>
+              {% else %}
+              <p class="dtoj-dm-section-sub" style="margin:0;">当前没有生效中的上课专注锁，学生可正常进入游乐场。</p>
+              {% endif %}
+            </div>
+          </section>
+
+          <!-- 2. 人工发/扣钻表单 -->
+          <section class="dtoj-dm-card" aria-label="人工发钻或扣钻">
+            <div class="dtoj-dm-section-head">
+              <div>
+                <h2 class="dtoj-dm-section-title">
+                  <span class="dtoj-dm-gem-inline" aria-hidden="true">{% if diamondSvgIcon %}{{ diamondSvgIcon | safe }}{% endif %}</span>
+                  人工发 / 扣紫钻
+                </h2>
+                <p class="dtoj-dm-section-sub">
+                  课堂积极发言奖钻或纪律扣钻，实时写入账单流水并发送站内通知。{% if not isAdmin %}（仅可操作你管理的小组学生）{% endif %}
+                </p>
+              </div>
+            </div>
+
+            <form id="dm-adjust-form" style="display:flex;flex-direction:column;gap:14px;">
+              <input type="hidden" id="dm-adjust-uid" value="">
+
+              <div class="dtoj-dm-field">
+                <label for="dm-stu-search" style="font-size:12px;font-weight:700;color:#334155;">
+                  搜索并选择学生（支持姓名 / 账号 / 小组 / UID · 共 {{ overview.students.length if overview and overview.students else 0 }} 人）
+                </label>
+                <div class="dtoj-dm-combobox" id="dm-stu-combobox">
+                  <input
+                    type="text"
+                    id="dm-stu-search"
+                    class="dtoj-dm-input"
+                    placeholder="输入姓名、账号、小组名或数字 UID 搜索，点击即可选中…"
+                    autocomplete="off"
+                    aria-expanded="false"
+                    aria-controls="dm-stu-menu"
+                  >
+                  <div class="dtoj-dm-combobox__menu" id="dm-stu-menu" role="listbox"></div>
+                </div>
+                <div class="dtoj-dm-selected-stu" id="dm-stu-selected" style="display:none;">
+                  <div class="dtoj-dm-selected-stu__info" id="dm-stu-selected-info"></div>
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-stu-clear">× 重新选择</button>
+                </div>
+              </div>
+
+              <div class="dtoj-dm-delta-row">
+                <label class="dtoj-dm-field">
+                  紫钻变动值（正数发放，负数扣除）
+                  <input type="number" id="dm-adjust-delta" class="dtoj-dm-input" min="-2000" max="2000" step="1" required placeholder="如 20 或 -10">
+                </label>
+
+                <div class="dtoj-dm-field">
+                  <span>快捷额度</span>
+                  <div class="dtoj-dm-quick-row" style="min-height:38px;">
+                    <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-amt-preset" data-amt="10" data-reason="课堂表现积极奖励">+10 钻</button>
+                    <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-amt-preset" data-amt="20" data-reason="优秀解题思路与笔记奖励">+20 钻</button>
+                    <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-amt-preset" data-amt="50" data-reason="月度/竞赛突出进步表彰">+50 钻</button>
+                    <button type="button" class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm js-dm-amt-preset" data-amt="-10" data-reason="课堂纪律提醒扣除">-10 钻</button>
+                  </div>
+                </div>
+              </div>
+
+              <label class="dtoj-dm-field">
+                变动理由（必填，学生将在流水与站内信中看到）
+                <input type="text" id="dm-adjust-reason" class="dtoj-dm-input" maxlength="160" required placeholder="例如：算法思路清晰，上台讲解精彩奖励">
+              </label>
+
+              <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-top:2px;">
+                <label class="dtoj-dm-check">
+                  <input type="checkbox" id="dm-adjust-season" value="1" checked>
+                  <span>计入当月赛季段位分（仅正数有效）</span>
+                </label>
+                <button type="submit" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-adjust-submit">确认执行发 / 扣钻</button>
+              </div>
+            </form>
+          </section>
+
+        </div>
+
+        <!-- ================= 第二排：课堂特权券核销区（老师 + 管理员） ================= -->
+        <section class="dtoj-dm-card" aria-label="学生课堂特权券核销">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">🎟️ 学生特权券核销台</h2>
+              <p class="dtoj-dm-section-sub">学生提交特权券使用申请后，老师或管理员确认线下兑现并一键核销（或驳回退回学生背包）。</p>
+            </div>
+            <div class="dtoj-dm-subtabs" style="margin-bottom:0;" id="dm-vreq-filters">
+              <button type="button" class="dtoj-dm-pill-btn is-active js-dm-vreq-filter" data-status="pending">待核销</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-vreq-filter" data-status="all">全部记录</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-vreq-filter" data-status="owned">学生持有中</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-vreq-filter" data-status="fulfilled">已核销</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-vreq-filter" data-status="rejected">已驳回</button>
+            </div>
+          </div>
+
+          {% if overview and overview.vouchers and overview.vouchers.length %}
+          <div class="dtoj-dm-table-wrap">
+            <table class="dtoj-dm-table" id="dm-vreq-table">
+              <thead>
+                <tr>
+                  <th>学生</th>
+                  <th>特权券名称</th>
+                  <th>学生申请备注</th>
+                  <th>申请 / 获得时间</th>
+                  <th>状态</th>
+                  <th style="min-width:260px;">核销操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for req in overview.vouchers %}
+                <tr data-vreq-status="{{ req.status }}" data-vreq-id="{{ req._id }}">
+                  <td>
+                    <a href="{{ url('user_detail', { uid: req.uid }) }}" style="color:var(--dm-ink);font-weight:800;text-decoration:none;">{{ req.uname }}</a>
+                    <span style="font-size:12px;color:var(--dm-muted);">#{{ req.uid }}</span>
+                  </td>
+                  <td>
+                    <strong>{{ req.title }}</strong>
+                    <span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--{{ req.rarity or 'R' }}" style="margin-left:4px;">{{ req.rarity or 'R' }}</span>
+                  </td>
+                  <td style="max-width:220px;word-break:break-word;">{{ req.studentNote or '—' }}</td>
+                  <td style="white-space:nowrap;color:var(--dm-muted);">{{ req.requestedAtText or req.createdAtText or '—' }}</td>
+                  <td>
+                    <span class="dtoj-dm-status dtoj-dm-status--{{ req.status }}">{{ req.statusLabel }}</span>
+                  </td>
+                  <td>
+                    {% if req.status == 'pending' %}
+                    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+                      <input type="text" class="dtoj-dm-input js-vreq-note" style="width:140px !important;height:32px !important;min-height:32px !important;line-height:30px !important;" placeholder="老师备注（选填）" maxlength="160">
+                      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--emerald dtoj-dm-btn--sm js-dm-fulfill" data-vid="{{ req._id }}" data-action="fulfill">✓ 核销</button>
+                      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm js-dm-fulfill" data-vid="{{ req._id }}" data-action="reject">驳回</button>
+                    </div>
+                    {% else %}
+                    <span style="font-size:12px;color:var(--dm-muted);">
+                      {% if req.staffNote %}{{ req.staffNote }}{% if req.fulfilledByName %}（{{ req.fulfilledByName }}）{% endif %}{% elif req.fulfilledByName %}{{ req.fulfilledByName }} 已处理{% else %}—{% endif %}
+                    </span>
+                    {% endif %}
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="dtoj-dm-empty">当前暂无学生特权券记录。</div>
+          {% endif %}
+        </section>
+
+        {% if isAdmin %}
+        <!-- ================= 第三排（仅管理员）：特权券种配置 ================= -->
+        <section class="dtoj-dm-card" aria-label="特权券种配置">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">🎫 课堂特权券种配置（仅管理员）</h2>
+              <p class="dtoj-dm-section-sub">新增、启停或删除盲盒可掉落的课堂兑换券；库存留空或填 <code>-1</code> 表示不限量。</p>
+            </div>
+          </div>
+
+          <form id="dm-vtmpl-form" style="padding:16px;border-radius:14px;background:#faf8ff;border:1px solid var(--dm-purple-border);margin-bottom:16px;">
+            <div class="dtoj-dm-form-grid" style="margin-bottom:12px;">
+              <label class="dtoj-dm-field">
+                券种名称
+                <input type="text" name="title" class="dtoj-dm-input" maxlength="48" required placeholder="例如：小零食兑换券 / 免打卡一次券">
+              </label>
+              <label class="dtoj-dm-field">
+                掉落稀有度
+                <select name="rarity" class="dtoj-dm-select">
+                  <option value="N">N · 普通</option>
+                  <option value="R" selected>R · 稀有</option>
+                  <option value="SR">SR · 史诗</option>
+                  <option value="SSR">SSR · 传说</option>
+                </select>
+              </label>
+              <label class="dtoj-dm-field">
+                剩余库存（-1 或留空 = 不限）
+                <input type="number" name="stock" class="dtoj-dm-input" min="-1" max="9999" value="20">
+              </label>
+              <label class="dtoj-dm-field">
+                抽取权重（越大越易出）
+                <input type="number" name="dropWeight" class="dtoj-dm-input" min="1" max="100" value="10">
+              </label>
+            </div>
+            <div style="margin-bottom:12px;">
+              <label class="dtoj-dm-field">
+                特权说明
+                <input type="text" name="description" class="dtoj-dm-input" maxlength="200" placeholder="例如：凭此券在周末面授课找老师兑换心仪小零食 1 份">
+              </label>
+            </div>
+            <div class="dtoj-dm-quick-row">
+              <label class="dtoj-dm-check">
+                <input type="checkbox" name="enabled" value="1" checked>
+                <span>立即启用并加入紫钻盲盒奖池</span>
+              </label>
+              <button type="submit" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm">+ 新增课堂特权券种</button>
+            </div>
+          </form>
+
+          {% if config and config.voucherTemplates and config.voucherTemplates.length %}
+          <div class="dtoj-dm-table-wrap">
+            <table class="dtoj-dm-table">
+              <thead>
+                <tr>
+                  <th>券种名称</th>
+                  <th>说明</th>
+                  <th>稀有度</th>
+                  <th>已发放 / 剩余库存</th>
+                  <th>权重</th>
+                  <th>状态</th>
+                  <th>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for tpl in config.voucherTemplates %}
+                <tr>
+                  <td><strong>{{ tpl.title }}</strong></td>
+                  <td style="max-width:260px;">{{ tpl.description or '—' }}</td>
+                  <td><span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--{{ tpl.rarity or 'R' }}">{{ tpl.rarity or 'R' }}</span></td>
+                  <td>{{ tpl.issuedCount or 0 }} / {{ '不限' if tpl.stock == -1 else tpl.stock }}</td>
+                  <td>{{ tpl.dropWeight or 10 }}</td>
+                  <td>
+                    {% if tpl.enabled %}
+                    <span class="dtoj-dm-status dtoj-dm-status--fulfilled">投放中</span>
+                    {% else %}
+                    <span class="dtoj-dm-status dtoj-dm-status--rejected">已停用</span>
+                    {% endif %}
+                  </td>
+                  <td>
+                    <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                      <button
+                        type="button"
+                        class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-vtmpl-action"
+                        data-action="toggle"
+                        data-tid="{{ tpl.id }}"
+                        data-next-enabled="{{ '0' if tpl.enabled else '1' }}"
+                      >{{ '停用' if tpl.enabled else '启用' }}</button>
+                      <button
+                        type="button"
+                        class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm js-dm-vtmpl-action"
+                        data-action="delete"
+                        data-tid="{{ tpl.id }}"
+                        data-title="{{ tpl.title }}"
+                      >删除</button>
+                    </div>
+                  </td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <div class="dtoj-dm-empty">尚未配置课堂特权券种，可在上方添加第一张券（例如：小零食兑换券、课堂优先选题权）。</div>
+          {% endif %}
+        </section>
+
+        <!-- ================= 第四排（仅管理员）：全局参数配置卡 ================= -->
+        <section class="dtoj-dm-card" aria-label="全局参数配置">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">🎛️ 全局掉落与防沉迷参数配置（仅管理员）</h2>
+              <p class="dtoj-dm-section-sub">控制首 AC 随机紫钻掉落区间、双倍暴击概率、每日游乐场总限次以及紫钻系统总开关。</p>
+            </div>
+          </div>
+
+          <form id="dm-config-form" style="display:flex;flex-direction:column;gap:14px;">
+            <label class="dtoj-dm-check">
+              <input type="checkbox" name="enabled" value="1"{% if not config or config.enabled != false %} checked{% endif %}>
+              <span>启用紫钻积分与游乐场系统（关闭后暂停所有首 AC 掉钻与游乐场消费）</span>
+            </label>
+
+            <div class="dtoj-dm-form-grid dtoj-dm-form-grid--4">
+              <label class="dtoj-dm-field">
+                入门题 · 最小掉落（难度 1~2）
+                <input type="number" name="basicMin" class="dtoj-dm-input" min="1" max="100" value="{{ config.dropRanges.basic.min if config and config.dropRanges and config.dropRanges.basic else 5 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                入门题 · 最大掉落（难度 1~2）
+                <input type="number" name="basicMax" class="dtoj-dm-input" min="1" max="100" value="{{ config.dropRanges.basic.max if config and config.dropRanges and config.dropRanges.basic else 10 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                中等题 · 最小掉落（难度 3~4 / Scratch）
+                <input type="number" name="mediumMin" class="dtoj-dm-input" min="1" max="100" value="{{ config.dropRanges.medium.min if config and config.dropRanges and config.dropRanges.medium else 7 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                中等题 · 最大掉落（难度 3~4 / Scratch）
+                <input type="number" name="mediumMax" class="dtoj-dm-input" min="1" max="100" value="{{ config.dropRanges.medium.max if config and config.dropRanges and config.dropRanges.medium else 13 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                难题 · 最小掉落（难度 5~7）
+                <input type="number" name="hardMin" class="dtoj-dm-input" min="1" max="100" value="{{ config.dropRanges.hard.min if config and config.dropRanges and config.dropRanges.hard else 9 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                难题 · 最大掉落（难度 5~7）
+                <input type="number" name="hardMax" class="dtoj-dm-input" min="1" max="100" value="{{ config.dropRanges.hard.max if config and config.dropRanges and config.dropRanges.hard else 16 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                双倍幸运暴击率（%）
+                <input type="number" name="critPercent" class="dtoj-dm-input" min="0" max="100" step="1" value="{{ config.critPercent if config and config.critPercent is defined else 10 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                每日小游戏游玩上限（局 / 天）
+                <input type="number" name="dailyGameLimit" class="dtoj-dm-input" min="1" max="100" step="1" value="{{ config.dailyGameLimit if config and config.dailyGameLimit is defined else 10 }}" required>
+              </label>
+            </div>
+
+            <div style="padding:14px 16px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;display:flex;flex-direction:column;gap:12px;">
+              <div style="font-size:13px;font-weight:800;color:#92400e;">
+                🎁 紫钻盲盒 · SSR 爆率与保底机制（修改 SSR 爆率自动从 N 档扣减平衡，保证总和恒为 100%）
+              </div>
+              <div class="dtoj-dm-form-grid dtoj-dm-form-grid--4" style="align-items:end;">
+                <label class="dtoj-dm-field">
+                  青铜~铂金 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateBase" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateBase if config and config.boxConfig else 1.5 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  永恒钻石 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateDiamond" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateDiamond if config and config.boxConfig else 2.5 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  至尊星耀 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateStar" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateStar if config and config.boxConfig else 3.5 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  最强王者 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateKing" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateKing if config and config.boxConfig else 4.0 }}" required>
+                </label>
+              </div>
+              <div class="dtoj-dm-form-grid dtoj-dm-form-grid--2" style="align-items:end;">
+                <label class="dtoj-dm-field">
+                  R+ 小保底抽数（每 N 抽必出 R 级及以上，范围 3~30）
+                  <input type="number" name="boxRPityThreshold" class="dtoj-dm-input" min="3" max="30" step="1" value="{{ config.boxConfig.rPityThreshold if config and config.boxConfig else 10 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  SSR 大保底抽数（0=关闭；填 10~500 如 60 则每 60 抽必出 SSR）
+                  <input type="number" name="boxSsrPityThreshold" class="dtoj-dm-input" min="0" max="500" step="1" value="{{ config.boxConfig.ssrPityThreshold if config and config.boxConfig else 0 }}" required>
+                </label>
+              </div>
+            </div>
+
+            <div style="padding:14px 16px;border-radius:12px;background:#faf5ff;border:1px solid #e9d5ff;display:flex;flex-direction:column;gap:12px;">
+              <label class="dtoj-dm-check">
+                <input type="checkbox" name="cardShopEnabled" value="1"{% if not config or not config.cardShopLink or config.cardShopLink.enabled != false %} checked{% endif %}>
+                <span>启用「闪卡图鉴联动神秘商店」（本轮点亮满 18 / 26 张闪卡发放低成本专属神秘商店资格，集满后按冷却天数可开启新一轮）</span>
+              </label>
+              <div class="dtoj-dm-form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
+                <label class="dtoj-dm-field">
+                  点亮 18 张闪卡 · 解锁神秘商店档位
+                  <select name="cardShopTier18" class="dtoj-dm-select">
+                    {% for t in shopTiers %}
+                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier18Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-18') %} selected{% endif %}>{{ t.name }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <label class="dtoj-dm-field">
+                  集齐 26 张全图鉴 · 解锁神秘商店档位
+                  <select name="cardShopTier26" class="dtoj-dm-select">
+                    {% for t in shopTiers %}
+                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier26Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-26') %} selected{% endif %}>{{ t.name }}</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <label class="dtoj-dm-field">
+                  新一轮集卡冷却天数（默认 150 天 / 1~365 可调）
+                  <input type="number" name="cardCycleCooldownDays" class="dtoj-dm-input" min="1" max="365" step="1" value="{{ config.cardShopLink.cycleCooldownDays if config and config.cardShopLink and config.cardShopLink.cycleCooldownDays is defined else 150 }}" required>
+                </label>
+              </div>
+            </div>
+
+            <div class="dtoj-dm-quick-row">
+              <button type="submit" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-config-submit">保存全局配置</button>
+            </div>
+          </form>
+        </section>
+        {% endif %}
+
+        <!-- ================= 最近人工发/扣钻审计流水 ================= -->
+        {% if overview and overview.recentAdjusts and overview.recentAdjusts.length %}
+        <section class="dtoj-dm-card" aria-label="最近人工调整记录">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">📋 最近人工发 / 扣钻记录</h2>
+              <p class="dtoj-dm-section-sub">留存最近 30 条课堂奖惩操作记录，便于教研复核。</p>
+            </div>
+          </div>
+          <div class="dtoj-dm-table-wrap">
+            <table class="dtoj-dm-table">
+              <thead>
+                <tr>
+                  <th>时间</th>
+                  <th>学生</th>
+                  <th>紫钻变动</th>
+                  <th>段位分变动</th>
+                  <th>说明 / 理由</th>
+                </tr>
+              </thead>
+              <tbody>
+                {% for adj in overview.recentAdjusts %}
+                <tr>
+                  <td style="white-space:nowrap;color:var(--dm-muted);">{{ adj.createdAtText }}</td>
+                  <td>
+                    <a href="{{ url('user_detail', { uid: adj.uid }) }}" style="color:var(--dm-ink);font-weight:700;text-decoration:none;">{{ adj.uname }}</a>
+                    <span style="font-size:12px;color:var(--dm-muted);">#{{ adj.uid }}</span>
+                  </td>
+                  <td class="{{ 'dtoj-dm-delta-pos' if adj.deltaBalance >= 0 else 'dtoj-dm-delta-neg' }}">
+                    {{ '+' if adj.deltaBalance > 0 else '' }}{{ adj.deltaBalance }} 钻
+                  </td>
+                  <td>
+                    {% if adj.deltaSeasonPoints > 0 %}
+                    <span class="dtoj-dm-pts-pill">段位分 +{{ adj.deltaSeasonPoints }}</span>
+                    {% else %}
+                    <span class="dtoj-dm-pts-pill dtoj-dm-pts-pill--zero">不计段位分</span>
+                    {% endif %}
+                  </td>
+                  <td><strong>{{ adj.title }}</strong>{% if adj.detail %} · <span style="color:var(--dm-muted);">{{ adj.detail }}</span>{% endif %}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        </section>
+        {% endif %}
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="dtoj-dm-toast-wrap" id="dm-toast-wrap" aria-live="polite"></div>
+
+<script>
+(function () {
+  var URLS = {
+    saveConfig: "{{ urls.saveConfig if urls and urls.saveConfig else url('dtoj_diamond_manage_config') }}",
+    saveFocus: "{{ urls.saveFocus if urls and urls.saveFocus else url('dtoj_diamond_manage_focus') }}",
+    adjust: "{{ urls.adjust if urls and urls.adjust else url('dtoj_diamond_manage_adjust') }}",
+    voucherTemplate: "{{ urls.voucherTemplate if urls and urls.voucherTemplate else url('dtoj_diamond_manage_voucher_template') }}",
+    voucherFulfill: "{{ urls.voucherFulfill if urls and urls.voucherFulfill else url('dtoj_diamond_manage_voucher_fulfill') }}",
+  };
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function showToast(msg, type) {
+    var wrap = $('#dm-toast-wrap');
+    if (!wrap) return;
+    var el = document.createElement('div');
+    el.className = 'dtoj-dm-toast' + (type ? ' dtoj-dm-toast--' + type : '');
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(function () { el.remove(); }, 260);
+    }, 3200);
+  }
+
+  function extractErrorMsg(data, fallback) {
+    if (!data) return fallback;
+    if (typeof data.message === 'string' && data.message) return data.message;
+    if (data.error && typeof data.error.message === 'string') return data.error.message;
+    if (typeof data.error === 'string' && data.error) return data.error;
+    return fallback;
+  }
+
+  function apiPost(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify(payload || {}),
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = {};
+        try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = { message: txt }; }
+        if (!res.ok || data.ok === false || (data.error && !data.ok)) {
+          throw new Error(extractErrorMsg(data, '提交失败（HTTP ' + res.status + '）'));
+        }
+        return data;
+      });
+    });
+  }
+
+  // 1. 上课专注锁
+  function parseTargetSelect(val) {
+    if (!val) return { scope: '', groupName: '' };
+    if (val.indexOf('global:') === 0) return { scope: 'global', groupName: '' };
+    if (val.indexOf('group:') === 0) return { scope: 'group', groupName: val.slice(6) };
+    return { scope: 'group', groupName: val };
+  }
+
+  function submitFocus(scope, groupName, enabled, durationHours, reason) {
+    if (!scope || (scope === 'group' && !groupName)) {
+      showToast('请选择要控制的小组或全站范围', 'err');
+      return;
+    }
+    var btn = $('#dm-focus-submit');
+    if (btn) btn.disabled = true;
+    apiPost(URLS.saveFocus, {
+      scope: scope,
+      groupName: groupName || '',
+      enabled: Boolean(enabled),
+      durationHours: Number(durationHours || 0),
+      reason: (reason || '').trim(),
+    }).then(function () {
+      showToast(enabled ? '上课专注锁已开启！' : '上课专注锁已解除！', 'ok');
+      setTimeout(function () { window.location.reload(); }, 600);
+    }).catch(function (err) {
+      showToast(err.message || '专注锁操作失败', 'err');
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  var focusForm = $('#dm-focus-form');
+  if (focusForm) {
+    focusForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var target = parseTargetSelect($('#dm-focus-target').value);
+      var modeParts = String($('#dm-focus-mode').value || 'lock:2').split(':');
+      var enabled = modeParts[0] !== 'unlock';
+      var hours = Number(modeParts[1] || 0);
+      submitFocus(target.scope, target.groupName, enabled, hours, $('#dm-focus-reason').value);
+    });
+  }
+
+  $$('.js-dm-focus-quick').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var modeStr = btn.getAttribute('data-mode') || 'lock:2';
+      $('#dm-focus-mode').value = modeStr;
+      var target = parseTargetSelect($('#dm-focus-target').value);
+      var parts = modeStr.split(':');
+      submitFocus(target.scope, target.groupName, parts[0] !== 'unlock', Number(parts[1] || 0), $('#dm-focus-reason').value);
+    });
+  });
+
+  $$('.js-dm-unlock-one').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      submitFocus(btn.getAttribute('data-scope'), btn.getAttribute('data-group'), false, 0, '');
+    });
+  });
+
+  // 2. 人工发/扣钻：单栏搜索选择学生（支持姓名 / 账号 / 小组 / UID）
+  var STUDENTS = [];
+  try {
+    STUDENTS = JSON.parse('{{ (overview.students if overview and overview.students else []) | json | jsesc | safe }}');
+  } catch (e) {
+    STUDENTS = [];
+  }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  var stuUidInput = $('#dm-adjust-uid');
+  var stuSearchInput = $('#dm-stu-search');
+  var stuMenu = $('#dm-stu-menu');
+  var stuCombobox = $('#dm-stu-combobox');
+  var stuSelectedBox = $('#dm-stu-selected');
+  var stuSelectedInfo = $('#dm-stu-selected-info');
+  var stuClearBtn = $('#dm-stu-clear');
+
+  function closeStuMenu() {
+    if (!stuMenu) return;
+    stuMenu.classList.remove('is-open');
+    if (stuSearchInput) stuSearchInput.setAttribute('aria-expanded', 'false');
+  }
+
+  function selectStudent(stu) {
+    if (!stu || !stu.uid) return;
+    if (stuUidInput) stuUidInput.value = String(stu.uid);
+    if (stuSelectedInfo) {
+      var namePart = stu.displayName && stu.displayName !== stu.uname
+        ? (escapeHtml(stu.displayName) + ' <span style="color:var(--dm-muted);font-weight:600;">(' + escapeHtml(stu.uname) + ')</span>')
+        : escapeHtml(stu.uname || ('UID #' + stu.uid));
+      var metaHtml = '<span style="font-size:12px;color:var(--dm-muted);">#' + escapeHtml(stu.uid) + '</span>';
+      if (typeof stu.balance === 'number') {
+        metaHtml += '<span class="dtoj-dm-combobox__bal">余 ' + stu.balance + ' 钻</span>';
+      }
+      if (stu.tierName) {
+        metaHtml += '<span class="dtoj-dm-phase2-badge">' + escapeHtml(stu.tierName) + '</span>';
+      }
+      stuSelectedInfo.innerHTML = '<strong>' + namePart + '</strong>' + metaHtml;
+    }
+    if (stuSelectedBox) stuSelectedBox.style.display = 'flex';
+    if (stuCombobox) stuCombobox.style.display = 'none';
+    closeStuMenu();
+  }
+
+  function clearSelectedStudent(focusInput) {
+    if (stuUidInput) stuUidInput.value = '';
+    if (stuSelectedBox) stuSelectedBox.style.display = 'none';
+    if (stuCombobox) stuCombobox.style.display = '';
+    if (stuSearchInput) {
+      stuSearchInput.value = '';
+      if (focusInput) {
+        stuSearchInput.focus();
+        renderStuCandidates('');
+      }
+    }
+  }
+
+  function renderStuCandidates(rawKw) {
+    if (!stuMenu) return;
+    var kw = String(rawKw || '').trim().toLowerCase();
+    var matches = [];
+    for (var i = 0; i < STUDENTS.length; i++) {
+      var s = STUDENTS[i];
+      if (!kw) {
+        matches.push(s);
+      } else {
+        var hay = (String(s.uid) + ' ' + (s.uname || '') + ' ' + (s.displayName || '') + ' ' + (Array.isArray(s.groups) ? s.groups.join(' ') : '')).toLowerCase();
+        if (hay.indexOf(kw) !== -1) matches.push(s);
+      }
+      if (matches.length >= 8) break;
+    }
+
+    var html = matches.map(function (s) {
+      var mainName = s.displayName && s.displayName !== s.uname
+        ? (escapeHtml(s.displayName) + ' (' + escapeHtml(s.uname) + ')')
+        : escapeHtml(s.uname);
+      var sub = '#' + escapeHtml(s.uid) + (Array.isArray(s.groups) && s.groups.length ? (' · ' + escapeHtml(s.groups.join(' / '))) : '');
+      return '<button type="button" class="dtoj-dm-combobox__item js-dm-stu-pick" data-uid="' + escapeHtml(s.uid) + '" role="option">'
+        + '<span class="dtoj-dm-combobox__main">'
+        + '<span class="dtoj-dm-combobox__name">' + mainName + '</span>'
+        + '<span class="dtoj-dm-combobox__sub">' + sub + '</span>'
+        + '</span>'
+        + '<span class="dtoj-dm-combobox__meta">'
+        + '<span class="dtoj-dm-combobox__bal">余 ' + Number(s.balance || 0) + ' 钻</span>'
+        + '<span class="dtoj-dm-phase2-badge">' + escapeHtml(s.tierName || '青铜') + '</span>'
+        + '</span>'
+        + '</button>';
+    }).join('');
+
+    // 若用户输入纯数字 UID 且未精确命中候选，提供直接按 UID 选中项
+    if (/^\d+$/.test(kw)) {
+      var numUid = Number(kw);
+      var hasExact = matches.some(function (s) { return Number(s.uid) === numUid; });
+      if (numUid >= 2 && !hasExact) {
+        html += '<button type="button" class="dtoj-dm-combobox__item js-dm-stu-pick-raw" data-uid="' + numUid + '" role="option">'
+          + '<span class="dtoj-dm-combobox__main">'
+          + '<span class="dtoj-dm-combobox__name">直接选择 UID #' + numUid + '</span>'
+          + '<span class="dtoj-dm-combobox__sub">按指定用户 ID 执行发 / 扣钻</span>'
+          + '</span>'
+          + '<span class="dtoj-dm-combobox__meta"><span class="dtoj-dm-phase2-badge">UID 直选</span></span>'
+          + '</button>';
+      }
+    }
+
+    if (!html) {
+      html = '<div class="dtoj-dm-combobox__empty">未找到匹配的学生，可尝试输入姓名、账号或数字 UID</div>';
+    }
+    stuMenu.innerHTML = html;
+    stuMenu.classList.add('is-open');
+    if (stuSearchInput) stuSearchInput.setAttribute('aria-expanded', 'true');
+  }
+
+  if (stuSearchInput && stuMenu) {
+    stuSearchInput.addEventListener('focus', function () { renderStuCandidates(stuSearchInput.value); });
+    stuSearchInput.addEventListener('click', function () { renderStuCandidates(stuSearchInput.value); });
+    stuSearchInput.addEventListener('input', function () { renderStuCandidates(stuSearchInput.value); });
+    stuSearchInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') { closeStuMenu(); }
+    });
+    stuMenu.addEventListener('click', function (e) {
+      var pick = e.target.closest('.js-dm-stu-pick');
+      if (pick) {
+        var uid = Number(pick.getAttribute('data-uid') || 0);
+        var found = STUDENTS.find(function (s) { return Number(s.uid) === uid; });
+        if (found) selectStudent(found);
+        return;
+      }
+      var rawPick = e.target.closest('.js-dm-stu-pick-raw');
+      if (rawPick) {
+        var rawUid = Number(rawPick.getAttribute('data-uid') || 0);
+        if (rawUid >= 2) selectStudent({ uid: rawUid, uname: '用户 #' + rawUid });
+      }
+    });
+    document.addEventListener('click', function (e) {
+      if (stuCombobox && !stuCombobox.contains(e.target)) closeStuMenu();
+    });
+  }
+  if (stuClearBtn) {
+    stuClearBtn.addEventListener('click', function () { clearSelectedStudent(true); });
+  }
+
+  $$('.js-dm-amt-preset').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      $('#dm-adjust-delta').value = btn.getAttribute('data-amt') || '';
+      if (!$('#dm-adjust-reason').value.trim()) {
+        $('#dm-adjust-reason').value = btn.getAttribute('data-reason') || '';
+      }
+    });
+  });
+
+  var adjustForm = $('#dm-adjust-form');
+  if (adjustForm) {
+    adjustForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var uid = Number((stuUidInput && stuUidInput.value) || 0);
+      if (!uid && stuSearchInput && /^\d+$/.test(stuSearchInput.value.trim())) {
+        uid = Number(stuSearchInput.value.trim());
+      }
+      var delta = Math.trunc(Number($('#dm-adjust-delta').value || 0));
+      var reason = ($('#dm-adjust-reason').value || '').trim();
+      var includeSeasonPoints = Boolean($('#dm-adjust-season').checked);
+      if (!uid || uid <= 1) {
+        showToast('请先搜索并选中一位目标学生', 'err');
+        if (stuSearchInput) stuSearchInput.focus();
+        return;
+      }
+      if (!delta || isNaN(delta)) { showToast('请输入非零整数紫钻数额', 'err'); return; }
+      if (!reason) { showToast('请填写变动理由', 'err'); return; }
+
+      var btn = $('#dm-adjust-submit');
+      btn.disabled = true;
+      apiPost(URLS.adjust, {
+        uid: uid,
+        delta: delta,
+        includeSeasonPoints: includeSeasonPoints,
+        reason: reason,
+      }).then(function () {
+        showToast('发/扣钻成功，已写入账单并发送站内信通知！', 'ok');
+        setTimeout(function () { window.location.reload(); }, 650);
+      }).catch(function (err) {
+        showToast(err.message || '操作失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  }
+
+  // 3. 特权券核销筛选与确认
+  function filterVoucherRequests(status) {
+    $$('#dm-vreq-table tbody tr').forEach(function (tr) {
+      var st = tr.getAttribute('data-vreq-status') || '';
+      tr.style.display = (status === 'all' || st === status) ? '' : 'none';
+    });
+  }
+  $$('.js-dm-vreq-filter').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      $$('.js-dm-vreq-filter').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      filterVoucherRequests(btn.getAttribute('data-status') || 'all');
+    });
+  });
+  if ($('#dm-vreq-table')) {
+    var pendingRows = $$('#dm-vreq-table tbody tr[data-vreq-status="pending"]');
+    if (pendingRows.length) {
+      filterVoucherRequests('pending');
+    } else {
+      var allBtn = $('.js-dm-vreq-filter[data-status="all"]');
+      if (allBtn) allBtn.click();
+    }
+  }
+
+  $$('.js-dm-fulfill').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var vid = btn.getAttribute('data-vid');
+      var action = btn.getAttribute('data-action');
+      var tr = btn.closest('tr');
+      var noteEl = tr ? tr.querySelector('.js-vreq-note') : null;
+      var staffNote = noteEl ? noteEl.value.trim() : '';
+      if (action === 'reject' && !window.confirm('确认驳回此核销申请？')) return;
+      btn.disabled = true;
+      apiPost(URLS.voucherFulfill, {
+        userVoucherId: vid,
+        action: action,
+        staffNote: staffNote,
+      }).then(function () {
+        showToast(action === 'fulfill' ? '特权券已核销完成！' : '已驳回该核销申请', 'ok');
+        setTimeout(function () { window.location.reload(); }, 600);
+      }).catch(function (err) {
+        showToast(err.message || '核销操作失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  });
+
+  // 4. 管理员：新增 / 启停 / 删除特权券种
+  var vtmplForm = $('#dm-vtmpl-form');
+  if (vtmplForm) {
+    vtmplForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var fd = new FormData(vtmplForm);
+      var rawStock = String(fd.get('stock') || '').trim();
+      var stock = rawStock === '' ? -1 : Math.floor(Number(rawStock));
+      apiPost(URLS.voucherTemplate, {
+        action: 'save',
+        title: String(fd.get('title') || '').trim(),
+        description: String(fd.get('description') || '').trim(),
+        rarity: String(fd.get('rarity') || 'R'),
+        stock: isNaN(stock) ? -1 : stock,
+        dropWeight: Math.floor(Number(fd.get('dropWeight') || 10)),
+        enabled: Boolean(fd.get('enabled')),
+      }).then(function () {
+        showToast('课堂特权券种保存成功！', 'ok');
+        setTimeout(function () { window.location.reload(); }, 600);
+      }).catch(function (err) {
+        showToast(err.message || '保存失败', 'err');
+      });
+    });
+  }
+
+  $$('.js-dm-vtmpl-action').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var action = btn.getAttribute('data-action');
+      var tid = btn.getAttribute('data-tid');
+      if (action === 'delete' && !window.confirm('确认删除特权券种「' + (btn.getAttribute('data-title') || '') + '」？（已发放给学生的卡券不受影响）')) {
+        return;
+      }
+      btn.disabled = true;
+      var payload = { action: action, id: tid };
+      if (action === 'toggle') payload.enabled = btn.getAttribute('data-next-enabled') === '1';
+      apiPost(URLS.voucherTemplate, payload).then(function () {
+        showToast(action === 'delete' ? '券种已删除' : '券种状态已切换', 'ok');
+        setTimeout(function () { window.location.reload(); }, 600);
+      }).catch(function (err) {
+        showToast(err.message || '操作失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  });
+
+  // 5. 管理员：保存全局参数配置
+  var configForm = $('#dm-config-form');
+  if (configForm) {
+    configForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var fd = new FormData(configForm);
+      var basicMin = Number(fd.get('basicMin'));
+      var basicMax = Number(fd.get('basicMax'));
+      var mediumMin = Number(fd.get('mediumMin'));
+      var mediumMax = Number(fd.get('mediumMax'));
+      var hardMin = Number(fd.get('hardMin'));
+      var hardMax = Number(fd.get('hardMax'));
+      if (basicMin > basicMax || mediumMin > mediumMax || hardMin > hardMax) {
+        showToast('最小掉落值不能大于最大掉落值！', 'err');
+        return;
+      }
+      var btn = $('#dm-config-submit');
+      btn.disabled = true;
+      apiPost(URLS.saveConfig, {
+        enabled: Boolean(fd.get('enabled')),
+        basicMin: basicMin,
+        basicMax: basicMax,
+        mediumMin: mediumMin,
+        mediumMax: mediumMax,
+        hardMin: hardMin,
+        hardMax: hardMax,
+        critPercent: Number(fd.get('critPercent') || 10),
+        dailyGameLimit: Math.floor(Number(fd.get('dailyGameLimit') || 10)),
+        boxRPityThreshold: Math.floor(Number(fd.get('boxRPityThreshold') || 10)),
+        boxSsrPityThreshold: Math.floor(Number(fd.get('boxSsrPityThreshold') || 0)),
+        boxSsrRateBase: Number(fd.get('boxSsrRateBase') || 1.5),
+        boxSsrRateDiamond: Number(fd.get('boxSsrRateDiamond') || 2.5),
+        boxSsrRateStar: Number(fd.get('boxSsrRateStar') || 3.5),
+        boxSsrRateKing: Number(fd.get('boxSsrRateKing') || 4.0),
+        cardShopEnabled: Boolean(fd.get('cardShopEnabled')),
+        cardShopTier18: String(fd.get('cardShopTier18') || 'tier-card-18'),
+        cardShopTier26: String(fd.get('cardShopTier26') || 'tier-card-26'),
+        cardCycleCooldownDays: Math.floor(Number(fd.get('cardCycleCooldownDays') || 150)),
+      }).then(function () {
+        showToast('全局紫钻参数配置已保存！', 'ok');
+        btn.disabled = false;
+      }).catch(function (err) {
+        showToast(err.message || '保存配置失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  }
+})();
+</script>
+{% endblock %}

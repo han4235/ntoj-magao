@@ -1,0 +1,1794 @@
+{% set page_name = pageName or "dtoj_diamond" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+{% if diamondDecorationCss %}
+<style>{{ diamondDecorationCss | safe }}</style>
+{% endif %}
+{% include "partials/dtoj_diamond_styles.html" %}
+
+<div class="row">
+  <div class="medium-12 columns dtoj-page dtoj-home dtoj-dm-page">
+    <div class="dtoj-shell">
+      <div class="dtoj-dm-root" id="dm-app">
+
+        {% if diamondEnabled == false %}
+        <div class="dtoj-dm-flash dtoj-dm-flash--err">
+          管理员已暂时关闭紫钻系统，期间暂停新题掉钻与游乐场消费；你的历史余额、段位与收藏已安全保留。
+        </div>
+        {% endif %}
+
+        <!-- ================= 顶部紫钻段位 Hero 晶耀卡片 ================= -->
+        <section class="dtoj-dm-hero" aria-label="紫钻总览与当前段位">
+          <div class="dtoj-dm-hero__top">
+            <div class="dtoj-dm-quick-row">
+              <span class="dtoj-dm-season-pill" id="dm-season-pill">
+                ✦ {{ summary.seasonLabel if summary and summary.seasonLabel else '本月紫钻赛季' }}
+              </span>
+              <span class="dtoj-dm-season-pill dtoj-dm-season-pill--gold" id="dm-quarter-pill">
+                🏆 {{ summary.currentQuarter.label if summary and summary.currentQuarter else '本季荣耀冲刺中' }}
+              </span>
+            </div>
+
+            <div class="dtoj-dm-hero__tools">
+              {% if isStaff %}
+              <label class="dtoj-dm-preview-toggle" id="dm-preview-toggle-label" title="开启后教职人员可零消耗试玩所有段位小游戏向学生演示">
+                <input type="checkbox" id="dm-preview-toggle">
+                <span>🧪 教研试玩模式</span>
+              </label>
+              {% endif %}
+              {% if canManage %}
+              <a class="dtoj-dm-btn dtoj-dm-btn--sm dtoj-dm-btn--ghost-dark" href="{{ urls.manage if urls and urls.manage else url('dtoj_diamond_manage') }}">⚙️ 紫钻管理台</a>
+              {% endif %}
+            </div>
+          </div>
+
+          <div class="dtoj-dm-hero__grid">
+            <div class="dtoj-dm-hero__asset">
+              <div class="dtoj-dm-hero__gem-wrap" aria-hidden="true">
+                <span class="js-dm-gem-slot">{% if diamondSvgIcon %}{{ diamondSvgIcon | safe }}{% endif %}</span>
+              </div>
+
+              <div class="dtoj-dm-balance-body">
+                <div class="dtoj-dm-balance-label">
+                  <span>可用紫钻余额</span>
+                  <span class="dtoj-dm-balance-tag">永不跨月清零 · 花钻不掉段</span>
+                </div>
+                <div class="dtoj-dm-balance-row">
+                  <span class="dtoj-dm-balance-num" id="dm-balance-num">{{ summary.balance if summary else 0 }}</span>
+                  <span class="dtoj-dm-balance-unit">紫钻</span>
+                  <span class="dtoj-dm-balance-delta" id="dm-balance-delta" aria-live="polite"></span>
+                </div>
+                <p class="dtoj-dm-balance-hint">
+                  新题首 AC / 客观满分 / Scratch 通过随机掉落，享 <strong>10% 双倍暴击</strong>
+                </p>
+              </div>
+            </div>
+
+            <div class="dtoj-dm-tier-panel">
+              <div class="dtoj-dm-tier-panel__head">
+                <div class="dtoj-dm-tier-emblem">
+                  <div class="dtoj-dm-tier-crest" id="dm-tier-crest" aria-hidden="true">💎</div>
+                  <div>
+                    <div class="dtoj-dm-tier-name">
+                      <span id="dm-tier-name">{{ summary.tier.tierName if summary and summary.tier else '倔强青铜' }}</span>
+                      <span class="dtoj-dm-tier-sub" id="dm-tier-sub">{{ summary.tier.subTier if summary and summary.tier else 'III' }}</span>
+                    </div>
+                    <div class="dtoj-dm-tier-pts" id="dm-tier-pts-text">
+                      本月赛季段位分：<strong>{{ summary.seasonPoints if summary else 0 }}</strong>
+                    </div>
+                  </div>
+                </div>
+                <div class="dtoj-dm-tier-next" id="dm-tier-next-text">
+                  {% if summary and summary.tier %}
+                    {% if summary.tier.nextTierName %}
+                      距「{{ summary.tier.nextTierName }}」还差 {{ summary.tier.pointsToNext }} 分
+                    {% else %}
+                      距下一颗王者星还差 {{ summary.tier.pointsToNext }} 分
+                    {% endif %}
+                  {% else %}
+                    冲刺下一段位
+                  {% endif %}
+                </div>
+              </div>
+              <div class="dtoj-dm-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ summary.tier.progressPercent if summary and summary.tier else 0 }}" id="dm-tier-progress-wrap">
+                <div class="dtoj-dm-progress__bar" id="dm-tier-progress-bar" style="width: {{ summary.tier.progressPercent if summary and summary.tier else 0 }}%;"></div>
+              </div>
+            </div>
+          </div>
+
+          {% if not loggedIn %}
+          <div class="dtoj-dm-guest-cta">
+            <div style="font-size:14px;font-weight:700;color:#3b0764;">
+              登录青石练习场账号，立刻记录首 AC 紫钻掉落、解锁 7 大荣耀段位与原创算法萌宠闪卡！
+            </div>
+            <a class="dtoj-dm-btn dtoj-dm-btn--purple" href="{{ urls.login if urls and urls.login else url('user_login') }}">立即登录开启升级之路</a>
+          </div>
+          {% else %}
+          <div class="dtoj-dm-hero__stats">
+            <div class="dtoj-dm-hero__stat">
+              <div class="dtoj-dm-hero__stat-k">历史最高段位</div>
+              <div class="dtoj-dm-hero__stat-v" id="dm-stat-highest">{{ summary.highestTier.tierName if summary and summary.highestTier else '倔强青铜' }}</div>
+            </div>
+            <div class="dtoj-dm-hero__stat">
+              <div class="dtoj-dm-hero__stat-k">累计王者印记</div>
+              <div class="dtoj-dm-hero__stat-v" id="dm-stat-king-marks">👑 {{ summary.kingMarkCount if summary else 0 }} 枚</div>
+            </div>
+            <div class="dtoj-dm-hero__stat">
+              <div class="dtoj-dm-hero__stat-k">本季荣耀勋章</div>
+              <div class="dtoj-dm-hero__stat-v" id="dm-stat-quarter">
+                {% if summary and summary.quarterMedals and summary.quarterMedals.length %}
+                  🏅 已获 {{ summary.quarterMedals.length }} 枚
+                {% else %}
+                  {{ summary.currentQuarter.seasonName if summary and summary.currentQuarter else '本季' }}冲刺中
+                {% endif %}
+              </div>
+            </div>
+            <div class="dtoj-dm-hero__stat">
+              <div class="dtoj-dm-hero__stat-k">历史总产钻</div>
+              <div class="dtoj-dm-hero__stat-v" id="dm-stat-lifetime">{{ summary.lifetimeEarned if summary else 0 }} 钻</div>
+            </div>
+            <div class="dtoj-dm-hero__stat">
+              <div class="dtoj-dm-hero__stat-k">闪卡图鉴收集</div>
+              <div class="dtoj-dm-hero__stat-v" id="dm-stat-cards">
+                {{ summary.collectionStats.cardsOwned if summary and summary.collectionStats else 0 }} / {{ summary.collectionStats.cardsTotal if summary and summary.collectionStats else 24 }}
+              </div>
+            </div>
+          </div>
+          {% endif %}
+        </section>
+
+        <!-- ================= 王者荣耀式 7 段升级之路地图 ================= -->
+        <section class="dtoj-dm-card" aria-label="7 段升级之路地图">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">🗺️ 月度 7 段升级之路</h2>
+              <p class="dtoj-dm-section-sub"><strong>每首 AC 掉落 1 紫钻 = +1 赛季分</strong>（花钻玩游戏绝不掉段，游戏返钻不涨段位分）；钻石及以上下月享白银 50 分软继承！</p>
+            </div>
+            <span class="dtoj-dm-phase2-badge">每大段含 III / II / I 小阶 · 王者每 +60 分加 1 星</span>
+          </div>
+          <div class="dtoj-dm-roadmap-scroll">
+            <div class="dtoj-dm-roadmap" id="dm-roadmap"></div>
+          </div>
+        </section>
+
+        <!-- ================= 本月里程碑宝箱条 ================= -->
+        <section class="dtoj-dm-card" aria-label="本月里程碑宝箱">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">🎁 本月里程碑宝箱</h2>
+              <p class="dtoj-dm-section-sub">当月赛季段位分达到对应节点即可一键开启额外紫钻与稀有闪卡宝箱。</p>
+            </div>
+          </div>
+          <div class="dtoj-dm-milestones" id="dm-milestones"></div>
+        </section>
+
+        <!-- ================= 主功能多 Tab 切换（支持 URL Hash） ================= -->
+        <nav class="dtoj-dm-tabs" id="dm-main-tabs" style="scroll-margin-top:88px;" role="tablist" aria-label="紫钻中心模块导航">
+          <button type="button" class="dtoj-dm-tab is-active js-dm-main-tab" data-tab="games" role="tab" aria-selected="true">
+            🎮 紫钻游乐场
+          </button>
+          <button type="button" class="dtoj-dm-tab js-dm-main-tab" data-tab="collection" role="tab" aria-selected="false">
+            ✨ 装扮衣橱 <span class="dtoj-dm-tab__count" id="dm-tab-count-collection">0</span>
+          </button>
+          <button type="button" class="dtoj-dm-tab js-dm-main-tab" data-tab="cards" role="tab" aria-selected="false">
+            🃏 闪卡图鉴 <span class="dtoj-dm-tab__count" id="dm-tab-count-cards">0/24</span>
+          </button>
+          <button type="button" class="dtoj-dm-tab js-dm-main-tab" data-tab="vouchers" role="tab" aria-selected="false">
+            🎟️ 我的卡券 <span class="dtoj-dm-tab__count" id="dm-tab-count-vouchers">0</span>
+          </button>
+          <button type="button" class="dtoj-dm-tab js-dm-main-tab" data-tab="ledger" role="tab" aria-selected="false">
+            📜 紫钻账单
+          </button>
+        </nav>
+
+        <!-- Tab 1: 游乐场 (#games) -->
+        <div class="dtoj-dm-panel is-active" data-tab-panel="games">
+          {% include "partials/dtoj_diamond_games.html" %}
+        </div>
+
+        <!-- Tab 2: 装扮衣橱 (#collection) -->
+        <div class="dtoj-dm-panel" data-tab-panel="collection">
+          <section class="dtoj-dm-card" aria-label="实时穿戴效果预览">
+            <div class="dtoj-dm-wardrobe-preview">
+              <div class="dtoj-dm-avatar-stage">
+                <div class="dtoj-dm-avatar-wrap" style="width:64px;height:64px;margin:8px;">
+                  <img src="{{ avatarUrl(handler.user.avatar or '', 80) if loggedIn and handler.user else '/img/avatar.png' }}" alt="我的头像">
+                  <div class="dtoj-dm-frame-overlay" id="dm-preview-frame-slot"></div>
+                </div>
+                <div>
+                  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <strong style="font-size:17px;color:var(--dm-ink);" id="dm-preview-uname">{{ handler.user.uname if loggedIn and handler.user else '青石同学' }}</strong>
+                    <span id="dm-preview-title-slot"></span>
+                    <span id="dm-preview-tier-slot"></span>
+                    <span id="dm-preview-tryon-badge" hidden style="font-size:11px;font-weight:800;padding:2px 8px;border-radius:999px;background:#f3e8ff;color:#7e22ce;border:1px solid #d8b4fe;">👀 试戴预览中（未保存）</span>
+                  </div>
+                  <p class="dtoj-dm-section-sub" style="margin-top:5px;" id="dm-preview-hint">
+                    穿戴的炫彩头像框、个性称号与当前段位徽章会在<strong>首页、个人主页与实力榜</strong>实时同步展示！
+                  </p>
+                </div>
+              </div>
+              <div class="dtoj-dm-quick-row">
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm" id="dm-exit-tryon-btn" hidden>退出试戴</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-unequip-frame-btn">卸下头像框</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-unequip-title-btn">卸下称号</button>
+              </div>
+            </div>
+          </section>
+
+          <section class="dtoj-dm-card" aria-label="装扮列表">
+            <div class="dtoj-dm-section-head">
+              <div>
+                <h2 class="dtoj-dm-section-title">✨ 我的炫彩装扮衣橱</h2>
+                <p class="dtoj-dm-section-sub">通过紫钻盲盒与小游戏收集，点击一键穿戴或卸下。</p>
+              </div>
+              <div class="dtoj-dm-subtabs" style="margin-bottom:0;gap:8px;flex-wrap:wrap;">
+                <button type="button" class="dtoj-dm-pill-btn is-active js-dm-wardrobe-sub" data-sub="frame">🖼️ 头像框</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-sub" data-sub="title">🏷️ 个性称号</button>
+                <span style="width:1px;height:20px;background:#e2e8f0;align-self:center;margin:0 2px;" aria-hidden="true"></span>
+                <button type="button" class="dtoj-dm-pill-btn is-active js-dm-wardrobe-rarity" data-rarity="ALL">全部</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="SSR">👑 SSR传说</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="SR">⚡ SR史诗</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="R">💎 R稀有</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="N">N普通</button>
+              </div>
+            </div>
+            <div class="dtoj-dm-item-grid" id="dm-wardrobe-grid"></div>
+          </section>
+        </div>
+
+        <!-- Tab 3: 算法萌宠闪卡图鉴 (#cards) -->
+        <div class="dtoj-dm-panel" data-tab-panel="cards">
+          <section class="dtoj-dm-card" aria-label="算法萌宠闪卡图鉴">
+            <div class="dtoj-dm-section-head">
+              <div>
+                <h2 class="dtoj-dm-section-title">🃏 算法 &amp; 编程萌宠闪卡图鉴</h2>
+                <p class="dtoj-dm-section-sub">收录 26 张原创编程主题闪卡：集齐主题系列领紫钻礼盒，点亮 18 / 26 张直接解锁<strong>神秘商店真实实物挑礼资格</strong>！重复获得自动折算返钻（N+5 / R+10 / SR+20 / SSR+40）。</p>
+              </div>
+              <div class="dtoj-dm-subtabs" style="margin-bottom:0;" id="dm-card-rarity-filters">
+                <button type="button" class="dtoj-dm-pill-btn is-active js-dm-card-filter" data-rarity="ALL">全部</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="SSR">SSR</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="SR">SR</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="R">R</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="N">N</button>
+              </div>
+            </div>
+
+            <div class="dtoj-dm-dex-bar">
+              <strong style="font-size:14px;color:var(--dm-purple-deep);" id="dm-dex-progress-text">已收集 0 / 26（0%）</strong>
+              <div class="dtoj-dm-dex-bar__track">
+                <div class="dtoj-dm-dex-bar__fill" id="dm-dex-progress-fill" style="width:0%;"></div>
+              </div>
+            </div>
+
+            <div id="dm-card-rewards-panel" style="margin-bottom:16px;display:flex;flex-direction:column;gap:12px;"></div>
+
+            <div class="dtoj-dm-item-grid" id="dm-cards-grid"></div>
+          </section>
+        </div>
+
+        <!-- Tab 4: 我的课堂特权券 (#vouchers) -->
+        <div class="dtoj-dm-panel" data-tab-panel="vouchers">
+          <section class="dtoj-dm-card" aria-label="我的课堂特权券">
+            <div class="dtoj-dm-section-head">
+              <div>
+                <h2 class="dtoj-dm-section-title">🎟️ 我的课堂特权券</h2>
+                <p class="dtoj-dm-section-sub">在紫钻盲盒中抽中的课堂兑换券或特权券会保存在这里，填写备注即可向老师提交核销申请。</p>
+              </div>
+            </div>
+            <div class="dtoj-dm-voucher-grid" id="dm-vouchers-grid"></div>
+          </section>
+        </div>
+
+        <!-- Tab 5: 紫钻账单流水 (#ledger) -->
+        <div class="dtoj-dm-panel" data-tab-panel="ledger">
+          <section class="dtoj-dm-card" aria-label="最近 50 条紫钻流水">
+            <div class="dtoj-dm-section-head">
+              <div>
+                <h2 class="dtoj-dm-section-title">📜 紫钻收支明细（最近 50 条）</h2>
+                <p class="dtoj-dm-section-sub">清晰记录每一笔首 AC 掉钻、双倍暴击、晋级礼盒、小游戏消耗/返钻与老师课堂奖钻。</p>
+              </div>
+            </div>
+            <div class="dtoj-dm-table-wrap">
+              <table class="dtoj-dm-table">
+                <thead>
+                  <tr>
+                    <th>时间</th>
+                    <th>来源 / 说明</th>
+                    <th>可用紫钻变动</th>
+                    <th>赛季段位分变动</th>
+                    <th>变动后余额</th>
+                  </tr>
+                </thead>
+                <tbody id="dm-ledger-tbody"></tbody>
+              </table>
+            </div>
+          </section>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 通用庆祝 / 结算弹窗 -->
+<div class="dtoj-dm-modal-backdrop" id="dm-reward-modal" role="dialog" aria-modal="true" aria-labelledby="dm-reward-modal-title">
+  <div class="dtoj-dm-modal">
+    <h3 class="dtoj-dm-modal__title" id="dm-reward-modal-title">🎉 奖励到账</h3>
+    <div class="dtoj-dm-modal__body" id="dm-reward-modal-body"></div>
+    <div class="dtoj-dm-modal__actions">
+      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-reward-modal-close">太棒了！</button>
+    </div>
+  </div>
+</div>
+
+<!-- 特权券核销申请弹窗 -->
+<div class="dtoj-dm-modal-backdrop" id="dm-voucher-modal" role="dialog" aria-modal="true" aria-labelledby="dm-voucher-modal-title">
+  <div class="dtoj-dm-modal">
+    <h3 class="dtoj-dm-modal__title" id="dm-voucher-modal-title">🎟️ 提交特权券核销申请</h3>
+    <div class="dtoj-dm-modal__body">
+      <p id="dm-voucher-modal-summary" style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:#faf5ff;border:1px solid #e9d5ff;font-weight:700;color:#581c87;"></p>
+      <label class="dtoj-dm-field" for="dm-voucher-note-input">
+        填写核销备注（选填，例如：希望在周六 C++ 课堂兑换）
+        <textarea id="dm-voucher-note-input" class="dtoj-dm-textarea" maxlength="200" placeholder="给老师留言说明领取时间或偏好..."></textarea>
+      </label>
+    </div>
+    <div class="dtoj-dm-modal__actions">
+      <button type="button" class="dtoj-dm-btn" id="dm-voucher-modal-cancel">取消</button>
+      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-voucher-modal-submit">确认提交申请</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast 容器 -->
+<div class="dtoj-dm-toast-wrap" id="dm-toast-wrap" aria-live="polite"></div>
+
+<script type="application/json" id="dm-initial-data">{{ initialDataJson | safe }}</script>
+<script type="text/template" id="dm-gem-svg-tpl">{{ diamondSvgIcon | safe }}</script>
+
+<script>
+(function () {
+  var initNode = document.getElementById('dm-initial-data');
+  var INITIAL_DATA = {};
+  try {
+    INITIAL_DATA = initNode && initNode.textContent ? JSON.parse(initNode.textContent) : {};
+  } catch (e) {
+    INITIAL_DATA = {};
+  }
+
+  var gemTpl = document.getElementById('dm-gem-svg-tpl');
+  var GEM_SVG = (gemTpl && gemTpl.innerHTML.trim()) || '<svg class="dtoj-dm-gem-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="18,10 46,10 58,24 32,56 6,24" fill="#9333ea"/><polygon points="18,10 32,10 24,24 6,24" fill="#e879f9"/><polygon points="32,10 46,10 58,24 40,24" fill="#c084fc"/><polygon points="32,10 40,24 24,24" fill="#f5d0fe"/></svg>';
+
+  var URLS = INITIAL_DATA.urls || {
+    summary: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/summary',
+    box: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/box',
+    memoryStart: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/memory/start',
+    memoryFlip: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/memory/flip',
+    minesStart: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/start',
+    minesReveal: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/reveal',
+    minesCashout: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/cashout',
+    equip: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/equip',
+    claimMilestone: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-milestone',
+    claimCardReward: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-card-reward',
+    resetCardCycle: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/reset-card-cycle',
+    voucherRedeem: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/voucher/redeem',
+  };
+
+  var LOGGED_IN = Boolean(INITIAL_DATA.loggedIn);
+  var IS_STAFF = Boolean(INITIAL_DATA.isStaff);
+  var TIER_ICONS = {
+    bronze: '🛡️',
+    silver: '⚔️',
+    gold: '🏅',
+    platinum: '💠',
+    diamond: '💎',
+    star: '🌟',
+    king: '👑',
+  };
+  var KIND_LABELS = {
+    frame: '炫彩头像框',
+    title: '个性称号',
+    card: '算法萌宠闪卡',
+    voucher: '课堂特权券',
+  };
+  var DEFAULT_MILESTONES = [
+    { id: 'm50', points: 50, title: '白银启程礼箱', diamonds: 10, rewardText: '+10 紫钻' },
+    { id: 'm150', points: 150, title: '黄金冲刺礼箱', diamonds: 20, rewardText: '+20 紫钻' },
+    { id: 'm350', points: 350, title: '钻石珍藏礼箱', diamonds: 35, rewardText: '+35 紫钻 + 随机 R+ 闪卡' },
+    { id: 'm650', points: 650, title: '王者至尊礼箱', diamonds: 60, rewardText: '+60 紫钻 + 随机 SR+ 闪卡' },
+  ];
+
+  var state = {
+    data: INITIAL_DATA,
+    previewMode: false,
+    activeMainTab: 'games',
+    activeGameTab: 'box',
+    wardrobeSub: 'frame',
+    wardrobeRarity: 'ALL',
+    tryOnFrameId: null,
+    tryOnTitleId: null,
+    cardRarity: 'ALL',
+    memory: {
+      sessionId: null,
+      active: false,
+      busy: false,
+      moves: 0,
+      matchedCount: 0,
+      openIndices: [],
+      matchedSet: {},
+    },
+    mines: {
+      sessionId: null,
+      active: false,
+      busy: false,
+      safeCount: 0,
+      multiplier: 0,
+      nextMultiplier: 0.3,
+      potentialReward: 0,
+      treasureFound: false,
+      revealed: {},
+    },
+    redeemVoucherId: null,
+  };
+
+  function $(sel, root) { return (root || document).querySelector(sel); }
+  function $$(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+  function escapeHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  function showToast(msg, type) {
+    var wrap = $('#dm-toast-wrap');
+    if (!wrap) return;
+    var el = document.createElement('div');
+    el.className = 'dtoj-dm-toast' + (type ? ' dtoj-dm-toast--' + type : '');
+    el.textContent = msg;
+    wrap.appendChild(el);
+    setTimeout(function () {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.25s ease';
+      setTimeout(function () { el.remove(); }, 260);
+    }, 3200);
+  }
+
+  function openRewardModal(title, htmlContent) {
+    $('#dm-reward-modal-title').textContent = title;
+    $('#dm-reward-modal-body').innerHTML = htmlContent;
+    $('#dm-reward-modal').classList.add('is-open');
+  }
+
+  function closeRewardModal() {
+    $('#dm-reward-modal').classList.remove('is-open');
+  }
+
+  function extractErrorMsg(data, fallback) {
+    if (!data) return fallback;
+    if (typeof data.message === 'string' && data.message) return data.message;
+    if (data.error && typeof data.error.message === 'string') return data.error.message;
+    if (typeof data.error === 'string' && data.error) return data.error;
+    return fallback;
+  }
+
+  function apiPost(url, payload) {
+    return fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+      },
+      body: JSON.stringify(payload || {}),
+    }).then(function (res) {
+      return res.text().then(function (txt) {
+        var data = {};
+        try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = { message: txt }; }
+        if (!res.ok || data.ok === false || (data.error && !data.ok)) {
+          throw new Error(extractErrorMsg(data, '操作失败（HTTP ' + res.status + '）'));
+        }
+        return data;
+      });
+    });
+  }
+
+  function apiGet(url) {
+    return fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' },
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    });
+  }
+
+  function renderTitlePillHtml(t) {
+    if (!t) return '';
+    var rCls = t.rarity === 'SSR'
+      ? ' dtoj-dm-rarity-ssr'
+      : (t.rarity === 'SR' ? ' dtoj-dm-rarity-sr' : (t.rarity === 'R' ? ' dtoj-dm-rarity-r' : ''));
+    var style = 'background:' + escapeHtml(t.bgStyle || '#f3e8ff')
+      + ';color:' + escapeHtml(t.textColor || '#581c87')
+      + ';border-color:' + escapeHtml(t.borderColor || '#d8b4fe') + ';';
+    return '<span class="dtoj-dm-title-pill' + rCls + '" style="' + style + '">'
+      + (t.icon ? (escapeHtml(t.icon) + ' ') : '')
+      + escapeHtml(t.name)
+      + '</span>';
+  }
+
+  function renderItemArtHtml(item) {
+    if (!item) return '<span style="font-size:32px;">✨</span>';
+    if (item.svgMarkup) return item.svgMarkup;
+    if (item.kind === 'title') return renderTitlePillHtml(item);
+    return '<span style="font-size:32px;">✨</span>';
+  }
+
+  function animateBalanceChange(newVal, oldVal) {
+    var numEl = $('#dm-balance-num');
+    var deltaEl = $('#dm-balance-delta');
+    if (!numEl) return;
+    numEl.textContent = String(newVal);
+    if (typeof oldVal === 'number' && newVal !== oldVal) {
+      numEl.classList.remove('is-bump');
+      void numEl.offsetWidth;
+      numEl.classList.add('is-bump');
+      if (deltaEl) {
+        var diff = newVal - oldVal;
+        deltaEl.textContent = (diff > 0 ? '+' : '') + diff;
+        deltaEl.className = 'dtoj-dm-balance-delta is-show ' + (diff > 0 ? 'is-plus' : 'is-minus');
+        clearTimeout(deltaEl._t);
+        deltaEl._t = setTimeout(function () { deltaEl.classList.remove('is-show'); }, 2400);
+      }
+    }
+    try { sessionStorage.removeItem('dtoj_diamond_nav_cache'); } catch (e) {}
+    if (typeof oldVal === 'number' && newVal !== oldVal) {
+      try { window.dispatchEvent(new CustomEvent('dtoj:diamond-updated', { detail: { balance: newVal } })); } catch (e) {}
+    }
+  }
+
+  function renderAll(prevBalance) {
+    var payload = state.data || {};
+    var s = payload.summary || null;
+    var tiers = Array.isArray(payload.tiers) ? payload.tiers : [];
+    var catalog = payload.catalog || { frames: [], titles: [], cards: [] };
+    var vouchers = Array.isArray(payload.vouchers) ? payload.vouchers : [];
+    var ledger = Array.isArray(payload.ledger) ? payload.ledger : [];
+    var activeVT = Array.isArray(payload.activeVoucherTemplates) ? payload.activeVoucherTemplates : [];
+
+    // 注入紫钻 SVG
+    $$('.js-dm-gem-slot').forEach(function (el) {
+      if (!el.innerHTML.trim()) el.innerHTML = GEM_SVG;
+    });
+
+    var balance = s ? (s.balance || 0) : 0;
+    var seasonPoints = s ? (s.seasonPoints || 0) : 0;
+    var tier = (s && s.tier) || {
+      tierId: 'bronze',
+      tierName: '倔强青铜',
+      subTier: 'III',
+      fullName: '倔强青铜 III',
+      order: 0,
+      color: '#b45309',
+      bgGradient: 'linear-gradient(135deg, #92400e 0%, #d97706 100%)',
+      nextTierName: '秩序白银',
+      pointsToNext: 50,
+      progressPercent: 0,
+      kingStars: 0,
+    };
+
+    // Hero 更新
+    animateBalanceChange(balance, prevBalance);
+    if ($('#dm-season-pill') && s && s.seasonLabel) $('#dm-season-pill').textContent = '✦ ' + s.seasonLabel;
+    if ($('#dm-quarter-pill') && s && s.currentQuarter) $('#dm-quarter-pill').textContent = '🏆 ' + s.currentQuarter.label;
+    if ($('#dm-tier-crest')) $('#dm-tier-crest').textContent = TIER_ICONS[tier.tierId] || '💎';
+    if ($('#dm-tier-name')) $('#dm-tier-name').textContent = tier.tierName;
+    if ($('#dm-tier-sub')) {
+      $('#dm-tier-sub').textContent = tier.tierId === 'king'
+        ? ('★ ' + (tier.kingStars || 1) + '星')
+        : String(tier.subTier || 'III');
+    }
+    if ($('#dm-tier-pts-text')) {
+      $('#dm-tier-pts-text').innerHTML = '本月赛季段位分：<strong>' + seasonPoints + '</strong>';
+    }
+    if ($('#dm-tier-next-text')) {
+      $('#dm-tier-next-text').textContent = tier.nextTierName
+        ? ('距「' + tier.nextTierName + '」还差 ' + tier.pointsToNext + ' 分')
+        : ('距下一颗王者星还差 ' + tier.pointsToNext + ' 分');
+    }
+    var pct = Math.max(0, Math.min(100, Number(tier.progressPercent || 0)));
+    if ($('#dm-tier-progress-bar')) $('#dm-tier-progress-bar').style.width = pct + '%';
+    if ($('#dm-tier-progress-wrap')) $('#dm-tier-progress-wrap').setAttribute('aria-valuenow', String(pct));
+
+    if (s) {
+      if ($('#dm-stat-highest') && s.highestTier) $('#dm-stat-highest').textContent = s.highestTier.tierName;
+      if ($('#dm-stat-king-marks')) $('#dm-stat-king-marks').textContent = '👑 ' + (s.kingMarkCount || 0) + ' 枚';
+      if ($('#dm-stat-quarter')) {
+        $('#dm-stat-quarter').textContent = (s.quarterMedals && s.quarterMedals.length)
+          ? ('🏅 已获 ' + s.quarterMedals.length + ' 枚')
+          : ((s.currentQuarter ? s.currentQuarter.seasonName : '本季') + '冲刺中');
+      }
+      if ($('#dm-stat-lifetime')) $('#dm-stat-lifetime').textContent = (s.lifetimeEarned || 0) + ' 钻';
+    }
+
+    // 7 段升级之路地图
+    var roadmapEl = $('#dm-roadmap');
+    if (roadmapEl && tiers.length) {
+      roadmapEl.innerHTML = tiers.map(function (t) {
+        var reached = LOGGED_IN && seasonPoints >= t.minPoints;
+        var isCurrent = LOGGED_IN && t.id === tier.tierId;
+        var cls = 'dtoj-dm-tier-node'
+          + (reached ? ' is-reached' : '')
+          + (isCurrent ? ' is-current' : '')
+          + (t.id === 'diamond' ? ' is-soft-inherit' : '');
+        var tagText = isCurrent ? '当前所在' : (reached ? '已达成 ✓' : (t.approxProblems || '待冲刺'));
+        var giftText = t.promoteBonus > 0 ? ('晋级礼盒 +' + t.promoteBonus + ' 钻') : '起步段位';
+        return '<div class="' + cls + '" style="--tier-color:' + escapeHtml(t.color || '#9333ea') + ';">'
+          + '<div class="dtoj-dm-tier-node__top">'
+          + '<span class="dtoj-dm-tier-node__badge">' + escapeHtml(TIER_ICONS[t.id] || '💎') + '</span>'
+          + '<span class="dtoj-dm-tier-node__tag">' + escapeHtml(tagText) + '</span>'
+          + '</div>'
+          + '<div class="dtoj-dm-tier-node__name">' + escapeHtml(t.name) + '</div>'
+          + '<div class="dtoj-dm-tier-node__pts">' + (t.id === 'king' ? (t.minPoints + '+ 分') : (t.minPoints + ' 分起')) + '</div>'
+          + '<div class="dtoj-dm-tier-node__gift">' + escapeHtml(giftText) + '</div>'
+          + '<div class="dtoj-dm-tier-node__unlock">' + escapeHtml(t.unlockLabel || '') + '</div>'
+          + '</div>';
+      }).join('');
+    }
+
+    // 月度里程碑宝箱条
+    var msEl = $('#dm-milestones');
+    if (msEl) {
+      var milestones = (s && Array.isArray(s.milestones) && s.milestones.length) ? s.milestones : DEFAULT_MILESTONES;
+      msEl.innerHTML = milestones.map(function (m) {
+        var reached = Boolean(m.reached || (LOGGED_IN && seasonPoints >= m.points));
+        var claimed = Boolean(m.claimed);
+        var claimable = Boolean(LOGGED_IN && (m.claimable != null ? m.claimable : (reached && !claimed)));
+        var cls = 'dtoj-dm-chest' + (claimed ? ' is-claimed' : (claimable ? ' is-claimable' : ''));
+        var btnHtml = '';
+        if (claimed) {
+          btnHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">已领取 ✓</button>';
+        } else if (claimable) {
+          btnHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--gold dtoj-dm-btn--sm js-dm-claim-ms" data-ms-id="' + escapeHtml(m.id) + '" style="width:100%;">🎁 点击领宝箱</button>';
+        } else {
+          var gap = Math.max(0, m.points - seasonPoints);
+          btnHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">' + (LOGGED_IN ? ('还差 ' + gap + ' 分解锁') : '登录后领取') + '</button>';
+        }
+        return '<div class="' + cls + '">'
+          + '<div class="dtoj-dm-chest__top">'
+          + '<span class="dtoj-dm-chest__icon">' + (claimed ? '📭' : (claimable ? '🎁' : '🔒')) + '</span>'
+          + '<span class="dtoj-dm-chest__pts">' + m.points + ' 分</span>'
+          + '</div>'
+          + '<div class="dtoj-dm-chest__title">' + escapeHtml(m.title) + '</div>'
+          + '<div class="dtoj-dm-chest__reward">' + escapeHtml(m.rewardText || '') + '</div>'
+          + btnHtml
+          + '</div>';
+      }).join('');
+    }
+
+    // 专注锁 & 每日局数 & 教研试玩模式
+    var focusLock = (s && s.focusLock) || { locked: false, reason: '', untilText: '' };
+    var focusBanner = $('#dm-focus-lock-banner');
+    if (focusBanner) {
+      focusBanner.style.display = focusLock.locked ? '' : 'none';
+      if ($('#dm-focus-lock-reason') && focusLock.reason) $('#dm-focus-lock-reason').textContent = focusLock.reason;
+      if ($('#dm-focus-lock-until')) {
+        $('#dm-focus-lock-until').innerHTML = focusLock.untilText ? (' · 预计解锁时间：<strong>' + escapeHtml(focusLock.untilText) + '</strong>') : '';
+      }
+    }
+    if ($('#dm-daily-plays-pill')) {
+      var used = s ? (s.dailyPlayCount || 0) : 0;
+      var limit = s ? (s.dailyGameLimit || 10) : 10;
+      $('#dm-daily-plays-pill').textContent = '今日游玩：' + used + ' / ' + limit + ' 局';
+    }
+    if ($('#dm-preview-indicator')) {
+      $('#dm-preview-indicator').style.display = state.previewMode ? '' : 'none';
+    }
+    $$('.js-dm-cost-label').forEach(function (el) {
+      var cost = el.getAttribute('data-cost') || '15';
+      el.textContent = state.previewMode ? '免费试玩' : (cost + ' 紫钻');
+    });
+
+    // 游戏段位锁提示
+    var canMemory = state.previewMode || (LOGGED_IN && tier.order >= 1);
+    var canMines = state.previewMode || (LOGGED_IN && tier.order >= 2);
+    if ($('#dm-memory-tier-lock')) $('#dm-memory-tier-lock').style.display = canMemory ? 'none' : '';
+    if ($('#dm-mines-tier-lock')) $('#dm-mines-tier-lock').style.display = canMines ? 'none' : '';
+    var memPill = $('.js-dm-game-tab[data-game="memory"]');
+    if (memPill) memPill.classList.toggle('is-locked', !canMemory);
+    var minesPill = $('.js-dm-game-tab[data-game="mines"]');
+    if (minesPill) minesPill.classList.toggle('is-locked', !canMines);
+
+    // 盲盒保底条与段位池提示（动态适配后台 R+ 小保底 / SSR 大保底与当前段位 SSR 爆率）
+    var pityThreshold = s && typeof s.pityThreshold === 'number' && s.pityThreshold >= 3 ? s.pityThreshold : 10;
+    var pityCounter = s ? (s.boxPityCounter || 0) : 0;
+    var pityRemaining = s && typeof s.pityRemaining === 'number' ? s.pityRemaining : Math.max(1, pityThreshold - pityCounter);
+    if ($('#dm-pity-text')) {
+      $('#dm-pity-text').textContent = pityRemaining <= 1
+        ? '🔥 下一抽必出 R 级及以上稀有收藏！'
+        : ('✨ 距必出稀有 (R+) 保底还差 ' + pityRemaining + ' 抽（每 ' + pityThreshold + ' 抽保底）');
+    }
+    var segWrap = $('#dm-pity-segs');
+    if (segWrap) {
+      var segCount = Math.min(20, pityThreshold);
+      var filledCount = pityThreshold <= 20 ? pityCounter : Math.round((pityCounter / pityThreshold) * segCount);
+      segWrap.style.gridTemplateColumns = 'repeat(' + segCount + ', 1fr)';
+      if (segWrap.children.length !== segCount) {
+        var segHtml = '';
+        for (var si = 0; si < segCount; si++) segHtml += '<span class="dtoj-dm-pity-seg"></span>';
+        segWrap.innerHTML = segHtml;
+      }
+      $$('#dm-pity-segs .dtoj-dm-pity-seg').forEach(function (seg, idx) {
+        seg.classList.toggle('is-filled', idx < filledCount);
+      });
+    }
+    var ssrPityEl = $('#dm-ssr-pity-text');
+    if (ssrPityEl) {
+      var ssrTh = s && typeof s.ssrPityThreshold === 'number' ? s.ssrPityThreshold : 0;
+      var ssrRem = s && typeof s.ssrPityRemaining === 'number' ? s.ssrPityRemaining : 0;
+      if (ssrTh > 0) {
+        ssrPityEl.style.display = '';
+        ssrPityEl.textContent = ssrRem <= 1
+          ? '👑 SSR 大保底已触发：下一抽必出传说 SSR！'
+          : ('👑 SSR 大保底：还差 ' + ssrRem + ' 抽必出传说（每 ' + ssrTh + ' 抽）');
+      } else {
+        ssrPityEl.style.display = 'none';
+      }
+    }
+    if ($('#dm-box-pool-hint')) {
+      var ssrPctText = (s && typeof s.boxSsrRatePercent === 'number')
+        ? (' · 当前 SSR 爆率 ' + s.boxSsrRatePercent.toFixed(1) + '%')
+        : '';
+      var poolMsg = '当前段位奖池：青铜/基础池';
+      if (tier.order >= 6) poolMsg = '👑 最强王者传说池已激活';
+      else if (tier.order >= 5) poolMsg = '🌟 至尊星耀动态池已激活';
+      else if (tier.order >= 4) poolMsg = '💎 永恒钻石史诗池已激活';
+      else if (tier.order >= 2) poolMsg = '🏅 黄金/铂金进阶池已激活';
+      poolMsg += ssrPctText;
+      if (activeVT.length) {
+        poolMsg += ' · 含 ' + activeVT.length + ' 种特权券';
+      }
+      $('#dm-box-pool-hint').textContent = poolMsg;
+    }
+
+    renderWardrobe(s, catalog, tier);
+    renderCards(s, catalog);
+    renderVouchers(vouchers);
+    renderLedger(ledger);
+  }
+
+  function renderWardrobe(s, catalog, tier) {
+    var frames = Array.isArray(catalog.frames) ? catalog.frames : [];
+    var titles = Array.isArray(catalog.titles) ? catalog.titles : [];
+    var ownedFrames = frames.filter(function (x) { return x.owned; }).length;
+    var ownedTitles = titles.filter(function (x) { return x.owned; }).length;
+    if ($('#dm-tab-count-collection')) {
+      $('#dm-tab-count-collection').textContent = IS_STAFF
+        ? String(frames.length + titles.length)
+        : String(ownedFrames + ownedTitles);
+    }
+
+    // 实时穿戴/试戴预览（复用全站 DIAMOND_DECORATION_CSS 类名）
+    var eqFrame = (s && s.equippedFrame) || frames.find(function (f) { return f.equipped; }) || null;
+    var eqTitle = (s && s.equippedTitle) || titles.find(function (t) { return t.equipped; }) || null;
+    var tryFrame = state.tryOnFrameId !== null ? (frames.find(function (f) { return f.id === state.tryOnFrameId; }) || null) : null;
+    var tryTitle = state.tryOnTitleId !== null ? (titles.find(function (t) { return t.id === state.tryOnTitleId; }) || null) : null;
+    var isTrying = Boolean(tryFrame || tryTitle);
+    var displayFrame = tryFrame || eqFrame;
+    var displayTitle = tryTitle || eqTitle;
+
+    var frameSlot = $('#dm-preview-frame-slot');
+    if (frameSlot) {
+      frameSlot.className = 'dtoj-dm-frame-overlay' + (displayFrame && displayFrame.cssClass ? (' ' + displayFrame.cssClass) : '');
+      frameSlot.innerHTML = (displayFrame && displayFrame.svgMarkup) ? displayFrame.svgMarkup : '';
+    }
+    if ($('#dm-preview-title-slot')) {
+      $('#dm-preview-title-slot').innerHTML = displayTitle
+        ? renderTitlePillHtml(displayTitle)
+        : '<span style="font-size:12px;color:var(--dm-muted);">未佩戴称号</span>';
+    }
+    if ($('#dm-preview-tier-slot')) {
+      $('#dm-preview-tier-slot').innerHTML = '<span class="dtoj-dm-tier-badge" style="background:' + escapeHtml(tier.bgGradient || '#9333ea') + ';">'
+        + escapeHtml(tier.fullName || tier.tierName)
+        + '</span>';
+    }
+    if ($('#dm-preview-tryon-badge')) $('#dm-preview-tryon-badge').hidden = !isTrying;
+    if ($('#dm-exit-tryon-btn')) $('#dm-exit-tryon-btn').hidden = !isTrying;
+    if ($('#dm-preview-hint')) {
+      $('#dm-preview-hint').innerHTML = IS_STAFF
+        ? '教职账号已免解锁全部装扮：可先点击<strong>试戴</strong>预览效果，或直接<strong>保存穿戴</strong>同步展示到首页、个人主页与实力榜！'
+        : '穿戴的炫彩头像框、个性称号与当前段位徽章会在<strong>首页、个人主页与实力榜</strong>实时同步展示！未解锁装扮也支持本页试戴预览。';
+    }
+
+    var RARITY_ORDER_MAP = { SSR: 4, SR: 3, R: 2, N: 1 };
+    var rawList = state.wardrobeSub === 'title' ? titles : frames;
+    var list = rawList.filter(function (it) {
+      return state.wardrobeRarity === 'ALL' || it.rarity === state.wardrobeRarity;
+    }).slice().sort(function (a, b) {
+      return (RARITY_ORDER_MAP[b.rarity] || 0) - (RARITY_ORDER_MAP[a.rarity] || 0);
+    });
+    var activeTryId = state.wardrobeSub === 'title' ? state.tryOnTitleId : state.tryOnFrameId;
+    var grid = $('#dm-wardrobe-grid');
+    if (!grid) return;
+    if (!list.length) {
+      grid.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">当前稀有度筛选下暂无装扮。</div>';
+      return;
+    }
+
+    grid.innerHTML = list.map(function (item) {
+      var owned = Boolean(item.owned);
+      var canEquip = owned || IS_STAFF;
+      var equipped = Boolean(item.equipped);
+      var tryingThis = activeTryId === item.id;
+      var rarity = item.rarity || 'N';
+      var rarityLower = String(rarity).toLowerCase();
+      var artHtml = state.wardrobeSub === 'frame'
+        ? ('<div class="' + escapeHtml(item.cssClass || '') + '" style="width:94px;height:94px;display:flex;align-items:center;justify-content:center;position:relative;">'
+          + '<span style="position:absolute;width:62px;height:62px;border-radius:50%;background:' + (rarity === 'SSR' ? 'radial-gradient(circle,#312e81,#0f172a)' : (rarity === 'SR' ? 'radial-gradient(circle,#f5f3ff,#ddd6fe)' : '#f1f5f9')) + ';border:1px solid rgba(255,255,255,0.22);"></span>'
+          + '<span style="position:relative;z-index:2;width:88px;height:88px;display:flex;align-items:center;justify-content:center;">' + (item.svgMarkup || '') + '</span>'
+          + '</div>')
+        : ('<div style="transform:scale(1.16);transform-origin:center;">' + renderTitlePillHtml(item) + '</div>');
+
+      var actHtml = '';
+      if (!LOGGED_IN) {
+        actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">登录后解锁穿戴</button>';
+      } else if (IS_STAFF) {
+        var tryBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-tryon" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="flex:1;">' + (tryingThis ? '取消试戴' : '👀 试戴') + '</button>';
+        var equipBtn = equipped
+          ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-equip" data-kind="' + state.wardrobeSub + '" data-item-id="" style="flex:1;">已穿戴 · 卸下</button>'
+          : '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-equip" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="flex:1;">✨ 穿戴</button>';
+        actHtml = '<div style="display:flex;gap:6px;width:100%;">' + tryBtn + equipBtn + '</div>';
+      } else if (!canEquip) {
+        actHtml = '<div style="display:flex;flex-direction:column;gap:5px;width:100%;">'
+          + '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-tryon" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="width:100%;">' + (tryingThis ? '取消试戴预览' : '👀 试戴预览') + '</button>'
+          + '<div class="dtoj-dm-item-lock-tip">🔒 盲盒 / 小游戏解锁后可保存</div>'
+          + '</div>';
+      } else if (equipped) {
+        actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-equip" data-kind="' + state.wardrobeSub + '" data-item-id="" style="width:100%;">已穿戴 · 点击卸下</button>';
+      } else {
+        actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-equip" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="width:100%;">✨ 立即穿戴</button>';
+      }
+
+      var statusTag = equipped
+        ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#fde047' : 'var(--dm-purple)') + ';">穿戴中</span>'
+        : (tryingThis
+          ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#f5d0fe' : '#7e22ce') + ';">试戴中</span>'
+          : (owned
+            ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#6ee7b7' : '#059669') + ';">已拥有</span>'
+            : (IS_STAFF
+              ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#7c3aed') + ';">教研全开放</span>'
+              : '<span style="font-size:11px;color:' + (rarity === 'SSR' ? 'rgba(255,255,255,0.68)' : '#94a3b8') + ';">未解锁</span>')));
+
+      return '<article class="dtoj-dm-item-card dtoj-dm-item-card--' + escapeHtml(rarityLower) + ((equipped || tryingThis) ? ' is-equipped' : '') + (canEquip ? '' : ' is-locked') + '">'
+        + '<div class="dtoj-dm-item-card__head">'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + (rarity === 'SSR' ? ' · 传说动态' : (item.animated ? ' · 史诗动态' : '')) + '</span>'
+        + statusTag
+        + '</div>'
+        + '<div class="dtoj-dm-item-card__art">' + artHtml + '</div>'
+        + '<div class="dtoj-dm-item-card__name">' + escapeHtml(item.name) + '</div>'
+        + '<div class="dtoj-dm-item-card__desc">' + escapeHtml(item.description || '') + '</div>'
+        + actHtml
+        + '</article>';
+    }).join('');
+  }
+
+  function renderCards(s, catalog) {
+    var cards = Array.isArray(catalog.cards) ? catalog.cards : [];
+    var total = cards.length || 24;
+    var ownedCards = cards.filter(function (c) { return c.owned; }).length;
+    var visibleCount = IS_STAFF ? total : ownedCards;
+    var pct = total > 0 ? Math.round((visibleCount / total) * 100) : 0;
+    if ($('#dm-stat-cards')) $('#dm-stat-cards').textContent = visibleCount + ' / ' + total;
+    if ($('#dm-tab-count-cards')) $('#dm-tab-count-cards').textContent = visibleCount + '/' + total;
+    if ($('#dm-dex-progress-text')) {
+      $('#dm-dex-progress-text').textContent = IS_STAFF
+        ? ('教研全览 · 全部 ' + total + ' 张闪卡已开放（个人实收 ' + ownedCards + ' / ' + total + '）')
+        : ('已收集 ' + ownedCards + ' / ' + total + '（' + pct + '%）');
+    }
+    if ($('#dm-dex-progress-fill')) $('#dm-dex-progress-fill').style.width = pct + '%';
+
+    var rewardsPanel = $('#dm-card-rewards-panel');
+    var dexRewards = state.data && state.data.cardDexRewards ? state.data.cardDexRewards : null;
+    if (rewardsPanel) {
+      if (!dexRewards) {
+        rewardsPanel.innerHTML = '';
+      } else {
+        var shopUrl = dexRewards.shopUrl || '/coin/shop';
+        var shopCardsHtml = (dexRewards.shopGoals || []).filter(function (g) { return g.enabled; }).map(function (g) {
+          var act = '';
+          if (!LOGGED_IN) {
+            act = '<span style="font-size:12px;color:var(--dm-muted);">登录后可领取</span>';
+          } else if (g.claimed) {
+            act = '<a class="dtoj-dm-btn dtoj-dm-btn--emerald dtoj-dm-btn--sm" href="' + escapeHtml(shopUrl) + '">✅ 已发放 · 去神秘商店挑礼 →</a>';
+          } else if (IS_STAFF) {
+            act = '<span style="font-size:12px;color:#7c3aed;font-weight:700;">教职预览（学生点亮满 ' + g.requiredCount + ' 张可领）</span>';
+          } else if (g.eligible) {
+            act = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-claim-card-reward" data-reward-id="' + escapeHtml(g.id) + '">🎁 领取神秘商店资格</button>';
+          } else {
+            act = '<span style="font-size:12px;color:var(--dm-muted);font-weight:700;">进度 ' + g.ownedCount + ' / ' + g.requiredCount + '（差 ' + Math.max(0, g.requiredCount - g.ownedCount) + ' 张）</span>';
+          }
+          return '<div style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,#faf5ff,#fffbeb);border:1px solid ' + (g.eligible ? '#9333ea' : '#e9d5ff') + ';min-width:0;">'
+            + '<div style="min-width:0;">'
+            + '<div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:14px;font-weight:800;color:#4c1d95;">'
+            + '<span>🎁 ' + escapeHtml(g.title) + '</span>'
+            + '<span style="font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#fef3c7;color:#92400e;white-space:nowrap;">' + escapeHtml(g.tierName) + '</span>'
+            + '</div>'
+            + '<div style="font-size:12px;color:var(--dm-muted);margin-top:4px;line-height:1.5;">' + escapeHtml(g.subtitle) + '</div>'
+            + '</div>'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding-top:4px;border-top:1px dashed rgba(147,51,234,0.14);">' + act + '</div>'
+            + '</div>';
+        }).join('');
+
+        var seriesHtml = (dexRewards.series || []).map(function (sr) {
+          var badge = sr.claimed
+            ? '<span style="font-size:11px;font-weight:800;color:#059669;white-space:nowrap;">✓ 已领 +' + sr.diamonds + '钻</span>'
+            : (sr.eligible
+              ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-claim-card-reward" data-reward-id="' + escapeHtml(sr.id) + '" style="height:26px;padding:0 10px;font-size:11.5px;white-space:nowrap;">领 +' + sr.diamonds + ' 钻</button>'
+              : '<span style="font-size:11.5px;color:var(--dm-muted);font-weight:700;white-space:nowrap;">' + sr.owned + '/' + sr.total + ' · 奖+' + sr.diamonds + '钻</span>');
+          return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 12px;border-radius:11px;background:#f8fafc;border:1px solid ' + (sr.eligible ? '#a855f7' : '#e2e8f0') + ';min-width:0;">'
+            + '<span style="font-size:12.5px;font-weight:800;color:var(--dm-ink);white-space:nowrap;">' + escapeHtml(sr.label) + '</span>'
+            + badge
+            + '</div>';
+        }).join('');
+
+        var cycleNum = Number(dexRewards.cycle || 1);
+        var compNum = Number(dexRewards.completedCount || 0);
+        var cooldownDays = Number(dexRewards.cooldownDays || 150);
+        var endsAtIso = dexRewards.cycleEndsAt || '';
+        var formatCycleCountdown = function (isoStr) {
+          if (!isoStr) return '';
+          var diff = Date.parse(isoStr) - Date.now();
+          if (!Number.isFinite(diff) || diff <= 0) return '';
+          var totalMin = Math.floor(diff / 60000);
+          var d = Math.floor(totalMin / 1440);
+          var h = Math.floor((totalMin % 1440) / 60);
+          var m = totalMin % 60;
+          return d + ' 天 ' + (h < 10 ? '0' : '') + h + ' 小时 ' + (m < 10 ? '0' : '') + m + ' 分';
+        };
+        var cdText = LOGGED_IN ? formatCycleCountdown(endsAtIso) : '';
+        var countdownBadgeHtml = LOGGED_IN
+          ? (cdText
+            ? ('<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;padding:3px 10px;border-radius:999px;background:#fffbeb;border:1px solid #fde68a;color:#b45309;font-variant-numeric:tabular-nums;">⏳ 新一轮冷却倒计时：<span class="js-dm-cycle-countdown" data-ends-at="' + escapeHtml(endsAtIso) + '">' + escapeHtml(cdText) + '</span></span>')
+            : '<span style="display:inline-flex;align-items:center;gap:4px;font-weight:800;padding:3px 10px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;">✅ 周期冷却已就绪（每 ' + cooldownDays + ' 天一轮）</span>')
+          : '<span style="font-weight:700;padding:3px 10px;border-radius:999px;background:#ffffff;border:1px solid #e9d5ff;color:#6d28d9;">⏳ 集卡轮回周期：每 ' + cooldownDays + ' 天可开启新一轮</span>';
+
+        var cycleBarHtml = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:11px 14px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">'
+          + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#4c1d95;">'
+          + '<span style="font-weight:800;padding:3px 10px;border-radius:999px;background:#7e22ce;color:#fff;">第 ' + cycleNum + ' 轮集卡</span>'
+          + (compNum > 0 ? ('<span style="font-weight:800;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;">🎴 全图鉴荣誉 ×' + compNum + '</span>') : '')
+          + countdownBadgeHtml
+          + '<span style="color:var(--dm-muted);">' + escapeHtml(dexRewards.resetHint || '') + '</span>'
+          + '</div>'
+          + (LOGGED_IN && !IS_STAFF && dexRewards.canResetCycle
+            ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-reset-card-cycle">🐉 归档荣誉 · 开启第 ' + (cycleNum + 1) + ' 轮</button>'
+            : '')
+          + '</div>';
+
+        rewardsPanel.innerHTML = cycleBarHtml
+          + (shopCardsHtml ? ('<div class="dtoj-dm-form-grid dtoj-dm-form-grid--2" style="align-items:stretch;">' + shopCardsHtml + '</div>') : '')
+          + (seriesHtml ? ('<div class="dtoj-dm-form-grid dtoj-dm-form-grid--4" style="align-items:stretch;">' + seriesHtml + '</div>') : '');
+      }
+    }
+
+    var grid = $('#dm-cards-grid');
+    if (!grid) return;
+    var filtered = cards.filter(function (c) {
+      return state.cardRarity === 'ALL' || c.rarity === state.cardRarity;
+    });
+    if (!filtered.length) {
+      grid.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">当前稀有度筛选下暂无闪卡。</div>';
+      return;
+    }
+
+    grid.innerHTML = filtered.map(function (c) {
+      var owned = Boolean(c.owned);
+      var unlocked = owned || IS_STAFF;
+      var count = Number(c.count || 0);
+      var rarity = c.rarity || 'N';
+      var cardStatusText = owned
+        ? (count > 1 ? ('×' + count) : '已点亮 ✓')
+        : (IS_STAFF ? '教研全览' : '未发现');
+      return '<article class="dtoj-dm-item-card' + (unlocked ? '' : ' is-locked') + '">'
+        + '<div class="dtoj-dm-item-card__head">'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + ' · ' + escapeHtml(c.categoryLabel || '算法') + '</span>'
+        + '<span style="font-size:11px;font-weight:700;color:' + (unlocked ? '#7e22ce' : '#94a3b8') + ';">'
+        + cardStatusText
+        + '</span>'
+        + '</div>'
+        + '<div class="dtoj-dm-item-card__art dtoj-dm-item-card__art--card">' + (c.svgMarkup || '<span style="font-size:32px;">🃏</span>') + '</div>'
+        + '<div class="dtoj-dm-item-card__name">' + (unlocked ? escapeHtml(c.name) : '???（神秘闪卡）') + '</div>'
+        + '<div class="dtoj-dm-item-card__desc">' + escapeHtml(unlocked ? (c.lore || c.subtitle || '') : ('「' + (c.categoryLabel || '信息学') + '」系列 · 抽盲盒或玩小游戏解锁')) + '</div>'
+        + '</article>';
+    }).join('');
+  }
+
+  function renderVouchers(vouchers) {
+    var usableCount = vouchers.filter(function (v) { return v.status === 'owned'; }).length;
+    if ($('#dm-tab-count-vouchers')) $('#dm-tab-count-vouchers').textContent = String(usableCount || vouchers.length);
+
+    var grid = $('#dm-vouchers-grid');
+    if (!grid) return;
+    if (!vouchers.length) {
+      grid.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">你还没有课堂特权券。开启紫钻盲盒，有机会抽中老师投放的专属课堂兑换券哦！</div>';
+      return;
+    }
+
+    grid.innerHTML = vouchers.map(function (v) {
+      var st = v.status || 'owned';
+      var canRedeem = st === 'owned';
+      return '<article class="dtoj-dm-ticket">'
+        + '<div class="dtoj-dm-ticket__head">'
+        + '<div>'
+        + '<div class="dtoj-dm-ticket__title">🎟️ ' + escapeHtml(v.title) + '</div>'
+        + '<div style="font-size:11px;color:var(--dm-muted);margin-top:2px;">获得时间：' + escapeHtml(v.createdAtText || '—') + '</div>'
+        + '</div>'
+        + '<span class="dtoj-dm-status dtoj-dm-status--' + escapeHtml(st) + '">' + escapeHtml(v.statusLabel || st) + '</span>'
+        + '</div>'
+        + '<div class="dtoj-dm-ticket__desc">' + escapeHtml(v.description || '课堂专属兑换特权，提交申请后由老师在后台确认核销。') + '</div>'
+        + (v.studentNote ? ('<div style="font-size:12px;color:#5b21b6;background:#f5f3ff;padding:6px 9px;border-radius:8px;">我的申请备注：' + escapeHtml(v.studentNote) + '</div>') : '')
+        + (v.staffNote ? ('<div style="font-size:12px;color:#065f46;background:#ecfdf5;padding:6px 9px;border-radius:8px;">老师回复：' + escapeHtml(v.staffNote) + '</div>') : '')
+        + (canRedeem
+          ? ('<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-open-redeem" data-vid="' + escapeHtml(v._id) + '" data-vtitle="' + escapeHtml(v.title) + '">提交核销申请</button>')
+          : '')
+        + '</article>';
+    }).join('');
+  }
+
+  function renderLedger(ledger) {
+    var tbody = $('#dm-ledger-tbody');
+    if (!tbody) return;
+    if (!ledger.length) {
+      tbody.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--dm-muted);padding:24px;">暂无紫钻流水记录，快去 AC 一道新题赚取第一桶紫钻吧！</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = ledger.map(function (row) {
+      var delta = Number(row.deltaBalance || 0);
+      var ptsDelta = Number(row.deltaSeasonPoints || 0);
+      var deltaCls = delta >= 0 ? 'dtoj-dm-delta-pos' : 'dtoj-dm-delta-neg';
+      var ptsHtml = ptsDelta > 0
+        ? ('<span class="dtoj-dm-pts-pill">段位分 +' + ptsDelta + '</span>')
+        : '<span class="dtoj-dm-pts-pill dtoj-dm-pts-pill--zero">不计段位分</span>';
+      return '<tr>'
+        + '<td style="white-space:nowrap;color:var(--dm-muted);">' + escapeHtml(row.createdAtText || '—') + '</td>'
+        + '<td><div><strong>' + escapeHtml(row.title || '紫钻变动') + '</strong></div>'
+        + (row.detail ? ('<div style="font-size:11px;color:var(--dm-muted);margin-top:2px;">' + escapeHtml(row.detail) + '</div>') : '')
+        + '</td>'
+        + '<td class="' + deltaCls + '">' + (delta > 0 ? '+' : '') + delta + ' 钻</td>'
+        + '<td>' + ptsHtml + '</td>'
+        + '<td style="font-weight:700;">' + escapeHtml(row.balanceAfter) + '</td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  function refreshSummary(showErr) {
+    if (!LOGGED_IN) return Promise.resolve();
+    var oldBal = state.data && state.data.summary ? state.data.summary.balance : undefined;
+    return apiGet(URLS.summary).then(function (fresh) {
+      state.data = Object.assign({}, state.data, fresh, { urls: URLS });
+      renderAll(oldBal);
+    }).catch(function (err) {
+      if (showErr) showToast(err.message || '刷新数据失败', 'err');
+    });
+  }
+
+  function patchQuickMetrics(res) {
+    if (!state.data || !state.data.summary || state.previewMode) return;
+    var oldBal = state.data.summary.balance;
+    if (typeof res.balance === 'number') state.data.summary.balance = res.balance;
+    if (typeof res.seasonPoints === 'number') state.data.summary.seasonPoints = res.seasonPoints;
+    if (typeof res.pityCounter === 'number') state.data.summary.boxPityCounter = res.pityCounter;
+    if (typeof res.pityThreshold === 'number') state.data.summary.pityThreshold = res.pityThreshold;
+    if (typeof res.pityRemaining === 'number') state.data.summary.pityRemaining = res.pityRemaining;
+    if (typeof res.ssrPityCounter === 'number') state.data.summary.boxSsrPityCounter = res.ssrPityCounter;
+    if (typeof res.ssrPityThreshold === 'number') state.data.summary.ssrPityThreshold = res.ssrPityThreshold;
+    if (typeof res.ssrPityRemaining === 'number') state.data.summary.ssrPityRemaining = res.ssrPityRemaining;
+    if (typeof res.dailyPlayCount === 'number') state.data.summary.dailyPlayCount = res.dailyPlayCount;
+    if (typeof res.dailyGameLimit === 'number') state.data.summary.dailyGameLimit = res.dailyGameLimit;
+    renderAll(oldBal);
+  }
+
+  // ==================== 主 Tab & Hash 同步 ====================
+  var VALID_TABS = { games: 1, collection: 1, cards: 1, vouchers: 1, ledger: 1 };
+  function switchMainTab(tab, updateHash) {
+    if (!VALID_TABS[tab]) tab = 'games';
+    state.activeMainTab = tab;
+    $$('.js-dm-main-tab').forEach(function (btn) {
+      var active = btn.getAttribute('data-tab') === tab;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    $$('.dtoj-dm-panel').forEach(function (p) {
+      p.classList.toggle('is-active', p.getAttribute('data-tab-panel') === tab);
+    });
+    if (updateHash && window.location.hash !== '#' + tab) {
+      try { history.replaceState(null, '', '#' + tab); } catch (e) { window.location.hash = tab; }
+    }
+  }
+
+  function switchGameTab(game) {
+    state.activeGameTab = game;
+    $$('.js-dm-game-tab').forEach(function (btn) {
+      var active = btn.getAttribute('data-game') === game;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    $$('.dtoj-dm-game-stage').forEach(function (st) {
+      st.classList.toggle('is-active', st.getAttribute('data-game-stage') === game);
+    });
+  }
+
+  // ==================== ① 紫钻盲盒逻辑 ====================
+  function renderBoxResults(data) {
+    var wall = $('#dm-box-reward-wall');
+    var items = Array.isArray(data.results) ? data.results : [];
+    if (!wall) return;
+    if (!items.length) {
+      wall.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">盲盒已开启！</div>';
+      return;
+    }
+
+    wall.innerHTML = items.map(function (r, idx) {
+      var rarity = r.rarity || 'N';
+      var isVoucher = r.pullType === 'voucher' && r.voucher;
+      var name = isVoucher ? r.voucher.title : (r.item ? r.item.name : '神秘收藏');
+      var sub = isVoucher ? '课堂特权券 · 存入我的卡券' : (KIND_LABELS[r.item ? r.item.kind : ''] || '');
+      var art = isVoucher ? '<span style="font-size:38px;">🎟️</span>' : renderItemArtHtml(r.item);
+      var tagHtml = '';
+      if (r.isDuplicate) {
+        tagHtml = '<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--dup">重复折算 +' + (r.refundDiamonds || 0) + ' 钻</span>';
+      } else {
+        tagHtml = '<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--new">✨ NEW 获得</span>';
+      }
+      return '<div class="dtoj-dm-drop-card rarity-' + escapeHtml(rarity) + '" style="animation-delay:' + (idx * 75) + 'ms;">'
+        + '<div style="display:flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap;">'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + ' · ' + escapeHtml(r.rarityLabel || '') + '</span>'
+        + (r.isPityTriggered ? '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--SSR">保底</span>' : '')
+        + '</div>'
+        + '<div class="dtoj-dm-drop-card__art">' + art + '</div>'
+        + '<div class="dtoj-dm-drop-card__name">' + escapeHtml(name) + '</div>'
+        + '<div class="dtoj-dm-drop-card__sub">' + escapeHtml(sub) + '</div>'
+        + tagHtml
+        + '</div>';
+    }).join('');
+
+    if ($('#dm-box-result-summary')) {
+      var refund = Number(data.totalRefundDiamonds || 0);
+      $('#dm-box-result-summary').textContent = (data.preview ? '【教研试玩演示】' : '')
+        + '本次开出 ' + items.length + ' 件'
+        + (refund > 0 ? (' · 重复折算返还 +' + refund + ' 紫钻') : '');
+    }
+  }
+
+  function handleBoxDraw(count) {
+    if (!LOGGED_IN) { showToast('请先登录后再开启紫钻盲盒', 'err'); return; }
+    var btns = $$('.js-dm-box-draw');
+    var cube = $('#dm-box-cube');
+    btns.forEach(function (b) { b.disabled = true; });
+    if (cube) { cube.classList.remove('is-burst'); cube.classList.add('is-shaking'); }
+
+    apiPost(URLS.box, { count: count, preview: state.previewMode }).then(function (data) {
+      setTimeout(function () {
+        if (cube) { cube.classList.remove('is-shaking'); cube.classList.add('is-burst'); }
+        renderBoxResults(data);
+        patchQuickMetrics(data);
+        showToast(data.preview ? '教研试玩开盒完成（零消耗）' : '盲盒开启成功！', 'purple');
+        if (!data.preview) refreshSummary(false);
+        btns.forEach(function (b) { b.disabled = false; });
+      }, 340);
+    }).catch(function (err) {
+      if (cube) cube.classList.remove('is-shaking');
+      btns.forEach(function (b) { b.disabled = false; });
+      showToast(err.message || '开启盲盒失败', 'err');
+    });
+  }
+
+  // ==================== ② 算法记忆翻牌逻辑 ====================
+  function updateMemoryHud() {
+    var m = state.memory;
+    if ($('#dm-mem-moves')) $('#dm-mem-moves').textContent = String(m.moves);
+    if ($('#dm-mem-matched')) $('#dm-mem-matched').textContent = m.matchedCount + ' / 8';
+    if ($('#dm-mem-grade-est')) {
+      $('#dm-mem-grade-est').textContent = m.moves <= 12
+        ? 'S 级（≤12步）'
+        : (m.moves <= 18 ? 'A 级（≤18步）' : 'B 级鼓励箱');
+    }
+  }
+
+  function paintMemoryFace(cardInfo) {
+    if (!cardInfo || typeof cardInfo.index !== 'number') return;
+    var cardEl = $('#dm-mem-board .dtoj-dm-mem-card[data-mem-idx="' + cardInfo.index + '"]');
+    if (!cardEl) return;
+    var artEl = cardEl.querySelector('[data-mem-art]');
+    var lblEl = cardEl.querySelector('[data-mem-label]');
+    if (artEl) artEl.innerHTML = cardInfo.svgMarkup || '<span style="font-size:28px;">🃏</span>';
+    if (lblEl) lblEl.textContent = cardInfo.name || '';
+    cardEl.classList.add('is-flipped');
+  }
+
+  function resetMemoryBoardUI(enabled) {
+    $$('#dm-mem-board .dtoj-dm-mem-card').forEach(function (card) {
+      card.className = 'dtoj-dm-mem-card';
+      card.disabled = !enabled;
+      var artEl = card.querySelector('[data-mem-art]');
+      var lblEl = card.querySelector('[data-mem-label]');
+      if (artEl) artEl.innerHTML = '';
+      if (lblEl) lblEl.textContent = '';
+    });
+  }
+
+  function startMemoryGame() {
+    if (!LOGGED_IN) { showToast('请先登录后再玩记忆翻牌', 'err'); return; }
+    var btn = $('#dm-mem-start-btn');
+    if (btn) btn.disabled = true;
+    apiPost(URLS.memoryStart, { preview: state.previewMode }).then(function (data) {
+      state.memory = {
+        sessionId: data.sessionId,
+        active: true,
+        busy: false,
+        moves: 0,
+        matchedCount: 0,
+        openIndices: [],
+        matchedSet: {},
+      };
+      resetMemoryBoardUI(true);
+      updateMemoryHud();
+      patchQuickMetrics(data);
+      showToast(data.preview ? '试玩翻牌局已开局，点击任意卡牌翻开！' : '开局成功！找出全部 8 对算法卡牌吧', 'purple');
+      if (!data.preview) refreshSummary(false);
+    }).catch(function (err) {
+      showToast(err.message || '开局失败', 'err');
+    }).finally(function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  function flipMemoryCard(idx) {
+    var m = state.memory;
+    if (!m.active || m.busy || m.matchedSet[idx] || m.openIndices.indexOf(idx) !== -1) return;
+    m.busy = true;
+
+    apiPost(URLS.memoryFlip, { sessionId: m.sessionId, index: idx }).then(function (data) {
+      m.moves = typeof data.moves === 'number' ? data.moves : m.moves;
+      m.matchedCount = typeof data.matchedCount === 'number' ? data.matchedCount : m.matchedCount;
+      updateMemoryHud();
+
+      if (data.phase === 'first' && data.flipped) {
+        paintMemoryFace(data.flipped);
+        m.openIndices = [data.flipped.index];
+        m.busy = false;
+        return;
+      }
+
+      if (data.phase === 'second' && Array.isArray(data.pair)) {
+        data.pair.forEach(paintMemoryFace);
+        var pairIdxs = data.pair.map(function (c) { return c.index; });
+        if (data.matched) {
+          pairIdxs.forEach(function (i) {
+            m.matchedSet[i] = true;
+            var el = $('#dm-mem-board .dtoj-dm-mem-card[data-mem-idx="' + i + '"]');
+            if (el) { el.classList.add('is-matched'); el.disabled = true; }
+          });
+          m.openIndices = [];
+          m.busy = false;
+        } else {
+          pairIdxs.forEach(function (i) {
+            var el = $('#dm-mem-board .dtoj-dm-mem-card[data-mem-idx="' + i + '"]');
+            if (el) el.classList.add('is-mismatch');
+          });
+          setTimeout(function () {
+            pairIdxs.forEach(function (i) {
+              var el = $('#dm-mem-board .dtoj-dm-mem-card[data-mem-idx="' + i + '"]');
+              if (el && !m.matchedSet[i]) {
+                el.classList.remove('is-flipped', 'is-mismatch');
+              }
+            });
+            m.openIndices = [];
+            m.busy = false;
+          }, 720);
+        }
+      } else {
+        m.busy = false;
+      }
+
+      if (data.status === 'won' && data.reward) {
+        m.active = false;
+        var rw = data.reward;
+        var itemHtml = '';
+        if (rw.item) {
+          itemHtml = '<div style="margin:12px auto 0;max-width:220px;" class="dtoj-dm-drop-card rarity-' + escapeHtml(rw.item.rarity || 'N') + '">'
+            + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rw.item.rarity || 'N') + '">' + escapeHtml(rw.item.rarity || '') + ' · ' + escapeHtml(rw.item.rarityLabel || '') + '</span>'
+            + '<div class="dtoj-dm-drop-card__art">' + renderItemArtHtml(rw.item) + '</div>'
+            + '<div class="dtoj-dm-drop-card__name">' + escapeHtml(rw.item.name) + '</div>'
+            + (rw.isDuplicate ? ('<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--dup">重复折算 +' + rw.duplicateRefund + ' 钻</span>') : '<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--new">✨ NEW 获得</span>')
+            + '</div>';
+        }
+        openRewardModal('🎉 算法记忆翻牌通关！',
+          '<div style="text-align:center;padding:4px 0;">'
+          + '<div style="font-size:34px;font-weight:900;color:#9333ea;line-height:1.2;">' + escapeHtml(rw.gradeLabel || (rw.grade + ' 级宝箱')) + '</div>'
+          + '<p style="margin:8px 0 4px;">总计 <strong>' + m.moves + ' 步</strong> 完成全部 8 对算法卡牌配对！</p>'
+          + '<p style="margin:0;font-size:17px;font-weight:900;color:#059669;">通关返钻：+' + rw.totalDiamonds + ' 紫钻</p>'
+          + itemHtml
+          + (data.preview ? '<p style="margin:10px 0 0;font-size:12px;color:#b45309;">（当前为教研试玩演示，未实际入账）</p>' : '')
+          + '</div>');
+        patchQuickMetrics(rw);
+        if (!data.preview) refreshSummary(false);
+      }
+    }).catch(function (err) {
+      m.busy = false;
+      showToast(err.message || '翻牌失败', 'err');
+    });
+  }
+
+  // ==================== ③ 地牢扫雷寻宝逻辑 ====================
+  function updateMinesSidebar() {
+    var g = state.mines;
+    if ($('#dm-mines-mult')) $('#dm-mines-mult').textContent = (g.multiplier || 0).toFixed(2) + 'x';
+    if ($('#dm-mines-payout')) $('#dm-mines-payout').textContent = String(g.potentialReward || 0);
+    var cashBtn = $('#dm-mines-cashout-btn');
+    if (cashBtn) {
+      cashBtn.disabled = !(g.active && g.safeCount > 0 && !g.busy);
+      cashBtn.textContent = (g.active && g.safeCount > 0)
+        ? ('💰 见好就收 · 安全带走 ' + g.potentialReward + ' 紫钻')
+        : '💰 见好就收 · 安全撤离';
+    }
+    var nextHint = $('#dm-mines-next-hint');
+    if (nextHint) {
+      nextHint.textContent = g.active
+        ? ('下一格安全倍率：' + Number(g.nextMultiplier || 0).toFixed(2) + 'x' + (g.treasureFound ? ' · 已找到黄金珍宝盒 (+12钻+收藏)！' : ''))
+        : '';
+    }
+    var curStep = Math.min(8, g.safeCount);
+    $$('#dm-mines-ladder .dtoj-dm-mult-chip').forEach(function (chip) {
+      var st = Number(chip.getAttribute('data-step'));
+      chip.classList.remove('is-done', 'is-now', 'is-next');
+      if (curStep > 0 && st < curStep) chip.classList.add('is-done');
+      else if (curStep > 0 && st === curStep) chip.classList.add('is-now');
+      else if (g.active && st === curStep + 1) chip.classList.add('is-next');
+    });
+  }
+
+  function resetMinesBoardUI(enabled) {
+    $$('#dm-mines-grid .dtoj-dm-mine-cell').forEach(function (cell) {
+      cell.className = 'dtoj-dm-mine-cell';
+      cell.disabled = !enabled;
+      cell.innerHTML = '<span class="dtoj-dm-mine-ore" aria-hidden="true"></span>';
+    });
+  }
+
+  function revealFullMinesBoard(bombs, treasureIdx, hitIdx) {
+    var bombSet = {};
+    (bombs || []).forEach(function (i) { bombSet[i] = true; });
+    $$('#dm-mines-grid .dtoj-dm-mine-cell').forEach(function (cell) {
+      var idx = Number(cell.getAttribute('data-mine-idx'));
+      cell.disabled = true;
+      if (bombSet[idx]) {
+        cell.classList.add('is-bomb');
+        if (idx !== hitIdx) cell.classList.add('is-reveal-dim');
+        cell.innerHTML = '<span>💣</span>';
+      } else if (treasureIdx != null && idx === treasureIdx && !state.mines.revealed[idx]) {
+        cell.classList.add('is-treasure', 'is-reveal-dim');
+        cell.innerHTML = '<span>🎁</span>';
+      }
+    });
+  }
+
+  function showMinesWinModal(data, heading) {
+    var bonusHtml = '';
+    if (data.bonusItem) {
+      bonusHtml = '<div style="margin:12px auto 0;max-width:220px;" class="dtoj-dm-drop-card rarity-' + escapeHtml(data.bonusItem.rarity || 'R') + '">'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(data.bonusItem.rarity || 'R') + '">珍宝盒掉落 · ' + escapeHtml(data.bonusItem.rarity || '') + '</span>'
+        + '<div class="dtoj-dm-drop-card__art">' + renderItemArtHtml(data.bonusItem) + '</div>'
+        + '<div class="dtoj-dm-drop-card__name">' + escapeHtml(data.bonusItem.name) + '</div>'
+        + (data.isDuplicate ? ('<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--dup">重复折算 +' + data.duplicateRefund + ' 钻</span>') : '<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--new">✨ NEW 获得</span>')
+        + '</div>';
+    }
+    openRewardModal(heading,
+      '<div style="text-align:center;padding:4px 0;">'
+      + '<div style="font-size:40px;">💰</div>'
+      + '<p style="margin:8px 0 4px;">安全挖开 <strong>' + data.safeCount + ' 格</strong>（最终倍率 ' + Number(data.multiplier || 0).toFixed(2) + 'x' + (data.treasureFound ? ' + 黄金珍宝盒' : '') + '）</p>'
+      + '<p style="margin:0;font-size:20px;font-weight:900;color:#059669;">成功带走 +' + (data.totalDiamonds || data.rewardDiamonds || 0) + ' 紫钻！</p>'
+      + bonusHtml
+      + (data.preview ? '<p style="margin:10px 0 0;font-size:12px;color:#b45309;">（当前为教研试玩演示，未实际入账）</p>' : '')
+      + '</div>');
+  }
+
+  function startMinesGame() {
+    if (!LOGGED_IN) { showToast('请先登录后再进入地牢矿洞', 'err'); return; }
+    var btn = $('#dm-mines-start-btn');
+    if (btn) btn.disabled = true;
+    apiPost(URLS.minesStart, { preview: state.previewMode }).then(function (data) {
+      state.mines = {
+        sessionId: data.sessionId,
+        active: true,
+        busy: false,
+        safeCount: 0,
+        multiplier: 0,
+        nextMultiplier: data.nextMultiplier || 0.3,
+        potentialReward: 0,
+        treasureFound: false,
+        revealed: {},
+      };
+      resetMinesBoardUI(true);
+      updateMinesSidebar();
+      patchQuickMetrics(data);
+      if ($('#dm-mines-status-text')) {
+        $('#dm-mines-status-text').textContent = '矿洞已开启！点击未知晶石格挖掘，随时可安全撤离';
+      }
+      showToast(data.preview ? '试玩矿洞已开启！' : '已进入紫晶矿洞，祝你好运！', 'purple');
+      if (!data.preview) refreshSummary(false);
+    }).catch(function (err) {
+      showToast(err.message || '开启矿洞失败', 'err');
+    }).finally(function () {
+      if (btn) btn.disabled = false;
+    });
+  }
+
+  function revealMineCell(idx) {
+    var g = state.mines;
+    if (!g.active || g.busy || g.revealed[idx]) return;
+    var cell = $('#dm-mines-grid .dtoj-dm-mine-cell[data-mine-idx="' + idx + '"]');
+    if (!cell) return;
+
+    g.busy = true;
+    updateMinesSidebar();
+
+    apiPost(URLS.minesReveal, { sessionId: g.sessionId, index: idx }).then(function (data) {
+      g.revealed[idx] = true;
+
+      if (data.status === 'lost' || data.cellType === 'bomb') {
+        g.active = false;
+        g.potentialReward = 0;
+        g.multiplier = 0;
+        cell.classList.add('is-bomb');
+        cell.innerHTML = '<span>💥</span>';
+        revealFullMinesBoard(data.bombs, data.treasureIndex, idx);
+        var consolation = Number(data.consolationDiamonds || 3);
+        if ($('#dm-mines-status-text')) {
+          $('#dm-mines-status-text').textContent = '💥 触发地雷！系统已发放 +' + consolation + ' 紫钻安慰返还';
+        }
+        openRewardModal('💥 哎呀，踩到地牢炸弹了！',
+          '<div style="text-align:center;padding:8px 0;">'
+          + '<div style="font-size:42px;">💣</div>'
+          + '<p style="margin:10px 0 6px;">本局未带走的矿洞奖励已归零，下次记得见好就收哦！</p>'
+          + '<p style="margin:0;font-weight:800;color:#7e22ce;">勇者安慰返还：+' + consolation + ' 紫钻</p>'
+          + (data.preview ? '<p style="margin:8px 0 0;font-size:12px;color:#b45309;">（当前为教研试玩演示，未实际入账）</p>' : '')
+          + '</div>');
+        patchQuickMetrics(data);
+        if (!data.preview) refreshSummary(false);
+        return;
+      }
+
+      cell.disabled = true;
+      if (data.cellType === 'treasure') {
+        cell.classList.add('is-treasure');
+        cell.innerHTML = '<span>🎁</span>';
+        showToast('🎁 哇！挖到隐藏黄金珍宝盒！额外 +12 紫钻并附赠珍藏掉落！', 'ok');
+      } else {
+        cell.classList.add('is-safe');
+        cell.innerHTML = GEM_SVG;
+      }
+
+      g.safeCount = Number(data.safeCount || (g.safeCount + 1));
+      g.multiplier = Number(data.multiplier || g.multiplier);
+      g.nextMultiplier = Number(data.nextMultiplier || g.nextMultiplier);
+      g.treasureFound = Boolean(data.treasureFound);
+
+      if (data.status === 'cashed_out' || data.allCleared) {
+        g.active = false;
+        g.potentialReward = Number(data.totalDiamonds || data.rewardDiamonds || 0);
+        revealFullMinesBoard(data.bombs, data.treasureIndex, -1);
+        if ($('#dm-mines-status-text')) {
+          $('#dm-mines-status-text').textContent = '🏆 全部安全格已清空，自动满贯撤离！';
+        }
+        showMinesWinModal(data, '🏆 矿洞大满贯 · 自动安全撤离！');
+        patchQuickMetrics(data);
+        if (!data.preview) refreshSummary(false);
+      } else {
+        g.potentialReward = Number(data.potentialReward || 0);
+      }
+    }).catch(function (err) {
+      showToast(err.message || '挖掘失败', 'err');
+    }).finally(function () {
+      g.busy = false;
+      updateMinesSidebar();
+    });
+  }
+
+  function cashoutMinesGame() {
+    var g = state.mines;
+    if (!g.active || g.busy || g.safeCount <= 0) return;
+    g.busy = true;
+    updateMinesSidebar();
+
+    apiPost(URLS.minesCashout, { sessionId: g.sessionId }).then(function (data) {
+      g.active = false;
+      g.potentialReward = Number(data.totalDiamonds || data.rewardDiamonds || g.potentialReward);
+      revealFullMinesBoard(data.bombs, data.treasureIndex, -1);
+      if ($('#dm-mines-status-text')) {
+        $('#dm-mines-status-text').textContent = '✅ 已安全撤离矿洞，带走 +' + g.potentialReward + ' 紫钻！';
+      }
+      showMinesWinModal(data, '💰 见好就收 · 安全撤离成功！');
+      patchQuickMetrics(data);
+      if (!data.preview) refreshSummary(false);
+    }).catch(function (err) {
+      showToast(err.message || '撤离失败', 'err');
+    }).finally(function () {
+      g.busy = false;
+      updateMinesSidebar();
+    });
+  }
+
+  // ==================== 事件绑定 ====================
+  $$('.js-dm-main-tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      switchMainTab(btn.getAttribute('data-tab'), true);
+    });
+  });
+
+  $$('.js-dm-game-tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      switchGameTab(btn.getAttribute('data-game'));
+    });
+  });
+
+  var previewChk = $('#dm-preview-toggle');
+  if (previewChk) {
+    previewChk.addEventListener('change', function () {
+      state.previewMode = Boolean(previewChk.checked);
+      var lbl = $('#dm-preview-toggle-label');
+      if (lbl) lbl.classList.toggle('is-on', state.previewMode);
+      renderAll();
+      showToast(state.previewMode ? '已开启「教研试玩模式」：可零消耗演示所有段位游戏' : '已退出教研试玩模式', 'purple');
+    });
+  }
+
+  // 里程碑领奖
+  $('#dm-milestones').addEventListener('click', function (e) {
+    var btn = e.target.closest('.js-dm-claim-ms');
+    if (!btn) return;
+    var msId = btn.getAttribute('data-ms-id');
+    btn.disabled = true;
+    apiPost(URLS.claimMilestone, { milestoneId: msId }).then(function (data) {
+      var cardHtml = '';
+      if (data.card) {
+        cardHtml = '<div style="margin:12px auto 0;max-width:220px;" class="dtoj-dm-drop-card rarity-' + escapeHtml(data.card.rarity || 'R') + '">'
+          + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(data.card.rarity || 'R') + '">' + escapeHtml(data.card.rarity || 'R') + ' 闪卡</span>'
+          + '<div class="dtoj-dm-drop-card__art">' + (data.card.svgMarkup || '') + '</div>'
+          + '<div class="dtoj-dm-drop-card__name">' + escapeHtml(data.card.name) + '</div>'
+          + (data.isDuplicate ? ('<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--dup">重复折算 +' + data.duplicateRefund + ' 钻</span>') : '<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--new">✨ NEW 解锁</span>')
+          + '</div>';
+      }
+      openRewardModal('🎁 里程碑宝箱已开启！',
+        '<div style="text-align:center;padding:4px 0;">'
+        + '<div style="font-size:38px;">🎉</div>'
+        + '<p style="margin:8px 0 4px;font-weight:700;">' + escapeHtml(data.title || '月度里程碑宝箱') + '</p>'
+        + '<p style="font-size:19px;font-weight:900;color:#7e22ce;margin:4px 0;">共获得 +' + (data.totalDiamonds || data.diamonds || 0) + ' 紫钻</p>'
+        + cardHtml
+        + '</div>');
+      refreshSummary(false);
+    }).catch(function (err) {
+      btn.disabled = false;
+      showToast(err.message || '领取失败', 'err');
+    });
+  });
+
+  // 盲盒抽奖
+  $$('.js-dm-box-draw').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      handleBoxDraw(Number(btn.getAttribute('data-count') || 1));
+    });
+  });
+
+  // 记忆翻牌
+  if ($('#dm-mem-start-btn')) $('#dm-mem-start-btn').addEventListener('click', startMemoryGame);
+  if ($('#dm-mem-board')) {
+    $('#dm-mem-board').addEventListener('click', function (e) {
+      var card = e.target.closest('.dtoj-dm-mem-card');
+      if (!card || card.disabled) return;
+      flipMemoryCard(Number(card.getAttribute('data-mem-idx')));
+    });
+  }
+
+  // 地牢扫雷
+  if ($('#dm-mines-start-btn')) $('#dm-mines-start-btn').addEventListener('click', startMinesGame);
+  if ($('#dm-mines-cashout-btn')) $('#dm-mines-cashout-btn').addEventListener('click', cashoutMinesGame);
+  if ($('#dm-mines-grid')) {
+    $('#dm-mines-grid').addEventListener('click', function (e) {
+      var cell = e.target.closest('.dtoj-dm-mine-cell');
+      if (!cell || cell.disabled) return;
+      revealMineCell(Number(cell.getAttribute('data-mine-idx')));
+    });
+  }
+
+  // 衣橱子分类、稀有度筛选与穿戴
+  $$('.js-dm-wardrobe-sub').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.wardrobeSub = btn.getAttribute('data-sub') || 'frame';
+      $$('.js-dm-wardrobe-sub').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      rerenderWardrobeOnly();
+    });
+  });
+  $$('.js-dm-wardrobe-rarity').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.wardrobeRarity = btn.getAttribute('data-rarity') || 'ALL';
+      $$('.js-dm-wardrobe-rarity').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      rerenderWardrobeOnly();
+    });
+  });
+
+  function doEquip(kind, itemId) {
+    if (!LOGGED_IN) { showToast('请先登录', 'err'); return; }
+    apiPost(URLS.equip, { kind: kind, itemId: itemId || '' }).then(function () {
+      if (kind === 'frame') state.tryOnFrameId = null;
+      if (kind === 'title') state.tryOnTitleId = null;
+      showToast(itemId ? '装扮穿戴成功！全站头像/称号已更新' : '已卸下装扮', 'ok');
+      refreshSummary(false);
+      try { window.dispatchEvent(new CustomEvent('dtoj:diamond-updated')); } catch (e) {}
+    }).catch(function (err) {
+      showToast(err.message || '穿戴失败', 'err');
+      refreshSummary(false);
+    });
+  }
+
+  function rerenderWardrobeOnly() {
+    var s = state.data.summary || null;
+    var tier = (s && s.tier) || { tierName: '倔强青铜', fullName: '倔强青铜 III', bgGradient: 'linear-gradient(135deg,#92400e,#d97706)' };
+    renderWardrobe(s, state.data.catalog || {}, tier);
+  }
+
+  $('#dm-wardrobe-grid').addEventListener('click', function (e) {
+    var tryBtn = e.target.closest('.js-dm-tryon');
+    if (tryBtn) {
+      var kind = tryBtn.getAttribute('data-kind');
+      var id = tryBtn.getAttribute('data-item-id') || '';
+      if (kind === 'frame') {
+        state.tryOnFrameId = (state.tryOnFrameId === id) ? null : id;
+      } else if (kind === 'title') {
+        state.tryOnTitleId = (state.tryOnTitleId === id) ? null : id;
+      }
+      rerenderWardrobeOnly();
+      if ((kind === 'frame' && state.tryOnFrameId) || (kind === 'title' && state.tryOnTitleId)) {
+        showToast('已在顶部预览区试戴效果（未保存）', 'ok');
+      }
+      return;
+    }
+    var btn = e.target.closest('.js-dm-equip');
+    if (!btn) return;
+    btn.disabled = true;
+    doEquip(btn.getAttribute('data-kind'), btn.getAttribute('data-item-id'));
+  });
+  if ($('#dm-exit-tryon-btn')) {
+    $('#dm-exit-tryon-btn').addEventListener('click', function () {
+      state.tryOnFrameId = null;
+      state.tryOnTitleId = null;
+      rerenderWardrobeOnly();
+    });
+  }
+  if ($('#dm-unequip-frame-btn')) $('#dm-unequip-frame-btn').addEventListener('click', function () { doEquip('frame', ''); });
+  if ($('#dm-unequip-title-btn')) $('#dm-unequip-title-btn').addEventListener('click', function () { doEquip('title', ''); });
+
+  // 闪卡筛选
+  $$('.js-dm-card-filter').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.cardRarity = btn.getAttribute('data-rarity') || 'ALL';
+      $$('.js-dm-card-filter').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      renderCards(state.data.summary || null, state.data.catalog || {});
+    });
+  });
+
+  // 闪卡图鉴奖励领取（系列紫钻 / 神秘商店领奖资格 / 归档轮回）
+  if ($('#dm-card-rewards-panel')) {
+    $('#dm-card-rewards-panel').addEventListener('click', function (e) {
+      var resetBtn = e.target.closest('.js-dm-reset-card-cycle');
+      if (resetBtn && !resetBtn.disabled) {
+        if (!window.confirm('确认归档本轮 26/26 全图鉴荣誉并开启新一轮集卡？\n（你的紫钻余额、段位、所有头像框与称号都将完整保留，仅清空 26 张闪卡重新收集并可再次兑换礼物）')) {
+          return;
+        }
+        resetBtn.disabled = true;
+        apiPost(URLS.resetCardCycle, {}).then(function (res) {
+          showToast('🐉 已点亮「全图鉴荣誉 ×' + (res.completedCount || 1) + '」，开启第 ' + (res.nextCycle || 2) + ' 轮集卡！', 'ok');
+          refreshSummary(false);
+        }).catch(function (err) {
+          showToast(err.message || '开启新一轮失败', 'err');
+          resetBtn.disabled = false;
+        });
+        return;
+      }
+      var btn = e.target.closest('.js-dm-claim-card-reward');
+      if (!btn || btn.disabled) return;
+      var rid = btn.getAttribute('data-reward-id') || '';
+      if (!rid) return;
+      btn.disabled = true;
+      apiPost(URLS.claimCardReward, { rewardId: rid }).then(function (res) {
+        if (res.kind === 'shop') {
+          showToast('🎉 已发放神秘商店「' + (res.tierName || '专属档位') + '」领奖资格！快去神秘商店挑礼物吧！', 'ok');
+        } else {
+          showToast('🎉 集齐「' + (res.title || '闪卡系列') + '」，获得 +' + (res.diamonds || 0) + ' 紫钻！', 'ok');
+        }
+        refreshSummary(false);
+        try { window.dispatchEvent(new CustomEvent('dtoj:diamond-updated')); } catch (err) {}
+      }).catch(function (err) {
+        showToast(err.message || '领取失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  }
+
+  // 特权券核销弹窗
+  var vModal = $('#dm-voucher-modal');
+  $('#dm-vouchers-grid').addEventListener('click', function (e) {
+    var btn = e.target.closest('.js-dm-open-redeem');
+    if (!btn) return;
+    state.redeemVoucherId = btn.getAttribute('data-vid');
+    $('#dm-voucher-modal-summary').textContent = '特权券：' + (btn.getAttribute('data-vtitle') || '');
+    $('#dm-voucher-note-input').value = '';
+    vModal.classList.add('is-open');
+    $('#dm-voucher-note-input').focus();
+  });
+  $('#dm-voucher-modal-cancel').addEventListener('click', function () { vModal.classList.remove('is-open'); });
+  vModal.addEventListener('click', function (e) { if (e.target === vModal) vModal.classList.remove('is-open'); });
+  $('#dm-voucher-modal-submit').addEventListener('click', function () {
+    if (!state.redeemVoucherId) return;
+    var submitBtn = $('#dm-voucher-modal-submit');
+    submitBtn.disabled = true;
+    apiPost(URLS.voucherRedeem, {
+      userVoucherId: state.redeemVoucherId,
+      note: ($('#dm-voucher-note-input').value || '').trim(),
+    }).then(function () {
+      vModal.classList.remove('is-open');
+      showToast('核销申请已提交，请等待老师在后台确认！', 'ok');
+      refreshSummary(false);
+    }).catch(function (err) {
+      showToast(err.message || '提交失败', 'err');
+    }).finally(function () {
+      submitBtn.disabled = false;
+    });
+  });
+
+  // 奖励弹窗关闭
+  $('#dm-reward-modal-close').addEventListener('click', closeRewardModal);
+  $('#dm-reward-modal').addEventListener('click', function (e) { if (e.target === $('#dm-reward-modal')) closeRewardModal(); });
+
+  // Hash 初始化与监听（带定位滚动，确保从顶栏点击 #collection / #cards 直达对应分区）
+  function syncFromHash(shouldScroll) {
+    var h = (window.location.hash || '').replace(/^#/, '');
+    if (VALID_TABS[h]) {
+      switchMainTab(h, false);
+      if (shouldScroll) {
+        var tabsEl = $('#dm-main-tabs');
+        if (tabsEl && tabsEl.scrollIntoView) {
+          setTimeout(function () {
+            tabsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 60);
+        }
+      }
+    }
+  }
+  window.addEventListener('hashchange', function () { syncFromHash(true); });
+
+  setInterval(function () {
+    $$('.js-dm-cycle-countdown').forEach(function (el) {
+      var iso = el.getAttribute('data-ends-at') || '';
+      if (!iso) return;
+      var diff = Date.parse(iso) - Date.now();
+      if (!Number.isFinite(diff) || diff <= 0) {
+        el.textContent = '0 天 00 小时 00 分（已就绪，刷新可开启）';
+        return;
+      }
+      var totalMin = Math.floor(diff / 60000);
+      var d = Math.floor(totalMin / 1440);
+      var h = Math.floor((totalMin % 1440) / 60);
+      var m = totalMin % 60;
+      el.textContent = d + ' 天 ' + (h < 10 ? '0' : '') + h + ' 小时 ' + (m < 10 ? '0' : '') + m + ' 分';
+    });
+  }, 30000);
+
+  renderAll();
+  syncFromHash(Boolean(window.location.hash));
+})();
+</script>
+{% endblock %}

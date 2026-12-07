@@ -1086,14 +1086,31 @@ class DtojShopSyncStatusHandler extends DtojDataHandler {
     }
 }
 
+function diamondRedirectBase(handler: DtojPageHandler): string {
+    try {
+        return handler.url('dtoj_diamond');
+    } catch {
+        const domainId = String(handler.args.domainId || 'system');
+        return domainId && domainId !== 'system' ? `/d/${domainId}/diamond` : '/diamond';
+    }
+}
+
 class DtojThemeHandler extends DtojPlaceHandler {
     place = 'theme';
     pageName = 'dtoj_theme';
+
+    async get() {
+        this.response.redirect = `${diamondRedirectBase(this)}#collection`;
+    }
 }
 
 class DtojCardHandler extends DtojPlaceHandler {
     place = 'card';
     pageName = 'dtoj_card';
+
+    async get() {
+        this.response.redirect = `${diamondRedirectBase(this)}#cards`;
+    }
 }
 
 const titles = {
@@ -1104,6 +1121,7 @@ const titles = {
     dtoj_shop_claims: '发奖核销台',
     dtoj_theme: '主题商店',
     dtoj_card: '闪卡',
+    dtoj_card_singular: '闪卡',
 };
 
 export async function apply(ctx: Context) {
@@ -1118,6 +1136,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_shop_claims', '/coin/shop/claims', DtojShopClaimsHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_theme', '/coin/theme', DtojThemeHandler);
     ctx.Route('dtoj_card', '/coin/cards', DtojCardHandler);
+    ctx.Route('dtoj_card_singular', '/coin/card', DtojCardHandler);
 
     registerMonthlySettlementJob(ctx, async (domainId) => {
         const config = await loadShopConfig(domainId);

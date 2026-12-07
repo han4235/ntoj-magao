@@ -52,6 +52,7 @@ export interface ShopConfig {
     tiers: ShopTier[];
     provider: ShopProviderConfig;
     excludeUids: number[];
+    flashcardTiersInitialized?: boolean;
 }
 
 export interface StudentCategoryGroup {
@@ -105,15 +106,36 @@ export const DEFAULT_SHOP_TIERS: readonly ShopTier[] = [
         maxPrice: 40,
         categories: [...STANDARD_SHOP_CATEGORIES],
     },
+    {
+        id: 'tier-card-26',
+        name: '闪卡精选',
+        rankStart: 0,
+        rankEnd: 0,
+        minPrice: 15,
+        maxPrice: 30,
+        categories: ['文具水杯', '益智潮玩', '图书读物', '休闲零食', '运动户外'],
+    },
+    {
+        id: 'tier-card-18',
+        name: '闪卡小礼',
+        rankStart: 0,
+        rankEnd: 0,
+        minPrice: 5,
+        maxPrice: 15,
+        categories: ['文具水杯', '休闲零食', '益智潮玩', '图书读物'],
+    },
 ];
+
+export const DEFAULT_FLASHCARD_SHOP_TIERS: readonly ShopTier[] = DEFAULT_SHOP_TIERS.filter((t) => t.rankStart === 0);
 
 function clip(value: unknown, maxLen: number): string {
     return String(value ?? '').trim().slice(0, maxLen);
 }
 
-function toPositiveInt(value: unknown, fallback: number): number {
+function toNonNegativeInt(value: unknown, fallback: number): number {
+    if (value === '' || value === undefined || value === null) return fallback;
     const n = Math.floor(Number(value));
-    return Number.isFinite(n) && n >= 1 ? n : fallback;
+    return Number.isFinite(n) && n >= 0 ? n : fallback;
 }
 
 function toNonNegativeNum(value: unknown, fallback: number): number {
@@ -165,8 +187,8 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
         seenIds.add(id);
 
         const name = clip(row.name, 40) || `档位 ${tiers.length + 1}`;
-        const rankStart = toPositiveInt(row.rankStart, tiers.length + 1);
-        const rankEnd = Math.max(rankStart, toPositiveInt(row.rankEnd, rankStart));
+        const rankStart = toNonNegativeInt(row.rankStart, tiers.length + 1);
+        const rankEnd = rankStart === 0 ? 0 : Math.max(rankStart, toNonNegativeInt(row.rankEnd, rankStart));
         const minPrice = toNonNegativeNum(row.minPrice, 0);
         const maxPrice = Math.max(minPrice, toNonNegativeNum(row.maxPrice, minPrice));
 
@@ -218,10 +240,22 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
         if (Number.isFinite(uid) && uid > 0) excludeSet.add(uid);
     }
 
+    const finalTiers = tiers.length ? tiers : getDefaultShopTiers();
+    const flashcardTiersInitialized = Boolean(obj.flashcardTiersInitialized);
+    if (tiers.length && !flashcardTiersInitialized) {
+        const existingIds = new Set(finalTiers.map((t) => t.id));
+        for (const fcTier of DEFAULT_FLASHCARD_SHOP_TIERS) {
+            if (!existingIds.has(fcTier.id) && finalTiers.length < 10) {
+                finalTiers.push({ ...fcTier, categories: fcTier.categories.slice() });
+            }
+        }
+    }
+
     return {
-        tiers: tiers.length ? tiers : getDefaultShopTiers(),
+        tiers: finalTiers,
         provider,
         excludeUids: Array.from(excludeSet).sort((a, b) => a - b),
+        flashcardTiersInitialized,
     };
 }
 
@@ -244,8 +278,14 @@ export function maskProviderConfig(provider: ShopProviderConfig): MaskedShopProv
 export function getEligibleTierIds(tiers: ShopTier[], awardTierId: string): string[] {
     const target = tiers.find((t) => t.id === awardTierId);
     if (!target) return [];
+    if (target.rankStart <= 0) {
+        // 闪卡专属低成本档位：只允许申领本档位或更低价位的其他闪卡专属档位，严禁越级申领高价月榜档位
+        return tiers
+            .filter((t) => t.id === target.id || (t.rankStart <= 0 && t.maxPrice <= target.maxPrice))
+            .map((t) => t.id);
+    }
     return tiers
-        .filter((t) => t.id === target.id || t.rankStart > target.rankStart || t.maxPrice < target.maxPrice)
+        .filter((t) => t.id === target.id || (t.rankStart > 0 && t.rankStart > target.rankStart) || t.maxPrice < target.maxPrice)
         .map((t) => t.id);
 }
 
@@ -257,7 +297,7 @@ export async function loadShopConfig(domainId: string): Promise<ShopConfig> {
 }
 
 export async function saveShopConfig(domainId: string, config: ShopConfig): Promise<ShopConfig> {
-    const normalized = normalizeShopConfig(config);
+    const normalized = normalizeShopConfig({ ...config, flashcardTiersInitialized: true });
     await DomainModel.edit(domainId, { dtojShopConfig: normalized } as any);
     return normalized;
 }

@@ -519,7 +519,7 @@
                     data-tier-name="{{ tier.name }}"
                   >申领此礼物</button>
                   {% else %}
-                  <span class="shop-card__lock">{% if tier.rankEnd == 1 %}第 1 名解锁{% else %}前 {{ tier.rankEnd }} 名解锁{% endif %}</span>
+                  <span class="shop-card__lock">{% if tier.rankEnd <= 0 %}闪卡图鉴解锁{% elif tier.rankEnd == 1 %}第 1 名解锁{% else %}前 {{ tier.rankEnd }} 名解锁{% endif %}</span>
                   {% endif %}
                 </div>
               </div>
@@ -841,7 +841,7 @@
     } else {
       var lockSpan = document.createElement('span');
       lockSpan.className = 'shop-card__lock';
-      lockSpan.textContent = Number(meta.rankEnd) === 1 ? '第 1 名解锁' : ('前 ' + meta.rankEnd + ' 名解锁');
+      lockSpan.textContent = Number(meta.rankEnd) <= 0 ? '闪卡图鉴解锁' : (Number(meta.rankEnd) === 1 ? '第 1 名解锁' : ('前 ' + meta.rankEnd + ' 名解锁'));
       actions.appendChild(lockSpan);
     }
     body.appendChild(actions);

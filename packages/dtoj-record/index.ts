@@ -44,6 +44,8 @@ import {
     buildCaseFileUrlMap, buildCaseLabelMap, buildDtojRecordDetailView,
     canViewProblemTestdataFiles, dedupeTestCases, recordStatusTone,
 } from './dtojRecordDetail';
+import { getRecordDiamondDrop } from '../dtoj-diamond/store';
+import { DIAMOND_SVG_ICON } from '../dtoj-diamond/catalog';
 
 function memoryText(kb: number) {
     let s = kb * 1024;
@@ -862,6 +864,26 @@ class DtojRecordDetailHandler extends RecordDetailHandler {
                         aiUrl: this.url('record_note_ai', { rid }),
                     };
                 }
+            }
+        }
+        const diamondBase = domainId === 'system'
+            ? '/diamond'
+            : `/d/${encodeURIComponent(domainId)}/diamond`;
+        body.diamondSvgIcon = DIAMOND_SVG_ICON;
+        body.diamondHallUrl = diamondBase;
+        body.diamondDropApiUrl = `${diamondBase}/api/record-drop`;
+        body.isOwnRecord = this.rdoc.uid === this.user._id;
+        body.diamondDrop = null;
+        body.diamondDropJson = 'null';
+        if (this.rdoc.uid === this.user._id && body.rdoc.status === STATUS.STATUS_ACCEPTED) {
+            try {
+                const drop = await getRecordDiamondDrop(domainId, this.rdoc._id, this.user._id);
+                if (drop) {
+                    body.diamondDrop = drop;
+                    body.diamondDropJson = JSON.stringify(drop).replace(/</g, '\\u003c');
+                }
+            } catch {
+                // 紫钻掉落查询异常绝不影响评测详情页正常打开
             }
         }
         this.response.template = 'dtoj_record_detail.html';

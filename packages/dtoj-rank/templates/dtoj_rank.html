@@ -5,6 +5,7 @@
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
+  {% if diamondDecorationCss %}{{ diamondDecorationCss | safe }}{% endif %}
   .dtoj-rank {
     --rank-row: #f8fafc;
     --rank-hover: #eef4fb;
@@ -77,10 +78,39 @@
   }
   .dtoj-rank__place.is-top { background: #e7eefb; color: var(--brand-deep); }
   .dtoj-rank__user { min-width: 0; }
+  .dtoj-rank__user-cell {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .dtoj-rank__avatar-link {
+    flex: 0 0 auto;
+    display: inline-flex;
+    text-decoration: none;
+  }
+  .dtoj-rank__avatar-wrap {
+    width: 42px;
+    height: 42px;
+  }
+  .dtoj-rank__user-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 7px;
+    min-width: 0;
+  }
+  .dtoj-rank__diamond-tags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+    max-width: 100%;
+  }
   .dtoj-rank__user .user-profile-link {
     display: inline-flex;
     align-items: center;
-    gap: 12px;
+    gap: 8px;
     max-width: 100%;
     vertical-align: middle;
   }
@@ -358,6 +388,8 @@
     .dtoj-rank__user .user-profile-link { gap: 9px; }
     .dtoj-rank__user .user-profile-link { flex-wrap: wrap; }
     .dtoj-rank__user .user-profile-avatar { width: 34px; height: 34px; }
+    .dtoj-rank__avatar-wrap { width: 34px; height: 34px; }
+    .dtoj-rank__user-cell { gap: 9px; }
     .dtoj-rank__user .user-profile-name { font-size: 14px; }
     .dtoj-rank__score { font-size: 17px; }
     .dtoj-rank__pagination { padding: 10px 8px 12px; }
@@ -575,7 +607,33 @@
                   <td class="col--rank">
                     <span class="dtoj-rank__place{% if row.rank <= 3 %} is-top{% endif %}">{{ row.rank }}</span>
                   </td>
-                  <td class="col--user dtoj-rank__user">{{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}</td>
+                  <td class="col--user dtoj-rank__user">
+                    <div class="dtoj-rank__user-cell">
+                      {% if row.udoc %}
+                      <a class="dtoj-rank__avatar-link" href="{{ url('user_detail', uid=row.udoc._id) }}" aria-label="{{ row.udoc.uname }}">
+                        <span class="dtoj-dm-avatar-wrap dtoj-rank__avatar-wrap{% if row.diamondBadge and row.diamondBadge.frame %} {{ row.diamondBadge.frame.cssClass }}{% endif %}">
+                          <img class="user-profile-avatar" loading="lazy" src="{{ avatarUrl(row.udoc.avatar|default('')) }}" width="42" height="42" alt="">
+                          {% if row.diamondBadge and row.diamondBadge.frame %}
+                          <span class="dtoj-dm-frame-overlay" title="头像框：{{ row.diamondBadge.frame.name }}">{{ row.diamondBadge.frame.svgMarkup | safe }}</span>
+                          {% endif %}
+                        </span>
+                      </a>
+                      <div class="dtoj-rank__user-meta">
+                        {{ user.render_inline(row.udoc, avatar=false, badge=true, languageBadge=row.mainLanguage) }}
+                        {% if row.diamondBadge %}
+                        <span class="dtoj-rank__diamond-tags">
+                          <span class="dtoj-dm-tier-badge" style="background:{{ row.diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ row.diamondBadge.fullTierName }}（{{ row.diamondBadge.seasonPoints }} 分）">{{ row.diamondBadge.fullTierName }}{% if row.diamondBadge.kingStars %} ★{{ row.diamondBadge.kingStars }}{% endif %}</span>
+                          {% if row.diamondBadge.title %}
+                          <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ row.diamondBadge.title.rarity|lower }}" style="background:{{ row.diamondBadge.title.bgStyle }};color:{{ row.diamondBadge.title.textColor }};border-color:{{ row.diamondBadge.title.borderColor }}" title="个性称号：{{ row.diamondBadge.title.name }}">{% if row.diamondBadge.title.icon %}{{ row.diamondBadge.title.icon }} {% endif %}{{ row.diamondBadge.title.name }}</span>
+                          {% endif %}
+                        </span>
+                        {% endif %}
+                      </div>
+                      {% else %}
+                      {{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}
+                      {% endif %}
+                    </div>
+                  </td>
                   <td class="col--part"><span class="dtoj-rank__part">{{ row.problemRp }}</span></td>
                   <td class="col--part"><span class="dtoj-rank__part" title="乐叮岛原始闯关分 {{ row.joycodeRp }}（柔和折算计入实力 RP +{{ row.joycodeStrengthRp }}，上限 12；商城月度活跃分按本月新增 100% 计入）">{{ row.joycodeRp }}</span></td>
                   <td class="col--part"><span class="dtoj-rank__part">{{ row.contestRp }}</span></td>

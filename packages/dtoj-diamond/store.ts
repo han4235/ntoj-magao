@@ -1,0 +1,2338 @@
+import { randomInt } from 'node:crypto';
+import {
+    db,
+    DomainModel,
+    Logger,
+    MessageModel,
+    ObjectId,
+    PERM,
+    PRIV,
+    UserModel,
+} from 'hydrooj';
+import { defaultTeacherDomainRole } from 'hydrooj/src/model/user';
+import { canManageGroups, manageableGroups, managesAllGroups } from 'dtoj-ui';
+import {
+    DIAMOND_ALL_ITEMS,
+    DIAMOND_CARDS,
+    DIAMOND_FRAMES,
+    DIAMOND_TITLES,
+    getCatalogItemById,
+    getFrameById,
+    getTitleById,
+    type DiamondCardItem,
+    type DiamondCatalogItem,
+    type DiamondFrameItem,
+    type DiamondTitleItem,
+} from './catalog';
+import {
+    BOX_PITY_THRESHOLD,
+    classifyProblemDropBand,
+    DIAMOND_TIERS,
+    DUPLICATE_REFUND,
+    evaluateFocusLock,
+    formatDateTimeCN,
+    getBoxSsrRateForTier,
+    getCrossedTierPromotions,
+    getDayKey,
+    getDefaultDiamondConfig,
+    getPreviousSeasonKey,
+    getQuarterInfo,
+    getSeasonKey,
+    getSeasonLabel,
+    getSoftInheritPoints,
+    getTierByPoints,
+    getTierDef,
+    MONTHLY_MILESTONES,
+    normalizeDiamondConfig,
+    normalizeVoucherTemplate,
+    RARITY_ORDER,
+    FLASHCARD_SERIES_REWARDS,
+    FLASHCARD_SHOP_GOALS,
+    rollFirstAcDrop,
+    type CardShopLinkConfig,
+    type CatalogItemKind,
+    type DiamondBoxConfig,
+    type DiamondConfig,
+    type DiamondDropBand,
+    type DiamondFocusLock,
+    type DiamondProblemSource,
+    type DiamondTierId,
+    type DiamondVoucherTemplate,
+    type FocusLockStatus,
+    type ItemRarity,
+    type QuarterMedalRecord,
+    type SeasonHistoryEntry,
+    type TierSnapshot,
+} from './rules';
+import { settleAccountIfNeeded } from './season';
+
+const logger = new Logger('dtoj-diamond-store');
+
+export const DIAMOND_ACCOUNT_COLL = 'dtoj_diamond_account';
+export const DIAMOND_LEDGER_COLL = 'dtoj_diamond_ledger';
+export const DIAMOND_FIRST_AC_COLL = 'dtoj_diamond_first_ac';
+export const DIAMOND_INVENTORY_COLL = 'dtoj_diamond_inventory';
+export const DIAMOND_VOUCHERS_COLL = 'dtoj_diamond_vouchers';
+export const DIAMOND_GAME_SESSIONS_COLL = 'dtoj_diamond_game_sessions';
+export const DIAMOND_CONFIG_COLL = 'dtoj_diamond_config';
+
+const DIAMOND_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN
+    | PERM.PERM_MANAGE_GROUP
+    | PERM.PERM_MANAGE_GROUP_ALL
+    | PERM.PERM_MANAGE_STUDENT;
+
+export type DiamondLedgerKind =
+    | 'first_ac'
+    | 'promote_bonus'
+    | 'milestone'
+    | 'season_settle'
+    | 'quarter_bonus'
+    | 'game_ticket'
+    | 'game_reward'
+    | 'duplicate_refund'
+    | 'teacher_adjust'
+    | 'onboarding';
+
+export type UserVoucherStatus = 'owned' | 'pending' | 'fulfilled' | 'rejected';
+
+export interface DiamondAccountDoc {
+    _id: string;
+    domainId: string;
+    uid: number;
+    balance: number;
+    seasonPoints: number;
+    seasonKey: string;
+    lifetimeEarned: number;
+    highestTierId: DiamondTierId;
+    highestTierOrder: number;
+    kingMarks: string[];
+    quarterMedals: QuarterMedalRecord[];
+    claimedMilestones: string[];
+    claimedCardRewards?: string[];
+    cardDexCycle?: number;
+    cardDexCompletedCount?: number;
+    cardDexCycleStartedAt?: Date;
+    promotedTiers: DiamondTierId[];
+    boxPityCounter: number;
+    boxSsrPityCounter?: number;
+    equippedFrameId: string;
+    equippedTitleId: string;
+    dailyPlayDate: string;
+    dailyPlayCount: number;
+    seasonHistory: SeasonHistoryEntry[];
+    onboardingAwarded?: boolean;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface DiamondLedgerDoc {
+    _id: ObjectId;
+    domainId: string;
+    uid: number;
+    kind: DiamondLedgerKind;
+    deltaBalance: number;
+    deltaSeasonPoints: number;
+    balanceAfter: number;
+    seasonPointsAfter: number;
+    seasonKey: string;
+    title: string;
+    detail?: string;
+    refId?: string;
+    meta?: Record<string, unknown>;
+    createdAt: Date;
+}
+
+export interface DiamondFirstAcDoc {
+    _id: ObjectId;
+    domainId: string;
+    uid: number;
+    pid: number;
+    source: DiamondProblemSource | 'onboarding';
+    rid?: string;
+    problemTitle?: string;
+    band: DiamondDropBand;
+    baseAmount: number;
+    isCrit: boolean;
+    amount: number;
+    promotedTo?: {
+        tierId: DiamondTierId;
+        tierName: string;
+        bonus: number;
+        unlockLabel: string;
+    } | null;
+    seasonKey: string;
+    createdAt: Date;
+}
+
+export interface DiamondInventoryDoc {
+    _id: string;
+    domainId: string;
+    uid: number;
+    itemId: string;
+    kind: CatalogItemKind;
+    rarity: ItemRarity;
+    count: number;
+    firstObtainedAt: Date;
+    lastObtainedAt: Date;
+}
+
+export interface DiamondUserVoucherDoc {
+    _id: ObjectId;
+    domainId: string;
+    uid: number;
+    uname: string;
+    templateId: string;
+    title: string;
+    description: string;
+    rarity: ItemRarity;
+    status: UserVoucherStatus;
+    studentNote: string;
+    staffNote: string;
+    source: string;
+    requestedAt?: Date;
+    fulfilledAt?: Date;
+    fulfilledBy?: number;
+    fulfilledByName?: string;
+    createdAt: Date;
+    updatedAt: Date;
+}
+
+export interface DiamondGameSessionDoc {
+    _id: ObjectId;
+    domainId: string;
+    uid: number;
+    gameId: 'memory' | 'mines';
+    preview: boolean;
+    status: 'active' | 'won' | 'lost' | 'cashed_out' | 'expired';
+    ticketCost: number;
+    state: Record<string, unknown>;
+    result?: Record<string, unknown>;
+    createdAt: Date;
+    updatedAt: Date;
+    expiresAt: Date;
+}
+
+interface StoredGroupFocusLockEntry {
+    groupName: string;
+    lock: DiamondFocusLock;
+}
+
+export interface DiamondConfigDoc {
+    _id: string;
+    domainId: string;
+    enabled: boolean;
+    dailyGameLimit: number;
+    critRate: number;
+    dropRanges: DiamondConfig['dropRanges'];
+    boxConfig?: DiamondBoxConfig;
+    cardShopLink?: CardShopLinkConfig;
+    globalFocusLock: DiamondFocusLock;
+    /** 使用数组存储小组专注锁，规避组名中可能包含 `.` 或 `$` 导致的 MongoDB 字段路径问题 */
+    groupFocusLocksList?: StoredGroupFocusLockEntry[];
+    groupFocusLocks?: Record<string, DiamondFocusLock>;
+    voucherTemplates: DiamondVoucherTemplate[];
+    updatedAt: Date;
+}
+
+declare module 'hydrooj' {
+    interface Collections {
+        dtoj_diamond_account: DiamondAccountDoc;
+        dtoj_diamond_ledger: DiamondLedgerDoc;
+        dtoj_diamond_first_ac: DiamondFirstAcDoc;
+        dtoj_diamond_inventory: DiamondInventoryDoc;
+        dtoj_diamond_vouchers: DiamondUserVoucherDoc;
+        dtoj_diamond_game_sessions: DiamondGameSessionDoc;
+        dtoj_diamond_config: DiamondConfigDoc;
+    }
+}
+
+let indexesPromise: Promise<void> | null = null;
+
+export async function ensureDiamondIndexes(): Promise<void> {
+    if (!indexesPromise) {
+        indexesPromise = Promise.all([
+            db.collection(DIAMOND_ACCOUNT_COLL).createIndex({ domainId: 1, uid: 1 }, { unique: true }),
+            db.collection(DIAMOND_ACCOUNT_COLL).createIndex({ domainId: 1, seasonKey: 1, seasonPoints: -1 }),
+            db.collection(DIAMOND_LEDGER_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
+            db.collection(DIAMOND_LEDGER_COLL).createIndex({ domainId: 1, createdAt: -1 }),
+            db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, uid: 1, pid: 1 }, { unique: true }),
+            db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, rid: 1 }),
+            db.collection(DIAMOND_INVENTORY_COLL).createIndex({ domainId: 1, uid: 1, kind: 1 }),
+            db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
+            db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, status: 1, createdAt: -1 }),
+            db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ domainId: 1, uid: 1, gameId: 1, status: 1 }),
+            db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+        ]).then(() => undefined).catch((err) => {
+            indexesPromise = null;
+            throw err;
+        });
+    }
+    await indexesPromise;
+}
+
+export function accountDocId(domainId: string, uid: number): string {
+    return `${domainId}:${uid}`;
+}
+
+export function inventoryDocId(domainId: string, uid: number, itemId: string): string {
+    return `${domainId}:${uid}:${itemId}`;
+}
+
+function domainDiamondUrl(domainId: string, hash = ''): string {
+    const base = domainId === 'system'
+        ? '/diamond'
+        : `/d/${encodeURIComponent(domainId)}/diamond`;
+    return hash ? `${base}#${hash}` : base;
+}
+
+export async function getUserGroupNames(domainId: string, uid: number): Promise<string[]> {
+    const groups = await UserModel.listGroup(domainId);
+    return groups.filter((gdoc) => Array.isArray(gdoc.uids) && gdoc.uids.includes(uid)).map((gdoc) => gdoc.name);
+}
+
+/** 与 dtoj-shop/monthly.ts 中 isShopRankingStaff 完全同口径的教职/管理员判断 */
+export function isDiamondStaffRole(role: string, perm: bigint, priv: number): boolean {
+    return role === 'root'
+        || role === defaultTeacherDomainRole()
+        || Boolean(priv & PRIV.PRIV_MANAGE_ALL_DOMAIN)
+        || Boolean(perm & DIAMOND_STAFF_PERMISSIONS);
+}
+
+/** 判断指定 uid 在域内是否为教职/管理员或不可计入学生掉落的系统账号 */
+export async function isDiamondStaffUid(domainId: string, uid: number): Promise<boolean> {
+    if (!Number.isInteger(uid) || uid <= 1) return true;
+    const [dudoc, udoc, roles] = await Promise.all([
+        db.collection('domain.user').findOne(
+            { domainId, uid },
+            { projection: { role: 1 } },
+        ),
+        UserModel.getById(domainId, uid).catch(() => null),
+        DomainModel.getRoles(domainId),
+    ]);
+    if (!udoc) return true;
+    const priv = Number((udoc as any).priv) || 0;
+    if (!(priv & PRIV.PRIV_USER_PROFILE)) return true;
+    const role = String((dudoc as any)?.role || (udoc as any).role || 'default');
+    const roleEntry = roles.find((r: { _id: string; perm: bigint | string }) => r._id === role);
+    const perm = roleEntry ? BigInt(roleEntry.perm) : 0n;
+    return isDiamondStaffRole(role, perm, priv);
+}
+
+export function isUserActorStaff(user: {
+    _id?: number;
+    role?: string;
+    priv?: number;
+    hasPerm?: (...perms: bigint[]) => boolean;
+    hasPriv?: (priv: number) => boolean;
+} | null | undefined): boolean {
+    if (!user || !user._id) return false;
+    const role = String(user.role || '');
+    if (role === 'root' || role === defaultTeacherDomainRole()) return true;
+    if (user.hasPriv?.(PRIV.PRIV_MANAGE_ALL_DOMAIN)) return true;
+    if (user.hasPerm?.(PERM.PERM_EDIT_DOMAIN, PERM.PERM_MANAGE_GROUP, PERM.PERM_MANAGE_GROUP_ALL, PERM.PERM_MANAGE_STUDENT)) {
+        return true;
+    }
+    return false;
+}
+
+export interface DiamondManagerScope {
+    isAdmin: boolean;
+    isAllGroupManager: boolean;
+    canManage: boolean;
+    managedGroups: Array<{ name: string; uids: number[] }>;
+    managedGroupNames: string[];
+    managedStudentUids: Set<number> | null; // null means unrestricted (all students in domain)
+}
+
+export async function resolveDiamondManagerScope(
+    domainId: string,
+    actor: { _id: number; hasPerm(...perms: bigint[]): boolean },
+): Promise<DiamondManagerScope> {
+    const isAdmin = actor.hasPerm(PERM.PERM_EDIT_DOMAIN);
+    const isAllGroupManager = isAdmin || managesAllGroups(actor);
+    const canManage = isAllGroupManager || canManageGroups(actor);
+    if (!canManage) {
+        return {
+            isAdmin: false,
+            isAllGroupManager: false,
+            canManage: false,
+            managedGroups: [],
+            managedGroupNames: [],
+            managedStudentUids: new Set(),
+        };
+    }
+    const groups = isAllGroupManager
+        ? await UserModel.listGroup(domainId)
+        : await manageableGroups(domainId, actor);
+    const managedGroups = groups.map((g) => ({
+        name: g.name,
+        uids: Array.isArray(g.uids) ? g.uids.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0) : [],
+    }));
+    const managedGroupNames = managedGroups.map((g) => g.name);
+    if (isAllGroupManager) {
+        return {
+            isAdmin,
+            isAllGroupManager: true,
+            canManage: true,
+            managedGroups,
+            managedGroupNames,
+            managedStudentUids: null,
+        };
+    }
+    const uidSet = new Set<number>();
+    for (const g of managedGroups) {
+        for (const uid of g.uids) uidSet.add(uid);
+    }
+    return {
+        isAdmin: false,
+        isAllGroupManager: false,
+        canManage: true,
+        managedGroups,
+        managedGroupNames,
+        managedStudentUids: uidSet,
+    };
+}
+
+function configDocToConfig(doc: DiamondConfigDoc | null | undefined): DiamondConfig {
+    if (!doc) return getDefaultDiamondConfig();
+    const mergedLocks: Record<string, DiamondFocusLock> = { ...(doc.groupFocusLocks || {}) };
+    if (Array.isArray(doc.groupFocusLocksList)) {
+        for (const row of doc.groupFocusLocksList) {
+            if (row?.groupName) mergedLocks[row.groupName] = row.lock;
+        }
+    }
+    return normalizeDiamondConfig({
+        ...doc,
+        groupFocusLocks: mergedLocks,
+    });
+}
+
+function groupLocksToList(map: Record<string, DiamondFocusLock>): StoredGroupFocusLockEntry[] {
+    return Object.entries(map)
+        .filter(([name]) => Boolean(name.trim()))
+        .map(([groupName, lock]) => ({ groupName, lock }));
+}
+
+export async function loadDiamondConfig(domainId: string): Promise<DiamondConfig> {
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_CONFIG_COLL).findOne({ _id: domainId });
+    return configDocToConfig(doc);
+}
+
+export async function saveDiamondConfig(
+    domainId: string,
+    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'critRate' | 'dropRanges' | 'boxConfig' | 'cardShopLink'>>,
+): Promise<DiamondConfig> {
+    await ensureDiamondIndexes();
+    const current = await loadDiamondConfig(domainId);
+    const next = normalizeDiamondConfig({
+        ...current,
+        ...patch,
+        dropRanges: patch.dropRanges ? { ...current.dropRanges, ...patch.dropRanges } : current.dropRanges,
+        boxConfig: patch.boxConfig ? { ...current.boxConfig, ...patch.boxConfig } : current.boxConfig,
+        cardShopLink: patch.cardShopLink ? { ...current.cardShopLink, ...patch.cardShopLink } : current.cardShopLink,
+    });
+    const now = new Date();
+    await db.collection(DIAMOND_CONFIG_COLL).updateOne(
+        { _id: domainId },
+        {
+            $set: {
+                domainId,
+                enabled: next.enabled,
+                dailyGameLimit: next.dailyGameLimit,
+                critRate: next.critRate,
+                dropRanges: next.dropRanges,
+                boxConfig: next.boxConfig,
+                cardShopLink: next.cardShopLink,
+                globalFocusLock: next.globalFocusLock,
+                groupFocusLocksList: groupLocksToList(next.groupFocusLocks),
+                voucherTemplates: next.voucherTemplates,
+                updatedAt: now,
+            },
+            $unset: { groupFocusLocks: '' },
+        },
+        { upsert: true },
+    );
+    return next;
+}
+
+export async function setDiamondFocusLock(
+    domainId: string,
+    input: {
+        scope: 'global' | 'group';
+        groupName?: string;
+        enabled: boolean;
+        durationHours?: number; // 0 or omitted => manual unlock
+        reason?: string;
+        actorUid: number;
+        actorName: string;
+    },
+): Promise<DiamondConfig> {
+    await ensureDiamondIndexes();
+    const current = await loadDiamondConfig(domainId);
+    const now = new Date();
+    const hours = Number(input.durationHours) || 0;
+    const until = input.enabled && hours > 0
+        ? new Date(now.getTime() + Math.min(24, hours) * 3600 * 1000)
+        : null;
+    const lockObj: DiamondFocusLock = {
+        enabled: Boolean(input.enabled),
+        until,
+        reason: String(input.reason ?? '').trim().slice(0, 120),
+        updatedBy: input.actorUid,
+        updatedByName: String(input.actorName ?? '').trim().slice(0, 60),
+        updatedAt: now,
+    };
+
+    if (input.scope === 'global') {
+        current.globalFocusLock = lockObj;
+    } else {
+        const gName = String(input.groupName ?? '').trim().slice(0, 120);
+        if (!gName) throw new Error('groupName_required');
+        if (lockObj.enabled) {
+            current.groupFocusLocks[gName] = lockObj;
+        } else {
+            delete current.groupFocusLocks[gName];
+        }
+    }
+
+    await db.collection(DIAMOND_CONFIG_COLL).updateOne(
+        { _id: domainId },
+        {
+            $set: {
+                domainId,
+                enabled: current.enabled,
+                dailyGameLimit: current.dailyGameLimit,
+                critRate: current.critRate,
+                dropRanges: current.dropRanges,
+                globalFocusLock: current.globalFocusLock,
+                groupFocusLocksList: groupLocksToList(current.groupFocusLocks),
+                voucherTemplates: current.voucherTemplates,
+                updatedAt: now,
+            },
+            $unset: { groupFocusLocks: '' },
+        },
+        { upsert: true },
+    );
+    return current;
+}
+
+export async function saveVoucherTemplate(
+    domainId: string,
+    input: {
+        action: 'save' | 'toggle' | 'delete';
+        id?: string;
+        title?: string;
+        description?: string;
+        rarity?: ItemRarity;
+        enabled?: boolean;
+        stock?: number;
+        dropWeight?: number;
+    },
+): Promise<DiamondConfig> {
+    await ensureDiamondIndexes();
+    const current = await loadDiamondConfig(domainId);
+    const list = current.voucherTemplates.slice();
+    const targetId = String(input.id ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+
+    if (input.action === 'delete') {
+        if (!targetId) throw new Error('invalid_template_id');
+        current.voucherTemplates = list.filter((t) => t.id !== targetId);
+    } else if (input.action === 'toggle') {
+        const idx = list.findIndex((t) => t.id === targetId);
+        if (idx < 0) throw new Error('template_not_found');
+        list[idx] = { ...list[idx], enabled: typeof input.enabled === 'boolean' ? input.enabled : !list[idx].enabled };
+        current.voucherTemplates = list;
+    } else {
+        const existingIdx = targetId ? list.findIndex((t) => t.id === targetId) : -1;
+        const tplId = existingIdx >= 0
+            ? list[existingIdx].id
+            : (targetId || `v_${Date.now().toString(36)}_${randomInt(100, 999)}`);
+        const normalized = normalizeVoucherTemplate({
+            id: tplId,
+            title: input.title,
+            description: input.description,
+            rarity: input.rarity,
+            enabled: input.enabled !== false,
+            stock: input.stock ?? -1,
+            issuedCount: existingIdx >= 0 ? list[existingIdx].issuedCount : 0,
+            dropWeight: input.dropWeight ?? 10,
+        });
+        if (!normalized) throw new Error('invalid_template_title');
+        if (existingIdx >= 0) {
+            list[existingIdx] = normalized;
+        } else {
+            if (list.length >= 30) throw new Error('too_many_templates');
+            list.push(normalized);
+        }
+        current.voucherTemplates = list;
+    }
+
+    const now = new Date();
+    await db.collection(DIAMOND_CONFIG_COLL).updateOne(
+        { _id: domainId },
+        {
+            $set: {
+                domainId,
+                enabled: current.enabled,
+                dailyGameLimit: current.dailyGameLimit,
+                critRate: current.critRate,
+                dropRanges: current.dropRanges,
+                globalFocusLock: current.globalFocusLock,
+                groupFocusLocksList: groupLocksToList(current.groupFocusLocks),
+                voucherTemplates: current.voucherTemplates,
+                updatedAt: now,
+            },
+            $unset: { groupFocusLocks: '' },
+        },
+        { upsert: true },
+    );
+    return current;
+}
+
+/** 原子扣减特权券库存并增加已发放数；若库存为 -1（不限）则直接通过。 */
+export async function tryClaimVoucherTemplateStock(
+    domainId: string,
+    templateId: string,
+): Promise<DiamondVoucherTemplate | null> {
+    await ensureDiamondIndexes();
+    // 先尝试限量库存 (>0)
+    const limited = await db.collection(DIAMOND_CONFIG_COLL).findOneAndUpdate(
+        {
+            _id: domainId,
+            voucherTemplates: { $elemMatch: { id: templateId, enabled: true, stock: { $gt: 0 } } },
+        },
+        {
+            $inc: {
+                'voucherTemplates.$.stock': -1,
+                'voucherTemplates.$.issuedCount': 1,
+            },
+            $set: { updatedAt: new Date() },
+        },
+        { returnDocument: 'after' },
+    );
+    if (limited) {
+        return configDocToConfig(limited).voucherTemplates.find((t) => t.id === templateId) || null;
+    }
+    // 再尝试无限库存 (-1)
+    const unlimited = await db.collection(DIAMOND_CONFIG_COLL).findOneAndUpdate(
+        {
+            _id: domainId,
+            voucherTemplates: { $elemMatch: { id: templateId, enabled: true, stock: -1 } },
+        },
+        {
+            $inc: { 'voucherTemplates.$.issuedCount': 1 },
+            $set: { updatedAt: new Date() },
+        },
+        { returnDocument: 'after' },
+    );
+    if (unlimited) {
+        return configDocToConfig(unlimited).voucherTemplates.find((t) => t.id === templateId) || null;
+    }
+    return null;
+}
+
+export async function getOrCreateAccount(
+    domainId: string,
+    uid: number,
+    now: Date = new Date(),
+): Promise<DiamondAccountDoc> {
+    await ensureDiamondIndexes();
+    const id = accountDocId(domainId, uid);
+    const currentSeasonKey = getSeasonKey(now);
+    const today = getDayKey(now);
+    const existing = await db.collection(DIAMOND_ACCOUNT_COLL).findOne({ _id: id });
+    if (existing) {
+        return settleAccountIfNeeded(existing, now);
+    }
+
+    const fresh: DiamondAccountDoc = {
+        _id: id,
+        domainId,
+        uid,
+        balance: 0,
+        seasonPoints: 0,
+        seasonKey: currentSeasonKey,
+        lifetimeEarned: 0,
+        highestTierId: 'bronze',
+        highestTierOrder: 0,
+        kingMarks: [],
+        quarterMedals: [],
+        claimedMilestones: [],
+        promotedTiers: [],
+        boxPityCounter: 0,
+        equippedFrameId: '',
+        equippedTitleId: '',
+        dailyPlayDate: today,
+        dailyPlayCount: 0,
+        seasonHistory: [],
+        createdAt: now,
+        updatedAt: now,
+    };
+
+    await db.collection(DIAMOND_ACCOUNT_COLL).updateOne(
+        { _id: id },
+        { $setOnInsert: fresh },
+        { upsert: true },
+    );
+    const doc = await db.collection(DIAMOND_ACCOUNT_COLL).findOne({ _id: id });
+    return settleAccountIfNeeded(doc || fresh, now);
+}
+
+export async function appendLedger(entry: Omit<DiamondLedgerDoc, '_id'>): Promise<DiamondLedgerDoc> {
+    await ensureDiamondIndexes();
+    const doc: DiamondLedgerDoc = { _id: new ObjectId(), ...entry };
+    await db.collection(DIAMOND_LEDGER_COLL).insertOne(doc);
+    return doc;
+}
+
+export interface AwardFirstAcInput {
+    domainId: string;
+    uid: number;
+    pid: number;
+    source: DiamondProblemSource;
+    rid?: string | ObjectId;
+    pdoc?: {
+        docId?: number;
+        pid?: string | number | null;
+        title?: string;
+        difficulty?: unknown;
+        owner?: number;
+        tag?: unknown;
+        config?: unknown;
+    } | null;
+    questionCount?: number;
+    skipStaffCheck?: boolean;
+    now?: Date;
+}
+
+export interface FirstAcPromotionInfo {
+    tierId: DiamondTierId;
+    tierName: string;
+    bonus: number;
+    unlockLabel: string;
+}
+
+export interface FirstAcDropResult {
+    awarded: boolean;
+    reason?: string;
+    drop?: {
+        domainId: string;
+        uid: number;
+        pid: number;
+        rid?: string;
+        source: DiamondProblemSource;
+        band: DiamondDropBand;
+        baseAmount: number;
+        isCrit: boolean;
+        amount: number;
+        balanceAfter: number;
+        seasonPointsAfter: number;
+        tier: TierSnapshot;
+        promotedTo: FirstAcPromotionInfo | null;
+        totalBonus: number;
+        createdAt: Date;
+    };
+}
+
+/**
+ * 首 AC 掉钻主入口：被 record/judge 监听与 scratchTraining 审核通过回调共同调用。
+ * 保证：(1) 唯一索引原子防重；(2) 暴击/段位晋级礼盒自动入账；(3) 晋级礼盒仅增 balance 不增 seasonPoints。
+ */
+export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<FirstAcDropResult> {
+    await ensureDiamondIndexes();
+    const { domainId, uid, pid, source } = input;
+    if (!domainId || !Number.isInteger(uid) || uid <= 1 || !Number.isInteger(pid) || pid <= 0) {
+        return { awarded: false, reason: 'invalid_params' };
+    }
+    if (input.pdoc && input.pdoc.owner === uid) {
+        return { awarded: false, reason: 'problem_owner' };
+    }
+
+    const config = await loadDiamondConfig(domainId);
+    if (!config.enabled) {
+        return { awarded: false, reason: 'disabled' };
+    }
+    if (!input.skipStaffCheck) {
+        const isStaff = await isDiamondStaffUid(domainId, uid);
+        if (isStaff) return { awarded: false, reason: 'staff_excluded' };
+    }
+
+    const now = input.now || new Date();
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const seasonKey = account.seasonKey;
+
+    const band = classifyProblemDropBand({
+        source,
+        pdoc: input.pdoc,
+        questionCount: input.questionCount,
+    });
+    const rolled = rollFirstAcDrop(band, config);
+    const ridHex = input.rid ? String(input.rid) : undefined;
+    const problemTitle = String(input.pdoc?.title || `题目 #${pid}`).slice(0, 100);
+
+    const firstAcDoc: DiamondFirstAcDoc = {
+        _id: new ObjectId(),
+        domainId,
+        uid,
+        pid,
+        source,
+        ...(ridHex ? { rid: ridHex } : {}),
+        problemTitle,
+        band: rolled.band,
+        baseAmount: rolled.baseAmount,
+        isCrit: rolled.isCrit,
+        amount: rolled.amount,
+        promotedTo: null,
+        seasonKey,
+        createdAt: now,
+    };
+
+    try {
+        await db.collection(DIAMOND_FIRST_AC_COLL).insertOne(firstAcDoc);
+    } catch (err: any) {
+        if (err?.code === 11000) {
+            return { awarded: false, reason: 'already_awarded' };
+        }
+        throw err;
+    }
+
+    const updatedAcc = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id },
+        {
+            $inc: {
+                balance: rolled.amount,
+                seasonPoints: rolled.amount,
+                lifetimeEarned: rolled.amount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    const afterDrop = updatedAcc || {
+        ...account,
+        balance: account.balance + rolled.amount,
+        seasonPoints: account.seasonPoints + rolled.amount,
+        lifetimeEarned: account.lifetimeEarned + rolled.amount,
+    };
+    const prevPoints = Math.max(0, afterDrop.seasonPoints - rolled.amount);
+    const newPoints = afterDrop.seasonPoints;
+    const tierSnap = getTierByPoints(newPoints);
+
+    // 写入首 AC 流水
+    const sourceLabel = source === 'scratch' ? 'Scratch 作品通过' : (source === 'objective' ? '客观题满分' : '首 AC 掉落');
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'first_ac',
+        deltaBalance: rolled.amount,
+        deltaSeasonPoints: rolled.amount,
+        balanceAfter: afterDrop.balance,
+        seasonPointsAfter: newPoints,
+        seasonKey,
+        title: `${sourceLabel} · ${problemTitle}${rolled.isCrit ? '（双倍暴击！）' : ''}`,
+        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}`,
+        refId: ridHex || `p:${pid}`,
+        meta: { pid, source, band: rolled.band, baseAmount: rolled.baseAmount, isCrit: rolled.isCrit },
+        createdAt: now,
+    });
+
+    // 检查段位晋级礼盒、历史最高段位与王者印记
+    const crossed = getCrossedTierPromotions(prevPoints, newPoints, afterDrop.promotedTiers || []);
+    let totalBonus = 0;
+    let promotedTo: FirstAcPromotionInfo | null = null;
+    let finalBalance = afterDrop.balance;
+
+    const addPromotedIds: DiamondTierId[] = [];
+    for (const t of crossed) {
+        totalBonus += t.promoteBonus;
+        addPromotedIds.push(t.id);
+        promotedTo = {
+            tierId: t.id,
+            tierName: t.name,
+            bonus: totalBonus,
+            unlockLabel: t.unlockLabel,
+        };
+    }
+
+    const needHighestUpdate = tierSnap.order > (afterDrop.highestTierOrder || 0);
+    const needKingMark = tierSnap.tierId === 'king' && !(afterDrop.kingMarks || []).includes(seasonKey);
+
+    if (totalBonus > 0 || needHighestUpdate || needKingMark) {
+        const setFields: Record<string, unknown> = { updatedAt: now };
+        if (needHighestUpdate) {
+            setFields.highestTierId = tierSnap.tierId;
+            setFields.highestTierOrder = tierSnap.order;
+        }
+        const updateOps: Record<string, unknown> = { $set: setFields };
+        if (totalBonus > 0) {
+            // 晋级礼盒仅增加可用紫钻与累计产钻，不增加当月赛季分
+            updateOps.$inc = { balance: totalBonus, lifetimeEarned: totalBonus };
+        }
+        const addToSet: Record<string, unknown> = {};
+        if (addPromotedIds.length) addToSet.promotedTiers = { $each: addPromotedIds };
+        if (needKingMark) addToSet.kingMarks = seasonKey;
+        if (Object.keys(addToSet).length) updateOps.$addToSet = addToSet;
+
+        const afterPromo = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id },
+            updateOps as any,
+            { returnDocument: 'after' },
+        );
+        if (afterPromo) finalBalance = afterPromo.balance;
+
+        if (totalBonus > 0 && promotedTo) {
+            await appendLedger({
+                domainId,
+                uid,
+                kind: 'promote_bonus',
+                deltaBalance: totalBonus,
+                deltaSeasonPoints: 0,
+                balanceAfter: finalBalance,
+                seasonPointsAfter: newPoints,
+                seasonKey,
+                title: `晋级「${promotedTo.tierName}」礼盒`,
+                detail: `${promotedTo.unlockLabel}，礼盒 +${totalBonus} 紫钻`,
+                refId: `${seasonKey}:${promotedTo.tierId}`,
+                meta: { crossedTiers: addPromotedIds },
+                createdAt: now,
+            });
+            await db.collection(DIAMOND_FIRST_AC_COLL).updateOne(
+                { _id: firstAcDoc._id },
+                { $set: { promotedTo } },
+            );
+        }
+    }
+
+    return {
+        awarded: true,
+        drop: {
+            domainId,
+            uid,
+            pid,
+            rid: ridHex,
+            source,
+            band: rolled.band,
+            baseAmount: rolled.baseAmount,
+            isCrit: rolled.isCrit,
+            amount: rolled.amount,
+            balanceAfter: finalBalance,
+            seasonPointsAfter: newPoints,
+            tier: tierSnap,
+            promotedTo,
+            totalBonus,
+            createdAt: now,
+        },
+    };
+}
+
+export interface RecordDiamondDropView {
+    rid: string;
+    pid: number;
+    uid: number;
+    source: DiamondProblemSource | 'onboarding';
+    band: DiamondDropBand;
+    baseAmount: number;
+    isCrit: boolean;
+    amount: number;
+    promotedTo: FirstAcPromotionInfo | null;
+    createdAt: string;
+}
+
+export async function getRecordDiamondDrop(
+    domainId: string,
+    rid: string | ObjectId,
+    uid?: number,
+): Promise<RecordDiamondDropView | null> {
+    await ensureDiamondIndexes();
+    const ridHex = String(rid || '').trim();
+    if (!ridHex) return null;
+    const query: Record<string, unknown> = { domainId, rid: ridHex };
+    if (typeof uid === 'number' && uid > 0) query.uid = uid;
+    const doc = await db.collection(DIAMOND_FIRST_AC_COLL).findOne(query as any);
+    if (!doc) return null;
+    return {
+        rid: doc.rid || ridHex,
+        pid: doc.pid,
+        uid: doc.uid,
+        source: doc.source,
+        band: doc.band,
+        baseAmount: doc.baseAmount,
+        isCrit: doc.isCrit,
+        amount: doc.amount,
+        promotedTo: doc.promotedTo || null,
+        createdAt: formatDateTimeCN(doc.createdAt),
+    };
+}
+
+export interface GrantCatalogItemResult {
+    item: DiamondCatalogItem;
+    isDuplicate: boolean;
+    refundDiamonds: number;
+    balanceAfter: number;
+}
+
+/**
+ * 发放装扮或闪卡；若学生已拥有，自动折算返钻入 balance（绝不改变 seasonPoints）。
+ */
+export async function grantCatalogItem(
+    domainId: string,
+    uid: number,
+    itemId: string,
+    sourceLabel: string,
+    now: Date = new Date(),
+): Promise<GrantCatalogItemResult> {
+    await ensureDiamondIndexes();
+    const item = getCatalogItemById(itemId);
+    if (!item) throw new Error(`Unknown catalog item: ${itemId}`);
+
+    const invId = inventoryDocId(domainId, uid, item.id);
+    const before = await db.collection(DIAMOND_INVENTORY_COLL).findOneAndUpdate(
+        { _id: invId },
+        {
+            $inc: { count: 1 },
+            $set: { lastObtainedAt: now },
+            $setOnInsert: {
+                domainId,
+                uid,
+                itemId: item.id,
+                kind: item.kind,
+                rarity: item.rarity,
+                firstObtainedAt: now,
+            },
+        },
+        { upsert: true, returnDocument: 'before' },
+    );
+
+    const isDuplicate = Boolean(before);
+    const refundDiamonds = isDuplicate ? DUPLICATE_REFUND[item.rarity] : 0;
+    const account = await getOrCreateAccount(domainId, uid, now);
+    let balanceAfter = account.balance;
+
+    if (refundDiamonds > 0) {
+        const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id },
+            {
+                $inc: { balance: refundDiamonds, lifetimeEarned: refundDiamonds },
+                $set: { updatedAt: now },
+            },
+            { returnDocument: 'after' },
+        );
+        balanceAfter = updated ? updated.balance : account.balance + refundDiamonds;
+        await appendLedger({
+            domainId,
+            uid,
+            kind: 'duplicate_refund',
+            deltaBalance: refundDiamonds,
+            deltaSeasonPoints: 0,
+            balanceAfter,
+            seasonPointsAfter: account.seasonPoints,
+            seasonKey: account.seasonKey,
+            title: `重复收藏折算 · ${item.name}`,
+            detail: `${sourceLabel}抽到重复 ${item.rarity} 收藏，自动折算 +${refundDiamonds} 紫钻`,
+            refId: item.id,
+            meta: { itemId: item.id, rarity: item.rarity, kind: item.kind },
+            createdAt: now,
+        });
+    }
+
+    return { item, isDuplicate, refundDiamonds, balanceAfter };
+}
+
+export async function listUserInventory(domainId: string, uid: number): Promise<DiamondInventoryDoc[]> {
+    await ensureDiamondIndexes();
+    return db.collection(DIAMOND_INVENTORY_COLL)
+        .find({ domainId, uid })
+        .toArray();
+}
+
+export async function equipUserCosmetic(
+    domainId: string,
+    uid: number,
+    kind: 'frame' | 'title',
+    itemId: string,
+    allowAnyOwned = false,
+): Promise<{ equippedFrameId: string; equippedTitleId: string; frame: DiamondFrameItem | null; title: DiamondTitleItem | null }> {
+    await ensureDiamondIndexes();
+    const account = await getOrCreateAccount(domainId, uid);
+    const cleanId = String(itemId || '').trim();
+    if (cleanId) {
+        const item = getCatalogItemById(cleanId);
+        if (!item || item.kind !== kind) {
+            throw new Error('invalid_cosmetic');
+        }
+        if (!allowAnyOwned) {
+            const owned = await db.collection(DIAMOND_INVENTORY_COLL).findOne({
+                _id: inventoryDocId(domainId, uid, cleanId),
+            });
+            if (!owned) {
+                throw new Error('not_owned');
+            }
+        }
+    }
+
+    const field = kind === 'frame' ? 'equippedFrameId' : 'equippedTitleId';
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id },
+        { $set: { [field]: cleanId, updatedAt: new Date() } },
+        { returnDocument: 'after' },
+    );
+    const equippedFrameId = updated?.equippedFrameId ?? (kind === 'frame' ? cleanId : account.equippedFrameId);
+    const equippedTitleId = updated?.equippedTitleId ?? (kind === 'title' ? cleanId : account.equippedTitleId);
+    return {
+        equippedFrameId,
+        equippedTitleId,
+        frame: getFrameById(equippedFrameId),
+        title: getTitleById(equippedTitleId),
+    };
+}
+
+export interface ClaimMilestoneResult {
+    milestoneId: string;
+    title: string;
+    diamonds: number;
+    card: DiamondCardItem | null;
+    isDuplicate: boolean;
+    duplicateRefund: number;
+    totalDiamonds: number;
+    balance: number;
+    seasonPoints: number;
+}
+
+export async function claimMonthlyMilestone(
+    domainId: string,
+    uid: number,
+    milestoneId: string,
+    now: Date = new Date(),
+): Promise<ClaimMilestoneResult> {
+    await ensureDiamondIndexes();
+    const milestone = MONTHLY_MILESTONES.find((m) => m.id === milestoneId);
+    if (!milestone) throw new Error('invalid_milestone');
+
+    const account = await getOrCreateAccount(domainId, uid, now);
+    if (account.seasonPoints < milestone.points) {
+        throw new Error('milestone_not_reached');
+    }
+
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            seasonKey: account.seasonKey,
+            claimedMilestones: { $ne: milestone.id },
+        },
+        {
+            $addToSet: { claimedMilestones: milestone.id },
+            $inc: {
+                balance: milestone.diamonds,
+                lifetimeEarned: milestone.diamonds,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+    if (!updated) {
+        throw new Error('milestone_already_claimed');
+    }
+
+    let finalBalance = updated.balance;
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'milestone',
+        deltaBalance: milestone.diamonds,
+        deltaSeasonPoints: 0,
+        balanceAfter: finalBalance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: `领取月度宝箱 · ${milestone.title}`,
+        detail: `${milestone.points}分里程碑达成，获得 +${milestone.diamonds} 紫钻`,
+        refId: `${updated.seasonKey}:${milestone.id}`,
+        createdAt: now,
+    });
+
+    let awardedCard: DiamondCardItem | null = null;
+    let isDuplicate = false;
+    let duplicateRefund = 0;
+
+    if (milestone.minCardRarity) {
+        const minOrd = RARITY_ORDER[milestone.minCardRarity];
+        const inv = await listUserInventory(domainId, uid);
+        const ownedIds = new Set(inv.map((d) => d.itemId));
+        const pool = DIAMOND_CARDS.filter((c) => RARITY_ORDER[c.rarity] >= minOrd);
+        const unowned = pool.filter((c) => !ownedIds.has(c.id));
+        const pickFrom = unowned.length ? unowned : pool;
+        const chosen = pickFrom[randomInt(0, pickFrom.length)];
+        if (chosen) {
+            const grant = await grantCatalogItem(domainId, uid, chosen.id, milestone.title, now);
+            awardedCard = chosen;
+            isDuplicate = grant.isDuplicate;
+            duplicateRefund = grant.refundDiamonds;
+            finalBalance = grant.balanceAfter;
+        }
+    }
+
+    return {
+        milestoneId: milestone.id,
+        title: milestone.title,
+        diamonds: milestone.diamonds,
+        card: awardedCard,
+        isDuplicate,
+        duplicateRefund,
+        totalDiamonds: milestone.diamonds + duplicateRefund,
+        balance: finalBalance,
+        seasonPoints: updated.seasonPoints,
+    };
+}
+
+export interface ShopTierBrief {
+    id: string;
+    name: string;
+    minPrice: number;
+    maxPrice: number;
+}
+
+export async function loadAvailableShopTiers(domainId: string): Promise<ShopTierBrief[]> {
+    try {
+        const { loadShopConfig } = await import('../dtoj-shop/config');
+        const cfg = await loadShopConfig(domainId);
+        if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.length) {
+            return cfg.tiers.map((t) => ({
+                id: t.id,
+                name: t.name,
+                minPrice: t.minPrice,
+                maxPrice: t.maxPrice,
+            }));
+        }
+    } catch {
+        // dtoj-shop 未加载时退回默认档位元数据
+    }
+    return [
+        { id: 'tier-1', name: '第 1 名专属', minPrice: 80, maxPrice: 150 },
+        { id: 'tier-2', name: '第 2-3 名', minPrice: 40, maxPrice: 80 },
+        { id: 'tier-3', name: '第 4-5 名', minPrice: 20, maxPrice: 40 },
+        { id: 'tier-card-26', name: '闪卡精选', minPrice: 15, maxPrice: 30 },
+        { id: 'tier-card-18', name: '闪卡小礼', minPrice: 5, maxPrice: 15 },
+    ];
+}
+
+export interface CardDexRewardsState {
+    shopLinkEnabled: boolean;
+    shopUrl: string;
+    ownedCardCount: number;
+    totalCardCount: number;
+    cycle: number;
+    completedCount: number;
+    cooldownDays: number;
+    cycleStartedAt: string;
+    cycleEndsAt: string;
+    remainingCooldownMs: number;
+    remainingCooldownDays: number;
+    canResetCycle: boolean;
+    resetHint: string;
+    series: Array<{
+        id: string;
+        category: string;
+        label: string;
+        owned: number;
+        total: number;
+        diamonds: number;
+        eligible: boolean;
+        claimed: boolean;
+    }>;
+    shopGoals: Array<{
+        id: string;
+        requiredCount: number;
+        ownedCount: number;
+        title: string;
+        subtitle: string;
+        tierId: string;
+        tierName: string;
+        priceLabel: string;
+        enabled: boolean;
+        eligible: boolean;
+        claimed: boolean;
+    }>;
+}
+
+export function computeCardDexRewards(
+    domainId: string,
+    ownedCardIds: ReadonlySet<string>,
+    claimedIds: readonly string[],
+    config: DiamondConfig,
+    shopTiers: readonly ShopTierBrief[],
+    cycleInfo?: {
+        cycle?: number;
+        completedCount?: number;
+        cycleStartedAt?: Date | null;
+        now?: Date;
+    },
+): CardDexRewardsState {
+    const claimedSet = new Set(claimedIds || []);
+    const totalCardCount = DIAMOND_CARDS.length;
+    const ownedCardCount = DIAMOND_CARDS.filter((c) => ownedCardIds.has(c.id)).length;
+    const shopUrl = domainId === 'system' ? '/coin/shop' : `/d/${encodeURIComponent(domainId)}/coin/shop`;
+
+    const series = FLASHCARD_SERIES_REWARDS.map((def) => {
+        const inCat = DIAMOND_CARDS.filter((c) => c.category === def.category);
+        const owned = inCat.filter((c) => ownedCardIds.has(c.id)).length;
+        const total = inCat.length;
+        const claimed = claimedSet.has(def.id);
+        return {
+            id: def.id,
+            category: def.category,
+            label: def.label,
+            owned,
+            total,
+            diamonds: def.diamonds,
+            eligible: !claimed && total > 0 && owned >= total,
+            claimed,
+        };
+    });
+
+    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-card-18', name: '闪卡小礼', minPrice: 5, maxPrice: 15 };
+    const shopGoals = FLASHCARD_SHOP_GOALS.map((g) => {
+        const wantTierId = config.cardShopLink?.[g.configField] || g.defaultTierId;
+        const matched = shopTiers.find((t) => t.id === wantTierId) || fallbackTier;
+        const claimed = claimedSet.has(g.id);
+        const requiredCount = Math.min(g.requiredCount, totalCardCount);
+        return {
+            id: g.id,
+            requiredCount,
+            ownedCount: ownedCardCount,
+            title: g.title,
+            subtitle: g.subtitle,
+            tierId: matched.id,
+            tierName: matched.name,
+            priceLabel: `${matched.minPrice}~${matched.maxPrice}元档`,
+            enabled: Boolean(config.cardShopLink?.enabled !== false),
+            eligible: Boolean(config.cardShopLink?.enabled !== false) && !claimed && ownedCardCount >= requiredCount,
+            claimed,
+        };
+    });
+
+    const cycle = Math.max(1, Math.floor(Number(cycleInfo?.cycle) || 1));
+    const completedCount = Math.max(0, Math.floor(Number(cycleInfo?.completedCount) || 0));
+    const cooldownDays = Math.max(1, Math.floor(Number(config.cardShopLink?.cycleCooldownDays) || 150));
+    const nowMs = (cycleInfo?.now || new Date()).getTime();
+    const startMs = cycleInfo?.cycleStartedAt ? new Date(cycleInfo.cycleStartedAt).getTime() : nowMs;
+    const cycleEndsAtMs = startMs + cooldownDays * 24 * 60 * 60 * 1000;
+    const remainingCooldownMs = Math.max(0, cycleEndsAtMs - nowMs);
+    const remainingCooldownDays = remainingCooldownMs <= 0
+        ? 0
+        : Math.ceil(remainingCooldownMs / (24 * 60 * 60 * 1000));
+    const allCardsOwned = ownedCardCount >= totalCardCount;
+    const allShopClaimed = shopGoals.every((g) => !g.enabled || g.claimed);
+    const canResetCycle = allCardsOwned && allShopClaimed && remainingCooldownMs === 0;
+    let resetHint = '';
+    if (!allCardsOwned) {
+        resetHint = `集齐全部 ${totalCardCount} 张并领完本轮礼物，且周期冷却结束后可开启第 ${cycle + 1} 轮`;
+    } else if (!allShopClaimed) {
+        resetHint = '请先领取本轮已解锁的神秘商店礼物，再开启新一轮集卡';
+    } else if (remainingCooldownMs > 0) {
+        resetHint = `本轮集卡已圆满！冷却结束后即可归档荣誉开启第 ${cycle + 1} 轮`;
+    } else {
+        resetHint = `可归档本轮全图鉴荣誉（点亮全图鉴 ×${completedCount + 1}），清空闪卡开启第 ${cycle + 1} 轮全新收集！`;
+    }
+
+    return {
+        shopLinkEnabled: Boolean(config.cardShopLink?.enabled !== false),
+        shopUrl,
+        ownedCardCount,
+        totalCardCount,
+        cycle,
+        completedCount,
+        cooldownDays,
+        cycleStartedAt: new Date(startMs).toISOString(),
+        cycleEndsAt: new Date(cycleEndsAtMs).toISOString(),
+        remainingCooldownMs,
+        remainingCooldownDays,
+        canResetCycle,
+        resetHint,
+        series,
+        shopGoals,
+    };
+}
+
+export async function claimCardDexReward(input: {
+    domainId: string;
+    uid: number;
+    uname: string;
+    rewardId: string;
+    isStaff?: boolean;
+    now?: Date;
+}): Promise<{
+    rewardId: string;
+    kind: 'series' | 'shop';
+    title: string;
+    diamonds: number;
+    tierName?: string;
+    shopUrl?: string;
+    balanceAfter: number;
+}> {
+    await ensureDiamondIndexes();
+    const now = input.now || new Date();
+    const rewardId = String(input.rewardId || '').trim();
+    const [account, inv, config, shopTiers] = await Promise.all([
+        getOrCreateAccount(input.domainId, input.uid, now),
+        listUserInventory(input.domainId, input.uid),
+        loadDiamondConfig(input.domainId),
+        loadAvailableShopTiers(input.domainId),
+    ]);
+    const ownedCardIds = new Set(inv.filter((d) => d.kind === 'card').map((d) => d.itemId));
+    const claimedIds = Array.isArray(account.claimedCardRewards) ? account.claimedCardRewards : [];
+    const shopUrl = input.domainId === 'system' ? '/coin/shop' : `/d/${encodeURIComponent(input.domainId)}/coin/shop`;
+
+    const seriesDef = FLASHCARD_SERIES_REWARDS.find((s) => s.id === rewardId);
+    if (seriesDef) {
+        const inCat = DIAMOND_CARDS.filter((c) => c.category === seriesDef.category);
+        const owned = inCat.filter((c) => ownedCardIds.has(c.id)).length;
+        if (owned < inCat.length) throw new Error('card_reward_not_reached');
+        if (claimedIds.includes(rewardId)) throw new Error('card_reward_already_claimed');
+
+        const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id, claimedCardRewards: { $nin: [rewardId] } },
+            {
+                $addToSet: { claimedCardRewards: rewardId },
+                $inc: { balance: seriesDef.diamonds, lifetimeEarned: seriesDef.diamonds },
+                $set: { updatedAt: now },
+            },
+            { returnDocument: 'after' },
+        );
+        if (!updated) throw new Error('card_reward_already_claimed');
+        await appendLedger({
+            domainId: input.domainId,
+            uid: input.uid,
+            kind: 'milestone',
+            deltaBalance: seriesDef.diamonds,
+            deltaSeasonPoints: 0,
+            balanceAfter: updated.balance,
+            seasonPointsAfter: updated.seasonPoints,
+            seasonKey: updated.seasonKey,
+            title: `闪卡图鉴羁绊 · ${seriesDef.label}`,
+            detail: `集齐「${seriesDef.label}」全部 ${inCat.length} 张闪卡，奖励 +${seriesDef.diamonds} 紫钻`,
+            refId: `card_dex:${rewardId}`,
+            createdAt: now,
+        });
+        return {
+            rewardId,
+            kind: 'series',
+            title: seriesDef.label,
+            diamonds: seriesDef.diamonds,
+            balanceAfter: updated.balance,
+        };
+    }
+
+    const shopGoal = FLASHCARD_SHOP_GOALS.find((g) => g.id === rewardId);
+    if (!shopGoal) throw new Error('invalid_card_reward');
+    if (input.isStaff) throw new Error('staff_cannot_claim_shop');
+    if (config.cardShopLink?.enabled === false) throw new Error('card_shop_disabled');
+
+    const totalCardCount = DIAMOND_CARDS.length;
+    const ownedCardCount = DIAMOND_CARDS.filter((c) => ownedCardIds.has(c.id)).length;
+    const requiredCount = Math.min(shopGoal.requiredCount, totalCardCount);
+    if (ownedCardCount < requiredCount) throw new Error('card_reward_not_reached');
+    if (claimedIds.includes(rewardId)) throw new Error('card_reward_already_claimed');
+
+    const wantTierId = config.cardShopLink?.[shopGoal.configField] || shopGoal.defaultTierId;
+    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-3', name: '三档小礼', minPrice: 10, maxPrice: 30 };
+    const tier = shopTiers.find((t) => t.id === wantTierId) || fallbackTier;
+
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id, claimedCardRewards: { $nin: [rewardId] } },
+        {
+            $addToSet: { claimedCardRewards: rewardId },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+    if (!updated) throw new Error('card_reward_already_claimed');
+
+    const cycle = Math.max(1, Math.floor(Number(account.cardDexCycle) || 1));
+    const awardId = `${input.domainId}:diamond_dex:c${cycle}:${rewardId}:${input.uid}`;
+    const expiresAt = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    const tierDisplayName = `${tier.name}（第${cycle}轮闪卡图鉴）`;
+    await db.collection('dtoj_shop_awards' as any).updateOne(
+        { _id: awardId },
+        {
+            $setOnInsert: {
+                _id: awardId,
+                domainId: input.domainId,
+                month: getSeasonKey(now),
+                uid: input.uid,
+                uname: input.uname,
+                rank: 0,
+                rpDelta: 0,
+                tierId: tier.id,
+                tierName: tierDisplayName,
+                minPrice: tier.minPrice,
+                maxPrice: tier.maxPrice,
+                status: 'available',
+                expiresAt,
+                settledAt: now,
+                notifiedAt: now,
+            },
+        },
+        { upsert: true },
+    );
+
+    await appendLedger({
+        domainId: input.domainId,
+        uid: input.uid,
+        kind: 'milestone',
+        deltaBalance: 0,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: `闪卡图鉴兑换 · ${tierDisplayName}`,
+        detail: `点亮 ${ownedCardCount}/${totalCardCount} 张闪卡，已发放神秘商店「${tier.name}」领奖资格（60 天内有效）`,
+        refId: awardId,
+        createdAt: now,
+    });
+
+    try {
+        await MessageModel.send(
+            1,
+            input.uid,
+            `🎉 恭喜你集齐 ${ownedCardCount} 张闪卡，成功解锁 1 次神秘商店【${tier.name}】免费挑礼资格！\n请在 60 天内前往 [神秘商店](${shopUrl}) 挑选心仪礼物并提交申领。`,
+            MessageModel.FLAG_UNREAD,
+        );
+    } catch {
+        // 站内信失败不影响领奖资格生效
+    }
+
+    return {
+        rewardId,
+        kind: 'shop',
+        title: shopGoal.title,
+        diamonds: 0,
+        tierName: tier.name,
+        shopUrl,
+        balanceAfter: updated.balance,
+    };
+}
+
+export async function resetCardDexCycle(input: {
+    domainId: string;
+    uid: number;
+    isStaff?: boolean;
+    now?: Date;
+}): Promise<{
+    nextCycle: number;
+    completedCount: number;
+    clearedCards: number;
+}> {
+    await ensureDiamondIndexes();
+    if (input.isStaff) throw new Error('staff_cannot_reset_cycle');
+    const now = input.now || new Date();
+    const [account, inv, config, shopTiers] = await Promise.all([
+        getOrCreateAccount(input.domainId, input.uid, now),
+        listUserInventory(input.domainId, input.uid),
+        loadDiamondConfig(input.domainId),
+        loadAvailableShopTiers(input.domainId),
+    ]);
+    const ownedCardIds = new Set(inv.filter((d) => d.kind === 'card').map((d) => d.itemId));
+    const state = computeCardDexRewards(
+        input.domainId,
+        ownedCardIds,
+        Array.isArray(account.claimedCardRewards) ? account.claimedCardRewards : [],
+        config,
+        shopTiers,
+        {
+            cycle: account.cardDexCycle,
+            completedCount: account.cardDexCompletedCount,
+            cycleStartedAt: account.cardDexCycleStartedAt || account.createdAt,
+            now,
+        },
+    );
+    if (state.ownedCardCount < state.totalCardCount) {
+        throw new Error('cycle_cards_incomplete');
+    }
+    if (!state.shopGoals.every((g) => !g.enabled || g.claimed)) {
+        throw new Error('cycle_rewards_unclaimed');
+    }
+    if (state.remainingCooldownDays > 0) {
+        throw new Error(`cycle_cooldown:${state.remainingCooldownDays}`);
+    }
+
+    const delRes = await db.collection(DIAMOND_INVENTORY_COLL).deleteMany({
+        domainId: input.domainId,
+        uid: input.uid,
+        kind: 'card',
+    });
+    const nextCycle = state.cycle + 1;
+    const completedCount = state.completedCount + 1;
+    await db.collection(DIAMOND_ACCOUNT_COLL).updateOne(
+        { _id: account._id },
+        {
+            $set: {
+                cardDexCycle: nextCycle,
+                cardDexCompletedCount: completedCount,
+                cardDexCycleStartedAt: now,
+                claimedCardRewards: [],
+                updatedAt: now,
+            },
+        },
+    );
+    await appendLedger({
+        domainId: input.domainId,
+        uid: input.uid,
+        kind: 'milestone',
+        deltaBalance: 0,
+        deltaSeasonPoints: 0,
+        balanceAfter: account.balance,
+        seasonPointsAfter: account.seasonPoints,
+        seasonKey: account.seasonKey,
+        title: `闪卡图鉴归档 · 开启第 ${nextCycle} 轮`,
+        detail: `已点亮「全图鉴荣誉 ×${completedCount}」，清空 ${delRes.deletedCount} 张闪卡开启新一轮收集（装扮与紫钻全部保留）`,
+        refId: `card_cycle:${nextCycle}`,
+        createdAt: now,
+    });
+    return {
+        nextCycle,
+        completedCount,
+        clearedCards: delRes.deletedCount,
+    };
+}
+
+export async function issueUserVoucher(input: {
+    domainId: string;
+    uid: number;
+    uname: string;
+    template: DiamondVoucherTemplate;
+    source: string;
+    now?: Date;
+}): Promise<DiamondUserVoucherDoc> {
+    await ensureDiamondIndexes();
+    const now = input.now || new Date();
+    const doc: DiamondUserVoucherDoc = {
+        _id: new ObjectId(),
+        domainId: input.domainId,
+        uid: input.uid,
+        uname: input.uname || `User#${input.uid}`,
+        templateId: input.template.id,
+        title: input.template.title,
+        description: input.template.description,
+        rarity: input.template.rarity,
+        status: 'owned',
+        studentNote: '',
+        staffNote: '',
+        source: input.source,
+        createdAt: now,
+        updatedAt: now,
+    };
+    await db.collection(DIAMOND_VOUCHERS_COLL).insertOne(doc);
+    return doc;
+}
+
+export async function listUserVouchers(domainId: string, uid: number, limit = 50): Promise<DiamondUserVoucherDoc[]> {
+    await ensureDiamondIndexes();
+    return db.collection(DIAMOND_VOUCHERS_COLL)
+        .find({ domainId, uid })
+        .sort({ createdAt: -1 })
+        .limit(limit)
+        .toArray();
+}
+
+export async function requestVoucherRedeem(
+    domainId: string,
+    uid: number,
+    userVoucherId: string,
+    note = '',
+): Promise<DiamondUserVoucherDoc> {
+    await ensureDiamondIndexes();
+    if (!ObjectId.isValid(userVoucherId)) throw new Error('invalid_voucher_id');
+    const now = new Date();
+    const updated = await db.collection(DIAMOND_VOUCHERS_COLL).findOneAndUpdate(
+        { _id: new ObjectId(userVoucherId), domainId, uid, status: 'owned' },
+        {
+            $set: {
+                status: 'pending',
+                studentNote: String(note || '').trim().slice(0, 200),
+                requestedAt: now,
+                updatedAt: now,
+            },
+        },
+        { returnDocument: 'after' },
+    );
+    if (!updated) throw new Error('voucher_not_redeemable');
+    return updated;
+}
+
+export async function fulfillUserVoucher(input: {
+    domainId: string;
+    userVoucherId: string;
+    action: 'fulfill' | 'reject';
+    staffUid: number;
+    staffName: string;
+    staffNote?: string;
+    allowedUids: Set<number> | null;
+}): Promise<DiamondUserVoucherDoc> {
+    await ensureDiamondIndexes();
+    if (!ObjectId.isValid(input.userVoucherId)) throw new Error('invalid_voucher_id');
+    const oid = new ObjectId(input.userVoucherId);
+    const existing = await db.collection(DIAMOND_VOUCHERS_COLL).findOne({
+        _id: oid,
+        domainId: input.domainId,
+    });
+    if (!existing) throw new Error('voucher_not_found');
+    if (input.allowedUids !== null && !input.allowedUids.has(existing.uid)) {
+        throw new Error('forbidden_student_scope');
+    }
+    if (existing.status !== 'pending' && existing.status !== 'owned') {
+        throw new Error('voucher_already_handled');
+    }
+
+    const now = new Date();
+    const nextStatus: UserVoucherStatus = input.action === 'fulfill' ? 'fulfilled' : 'rejected';
+    const cleanNote = String(input.staffNote || '').trim().slice(0, 200);
+    const updated = await db.collection(DIAMOND_VOUCHERS_COLL).findOneAndUpdate(
+        { _id: oid, domainId: input.domainId, status: { $in: ['pending', 'owned'] } },
+        {
+            $set: {
+                status: nextStatus,
+                staffNote: cleanNote,
+                fulfilledAt: now,
+                fulfilledBy: input.staffUid,
+                fulfilledByName: String(input.staffName || '').slice(0, 60),
+                updatedAt: now,
+            },
+        },
+        { returnDocument: 'after' },
+    );
+    if (!updated) throw new Error('voucher_already_handled');
+
+    try {
+        const url = domainDiamondUrl(input.domainId, 'vouchers');
+        const msg = nextStatus === 'fulfilled'
+            ? '【特权券已核销】老师已核销你的「{0}」{1}'
+            : '【特权券申请已驳回】你的「{0}」申领未通过{1}';
+        const detail = cleanNote ? `（备注：${cleanNote}）` : '！';
+        await MessageModel.send(
+            1,
+            updated.uid,
+            JSON.stringify({ message: msg, params: [updated.title, detail], url }),
+            MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+        );
+    } catch (err) {
+        logger.warn('notify voucher fulfill failed: %o', err);
+    }
+
+    return updated;
+}
+
+export async function adjustUserDiamonds(input: {
+    domainId: string;
+    targetUid: number;
+    deltaBalance: number;
+    includeSeasonPoints: boolean;
+    reason: string;
+    actorUid: number;
+    actorName: string;
+    allowedUids: Set<number> | null;
+    now?: Date;
+}): Promise<{
+    uid: number;
+    deltaBalance: number;
+    deltaSeasonPoints: number;
+    balanceAfter: number;
+    seasonPointsAfter: number;
+    tier: TierSnapshot;
+}> {
+    await ensureDiamondIndexes();
+    const reason = String(input.reason || '').trim().slice(0, 160);
+    if (!reason) throw new Error('reason_required');
+    const rawDelta = Math.trunc(Number(input.deltaBalance));
+    if (!Number.isSafeInteger(rawDelta) || rawDelta === 0 || Math.abs(rawDelta) > 10000) {
+        throw new Error('invalid_delta');
+    }
+    if (!Number.isInteger(input.targetUid) || input.targetUid <= 1) {
+        throw new Error('invalid_target_uid');
+    }
+    if (input.allowedUids !== null && !input.allowedUids.has(input.targetUid)) {
+        throw new Error('forbidden_student_scope');
+    }
+    const targetIsStaff = await isDiamondStaffUid(input.domainId, input.targetUid);
+    if (targetIsStaff) {
+        throw new Error('cannot_adjust_staff');
+    }
+
+    const now = input.now || new Date();
+    const account = await getOrCreateAccount(input.domainId, input.targetUid, now);
+
+    // 扣钻不能扣成负数；余额已为 0 时明确拒绝扣减；赛季分只允许正向课堂奖钻增加（花钻/扣钻均不掉段）
+    if (rawDelta < 0 && account.balance <= 0) {
+        throw new Error('insufficient_balance');
+    }
+    const appliedDeltaBalance = rawDelta < 0
+        ? -Math.min(account.balance, Math.abs(rawDelta))
+        : rawDelta;
+    const appliedDeltaSeason = (rawDelta > 0 && input.includeSeasonPoints) ? rawDelta : 0;
+
+    const incFields: Record<string, number> = {
+        balance: appliedDeltaBalance,
+    };
+    if (appliedDeltaBalance > 0) incFields.lifetimeEarned = appliedDeltaBalance;
+    if (appliedDeltaSeason > 0) incFields.seasonPoints = appliedDeltaSeason;
+
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id },
+        {
+            $inc: incFields,
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    const afterAcc = updated || {
+        ...account,
+        balance: Math.max(0, account.balance + appliedDeltaBalance),
+        seasonPoints: account.seasonPoints + appliedDeltaSeason,
+    };
+
+    await appendLedger({
+        domainId: input.domainId,
+        uid: input.targetUid,
+        kind: 'teacher_adjust',
+        deltaBalance: appliedDeltaBalance,
+        deltaSeasonPoints: appliedDeltaSeason,
+        balanceAfter: afterAcc.balance,
+        seasonPointsAfter: afterAcc.seasonPoints,
+        seasonKey: afterAcc.seasonKey,
+        title: `${rawDelta > 0 ? '老师奖励紫钻' : '老师调整扣除'}（${input.actorName}）`,
+        detail: `${reason}${appliedDeltaSeason > 0 ? ` · 同步计入本月段位分 +${appliedDeltaSeason}` : ''}`,
+        refId: `staff:${input.actorUid}`,
+        meta: { actorUid: input.actorUid, actorName: input.actorName, includeSeasonPoints: appliedDeltaSeason > 0 },
+        createdAt: now,
+    });
+
+    let finalBalance = afterAcc.balance;
+    const tierSnap = getTierByPoints(afterAcc.seasonPoints);
+
+    // 若老师正向加分触发段位晋级，也补发晋级礼盒与记录王者印记
+    if (appliedDeltaSeason > 0) {
+        const prevPoints = Math.max(0, afterAcc.seasonPoints - appliedDeltaSeason);
+        const crossed = getCrossedTierPromotions(prevPoints, afterAcc.seasonPoints, afterAcc.promotedTiers || []);
+        const totalBonus = crossed.reduce((sum, t) => sum + t.promoteBonus, 0);
+        const needHighest = tierSnap.order > (afterAcc.highestTierOrder || 0);
+        const needKingMark = tierSnap.tierId === 'king' && !(afterAcc.kingMarks || []).includes(afterAcc.seasonKey);
+        if (totalBonus > 0 || needHighest || needKingMark) {
+            const setFields: Record<string, unknown> = { updatedAt: now };
+            if (needHighest) {
+                setFields.highestTierId = tierSnap.tierId;
+                setFields.highestTierOrder = tierSnap.order;
+            }
+            const updateOps: Record<string, unknown> = { $set: setFields };
+            if (totalBonus > 0) updateOps.$inc = { balance: totalBonus, lifetimeEarned: totalBonus };
+            const addToSet: Record<string, unknown> = {};
+            if (crossed.length) addToSet.promotedTiers = { $each: crossed.map((t) => t.id) };
+            if (needKingMark) addToSet.kingMarks = afterAcc.seasonKey;
+            if (Object.keys(addToSet).length) updateOps.$addToSet = addToSet;
+            const afterPromo = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+                { _id: account._id },
+                updateOps as any,
+                { returnDocument: 'after' },
+            );
+            if (afterPromo) finalBalance = afterPromo.balance;
+            if (totalBonus > 0) {
+                const top = crossed[crossed.length - 1];
+                await appendLedger({
+                    domainId: input.domainId,
+                    uid: input.targetUid,
+                    kind: 'promote_bonus',
+                    deltaBalance: totalBonus,
+                    deltaSeasonPoints: 0,
+                    balanceAfter: finalBalance,
+                    seasonPointsAfter: afterAcc.seasonPoints,
+                    seasonKey: afterAcc.seasonKey,
+                    title: `晋级「${top.name}」礼盒`,
+                    detail: `${top.unlockLabel}，礼盒 +${totalBonus} 紫钻`,
+                    refId: `${afterAcc.seasonKey}:${top.id}`,
+                    createdAt: now,
+                });
+            }
+        }
+    }
+
+    try {
+        const url = domainDiamondUrl(input.domainId, 'ledger');
+        const actionText = rawDelta > 0
+            ? `奖励了 +${appliedDeltaBalance} 紫钻${appliedDeltaSeason > 0 ? `（含段位分 +${appliedDeltaSeason}）` : ''}`
+            : `调整扣除了 ${Math.abs(appliedDeltaBalance)} 紫钻`;
+        await MessageModel.send(
+            1,
+            input.targetUid,
+            JSON.stringify({
+                message: '【紫钻通知】{0} 老师为你{1}，原因：{2}',
+                params: [input.actorName, actionText, reason],
+                url,
+            }),
+            MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+        );
+    } catch (err) {
+        logger.warn('notify manual diamond adjust failed: %o', err);
+    }
+
+    return {
+        uid: input.targetUid,
+        deltaBalance: appliedDeltaBalance,
+        deltaSeasonPoints: appliedDeltaSeason,
+        balanceAfter: finalBalance,
+        seasonPointsAfter: afterAcc.seasonPoints,
+        tier: tierSnap,
+    };
+}
+
+export async function listUserLedger(domainId: string, uid: number, limit = 50): Promise<DiamondLedgerDoc[]> {
+    await ensureDiamondIndexes();
+    return db.collection(DIAMOND_LEDGER_COLL)
+        .find({ domainId, uid })
+        .sort({ createdAt: -1 })
+        .limit(Math.min(100, Math.max(1, limit)))
+        .toArray();
+}
+
+export interface UserDiamondSummary {
+    uid: number;
+    seasonKey: string;
+    seasonLabel: string;
+    balance: number;
+    seasonPoints: number;
+    lifetimeEarned: number;
+    tier: TierSnapshot;
+    highestTier: {
+        tierId: DiamondTierId;
+        tierName: string;
+        color: string;
+        bgGradient: string;
+    };
+    kingMarks: string[];
+    kingMarkCount: number;
+    quarterMedals: Array<QuarterMedalRecord & { awardedAtText: string }>;
+    currentQuarter: {
+        quarterKey: string;
+        label: string;
+        seasonName: string;
+    };
+    milestones: Array<{
+        id: 'm50' | 'm150' | 'm350' | 'm650';
+        points: number;
+        title: string;
+        diamonds: number;
+        minCardRarity: ItemRarity | null;
+        rewardText: string;
+        reached: boolean;
+        claimed: boolean;
+        claimable: boolean;
+    }>;
+    equippedFrameId: string;
+    equippedTitleId: string;
+    equippedFrame: DiamondFrameItem | null;
+    equippedTitle: DiamondTitleItem | null;
+    boxPityCounter: number;
+    pityThreshold: number;
+    pityRemaining: number;
+    boxSsrPityCounter: number;
+    ssrPityThreshold: number;
+    ssrPityRemaining: number;
+    boxSsrRatePercent: number;
+    dailyPlayCount: number;
+    dailyGameLimit: number;
+    dailyRemaining: number;
+    focusLock: FocusLockStatus;
+    collectionStats: {
+        framesOwned: number;
+        framesTotal: number;
+        titlesOwned: number;
+        titlesTotal: number;
+        cardsOwned: number;
+        cardsTotal: number;
+    };
+    seasonHistory: Array<SeasonHistoryEntry & { settledAtText: string }>;
+}
+
+export async function getUserDiamondSummary(
+    domainId: string,
+    uid: number,
+    now: Date = new Date(),
+): Promise<UserDiamondSummary> {
+    await ensureDiamondIndexes();
+    const [account, config, inventory, groups] = await Promise.all([
+        getOrCreateAccount(domainId, uid, now),
+        loadDiamondConfig(domainId),
+        listUserInventory(domainId, uid),
+        getUserGroupNames(domainId, uid).catch(() => [] as string[]),
+    ]);
+
+    const tier = getTierByPoints(account.seasonPoints);
+    const highestDef = getTierDef(account.highestTierId || tier.tierId);
+    const claimedSet = new Set(account.claimedMilestones || []);
+    const today = getDayKey(now);
+    const dailyPlayCount = account.dailyPlayDate === today ? (account.dailyPlayCount || 0) : 0;
+    const focusLock = evaluateFocusLock(config, groups, now.getTime());
+    const quarter = getQuarterInfo(account.seasonKey);
+
+    let framesOwned = 0;
+    let titlesOwned = 0;
+    let cardsOwned = 0;
+    for (const doc of inventory) {
+        if (doc.kind === 'frame') framesOwned += 1;
+        else if (doc.kind === 'title') titlesOwned += 1;
+        else if (doc.kind === 'card') cardsOwned += 1;
+    }
+
+    const pityThreshold = config.boxConfig?.rPityThreshold || BOX_PITY_THRESHOLD;
+    const ssrPityThreshold = config.boxConfig?.ssrPityThreshold || 0;
+    const boxPityCounter = Math.max(0, Math.min(pityThreshold - 1, account.boxPityCounter || 0));
+    const boxSsrPityCounter = ssrPityThreshold > 0
+        ? Math.max(0, Math.min(ssrPityThreshold - 1, account.boxSsrPityCounter || 0))
+        : 0;
+    const boxSsrRatePercent = getBoxSsrRateForTier(tier.tierOrder, config.boxConfig);
+
+    return {
+        uid,
+        seasonKey: account.seasonKey,
+        seasonLabel: getSeasonLabel(account.seasonKey),
+        balance: account.balance || 0,
+        seasonPoints: account.seasonPoints || 0,
+        lifetimeEarned: account.lifetimeEarned || 0,
+        tier,
+        highestTier: {
+            tierId: highestDef.id,
+            tierName: highestDef.name,
+            color: highestDef.color,
+            bgGradient: highestDef.bgGradient,
+        },
+        kingMarks: Array.isArray(account.kingMarks) ? account.kingMarks : [],
+        kingMarkCount: Array.isArray(account.kingMarks) ? account.kingMarks.length : 0,
+        quarterMedals: (account.quarterMedals || []).map((m) => ({
+            ...m,
+            awardedAtText: formatDateTimeCN(m.awardedAt),
+        })),
+        currentQuarter: {
+            quarterKey: quarter.quarterKey,
+            label: quarter.label,
+            seasonName: quarter.seasonName,
+        },
+        milestones: MONTHLY_MILESTONES.map((m) => {
+            const reached = account.seasonPoints >= m.points;
+            const claimed = claimedSet.has(m.id);
+            return {
+                ...m,
+                reached,
+                claimed,
+                claimable: reached && !claimed,
+            };
+        }),
+        equippedFrameId: account.equippedFrameId || '',
+        equippedTitleId: account.equippedTitleId || '',
+        equippedFrame: getFrameById(account.equippedFrameId),
+        equippedTitle: getTitleById(account.equippedTitleId),
+        boxPityCounter,
+        pityThreshold,
+        pityRemaining: Math.max(1, pityThreshold - boxPityCounter),
+        boxSsrPityCounter,
+        ssrPityThreshold,
+        ssrPityRemaining: ssrPityThreshold > 0 ? Math.max(1, ssrPityThreshold - boxSsrPityCounter) : 0,
+        boxSsrRatePercent,
+        dailyPlayCount,
+        dailyGameLimit: config.dailyGameLimit,
+        dailyRemaining: Math.max(0, config.dailyGameLimit - dailyPlayCount),
+        focusLock,
+        collectionStats: {
+            framesOwned,
+            framesTotal: DIAMOND_FRAMES.length,
+            titlesOwned,
+            titlesTotal: DIAMOND_TITLES.length,
+            cardsOwned,
+            cardsTotal: DIAMOND_CARDS.length,
+        },
+        seasonHistory: (account.seasonHistory || []).slice().reverse().map((h) => ({
+            ...h,
+            settledAtText: formatDateTimeCN(h.settledAt),
+        })),
+    };
+}
+
+export interface UserDiamondBadge {
+    uid: number;
+    tierId: DiamondTierId;
+    tierName: string;
+    subTier: string;
+    fullTierName: string;
+    tierColor: string;
+    tierBgGradient: string;
+    seasonPoints: number;
+    kingStars: number;
+    kingMarkCount: number;
+    frame: DiamondFrameItem | null;
+    title: DiamondTitleItem | null;
+}
+
+/**
+ * 批量读取多用户紫钻段位徽章、穿戴头像框与个性称号（一次 MongoDB $in 查询，杜绝 N+1）。
+ */
+export async function getUserDiamondBadgesBatch(
+    domainId: string,
+    uids: readonly number[],
+    now: Date = new Date(),
+): Promise<Record<number, UserDiamondBadge>> {
+    await ensureDiamondIndexes();
+    const cleanUids = [...new Set(uids.map((u) => Number(u)).filter((u) => Number.isInteger(u) && u > 0))];
+    if (!cleanUids.length) return {};
+
+    const docs = await db.collection(DIAMOND_ACCOUNT_COLL)
+        .find({ domainId, uid: { $in: cleanUids } })
+        .project<Pick<
+            DiamondAccountDoc,
+            'uid' | 'seasonKey' | 'seasonPoints' | 'kingMarks' | 'equippedFrameId' | 'equippedTitleId'
+        >>({
+            uid: 1,
+            seasonKey: 1,
+            seasonPoints: 1,
+            kingMarks: 1,
+            equippedFrameId: 1,
+            equippedTitleId: 1,
+        })
+        .toArray();
+
+    const currentSeasonKey = getSeasonKey(now);
+    const prevSeasonKey = getPreviousSeasonKey(currentSeasonKey);
+    const result: Record<number, UserDiamondBadge> = {};
+
+    for (const doc of docs) {
+        let effectivePoints = doc.seasonPoints || 0;
+        if (doc.seasonKey && doc.seasonKey < currentSeasonKey) {
+            if (doc.seasonKey === prevSeasonKey) {
+                const prevTier = getTierByPoints(doc.seasonPoints || 0);
+                effectivePoints = getSoftInheritPoints(prevTier.tierId);
+            } else {
+                effectivePoints = 0;
+            }
+        }
+        const tier = getTierByPoints(effectivePoints);
+        result[doc.uid] = {
+            uid: doc.uid,
+            tierId: tier.tierId,
+            tierName: tier.tierName,
+            subTier: tier.subTier,
+            fullTierName: tier.fullName,
+            tierColor: tier.color,
+            tierBgGradient: tier.bgGradient,
+            seasonPoints: effectivePoints,
+            kingStars: tier.kingStars,
+            kingMarkCount: Array.isArray(doc.kingMarks) ? doc.kingMarks.length : 0,
+            frame: getFrameById(doc.equippedFrameId),
+            title: getTitleById(doc.equippedTitleId),
+        };
+    }
+
+    return result;
+}
+
+export interface DiamondManageOverview {
+    stats: {
+        activeStudents: number;
+        monthEarned: number;
+        monthKings: number;
+        pendingVouchers: number;
+    };
+    students: Array<{
+        uid: number;
+        uname: string;
+        displayName: string;
+        balance: number;
+        seasonPoints: number;
+        tierName: string;
+        tierColor: string;
+        tierBgGradient: string;
+        kingMarkCount: number;
+        groups: string[];
+    }>;
+    vouchers: Array<{
+        _id: string;
+        uid: number;
+        uname: string;
+        title: string;
+        description: string;
+        rarity: ItemRarity;
+        status: UserVoucherStatus;
+        statusLabel: string;
+        studentNote: string;
+        staffNote: string;
+        createdAtText: string;
+        requestedAtText: string;
+        fulfilledByName: string;
+    }>;
+    recentAdjusts: Array<{
+        uid: number;
+        uname: string;
+        deltaBalance: number;
+        deltaSeasonPoints: number;
+        title: string;
+        detail: string;
+        createdAtText: string;
+    }>;
+}
+
+const VOUCHER_STATUS_LABELS: Record<UserVoucherStatus, string> = {
+    owned: '学生持有中',
+    pending: '待核销',
+    fulfilled: '已核销',
+    rejected: '已驳回',
+};
+
+export async function getDiamondManageOverview(
+    domainId: string,
+    scope: DiamondManagerScope,
+    now: Date = new Date(),
+): Promise<DiamondManageOverview> {
+    await ensureDiamondIndexes();
+    const seasonKey = getSeasonKey(now);
+    const uidFilter = scope.managedStudentUids !== null
+        ? { uid: { $in: [...scope.managedStudentUids] } }
+        : {};
+
+    const [domainUsers, roles, allGroups, accounts, vouchers, adjusts, monthEarnedAgg] = await Promise.all([
+        db.collection('domain.user')
+            .find({ domainId, uid: { $gt: 1 }, join: true, ...uidFilter })
+            .project<{ uid: number; role?: string }>({ uid: 1, role: 1 })
+            .toArray(),
+        DomainModel.getRoles(domainId),
+        UserModel.listGroup(domainId),
+        db.collection(DIAMOND_ACCOUNT_COLL)
+            .find({ domainId, ...uidFilter })
+            .toArray(),
+        db.collection(DIAMOND_VOUCHERS_COLL)
+            .find({ domainId, ...uidFilter })
+            .sort({ status: -1, createdAt: -1 })
+            .limit(100)
+            .toArray(),
+        db.collection(DIAMOND_LEDGER_COLL)
+            .find({ domainId, kind: 'teacher_adjust', ...uidFilter })
+            .sort({ createdAt: -1 })
+            .limit(30)
+            .toArray(),
+        db.collection(DIAMOND_LEDGER_COLL)
+            .aggregate<{ _id: null; total: number }>([
+                { $match: { domainId, seasonKey, deltaBalance: { $gt: 0 }, ...uidFilter } },
+                { $group: { _id: null, total: { $sum: '$deltaBalance' } } },
+            ])
+            .toArray(),
+    ]);
+
+    const rolePermMap = new Map<string, bigint>(
+        roles.map((r: { _id: string; perm: bigint | string }) => [r._id, BigInt(r.perm)]),
+    );
+    const allCandidateUids = [...new Set([
+        ...domainUsers.map((d) => d.uid),
+        ...accounts.map((a) => a.uid),
+        ...adjusts.map((l) => l.uid),
+    ])];
+    const udocs = allCandidateUids.length
+        ? await UserModel.getMulti({ _id: { $in: allCandidateUids } }, ['_id', 'uname', 'priv']).toArray()
+        : [];
+    const udocMap = new Map(udocs.map((u) => [u._id, u]));
+
+    const userGroupsMap = new Map<number, string[]>();
+    for (const g of allGroups) {
+        for (const u of (g.uids || [])) {
+            const arr = userGroupsMap.get(u) || [];
+            arr.push(g.name);
+            userGroupsMap.set(u, arr);
+        }
+    }
+
+    const accountMap = new Map<number, DiamondAccountDoc>(accounts.map((a) => [a.uid, a]));
+    const prevSeasonKey = getPreviousSeasonKey(seasonKey);
+
+    const students: DiamondManageOverview['students'] = [];
+    let activeStudents = 0;
+    let monthKings = 0;
+
+    for (const du of domainUsers) {
+        const udoc = udocMap.get(du.uid);
+        if (!udoc) continue;
+        const priv = Number(udoc.priv) || 0;
+        if (!(priv & PRIV.PRIV_USER_PROFILE)) continue;
+        const role = du.role || 'default';
+        if (isDiamondStaffRole(role, rolePermMap.get(role) ?? 0n, priv)) continue;
+
+        const acc = accountMap.get(du.uid);
+        let effPoints = 0;
+        if (acc) {
+            if (acc.seasonKey === seasonKey) effPoints = acc.seasonPoints || 0;
+            else if (acc.seasonKey === prevSeasonKey) {
+                effPoints = getSoftInheritPoints(getTierByPoints(acc.seasonPoints || 0).tierId);
+            }
+        }
+        const tier = getTierByPoints(effPoints);
+        if (acc && (acc.lifetimeEarned > 0 || effPoints > 0)) activeStudents += 1;
+        if (tier.tierId === 'king') monthKings += 1;
+
+        students.push({
+            uid: du.uid,
+            uname: udoc.uname,
+            displayName: (udoc as any).displayName || udoc.uname,
+            balance: acc?.balance || 0,
+            seasonPoints: effPoints,
+            tierName: tier.fullName,
+            tierColor: tier.color,
+            tierBgGradient: tier.bgGradient,
+            kingMarkCount: acc?.kingMarks?.length || 0,
+            groups: userGroupsMap.get(du.uid) || [],
+        });
+    }
+
+    students.sort((a, b) => b.seasonPoints - a.seasonPoints || b.balance - a.balance || a.uid - b.uid);
+
+    const pendingVouchers = vouchers.filter((v) => v.status === 'pending').length;
+    // 把 pending 排在最前面方便老师一眼核销
+    const statusWeight: Record<UserVoucherStatus, number> = {
+        pending: 0,
+        owned: 1,
+        fulfilled: 2,
+        rejected: 3,
+    };
+    const sortedVouchers = vouchers.slice().sort(
+        (a, b) => statusWeight[a.status] - statusWeight[b.status]
+            || b.createdAt.getTime() - a.createdAt.getTime(),
+    );
+
+    return {
+        stats: {
+            activeStudents,
+            monthEarned: monthEarnedAgg[0]?.total || 0,
+            monthKings,
+            pendingVouchers,
+        },
+        students,
+        vouchers: sortedVouchers.map((v) => ({
+            _id: v._id.toHexString(),
+            uid: v.uid,
+            uname: v.uname || udocMap.get(v.uid)?.uname || `#${v.uid}`,
+            title: v.title,
+            description: v.description,
+            rarity: v.rarity,
+            status: v.status,
+            statusLabel: VOUCHER_STATUS_LABELS[v.status] || v.status,
+            studentNote: v.studentNote || '',
+            staffNote: v.staffNote || '',
+            createdAtText: formatDateTimeCN(v.createdAt),
+            requestedAtText: formatDateTimeCN(v.requestedAt),
+            fulfilledByName: v.fulfilledByName || '',
+        })),
+        recentAdjusts: adjusts.map((l) => ({
+            uid: l.uid,
+            uname: udocMap.get(l.uid)?.uname || `#${l.uid}`,
+            deltaBalance: l.deltaBalance,
+            deltaSeasonPoints: l.deltaSeasonPoints,
+            title: l.title,
+            detail: l.detail || '',
+            createdAtText: formatDateTimeCN(l.createdAt),
+        })),
+    };
+}
+
+export { DIAMOND_ALL_ITEMS, DIAMOND_TIERS };

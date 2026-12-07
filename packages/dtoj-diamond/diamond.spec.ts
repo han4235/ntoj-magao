@@ -1,0 +1,537 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+    DIAMOND_ALL_ITEMS,
+    DIAMOND_CARDS,
+    DIAMOND_DECORATION_CSS,
+    DIAMOND_FRAMES,
+    DIAMOND_SVG_ICON,
+    DIAMOND_TITLES,
+    getCardById,
+    getCatalogItemById,
+    getFrameById,
+    getTitleById,
+} from './catalog';
+import {
+    applyMemoryFlip,
+    applyMinesReveal,
+    calcMinesPotentialReward,
+    classifyProblemDropBand,
+    DIAMOND_GAMES,
+    DIAMOND_TIERS,
+    DUPLICATE_REFUND,
+    emptyFocusLock,
+    evaluateFocusLock,
+    evaluateMemoryGrade,
+    evaluateQuarterHonor,
+    getBoxRarityWeights,
+    getCrossedTierPromotions,
+    getDayKey,
+    getDefaultDiamondConfig,
+    getMinesMultiplier,
+    getNextSeasonKey,
+    getPreviousSeasonKey,
+    getQuarterInfo,
+    getSeasonKey,
+    getSoftInheritPoints,
+    getTierByPoints,
+    isPretestOrGenerateContest,
+    isScratchProblemLike,
+    isTierAtLeast,
+    listCompletedQuartersBetween,
+    MINES_BOMB_CONSOLATION,
+    MINES_MULTIPLIERS,
+    MINES_TICKET_COST,
+    MINES_TREASURE_BONUS,
+    MONTHLY_MILESTONES,
+    normalizeDiamondConfig,
+    parseObjectiveConfigLite,
+    RECORD_GENERATE_HEX,
+    RECORD_PRETEST_HEX,
+    rollFirstAcDrop,
+    rollWeightedRarity,
+    type MemoryGameState,
+    type MinesGameState,
+    type SeasonHistoryEntry,
+} from './rules';
+
+describe('dtoj-diamond: 日历、赛季与季度荣誉规则', () => {
+    it('按 UTC+8 精确切分自然月与自然日', () => {
+        // 2026-11-30 23:59:59 UTC+8 => 2026-11-30T15:59:59Z
+        assert.equal(getSeasonKey(new Date('2026-11-30T15:59:59Z')), '2026-11');
+        assert.equal(getDayKey(new Date('2026-11-30T15:59:59Z')), '2026-11-30');
+        // 2026-12-01 00:00:00 UTC+8 => 2026-11-30T16:00:00Z
+        assert.equal(getSeasonKey(new Date('2026-11-30T16:00:00Z')), '2026-12');
+        assert.equal(getDayKey(new Date('2026-11-30T16:00:00Z')), '2026-12-01');
+    });
+
+    it('跨年上下月计算正确', () => {
+        assert.equal(getPreviousSeasonKey('2026-01'), '2025-12');
+        assert.equal(getNextSeasonKey('2025-12'), '2026-01');
+        assert.equal(getPreviousSeasonKey('2026-06'), '2026-05');
+        assert.equal(getNextSeasonKey('2026-06'), '2026-07');
+    });
+
+    it('按春(3-5)/暑(6-8)/秋(9-11)/冬(12-2)划分季度并识别已结季度', () => {
+        const spring = getQuarterInfo('2026-05');
+        assert.equal(spring.quarterKey, '2026-spring');
+        assert.equal(spring.isLastMonthOfQuarter, true);
+        assert.deepEqual(spring.months, ['2026-03', '2026-04', '2026-05']);
+
+        const winterDec = getQuarterInfo('2026-12');
+        const winterFeb = getQuarterInfo('2027-02');
+        assert.equal(winterDec.quarterKey, '2026-winter');
+        assert.equal(winterFeb.quarterKey, '2026-winter');
+        assert.equal(winterFeb.isLastMonthOfQuarter, true);
+        assert.deepEqual(winterFeb.months, ['2026-12', '2027-01', '2027-02']);
+
+        // 5月跨到6月：春季刚结束
+        const q1 = listCompletedQuartersBetween('2026-05', '2026-06');
+        assert.deepEqual(q1.map((q) => q.quarterKey), ['2026-spring']);
+
+        // 同季度内不触发季度结算
+        assert.deepEqual(listCompletedQuartersBetween('2026-03', '2026-05'), []);
+
+        // 跨多月（2月到9月）：冬季、春季、暑期均完成
+        const qMulti = listCompletedQuartersBetween('2026-02', '2026-09');
+        assert.deepEqual(qMulti.map((q) => q.quarterKey), ['2025-winter', '2026-spring', '2026-summer']);
+    });
+
+    it('季度荣誉勋章按最高段位与王者印记数评定', () => {
+        const spring = getQuarterInfo('2026-05');
+        const makeHist = (seasonKey: string, tierId: SeasonHistoryEntry['tierId']): SeasonHistoryEntry => ({
+            seasonKey,
+            seasonPoints: 700,
+            tierId,
+            tierName: tierId,
+            kingStars: 1,
+            settleBonus: 120,
+            settledAt: new Date(),
+        });
+
+        const legendary = evaluateQuarterHonor(spring, [makeHist('2026-03', 'king'), makeHist('2026-05', 'king')]);
+        assert.equal(legendary?.tier, 'legendary');
+        assert.equal(legendary?.bonusDiamonds, 180);
+
+        const king = evaluateQuarterHonor(spring, [makeHist('2026-04', 'king'), makeHist('2026-05', 'diamond')]);
+        assert.equal(king?.tier, 'king');
+        assert.equal(king?.bonusDiamonds, 120);
+
+        const diamond = evaluateQuarterHonor(spring, [makeHist('2026-03', 'diamond')]);
+        assert.equal(diamond?.tier, 'diamond');
+        assert.equal(diamond?.bonusDiamonds, 50);
+
+        const silver = evaluateQuarterHonor(spring, [makeHist('2026-03', 'silver')]);
+        assert.equal(silver, null);
+    });
+});
+
+describe('dtoj-diamond: 7 大段位、小阶、晋级礼盒与软继承', () => {
+    it('7 大段位门槛与小阶划分准确', () => {
+        assert.equal(DIAMOND_TIERS.length, 7);
+
+        const b3 = getTierByPoints(0);
+        assert.equal(b3.tierId, 'bronze');
+        assert.equal(b3.subTier, 'III');
+        assert.equal(b3.nextTierPoints, 50);
+
+        const b1 = getTierByPoints(49);
+        assert.equal(b1.tierId, 'bronze');
+        assert.equal(b1.subTier, 'I');
+
+        const s3 = getTierByPoints(50);
+        assert.equal(s3.tierId, 'silver');
+        assert.equal(s3.subTier, 'III');
+
+        const g = getTierByPoints(120);
+        assert.equal(g.tierId, 'gold');
+
+        const p = getTierByPoints(220);
+        assert.equal(p.tierId, 'platinum');
+
+        const d = getTierByPoints(350);
+        assert.equal(d.tierId, 'diamond');
+        assert.equal(d.softInheritEligible, true);
+
+        const st = getTierByPoints(500);
+        assert.equal(st.tierId, 'star');
+        assert.equal(st.softInheritEligible, true);
+
+        const k0 = getTierByPoints(650);
+        assert.equal(k0.tierId, 'king');
+        assert.equal(k0.kingStars, 0);
+        assert.equal(k0.nextTierPoints, 710);
+
+        const k1 = getTierByPoints(710);
+        assert.equal(k1.tierId, 'king');
+        assert.equal(k1.kingStars, 1);
+        assert.equal(k1.subTier, '1★');
+        assert.equal(k1.nextTierPoints, 770);
+
+        const k3 = getTierByPoints(835);
+        assert.equal(k3.kingStars, 3);
+    });
+
+    it('跨段晋级礼盒支持一次连跨与防重复发放', () => {
+        const single = getCrossedTierPromotions(45, 58, []);
+        assert.deepEqual(single.map((t) => [t.id, t.promoteBonus]), [['silver', 15]]);
+
+        const multi = getCrossedTierPromotions(40, 130, []);
+        assert.deepEqual(multi.map((t) => [t.id, t.promoteBonus]), [['silver', 15], ['gold', 25]]);
+
+        // 软继承白银已标记 promotedTiers=['silver']，不得重复领白银礼盒
+        const dedup = getCrossedTierPromotions(40, 130, ['silver']);
+        assert.deepEqual(dedup.map((t) => [t.id, t.promoteBonus]), [['gold', 25]]);
+
+        // 同段内加分或倒退不发晋级礼盒
+        assert.equal(getCrossedTierPromotions(60, 110, []).length, 0);
+        assert.equal(getCrossedTierPromotions(200, 150, []).length, 0);
+    });
+
+    it('仅钻石/星耀/王者享下月白银 50 分软继承', () => {
+        assert.equal(getSoftInheritPoints('bronze'), 0);
+        assert.equal(getSoftInheritPoints('silver'), 0);
+        assert.equal(getSoftInheritPoints('gold'), 0);
+        assert.equal(getSoftInheritPoints('platinum'), 0);
+        assert.equal(getSoftInheritPoints('diamond'), 50);
+        assert.equal(getSoftInheritPoints('star'), 50);
+        assert.equal(getSoftInheritPoints('king'), 50);
+        assert.equal(isTierAtLeast('gold', 'silver'), true);
+        assert.equal(isTierAtLeast('silver', 'gold'), false);
+    });
+
+    it('月度里程碑宝箱为 50/150/350/650 四档', () => {
+        assert.deepEqual(
+            MONTHLY_MILESTONES.map((m) => [m.id, m.points, m.diamonds, m.minCardRarity]),
+            [
+                ['m50', 50, 10, null],
+                ['m150', 150, 20, null],
+                ['m350', 350, 35, 'R'],
+                ['m650', 650, 60, 'SR'],
+            ],
+        );
+    });
+});
+
+describe('dtoj-diamond: 首 AC 掉落分档、10% 双倍暴击与防刷过滤', () => {
+    it('编程题、客观题（小卷/大卷）、Scratch 作品分档准确', () => {
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: { difficulty: 1 } }), 'basic');
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: { difficulty: 2 } }), 'basic');
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: {} }), 'basic');
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: { difficulty: 3 } }), 'medium');
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: { difficulty: 4 } }), 'medium');
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: { difficulty: 5 } }), 'hard');
+        assert.equal(classifyProblemDropBand({ source: 'code', pdoc: { difficulty: 7 } }), 'hard');
+
+        assert.equal(classifyProblemDropBand({ source: 'scratch', pdoc: { difficulty: 1 } }), 'medium');
+        assert.equal(isScratchProblemLike({ tag: ['Scratch'] }), true);
+        assert.equal(isScratchProblemLike({ pid: 'SCWORK01' }), true);
+        assert.equal(isScratchProblemLike({ config: { langs: ['scratch'] } }), true);
+
+        const smallObj = { type: 'objective', answers: { '1': ['A', 10], '2': ['B', 10] } };
+        assert.equal(classifyProblemDropBand({ pdoc: { config: smallObj } }), 'basic');
+
+        const bigAnswers: Record<string, unknown> = {};
+        for (let i = 1; i <= 15; i++) bigAnswers[String(i)] = ['A', 2];
+        assert.equal(classifyProblemDropBand({ pdoc: { config: { type: 'objective', answers: bigAnswers } } }), 'medium');
+
+        // 字符串 YAML 客观题配置解析
+        const yamlStr = 'type: objective\nanswers:\n  "1": ["A", 2]\n  "2": ["B", 2]\n  "3": ["C", 2]\n';
+        assert.deepEqual(parseObjectiveConfigLite(yamlStr), { isObjective: true, questionCount: 3 });
+    });
+
+    it('掉落区间与 10% 双倍暴击精确计算', () => {
+        const cfg = getDefaultDiamondConfig();
+        // rng 序列: [0.0, 0.05] => 最低基础值 + 触发暴击 (< 0.1)
+        let i = 0;
+        const critSeq = [0.0, 0.05];
+        const critDrop = rollFirstAcDrop('basic', cfg, () => critSeq[i++]);
+        assert.equal(critDrop.baseAmount, 5);
+        assert.equal(critDrop.isCrit, true);
+        assert.equal(critDrop.amount, 10);
+
+        // rng 序列: [0.999, 0.5] => 最高基础值 + 不暴击
+        i = 0;
+        const normalSeq = [0.999, 0.5];
+        const hardDrop = rollFirstAcDrop('hard', cfg, () => normalSeq[i++]);
+        assert.equal(hardDrop.baseAmount, 16);
+        assert.equal(hardDrop.isCrit, false);
+        assert.equal(hardDrop.amount, 16);
+    });
+
+    it('自测/数据生成 contest 被准确识别过滤', () => {
+        assert.equal(isPretestOrGenerateContest(RECORD_PRETEST_HEX), true);
+        assert.equal(isPretestOrGenerateContest(RECORD_GENERATE_HEX), true);
+        assert.equal(isPretestOrGenerateContest({ toHexString: () => RECORD_PRETEST_HEX }), true);
+        assert.equal(isPretestOrGenerateContest('66f1a2b3c4d5e6f708192a3b'), false);
+        assert.equal(isPretestOrGenerateContest(undefined), false);
+    });
+});
+
+describe('dtoj-diamond: 配置归一化与上课专注锁', () => {
+    it('支持含空格与小数点的小组专注锁，且到期自动解除', () => {
+        const now = Date.parse('2026-12-07T06:00:00Z');
+        const cfg = normalizeDiamondConfig({
+            globalFocusLock: { enabled: false, until: null, reason: '' },
+            groupFocusLocks: {
+                'C++ 2.0 提高班': {
+                    enabled: true,
+                    until: new Date(now + 3600 * 1000),
+                    reason: '正在讲解动规例题',
+                },
+                已过期班: {
+                    enabled: true,
+                    until: new Date(now - 60 * 1000),
+                    reason: '旧锁',
+                },
+            },
+        });
+
+        const locked = evaluateFocusLock(cfg, ['其他组', 'C++ 2.0 提高班'], now);
+        assert.equal(locked.locked, true);
+        assert.equal(locked.scope, 'group');
+        assert.equal(locked.groupName, 'C++ 2.0 提高班');
+
+        const unlockedOther = evaluateFocusLock(cfg, ['其他组'], now);
+        assert.equal(unlockedOther.locked, false);
+
+        const unlockedExpired = evaluateFocusLock(cfg, ['已过期班'], now);
+        assert.equal(unlockedExpired.locked, false);
+
+        // 全站专注锁优先拦截所有学生
+        const globalCfg = {
+            ...cfg,
+            globalFocusLock: {
+                ...emptyFocusLock(),
+                enabled: true,
+                until: new Date(now + 7200 * 1000),
+                reason: '月考进行中',
+            },
+        };
+        const gRes = evaluateFocusLock(globalCfg, [], now);
+        assert.equal(gRes.locked, true);
+        assert.equal(gRes.scope, 'global');
+    });
+});
+
+describe('dtoj-diamond: 装扮与闪卡目录完整性', () => {
+    it('满足数量、唯一性、SVG 与重复折算规范', () => {
+        assert.ok(DIAMOND_FRAMES.length >= 12, `frames=${DIAMOND_FRAMES.length}`);
+        assert.ok(DIAMOND_TITLES.length >= 12, `titles=${DIAMOND_TITLES.length}`);
+        assert.ok(DIAMOND_CARDS.length >= 24, `cards=${DIAMOND_CARDS.length}`);
+        assert.equal(DIAMOND_GAMES.length, 6);
+        assert.equal(DIAMOND_GAMES.filter((g) => g.phase === 1 && g.active).length, 3);
+        assert.equal(DIAMOND_GAMES.filter((g) => g.phase === 2 && !g.active).length, 3);
+
+        const idSet = new Set(DIAMOND_ALL_ITEMS.map((i) => i.id));
+        assert.equal(idSet.size, DIAMOND_ALL_ITEMS.length);
+
+        assert.ok(DIAMOND_SVG_ICON.includes('<svg') && !DIAMOND_SVG_ICON.includes('<defs'));
+        assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-avatar-wrap'));
+        assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-tier-badge'));
+        assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-title-pill'));
+
+        for (const frame of DIAMOND_FRAMES) {
+            assert.ok(frame.svgMarkup.startsWith('<svg'));
+            if (frame.rarity === 'SR' || frame.rarity === 'SSR') {
+                assert.equal(frame.animated, true);
+            }
+            assert.equal(getFrameById(frame.id)?.id, frame.id);
+            assert.equal(getCatalogItemById(frame.id)?.id, frame.id);
+        }
+        for (const title of DIAMOND_TITLES) {
+            assert.equal(getTitleById(title.id)?.id, title.id);
+        }
+        for (const card of DIAMOND_CARDS) {
+            assert.ok(card.svgMarkup.startsWith('<svg'));
+            assert.equal(getCardById(card.id)?.id, card.id);
+            assert.equal(card.minTier, undefined, `闪卡 ${card.id} 不应设 minTier 避免星耀段位抽卡倒挂`);
+        }
+        assert.deepEqual(DUPLICATE_REFUND, { N: 5, R: 10, SR: 20, SSR: 40 });
+    });
+});
+
+describe('dtoj-diamond: 3 款首发小游戏服务端规则与防作弊状态机', () => {
+    it('盲盒高段位权重提升，支持后台自定义 SSR 爆率、R+ 小保底与 SSR 大保底', () => {
+        const wBronze = getBoxRarityWeights(0, false);
+        const wKing = getBoxRarityWeights(6, false);
+        assert.equal(wBronze.N + wBronze.R + wBronze.SR + wBronze.SSR, 1000);
+        assert.equal(wKing.N + wKing.R + wKing.SR + wKing.SSR, 1000);
+        assert.equal(wBronze.SSR, 15);
+        assert.equal(wKing.SSR, 40);
+        assert.ok(wKing.SR + wKing.SSR > wBronze.SR + wBronze.SSR);
+
+        const customCfg = normalizeDiamondConfig({
+            boxConfig: {
+                rPityThreshold: 8,
+                ssrPityThreshold: 60,
+                ssrRateBase: 3.0,
+                ssrRateDiamond: 5.0,
+                ssrRateStar: 6.5,
+                ssrRateKing: 8.0,
+            },
+            cardShopLink: { cycleCooldownDays: 90 },
+        });
+        assert.equal(customCfg.boxConfig.rPityThreshold, 8);
+        assert.equal(customCfg.boxConfig.ssrPityThreshold, 60);
+        assert.equal(customCfg.cardShopLink.cycleCooldownDays, 90);
+        const wCustomKing = getBoxRarityWeights(6, false, customCfg.boxConfig);
+        assert.equal(wCustomKing.SSR, 80);
+        assert.equal(wCustomKing.N + wCustomKing.R + wCustomKing.SR + wCustomKing.SSR, 1000);
+
+        const wPity = getBoxRarityWeights(0, true, customCfg.boxConfig);
+        assert.equal(wPity.N, 0);
+        for (const r of [0, 0.2, 0.5, 0.85, 0.99]) {
+            const rolled = rollWeightedRarity(wPity, () => r);
+            assert.notEqual(rolled, 'N');
+        }
+
+        const wSsrPity = getBoxRarityWeights(0, true, customCfg.boxConfig, true);
+        assert.deepEqual(wSsrPity, { N: 0, R: 0, SR: 0, SSR: 1000 });
+        assert.equal(rollWeightedRarity(wSsrPity, () => 0.1), 'SSR');
+    });
+
+    it('算法记忆翻牌状态机校验非法操作、配对与 S/A/B 评级', () => {
+        const deck = Array.from({ length: 8 }, (_, idx) => [
+            { pairKey: `p${idx}`, cardId: DIAMOND_CARDS[idx].id, name: DIAMOND_CARDS[idx].name, accentColor: '#9333ea' },
+            { pairKey: `p${idx}`, cardId: DIAMOND_CARDS[idx].id, name: DIAMOND_CARDS[idx].name, accentColor: '#9333ea' },
+        ]).flat();
+
+        let state: MemoryGameState = { deck, matchedIndices: [], pendingIndex: null, moves: 0 };
+
+        // 越界拦截
+        assert.deepEqual(applyMemoryFlip(state, -1), { ok: false, error: 'invalid_index' });
+        assert.deepEqual(applyMemoryFlip(state, 16), { ok: false, error: 'invalid_index' });
+
+        // 翻第 0 张
+        const f1 = applyMemoryFlip(state, 0);
+        assert.equal(f1.ok, true);
+        if (!f1.ok || f1.phase !== 'first') throw new Error('expected first flip');
+        state = f1.state;
+
+        // 重复翻同一张拦截
+        assert.deepEqual(applyMemoryFlip(state, 0), { ok: false, error: 'same_card' });
+
+        // 翻第 2 张（不配对）
+        const f2 = applyMemoryFlip(state, 2);
+        assert.equal(f2.ok, true);
+        if (!f2.ok || f2.phase !== 'second') throw new Error('expected second flip');
+        assert.equal(f2.matched, false);
+        assert.equal(f2.finished, false);
+        assert.equal(f2.state.moves, 1);
+        state = f2.state;
+
+        // 依次配对全部 8 对
+        for (let pair = 0; pair < 8; pair++) {
+            const a = applyMemoryFlip(state, pair * 2);
+            assert.equal(a.ok, true);
+            if (!a.ok) throw new Error('unexpected');
+            state = a.state;
+            const b = applyMemoryFlip(state, pair * 2 + 1);
+            assert.equal(b.ok, true);
+            if (!b.ok || b.phase !== 'second') throw new Error('unexpected');
+            assert.equal(b.matched, true);
+            state = b.state;
+            if (pair === 7) assert.equal(b.finished, true);
+        }
+
+        // 已配对卡不可再翻
+        assert.deepEqual(applyMemoryFlip(state, 0), { ok: false, error: 'already_matched' });
+
+        // S / A / B 评级
+        assert.equal(evaluateMemoryGrade(9).grade, 'S');
+        assert.equal(evaluateMemoryGrade(12).grade, 'S');
+        assert.equal(evaluateMemoryGrade(12).refundDiamonds, 24);
+        assert.equal(evaluateMemoryGrade(13).grade, 'A');
+        assert.equal(evaluateMemoryGrade(18).grade, 'A');
+        assert.equal(evaluateMemoryGrade(19).grade, 'B');
+        assert.equal(evaluateMemoryGrade(25).refundDiamonds, 8);
+    });
+
+    it('地牢扫雷倍率表精确匹配，支持珍宝盒加奖与踩雷安慰返钻', () => {
+        assert.deepEqual([...MINES_MULTIPLIERS], [0.3, 0.5, 0.75, 1.05, 1.4, 1.8, 2.3, 3.0]);
+        for (let i = 1; i <= MINES_MULTIPLIERS.length; i++) {
+            assert.equal(getMinesMultiplier(i), MINES_MULTIPLIERS[i - 1]);
+        }
+        assert.equal(calcMinesPotentialReward(8, false, MINES_TICKET_COST), 60);
+        assert.equal(calcMinesPotentialReward(8, true, MINES_TICKET_COST), 60 + MINES_TREASURE_BONUS);
+
+        let state: MinesGameState = {
+            bombs: [0, 1, 2, 3],
+            treasureIndex: 4,
+            revealed: [],
+            treasureFound: false,
+            safeCount: 0,
+            ticketCost: MINES_TICKET_COST,
+        };
+
+        // 挖开珍宝盒
+        const rTreasure = applyMinesReveal(state, 4);
+        assert.equal(rTreasure.ok, true);
+        if (!rTreasure.ok || rTreasure.cellType !== 'treasure') throw new Error('expected treasure');
+        assert.equal(rTreasure.multiplier, 0.3);
+        assert.equal(rTreasure.potentialReward, Math.round(20 * 0.3) + MINES_TREASURE_BONUS);
+        state = rTreasure.state;
+
+        // 重复挖同一格拦截
+        assert.deepEqual(applyMinesReveal(state, 4), { ok: false, error: 'already_revealed' });
+
+        // 踩雷归零并给 +3 钻安慰返钻
+        const rBomb = applyMinesReveal(state, 2);
+        assert.equal(rBomb.ok, true);
+        if (!rBomb.ok || rBomb.cellType !== 'bomb') throw new Error('expected bomb');
+        assert.equal(rBomb.consolationDiamonds, MINES_BOMB_CONSOLATION);
+        assert.equal(MINES_BOMB_CONSOLATION, 3);
+    });
+});
+
+describe('dtoj-diamond: 保段契约与插件注册静态护栏', () => {
+    it('games.ts 中游戏奖励绝不修改 seasonPoints', () => {
+        const src = fs.readFileSync(path.resolve(__dirname, 'games.ts'), 'utf8');
+        // 确认没有任何 $inc 修改 seasonPoints 的代码
+        assert.equal(/\$inc:\s*\{[^}]*seasonPoints/.test(src), false);
+        assert.ok(src.includes('deltaSeasonPoints: 0'));
+    });
+
+    it('index.ts 注册全部必需路由且无 operation 自动分发陷阱', () => {
+        const src = fs.readFileSync(path.resolve(__dirname, 'index.ts'), 'utf8');
+        const requiredRoutes = [
+            "'/diamond'",
+            "'/diamond/manage'",
+            "'/diamond/api/nav'",
+            "'/diamond/api/record-drop'",
+            "'/diamond/api/summary'",
+            "'/diamond/api/box'",
+            "'/diamond/api/memory/start'",
+            "'/diamond/api/memory/flip'",
+            "'/diamond/api/mines/start'",
+            "'/diamond/api/mines/reveal'",
+            "'/diamond/api/mines/cashout'",
+            "'/diamond/api/equip'",
+            "'/diamond/api/claim-milestone'",
+            "'/diamond/api/voucher/redeem'",
+            "'/diamond/manage/config'",
+            "'/diamond/manage/focus'",
+            "'/diamond/manage/adjust'",
+            "'/diamond/manage/voucher-template'",
+            "'/diamond/manage/voucher-fulfill'",
+        ];
+        for (const r of requiredRoutes) {
+            assert.ok(src.includes(r), `missing route ${r}`);
+        }
+        assert.equal(/postOperation|body\.operation/.test(src), false);
+    });
+
+    it('Docker entrypoint.sh 已按顺序注册 dtoj-diamond 插件', () => {
+        const ep = fs.readFileSync(
+            path.resolve(__dirname, '../../install/docker/backend/entrypoint.sh'),
+            'utf8',
+        );
+        const shopIdx = ep.indexOf("'dtoj-shop'");
+        const dmIdx = ep.indexOf("'dtoj-diamond'");
+        const studyIdx = ep.indexOf("'dtoj-study'");
+        assert.ok(shopIdx > 0 && dmIdx > shopIdx && studyIdx > dmIdx);
+    });
+});

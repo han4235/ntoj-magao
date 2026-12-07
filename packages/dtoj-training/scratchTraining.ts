@@ -8,7 +8,7 @@ import {
     assertSubjectTrackAccess, DtojDataHandler, DtojPageHandler, suggestArtworkReview,
 } from 'dtoj-ui';
 import {
-    AccessDeniedError, Context, db, NotFoundError, ObjectId, param, query,
+    AccessDeniedError, Context, db, MessageModel, NotFoundError, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
     TrainingModel, Types, UserModel, ValidationError } from 'hydrooj';
 import {
@@ -31,6 +31,7 @@ import {
     scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
 import { recordScratchReviewOutcome } from '../dtoj-study/store';
+import { awardFirstAcDiamond } from '../dtoj-diamond/store';
 
 const DISPLAY_WIDTHS = new Set([480, 680, 960, 1200]);
 const SCRATCH_CODE_DEMO_BLOCKS = new Set(['extend', 'upgrade']);
@@ -2036,6 +2037,45 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
                     await this.ctx.parallel('problem/rp-recalc' as any, domainId, submission.uid);
                 } catch {
                     // RP 实时重算异常绝不阻塞原作品审核主流程
+                }
+                try {
+                    const diamondRes = await awardFirstAcDiamond({
+                        domainId,
+                        uid: submission.uid,
+                        pid: pdoc.docId,
+                        source: 'scratch',
+                        rid: sid,
+                        pdoc,
+                    });
+                    if (diamondRes.awarded && diamondRes.drop) {
+                        const d = diamondRes.drop;
+                        const diamondUrl = domainId === 'system'
+                            ? '/diamond'
+                            : `/d/${encodeURIComponent(domainId)}/diamond`;
+                        const critText = d.isCrit ? '（触发双倍幸运暴击！）' : '';
+                        const promoText = d.promotedTo
+                            ? `，并晋级「${d.promotedTo.tierName}」（晋级礼盒 +${d.promotedTo.bonus} 紫钻，${d.promotedTo.unlockLabel}）`
+                            : '';
+                        const content = JSON.stringify({
+                            message: '你的 Scratch 作品「{0}」已审核通过！首次通关掉落 +{1} 紫钻{2}{3}，当前可用紫钻 {4}，快去紫钻升级之路看看吧！',
+                            params: [
+                                String(pdoc.title || `P${pdoc.docId}`),
+                                String(d.amount),
+                                critText,
+                                promoText,
+                                String(d.balanceAfter),
+                            ],
+                            url: diamondUrl,
+                        });
+                        await MessageModel.send(
+                            1,
+                            submission.uid,
+                            content,
+                            MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+                        );
+                    }
+                } catch {
+                    // 紫钻掉落与站内消息通知异常绝不阻塞原作品审核主流程
                 }
             }
         }

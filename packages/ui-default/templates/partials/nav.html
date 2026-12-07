@@ -475,6 +475,80 @@
     body .nav .dtoj-nav-drop-btn { border: 0; }
     body .nav .nav__logo { height: 30px; margin: 17px 14px 17px 0; }
     body .nav--shadow { display: none; }
+    body .nav .dtoj-nav-diamond {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 34px;
+      margin: 0 2px;
+      padding: 0 11px 0 9px;
+      border: 1px solid rgba(56, 189, 248, 0.32);
+      border-radius: 999px;
+      background: linear-gradient(135deg, #f4f8fc 0%, #e8f2fc 100%);
+      color: #0c4a6e;
+      font-size: 13px;
+      font-weight: 750;
+      line-height: 1;
+      text-decoration: none;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+    }
+    body .nav .dtoj-nav-diamond:hover,
+    body .nav .dtoj-nav-diamond:focus-visible {
+      border-color: rgba(14, 165, 233, 0.55);
+      background: linear-gradient(135deg, #e8f4fd 0%, #d8ecfc 100%);
+      color: #0369a1;
+      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.16);
+      transform: translateY(-1px);
+      outline: none;
+    }
+    body .nav .dtoj-nav-diamond.is-active {
+      border: 1.5px solid #38bdf8;
+      background: linear-gradient(135deg, #e6f4ff 0%, #d6ecfe 100%);
+      color: #0369a1;
+      box-shadow: 0 3px 10px rgba(14, 165, 233, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    }
+    body .nav .dtoj-nav-diamond__ico {
+      width: 17px;
+      height: 17px;
+      flex: 0 0 17px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+      line-height: 1;
+      filter: drop-shadow(0 1px 2px rgba(14, 165, 233, 0.24));
+    }
+    @media (min-width: 601px) and (max-width: 1299px) {
+      /* 1200px 视口留足安全余量，新增紫钻胶囊不触发主导航折叠进「更多」 */
+      body .nav > .row { padding: 0 12px; }
+      body .nav .nav__item { padding: 0 10px; }
+      body .nav .nav__logo { margin: 17px 10px 17px 0; }
+      body .nav .nav__list--secondary { gap: 4px; }
+      body .nav .dtoj-nav-diamond { padding: 0 8px 0 7px; gap: 4px; font-size: 12.5px; }
+    }
+  }
+  @media (max-width: 600px) {
+    .dtoj-nav-diamond {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      color: #0369a1;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .dtoj-nav-diamond__ico {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 18px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      line-height: 1;
+    }
   }
 </style>
 {%- macro nav_item(item) -%}
@@ -556,8 +630,18 @@
         ]]
       ] %}
     </ol>
+    {% set _diamondBase = ('/d/' + handler.domain._id + '/diamond') if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '/diamond' %}
+    {% macro nav_diamond_pill(initialLabel, initialTitle) -%}
+      <li class="nav__list-item dtoj-nav-diamond-item">
+        <a href="{{ _diamondBase }}" class="dtoj-nav-diamond{% if page_name.startsWith('dtoj_diamond') %} is-active{% endif %}" id="dtoj-nav-diamond" data-api="{{ _diamondBase }}/api/nav" title="{{ initialTitle }}" aria-label="{{ initialTitle }}">
+          <span class="dtoj-nav-diamond__ico" aria-hidden="true">💎</span>
+          <span class="dtoj-nav-diamond__num" id="dtoj-nav-diamond-num">{{ initialLabel }}</span>
+        </a>
+      </li>
+    {%- endmacro %}
     <ol class="nav__list nav__list--secondary clearfix">
     {% if not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
+      {{ nav_diamond_pill('紫钻', '紫钻升级之路 · 登录开启刷题掉钻') }}
       <li class="nav__list-item"><a href="{{ url('user_login') }}" class="nav__item" name="nav_login">{{ _('Login') }}</a></li>
       {% if handler.user.hasPriv(PRIV.PRIV_REGISTER_USER) and model.system.get('server.login') %}
       <li class="nav__list-item"><a href="{{ url('user_register') }}" class="nav__item--round">{{ _('Sign Up') }}</a></li>
@@ -573,47 +657,40 @@
         </ol>
       </li>
     {% else %}
-    {% if model.system.get('ui-default.domainNavigation') %}
-      {# 管理员=有 PERM_EDIT_DOMAIN（域内 root），教师/学生/guest 都没有。
-         非管理员到不了 /home/domain（那是域管理台），所以对它们只把域名当标识显示，
-         去掉下拉和箭头；域下拉原本也只装了「管理」一项，点开是空的。 #}
-      {% set canManageDomain = handler.user.hasPerm(perm.PERM_EDIT_DOMAIN) %}
-      {% macro domain_avatar(ddoc) %}<span class="icon"><img class="small user-profile-avatar v-center" loading="lazy" src="{{ avatarUrl(ddoc.avatar|default('')) }}" width="20" height="20"></span>{% endmacro %}
-      {% if handler.user.domains|length or canManageDomain %}
-      <li class="nav__list-item" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-domain" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
-        <span class="nav__item">{{ domain_avatar(handler.domain) }} {{ handler.domain.name }} <span class="icon icon-expand_more nojs--hide"></span></span>
-        <ol class="dropdown-target menu" id="menu-nav-domain">
-          {%- if handler.user.domains|length -%}
-          {%- for ddoc in handler.user.domains -%}
-            <li class="menu__item">
-              <a href="{{ url('homepage', domainId=ddoc['_id']) }}" class="menu__link">
-                {{ domain_avatar(ddoc) }}
-                {{ ddoc['name'] }}{% if ddoc['name'] != ddoc['_id']%} ({{ ddoc['_id'] }}){% endif %}
-              </a>
-            </li>
-          {%- endfor -%}
-          {%- if canManageDomain -%}
-          <li class="menu__seperator"></li>
-          {%- endif -%}
-          {%- endif -%}
-          {% if canManageDomain %}
-          <li class="menu__item">
-            <a href="{{ url('home_domain') }}" class="menu__link">
-              <span class="icon icon-wrench"></span> {{ _('Manage') }}
-            </a>
-          </li>
-          {% endif %}
-        </ol>
-      </li>
-      {% else %}
-      <li class="nav__list-item">
-        <span class="nav__item nav__item--static">{{ domain_avatar(handler.domain) }} {{ handler.domain.name }}</span>
-      </li>
-      {% endif %}
-    {% endif %}
+      {{ nav_diamond_pill('--', '紫钻升级之路') }}
       <li class="nav__list-item" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-user" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
-        <a href="{{ url('user_detail', uid=handler.user._id) }}" class="nav__item">{% if handler.user.displayName and handler.user.displayName != handler.user.uname %}{{ handler.user.displayName }} ({{ handler.user.uname }}){% else %}{{ handler.user.uname }}{% endif %} <span class="icon icon-expand_more nojs--hide"></span></a>
+        <a href="{{ url('user_detail', uid=handler.user._id) }}" class="nav__item dtoj-nav-user-pill" id="dtoj-nav-user-trigger">
+          <span class="dtoj-nav-avatar-wrap">
+            <img class="dtoj-nav-avatar-img" src="{{ avatarUrl(handler.user.avatar, 64) }}" alt="{{ handler.user.uname }}" width="28" height="28">
+            <span class="dtoj-nav-frame-overlay" id="dtoj-nav-user-frame"></span>
+          </span>
+          <span class="dtoj-nav-user-name">{{ handler.user.displayName if (handler.user.displayName and handler.user.displayName != handler.user.uname) else handler.user.uname }}</span>
+          <span class="dtoj-nav-tier-chip" id="dtoj-nav-user-tier" hidden></span>
+          <span class="dtoj-nav-title-chip" id="dtoj-nav-user-title" hidden></span>
+          <span class="icon icon-expand_more nojs--hide"></span>
+        </a>
         <ol class="dropdown-target menu dtoj-user-dropdown" id="menu-nav-user">
+          <li class="dtoj-nav-idcard">
+            <div class="dtoj-nav-idcard__top">
+              <span class="dtoj-nav-avatar-wrap dtoj-nav-avatar-wrap--lg">
+                <img class="dtoj-nav-avatar-img" src="{{ avatarUrl(handler.user.avatar, 96) }}" alt="{{ handler.user.uname }}" width="40" height="40">
+                <span class="dtoj-nav-frame-overlay js-dtoj-nav-card-frame" id="dtoj-nav-card-frame"></span>
+              </span>
+              <div class="dtoj-nav-idcard__meta">
+                <div class="dtoj-nav-idcard__name">{% if handler.user.displayName and handler.user.displayName != handler.user.uname %}{{ handler.user.displayName }} <small>({{ handler.user.uname }})</small>{% else %}{{ handler.user.uname }}{% endif %}</div>
+                <div class="dtoj-nav-idcard__badges">
+                  <span class="dtoj-nav-tier-chip is-always js-dtoj-nav-card-tier" id="dtoj-nav-card-tier" hidden></span>
+                  <span class="dtoj-nav-title-chip js-dtoj-nav-card-title" id="dtoj-nav-card-title" hidden></span>
+                  <span class="dtoj-nav-king-chip js-dtoj-nav-card-king" id="dtoj-nav-card-king" hidden></span>
+                </div>
+              </div>
+            </div>
+            <div class="dtoj-nav-idcard__links">
+              <a href="{{ _diamondBase }}#collection">✨ 装扮衣橱</a>
+              <a href="{{ _diamondBase }}#cards">🃏 闪卡图鉴</a>
+            </div>
+          </li>
+          <li class="menu__seperator"></li>
           <li class="menu__item">
             <a href="{{ url('user_detail', uid=handler.user._id) }}" class="menu__link">
               <span class="icon icon-account--circle"></span> {{ _('My Profile') }}
@@ -622,6 +699,11 @@
           <li class="menu__item">
             <a href="{{ url('home_messages') }}" class="menu__link">
               <span class="icon icon-comment--multiple"></span> {{ _('home_messages') }}
+            </a>
+          </li>
+          <li class="menu__item">
+            <a href="{{ _diamondBase }}" class="menu__link">
+              <span class="icon icon-star"></span> 紫钻升级之路
             </a>
           </li>
           <li class="menu__seperator"></li>
@@ -946,5 +1028,321 @@
         renderBadge(count, hasNew);
       })
       .catch(function () {});
+  }());
+</script>
+<style>
+  @keyframes dtoj-dm-spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+  @keyframes dtoj-dm-spin-rev { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+  @keyframes dtoj-dm-pulse-kf { 0%, 100% { opacity: 0.85; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.1); } }
+  @keyframes dtoj-dm-glow-sr { 0%, 100% { filter: drop-shadow(0 0 5px rgba(168, 85, 247, 0.55)); } 50% { filter: drop-shadow(0 0 10px rgba(232, 121, 249, 0.88)); } }
+  @keyframes dtoj-dm-glow-ssr { 0%, 100% { filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.78)) drop-shadow(0 0 11px rgba(168, 85, 247, 0.58)); } 50% { filter: drop-shadow(0 0 11px rgba(254, 240, 138, 0.98)) drop-shadow(0 0 18px rgba(232, 121, 249, 0.88)); } }
+  @keyframes dtoj-dm-shimmer { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.18); } }
+  @keyframes dtoj-dm-sheen { 0% { transform: translateX(-180%); } 55%, 100% { transform: translateX(320%); } }
+  .dtoj-dm-spin-slow { transform-origin: 50px 50px; animation: dtoj-dm-spin-slow 11s linear infinite; }
+  .dtoj-dm-spin-rev { transform-origin: 50px 50px; animation: dtoj-dm-spin-rev 15s linear infinite; }
+  .dtoj-dm-pulse { transform-box: fill-box; transform-origin: center; animation: dtoj-dm-pulse-kf 2s ease-in-out infinite; }
+  .dtoj-nav-frame-overlay.dtoj-dm-frame-sr { animation: dtoj-dm-glow-sr 3s ease-in-out infinite; }
+  .dtoj-nav-frame-overlay.dtoj-dm-frame-ssr { animation: dtoj-dm-glow-ssr 2.6s ease-in-out infinite; }
+  .nav .nav__item.dtoj-nav-user-pill {
+    display: inline-flex !important;
+    align-items: center;
+    gap: 6px;
+    padding-left: 8px !important;
+    padding-right: 10px !important;
+  }
+  .dtoj-nav-avatar-wrap {
+    position: relative;
+    width: 28px;
+    height: 28px;
+    flex: 0 0 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dtoj-nav-avatar-wrap--lg {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+  }
+  .dtoj-nav-avatar-img {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background: #f1f5f9;
+  }
+  .dtoj-nav-frame-overlay {
+    position: absolute;
+    inset: -20%;
+    width: 140%;
+    height: 140%;
+    pointer-events: none;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dtoj-nav-frame-overlay svg { width: 100%; height: 100%; overflow: visible; }
+  .dtoj-nav-user-name {
+    max-width: 84px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-weight: 700;
+  }
+  .dtoj-nav-tier-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.45;
+    color: #fff;
+    white-space: nowrap;
+    box-shadow: 0 1px 4px rgba(15, 23, 42, 0.14);
+  }
+  .dtoj-nav-tier-chip[hidden],
+  .dtoj-nav-title-chip[hidden],
+  .dtoj-nav-king-chip[hidden] { display: none !important; }
+  .dtoj-nav-title-chip {
+    position: relative;
+    overflow: hidden;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.45;
+    border: 1px solid transparent;
+    white-space: nowrap;
+  }
+  .dtoj-nav-title-chip.is-sr { box-shadow: 0 2px 8px rgba(147, 51, 234, 0.38); font-weight: 800; }
+  .dtoj-nav-title-chip.is-sr::after { content: ''; position: absolute; inset: 0; width: 45%; background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.45) 50%, transparent 100%); transform: translateX(-160%); animation: dtoj-dm-sheen 3.6s ease-in-out infinite; pointer-events: none; }
+  .dtoj-nav-title-chip.is-ssr { font-weight: 900; border-width: 1.5px; box-shadow: 0 0 10px rgba(251, 191, 36, 0.65), 0 1px 10px rgba(168, 85, 247, 0.55); animation: dtoj-dm-shimmer 2.4s ease-in-out infinite; text-shadow: 0 1px 2px rgba(15, 23, 42, 0.45); }
+  .dtoj-nav-title-chip.is-ssr::after { content: ''; position: absolute; inset: 0; width: 55%; background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.75) 48%, rgba(254,240,138,0.6) 58%, transparent 100%); transform: translateX(-160%); animation: dtoj-dm-sheen 2.2s ease-in-out infinite; pointer-events: none; }
+  .dtoj-nav-king-chip {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    font-size: 10.5px;
+    font-weight: 800;
+    line-height: 1.4;
+  }
+  @media (max-width: 1359px) {
+    .dtoj-nav-user-pill .dtoj-nav-tier-chip:not(.is-always) { display: none !important; }
+  }
+  @media (max-width: 1120px) {
+    .dtoj-nav-user-pill .dtoj-nav-title-chip { display: none !important; }
+  }
+  .dtoj-nav-idcard {
+    padding: 10px 14px 8px;
+    min-width: 224px;
+    list-style: none;
+  }
+  .dtoj-nav-idcard__top {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .dtoj-nav-idcard__meta {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .dtoj-nav-idcard__name {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.2;
+  }
+  .dtoj-nav-idcard__name small {
+    font-weight: 600;
+    color: #64748b;
+    font-size: 11.5px;
+  }
+  .dtoj-nav-idcard__badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    align-items: center;
+  }
+  .dtoj-nav-idcard__links {
+    display: flex;
+    gap: 6px;
+    margin-top: 9px;
+  }
+  .dtoj-nav-idcard__links a {
+    flex: 1 1 0;
+    text-align: center;
+    padding: 4px 8px;
+    border-radius: 8px;
+    background: #f5f3ff;
+    border: 1px solid rgba(147, 51, 234, 0.22);
+    color: #6b21a8 !important;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    line-height: 1.4;
+  }
+  .dtoj-nav-idcard__links a:hover { background: #ede9fe; }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-dm-spin-slow, .dtoj-dm-spin-rev, .dtoj-nav-title-chip.is-ssr { animation: none !important; }
+  }
+</style>
+<script>
+  (function () {
+    var pill = document.getElementById('dtoj-nav-diamond');
+    var numEl = document.getElementById('dtoj-nav-diamond-num');
+    if (!pill || !numEl) return;
+    var apiUrl = pill.getAttribute('data-api') || '/diamond/api/nav';
+    var uid = (window.UserContext && window.UserContext._id) ? String(window.UserContext._id) : '0';
+    var CACHE_KEY = 'dtoj_diamond_nav_v2_' + uid;
+    var TTL_MS = 45000;
+    var lastDiamondData = null;
+
+    function allNodes(id, cls) {
+      var list = [];
+      var byId = document.getElementById(id);
+      if (byId) list.push(byId);
+      if (cls) {
+        Array.prototype.forEach.call(document.querySelectorAll('.' + cls), function (el) {
+          if (list.indexOf(el) < 0) list.push(el);
+        });
+      }
+      return list;
+    }
+
+    function paintIdentity(data) {
+      lastDiamondData = data;
+      var navFrames = allNodes('dtoj-nav-user-frame', null).concat(allNodes('dtoj-nav-card-frame', 'js-dtoj-nav-card-frame'));
+      var navTiers = allNodes('dtoj-nav-user-tier', null).concat(allNodes('dtoj-nav-card-tier', 'js-dtoj-nav-card-tier'));
+      var navTitles = allNodes('dtoj-nav-user-title', null).concat(allNodes('dtoj-nav-card-title', 'js-dtoj-nav-card-title'));
+      var cardKings = allNodes('dtoj-nav-card-king', 'js-dtoj-nav-card-king');
+
+      var frame = data && data.frame ? data.frame : null;
+      var frameHtml = (frame && frame.svgMarkup) ? frame.svgMarkup : '';
+      var frameCls = 'dtoj-nav-frame-overlay' + (frame && frame.cssClass ? (' ' + frame.cssClass) : '');
+      navFrames.forEach(function (el) {
+        var keepCardCls = el.classList.contains('js-dtoj-nav-card-frame') ? ' js-dtoj-nav-card-frame' : '';
+        el.className = frameCls + keepCardCls;
+        el.innerHTML = frameHtml;
+        if (frame && frame.name) el.setAttribute('title', '头像框：' + frame.name);
+        else el.removeAttribute('title');
+      });
+
+      var tierText = (data && data.fullTierName) ? data.fullTierName : ((data && data.tierName) ? (data.tierName + (data.subTier ? ' ' + data.subTier : '')) : '');
+      if (tierText && data && data.kingStars > 0) tierText += ' ★' + data.kingStars;
+      var tierBg = (data && data.tierBgGradient) ? data.tierBgGradient : 'linear-gradient(135deg,#92400e,#d97706)';
+      navTiers.forEach(function (el) {
+        if (tierText) {
+          el.textContent = tierText;
+          el.style.background = tierBg;
+          el.hidden = false;
+        } else {
+          el.hidden = true;
+        }
+      });
+
+      var title = data && data.title ? data.title : null;
+      navTitles.forEach(function (el) {
+        if (title && title.name) {
+          el.textContent = (title.icon ? (title.icon + ' ') : '') + title.name;
+          el.style.background = title.bgStyle || '#f3e8ff';
+          el.style.color = title.textColor || '#6b21a8';
+          el.style.borderColor = title.borderColor || 'transparent';
+          el.classList.toggle('is-ssr', String(title.rarity || '').toUpperCase() === 'SSR');
+          el.classList.toggle('is-sr', String(title.rarity || '').toUpperCase() === 'SR');
+          el.hidden = false;
+        } else {
+          el.hidden = true;
+        }
+      });
+
+      var kc = Number(data && data.kingMarkCount) || 0;
+      cardKings.forEach(function (cardKing) {
+        if (kc > 0) {
+          cardKing.textContent = '👑 ×' + kc;
+          cardKing.hidden = false;
+        } else {
+          cardKing.hidden = true;
+        }
+      });
+    }
+
+    var userTrigger = document.getElementById('dtoj-nav-user-trigger');
+    if (userTrigger) {
+      ['mouseenter', 'focus', 'click'].forEach(function (evt) {
+        userTrigger.addEventListener(evt, function () {
+          if (lastDiamondData) setTimeout(function () { paintIdentity(lastDiamondData); }, 0);
+        });
+      });
+    }
+
+    function paint(data) {
+      if (!data || !data.loggedIn) {
+        numEl.textContent = '紫钻';
+        pill.setAttribute('title', '紫钻升级之路 · 登录开启刷题掉钻');
+        pill.setAttribute('aria-label', '紫钻升级之路');
+        return;
+      }
+      var bal = typeof data.balance === 'number' && isFinite(data.balance) ? Math.max(0, Math.floor(data.balance)) : 0;
+      numEl.textContent = String(bal);
+      var tierLabel = (data.tierName || '倔强青铜') + (data.subTier ? ' ' + data.subTier : '');
+      var tip = tierLabel + ' · 可用紫钻 ' + bal + ' · 本月 ' + (Number(data.seasonPoints) || 0) + ' 分';
+      if (data.focusLocked) tip += '（专注锁生效中）';
+      tip += ' · 点击进入紫钻升级之路';
+      pill.setAttribute('title', tip);
+      pill.setAttribute('aria-label', tip);
+      paintIdentity(data);
+    }
+
+    window.dtojDiamondNavSync = function (patch) {
+      try { sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
+      if (patch && typeof patch.balance === 'number' && ('frame' in patch || 'title' in patch)) {
+        paint(Object.assign({ loggedIn: true }, patch));
+      } else {
+        fetchFresh();
+      }
+    };
+    window.addEventListener('dtoj:diamond-updated', function (ev) {
+      window.dtojDiamondNavSync(ev && ev.detail ? ev.detail : null);
+    });
+
+    function fetchFresh() {
+      fetch(apiUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data: data, ts: Date.now() })); } catch (e) {}
+          paint(data);
+        })
+        .catch(function () {
+          if (numEl.textContent === '--') numEl.textContent = '紫钻';
+        });
+    }
+
+    var onDiamondPage = location.pathname.indexOf('/diamond') >= 0;
+    if (!onDiamondPage) {
+      try {
+        var raw = sessionStorage.getItem(CACHE_KEY);
+        if (raw) {
+          var cached = JSON.parse(raw);
+          if (cached && cached.data && (Date.now() - cached.ts) < TTL_MS) {
+            paint(cached.data);
+            return;
+          }
+        }
+      } catch (e) {}
+    }
+    fetchFresh();
   }());
 </script>

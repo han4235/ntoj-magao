@@ -420,10 +420,10 @@ export interface FlashcardSeriesRewardDef {
 }
 
 export const FLASHCARD_SERIES_REWARDS: readonly FlashcardSeriesRewardDef[] = [
-    { id: 'series_cpp', category: 'cpp', label: 'C++ 系列全集', diamonds: 50 },
-    { id: 'series_python', category: 'python', label: 'Python 系列全集', diamonds: 50 },
-    { id: 'series_scratch', category: 'scratch', label: 'Scratch 系列全集', diamonds: 50 },
-    { id: 'series_algo', category: 'algo', label: '经典算法系列全集', diamonds: 60 },
+    { id: 'series_cpp', category: 'cpp', label: '萌宠伙伴全集', diamonds: 50 },
+    { id: 'series_python', category: 'python', label: '思维机关全集', diamonds: 50 },
+    { id: 'series_scratch', category: 'scratch', label: '创意积木全集', diamonds: 50 },
+    { id: 'series_algo', category: 'algo', label: '经典算法全集', diamonds: 60 },
 ];
 
 export interface FlashcardShopGoalDef {

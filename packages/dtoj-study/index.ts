@@ -459,7 +459,7 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
                 langCountMap[card.languageTrack as 'cpp' | 'python' | 'scratch'] += 1;
             }
         }
-        const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
+        const allowedTracks = await getAllowedSubjectTracks(target.domainId, this.user);
         const visibleTrackList = allowedTracks.length ? allowedTracks : (['cpp', 'python', 'scratch'] as const);
         const languageFilterOptions = visibleTrackList.map((key) => ({
             key,

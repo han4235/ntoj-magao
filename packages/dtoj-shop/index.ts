@@ -208,6 +208,80 @@ function formatAwardView(a: ShopAwardDoc, tiers?: ShopTier[]) {
 
 const SHOP_PAGE_SIZE = 20;
 
+const SHOP_SUBCATEGORY_RULES: Record<string, { fallback: string; rules: Array<{ name: string; re: RegExp }> }> = {
+    外设数码: {
+        fallback: '其他数码',
+        rules: [
+            { name: '键盘鼠标', re: /(键盘|鼠标|键鼠|鼠标垫|键盘垫|机械轴|手托)/i },
+            { name: '耳机音箱', re: /(耳机|耳麦|音箱|音响|蓝牙耳|头戴|入耳|骨传导)/i },
+            { name: '护眼台灯', re: /(台灯|护眼灯|学习灯|屏幕挂灯|夜灯)/i },
+            { name: '穿戴手表', re: /(手表|手环|电子表|运动表|智能表)/i },
+            { name: '数码配件', re: /(u盘|优盘|充电宝|移动电源|计算器|支架|扩展坞|读卡器|存储卡|内存卡|数据线|充电器)/i },
+        ],
+    },
+    图书读物: {
+        fallback: '其他图书',
+        rules: [
+            { name: '名家经典', re: /(鲁迅|朝花夕拾|呐喊|彷徨|老舍|骆驼祥子|四世同堂|茶馆|巴金|家春秋|沈从文|边城|钱钟书|围城|城南旧事|呼兰河传|林海音|萧红|汪曾祺|朱自清|冰心|史铁生|我与地坛)/i },
+            { name: '现当代小说', re: /(路遥|平凡的世界|余华|活着|许三观|文城|曹文轩|草房子|青铜葵花|马伯庸|长安的荔枝|太白金星|两京十五日|李娟|我的阿勒泰|梁晓声|人世间|麦家|人生海海|莫言|贾平凹|东野圭吾)/i },
+            { name: '必读名著', re: /(四大名著|西游记|红楼梦|三国演义|水浒传|史记|古文观止|名著|红星照耀中国|红岩|钢铁是怎样炼成的|海底两万里|昆虫记|鲁滨逊|小王子|哈利波特|百年孤独|福尔摩斯|傲慢与偏见|简爱|老人与海|巴黎圣母院|悲惨世界|安徒生|格林童话|伊索寓言|必读)/i },
+            { name: '科幻漫画', re: /(三体|流浪地球|刘慈欣|科幻|漫画|半小时漫画|如果历史是一群喵|米小圈|绘本|动漫)/i },
+            { name: '杂志期刊', re: /(杂志|期刊|读者|意林|青年文摘|博物|好奇号|万物|少年文艺|环球科学)/i },
+            { name: '科普百科', re: /(科普|百科|十万个为什么|科学|地理|历史|自然|宇宙|物理|生物|探索|人文)/i },
+        ],
+    },
+    文具水杯: {
+        fallback: '其他文具',
+        rules: [
+            { name: '水杯水壶', re: /(保温杯|水杯|水壶|水具|吸管杯|塑料杯|玻璃杯|运动杯|吨吨桶)/i },
+            { name: '笔类文具', re: /(中性笔|钢笔|圆珠笔|铅笔|自动铅|荧光笔|水彩笔|马克笔|笔芯|修正带|橡皮|直尺|套尺|圆规)/i },
+            { name: '笔袋书包', re: /(笔袋|文具盒|铅笔盒|书包|双肩包|补习袋|文件袋)/i },
+            { name: '文具礼盒', re: /(文具礼盒|文具套装|开学大礼包|笔记本礼盒|手账礼盒|礼盒装|套装)/i },
+            { name: '桌面收纳', re: /(收纳|书立|支架|削笔机|卷笔刀|笔筒|笔记本|错题本|活页本|便签|便利贴)/i },
+        ],
+    },
+    益智潮玩: {
+        fallback: '其他潮玩',
+        rules: [
+            { name: '盲盒公仔', re: /(盲盒|公仔|手办|玩偶|毛绒|泡泡玛特|吉伊卡哇|蜡笔小新|三丽鸥|库洛米|美乐蒂|玉桂狗|帕恰狗|名创优品|宝可梦|蛋仔派对|摆件|挂件)/i },
+            { name: '积木拼装', re: /(乐高|积木|拼装|模型|高达|布鲁可|若客|我的世界|颗粒|拼图|3d立体)/i },
+            { name: '魔方益智', re: /(魔方|华容道|计客|数独|孔明锁|鲁班锁|九连环|棋|象棋|围棋|五子棋|国际象棋|益智)/i },
+            { name: '桌游卡牌', re: /(桌游|三国杀|卡游|卡牌|小马宝莉|奥特曼卡|狼人杀|UNO|大富翁|扑克)/i },
+            { name: '手账解压', re: /(捏捏乐|解压|咕卡|手账|手帐|贴纸|DIY|手工|史莱姆|泥|流沙)/i },
+        ],
+    },
+    运动户外: {
+        fallback: '其他运动',
+        rules: [
+            { name: '球类运动', re: /(篮球|足球|排球|羽毛球|乒乓球|网球|球拍|气筒|球袋)/i },
+            { name: '跳绳健身', re: /(跳绳|握力器|拉力器|弹力带|哑铃|健腹轮|俯卧撑|臂力器|健身|体考|中考)/i },
+            { name: '滑板户外', re: /(滑板|飞盘|风筝|轮滑|平衡车|帐篷|露营|登山|骑行|游泳|泳镜|泳帽|水壶)/i },
+            { name: '运动护具', re: /(护腕|护膝|护踝|护肘|护具|绷带|发带|运动毛巾|运动包|束口袋)/i },
+        ],
+    },
+    休闲零食: {
+        fallback: '其他零食',
+        rules: [
+            { name: '零食礼包', re: /(大礼包|礼盒|零食包|组合装|整箱|混合装|旺旺)/i },
+            { name: '膨化薯片', re: /(薯片|虾条|锅巴|爆米花|膨化|玉米片|妙脆角|浪味仙|咪咪|脆片)/i },
+            { name: '饼干糕点', re: /(饼干|曲奇|威化|肉松饼|面包|蛋糕|沙琪玛|蛋卷|凤梨酥|泡芙|吐司|小馒头|酥)/i },
+            { name: '坚果果干', re: /(坚果|瓜子|花生|核桃|腰果|巴旦木|开心果|夏威夷果|果干|芒果干|草莓干|冻干|葡萄干|山楂|海苔)/i },
+            { name: '肉干辣味', re: /(魔芋爽|辣条|卫龙|牛肉干|猪肉脯|鸡爪|鸭脖|豆干|素毛肚|烤肠|火腿肠|鱼豆腐|小鱼干|卤味)/i },
+            { name: '糖果果冻', re: /(巧克力|果冻|布丁|软糖|奶糖|棒棒糖|薄荷糖|口香糖|棉花糖|糖果)/i },
+        ],
+    },
+};
+
+function resolveShopSubCategory(category: string, title: string): string {
+    const cfg = SHOP_SUBCATEGORY_RULES[category];
+    if (!cfg) return '';
+    const text = String(title || '');
+    for (const rule of cfg.rules) {
+        if (rule.re.test(text)) return rule.name;
+    }
+    return cfg.fallback;
+}
+
 interface ShopDisplayItem {
     _id: string;
     title: string;
@@ -217,6 +291,7 @@ interface ShopDisplayItem {
     link: string;
     platform: string;
     category: string;
+    subCategory: string;
     pinned: boolean;
     isNew: boolean;
     createdMs: number;
@@ -244,6 +319,7 @@ function buildTierOrderedItems(
             link: showPriceInfo ? it.link : '',
             platform: it.platform,
             category: it.category,
+            subCategory: resolveShopSubCategory(it.category, it.title),
             pinned: it.pinned,
             isNew: createdMs > newCutoffMs,
             createdMs,
@@ -276,20 +352,42 @@ function filterAndPaginateTierItems(
     cat: string,
     page: number,
     pageSize = SHOP_PAGE_SIZE,
+    subCat = '',
 ) {
-    const matched: ShopDisplayItem[] = [];
+    const catMatched: ShopDisplayItem[] = [];
     if (!cat) {
         const seen = new Set<string>();
         for (const item of ordered) {
             if (item.dedupKey && seen.has(item.dedupKey)) continue;
             if (item.dedupKey) seen.add(item.dedupKey);
-            matched.push(item);
+            catMatched.push(item);
         }
     } else {
         for (const item of ordered) {
-            if (item.category === cat) matched.push(item);
+            if (item.category === cat) catMatched.push(item);
         }
     }
+
+    const subCategories: Array<{ name: string; count: number }> = [];
+    if (cat && SHOP_SUBCATEGORY_RULES[cat]) {
+        const counts = new Map<string, number>();
+        for (const item of catMatched) {
+            if (!item.subCategory) continue;
+            counts.set(item.subCategory, (counts.get(item.subCategory) || 0) + 1);
+        }
+        const cfg = SHOP_SUBCATEGORY_RULES[cat];
+        for (const r of cfg.rules) {
+            const c = counts.get(r.name) || 0;
+            if (c > 0) subCategories.push({ name: r.name, count: c });
+        }
+        const fbCount = counts.get(cfg.fallback) || 0;
+        if (fbCount > 0) subCategories.push({ name: cfg.fallback, count: fbCount });
+    }
+
+    const activeSubCat = (cat && subCat && subCategories.some((s) => s.name === subCat)) ? subCat : '';
+    const matched = activeSubCat
+        ? catMatched.filter((item) => item.subCategory === activeSubCat)
+        : catMatched;
 
     const safeSize = Math.min(Math.max(1, Math.floor(pageSize) || SHOP_PAGE_SIZE), 50);
     const total = matched.length;
@@ -299,6 +397,9 @@ function filterAndPaginateTierItems(
     return {
         items: matched.slice(startIdx, startIdx + safeSize),
         total,
+        catTotal: catMatched.length,
+        subCat: activeSubCat,
+        subCategories,
         page: currentPage,
         pageSize: safeSize,
         totalPages,
@@ -909,6 +1010,7 @@ class DtojShopItemsHandler extends DtojDataHandler {
         const query = (this.request.query || {}) as Record<string, unknown>;
         const tierId = clip(query.tierId, 32);
         const cat = clip(query.cat, 20);
+        const subCat = clip(query.subCat, 20);
         const page = Math.max(1, Math.floor(Number(query.page) || 1));
         const pageSize = Math.min(Math.max(1, Math.floor(Number(query.pageSize) || SHOP_PAGE_SIZE)), 50);
 
@@ -946,7 +1048,7 @@ class DtojShopItemsHandler extends DtojDataHandler {
 
         const newCutoffMs = Date.now() - 48 * 3600 * 1000;
         const { ordered, uniqueCount } = buildTierOrderedItems(tier, tierDocs, showPriceInfo, newCutoffMs);
-        const paged = filterAndPaginateTierItems(ordered, cat, page, pageSize);
+        const paged = filterAndPaginateTierItems(ordered, cat, page, pageSize, subCat);
 
         this.response.type = 'application/json';
         this.response.body = {
@@ -954,6 +1056,9 @@ class DtojShopItemsHandler extends DtojDataHandler {
             tierName: tier.name,
             rankEnd: tier.rankEnd,
             cat,
+            subCat: paged.subCat,
+            catTotal: paged.catTotal,
+            subCategories: paged.subCategories,
             page: paged.page,
             pageSize: paged.pageSize,
             total: paged.total,

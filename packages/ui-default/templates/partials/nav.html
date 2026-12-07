@@ -1041,9 +1041,16 @@
 <style>
   @keyframes dtoj-dm-spin-slow { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
   @keyframes dtoj-dm-spin-rev { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+  @keyframes dtoj-dm-pulse-kf { 0%, 100% { opacity: 0.85; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.1); } }
+  @keyframes dtoj-dm-glow-sr { 0%, 100% { filter: drop-shadow(0 0 5px rgba(168, 85, 247, 0.55)); } 50% { filter: drop-shadow(0 0 10px rgba(232, 121, 249, 0.88)); } }
+  @keyframes dtoj-dm-glow-ssr { 0%, 100% { filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.78)) drop-shadow(0 0 11px rgba(168, 85, 247, 0.58)); } 50% { filter: drop-shadow(0 0 11px rgba(254, 240, 138, 0.98)) drop-shadow(0 0 18px rgba(232, 121, 249, 0.88)); } }
   @keyframes dtoj-dm-shimmer { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.18); } }
-  .dtoj-dm-spin-slow { transform-origin: 50px 50px; animation: dtoj-dm-spin-slow 16s linear infinite; }
-  .dtoj-dm-spin-rev { transform-origin: 50px 50px; animation: dtoj-dm-spin-rev 22s linear infinite; }
+  @keyframes dtoj-dm-sheen { 0% { transform: translateX(-180%); } 55%, 100% { transform: translateX(320%); } }
+  .dtoj-dm-spin-slow { transform-origin: 50px 50px; animation: dtoj-dm-spin-slow 11s linear infinite; }
+  .dtoj-dm-spin-rev { transform-origin: 50px 50px; animation: dtoj-dm-spin-rev 15s linear infinite; }
+  .dtoj-dm-pulse { transform-box: fill-box; transform-origin: center; animation: dtoj-dm-pulse-kf 2s ease-in-out infinite; }
+  .dtoj-nav-frame-overlay.dtoj-dm-frame-sr { animation: dtoj-dm-glow-sr 3s ease-in-out infinite; }
+  .dtoj-nav-frame-overlay.dtoj-dm-frame-ssr { animation: dtoj-dm-glow-ssr 2.6s ease-in-out infinite; }
   .nav .nav__item.dtoj-nav-user-pill {
     display: inline-flex !important;
     align-items: center;
@@ -1075,9 +1082,9 @@
   }
   .dtoj-nav-frame-overlay {
     position: absolute;
-    inset: -16%;
-    width: 132%;
-    height: 132%;
+    inset: -20%;
+    width: 140%;
+    height: 140%;
     pointer-events: none;
     z-index: 2;
     display: flex;
@@ -1108,10 +1115,12 @@
   .dtoj-nav-title-chip[hidden],
   .dtoj-nav-king-chip[hidden] { display: none !important; }
   .dtoj-nav-title-chip {
+    position: relative;
+    overflow: hidden;
     display: inline-flex;
     align-items: center;
     gap: 2px;
-    padding: 1px 7px;
+    padding: 1px 8px;
     border-radius: 999px;
     font-size: 11px;
     font-weight: 700;
@@ -1119,7 +1128,10 @@
     border: 1px solid transparent;
     white-space: nowrap;
   }
-  .dtoj-nav-title-chip.is-ssr { box-shadow: 0 0 8px rgba(251, 191, 36, 0.45); animation: dtoj-dm-shimmer 3.2s ease-in-out infinite; }
+  .dtoj-nav-title-chip.is-sr { box-shadow: 0 2px 8px rgba(147, 51, 234, 0.38); font-weight: 800; }
+  .dtoj-nav-title-chip.is-sr::after { content: ''; position: absolute; inset: 0; width: 45%; background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.45) 50%, transparent 100%); transform: translateX(-160%); animation: dtoj-dm-sheen 3.6s ease-in-out infinite; pointer-events: none; }
+  .dtoj-nav-title-chip.is-ssr { font-weight: 900; border-width: 1.5px; box-shadow: 0 0 10px rgba(251, 191, 36, 0.65), 0 1px 10px rgba(168, 85, 247, 0.55); animation: dtoj-dm-shimmer 2.4s ease-in-out infinite; text-shadow: 0 1px 2px rgba(15, 23, 42, 0.45); }
+  .dtoj-nav-title-chip.is-ssr::after { content: ''; position: absolute; inset: 0; width: 55%; background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.75) 48%, rgba(254,240,138,0.6) 58%, transparent 100%); transform: translateX(-160%); animation: dtoj-dm-sheen 2.2s ease-in-out infinite; pointer-events: none; }
   .dtoj-nav-king-chip {
     display: inline-flex;
     align-items: center;
@@ -1256,6 +1268,7 @@
           el.style.color = title.textColor || '#6b21a8';
           el.style.borderColor = title.borderColor || 'transparent';
           el.classList.toggle('is-ssr', String(title.rarity || '').toUpperCase() === 'SSR');
+          el.classList.toggle('is-sr', String(title.rarity || '').toUpperCase() === 'SR');
           el.hidden = false;
         } else {
           el.hidden = true;

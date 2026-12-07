@@ -217,9 +217,15 @@
                 <h2 class="dtoj-dm-section-title">✨ 我的炫彩装扮衣橱</h2>
                 <p class="dtoj-dm-section-sub">通过紫钻盲盒与小游戏收集，点击一键穿戴或卸下。</p>
               </div>
-              <div class="dtoj-dm-subtabs" style="margin-bottom:0;">
+              <div class="dtoj-dm-subtabs" style="margin-bottom:0;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="dtoj-dm-pill-btn is-active js-dm-wardrobe-sub" data-sub="frame">🖼️ 头像框</button>
                 <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-sub" data-sub="title">🏷️ 个性称号</button>
+                <span style="width:1px;height:20px;background:#e2e8f0;align-self:center;margin:0 2px;" aria-hidden="true"></span>
+                <button type="button" class="dtoj-dm-pill-btn is-active js-dm-wardrobe-rarity" data-rarity="ALL">全部</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="SSR">👑 SSR传说</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="SR">⚡ SR史诗</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="R">💎 R稀有</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="N">N普通</button>
               </div>
             </div>
             <div class="dtoj-dm-item-grid" id="dm-wardrobe-grid"></div>
@@ -393,6 +399,7 @@
     activeMainTab: 'games',
     activeGameTab: 'box',
     wardrobeSub: 'frame',
+    wardrobeRarity: 'ALL',
     tryOnFrameId: null,
     tryOnTitleId: null,
     cardRarity: 'ALL',
@@ -496,7 +503,9 @@
 
   function renderTitlePillHtml(t) {
     if (!t) return '';
-    var rCls = t.rarity === 'SSR' ? ' dtoj-dm-rarity-ssr' : (t.rarity === 'SR' ? ' dtoj-dm-rarity-sr' : '');
+    var rCls = t.rarity === 'SSR'
+      ? ' dtoj-dm-rarity-ssr'
+      : (t.rarity === 'SR' ? ' dtoj-dm-rarity-sr' : (t.rarity === 'R' ? ' dtoj-dm-rarity-r' : ''));
     var style = 'background:' + escapeHtml(t.bgStyle || '#f3e8ff')
       + ';color:' + escapeHtml(t.textColor || '#581c87')
       + ';border-color:' + escapeHtml(t.borderColor || '#d8b4fe') + ';';
@@ -760,12 +769,18 @@
         : '穿戴的炫彩头像框、个性称号与当前段位徽章会在<strong>首页、个人主页与实力榜</strong>实时同步展示！未解锁装扮也支持本页试戴预览。';
     }
 
-    var list = state.wardrobeSub === 'title' ? titles : frames;
+    var RARITY_ORDER_MAP = { SSR: 4, SR: 3, R: 2, N: 1 };
+    var rawList = state.wardrobeSub === 'title' ? titles : frames;
+    var list = rawList.filter(function (it) {
+      return state.wardrobeRarity === 'ALL' || it.rarity === state.wardrobeRarity;
+    }).slice().sort(function (a, b) {
+      return (RARITY_ORDER_MAP[b.rarity] || 0) - (RARITY_ORDER_MAP[a.rarity] || 0);
+    });
     var activeTryId = state.wardrobeSub === 'title' ? state.tryOnTitleId : state.tryOnFrameId;
     var grid = $('#dm-wardrobe-grid');
     if (!grid) return;
     if (!list.length) {
-      grid.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">暂无装扮目录数据。</div>';
+      grid.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">当前稀有度筛选下暂无装扮。</div>';
       return;
     }
 
@@ -775,9 +790,13 @@
       var equipped = Boolean(item.equipped);
       var tryingThis = activeTryId === item.id;
       var rarity = item.rarity || 'N';
+      var rarityLower = String(rarity).toLowerCase();
       var artHtml = state.wardrobeSub === 'frame'
-        ? ('<div class="' + escapeHtml(item.cssClass || '') + '" style="width:76px;height:76px;display:flex;align-items:center;justify-content:center;">' + (item.svgMarkup || '') + '</div>')
-        : renderTitlePillHtml(item);
+        ? ('<div class="' + escapeHtml(item.cssClass || '') + '" style="width:94px;height:94px;display:flex;align-items:center;justify-content:center;position:relative;">'
+          + '<span style="position:absolute;width:62px;height:62px;border-radius:50%;background:' + (rarity === 'SSR' ? 'radial-gradient(circle,#312e81,#0f172a)' : (rarity === 'SR' ? 'radial-gradient(circle,#f5f3ff,#ddd6fe)' : '#f1f5f9')) + ';border:1px solid rgba(255,255,255,0.22);"></span>'
+          + '<span style="position:relative;z-index:2;width:88px;height:88px;display:flex;align-items:center;justify-content:center;">' + (item.svgMarkup || '') + '</span>'
+          + '</div>')
+        : ('<div style="transform:scale(1.16);transform-origin:center;">' + renderTitlePillHtml(item) + '</div>');
 
       var actHtml = '';
       if (!LOGGED_IN) {
@@ -791,7 +810,7 @@
       } else if (!canEquip) {
         actHtml = '<div style="display:flex;flex-direction:column;gap:5px;width:100%;">'
           + '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-tryon" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="width:100%;">' + (tryingThis ? '取消试戴预览' : '👀 试戴预览') + '</button>'
-          + '<div style="font-size:11px;color:#94a3b8;text-align:center;">🔒 盲盒 / 小游戏解锁后可保存</div>'
+          + '<div class="dtoj-dm-item-lock-tip">🔒 盲盒 / 小游戏解锁后可保存</div>'
           + '</div>';
       } else if (equipped) {
         actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-equip" data-kind="' + state.wardrobeSub + '" data-item-id="" style="width:100%;">已穿戴 · 点击卸下</button>';
@@ -800,18 +819,18 @@
       }
 
       var statusTag = equipped
-        ? '<span style="font-size:11px;font-weight:800;color:var(--dm-purple);">穿戴中</span>'
+        ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#fde047' : 'var(--dm-purple)') + ';">穿戴中</span>'
         : (tryingThis
-          ? '<span style="font-size:11px;font-weight:800;color:#7e22ce;">试戴中</span>'
+          ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#f5d0fe' : '#7e22ce') + ';">试戴中</span>'
           : (owned
-            ? '<span style="font-size:11px;font-weight:700;color:#059669;">已拥有</span>'
+            ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#6ee7b7' : '#059669') + ';">已拥有</span>'
             : (IS_STAFF
-              ? '<span style="font-size:11px;font-weight:700;color:#7c3aed;">教研全开放</span>'
-              : '<span style="font-size:11px;color:#94a3b8;">未解锁</span>')));
+              ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#7c3aed') + ';">教研全开放</span>'
+              : '<span style="font-size:11px;color:' + (rarity === 'SSR' ? 'rgba(255,255,255,0.68)' : '#94a3b8') + ';">未解锁</span>')));
 
-      return '<article class="dtoj-dm-item-card' + ((equipped || tryingThis) ? ' is-equipped' : '') + (canEquip ? '' : ' is-locked') + '">'
+      return '<article class="dtoj-dm-item-card dtoj-dm-item-card--' + escapeHtml(rarityLower) + ((equipped || tryingThis) ? ' is-equipped' : '') + (canEquip ? '' : ' is-locked') + '">'
         + '<div class="dtoj-dm-item-card__head">'
-        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + (item.animated ? ' · 动态' : '') + '</span>'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + (rarity === 'SSR' ? ' · 传说动态' : (item.animated ? ' · 史诗动态' : '')) + '</span>'
         + statusTag
         + '</div>'
         + '<div class="dtoj-dm-item-card__art">' + artHtml + '</div>'
@@ -1527,14 +1546,19 @@
     });
   }
 
-  // 衣橱子分类与穿戴
+  // 衣橱子分类、稀有度筛选与穿戴
   $$('.js-dm-wardrobe-sub').forEach(function (btn) {
     btn.addEventListener('click', function () {
       state.wardrobeSub = btn.getAttribute('data-sub') || 'frame';
       $$('.js-dm-wardrobe-sub').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
-      var s = state.data.summary || null;
-      var tier = (s && s.tier) || { tierName: '倔强青铜', fullName: '倔强青铜 III', bgGradient: 'linear-gradient(135deg,#92400e,#d97706)' };
-      renderWardrobe(s, state.data.catalog || {}, tier);
+      rerenderWardrobeOnly();
+    });
+  });
+  $$('.js-dm-wardrobe-rarity').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.wardrobeRarity = btn.getAttribute('data-rarity') || 'ALL';
+      $$('.js-dm-wardrobe-rarity').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      rerenderWardrobeOnly();
     });
   });
 

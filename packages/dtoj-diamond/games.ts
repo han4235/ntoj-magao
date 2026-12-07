@@ -282,7 +282,34 @@ function pickCatalogItemForPool(
     ownedIds: ReadonlySet<string>,
     allowedKinds?: ReadonlySet<'frame' | 'title' | 'card'>,
 ): DiamondCatalogItem {
-    const byKind = DIAMOND_ALL_ITEMS.filter((it) => !allowedKinds || allowedKinds.has(it.kind));
+    // 盲盒全品类抽取时先按固定品类权重（50% 闪卡 / 25% 头像框 / 25% 称号）决定品类，
+    // 确保扩充大量炫酷装扮后绝不稀释闪卡收集速度与神秘商店预算模型。
+    let effectiveKinds = allowedKinds;
+    if (!effectiveKinds || effectiveKinds.size > 1) {
+        const candidates: Array<{ kind: 'card' | 'frame' | 'title'; weight: number }> = [
+            { kind: 'card', weight: 50 },
+            { kind: 'frame', weight: 25 },
+            { kind: 'title', weight: 25 },
+        ].filter((c) => {
+            if (effectiveKinds && !effectiveKinds.has(c.kind)) return false;
+            return DIAMOND_ALL_ITEMS.some((it) => it.kind === c.kind && it.rarity === rarity);
+        });
+        if (candidates.length > 1) {
+            const sumW = candidates.reduce((s, c) => s + c.weight, 0);
+            let roll = randomInt(0, sumW);
+            let pickedKind = candidates[0].kind;
+            for (const c of candidates) {
+                roll -= c.weight;
+                if (roll < 0) {
+                    pickedKind = c.kind;
+                    break;
+                }
+            }
+            effectiveKinds = new Set([pickedKind]);
+        }
+    }
+
+    const byKind = DIAMOND_ALL_ITEMS.filter((it) => !effectiveKinds || effectiveKinds.has(it.kind));
     const tierAllowed = byKind.filter(
         (it) => it.rarity === rarity && (!it.minTier || isTierAtLeast(effectiveTierId, it.minTier)),
     );

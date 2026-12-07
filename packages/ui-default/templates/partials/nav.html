@@ -697,11 +697,6 @@
             </a>
           </li>
           <li class="menu__item">
-            <a href="{{ url('home_messages') }}" class="menu__link">
-              <span class="icon icon-comment--multiple"></span> {{ _('home_messages') }}
-            </a>
-          </li>
-          <li class="menu__item">
             <a href="{{ _diamondBase }}" class="menu__link">
               <span class="icon icon-star"></span> 紫钻升级之路
             </a>
@@ -777,13 +772,6 @@
               <span class="icon icon-web"></span> {{ _('My Domains') }}
             </a>
           </li>
-          {% if handler.user.hasPriv(PRIV.PRIV_CREATE_FILE) %}
-            <li class="menu__item">
-              <a href="{{ url('home_files') }}" class="menu__link">
-                <span class="icon icon-file"></span> {{ _('My Files') }}
-              </a>
-            </li>
-          {% endif %}
           {% if ui.getNodes('UserDropdown').length %}
             <li class="menu__seperator"></li>
             {%- for item in ui.getNodes('UserDropdown') -%} {% if item.checker(handler) %}

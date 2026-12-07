@@ -3,7 +3,7 @@ import {
 } from 'hydrooj';
 import {
     DtojDataHandler, DtojPageHandler, buildRatingView, dropEarlierRoutes, getProblemRatingSummaries,
-    latestSolvedProblem, myPendingHomework, parseObjectiveProblemConfig, queryString, recommendProblems,
+    myPendingHomework, parseObjectiveProblemConfig, queryString,
 } from 'dtoj-ui';
 import { wikiGroups } from 'dtoj-wiki';
 import {
@@ -62,14 +62,6 @@ class DtojHomeHandler extends DtojPageHandler {
         const cal = checkinCalendar(zone);
         const uid = guest ? 0 : Number(u._id) || 0;
         const pending = guest ? [] : await myPendingHomework(domainId, uid);
-        const recommends = uid && this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
-            ? await recommendProblems({
-                domainId,
-                uid,
-                anchor: await latestSolvedProblem(domainId, uid),
-                surface: 'home',
-            })
-            : { fresh: [], review: [] };
         const hwPending = pending.map((tdoc) => ({
             title: String(tdoc.title || ''),
             deadline: moment(tdoc.penaltySince).tz(zone).format('MM-DD HH:mm'),
@@ -103,16 +95,6 @@ class DtojHomeHandler extends DtojPageHandler {
             diamondCollectionUrl: `${diamondBase}#collection`,
             diamondCardsUrl: `${diamondBase}#cards`,
             hwPending,
-            recommends: {
-                fresh: recommends.fresh.map((item) => ({
-                    ...item,
-                    url: this.url('problem_detail', { pid: item.slug || item.docId }),
-                })),
-                review: recommends.review.map((item) => ({
-                    ...item,
-                    url: this.url('problem_detail', { pid: item.slug || item.docId }),
-                })),
-            },
             checkinUid: uid,
             checkinDayKey: cal.dayKey,
             checkinCalendar: cal,

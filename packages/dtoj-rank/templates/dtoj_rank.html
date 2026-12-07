@@ -474,11 +474,11 @@
           </div>
           <div class="dtoj-rank__guide-card">
             <h2>3. 题目实力 RP 折算与防刷水题机制（免疫题库扩容）</h2>
-            <p>为让总榜与 GESP 水平估分长期准确、<strong>无论题库扩到多少题都不膨胀</strong>，系统将所有有效题目按<strong>单题基础分从高到低排序</strong>，以衰减因子 <code>0.98</code> 逐题加权求和：<code>题目实力 RP = Σ sᵢ × 0.98ⁱ</code>（等比级数数学上界严格为 <code>50 × 单题分</code>）：</p>
+            <p>为让总榜与 GESP 水平估分长期准确、<strong>无论题库扩到多少题都不膨胀</strong>，系统将有效题目分为<strong>中高阶题</strong>（普及− / 普及/提高− 及以上 / G3+ 理论卷）与<strong>低阶入门题</strong>（所有入门题与 G1~G2 理论卷），分别降序衰减求和：<code>题目实力 RP = H + L × e^(-H/18)</code>，其中 <code>H = Σ hᵢ × 0.98ⁱ</code>、<code>L = Σ lⱼ × 0.92ʲ</code>：</p>
             <ul>
-              <li><strong>单刷低级水题永远无法跨级</strong>：哪怕刷穿全站所有题目，纯刷 G1 入门（<code>0.6</code>）严格 <code>&lt; 30</code>、纯刷普及−（<code>2.0</code>）严格 <code>&lt; 100</code>、纯刷普及/提高−（<code>3.0</code>）严格 <code>&lt; 150</code>、纯刷普及+/提高（<code>4.0</code>）严格 <code>&lt; 200</code>。</li>
-              <li><strong>攻克难题立刻大幅涨分、绝不被水题挤占</strong>：新 AC 一道更高难度的题会直接排到队列最前面拿满权重，不会受到之前刷过多少入门题的拖累；反之高段位同学回头刷入门水题权重极低。</li>
-              <li><strong>跳级不吃亏 &amp; 严格单调递增</strong>：直接做高难度题从第 1 位满权起算；每新 AC 任何一道题总分都严格递增。</li>
+              <li><strong>单刷低阶入门题严格封顶、无法跨级</strong>：纯刷 G1 入门（<code>0.6</code>）严格 <code>&lt; 7.5</code>、纯刷全部入门题严格 <code>&lt; 15</code>；中高阶题保持 <code>0.98ⁱ</code> 衰减（普及− 严格 <code>&lt; 100</code>、普及/提高− 严格 <code>&lt; 150</code>、普及+/提高 严格 <code>&lt; 200</code>）。</li>
+              <li><strong>高分段回头刷入门水题几乎不涨分</strong>：随着中高阶实力分 <code>H</code> 升高，低阶入门题会按 <code>e^(-H/18)</code> 平滑折减——例如 <code>H ≈ 90</code> 的前排同学再刷 50 道入门题仅增约 <code>+0.05</code> 分，真正比拼中高阶解题实力；而新手（<code>H = 0</code>）前 20 道入门题仍完整计分。</li>
+              <li><strong>跳级不吃亏 &amp; 严格单调递增</strong>：因低阶上限 <code>15 &lt; 18</code>，公式在数学上严格单调不降，每新 AC 任何一道题总分都绝不倒扣。</li>
               <li><strong>商城冲刺榜走独立「月度活跃分」</strong>：每月 1 日从 <code>0</code> 起跑，按四车道满额线（G1 入门单月前 30 题 1:1，普及− / 理论卷 / d3+ 各自独立不挤占）统计当月有效刷题量，老学员绝不因历史积累多而在月榜吃亏。</li>
             </ul>
             <h2 style="margin-top: 14px;">4. 乐叮岛闯关与计分比赛</h2>
@@ -567,7 +567,7 @@
                     <tr><td>CSP-S 一等奖</td><td class="num">235 ~ 275+</td><td class="num">300 ~ 380+</td></tr>
                   </tbody>
                 </table>
-                <p style="margin-top: 8px; font-size: 12px;">注：按降序指数加权（<code>0.98ⁱ</code>）计算，各难度均有严格数学上限（G1 入门 &lt; 30、普及− &lt; 100、普及/提高− &lt; 150），无论题库如何扩容估分均不膨胀；建议高段位结合计分模拟赛检验实战上限。</p>
+                <p style="margin-top: 8px; font-size: 12px;">注：中高阶题按 <code>0.98ⁱ</code> 降序加权（普及− &lt; 100、普及/提高− &lt; 150），低阶入门题（<code>d1</code> 及 G1~G2 客观卷）按 <code>0.92ʲ × e^(-H/18)</code> 收窄（G1 入门 &lt; 7.5、全入门 &lt; 15），无论题库如何扩容估分均不膨胀；建议高段位结合计分模拟赛检验实战上限。</p>
               </div>
             </div>
           </div>

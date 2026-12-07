@@ -4,8 +4,8 @@ import {
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
 import {
-    calcJoycodeStrengthRp, calcProblemEntryRaw, calcProblemStrengthRpFromScores,
-    formatRpChange, ProblemRpEntry, roundRpChange,
+    calcJoycodeStrengthRp, calcProblemEntryRaw, calcProblemStrengthRpFromEntries,
+    formatRpChange, isLowTierStrengthProblem, ProblemRpEntry, ProblemStrengthEntry, roundRpChange,
 } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 import { getUserDiamondBadgesBatch, type UserDiamondBadge } from '../dtoj-diamond/store';
@@ -102,17 +102,23 @@ async function computeHistoricalProblemRp(
         if (sc > 0) currentStatusScore.set(`${st.uid}:${st.docId}`, sc);
     }
 
-    const scores7 = new Map<number, Map<number, number>>();
-    const scores30 = new Map<number, Map<number, number>>();
-    const setHistScore = (map: Map<number, Map<number, number>>, uid: number, pid: number, entryRaw: number) => {
+    const scores7 = new Map<number, Map<number, ProblemStrengthEntry>>();
+    const scores30 = new Map<number, Map<number, ProblemStrengthEntry>>();
+    const setHistScore = (
+        map: Map<number, Map<number, ProblemStrengthEntry>>,
+        uid: number,
+        pid: number,
+        entryRaw: number,
+        isLowTier: boolean,
+    ) => {
         if (entryRaw <= 0) return;
         let pidMap = map.get(uid);
         if (!pidMap) {
-            pidMap = new Map<number, number>();
+            pidMap = new Map<number, ProblemStrengthEntry>();
             map.set(uid, pidMap);
         }
-        const prev = pidMap.get(pid) || 0;
-        if (entryRaw > prev) pidMap.set(pid, entryRaw);
+        const prev = pidMap.get(pid)?.score || 0;
+        if (entryRaw > prev) pidMap.set(pid, { score: entryRaw, isLowTier });
     };
     for (const row of rows) {
         const uid = row._id.uid;
@@ -123,8 +129,9 @@ async function computeHistoricalProblemRp(
         if (cap <= 0) continue;
         const s7 = Math.min(row.score7, cap);
         const s30 = Math.min(row.score30, cap);
-        if (s7 > 0) setHistScore(scores7, uid, row._id.pid, calcProblemEntryRaw(pdoc, s7));
-        if (s30 > 0) setHistScore(scores30, uid, row._id.pid, calcProblemEntryRaw(pdoc, s30));
+        const isLowTier = isLowTierStrengthProblem(pdoc);
+        if (s7 > 0) setHistScore(scores7, uid, row._id.pid, calcProblemEntryRaw(pdoc, s7), isLowTier);
+        if (s30 > 0) setHistScore(scores30, uid, row._id.pid, calcProblemEntryRaw(pdoc, s30), isLowTier);
     }
     for (const row of scratchRows) {
         const uid = row._id.uid;
@@ -132,11 +139,12 @@ async function computeHistoricalProblemRp(
         if (!pdoc || pdoc.owner === uid) continue;
         const fullRaw = calcProblemEntryRaw(pdoc, 100);
         if (fullRaw <= 0) continue;
-        if (row.has7 > 0) setHistScore(scores7, uid, row._id.pid, fullRaw);
-        if (row.has30 > 0) setHistScore(scores30, uid, row._id.pid, fullRaw);
+        const isLowTier = isLowTierStrengthProblem(pdoc);
+        if (row.has7 > 0) setHistScore(scores7, uid, row._id.pid, fullRaw, isLowTier);
+        if (row.has30 > 0) setHistScore(scores30, uid, row._id.pid, fullRaw, isLowTier);
     }
-    for (const [uid, pidMap] of scores7) problem7.set(uid, calcProblemStrengthRpFromScores(pidMap.values()));
-    for (const [uid, pidMap] of scores30) problem30.set(uid, calcProblemStrengthRpFromScores(pidMap.values()));
+    for (const [uid, pidMap] of scores7) problem7.set(uid, calcProblemStrengthRpFromEntries(pidMap.values()));
+    for (const [uid, pidMap] of scores30) problem30.set(uid, calcProblemStrengthRpFromEntries(pidMap.values()));
     return { problem7, problem30 };
 }
 

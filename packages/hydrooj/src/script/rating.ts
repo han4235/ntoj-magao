@@ -11,9 +11,11 @@ import {
     calcCombinedProblemStrengthRp,
     calcProblemEntryRaw,
     calcProblemRpFromRaw,
-    calcProblemStrengthRpFromScores,
+    calcProblemStrengthRpFromEntries,
     getProblemWeight,
+    isLowTierStrengthProblem,
     ProblemRpEntry,
+    ProblemStrengthEntry,
     sumRpInfo,
 } from '../lib/rpMath';
 import { Logger } from '../logger';
@@ -56,19 +58,20 @@ export const RpTypes: Record<string, RpDef> = {
             }).toArray();
             if (problems.length) await report({ message: `Found ${problems.length} problems in ${domainIds[0]}` });
             const standardScored = new Map<string, number>();
-            // 按 uid -> (domainId:docId -> 单题基础分) 去重合并标准题与 Scratch 作品题，随后走轨道一降序 0.98^i 加权
-            const userProblemScores = new Map<number, Map<string, number>>();
-            const setUserProblemScore = (uid: number, key: string, entryRaw: number) => {
+            // 按 uid -> (domainId:docId -> {score, isLowTier}) 去重合并标准题与 Scratch 作品题，随后走轨道一分层衰减加权
+            const userProblemScores = new Map<number, Map<string, ProblemStrengthEntry>>();
+            const setUserProblemScore = (uid: number, key: string, entryRaw: number, isLowTier: boolean) => {
                 if (entryRaw <= 0) return;
                 let pidMap = userProblemScores.get(uid);
                 if (!pidMap) {
-                    pidMap = new Map<string, number>();
+                    pidMap = new Map<string, ProblemStrengthEntry>();
                     userProblemScores.set(uid, pidMap);
                 }
-                const prev = pidMap.get(key) || 0;
-                if (entryRaw > prev) pidMap.set(key, entryRaw);
+                const prev = pidMap.get(key)?.score || 0;
+                if (entryRaw > prev) pidMap.set(key, { score: entryRaw, isLowTier });
             };
             for (const pdoc of problems) {
+                const isLowTier = isLowTierStrengthProblem(pdoc);
                 const cursor = problem.getMultiStatus(
                     pdoc.domainId,
                     {
@@ -83,7 +86,7 @@ export const RpTypes: Record<string, RpDef> = {
                     const effective = min(psdoc.score, 100);
                     const entryRaw = calcProblemEntryRaw(pdoc, effective);
                     const key = `${pdoc.domainId}:${pdoc.docId}`;
-                    if (entryRaw > 0) setUserProblemScore(psdoc.uid, key, entryRaw);
+                    if (entryRaw > 0) setUserProblemScore(psdoc.uid, key, entryRaw, isLowTier);
                     standardScored.set(`${pdoc.domainId}:${psdoc.uid}:${pdoc.docId}`, effective);
                 }
             }
@@ -114,11 +117,11 @@ export const RpTypes: Record<string, RpDef> = {
                     const prevScore = standardScored.get(`${did}:${uid}:${pid}`) || 0;
                     if (prevScore >= 100) continue;
                     const fullRaw = calcProblemEntryRaw(pdoc, 100);
-                    if (fullRaw > 0) setUserProblemScore(uid, `${did}:${pid}`, fullRaw);
+                    if (fullRaw > 0) setUserProblemScore(uid, `${did}:${pid}`, fullRaw, isLowTierStrengthProblem(pdoc));
                 }
             }
             for (const [uid, pidMap] of userProblemScores) {
-                udict[uid] = calcProblemStrengthRpFromScores(pidMap.values());
+                udict[uid] = calcProblemStrengthRpFromEntries(pidMap.values());
             }
         },
         hidden: false,

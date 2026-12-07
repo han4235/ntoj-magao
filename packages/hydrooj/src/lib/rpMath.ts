@@ -452,27 +452,70 @@ export function calcCombinedProblemRaw(
     return sumTier(b.d1) + sumTier(b.d2) + sumTier(b.obj) + b.d3p;
 }
 
-/** 轨道一（实力 RP）：题目按单题基础分降序的指数衰减因子（Σ s_i · 0.98^i，等比级数上界 50·s，终身免疫题库扩容） */
+/** 轨道一（实力 RP）：中高阶题（d2/d3+/G3+客观卷）按单题基础分降序的指数衰减因子（Σ h_i · 0.98^i） */
 export const PROBLEM_STRENGTH_DECAY_FACTOR = 0.98;
+/** 轨道一（实力 RP）：低阶入门题（所有 d1 及 G1~G2 客观卷）专属更快衰减因子（Σ l_j · 0.92^j，绝对上界 15） */
+export const PROBLEM_STRENGTH_LOW_DECAY_FACTOR = 0.92;
+/** 轨道一（实力 RP）：低阶入门题随中高阶实力 RP (H) 折减的尺度参数（乘 e^{-H/18}；因 18 > L_max=15，数学严格单调不降） */
+export const PROBLEM_STRENGTH_LOW_DAMPING_SCALE = 18;
 /** 乐叮岛闯关分计入总实力 RP 的柔和折算参数：≤4 1:1 计入，超出后按 4 + 8*(1 - e^{-(x-4)/8}) 柔和封顶 12 */
 export const JOYCODE_STRENGTH_FULL = 4;
 export const JOYCODE_STRENGTH_CAP = 12;
 
-/** 按单题基础分从高到低排序并以 0.98^i 指数衰减求和，计算轨道一「题目实力 RP」。 */
+export interface ProblemStrengthEntry {
+    score: number;
+    isLowTier?: boolean;
+}
+
+/** 判定题目是否属于轨道一「低阶入门题」：所有 d1（含 Scratch 启蒙）及 G1~G2 客观理论卷。 */
+export function isLowTierStrengthProblem(pdoc: ProblemRpEntry): boolean {
+    const lane = resolveProblemRpLane(pdoc);
+    if (lane === 'd1') return true;
+    if (lane === 'obj') return resolveProblemRpBucket(pdoc) <= 2;
+    return false;
+}
+
+function sumDescendingDecay(scores: number[], decay: number): number {
+    if (!scores.length) return 0;
+    scores.sort((a, b) => b - a);
+    let sum = 0;
+    let weight = 1;
+    for (const value of scores) {
+        sum += value * weight;
+        weight *= decay;
+    }
+    return sum;
+}
+
+/**
+ * 计算轨道一「题目实力 RP」：
+ * - 中高阶题（d2 / d3+ / G3+ 客观卷）：H = Σ h_i · 0.98^i（保护前排靠难题获得的绝对分）；
+ * - 低阶入门题（所有 d1 + G1~G2 客观卷）：L = Σ l_j · 0.92^j，随高阶实力分折减为 L · e^{-H / 18}；
+ * - 数学保证：因 L_max = 1.2 / (1 - 0.92) = 15 < 18，对任意合法题集严格单调不降。
+ */
+export function calcProblemStrengthRpFromEntries(entries: Iterable<ProblemStrengthEntry>): number {
+    const highScores: number[] = [];
+    const lowScores: number[] = [];
+    for (const entry of entries) {
+        const raw = Number(entry?.score);
+        if (!Number.isFinite(raw) || raw <= 0) continue;
+        if (entry.isLowTier) lowScores.push(raw);
+        else highScores.push(raw);
+    }
+    const highRp = sumDescendingDecay(highScores, PROBLEM_STRENGTH_DECAY_FACTOR);
+    if (!lowScores.length) return highRp;
+    const lowBase = sumDescendingDecay(lowScores, PROBLEM_STRENGTH_LOW_DECAY_FACTOR);
+    const lowRp = lowBase * Math.exp(-highRp / PROBLEM_STRENGTH_LOW_DAMPING_SCALE);
+    return highRp + lowRp;
+}
+
+/** 按单题基础分从高到低排序并以 0.98^i 指数衰减求和，计算轨道一「题目实力 RP」（纯数值兼容入口）。 */
 export function calcProblemStrengthRpFromScores(scores: Iterable<number>): number {
     const valid: number[] = [];
     for (const raw of scores) {
         if (Number.isFinite(raw) && raw > 0) valid.push(raw);
     }
-    if (!valid.length) return 0;
-    valid.sort((a, b) => b - a);
-    let sum = 0;
-    let weight = 1;
-    for (const value of valid) {
-        sum += value * weight;
-        weight *= PROBLEM_STRENGTH_DECAY_FACTOR;
-    }
-    return sum;
+    return sumDescendingDecay(valid, PROBLEM_STRENGTH_DECAY_FACTOR);
 }
 
 /** 将乐叮岛原始闯关分柔和折算为计入总实力 RP 的分值（≤4 1:1，超出按柔和封顶渐近逼近 12；商城月度活跃分仍 100% 全额计入）。 */
@@ -491,7 +534,7 @@ export function calcCombinedProblemStrengthRp(
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
 ): number {
     const pids = new Set<number>([...standardScores.keys(), ...approvedScratchPids]);
-    const scores: number[] = [];
+    const entries: ProblemStrengthEntry[] = [];
     for (const pid of pids) {
         const pdoc = problemMap.get(pid);
         if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
@@ -501,9 +544,9 @@ export function calcCombinedProblemStrengthRp(
         const effectiveScore = max(fromStandard, fromScratch);
         if (effectiveScore <= 0) continue;
         const entryRaw = calcProblemEntryRaw(pdoc, effectiveScore);
-        if (entryRaw > 0) scores.push(entryRaw);
+        if (entryRaw > 0) entries.push({ score: entryRaw, isLowTier: isLowTierStrengthProblem(pdoc) });
     }
-    return calcProblemStrengthRpFromScores(scores);
+    return calcProblemStrengthRpFromEntries(entries);
 }
 
 export function calcCombinedProblemRp(

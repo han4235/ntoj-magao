@@ -10,10 +10,12 @@ import {
     calcProblemEntryRaw,
     calcProblemRpFromBuckets,
     calcProblemRpFromRaw,
+    calcProblemStrengthRpFromEntries,
     calcProblemStrengthRpFromScores,
     formatRpChange,
     getObjectiveMaxRaw,
     getProblemWeight,
+    isLowTierStrengthProblem,
     parseObjectiveQuestionCount,
     ProblemRpEntry,
     resolveJoycodeBaseline,
@@ -382,5 +384,51 @@ describe('realtime RP helpers', () => {
         ]);
         const combined = calcCombinedProblemStrengthRp(2, new Map([[1, 100], [3, 100]]), new Set([2]), pmap);
         assert.ok(Math.abs(combined - (4 + 2 * 0.98)) < 1e-12);
+    });
+
+    it('tightens low-tier (d1 and G1~G2 objective) RP for high-RP students while preserving strict monotonicity', () => {
+        // 判定边界：所有 d1 与 G1~G2 客观卷属于低阶；d2、d3+、G3+ 客观卷属于中高阶
+        assert.equal(isLowTierStrengthProblem({ difficulty: 1, tag: ['GESP1级'] }), true);
+        assert.equal(isLowTierStrengthProblem({ difficulty: 1, tag: ['GESP4级'] }), true);
+        assert.equal(isLowTierStrengthProblem({ difficulty: 2, tag: ['GESP2级'] }), false);
+        assert.equal(isLowTierStrengthProblem({ difficulty: 3, tag: ['GESP3级'] }), false);
+        assert.equal(isLowTierStrengthProblem({
+            difficulty: 1,
+            tag: ['GESP2级'],
+            config: { type: 'objective', answers: { 1: ['A', 50], 2: ['B', 50] } },
+        }), true);
+        assert.equal(isLowTierStrengthProblem({
+            difficulty: 1,
+            tag: ['GESP3级'],
+            config: { type: 'objective', answers: { 1: ['A', 50], 2: ['B', 50] } },
+        }), false);
+
+        // 纯刷 1000 道 G1 入门(0.6) 严格 < 7.5；纯刷 1000 道 G4+ 入门(1.2) 严格 < 15
+        const g1Only = calcProblemStrengthRpFromEntries(Array.from({ length: 1000 }, () => ({ score: 0.6, isLowTier: true })));
+        assert.ok(g1Only > 7.4 && g1Only < 7.5);
+        const g4D1Only = calcProblemStrengthRpFromEntries(Array.from({ length: 1000 }, () => ({ score: 1.2, isLowTier: true })));
+        assert.ok(g4D1Only > 14.9 && g4D1Only < 15.0);
+
+        // 前排高手（30道 d3 + 30道 d2）高阶绝对分保持 0.98^i 不掉，额外刷 50 道入门题收益 < 0.1 分
+        const topHigh = [
+            ...Array.from({ length: 30 }, () => ({ score: 3.0, isLowTier: false })),
+            ...Array.from({ length: 30 }, () => ({ score: 2.0, isLowTier: false })),
+        ];
+        const topRp = calcProblemStrengthRpFromEntries(topHigh);
+        const topLegacyRp = calcProblemStrengthRpFromScores(topHigh.map((e) => e.score));
+        assert.ok(Math.abs(topRp - topLegacyRp) < 1e-12);
+        const topPlus50D1 = calcProblemStrengthRpFromEntries([
+            ...topHigh,
+            ...Array.from({ length: 25 }, () => ({ score: 0.8, isLowTier: true })),
+            ...Array.from({ length: 25 }, () => ({ score: 0.6, isLowTier: true })),
+        ]);
+        assert.ok(topPlus50D1 > topRp);
+        assert.ok((topPlus50D1 - topRp) < 0.1);
+
+        // 极限单调性检验：已有 200 道 G4+ 入门(1.2) 再做 1 道最小中高阶题(0.3)，总分仍严格递增
+        const maxLow = Array.from({ length: 200 }, () => ({ score: 1.2, isLowTier: true }));
+        const rpBefore = calcProblemStrengthRpFromEntries(maxLow);
+        const rpAfterTinyHigh = calcProblemStrengthRpFromEntries([...maxLow, { score: 0.3, isLowTier: false }]);
+        assert.ok(rpAfterTinyHigh > rpBefore);
     });
 });

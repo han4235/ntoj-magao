@@ -32,7 +32,7 @@ const FETCH_TIMEOUT_MS = 8000;
 const SYNC_CHECK_INTERVAL_MS = 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const DEFAULT_MAX_ITEMS_PER_CATEGORY = 12;
-const UNLIMITED_FETCH_LIMIT = 100;
+const UNLIMITED_FETCH_LIMIT = 400;
 
 const BOOK_BLOCK_RE = /(教辅|练习册|同步练习|口算|应用题|试卷|测试卷|真题卷|黄冈|五三|53天天练|必刷题|实验班|学霸笔记|字帖|描红|控笔|练字|教材全解|课堂笔记|寒假作业|暑假作业|默写|0到3岁|0-3岁|1-3岁|0-6岁|2-4岁|3-6岁|一岁|二岁|三岁|早教|蒙氏|启蒙绘本|幼儿美绘本|点读版|撕不烂|翻翻书|洞洞书|触摸书|认知卡|识字卡|宝宝|婴幼儿|婴儿|新生儿|幼儿园小班|学前班|DeepSeek|ChatGPT|AI绘画|零基础学AI|少年学AI|从入门到精通|Python编程|C\+\+|Java编程|C语言|算法竞赛|编程入门|考公|公务员|考研|雅思|托福|四六级|会计|注会|法考|一建|二建|驾考|炒股|理财|股票|基金|职场|情商|口才|人性的弱点|鬼谷子|厚黑学|成功学|狼道|羊皮卷|赚钱|副业|耽美|腐漫|霸总|总裁|甜宠|言情|后宫|恐怖|惊悚|灵异|鬼故事|成人|18禁)/i;
 
@@ -519,7 +519,7 @@ export class JdUnionProvider implements ShopProductProvider {
         if (cached) return cached;
         const all: any[] = [];
         const pageSize = 50;
-        for (let pageIndex = 1; pageIndex <= 5; pageIndex++) {
+        for (let pageIndex = 1; pageIndex <= 10; pageIndex++) {
             try {
                 // eslint-disable-next-line no-await-in-loop
                 const parsed = await this.callJdApi(
@@ -609,33 +609,48 @@ export class JdUnionProvider implements ShopProductProvider {
         }
 
         if (!this.goodsQueryForbidden) {
-            const reqPayload: Record<string, unknown> = {
-                goodsReqDTO: {
-                    keyword: params.keyword,
-                    pricefrom: params.minPrice,
-                    priceto: params.maxPrice,
-                    sortName: 'inOrderCount30Days',
-                    sort: 'desc',
-                    pageIndex: 1,
-                    pageSize: Math.min(Math.max(params.limit * 2, 20), 30),
-                    ...(this.pid ? { pid: this.pid } : {}),
-                },
-            };
-            const parsed = await this.callJdApi(
-                'jd.union.open.goods.query',
-                reqPayload,
-                'jd_union_open_goods_query_responce',
-            );
-            if (parsed?.code === 200) {
-                const list = Array.isArray(parsed?.data) ? parsed.data : [];
-                return this.mapRows(list, params)
+            const pageSize = 30;
+            const maxPages = Math.min(Math.max(Math.ceil(params.limit / pageSize) + 1, 1), 10);
+            const allRows: any[] = [];
+            for (let pageIndex = 1; pageIndex <= maxPages; pageIndex++) {
+                const reqPayload: Record<string, unknown> = {
+                    goodsReqDTO: {
+                        keyword: params.keyword,
+                        pricefrom: params.minPrice,
+                        priceto: params.maxPrice,
+                        sortName: 'inOrderCount30Days',
+                        sort: 'desc',
+                        pageIndex,
+                        pageSize,
+                        ...(this.pid ? { pid: this.pid } : {}),
+                    },
+                };
+                // eslint-disable-next-line no-await-in-loop
+                const parsed = await this.callJdApi(
+                    'jd.union.open.goods.query',
+                    reqPayload,
+                    'jd_union_open_goods_query_responce',
+                );
+                if (parsed?.code === 200) {
+                    const list = Array.isArray(parsed?.data) ? parsed.data : [];
+                    if (!list.length) break;
+                    allRows.push(...list);
+                    if (allRows.length >= params.limit * 2 || list.length < pageSize) break;
+                    continue;
+                }
+                if (parsed?.code === 403 || String(parsed?.message || '').includes('无访问权限')) {
+                    this.goodsQueryForbidden = true;
+                    break;
+                }
+                if (pageIndex === 1) {
+                    throw new Error(`京东联盟查询失败：${parsed?.message || `code=${parsed?.code}`}`);
+                }
+                break;
+            }
+            if (!this.goodsQueryForbidden) {
+                return this.mapRows(allRows, params)
                     .sort((a, b) => b.sales - a.sales)
                     .slice(0, params.limit);
-            }
-            if (parsed?.code === 403 || String(parsed?.message || '').includes('无访问权限')) {
-                this.goodsQueryForbidden = true;
-            } else {
-                throw new Error(`京东联盟查询失败：${parsed?.message || `code=${parsed?.code}`}`);
             }
         }
 
@@ -643,10 +658,37 @@ export class JdUnionProvider implements ShopProductProvider {
     }
 }
 
+const DIGITAL_CATEGORY_QUERIES = [
+    '机械键盘', '无线鼠标', '游戏鼠标', '蓝牙耳机', '头戴式耳机',
+    '护眼台灯', 'U盘', '充电宝', '蓝牙音箱', '键盘鼠标垫',
+    '科学计算器', '运动手环', '电子手表', '耳机支架',
+];
+
+const STATIONERY_CATEGORY_QUERIES = [
+    '学生文具礼盒', '中性笔', '钢笔', '大容量笔袋', '保温杯',
+    '学生水杯', '运动水壶', '护脊书包', '修正带', '荧光笔',
+    '笔记本礼盒', '电动削笔机', '桌面收纳盒', '书立支架',
+];
+
+const SPORTS_CATEGORY_QUERIES = [
+    '中考跳绳', '篮球', '羽毛球拍', '乒乓球拍', '足球',
+    '排球', '滑板', '握力器', '拉力器', '护腕护膝',
+    '羽毛球', '运动水壶', '健身弹力带', '飞盘',
+];
+
+const SNACK_CATEGORY_QUERIES = [
+    '零食大礼包', '薯片', '魔芋爽', '曲奇饼干', '每日坚果',
+    '牛肉干', '肉松饼', '海苔脆', '冻干草莓', '巧克力',
+    '果冻布丁', '辣条', '膨化零食', '芒果干', '锅巴', '旺旺大礼包',
+];
+
 const ZHETAOKE_CATEGORY_QUERIES: Record<string, string[]> = {
+    外设数码: DIGITAL_CATEGORY_QUERIES,
     图书读物: BOOK_CATEGORY_QUERIES,
-    运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
+    文具水杯: STATIONERY_CATEGORY_QUERIES,
     益智潮玩: TOY_CATEGORY_QUERIES,
+    运动户外: SPORTS_CATEGORY_QUERIES,
+    休闲零食: SNACK_CATEGORY_QUERIES,
 };
 
 export class ZhetaokeJdProvider implements ShopProductProvider {
@@ -667,11 +709,11 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
 
         const kw = params.keyword.trim();
         const searchKeywords = ZHETAOKE_CATEGORY_QUERIES[kw] || [kw];
-        const filterByTaxonomy = kw === '运动户外' || kw === '益智潮玩' || kw === '图书读物';
-        const pageSize = searchKeywords.length > 6 ? 10 : 20;
+        const filterByTaxonomy = Boolean(ZHETAOKE_CATEGORY_QUERIES[kw]);
+        const pageSize = searchKeywords.length > 10 ? 20 : 30;
         const maxPages = searchKeywords.length > 1
-            ? 1
-            : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
+            ? Math.min(Math.max(Math.ceil(params.limit / Math.max(1, searchKeywords.length * pageSize)) + 1, 2), 3)
+            : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 10);
         const rawBuckets: ProviderItem[][] = new Array(searchKeywords.length);
         const seen = new Set<string>();
 
@@ -740,12 +782,12 @@ export class ZhetaokeJdProvider implements ShopProductProvider {
 }
 
 const ZHETAOKE_TAOBAO_CATEGORY_QUERIES: Record<string, string[]> = {
-    外设数码: ['机械键盘', '无线鼠标', '蓝牙耳机', '护眼台灯'],
+    外设数码: DIGITAL_CATEGORY_QUERIES,
     图书读物: BOOK_CATEGORY_QUERIES,
-    文具水杯: ['学生文具礼盒', '保温杯', '笔袋', '中性笔'],
+    文具水杯: STATIONERY_CATEGORY_QUERIES,
     益智潮玩: TOY_CATEGORY_QUERIES,
-    运动户外: ['跳绳', '篮球', '羽毛球拍', '乒乓球拍', '运动器材'],
-    休闲零食: ['零食大礼包', '薯片', '魔芋爽', '饼干', '坚果'],
+    运动户外: SPORTS_CATEGORY_QUERIES,
+    休闲零食: SNACK_CATEGORY_QUERIES,
 };
 
 const TAOBAO_INFANT_RE = /(0到3岁|0-3岁|1-3岁|一岁|二岁|早教|蒙氏|学步|奶瓶|摇铃|牙胶|爬行垫|新生儿|婴幼儿|婴儿|宝宝|幼儿园小班)/i;
@@ -842,10 +884,10 @@ export class ZhetaokeTaobaoProvider implements ShopProductProvider {
 
         const kw = params.keyword.trim();
         const searchKeywords = ZHETAOKE_TAOBAO_CATEGORY_QUERIES[kw] || [kw];
-        const pageSize = searchKeywords.length > 6 ? 10 : 20;
+        const pageSize = searchKeywords.length > 10 ? 25 : 40;
         const maxPages = searchKeywords.length > 1
-            ? 1
-            : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 3);
+            ? Math.min(Math.max(Math.ceil(params.limit / Math.max(1, searchKeywords.length * pageSize)) + 1, 2), 3)
+            : Math.min(Math.max(Math.ceil(params.limit / pageSize), 1), 10);
         const rawBuckets: ProviderItem[][] = new Array(searchKeywords.length);
         const seen = new Set<string>();
 
@@ -901,7 +943,7 @@ export class CombinedShopProvider implements ShopProductProvider {
     constructor(private readonly providers: ShopProductProvider[]) {}
 
     async fetchHotItems(params: FetchHotItemsParams): Promise<ProviderItem[]> {
-        const perSourceLimit = Math.max(4, Math.ceil(params.limit / Math.max(1, this.providers.length)) + 4);
+        const perSourceLimit = Math.max(4, Math.ceil(params.limit / Math.max(1, this.providers.length)) + 20);
         const results = await Promise.allSettled(
             this.providers.map((p) => p.fetchHotItems({ ...params, limit: perSourceLimit })),
         );
@@ -946,10 +988,45 @@ export function createShopProvider(
     return null;
 }
 
+export interface ShopSyncProgress {
+    completedBatches: number;
+    totalBatches: number;
+    currentLabel: string;
+    synced: number;
+    added: number;
+}
+
+export interface ShopSyncJobStatus {
+    state: 'idle' | 'running' | 'done' | 'error';
+    mode: 'sync' | 'reset' | 'config' | 'preset';
+    totalBatches: number;
+    completedBatches: number;
+    currentLabel: string;
+    synced: number;
+    added: number;
+    startedAt?: string;
+    finishedAt?: string;
+    error?: string;
+}
+
+const syncJobStatuses = new Map<string, ShopSyncJobStatus>();
+
+export function getShopSyncStatus(domainId: string): ShopSyncJobStatus {
+    return syncJobStatuses.get(domainId) || {
+        state: 'idle',
+        mode: 'sync',
+        totalBatches: 0,
+        completedBatches: 0,
+        currentLabel: '',
+        synced: 0,
+        added: 0,
+    };
+}
+
 export async function syncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
-    options?: { reset?: boolean; manual?: boolean },
+    options?: { reset?: boolean; manual?: boolean; onProgress?: (progress: ShopSyncProgress) => void },
 ): Promise<{ synced: number; added: number; error?: string }> {
     const config = configInput || await loadShopConfig(domainId);
     const { provider } = config;
@@ -995,32 +1072,55 @@ export async function syncShopProducts(
         : DEFAULT_MAX_ITEMS_PER_CATEGORY;
     const fetchLimit = maxPerCategory > 0 ? maxPerCategory : UNLIMITED_FETCH_LIMIT;
 
+    const tasks: Array<{ tier: ShopConfig['tiers'][number]; category: string; label: string }> = [];
+    for (const tier of config.tiers) {
+        for (const category of tier.categories) {
+            tasks.push({ tier, category, label: `${tier.name} / ${category}` });
+        }
+    }
+
     let synced = 0;
     let added = 0;
     let succeededBatches = 0;
+    let completedBatches = 0;
     const errors: string[] = [];
 
-    for (const tier of config.tiers) {
-        for (const category of tier.categories) {
-            try {
-                const fetched = await client.fetchHotItems({
-                    keyword: category,
-                    minPrice: tier.minPrice,
-                    maxPrice: tier.maxPrice,
-                    limit: fetchLimit,
-                });
-                succeededBatches++;
-                const items = fetched.slice(0, fetchLimit);
-                if (items.length) {
-                    const upsertRes = await upsertApiItems(domainId, tier.id, category, items, maxPerCategory);
-                    synced += upsertRes.synced;
-                    added += upsertRes.added;
-                }
-            } catch (err: any) {
-                errors.push(`${tier.name}/${category}: ${err?.message || String(err)}`);
+    options?.onProgress?.({
+        completedBatches: 0,
+        totalBatches: tasks.length,
+        currentLabel: tasks[0]?.label || '',
+        synced: 0,
+        added: 0,
+    });
+
+    await runWithConcurrency(tasks, 2, async (task) => {
+        try {
+            const fetched = await client.fetchHotItems({
+                keyword: task.category,
+                minPrice: task.tier.minPrice,
+                maxPrice: task.tier.maxPrice,
+                limit: fetchLimit,
+            });
+            succeededBatches++;
+            const items = fetched.slice(0, fetchLimit);
+            if (items.length) {
+                const upsertRes = await upsertApiItems(domainId, task.tier.id, task.category, items, maxPerCategory);
+                synced += upsertRes.synced;
+                added += upsertRes.added;
             }
+        } catch (err: any) {
+            errors.push(`${task.tier.name}/${task.category}: ${err?.message || String(err)}`);
+        } finally {
+            completedBatches++;
+            options?.onProgress?.({
+                completedBatches,
+                totalBatches: tasks.length,
+                currentLabel: task.label,
+                synced,
+                added,
+            });
         }
-    }
+    });
 
     if (succeededBatches > 0) {
         await cleanupApiItems(domainId, config, isBlacklistedText, 7, getItemDedupKeys);
@@ -1038,9 +1138,74 @@ export async function syncShopProducts(
 export async function resetAndSyncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
-    options?: { manual?: boolean },
+    options?: { manual?: boolean; onProgress?: (progress: ShopSyncProgress) => void },
 ): Promise<{ synced: number; added: number; error?: string }> {
-    return syncShopProducts(domainId, configInput, { reset: true, manual: options?.manual });
+    return syncShopProducts(domainId, configInput, {
+        reset: true,
+        manual: options?.manual,
+        onProgress: options?.onProgress,
+    });
+}
+
+export function startShopSyncJob(
+    domainId: string,
+    configInput?: ShopConfig,
+    options?: { reset?: boolean; manual?: boolean; mode?: ShopSyncJobStatus['mode'] },
+): { started: boolean; alreadyRunning: boolean; status: ShopSyncJobStatus } {
+    const existing = syncJobStatuses.get(domainId);
+    if (existing && existing.state === 'running') {
+        return { started: false, alreadyRunning: true, status: existing };
+    }
+
+    const totalBatches = configInput
+        ? configInput.tiers.reduce((sum, t) => sum + t.categories.length, 0)
+        : 0;
+    const status: ShopSyncJobStatus = {
+        state: 'running',
+        mode: options?.mode || (options?.reset ? 'reset' : 'sync'),
+        totalBatches,
+        completedBatches: 0,
+        currentLabel: '准备同步…',
+        synced: 0,
+        added: 0,
+        startedAt: new Date().toISOString(),
+    };
+    syncJobStatuses.set(domainId, status);
+
+    void syncShopProducts(domainId, configInput, {
+        reset: options?.reset,
+        manual: options?.manual,
+        onProgress: (p) => {
+            const cur = syncJobStatuses.get(domainId);
+            if (!cur || cur.state !== 'running') return;
+            cur.totalBatches = p.totalBatches;
+            cur.completedBatches = p.completedBatches;
+            cur.currentLabel = p.currentLabel;
+            cur.synced = p.synced;
+            cur.added = p.added;
+        },
+    }).then((res) => {
+        const cur = syncJobStatuses.get(domainId);
+        if (!cur) return;
+        cur.synced = res.synced;
+        cur.added = res.added;
+        cur.finishedAt = new Date().toISOString();
+        if (res.error) {
+            cur.state = 'error';
+            cur.error = res.error;
+        } else {
+            cur.state = 'done';
+            cur.error = undefined;
+        }
+    }).catch((err: any) => {
+        const cur = syncJobStatuses.get(domainId);
+        if (!cur) return;
+        cur.state = 'error';
+        cur.error = err?.message || String(err);
+        cur.finishedAt = new Date().toISOString();
+    });
+
+    return { started: true, alreadyRunning: false, status };
 }
 
 export interface CouponPurchaseResolution {

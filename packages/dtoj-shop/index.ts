@@ -28,10 +28,10 @@ import {
     type ShopAwardStatus,
 } from './monthly';
 import {
+    getShopSyncStatus,
     registerProductSyncJob,
-    resetAndSyncShopProducts,
     resolveCouponPurchase,
-    syncShopProducts,
+    startShopSyncJob,
 } from './provider';
 import {
     cancelUserPendingClaim,
@@ -72,6 +72,12 @@ const FLASH_SUCCESS_MAP: Record<string, string> = {
     preset_synced: '已套用中小学生热门预设并完成商品同步。',
     provider_saved: '数据源配置已保存。',
     synced: '商品同步已完成。',
+    sync_started: '已启动后台商品同步任务，正在分批拉取中，下方会实时刷新进度。',
+    sync_running: '当前已有同步任务在后台运行，请稍候查看下方进度。',
+    config_sync_started: '档位配置已保存，并已启动后台商品同步。',
+    preset_sync_started: '已套用中小学生热门预设，并已启动后台商品同步。',
+    provider_sync_started: '数据源配置已保存，并已启动后台商品同步。',
+    reset_sync_started: '已启动后台清空并重新同步任务，下方会实时刷新进度。',
     item_added: '手动商品已添加到橱窗。',
     item_pinned: '商品置顶状态已更新。',
     item_deleted: '商品已删除。',
@@ -200,6 +206,105 @@ function formatAwardView(a: ShopAwardDoc, tiers?: ShopTier[]) {
     };
 }
 
+const SHOP_PAGE_SIZE = 20;
+
+interface ShopDisplayItem {
+    _id: string;
+    title: string;
+    price: number | null;
+    couponAmount: number;
+    image: string;
+    link: string;
+    platform: string;
+    category: string;
+    pinned: boolean;
+    isNew: boolean;
+    createdMs: number;
+    salesText: string;
+    dedupKey: string;
+    categoryRank: number;
+}
+
+function buildTierOrderedItems(
+    tier: ShopTier,
+    docs: Awaited<ReturnType<typeof listShopItems>>,
+    showPriceInfo: boolean,
+    newCutoffMs: number,
+) {
+    const mapped = docs.map((it) => {
+        const createdMs = it.createdAt instanceof Date
+            ? it.createdAt.getTime()
+            : (typeof it._id?.getTimestamp === 'function' ? it._id.getTimestamp().getTime() : 0);
+        return {
+            _id: String(it._id),
+            title: it.title,
+            price: showPriceInfo ? it.price : null,
+            couponAmount: Number(it.couponAmount || 0),
+            image: it.image,
+            link: showPriceInfo ? it.link : '',
+            platform: it.platform,
+            category: it.category,
+            pinned: it.pinned,
+            isNew: createdMs > newCutoffMs,
+            createdMs,
+            salesText: showPriceInfo ? formatSales(it.sales) : '',
+            dedupKey: it.externalId || (showPriceInfo ? it.link : '') || it.title || String(it._id),
+        };
+    });
+
+    const uniqueCount = new Set(mapped.map((it) => it.dedupKey)).size;
+    const populatedCats = new Set(mapped.map((it) => it.category).filter(Boolean));
+    const newCats = new Set(mapped.filter((it) => it.isNew).map((it) => it.category).filter(Boolean));
+    const catSet = new Set<string>();
+    for (const c of tier.categories) if (c && populatedCats.has(c)) catSet.add(c);
+    for (const c of populatedCats) catSet.add(c);
+    const categoryRanks = new Map([...catSet].map((name, rank) => [name, rank]));
+
+    const ordered: ShopDisplayItem[] = mapped.map((item) => ({
+        ...item,
+        categoryRank: categoryRanks.get(item.category) ?? categoryRanks.size,
+    })).sort((a, b) => a.categoryRank - b.categoryRank
+        || Number(b.isNew) - Number(a.isNew)
+        || Number(b.pinned) - Number(a.pinned)
+        || (a.isNew ? b.createdMs - a.createdMs : 0));
+
+    return { ordered, uniqueCount, catSet, newCats };
+}
+
+function filterAndPaginateTierItems(
+    ordered: ShopDisplayItem[],
+    cat: string,
+    page: number,
+    pageSize = SHOP_PAGE_SIZE,
+) {
+    const matched: ShopDisplayItem[] = [];
+    if (!cat) {
+        const seen = new Set<string>();
+        for (const item of ordered) {
+            if (item.dedupKey && seen.has(item.dedupKey)) continue;
+            if (item.dedupKey) seen.add(item.dedupKey);
+            matched.push(item);
+        }
+    } else {
+        for (const item of ordered) {
+            if (item.category === cat) matched.push(item);
+        }
+    }
+
+    const safeSize = Math.min(Math.max(1, Math.floor(pageSize) || SHOP_PAGE_SIZE), 50);
+    const total = matched.length;
+    const totalPages = Math.max(1, Math.ceil(total / safeSize));
+    const currentPage = Math.min(Math.max(1, Math.floor(page) || 1), totalPages);
+    const startIdx = (currentPage - 1) * safeSize;
+    return {
+        items: matched.slice(startIdx, startIdx + safeSize),
+        total,
+        page: currentPage,
+        pageSize: safeSize,
+        totalPages,
+    };
+}
+
 class DtojPlaceHandler extends DtojPageHandler {
     place = 'shop';
     pageName = 'dtoj_shop';
@@ -289,47 +394,25 @@ class DtojShopHandler extends DtojPageHandler {
         // Map each tier to the best matching available award (exact tier first, then downward-eligible)
         const newCutoffMs = Date.now() - 48 * 3600 * 1000;
         const tiersView = config.tiers.map((tier, idx) => {
-            const tierItems = items
-                .filter((it) => it.tierId === tier.id)
-                .map((it) => {
-                    const createdMs = it.createdAt instanceof Date
-                        ? it.createdAt.getTime()
-                        : (typeof it._id?.getTimestamp === 'function' ? it._id.getTimestamp().getTime() : 0);
-                    return {
-                        _id: String(it._id),
-                        title: it.title,
-                        price: showPriceInfo ? it.price : null,
-                        image: it.image,
-                        link: showPriceInfo ? it.link : '',
-                        platform: it.platform,
-                        category: it.category,
-                        pinned: it.pinned,
-                        isNew: createdMs > newCutoffMs,
-                        createdMs,
-                        salesText: showPriceInfo ? formatSales(it.sales) : '',
-                        dedupKey: it.externalId || (showPriceInfo ? it.link : '') || it.title || String(it._id),
-                    };
-                });
-            const uniqueCount = new Set(tierItems.map((it) => it.dedupKey)).size;
-            const populatedCats = new Set(tierItems.map((it) => it.category).filter(Boolean));
-            const newCats = new Set(tierItems.filter((it) => it.isNew).map((it) => it.category).filter(Boolean));
-            const catSet = new Set<string>();
-            for (const c of tier.categories) if (c && populatedCats.has(c)) catSet.add(c);
-            for (const c of populatedCats) catSet.add(c);
-            const categoryRanks = new Map([...catSet].map((name, rank) => [name, rank]));
-            const orderedItems = tierItems.map((item) => ({
-                ...item,
-                categoryRank: categoryRanks.get(item.category) ?? categoryRanks.size,
-            })).sort((a, b) => a.categoryRank - b.categoryRank
-                || Number(b.isNew) - Number(a.isNew)
-                || Number(b.pinned) - Number(a.pinned)
-                || (a.isNew ? b.createdMs - a.createdMs : 0));
+            const tierDocs = items.filter((it) => it.tierId === tier.id);
+            const { ordered, uniqueCount, catSet, newCats } = buildTierOrderedItems(
+                tier,
+                tierDocs,
+                showPriceInfo,
+                newCutoffMs,
+            );
+            const firstPage = idx === 0
+                ? filterAndPaginateTierItems(ordered, '', 1, SHOP_PAGE_SIZE)
+                : { items: [], total: uniqueCount, page: 1, pageSize: SHOP_PAGE_SIZE, totalPages: Math.max(1, Math.ceil(uniqueCount / SHOP_PAGE_SIZE)) };
             const exactAward = displayAwards.find((a) => a.tierId === tier.id);
             const fallbackAward = displayAwards.find((a) =>
                 getEligibleTierIds(config.tiers, a.tierId).includes(tier.id));
             return {
                 ...tier,
-                items: orderedItems,
+                items: firstPage.items,
+                loaded: idx === 0,
+                initialTotal: firstPage.total,
+                initialTotalPages: firstPage.totalPages,
                 uniqueCount,
                 hasNew: newCats.size > 0,
                 filterCategories: [...catSet].map((name) => ({ name, isNew: newCats.has(name) })),
@@ -479,6 +562,7 @@ class DtojShopEditHandler extends DtojDataHandler {
             studentCategoryGroups: STUDENT_CATEGORY_GROUPS,
             hasAppSecret: maskedProvider.hasSecret,
             excludeUidsText: config.excludeUids.join(', '),
+            syncStatus: getShopSyncStatus(domainId),
             flashSuccess,
             flashError,
         });
@@ -501,10 +585,8 @@ class DtojShopEditHandler extends DtojDataHandler {
                 };
                 await saveShopConfig(domainId, nextConfig);
                 if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
-                    const res = await syncShopProducts(domainId, nextConfig);
-                    this.response.redirect = res.error
-                        ? `${editUrl}?err=sync_failed`
-                        : `${editUrl}?ok=config_synced&n=${res.synced}&added=${res.added}`;
+                    const job = startShopSyncJob(domainId, nextConfig, { mode: 'config' });
+                    this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'config_sync_started'}`;
                     return;
                 }
                 this.response.redirect = `${editUrl}?ok=config_saved`;
@@ -519,10 +601,8 @@ class DtojShopEditHandler extends DtojDataHandler {
                 };
                 await saveShopConfig(domainId, nextConfig);
                 if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
-                    const res = await resetAndSyncShopProducts(domainId, nextConfig);
-                    this.response.redirect = res.error
-                        ? `${editUrl}?err=sync_failed`
-                        : `${editUrl}?ok=preset_synced&n=${res.synced}&added=${res.added}`;
+                    const job = startShopSyncJob(domainId, nextConfig, { reset: true, mode: 'preset' });
+                    this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'preset_sync_started'}`;
                     return;
                 }
                 this.response.redirect = `${editUrl}?ok=preset_applied`;
@@ -559,10 +639,8 @@ class DtojShopEditHandler extends DtojDataHandler {
                 };
                 await saveShopConfig(domainId, nextConfig);
                 if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
-                    const res = await syncShopProducts(domainId, nextConfig);
-                    this.response.redirect = res.error
-                        ? `${editUrl}?err=sync_failed`
-                        : `${editUrl}?ok=synced&n=${res.synced}&added=${res.added}`;
+                    const job = startShopSyncJob(domainId, nextConfig, { mode: 'sync' });
+                    this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'provider_sync_started'}`;
                     return;
                 }
                 this.response.redirect = `${editUrl}?ok=provider_saved`;
@@ -570,18 +648,14 @@ class DtojShopEditHandler extends DtojDataHandler {
             }
 
             if (action === 'sync_now') {
-                const res = await syncShopProducts(domainId, undefined, { manual: true });
-                this.response.redirect = res.error
-                    ? `${editUrl}?err=sync_failed`
-                    : `${editUrl}?ok=synced&n=${res.synced}&added=${res.added}`;
+                const job = startShopSyncJob(domainId, undefined, { manual: true, mode: 'sync' });
+                this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'sync_started'}`;
                 return;
             }
 
             if (action === 'reset_sync') {
-                const res = await resetAndSyncShopProducts(domainId, undefined, { manual: true });
-                this.response.redirect = res.error
-                    ? `${editUrl}?err=sync_failed`
-                    : `${editUrl}?ok=reset_synced&n=${res.synced}&added=${res.added}`;
+                const job = startShopSyncJob(domainId, undefined, { reset: true, manual: true, mode: 'reset' });
+                this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'reset_sync_started'}`;
                 return;
             }
 
@@ -829,6 +903,84 @@ class DtojShopGoHandler extends DtojDataHandler {
     }
 }
 
+class DtojShopItemsHandler extends DtojDataHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const tierId = clip(query.tierId, 32);
+        const cat = clip(query.cat, 20);
+        const page = Math.max(1, Math.floor(Number(query.page) || 1));
+        const pageSize = Math.min(Math.max(1, Math.floor(Number(query.pageSize) || SHOP_PAGE_SIZE)), 50);
+
+        const config = await loadShopConfig(domainId);
+        const tier = config.tiers.find((t) => t.id === tierId);
+        if (!tier) {
+            this.response.status = 404;
+            this.response.type = 'application/json';
+            this.response.body = { error: 'tier_not_found' };
+            return;
+        }
+
+        const currentUid = this.user?._id ? Number(this.user._id) : 0;
+        const canEdit = this.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
+        const isStaff = canEdit || canManageGroups(this.user);
+        const isPreviewMode = Boolean(canEdit && query.preview_award === '1');
+        const showPriceInfo = isStaff && !isPreviewMode;
+
+        const [tierDocs, availableAwards] = await Promise.all([
+            listShopItems(domainId, { tierId: tier.id }),
+            currentUid ? getUserAvailableAwards(domainId, currentUid) : Promise.resolve([] as ShopAwardDoc[]),
+        ]);
+
+        const firstTier = config.tiers[0];
+        const displayAwards = isPreviewMode
+            ? [{
+                _id: '__preview__',
+                tierId: firstTier?.id || 'tier-1',
+            }]
+            : availableAwards.map((a) => ({ _id: String(a._id), tierId: a.tierId }));
+        const exactAward = displayAwards.find((a) => a.tierId === tier.id);
+        const fallbackAward = displayAwards.find((a) =>
+            getEligibleTierIds(config.tiers, a.tierId).includes(tier.id));
+        const claimAward = exactAward || fallbackAward || null;
+
+        const newCutoffMs = Date.now() - 48 * 3600 * 1000;
+        const { ordered, uniqueCount } = buildTierOrderedItems(tier, tierDocs, showPriceInfo, newCutoffMs);
+        const paged = filterAndPaginateTierItems(ordered, cat, page, pageSize);
+
+        this.response.type = 'application/json';
+        this.response.body = {
+            tierId: tier.id,
+            tierName: tier.name,
+            rankEnd: tier.rankEnd,
+            cat,
+            page: paged.page,
+            pageSize: paged.pageSize,
+            total: paged.total,
+            totalPages: paged.totalPages,
+            uniqueCount,
+            canEdit,
+            showPriceInfo,
+            claimAwardId: claimAward ? String(claimAward._id) : '',
+            items: paged.items,
+        };
+    }
+}
+
+class DtojShopSyncStatusHandler extends DtojDataHandler {
+    async get() {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const domainId = String(this.args.domainId || 'system');
+        const config = await loadShopConfig(domainId);
+        this.response.type = 'application/json';
+        this.response.body = {
+            status: getShopSyncStatus(domainId),
+            lastSyncAt: config.provider.lastSyncAt || '',
+            lastSyncError: config.provider.lastSyncError || '',
+        };
+    }
+}
+
 class DtojThemeHandler extends DtojPlaceHandler {
     place = 'theme';
     pageName = 'dtoj_theme';
@@ -851,11 +1003,13 @@ const titles = {
 
 export async function apply(ctx: Context) {
     ctx.Route('dtoj_shop', '/coin/shop', DtojShopHandler);
+    ctx.Route('dtoj_shop_items', '/coin/shop/items', DtojShopItemsHandler);
     ctx.Route('dtoj_shop_go', '/coin/shop/go', DtojShopGoHandler);
     ctx.Route('dtoj_shop_award_badge', '/coin/shop/award-badge', DtojShopAwardBadgeHandler);
     ctx.Route('dtoj_shop_claim', '/coin/shop/claim', DtojShopClaimHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_shop_claim_cancel', '/coin/shop/claim/cancel', DtojShopClaimCancelHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_shop_edit', '/coin/shop/edit', DtojShopEditHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_shop_sync_status', '/coin/shop/sync-status', DtojShopSyncStatusHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_shop_claims', '/coin/shop/claims', DtojShopClaimsHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_theme', '/coin/theme', DtojThemeHandler);
     ctx.Route('dtoj_card', '/coin/cards', DtojCardHandler);

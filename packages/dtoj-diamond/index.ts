@@ -398,6 +398,28 @@ class DtojDiamondNavHandler extends DtojPageHandler {
                 fullTierName: summary.tier.fullName,
                 seasonPoints: summary.seasonPoints,
                 nextTierPoints: summary.tier.nextTierPoints,
+                kingStars: summary.tier.kingStars,
+                kingMarkCount: summary.kingMarkCount,
+                frame: summary.equippedFrame
+                    ? {
+                        id: summary.equippedFrame.id,
+                        name: summary.equippedFrame.name,
+                        rarity: summary.equippedFrame.rarity,
+                        cssClass: summary.equippedFrame.cssClass,
+                        svgMarkup: summary.equippedFrame.svgMarkup,
+                    }
+                    : null,
+                title: summary.equippedTitle
+                    ? {
+                        id: summary.equippedTitle.id,
+                        name: summary.equippedTitle.name,
+                        rarity: summary.equippedTitle.rarity,
+                        icon: summary.equippedTitle.icon,
+                        textColor: summary.equippedTitle.textColor,
+                        bgStyle: summary.equippedTitle.bgStyle,
+                        borderColor: summary.equippedTitle.borderColor,
+                    }
+                    : null,
                 focusLocked: summary.focusLock.locked,
                 focusLockReason: summary.focusLock.reason,
                 isStaff: isUserActorStaff(this.user),

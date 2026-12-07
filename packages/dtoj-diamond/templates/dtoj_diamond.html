@@ -1479,6 +1479,7 @@
       if (kind === 'title') state.tryOnTitleId = null;
       showToast(itemId ? '装扮穿戴成功！全站头像/称号已更新' : '已卸下装扮', 'ok');
       refreshSummary(false);
+      try { window.dispatchEvent(new CustomEvent('dtoj:diamond-updated')); } catch (e) {}
     }).catch(function (err) {
       showToast(err.message || '穿戴失败', 'err');
       refreshSummary(false);

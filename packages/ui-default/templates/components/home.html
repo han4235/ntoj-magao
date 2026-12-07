@@ -4,6 +4,7 @@
   <ol class="menu">
     {{ sidemenu.render_item('account--circle', 'user_detail', {uid:handler.user._id}, label='My Profile', menu_item='user_detail') }}
     <li class="menu__seperator"></li>
+    {{ sidemenu.render_item('edit', 'home_settings', {category:'domain'}, label='个人显示信息', menu_item='home_domain') }}
     {{ sidemenu.render_item('wrench', 'home_settings', {category:'account'}, label='Account Settings', menu_item='home_account') }}
     {{ sidemenu.render_item('sliders', 'home_settings', {category:'preference'}, label='Preference Settings', menu_item='home_preference')}}
     {{ sidemenu.render_item('security', 'home_security') }}

@@ -25,7 +25,7 @@
               <span class="dtoj-dm-season-pill" id="dm-season-pill">
                 ✦ {{ summary.seasonLabel if summary and summary.seasonLabel else '本月紫钻赛季' }}
               </span>
-              <span class="dtoj-dm-season-pill" id="dm-quarter-pill" style="background:rgba(245,158,11,0.16);border-color:rgba(251,191,36,0.38);color:#fef3c7;">
+              <span class="dtoj-dm-season-pill dtoj-dm-season-pill--gold" id="dm-quarter-pill">
                 🏆 {{ summary.currentQuarter.label if summary and summary.currentQuarter else '本季荣耀冲刺中' }}
               </span>
             </div>
@@ -44,20 +44,25 @@
           </div>
 
           <div class="dtoj-dm-hero__grid">
-            <div class="dtoj-dm-hero__gem-wrap" aria-hidden="true">
-              <span class="js-dm-gem-slot">{% if diamondSvgIcon %}{{ diamondSvgIcon | safe }}{% endif %}</span>
-            </div>
-
-            <div>
-              <div class="dtoj-dm-balance-label">可用紫钻余额（永不跨月清零 · 花钻绝不掉段）</div>
-              <div class="dtoj-dm-balance-row">
-                <span class="dtoj-dm-balance-num" id="dm-balance-num">{{ summary.balance if summary else 0 }}</span>
-                <span style="font-size:15px;font-weight:700;color:#e9d5ff;">紫钻</span>
-                <span class="dtoj-dm-balance-delta" id="dm-balance-delta" aria-live="polite"></span>
+            <div class="dtoj-dm-hero__asset">
+              <div class="dtoj-dm-hero__gem-wrap" aria-hidden="true">
+                <span class="js-dm-gem-slot">{% if diamondSvgIcon %}{{ diamondSvgIcon | safe }}{% endif %}</span>
               </div>
-              <p class="dtoj-dm-balance-hint">
-                每道新题首次 AC / 客观满分 / Scratch 审核通过均随机掉落紫钻，更有 <strong>10% 双倍幸运暴击</strong>！
-              </p>
+
+              <div class="dtoj-dm-balance-body">
+                <div class="dtoj-dm-balance-label">
+                  <span>可用紫钻余额</span>
+                  <span class="dtoj-dm-balance-tag">永不跨月清零 · 花钻不掉段</span>
+                </div>
+                <div class="dtoj-dm-balance-row">
+                  <span class="dtoj-dm-balance-num" id="dm-balance-num">{{ summary.balance if summary else 0 }}</span>
+                  <span class="dtoj-dm-balance-unit">紫钻</span>
+                  <span class="dtoj-dm-balance-delta" id="dm-balance-delta" aria-live="polite"></span>
+                </div>
+                <p class="dtoj-dm-balance-hint">
+                  新题首 AC / 客观满分 / Scratch 通过随机掉落，享 <strong>10% 双倍暴击</strong>
+                </p>
+              </div>
             </div>
 
             <div class="dtoj-dm-tier-panel">
@@ -94,10 +99,10 @@
 
           {% if not loggedIn %}
           <div class="dtoj-dm-guest-cta">
-            <div style="font-size:14px;font-weight:700;color:#fff;">
+            <div style="font-size:14px;font-weight:700;color:#3b0764;">
               登录青石练习场账号，立刻记录首 AC 紫钻掉落、解锁 7 大荣耀段位与原创算法萌宠闪卡！
             </div>
-            <a class="dtoj-dm-btn dtoj-dm-btn--gold" href="{{ urls.login if urls and urls.login else url('user_login') }}">立即登录开启升级之路</a>
+            <a class="dtoj-dm-btn dtoj-dm-btn--purple" href="{{ urls.login if urls and urls.login else url('user_login') }}">立即登录开启升级之路</a>
           </div>
           {% else %}
           <div class="dtoj-dm-hero__stats">

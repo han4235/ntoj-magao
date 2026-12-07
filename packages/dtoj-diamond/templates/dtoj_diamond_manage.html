@@ -14,21 +14,21 @@
 
         <!-- ================= 顶部标题与角色导览 ================= -->
         <header class="dtoj-dm-hero" style="padding:20px 24px;">
-          <div class="dtoj-dm-hero__top" style="margin-bottom:0;">
+          <div class="dtoj-dm-hero__top" style="margin-bottom:0;padding-bottom:0;border-bottom:none;">
             <div>
               <div class="dtoj-dm-quick-row" style="margin-bottom:8px;">
                 <span class="dtoj-dm-season-pill">⚙️ 紫钻激励与课堂管理台</span>
                 {% if isAdmin %}
-                <span class="dtoj-dm-season-pill" style="background:rgba(245,158,11,0.22);border-color:rgba(251,191,36,0.45);color:#fef3c7;">👑 管理员全站权限</span>
+                <span class="dtoj-dm-season-pill dtoj-dm-season-pill--gold">👑 管理员全站权限</span>
                 {% else %}
-                <span class="dtoj-dm-season-pill" style="background:rgba(16,185,129,0.22);border-color:rgba(110,231,183,0.45);color:#d1fae5;">🎓 带班老师（本组管理权限）</span>
+                <span class="dtoj-dm-season-pill dtoj-dm-season-pill--emerald">🎓 带班老师（本组管理权限）</span>
                 {% endif %}
                 {% if seasonLabel or seasonKey %}
                 <span class="dtoj-dm-season-pill">当前赛季：{{ seasonLabel or seasonKey }}</span>
                 {% endif %}
               </div>
-              <h1 style="margin:0;font-size:clamp(22px,3vw,30px);font-weight:900;color:#fff;letter-spacing:-0.02em;">紫钻积分管理中心</h1>
-              <p style="margin:6px 0 0;font-size:13px;color:rgba(243,232,255,0.86);max-width:56rem;">
+              <h1 style="margin:0;font-size:clamp(22px,3vw,28px);font-weight:900;color:#0f172a;letter-spacing:-0.02em;">紫钻积分管理中心</h1>
+              <p style="margin:6px 0 0;font-size:13px;color:#64748b;max-width:56rem;">
                 管理上课专注锁、给学生人工发/扣紫钻、核销课堂特权券{% if isAdmin %}，以及配置全站掉落区间、暴击率与每日游戏限次{% endif %}。
               </p>
             </div>

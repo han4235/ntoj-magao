@@ -230,15 +230,15 @@
     color: #991b1b !important;
   }
   .dtoj-dm-btn--ghost-dark {
-    background: rgba(255, 255, 255, 0.14) !important;
-    border-color: rgba(255, 255, 255, 0.28) !important;
-    color: #ffffff !important;
-    backdrop-filter: blur(8px);
+    background: #ffffff !important;
+    border-color: rgba(147, 51, 234, 0.22) !important;
+    color: #581c87 !important;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   }
   .dtoj-dm-btn--ghost-dark:hover:not(:disabled) {
-    background: rgba(255, 255, 255, 0.24) !important;
-    border-color: rgba(255, 255, 255, 0.45) !important;
-    color: #ffffff !important;
+    background: #faf5ff !important;
+    border-color: rgba(147, 51, 234, 0.42) !important;
+    color: #6b21a8 !important;
   }
 
   /* 通用卡片容器 */
@@ -291,31 +291,30 @@
   }
 
   /* =====================================================================
-   * 顶部紫钻段位 Hero 晶耀卡片
+   * 顶部紫钻段位 Hero 卡片（浅紫晶透轻盈卡片，与青石全站白底视觉统一）
    * ===================================================================== */
   .dtoj-dm-hero {
     position: relative;
     overflow: hidden;
-    border-radius: 22px;
-    padding: 24px 28px;
-    color: #ffffff;
+    border-radius: 20px;
+    padding: 20px 24px 18px;
+    color: var(--dm-ink);
     background:
-      radial-gradient(ellipse 60% 80% at 12% 10%, rgba(232, 121, 249, 0.34), transparent 62%),
-      radial-gradient(ellipse 50% 70% at 92% 90%, rgba(245, 158, 11, 0.25), transparent 60%),
-      linear-gradient(135deg, #1b0c34 0%, #371364 46%, #581c87 100%);
-    border: 1px solid rgba(192, 132, 252, 0.35);
-    box-shadow: 0 18px 44px rgba(88, 28, 135, 0.24);
+      radial-gradient(ellipse 46% 85% at 0% 0%, rgba(168, 85, 247, 0.11), transparent 68%),
+      radial-gradient(ellipse 42% 80% at 100% 0%, rgba(251, 191, 36, 0.09), transparent 65%),
+      linear-gradient(180deg, #ffffff 0%, #faf8ff 100%);
+    border: 1px solid rgba(147, 51, 234, 0.15);
+    box-shadow: 0 10px 28px rgba(109, 40, 217, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
   }
   .dtoj-dm-hero::before {
     content: "";
     position: absolute;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
     pointer-events: none;
-    background-image:
-      linear-gradient(125deg, rgba(255, 255, 255, 0.06) 0%, transparent 40%),
-      radial-gradient(circle at 72% 24%, rgba(255, 255, 255, 0.08) 0 1px, transparent 1.5px),
-      radial-gradient(circle at 26% 74%, rgba(232, 121, 249, 0.16) 0 1.5px, transparent 2px);
-    background-size: 100% 100%, 42px 42px, 64px 64px;
+    background: linear-gradient(90deg, #9333ea 0%, #c084fc 52%, #f59e0b 100%);
   }
   .dtoj-dm-hero__top {
     position: relative;
@@ -325,20 +324,32 @@
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    margin-bottom: 18px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.15);
   }
   .dtoj-dm-season-pill {
     display: inline-flex;
     align-items: center;
-    gap: 7px;
-    padding: 5px 12px;
+    gap: 6px;
+    padding: 4px 11px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.2);
+    background: #f5f3ff;
+    border: 1px solid #e9d5ff;
     font-size: 12px;
     font-weight: 700;
-    color: #f3e8ff;
-    letter-spacing: 0.02em;
+    color: #6d28d9;
+    letter-spacing: 0.01em;
+  }
+  .dtoj-dm-season-pill--gold {
+    background: #fffbeb;
+    border-color: #fde68a;
+    color: #b45309;
+  }
+  .dtoj-dm-season-pill--emerald {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #047857;
   }
   .dtoj-dm-hero__tools {
     display: flex;
@@ -350,14 +361,14 @@
   .dtoj-dm-preview-toggle {
     display: inline-flex !important;
     align-items: center !important;
-    gap: 8px !important;
-    height: 34px !important;
+    gap: 7px !important;
+    height: 32px !important;
     padding: 0 12px !important;
     margin: 0 !important;
     border-radius: 999px;
-    background: rgba(245, 158, 11, 0.18);
-    border: 1px solid rgba(251, 191, 36, 0.55);
-    color: #fef3c7 !important;
+    background: #fffbeb;
+    border: 1px solid #fcd34d;
+    color: #b45309 !important;
     font-size: 12px !important;
     font-weight: 700 !important;
     cursor: pointer;
@@ -366,15 +377,15 @@
   }
   .dtoj-dm-preview-toggle.is-on {
     background: linear-gradient(135deg, #f59e0b, #ea580c);
-    border-color: #fde68a;
+    border-color: #f59e0b;
     color: #ffffff !important;
-    box-shadow: 0 0 16px rgba(245, 158, 11, 0.45);
+    box-shadow: 0 4px 14px rgba(245, 158, 11, 0.32);
   }
   .dtoj-dm-preview-toggle input {
     width: 14px !important;
     height: 14px !important;
     margin: 0 !important;
-    accent-color: #fef08a;
+    accent-color: #d97706;
     cursor: pointer;
   }
 
@@ -382,60 +393,88 @@
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-columns: auto minmax(220px, 1fr) minmax(260px, 1.15fr);
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1.15fr);
     gap: 24px;
     align-items: center;
   }
+  .dtoj-dm-hero__asset {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    min-width: 0;
+  }
   .dtoj-dm-hero__gem-wrap {
     position: relative;
-    width: 96px;
-    height: 96px;
+    width: 72px;
+    height: 72px;
+    flex: 0 0 72px;
     display: flex;
     align-items: center;
     justify-content: center;
-    border-radius: 26px;
-    background: radial-gradient(circle at 35% 30%, rgba(232, 121, 249, 0.36), rgba(147, 51, 234, 0.18) 70%);
-    border: 1px solid rgba(232, 121, 249, 0.45);
+    border-radius: 20px;
+    background: linear-gradient(145deg, #ffffff 0%, #f3e8ff 100%);
+    border: 1px solid rgba(168, 85, 247, 0.25);
     box-shadow:
-      0 0 36px rgba(192, 132, 252, 0.42),
-      inset 0 1px 0 rgba(255, 255, 255, 0.35);
+      0 8px 22px rgba(147, 51, 234, 0.14),
+      inset 0 1px 0 #ffffff;
     animation: dmGemFloat 4s ease-in-out infinite;
   }
   .dtoj-dm-hero__gem-wrap svg,
   .dtoj-dm-hero__gem-wrap .dtoj-dm-gem-svg {
-    width: 68px;
-    height: 68px;
+    width: 48px;
+    height: 48px;
     display: block;
-    filter: drop-shadow(0 8px 18px rgba(147, 51, 234, 0.55));
+    filter: drop-shadow(0 5px 10px rgba(147, 51, 234, 0.26));
   }
   @keyframes dmGemFloat {
     0%, 100% { transform: translateY(0px); }
-    50% { transform: translateY(-4px); }
+    50% { transform: translateY(-3px); }
   }
 
+  .dtoj-dm-balance-body {
+    min-width: 0;
+    flex: 1;
+  }
   .dtoj-dm-balance-label {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
     font-size: 12px;
     font-weight: 700;
-    color: rgba(243, 232, 255, 0.8);
-    letter-spacing: 0.04em;
+    color: #475569;
     margin-bottom: 4px;
+  }
+  .dtoj-dm-balance-tag {
+    font-size: 11px;
+    font-weight: 600;
+    color: #7c3aed;
+    background: #f5f3ff;
+    border: 1px solid #ede9fe;
+    padding: 1px 7px;
+    border-radius: 999px;
   }
   .dtoj-dm-balance-row {
     display: flex;
     align-items: baseline;
-    gap: 10px;
+    gap: 8px;
     flex-wrap: wrap;
   }
   .dtoj-dm-balance-num {
-    font-size: clamp(34px, 4.2vw, 46px);
+    font-size: clamp(34px, 3.8vw, 44px);
     font-weight: 900;
     line-height: 1.05;
     letter-spacing: -0.03em;
     font-variant-numeric: tabular-nums;
-    background: linear-gradient(180deg, #ffffff 0%, #f5d0fe 100%);
+    background: linear-gradient(135deg, #3b0764 0%, #7e22ce 55%, #a855f7 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     transition: transform 0.2s ease;
+  }
+  .dtoj-dm-balance-unit {
+    font-size: 14px;
+    font-weight: 800;
+    color: #7e22ce;
   }
   .dtoj-dm-balance-num.is-bump {
     animation: dmNumBump 0.45s cubic-bezier(0.22, 1, 0.36, 1);
@@ -446,7 +485,7 @@
     100% { transform: scale(1); }
   }
   .dtoj-dm-balance-delta {
-    font-size: 14px;
+    font-size: 13px;
     font-weight: 800;
     padding: 2px 8px;
     border-radius: 999px;
@@ -459,34 +498,39 @@
     opacity: 1;
     transform: translateY(0);
   }
-  .dtoj-dm-balance-delta.is-plus { background: rgba(16, 185, 129, 0.25); color: #6ee7b7; }
-  .dtoj-dm-balance-delta.is-minus { background: rgba(244, 63, 94, 0.25); color: #fda4af; }
+  .dtoj-dm-balance-delta.is-plus { background: #ecfdf5; color: #047857; border: 1px solid #a7f3d0; }
+  .dtoj-dm-balance-delta.is-minus { background: #fef2f2; color: #b91c1c; border: 1px solid #fecaca; }
   .dtoj-dm-balance-hint {
     margin: 6px 0 0;
     font-size: 12px;
-    color: rgba(233, 213, 255, 0.8);
+    line-height: 1.5;
+    color: #64748b;
+  }
+  .dtoj-dm-balance-hint strong {
+    color: #7e22ce;
+    font-weight: 700;
   }
 
   /* 段位大徽章与进度 */
   .dtoj-dm-tier-panel {
-    background: rgba(255, 255, 255, 0.09);
-    border: 1px solid rgba(255, 255, 255, 0.16);
+    background: #ffffff;
+    border: 1px solid rgba(147, 51, 234, 0.14);
     border-radius: 16px;
     padding: 15px 18px;
-    backdrop-filter: blur(8px);
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
   }
   .dtoj-dm-tier-panel__head {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 10px;
-    margin-bottom: 10px;
+    margin-bottom: 12px;
     flex-wrap: wrap;
   }
   .dtoj-dm-tier-emblem {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
+    gap: 11px;
   }
   .dtoj-dm-tier-crest {
     width: 44px;
@@ -496,82 +540,95 @@
     align-items: center;
     justify-content: center;
     font-size: 22px;
-    background: linear-gradient(135deg, rgba(251, 191, 36, 0.28), rgba(192, 132, 252, 0.28));
-    border: 1px solid rgba(253, 224, 71, 0.5);
-    box-shadow: 0 0 20px rgba(251, 191, 36, 0.28);
+    background: linear-gradient(135deg, #fffbeb 0%, #f3e8ff 100%);
+    border: 1px solid rgba(245, 158, 11, 0.34);
+    box-shadow: 0 4px 12px rgba(245, 158, 11, 0.12);
     flex: 0 0 auto;
   }
   .dtoj-dm-tier-name {
-    font-size: 20px;
+    font-size: 19px;
     font-weight: 900;
     letter-spacing: -0.02em;
     line-height: 1.2;
-    color: #ffffff;
+    color: #0f172a;
   }
   .dtoj-dm-tier-sub {
     display: inline-block;
     margin-left: 6px;
     padding: 1px 7px;
     border-radius: 6px;
-    font-size: 12px;
+    font-size: 11px;
     font-weight: 800;
-    background: rgba(251, 191, 36, 0.24);
-    color: #fde68a;
+    background: #fef3c7;
+    border: 1px solid #fde68a;
+    color: #b45309;
     vertical-align: middle;
   }
   .dtoj-dm-tier-pts {
     font-size: 12px;
-    color: rgba(243, 232, 255, 0.82);
-    margin-top: 2px;
+    color: #64748b;
+    margin-top: 3px;
     font-variant-numeric: tabular-nums;
+  }
+  .dtoj-dm-tier-pts strong {
+    color: #6d28d9;
+    font-weight: 800;
   }
   .dtoj-dm-tier-next {
     font-size: 12px;
     font-weight: 700;
-    color: #fde68a;
+    color: #b45309;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    padding: 4px 10px;
+    border-radius: 999px;
     white-space: nowrap;
   }
   .dtoj-dm-progress {
-    height: 10px;
+    height: 9px;
     border-radius: 999px;
-    background: rgba(15, 23, 42, 0.42);
+    background: #ede9fe;
     overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.12);
   }
   .dtoj-dm-progress__bar {
     height: 100%;
     border-radius: 999px;
-    background: linear-gradient(90deg, #c084fc 0%, #e879f9 55%, #fbbf24 100%);
-    box-shadow: 0 0 12px rgba(232, 121, 249, 0.65);
+    background: linear-gradient(90deg, #9333ea 0%, #c084fc 52%, #f59e0b 100%);
     transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
-  /* 荣誉数据条 */
+  /* 荣誉数据条：轻盈细线分隔，不再套娃暗框 */
   .dtoj-dm-hero__stats {
     position: relative;
     z-index: 1;
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 10px;
+    gap: 0;
     margin-top: 18px;
-    padding-top: 16px;
-    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    padding-top: 14px;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
   }
   .dtoj-dm-hero__stat {
-    background: rgba(255, 255, 255, 0.07);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    padding: 9px 12px;
+    padding: 2px 16px;
+    border-right: 1px solid rgba(148, 163, 184, 0.16);
+  }
+  .dtoj-dm-hero__stat:first-child {
+    padding-left: 2px;
+  }
+  .dtoj-dm-hero__stat:last-child {
+    border-right: none;
+    padding-right: 2px;
   }
   .dtoj-dm-hero__stat-k {
     font-size: 11px;
-    color: rgba(233, 213, 255, 0.78);
-    margin-bottom: 3px;
+    font-weight: 600;
+    color: #64748b;
+    margin-bottom: 4px;
   }
   .dtoj-dm-hero__stat-v {
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 800;
-    color: #ffffff;
+    color: #0f172a;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
     overflow: hidden;
@@ -585,10 +642,11 @@
     justify-content: space-between;
     gap: 16px;
     flex-wrap: wrap;
-    padding: 14px 18px;
+    padding: 13px 16px;
     border-radius: 14px;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+    color: #3b0764;
     margin-top: 16px;
     position: relative;
     z-index: 1;
@@ -1988,9 +2046,11 @@
 
   /* 响应式适配 */
   @media (max-width: 980px) {
-    .dtoj-dm-hero__grid { grid-template-columns: auto 1fr; }
-    .dtoj-dm-tier-panel { grid-column: 1 / -1; }
-    .dtoj-dm-hero__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .dtoj-dm-hero__grid { grid-template-columns: 1fr; gap: 16px; }
+    .dtoj-dm-hero__stats { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+    .dtoj-dm-hero__stat,
+    .dtoj-dm-hero__stat:first-child,
+    .dtoj-dm-hero__stat:last-child { padding: 8px 10px; border-right: none; border-radius: 10px; background: rgba(255, 255, 255, 0.72); border: 1px solid rgba(148, 163, 184, 0.16); }
     .dtoj-dm-milestones { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .dtoj-dm-box-layout,
     .dtoj-dm-mines-layout,
@@ -2000,9 +2060,10 @@
     .dtoj-dm-kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 600px) {
-    .dtoj-dm-hero { padding: 18px 16px; }
-    .dtoj-dm-hero__grid { grid-template-columns: 1fr; text-align: center; }
-    .dtoj-dm-hero__gem-wrap { margin: 0 auto; width: 82px; height: 82px; }
+    .dtoj-dm-hero { padding: 16px 15px; }
+    .dtoj-dm-hero__asset { flex-direction: column; text-align: center; gap: 10px; }
+    .dtoj-dm-hero__gem-wrap { margin: 0 auto; width: 64px; height: 64px; flex-basis: 64px; }
+    .dtoj-dm-balance-label,
     .dtoj-dm-balance-row { justify-content: center; }
     .dtoj-dm-hero__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .dtoj-dm-milestones { grid-template-columns: 1fr; }

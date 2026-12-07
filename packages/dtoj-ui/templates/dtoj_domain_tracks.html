@@ -21,13 +21,19 @@
     border-bottom: 1px solid var(--line);
     background: #fff;
   }
-  .dtoj-tracks__filter-bar form {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
+  .dtoj-domain-main .dtoj-tracks__filter-bar form {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
     margin: 0 !important;
-    width: 100%;
+    width: 100% !important;
+  }
+  .dtoj-domain-main .dtoj-tracks__filter-bar form > * {
+    margin: 0 !important;
+    flex: 0 0 auto !important;
   }
   .dtoj-tracks__input,
   .dtoj-tracks__select {
@@ -61,12 +67,14 @@
     line-height: 1 !important;
     white-space: nowrap !important;
   }
-  .dtoj-tracks__batch {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 12px;
-    padding: 12px 16px;
+  .dtoj-domain-main .dtoj-tracks__batch {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 12px !important;
+    padding: 12px 16px !important;
     border-bottom: 1px solid var(--line);
     background: #f8fafc;
     font-size: 13px;

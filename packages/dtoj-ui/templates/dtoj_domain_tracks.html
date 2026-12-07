@@ -2,25 +2,70 @@
 {% import "components/paginator.html" as paginator with context %}
 {% block domain_content %}
 <style>
-  .dtoj-tracks__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .dtoj-tracks__tools form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
-  .dtoj-tracks__input,
-  .dtoj-tracks__select {
-    min-height: 36px;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: 10px;
-    background: #fff;
-    color: var(--ink);
-    font: inherit;
+  .dtoj-tracks__count {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #f1f5f9;
+    color: #475569;
     font-size: 13px;
+    font-weight: 600;
   }
-  .dtoj-tracks__input { width: 190px; }
-  .dtoj-tracks__batch {
+  .dtoj-tracks__filter-bar {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: #fff;
+  }
+  .dtoj-tracks__filter-bar form {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin: 0 !important;
+    width: 100%;
+  }
+  .dtoj-tracks__input,
+  .dtoj-tracks__select {
+    display: inline-block !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    border: 1px solid var(--line) !important;
+    border-radius: 10px !important;
+    background-color: #fff !important;
+    color: var(--ink) !important;
+    font: inherit;
+    font-size: 13px !important;
+    line-height: 34px !important;
+    box-sizing: border-box;
+  }
+  .dtoj-tracks__select { width: 136px !important; padding-right: 28px !important; }
+  .dtoj-tracks__select--mode { width: 162px !important; }
+  .dtoj-tracks__input { width: 220px !important; }
+  .dtoj-tracks__btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin: 0 !important;
+    padding: 0 16px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+  }
+  .dtoj-tracks__batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
     padding: 12px 16px;
     border-bottom: 1px solid var(--line);
     background: #f8fafc;
@@ -80,29 +125,32 @@
 <div class="section">
   <div class="section__header">
     <h1 class="section__title">学科权限管理 · {{ domain.name }}</h1>
-    <div class="section__tools dtoj-tracks__tools">
-      <form method="get" action="{{ url('dtoj_domain_tracks') }}">
-        <select class="dtoj-tracks__select" name="role" aria-label="按角色筛选">
-          <option value="">全部角色</option>
-          {% for r in roleOptions %}
-          <option value="{{ r }}"{% if roleFilter == r %} selected{% endif %}>{{ r }}</option>
-          {% endfor %}
-        </select>
-        <select class="dtoj-tracks__select" name="track" aria-label="按学科筛选">
-          <option value="">全部学科状态</option>
-          <option value="none"{% if trackFilter == 'none' %} selected{% endif %}>未分配学科</option>
-          <option value="cpp"{% if trackFilter == 'cpp' %} selected{% endif %}>含 C++</option>
-          <option value="python"{% if trackFilter == 'python' %} selected{% endif %}>含 Python</option>
-          <option value="scratch"{% if trackFilter == 'scratch' %} selected{% endif %}>含 Scratch</option>
-        </select>
-        <input type="search" class="dtoj-tracks__input" name="q" value="{{ q }}" placeholder="搜姓名、账号或 UID" autocomplete="off">
-        <button type="submit" class="rounded button">筛选</button>
-        {% if q or roleFilter or trackFilter %}
-        <a href="{{ url('dtoj_domain_tracks') }}" class="rounded button">清空</a>
-        {% endif %}
-      </form>
-      <span style="font-size:13px;color:var(--muted);">共 {{ ucount }} 人</span>
+    <div class="section__tools">
+      <span class="dtoj-tracks__count">共 {{ ucount }} 人</span>
     </div>
+  </div>
+
+  <div class="dtoj-tracks__filter-bar">
+    <form method="get" action="{{ url('dtoj_domain_tracks') }}">
+      <select class="dtoj-tracks__select" name="role" aria-label="按角色筛选">
+        <option value="">全部角色</option>
+        {% for r in roleOptions %}
+        <option value="{{ r }}"{% if roleFilter == r %} selected{% endif %}>{{ r }}</option>
+        {% endfor %}
+      </select>
+      <select class="dtoj-tracks__select" name="track" aria-label="按学科筛选">
+        <option value="">全部学科状态</option>
+        <option value="none"{% if trackFilter == 'none' %} selected{% endif %}>未分配学科</option>
+        <option value="cpp"{% if trackFilter == 'cpp' %} selected{% endif %}>含 C++</option>
+        <option value="python"{% if trackFilter == 'python' %} selected{% endif %}>含 Python</option>
+        <option value="scratch"{% if trackFilter == 'scratch' %} selected{% endif %}>含 Scratch</option>
+      </select>
+      <input type="search" class="dtoj-tracks__input" name="q" value="{{ q }}" placeholder="搜姓名、账号或 UID" autocomplete="off">
+      <button type="submit" class="rounded button dtoj-tracks__btn">筛选</button>
+      {% if q or roleFilter or trackFilter %}
+      <a href="{{ url('dtoj_domain_tracks') }}" class="rounded button dtoj-tracks__btn">清空</a>
+      {% endif %}
+    </form>
   </div>
 
   {% if batchDone %}
@@ -122,12 +170,12 @@
         <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="python"> Python</label>
         <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="scratch"> Scratch</label>
       </span>
-      <select class="dtoj-tracks__select" name="mode" aria-label="批量操作方式">
+      <select class="dtoj-tracks__select dtoj-tracks__select--mode" name="mode" aria-label="批量操作方式">
         <option value="replace">覆盖设为所选学科</option>
         <option value="add">追加开通所选学科</option>
         <option value="remove">移除所选学科</option>
       </select>
-      <button type="submit" class="rounded primary button">应用到选中账号</button>
+      <button type="submit" class="rounded primary button dtoj-tracks__btn">应用到选中账号</button>
     </div>
 
     {% if rows.length %}

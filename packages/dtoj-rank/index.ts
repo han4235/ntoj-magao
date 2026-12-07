@@ -342,6 +342,6 @@ class DtojRankHandler extends DtojDataHandler {
 export async function apply(ctx: Context) {
     ctx.Route('dtoj_rank', '/rank', DtojRankHandler, PERM.PERM_VIEW_RANKING);
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
-        ctx.i18n.load(lang, { dtoj_rank: '等级分' });
+        ctx.i18n.load(lang, { dtoj_rank: '实力榜' });
     }
 }

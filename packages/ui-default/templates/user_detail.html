@@ -131,6 +131,9 @@
     font-size: 11px;
     font-weight: 700;
   }
+  .dtoj-user-layout--single {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
 </style>
 {% set _dmFrame = diamondBadge.frame if (diamondBadge and diamondBadge.frame) else (diamondSummary.equippedFrame if (diamondSummary and diamondSummary.equippedFrame) else null) %}
 {% set _dmTitle = diamondBadge.title if (diamondBadge and diamondBadge.title) else (diamondSummary.equippedTitle if (diamondSummary and diamondSummary.equippedTitle) else null) %}
@@ -216,11 +219,6 @@
               {{ model.builtin.USER_GENDER_ICONS[udoc.gender] }}
             </span>
             {% endif %}
-            {% if udoc.hasPriv(PRIV.PRIV_MOD_BADGE) %}
-            <span class="dtoj-user-btn dtoj-user-btn--static user-profile-badge badge--su" data-tooltip="{{ _('{0} is a superuser.').format(_('She' if udoc.gender == 1 else 'He')) }}">SU</span>
-            {% elif udoc.hasPerm(perm.PERM_MOD_BADGE) %}
-            <span class="dtoj-user-btn dtoj-user-btn--static user-profile-badge badge--mod" data-tooltip="{{ _('{0} is a moderator of this domain.').format(_('She' if udoc.gender == 1 else 'He')) }}">MOD</span>
-            {% endif %}
           </div>
         </div>
         <dl class="dtoj-user-stats">
@@ -252,7 +250,7 @@
         </dl>
       </article>
 
-      <div class="dtoj-user-layout">
+      <div class="dtoj-user-layout{% if not isSelfProfile %} dtoj-user-layout--single{% endif %}">
         <div class="dtoj-user-main">
           <article class="dtoj-panel dtoj-user-tabs-panel">
             <div class="section__tab-container memo dtoj-user-tab-root">
@@ -400,85 +398,13 @@
             </div>
           </article>
         </div>
+        {% if isSelfProfile %}
         <aside class="dtoj-user-aside">
-          {% if isSelfProfile %}
           <div class="dtoj-panel dtoj-user-side-card">
             {{ home.render_sidebar() }}
           </div>
-          {% endif %}
-          {% if diamondSummary %}
-          <div class="dtoj-panel dtoj-user-side-card dtoj-user-diamond-card">
-            <div class="dtoj-user-diamond-card__head">
-              <h2>{{ diamondSvgIcon | default('') | safe }}<span>紫钻与段位荣誉</span></h2>
-              <a class="dtoj-user-diamond-card__link" href="{{ diamondHallUrl | default('/diamond') }}">升级之路 →</a>
-            </div>
-            <div class="dtoj-user-diamond-card__tier">
-              <span class="dtoj-dm-tier-badge" style="background:{{ diamondSummary.tier.bgGradient }}">{{ diamondSummary.tier.fullName }}{% if diamondSummary.tier.kingStars %} ★{{ diamondSummary.tier.kingStars }}{% endif %}</span>
-              <span class="dtoj-user-diamond-card__pts">本月 {{ diamondSummary.seasonPoints }} 分</span>
-            </div>
-            <div class="dtoj-user-diamond-card__bar" aria-hidden="true"><span style="width:{{ diamondSummary.tier.progressPercent }}%"></span></div>
-            <div class="dtoj-user-diamond-card__grid">
-              {% if isSelfProfile %}
-              <div class="dtoj-user-diamond-card__stat">
-                <span>可用紫钻</span>
-                <strong>{{ diamondSummary.balance }}</strong>
-              </div>
-              {% endif %}
-              <div class="dtoj-user-diamond-card__stat">
-                <span>累计产钻</span>
-                <strong>{{ diamondSummary.lifetimeEarned }}</strong>
-              </div>
-              <div class="dtoj-user-diamond-card__stat">
-                <span>历史最高段位</span>
-                <strong>{{ diamondSummary.highestTier.tierName }}</strong>
-              </div>
-              <div class="dtoj-user-diamond-card__stat">
-                <span>王者印记</span>
-                <strong>{{ diamondSummary.kingMarkCount }} 枚</strong>
-              </div>
-            </div>
-            <p class="dtoj-user-diamond-card__meta">收藏图鉴：头像框 {{ diamondSummary.collectionStats.framesOwned }}/{{ diamondSummary.collectionStats.framesTotal }} · 称号 {{ diamondSummary.collectionStats.titlesOwned }}/{{ diamondSummary.collectionStats.titlesTotal }} · 闪卡 {{ diamondSummary.collectionStats.cardsOwned }}/{{ diamondSummary.collectionStats.cardsTotal }}</p>
-            {% if diamondSummary.quarterMedals and diamondSummary.quarterMedals.length %}
-            <div class="dtoj-user-diamond-card__medals">
-              {% for m in diamondSummary.quarterMedals %}
-              <span class="dtoj-user-diamond-card__medal" title="{{ m.awardedAtText }}">🏅 {{ m.label }}</span>
-              {% endfor %}
-            </div>
-            {% endif %}
-          </div>
-          {% endif %}
-          <div class="dtoj-panel dtoj-user-side-card">
-            <div class="dtoj-user-side-head">
-              <h2>账户信息</h2>
-            </div>
-            <dl class="dtoj-user-facts">
-              <div>
-                <dt>{{ _('Registered at') }}</dt>
-                <dd>{{ datetimeSpan(udoc['regat'])|safe }}</dd>
-              </div>
-              <div>
-                <dt>{{ _('last login at') }}</dt>
-                <dd>{{ datetimeSpan(udoc['loginat'])|safe }}</dd>
-              </div>
-              <div>
-                <dt>{{ _('Solutions Liked') }}</dt>
-                <dd>{{ udoc.nLiked or 0 }}</dd>
-              </div>
-            </dl>
-          </div>
-          {% if tags.length %}
-          <div class="dtoj-panel dtoj-user-side-card">
-            <div class="dtoj-user-side-head">
-              <h2>{{ _('Problem Tags') }}</h2>
-            </div>
-            <div class="dtoj-user-tag-cloud">
-              {% for tag in tags %}
-              <span class="dtoj-user-tag">{{ tag[0] }} <b>{{ tag[1] }}</b></span>
-              {% endfor %}
-            </div>
-          </div>
-          {% endif %}
         </aside>
+        {% endif %}
       </div>
     </div>
   </div>

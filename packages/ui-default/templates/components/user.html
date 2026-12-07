@@ -20,13 +20,6 @@
       {% set level = udoc.level %}
       <a class="user-profile-badge v-center badge--lv{{ level }}" href="{{ url('user_detail', uid=udoc._id) }}" data-tooltip="{{ _('LV '+ level) }}: Top {{ model.builtin.LEVELS[level]|default('N/A') }}%">{{ _('LV '+ level) }}</a>
     {% endif %}
-    {% if modbadge %}
-      {% if udoc.hasPriv(PRIV.PRIV_MOD_BADGE) %}
-        <span class="user-profile-badge v-center badge--su" data-tooltip="{{ _('SuperUser') }}">SU</span>
-      {% elif udoc.hasPerm(perm.PERM_MOD_BADGE) %}
-        <span class="user-profile-badge v-center badge--mod" data-tooltip="{{ _('Moderator') }}">MOD</span>
-      {% endif %}
-    {% endif %}
   {% endif %}
   {% if languageBadge %}
     <span class="user-profile-badge v-center dtoj-rank__language" title="当前域提交次数最多的编程语言">{{ languageBadge }}</span>

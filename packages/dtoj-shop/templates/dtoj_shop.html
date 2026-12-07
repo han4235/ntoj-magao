@@ -431,8 +431,17 @@
           <p class="shop-tier-hint" style="margin:0 0 14px;font-size:12px;color:var(--muted);">提示：获得本档位资格的同学，也可切换右侧其他档位挑选益智潮玩、零食与更多好物。</p>
           {% endif %}
 
-          {% if tier.items.length %}
-          <div class="shop-grid" data-tier-grid="{{ tier.id }}">
+          {% if tier.uniqueCount > 0 %}
+          <div
+            class="shop-grid"
+            data-tier-grid="{{ tier.id }}"
+            data-loaded="{{ '1' if tier.loaded else '0' }}"
+            data-initial-total="{{ tier.initialTotal }}"
+            data-initial-pages="{{ tier.initialTotalPages }}"
+            data-tier-name="{{ tier.name }}"
+            data-rank-end="{{ tier.rankEnd }}"
+            data-claim-award-id="{{ tier.claimAward._id if tier.claimAward else '' }}"
+          >
             {% for item in tier.items %}
             <article class="shop-card" data-cat="{{ item.category }}" data-cat-rank="{{ item.categoryRank }}" data-new-time="{{ item.createdMs if item.isNew else 0 }}" data-pinned="{{ '1' if item.pinned else '0' }}" data-dedup="{{ item.dedupKey }}" data-item-id="{{ item._id }}" data-tier-id="{{ tier.id }}">
               <div class="shop-card__media">
@@ -590,6 +599,13 @@
     btn.addEventListener('click', function () { activateBoard(btn.dataset.board); });
   });
 
+  var PAGE_SIZE = 20;
+  var itemsEndpoint = "{{ url('dtoj_shop_items') }}";
+  var goEndpoint = "{{ url('dtoj_shop_go') }}";
+  var isPreviewMode = {{ 'true' if isPreviewMode else 'false' }};
+  var tierState = Object.create(null);
+  var tierReqSeq = Object.create(null);
+
   function activateTier(tierId) {
     document.querySelectorAll('.js-tier-tab').forEach(function (btn) {
       btn.classList.toggle('is-active', btn.dataset.tierId === tierId);
@@ -597,6 +613,11 @@
     document.querySelectorAll('[data-tier-panel]').forEach(function (panel) {
       panel.classList.toggle('is-active', panel.dataset.tierPanel === tierId);
     });
+    var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
+    if (grid && grid.dataset.loaded !== '1') {
+      var st = tierState[tierId] || { cat: '', page: 1 };
+      loadTierPage(tierId, st.cat, st.page);
+    }
   }
   document.querySelectorAll('.js-tier-tab').forEach(function (btn) {
     btn.addEventListener('click', function () { activateTier(btn.dataset.tierId); });
@@ -608,9 +629,6 @@
       if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
   });
-
-  var PAGE_SIZE = 20;
-  var tierState = Object.create(null);
 
   function renderPager(tierId, totalItems, page, totalPages) {
     var pager = document.querySelector('[data-tier-pager="' + tierId + '"]');
@@ -632,7 +650,7 @@
       if (!disabled && !active) {
         btn.addEventListener('click', function () {
           var st = tierState[tierId] || { cat: '', page: 1 };
-          applyCategoryFilter(tierId, st.cat, targetPage);
+          loadTierPage(tierId, st.cat, targetPage);
           var el = document.getElementById('shop-showcase');
           if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
@@ -673,46 +691,211 @@
     pager.appendChild(info);
   }
 
-  function applyCategoryFilter(tierId, cat, page) {
-    var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
-    if (!grid) return;
-    var cards = Array.prototype.slice.call(grid.querySelectorAll('.shop-card'));
-    var matched = [];
-    if (!cat) {
-      var seen = Object.create(null);
-      cards.forEach(function (card) {
-        var key = card.dataset.dedup || '';
-        if (key && seen[key]) {
-          card.style.display = 'none';
-        } else {
-          if (key) seen[key] = true;
-          matched.push(card);
-        }
-      });
+  function buildCardElement(item, meta) {
+    var article = document.createElement('article');
+    article.className = 'shop-card';
+    article.dataset.cat = item.category || '';
+    article.dataset.catRank = String(item.categoryRank || 0);
+    article.dataset.newTime = item.isNew ? String(item.createdMs || 0) : '0';
+    article.dataset.pinned = item.pinned ? '1' : '0';
+    article.dataset.dedup = item.dedupKey || '';
+    article.dataset.itemId = item._id || '';
+    article.dataset.tierId = meta.tierId || '';
+
+    var media = document.createElement('div');
+    media.className = 'shop-card__media';
+    var img = document.createElement('img');
+    img.className = 'shop-card__img';
+    img.src = item.image || '';
+    img.alt = item.title || '';
+    img.loading = 'lazy';
+    img.referrerPolicy = 'no-referrer';
+    media.appendChild(img);
+
+    var badges = document.createElement('div');
+    badges.className = 'shop-card__badges';
+    if (meta.showPriceInfo) {
+      var plat = document.createElement('span');
+      plat.className = 'shop-badge shop-badge--' + (item.platform === 'jd' ? 'jd' : 'taobao');
+      plat.textContent = item.platform === 'jd' ? '京东' : '淘宝';
+      badges.appendChild(plat);
     } else {
-      cards.forEach(function (card) {
-        if (card.dataset.cat === cat) {
-          matched.push(card);
-        } else {
-          card.style.display = 'none';
-        }
-      });
+      badges.appendChild(document.createElement('span'));
+    }
+    var rightBadges = document.createElement('span');
+    rightBadges.className = 'js-right-badges';
+    rightBadges.style.display = 'inline-flex';
+    rightBadges.style.gap = '4px';
+    if (item.isNew) {
+      var newBadge = document.createElement('span');
+      newBadge.className = 'shop-badge shop-badge--new';
+      newBadge.textContent = '上新';
+      rightBadges.appendChild(newBadge);
+    }
+    if (item.pinned) {
+      var pinBadge = document.createElement('span');
+      pinBadge.className = 'shop-badge shop-badge--pin js-pin-badge';
+      pinBadge.textContent = '置顶推荐';
+      rightBadges.appendChild(pinBadge);
+    }
+    badges.appendChild(rightBadges);
+    media.appendChild(badges);
+
+    if (meta.canEdit) {
+      var adminBox = document.createElement('div');
+      adminBox.className = 'shop-card__admin';
+      var pinBtn = document.createElement('button');
+      pinBtn.type = 'button';
+      pinBtn.className = 'shop-card__admin-btn js-admin-pin' + (item.pinned ? ' is-pinned' : '');
+      pinBtn.dataset.itemId = item._id || '';
+      pinBtn.dataset.tierId = meta.tierId || '';
+      pinBtn.textContent = item.pinned ? '取消置顶' : '置顶';
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'shop-card__admin-btn shop-card__admin-btn--del js-admin-del';
+      delBtn.dataset.itemId = item._id || '';
+      delBtn.dataset.tierId = meta.tierId || '';
+      delBtn.textContent = '删除';
+      adminBox.appendChild(pinBtn);
+      adminBox.appendChild(delBtn);
+      media.appendChild(adminBox);
+    }
+    article.appendChild(media);
+
+    var body = document.createElement('div');
+    body.className = 'shop-card__body';
+    var h3 = document.createElement('h3');
+    h3.className = 'shop-card__title';
+    h3.title = item.title || '';
+    h3.textContent = item.title || '';
+    body.appendChild(h3);
+
+    if (meta.showPriceInfo) {
+      var metaRow = document.createElement('div');
+      metaRow.className = 'shop-card__meta';
+      var priceWrap = document.createElement('span');
+      var priceEl = document.createElement('span');
+      priceEl.className = 'shop-card__price';
+      priceEl.textContent = '¥' + String(item.price ?? '');
+      priceWrap.appendChild(priceEl);
+      if (item.couponAmount && Number(item.couponAmount) > 0) {
+        var couponEl = document.createElement('span');
+        couponEl.className = 'shop-card__coupon';
+        couponEl.textContent = '券省¥' + String(item.couponAmount);
+        priceWrap.appendChild(couponEl);
+      }
+      metaRow.appendChild(priceWrap);
+      if (item.salesText) {
+        var salesEl = document.createElement('span');
+        salesEl.className = 'shop-card__sales';
+        salesEl.textContent = '月销 ' + item.salesText;
+        metaRow.appendChild(salesEl);
+      }
+      body.appendChild(metaRow);
     }
 
-    var totalPages = Math.max(1, Math.ceil(matched.length / PAGE_SIZE));
-    var currentPage = Math.min(Math.max(1, Number(page) || 1), totalPages);
-    tierState[tierId] = { cat: cat || '', page: currentPage };
+    var actions = document.createElement('div');
+    actions.className = 'shop-card__actions';
+    if (meta.showPriceInfo && item.link) {
+      var a = document.createElement('a');
+      a.className = 'shop-btn shop-btn--sm';
+      a.href = goEndpoint + '?itemId=' + encodeURIComponent(item._id || '');
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = (item.couponAmount && Number(item.couponAmount) > 0) ? '领券查看 ↗' : '查看详情 ↗';
+      actions.appendChild(a);
+    }
+    if (meta.claimAwardId) {
+      var claimBtn = document.createElement('button');
+      claimBtn.type = 'button';
+      claimBtn.className = 'shop-btn shop-btn--primary shop-btn--sm js-open-claim';
+      claimBtn.dataset.awardId = meta.claimAwardId;
+      claimBtn.dataset.itemId = item._id || '';
+      claimBtn.dataset.itemTitle = item.title || '';
+      if (meta.showPriceInfo && item.price !== null && item.price !== undefined) {
+        claimBtn.dataset.itemPrice = String(item.price);
+      }
+      claimBtn.dataset.tierName = meta.tierName || '';
+      claimBtn.textContent = '申领此礼物';
+      actions.appendChild(claimBtn);
+    } else {
+      var lockSpan = document.createElement('span');
+      lockSpan.className = 'shop-card__lock';
+      lockSpan.textContent = Number(meta.rankEnd) === 1 ? '第 1 名解锁' : ('前 ' + meta.rankEnd + ' 名解锁');
+      actions.appendChild(lockSpan);
+    }
+    body.appendChild(actions);
+    article.appendChild(body);
+    return article;
+  }
 
-    var startIdx = (currentPage - 1) * PAGE_SIZE;
-    var endIdx = startIdx + PAGE_SIZE;
-    matched.forEach(function (card, idx) {
-      card.style.display = (idx >= startIdx && idx < endIdx) ? '' : 'none';
+  function loadTierPage(tierId, cat, page) {
+    var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
+    if (!grid) return;
+    var seq = (tierReqSeq[tierId] || 0) + 1;
+    tierReqSeq[tierId] = seq;
+    tierState[tierId] = { cat: cat || '', page: Math.max(1, Number(page) || 1) };
+
+    grid.style.opacity = '0.55';
+    var qs = new URLSearchParams({
+      tierId: tierId,
+      cat: cat || '',
+      page: String(tierState[tierId].page),
+      pageSize: String(PAGE_SIZE),
     });
-    renderPager(tierId, matched.length, currentPage, totalPages);
+    if (isPreviewMode) qs.set('preview_award', '1');
+
+    fetch(itemsEndpoint + '?' + qs.toString(), {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'application/json' },
+    })
+      .then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      })
+      .then(function (data) {
+        if (tierReqSeq[tierId] !== seq) return;
+        grid.dataset.loaded = '1';
+        grid.style.opacity = '';
+        grid.innerHTML = '';
+        var list = Array.isArray(data.items) ? data.items : [];
+        if (!list.length) {
+          var empty = document.createElement('p');
+          empty.className = 'shop-empty';
+          empty.style.gridColumn = '1 / -1';
+          empty.textContent = '该分类下暂无商品。';
+          grid.appendChild(empty);
+        } else {
+          var frag = document.createDocumentFragment();
+          list.forEach(function (item) {
+            frag.appendChild(buildCardElement(item, data));
+          });
+          grid.appendChild(frag);
+        }
+        var tabBadge = document.querySelector('.js-tier-tab[data-tier-id="' + tierId + '"] .shop-tab__badge');
+        if (tabBadge && typeof data.uniqueCount === 'number') {
+          tabBadge.textContent = String(data.uniqueCount);
+        }
+        tierState[tierId] = { cat: data.cat || '', page: data.page || 1 };
+        renderPager(tierId, data.total || 0, data.page || 1, data.totalPages || 1);
+      })
+      .catch(function () {
+        if (tierReqSeq[tierId] !== seq) return;
+        grid.style.opacity = '';
+      });
   }
 
   document.querySelectorAll('[data-tier-grid]').forEach(function (grid) {
-    applyCategoryFilter(grid.dataset.tierGrid, '', 1);
+    var tierId = grid.dataset.tierGrid;
+    tierState[tierId] = { cat: '', page: 1 };
+    if (grid.dataset.loaded === '1') {
+      renderPager(
+        tierId,
+        Number(grid.dataset.initialTotal || 0),
+        1,
+        Number(grid.dataset.initialPages || 1),
+      );
+    }
   });
 
   document.querySelectorAll('.js-cat-pill').forEach(function (pill) {
@@ -722,10 +905,11 @@
       document.querySelectorAll('.js-cat-pill[data-tier-id="' + tierId + '"]').forEach(function (p) {
         p.classList.toggle('is-active', p === pill);
       });
-      applyCategoryFilter(tierId, cat, 1);
+      loadTierPage(tierId, cat, 1);
     });
   });
 
+  var showcase = document.getElementById('shop-showcase');
   var modal = document.getElementById('claim-modal');
   var modalForm = modal ? modal.querySelector('form') : null;
   var summary = document.getElementById('claim-modal-summary');
@@ -736,8 +920,10 @@
   try { sessionStorage.removeItem('dtoj_shop_award_badge'); } catch (e) {}
 
   function closeModal() { modal.classList.remove('is-open'); }
-  document.querySelectorAll('.js-open-claim').forEach(function (btn) {
-    btn.addEventListener('click', function () {
+  if (showcase) {
+    showcase.addEventListener('click', function (e) {
+      var btn = e.target && e.target.closest ? e.target.closest('.js-open-claim') : null;
+      if (!btn) return;
       awardInput.value = btn.dataset.awardId || '';
       itemInput.value = btn.dataset.itemId || '';
       var pricePart = btn.dataset.itemPrice ? ('（¥' + btn.dataset.itemPrice + '）') : '';
@@ -746,7 +932,7 @@
       modal.classList.add('is-open');
       noteInput.focus();
     });
-  });
+  }
   if (modalForm) {
     modalForm.addEventListener('submit', function (e) {
       if (awardInput.value === '__preview__') {
@@ -785,84 +971,46 @@
     });
   }
 
-  function updateTierTabCount(tierId) {
-    var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
-    var tab = document.querySelector('.js-tier-tab[data-tier-id="' + tierId + '"] .shop-tab__badge');
-    if (!grid || !tab) return;
-    var seen = Object.create(null);
-    var count = 0;
-    grid.querySelectorAll('.shop-card').forEach(function (card) {
-      var key = card.dataset.dedup || card.dataset.itemId || '';
-      if (key && seen[key]) return;
-      if (key) seen[key] = true;
-      count++;
+  if (showcase) {
+    showcase.addEventListener('click', function (e) {
+      var pinBtn = e.target && e.target.closest ? e.target.closest('.js-admin-pin') : null;
+      if (pinBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        var itemId = pinBtn.dataset.itemId || '';
+        var tierId = pinBtn.dataset.tierId || '';
+        if (!itemId) return;
+        pinBtn.disabled = true;
+        postAdminAction('toggle_pin', itemId).then(function (data) {
+          if (!data || !data.ok) throw new Error('failed');
+          var st = tierState[tierId] || { cat: '', page: 1 };
+          loadTierPage(tierId, st.cat, st.page);
+        }).catch(function () {
+          pinBtn.disabled = false;
+          window.alert('置顶操作失败，请刷新页面重试。');
+        });
+        return;
+      }
+
+      var delBtn = e.target && e.target.closest ? e.target.closest('.js-admin-del') : null;
+      if (delBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        var delItemId = delBtn.dataset.itemId || '';
+        var delTierId = delBtn.dataset.tierId || '';
+        if (!delItemId) return;
+        delBtn.disabled = true;
+        postAdminAction('delete_item', delItemId).then(function (data) {
+          if (!data || !data.ok) throw new Error('failed');
+          var st = tierState[delTierId] || { cat: '', page: 1 };
+          loadTierPage(delTierId, st.cat, st.page);
+        }).catch(function () {
+          delBtn.disabled = false;
+          window.alert('删除商品失败，请刷新页面重试。');
+        });
+      }
     });
-    tab.textContent = String(count);
   }
-
-  document.querySelectorAll('.js-admin-pin').forEach(function (btn) {
-    btn.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      var itemId = btn.dataset.itemId || '';
-      var tierId = btn.dataset.tierId || '';
-      var card = btn.closest('.shop-card');
-      if (!itemId || !card) return;
-      btn.disabled = true;
-      postAdminAction('toggle_pin', itemId).then(function (data) {
-        if (!data || !data.ok) throw new Error('failed');
-        var pinned = Boolean(data.pinned);
-        btn.classList.toggle('is-pinned', pinned);
-        btn.textContent = pinned ? '取消置顶' : '置顶';
-        var rightBadges = card.querySelector('.js-right-badges');
-        var existingBadge = card.querySelector('.js-pin-badge');
-        if (pinned && !existingBadge && rightBadges) {
-          var span = document.createElement('span');
-          span.className = 'shop-badge shop-badge--pin js-pin-badge';
-          span.textContent = '置顶推荐';
-          rightBadges.appendChild(span);
-        } else if (!pinned && existingBadge) {
-          existingBadge.remove();
-        }
-        var grid = card.parentElement;
-        card.dataset.pinned = pinned ? '1' : '0';
-        Array.from(grid.querySelectorAll('.shop-card')).sort(function (a, b) {
-          return Number(a.dataset.catRank) - Number(b.dataset.catRank)
-            || Number(Boolean(Number(b.dataset.newTime))) - Number(Boolean(Number(a.dataset.newTime)))
-            || Number(b.dataset.pinned) - Number(a.dataset.pinned)
-            || Number(b.dataset.newTime) - Number(a.dataset.newTime);
-        }).forEach(function (item) { grid.appendChild(item); });
-        var st = tierState[tierId] || { cat: '', page: 1 };
-        applyCategoryFilter(tierId, st.cat, st.page);
-      }).catch(function () {
-        window.alert('置顶操作失败，请刷新页面重试。');
-      }).finally(function () {
-        btn.disabled = false;
-      });
-    });
-  });
-
-  document.querySelectorAll('.js-admin-del').forEach(function (btn) {
-    btn.addEventListener('click', function (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      var itemId = btn.dataset.itemId || '';
-      var tierId = btn.dataset.tierId || '';
-      var card = btn.closest('.shop-card');
-      if (!itemId || !card) return;
-      btn.disabled = true;
-      postAdminAction('delete_item', itemId).then(function (data) {
-        if (!data || !data.ok) throw new Error('failed');
-        card.remove();
-        updateTierTabCount(tierId);
-        var st = tierState[tierId] || { cat: '', page: 1 };
-        applyCategoryFilter(tierId, st.cat, st.page);
-      }).catch(function () {
-        btn.disabled = false;
-        window.alert('删除商品失败，请刷新页面重试。');
-      });
-    });
-  });
   {% endif %}
 })();
 </script>

@@ -88,6 +88,21 @@
       {% if flashError %}
       <div class="shop-flash shop-flash--err">{{ flashError }}</div>
       {% endif %}
+      <div
+        id="shop-sync-banner"
+        class="shop-flash {% if syncStatus and syncStatus.state == 'error' %}shop-flash--err{% else %}shop-flash--ok{% endif %}"
+        data-state="{{ syncStatus.state if syncStatus else 'idle' }}"
+        data-status-url="{{ url('dtoj_shop_sync_status') }}"
+        {% if not syncStatus or syncStatus.state == 'idle' %}style="display:none;"{% endif %}
+      >
+        {% if syncStatus and syncStatus.state == 'running' %}
+        正在后台同步商品：{{ syncStatus.completedBatches }}/{{ syncStatus.totalBatches or '?' }} 组（{{ syncStatus.currentLabel or '准备中' }}），已处理 {{ syncStatus.synced }} 条，其中新增 {{ syncStatus.added }} 件…
+        {% elif syncStatus and syncStatus.state == 'done' %}
+        后台商品同步已完成：共同步 {{ syncStatus.synced }} 条商品记录，其中新增 {{ syncStatus.added }} 件。
+        {% elif syncStatus and syncStatus.state == 'error' %}
+        后台商品同步出现异常：{{ syncStatus.error or '请稍后重试' }}（已同步 {{ syncStatus.synced }} 条，新增 {{ syncStatus.added }} 件）
+        {% endif %}
+      </div>
 
       <section class="dtoj-sheet dtoj-sheet-pad shop-edit-section">
         <div class="shop-section-top">
@@ -421,6 +436,48 @@
       });
     });
   });
+
+  var syncBanner = document.getElementById('shop-sync-banner');
+  if (syncBanner && syncBanner.dataset.state === 'running' && syncBanner.dataset.statusUrl) {
+    var pollTimer = null;
+    function pollSyncStatus() {
+      fetch(syncBanner.dataset.statusUrl, {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' },
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !data.status) return;
+          var st = data.status;
+          syncBanner.style.display = '';
+          syncBanner.dataset.state = st.state || 'idle';
+          if (st.state === 'running') {
+            syncBanner.className = 'shop-flash shop-flash--ok';
+            syncBanner.textContent = '正在后台同步商品：'
+              + (st.completedBatches || 0) + '/' + (st.totalBatches || '?')
+              + ' 组（' + (st.currentLabel || '准备中') + '），已处理 '
+              + (st.synced || 0) + ' 条，其中新增 ' + (st.added || 0) + ' 件…';
+            return;
+          }
+          if (pollTimer) {
+            clearInterval(pollTimer);
+            pollTimer = null;
+          }
+          if (st.state === 'done') {
+            syncBanner.className = 'shop-flash shop-flash--ok';
+            syncBanner.textContent = '后台商品同步已完成：共同步 '
+              + (st.synced || 0) + ' 条商品记录，其中新增 ' + (st.added || 0) + ' 件。';
+          } else if (st.state === 'error') {
+            syncBanner.className = 'shop-flash shop-flash--err';
+            syncBanner.textContent = '后台商品同步出现异常：'
+              + (st.error || '请稍后重试')
+              + '（已同步 ' + (st.synced || 0) + ' 条，新增 ' + (st.added || 0) + ' 件）';
+          }
+        })
+        .catch(function () {});
+    }
+    pollTimer = setInterval(pollSyncStatus, 2000);
+  }
 })();
 </script>
 {% endblock %}

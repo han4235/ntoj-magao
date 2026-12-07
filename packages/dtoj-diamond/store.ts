@@ -1435,7 +1435,7 @@ export async function claimCardDexReward(input: {
         await MessageModel.send(
             1,
             input.uid,
-            `🎉 恭喜你集齐 ${ownedCardCount} 张闪卡，成功解锁 1 次神秘商店【${tier.name}（${tier.minPrice}~${tier.maxPrice}元档）】免费挑礼资格！\n请在 60 天内前往 [神秘商店](${shopUrl}) 挑选心仪礼物并提交申领。`,
+            `🎉 恭喜你集齐 ${ownedCardCount} 张闪卡，成功解锁 1 次神秘商店【${tier.name}】免费挑礼资格！\n请在 60 天内前往 [神秘商店](${shopUrl}) 挑选心仪礼物并提交申领。`,
             MessageModel.FLAG_UNREAD,
         );
     } catch {

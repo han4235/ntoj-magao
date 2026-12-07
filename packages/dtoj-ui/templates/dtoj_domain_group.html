@@ -61,6 +61,28 @@
     color: #6a4b00;
     font-weight: 700;
   }
+  .dtoj-groups__track {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #eef2ff;
+    color: #1e40af;
+    font-weight: 700;
+  }
+  .dtoj-groups__track-form {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .dtoj-groups__track-select {
+    min-height: 32px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: #fff;
+    font: inherit;
+    font-size: 12px;
+  }
   .dtoj-groups__members {
     margin: 8px 0 0;
     color: var(--muted);
@@ -128,11 +150,14 @@
   </div>
   <div class="section__body">
     <p class="dtoj-groups__lead">
-      建小组、往里加人，布置作业和比赛时就能整个组一起分。
+      建小组、往里加人，布置作业和比赛时就能整个组一起分。设置默认学科后，拉学生进班会自动为其追加对应学科权限（移出班不收回）。
       {% if canManageAll %}你有管理全部小组的权限，下面列出的是域内所有小组。{% else %}下面列出的是你管得着的小组。{% endif %}
       组名建好之后不能改 —— 作业和比赛记的是组名，改了已布置的那些就找不到人了。
       组员交了题，你会收到一条站内消息，同一个人一天只提醒一次。
     </p>
+    {% if syncedCount %}
+    <p style="margin:10px 0 0;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:13px;font-weight:600;">已将班级默认学科一键下发给 {{ syncedCount }} 名成员。</p>
+    {% endif %}
     {% if groups.length %}
     <div class="dtoj-groups__list">
       {% for g in groups %}
@@ -140,6 +165,7 @@
         <div class="dtoj-groups__main">
           <h2 class="dtoj-groups__name">{{ g.displayName }}</h2>
           <p class="dtoj-groups__meta">
+            {% if g.trackLabel %}<span class="dtoj-groups__track">默认学科：{{ g.trackLabel }}</span>{% endif %}
             <span>{{ g.creator }} 创建</span>
             <span>{% if g.uids.length %}{{ g.uids.length }} 人{% else %}还没有成员{% endif %}</span>
             {% if g.used %}<span class="dtoj-groups__used">已被 {{ g.used }} 份作业或比赛分派使用</span>{% endif %}
@@ -149,6 +175,21 @@
           {% endif %}
         </div>
         <div class="dtoj-groups__acts">
+          {% if operatorTracks and operatorTracks.length %}
+          <form method="post" action="{{ url('dtoj_group_track') }}" class="dtoj-groups__track-form">
+            <input type="hidden" name="name" value="{{ g.name }}">
+            <select name="track" class="dtoj-groups__track-select" aria-label="默认学科">
+              <option value="">不限默认学科</option>
+              {% for t in operatorTracks %}
+              <option value="{{ t }}"{% if g.track == t %} selected{% endif %}>{{ trackLabels[t] }}</option>
+              {% endfor %}
+            </select>
+            <button type="submit" class="rounded button">设学科</button>
+            {% if g.track and g.uids.length and g.track in operatorTracks %}
+            <button type="submit" name="syncMembers" value="1" class="rounded button" title="为当前全班成员追加该学科权限">下发全班</button>
+            {% endif %}
+          </form>
+          {% endif %}
           <button type="button" class="rounded button" data-group-edit="{{ g.name }}">编辑组员</button>
           <form method="post" action="{{ url('dtoj_group_delete') }}" data-group-del>
             <input type="hidden" name="name" value="{{ g.name }}">
@@ -176,6 +217,17 @@
     <form method="post" action="{{ url('dtoj_group_create') }}">
       <p class="dtoj-group-dialog__hint">组名建好后不能改，也不会和已有的重复。建议用一眼能认出来的名字。</p>
       <input type="text" class="dtoj-group-dialog__input" name="name" maxlength="64" required autocomplete="off" placeholder="比如：初二（3）班">
+      {% if operatorTracks and operatorTracks.length %}
+      <div style="margin-top:10px;">
+        <label style="display:block;font-size:12px;color:var(--muted);margin-bottom:4px;font-weight:700;">班级默认学科（拉学生进班时自动追加）</label>
+        <select name="track" class="dtoj-group-dialog__input" style="height:38px;">
+          <option value="">暂不设置</option>
+          {% for t in operatorTracks %}
+          <option value="{{ t }}"{% if operatorTracks.length == 1 %} selected{% endif %}>{{ trackLabels[t] }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
       <div class="dtoj-group-dialog__foot">
         <button type="button" class="dtoj-user-btn" data-dialog-close>取消</button>
         <button type="submit" class="dtoj-user-btn dtoj-user-btn--primary">创建</button>

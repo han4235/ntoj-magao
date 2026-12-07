@@ -1,7 +1,21 @@
-import { dropEarlierRoutes, DtojDataHandler, loadTrainingHomework, pick, queryOf, queryString } from 'dtoj-ui';
+import {
+    assertSubjectTrackAccess,
+    canAccessSubjectTrack,
+    dropEarlierRoutes,
+    DtojDataHandler,
+    firstAllowedSubjectTrack,
+    getAllowedSubjectTracks,
+    loadTrainingHomework,
+    pick,
+    queryOf,
+    queryString,
+    SUBJECT_TRACK_LABELS,
+    subjectTrackTrainingRoute,
+    type SubjectTrack,
+} from 'dtoj-ui';
 import { escapeRegExp } from 'lodash';
 import {
-    AccessDeniedError, Context, DomainModel, ObjectId, OplogModel, param,
+    AccessDeniedError, Context, DomainModel, ForbiddenError, ObjectId, OplogModel, param,
     PERM, PRIV, ProblemModel, ProblemNotFoundError, STATUS, StorageModel, TrainingModel,
     Types, UserModel, ValidationError } from 'hydrooj';
 import {
@@ -527,12 +541,56 @@ class DtojTrainingHandler extends DtojDataHandler {
     @param('q', Types.String, true)
     @param('gesp', Types.String, true)
     async get(domainId: string, page = 1, q = '', gesp = '') {
+        if (this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
+            if (allowedTracks.length && !canAccessSubjectTrack(allowedTracks, 'cpp')) {
+                const targetTrack = firstAllowedSubjectTrack(allowedTracks);
+                if (targetTrack && targetTrack !== 'cpp') {
+                    this.response.redirect = this.url(subjectTrackTrainingRoute(targetTrack));
+                    return;
+                }
+            }
+        }
         await this.renderLanguage(domainId, page, q, 'cpp', '', gesp);
     }
 
     protected async renderLanguage(
         domainId: string, page: number, q: string, language: TrainingLanguage, curriculumNotice = '', gesp = '',
     ) {
+        const loggedInUser = this.user.hasPriv(PRIV.PRIV_USER_PROFILE);
+        const allowedTracks: SubjectTrack[] = loggedInUser
+            ? await getAllowedSubjectTracks(domainId, this.user)
+            : ['cpp', 'python', 'scratch'];
+        if (loggedInUser && !allowedTracks.length) {
+            this.view('dtoj_training', {
+                pageName: 'dtoj_training',
+                noTrackAccess: true,
+                allowedTracks: [],
+                language,
+                trainingTitle: '训练计划',
+                trainingDescription: '当前账号暂未开通学科权限。',
+                cppTrainingUrl: this.url('training_main'),
+                pythonTrainingUrl: this.url('dtoj_training_python'),
+                scratchTrainingUrl: this.url('dtoj_scratch_training'),
+                courses: [],
+                hot: [],
+                learning: [],
+                directions: [],
+                kinds: [],
+                gespFacets: [],
+                gespRoadmap: [],
+                scratchRoadmap: [],
+                counts: { direction: {}, kind: {}, all: 0 },
+                page: 1,
+                pages: 1,
+                shown: 0,
+                qs: '',
+            });
+            return;
+        }
+        if (loggedInUser && !canAccessSubjectTrack(allowedTracks, language)) {
+            throw new ForbiddenError(`你暂未开通「${SUBJECT_TRACK_LABELS[language]}」学科权限，请联系老师或管理员分配。`);
+        }
         if (language === 'scratch') await ensureScratchCourses(domainId);
         const vocab = await loadVocab(domainId, language);
         const unclassifiedLabel = language === 'python' || language === 'scratch' ? '未分类' : '其他';
@@ -1031,6 +1089,8 @@ class DtojTrainingHandler extends DtojDataHandler {
             cppTrainingUrl: this.url('training_main'),
             pythonTrainingUrl: this.url('dtoj_training_python'),
             scratchTrainingUrl: this.url('dtoj_scratch_training'),
+            allowedTracks,
+            noTrackAccess: false,
             newTrainingUrl: this.url('dtoj_training_create', { query: { language } }),
             directions: vocab.directions,
             kinds: vocab.kinds,
@@ -1081,6 +1141,7 @@ class DtojTrainingHandler extends DtojDataHandler {
         language: TrainingLanguage, gesp = '',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await assertSubjectTrackAccess(domainId, this.user, language);
         const vocab = await loadVocab(domainId, language);
         const unclassifiedLabel = language === 'python' || language === 'scratch' ? '未分类' : '其他';
         const unclassifiedKindLabel = language === 'python' || language === 'scratch' ? '未分类' : '';
@@ -1149,6 +1210,7 @@ class DtojTrainingHandler extends DtojDataHandler {
         domainId: string, names: string[], field: string, language: TrainingLanguage = 'cpp',
     ) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await assertSubjectTrackAccess(domainId, this.user, language);
         const key = field === 'direction' || field === 'kind' ? field : '';
         if (!key) {
             this.response.status = 400;
@@ -1207,6 +1269,7 @@ class DtojPythonTrainingHandler extends DtojTrainingHandler {
     async postCreateCurriculum() {
         const domainId = this.domain._id;
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await assertSubjectTrackAccess(domainId, this.user, 'python');
         const definitions = buildPythonCurriculum();
         const existing = await TrainingModel.getMulti(domainId, {
             'dtoj.curriculumKey': { $in: definitions.map((item) => item.key) },
@@ -1272,6 +1335,7 @@ class DtojScratchTrainingHandler extends DtojTrainingHandler {
     async postCreateCurriculum() {
         const domainId = this.domain._id;
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
+        await assertSubjectTrackAccess(domainId, this.user, 'scratch');
         const before = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
         await ensureScratchCourses(domainId);
         const after = (await TrainingModel.getMulti(domainId, { 'dtoj.language': 'scratch' }).project({ _id: 1 }).toArray()).length;
@@ -1307,6 +1371,9 @@ class DtojPythonLessonHandler extends DtojDataHandler {
     async get(domainId: string, tid: ObjectId, lessonId: string) {
         const tdoc = await TrainingModel.get(domainId, tid);
         if (languageOf(tdoc) !== 'python') throw new AccessDeniedError();
+        if (this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            await assertSubjectTrackAccess(domainId, this.user, 'python');
+        }
         const lessons = Array.isArray(tdoc.dtoj?.lessons) ? tdoc.dtoj.lessons : [];
         const lesson = lessons.find((item) => item.id === lessonId);
         if (!lesson) throw new AccessDeniedError();
@@ -1352,6 +1419,9 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     async get(domainId: string, tid: ObjectId, part = '', q = '', stage = '', gesp = '') {
         const tdoc = await TrainingModel.get(domainId, tid);
         const courseLang = languageOf(tdoc);
+        if (this.user.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            await assertSubjectTrackAccess(domainId, this.user, courseLang);
+        }
         if (courseLang === 'scratch' && !isScratchProblemCourse(tdoc)) {
             this.response.redirect = this.url('dtoj_scratch_course', { tid });
             return;
@@ -1645,6 +1715,8 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     async postEnroll(domainId: string, tid: ObjectId) {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const tdoc = await TrainingModel.get(domainId, tid);
+        await assertSubjectTrackAccess(domainId, this.user, languageOf(tdoc));
         try {
             await TrainingModel.enroll(domainId, tid, this.user._id);
         } catch (err) {
@@ -1666,6 +1738,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     async postDropProblem(domainId: string, tid: ObjectId, nodeId: number, pid: number) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const tdoc = await TrainingModel.get(domainId, tid);
+        await assertSubjectTrackAccess(domainId, this.user, languageOf(tdoc));
         const dag = cloneDag(tdoc.dag || []);
         const node = dag.find((item) => +item._id === nodeId);
         const at = node ? node.pids.findIndex((item) => +item === pid) : -1;
@@ -1696,6 +1769,7 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
     async postReorderProblems(domainId: string, tid: ObjectId, nodeId: number, pids: number[] = []) {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const tdoc = await TrainingModel.get(domainId, tid);
+        await assertSubjectTrackAccess(domainId, this.user, languageOf(tdoc));
         const dag = cloneDag(tdoc.dag || []);
         const node = dag.find((item) => +item._id === nodeId);
         const same = !!node && pids.length === node.pids.length
@@ -1721,6 +1795,7 @@ class DtojTrainingLessonProgressHandler extends DtojDataHandler {
     async post(domainId: string, tid: ObjectId, lessonId: string, done: boolean) {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
         const tdoc = await TrainingModel.get(domainId, tid);
+        await assertSubjectTrackAccess(domainId, this.user, languageOf(tdoc));
         if (!(tdoc.dtoj?.lessons || []).some((lesson: any) => lesson.id === lessonId)) {
             this.response.status = 404;
             this.response.body = { error: '找不到这节课，请刷新后重试。' };
@@ -1756,7 +1831,7 @@ class DtojTrainingLessonProgressHandler extends DtojDataHandler {
  * pids 用 + 转数字再比：TrainingModel.getMulti 拿到的 dag 里 pids 可能是字符串，
  * 只有 get() 会把它转成数字，这里走的是前者。
  */
-async function courseAddOptions(domainId: string, pid: number) {
+async function courseAddOptions(domainId: string, pid: number, allowedTracks?: readonly SubjectTrack[]) {
     const [cppVocab, pythonVocab] = await Promise.all([
         loadVocab(domainId, 'cpp'), loadVocab(domainId, 'python'),
     ]);
@@ -1766,8 +1841,9 @@ async function courseAddOptions(domainId: string, pid: number) {
     for (const tdoc of docs) {
         const dag = tdoc.dag || [];
         if (!dag.length) continue;
-        total += dag.length;
         const language = languageOf(tdoc);
+        if (allowedTracks && !canAccessSubjectTrack(allowedTracks, language)) continue;
+        total += dag.length;
         const vocab = language === 'python' ? pythonVocab : cppVocab;
         const mark = markOf(tdoc);
         courses.push({
@@ -1837,10 +1913,14 @@ class DtojProblemAddCourseHandler extends DtojDataHandler {
             byCourse.set(tid, row);
         }
 
+        const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
         const plans: { tid: ObjectId, nodeIds: number[], dag: any[] }[] = [];
         for (const row of byCourse.values()) {
             // eslint-disable-next-line no-await-in-loop
             const tdoc = await TrainingModel.get(domainId, row.tid);
+            if (!canAccessSubjectTrack(allowedTracks, languageOf(tdoc))) {
+                throw new ForbiddenError(`你暂未开通「${SUBJECT_TRACK_LABELS[languageOf(tdoc)]}」学科权限。`);
+            }
             const dag = cloneDag(tdoc.dag || []);
             for (const nodeId of row.nodeIds) {
                 if (!dag.some((node) => +node._id === nodeId)) {
@@ -1892,23 +1972,37 @@ class DtojProblemAddCourseHandler extends DtojDataHandler {
 
 class DtojTrainingEditHandler extends DtojDataHandler {
     tdoc: any;
+    allowedTracks: SubjectTrack[] = [];
 
     @param('tid', Types.ObjectId, true)
     async prepare(domainId: string, tid?: ObjectId) {
+        this.allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
         if (tid) {
             this.tdoc = await TrainingModel.get(domainId, tid);
             if (!this.user.own(this.tdoc)) this.checkPerm(PERM.PERM_EDIT_TRAINING);
             else this.checkPerm(PERM.PERM_EDIT_TRAINING_SELF);
-        } else this.checkPerm(PERM.PERM_CREATE_TRAINING);
+            if (!canAccessSubjectTrack(this.allowedTracks, languageOf(this.tdoc))) {
+                throw new ForbiddenError(`你暂未开通「${SUBJECT_TRACK_LABELS[languageOf(this.tdoc)]}」学科权限。`);
+            }
+        } else {
+            this.checkPerm(PERM.PERM_CREATE_TRAINING);
+            if (!this.allowedTracks.length) {
+                throw new ForbiddenError('你暂未开通任何学科权限，无法新建训练计划。');
+            }
+        }
     }
 
     async form(body: Record<string, any>) {
         const tdoc = this.tdoc;
-        const language = normalizeTrainingLanguage(body.language ?? (tdoc ? languageOf(tdoc) : 'cpp'));
+        const rawLang = normalizeTrainingLanguage(body.language ?? (tdoc ? languageOf(tdoc) : 'cpp'));
+        const language = canAccessSubjectTrack(this.allowedTracks, rawLang)
+            ? rawLang
+            : (firstAllowedSubjectTrack(this.allowedTracks) || rawLang);
         const vocab = body.vocab || await loadVocab(this.args.domainId, language);
         this.view('dtoj_training_edit', {
             pageName: tdoc ? 'dtoj_training_edit' : 'dtoj_training_create',
             language,
+            allowedTracks: this.allowedTracks,
             directions: vocab.directions,
             kinds: vocab.kinds,
             title: body.title ?? tdoc?.title ?? '',
@@ -1993,6 +2087,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
         nextRaw = '',
     ) {
         const vocab = await loadVocab(domainId, draft.language);
+        if (!canAccessSubjectTrack(this.allowedTracks, draft.language)) {
+            throw new ForbiddenError(`你暂未开通「${SUBJECT_TRACK_LABELS[draft.language]}」学科权限。`);
+        }
         const key = which === 'direction' ? 'directions' : 'kinds';
         const name = cleanName(raw);
         const label = which === 'direction'
@@ -2167,6 +2264,9 @@ class DtojTrainingEditHandler extends DtojDataHandler {
             ...this.draft(domainId, title, content, direction, kind, pin, language),
             chapters: chaptersOf(this.request.body),
         };
+        if (!canAccessSubjectTrack(this.allowedTracks, draft.language)) {
+            throw new ForbiddenError(`你暂未开通「${SUBJECT_TRACK_LABELS[draft.language]}」学科权限。`);
+        }
         const nextTitle = title.trim();
         const nextContent = content.trim();
         const vocab = await loadVocab(domainId, draft.language);
@@ -2265,7 +2365,9 @@ export async function apply(ctx: Context) {
         const body = that.response.body as Record<string, any> | undefined;
         if (!body?.pdoc) return;
         if (!that.user.hasPerm(PERM.PERM_EDIT_TRAINING)) return;
-        body.courseAdd = await courseAddOptions(that.args.domainId, body.pdoc.docId);
+        const allowedTracks = await getAllowedSubjectTracks(that.args.domainId, that.user);
+        if (!allowedTracks.length) return;
+        body.courseAdd = await courseAddOptions(that.args.domainId, body.pdoc.docId, allowedTracks);
     });
 
     // 记下「这个人刚看过这道题」，训练页顶部那条「继续上次」就靠它。

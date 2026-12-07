@@ -882,6 +882,14 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
                     medium: { min: Number(body.mediumMin ?? 7), max: Number(body.mediumMax ?? 13) },
                     hard: { min: Number(body.hardMin ?? 9), max: Number(body.hardMax ?? 16) },
                 },
+                boxConfig: {
+                    rPityThreshold: Math.floor(Number(body.boxRPityThreshold ?? 10)),
+                    ssrPityThreshold: Math.floor(Number(body.boxSsrPityThreshold ?? 0)),
+                    ssrRateBase: Number(body.boxSsrRateBase ?? 1.5),
+                    ssrRateDiamond: Number(body.boxSsrRateDiamond ?? 2.5),
+                    ssrRateStar: Number(body.boxSsrRateStar ?? 3.5),
+                    ssrRateKing: Number(body.boxSsrRateKing ?? 4.0),
+                },
                 cardShopLink: {
                     enabled: body.cardShopEnabled === undefined ? true : parseBool(body.cardShopEnabled),
                     tier18Id: clip(body.cardShopTier18, 40) || 'tier-card-18',

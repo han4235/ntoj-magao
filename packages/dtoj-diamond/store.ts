@@ -31,6 +31,7 @@ import {
     DUPLICATE_REFUND,
     evaluateFocusLock,
     formatDateTimeCN,
+    getBoxSsrRateForTier,
     getCrossedTierPromotions,
     getDayKey,
     getDefaultDiamondConfig,
@@ -50,6 +51,7 @@ import {
     rollFirstAcDrop,
     type CardShopLinkConfig,
     type CatalogItemKind,
+    type DiamondBoxConfig,
     type DiamondConfig,
     type DiamondDropBand,
     type DiamondFocusLock,
@@ -112,6 +114,7 @@ export interface DiamondAccountDoc {
     cardDexCycleStartedAt?: Date;
     promotedTiers: DiamondTierId[];
     boxPityCounter: number;
+    boxSsrPityCounter?: number;
     equippedFrameId: string;
     equippedTitleId: string;
     dailyPlayDate: string;
@@ -221,6 +224,7 @@ export interface DiamondConfigDoc {
     dailyGameLimit: number;
     critRate: number;
     dropRanges: DiamondConfig['dropRanges'];
+    boxConfig?: DiamondBoxConfig;
     cardShopLink?: CardShopLinkConfig;
     globalFocusLock: DiamondFocusLock;
     /** 使用数组存储小组专注锁，规避组名中可能包含 `.` 或 `$` 导致的 MongoDB 字段路径问题 */
@@ -417,7 +421,7 @@ export async function loadDiamondConfig(domainId: string): Promise<DiamondConfig
 
 export async function saveDiamondConfig(
     domainId: string,
-    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'critRate' | 'dropRanges' | 'cardShopLink'>>,
+    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'critRate' | 'dropRanges' | 'boxConfig' | 'cardShopLink'>>,
 ): Promise<DiamondConfig> {
     await ensureDiamondIndexes();
     const current = await loadDiamondConfig(domainId);
@@ -425,6 +429,7 @@ export async function saveDiamondConfig(
         ...current,
         ...patch,
         dropRanges: patch.dropRanges ? { ...current.dropRanges, ...patch.dropRanges } : current.dropRanges,
+        boxConfig: patch.boxConfig ? { ...current.boxConfig, ...patch.boxConfig } : current.boxConfig,
         cardShopLink: patch.cardShopLink ? { ...current.cardShopLink, ...patch.cardShopLink } : current.cardShopLink,
     });
     const now = new Date();
@@ -437,6 +442,7 @@ export async function saveDiamondConfig(
                 dailyGameLimit: next.dailyGameLimit,
                 critRate: next.critRate,
                 dropRanges: next.dropRanges,
+                boxConfig: next.boxConfig,
                 cardShopLink: next.cardShopLink,
                 globalFocusLock: next.globalFocusLock,
                 groupFocusLocksList: groupLocksToList(next.groupFocusLocks),
@@ -1218,6 +1224,9 @@ export interface CardDexRewardsState {
     cycle: number;
     completedCount: number;
     cooldownDays: number;
+    cycleStartedAt: string;
+    cycleEndsAt: string;
+    remainingCooldownMs: number;
     remainingCooldownDays: number;
     canResetCycle: boolean;
     resetHint: string;
@@ -1304,21 +1313,24 @@ export function computeCardDexRewards(
 
     const cycle = Math.max(1, Math.floor(Number(cycleInfo?.cycle) || 1));
     const completedCount = Math.max(0, Math.floor(Number(cycleInfo?.completedCount) || 0));
-    const cooldownDays = Math.max(30, Math.floor(Number(config.cardShopLink?.cycleCooldownDays) || 150));
+    const cooldownDays = Math.max(1, Math.floor(Number(config.cardShopLink?.cycleCooldownDays) || 150));
     const nowMs = (cycleInfo?.now || new Date()).getTime();
     const startMs = cycleInfo?.cycleStartedAt ? new Date(cycleInfo.cycleStartedAt).getTime() : nowMs;
-    const elapsedDays = Math.max(0, Math.floor((nowMs - startMs) / (24 * 60 * 60 * 1000)));
-    const remainingCooldownDays = Math.max(0, cooldownDays - elapsedDays);
+    const cycleEndsAtMs = startMs + cooldownDays * 24 * 60 * 60 * 1000;
+    const remainingCooldownMs = Math.max(0, cycleEndsAtMs - nowMs);
+    const remainingCooldownDays = remainingCooldownMs <= 0
+        ? 0
+        : Math.ceil(remainingCooldownMs / (24 * 60 * 60 * 1000));
     const allCardsOwned = ownedCardCount >= totalCardCount;
     const allShopClaimed = shopGoals.every((g) => !g.enabled || g.claimed);
-    const canResetCycle = allCardsOwned && allShopClaimed && remainingCooldownDays === 0;
+    const canResetCycle = allCardsOwned && allShopClaimed && remainingCooldownMs === 0;
     let resetHint = '';
     if (!allCardsOwned) {
-        resetHint = `集齐全部 ${totalCardCount} 张并领完本轮礼物后，每 ${cooldownDays} 天可归档荣誉开启下一轮`;
+        resetHint = `集齐全部 ${totalCardCount} 张并领完本轮礼物，且周期冷却结束后可开启第 ${cycle + 1} 轮`;
     } else if (!allShopClaimed) {
         resetHint = '请先领取本轮已解锁的神秘商店礼物，再开启新一轮集卡';
-    } else if (remainingCooldownDays > 0) {
-        resetHint = `本轮集卡已圆满！距离开启第 ${cycle + 1} 轮还需冷却 ${remainingCooldownDays} 天（每 ${cooldownDays} 天可轮回 1 次）`;
+    } else if (remainingCooldownMs > 0) {
+        resetHint = `本轮集卡已圆满！冷却结束后即可归档荣誉开启第 ${cycle + 1} 轮`;
     } else {
         resetHint = `可归档本轮全图鉴荣誉（点亮全图鉴 ×${completedCount + 1}），清空闪卡开启第 ${cycle + 1} 轮全新收集！`;
     }
@@ -1331,6 +1343,9 @@ export function computeCardDexRewards(
         cycle,
         completedCount,
         cooldownDays,
+        cycleStartedAt: new Date(startMs).toISOString(),
+        cycleEndsAt: new Date(cycleEndsAtMs).toISOString(),
+        remainingCooldownMs,
         remainingCooldownDays,
         canResetCycle,
         resetHint,
@@ -1916,7 +1931,12 @@ export interface UserDiamondSummary {
     equippedFrame: DiamondFrameItem | null;
     equippedTitle: DiamondTitleItem | null;
     boxPityCounter: number;
+    pityThreshold: number;
     pityRemaining: number;
+    boxSsrPityCounter: number;
+    ssrPityThreshold: number;
+    ssrPityRemaining: number;
+    boxSsrRatePercent: number;
     dailyPlayCount: number;
     dailyGameLimit: number;
     dailyRemaining: number;
@@ -1962,7 +1982,13 @@ export async function getUserDiamondSummary(
         else if (doc.kind === 'card') cardsOwned += 1;
     }
 
-    const boxPityCounter = Math.max(0, Math.min(BOX_PITY_THRESHOLD - 1, account.boxPityCounter || 0));
+    const pityThreshold = config.boxConfig?.rPityThreshold || BOX_PITY_THRESHOLD;
+    const ssrPityThreshold = config.boxConfig?.ssrPityThreshold || 0;
+    const boxPityCounter = Math.max(0, Math.min(pityThreshold - 1, account.boxPityCounter || 0));
+    const boxSsrPityCounter = ssrPityThreshold > 0
+        ? Math.max(0, Math.min(ssrPityThreshold - 1, account.boxSsrPityCounter || 0))
+        : 0;
+    const boxSsrRatePercent = getBoxSsrRateForTier(tier.tierOrder, config.boxConfig);
 
     return {
         uid,
@@ -2004,7 +2030,12 @@ export async function getUserDiamondSummary(
         equippedFrame: getFrameById(account.equippedFrameId),
         equippedTitle: getTitleById(account.equippedTitleId),
         boxPityCounter,
-        pityRemaining: Math.max(1, BOX_PITY_THRESHOLD - boxPityCounter),
+        pityThreshold,
+        pityRemaining: Math.max(1, pityThreshold - boxPityCounter),
+        boxSsrPityCounter,
+        ssrPityThreshold,
+        ssrPityRemaining: ssrPityThreshold > 0 ? Math.max(1, ssrPityThreshold - boxSsrPityCounter) : 0,
+        boxSsrRatePercent,
         dailyPlayCount,
         dailyGameLimit: config.dailyGameLimit,
         dailyRemaining: Math.max(0, config.dailyGameLimit - dailyPlayCount),

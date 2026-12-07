@@ -455,6 +455,40 @@
               </label>
             </div>
 
+            <div style="padding:14px 16px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;display:flex;flex-direction:column;gap:12px;">
+              <div style="font-size:13px;font-weight:800;color:#92400e;">
+                🎁 紫钻盲盒 · SSR 爆率与保底机制（修改 SSR 爆率自动从 N 档扣减平衡，保证总和恒为 100%）
+              </div>
+              <div class="dtoj-dm-form-grid dtoj-dm-form-grid--4" style="align-items:end;">
+                <label class="dtoj-dm-field">
+                  青铜~铂金 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateBase" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateBase if config and config.boxConfig else 1.5 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  永恒钻石 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateDiamond" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateDiamond if config and config.boxConfig else 2.5 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  至尊星耀 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateStar" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateStar if config and config.boxConfig else 3.5 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  最强王者 SSR 爆率（%）
+                  <input type="number" name="boxSsrRateKing" class="dtoj-dm-input" min="0.1" max="30" step="0.1" value="{{ config.boxConfig.ssrRateKing if config and config.boxConfig else 4.0 }}" required>
+                </label>
+              </div>
+              <div class="dtoj-dm-form-grid dtoj-dm-form-grid--2" style="align-items:end;">
+                <label class="dtoj-dm-field">
+                  R+ 小保底抽数（每 N 抽必出 R 级及以上，范围 3~30）
+                  <input type="number" name="boxRPityThreshold" class="dtoj-dm-input" min="3" max="30" step="1" value="{{ config.boxConfig.rPityThreshold if config and config.boxConfig else 10 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  SSR 大保底抽数（0=关闭；填 10~500 如 60 则每 60 抽必出 SSR）
+                  <input type="number" name="boxSsrPityThreshold" class="dtoj-dm-input" min="0" max="500" step="1" value="{{ config.boxConfig.ssrPityThreshold if config and config.boxConfig else 0 }}" required>
+                </label>
+              </div>
+            </div>
+
             <div style="padding:14px 16px;border-radius:12px;background:#faf5ff;border:1px solid #e9d5ff;display:flex;flex-direction:column;gap:12px;">
               <label class="dtoj-dm-check">
                 <input type="checkbox" name="cardShopEnabled" value="1"{% if not config or not config.cardShopLink or config.cardShopLink.enabled != false %} checked{% endif %}>
@@ -478,8 +512,8 @@
                   </select>
                 </label>
                 <label class="dtoj-dm-field">
-                  新一轮集卡冷却天数（默认 150 天 / 一学期）
-                  <input type="number" name="cardCycleCooldownDays" class="dtoj-dm-input" min="30" max="365" step="1" value="{{ config.cardShopLink.cycleCooldownDays if config and config.cardShopLink and config.cardShopLink.cycleCooldownDays is defined else 150 }}" required>
+                  新一轮集卡冷却天数（默认 150 天 / 1~365 可调）
+                  <input type="number" name="cardCycleCooldownDays" class="dtoj-dm-input" min="1" max="365" step="1" value="{{ config.cardShopLink.cycleCooldownDays if config and config.cardShopLink and config.cardShopLink.cycleCooldownDays is defined else 150 }}" required>
                 </label>
               </div>
             </div>
@@ -972,6 +1006,12 @@
         hardMax: hardMax,
         critPercent: Number(fd.get('critPercent') || 10),
         dailyGameLimit: Math.floor(Number(fd.get('dailyGameLimit') || 10)),
+        boxRPityThreshold: Math.floor(Number(fd.get('boxRPityThreshold') || 10)),
+        boxSsrPityThreshold: Math.floor(Number(fd.get('boxSsrPityThreshold') || 0)),
+        boxSsrRateBase: Number(fd.get('boxSsrRateBase') || 1.5),
+        boxSsrRateDiamond: Number(fd.get('boxSsrRateDiamond') || 2.5),
+        boxSsrRateStar: Number(fd.get('boxSsrRateStar') || 3.5),
+        boxSsrRateKing: Number(fd.get('boxSsrRateKing') || 4.0),
         cardShopEnabled: Boolean(fd.get('cardShopEnabled')),
         cardShopTier18: String(fd.get('cardShopTier18') || 'tier-card-18'),
         cardShopTier26: String(fd.get('cardShopTier26') || 'tier-card-26'),

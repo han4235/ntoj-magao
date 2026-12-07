@@ -702,25 +702,54 @@
     var minesPill = $('.js-dm-game-tab[data-game="mines"]');
     if (minesPill) minesPill.classList.toggle('is-locked', !canMines);
 
-    // 盲盒保底条与段位池提示
+    // 盲盒保底条与段位池提示（动态适配后台 R+ 小保底 / SSR 大保底与当前段位 SSR 爆率）
+    var pityThreshold = s && typeof s.pityThreshold === 'number' && s.pityThreshold >= 3 ? s.pityThreshold : 10;
     var pityCounter = s ? (s.boxPityCounter || 0) : 0;
-    var pityRemaining = s && typeof s.pityRemaining === 'number' ? s.pityRemaining : Math.max(1, 10 - pityCounter);
+    var pityRemaining = s && typeof s.pityRemaining === 'number' ? s.pityRemaining : Math.max(1, pityThreshold - pityCounter);
     if ($('#dm-pity-text')) {
       $('#dm-pity-text').textContent = pityRemaining <= 1
         ? '🔥 下一抽必出 R 级及以上稀有收藏！'
-        : ('✨ 距必出稀有 (R+) 保底还差 ' + pityRemaining + ' 抽');
+        : ('✨ 距必出稀有 (R+) 保底还差 ' + pityRemaining + ' 抽（每 ' + pityThreshold + ' 抽保底）');
     }
-    $$('#dm-pity-segs .dtoj-dm-pity-seg').forEach(function (seg, idx) {
-      seg.classList.toggle('is-filled', idx < pityCounter);
-    });
+    var segWrap = $('#dm-pity-segs');
+    if (segWrap) {
+      var segCount = Math.min(20, pityThreshold);
+      var filledCount = pityThreshold <= 20 ? pityCounter : Math.round((pityCounter / pityThreshold) * segCount);
+      segWrap.style.gridTemplateColumns = 'repeat(' + segCount + ', 1fr)';
+      if (segWrap.children.length !== segCount) {
+        var segHtml = '';
+        for (var si = 0; si < segCount; si++) segHtml += '<span class="dtoj-dm-pity-seg"></span>';
+        segWrap.innerHTML = segHtml;
+      }
+      $$('#dm-pity-segs .dtoj-dm-pity-seg').forEach(function (seg, idx) {
+        seg.classList.toggle('is-filled', idx < filledCount);
+      });
+    }
+    var ssrPityEl = $('#dm-ssr-pity-text');
+    if (ssrPityEl) {
+      var ssrTh = s && typeof s.ssrPityThreshold === 'number' ? s.ssrPityThreshold : 0;
+      var ssrRem = s && typeof s.ssrPityRemaining === 'number' ? s.ssrPityRemaining : 0;
+      if (ssrTh > 0) {
+        ssrPityEl.style.display = '';
+        ssrPityEl.textContent = ssrRem <= 1
+          ? '👑 SSR 大保底已触发：下一抽必出传说 SSR！'
+          : ('👑 SSR 大保底：还差 ' + ssrRem + ' 抽必出传说（每 ' + ssrTh + ' 抽）');
+      } else {
+        ssrPityEl.style.display = 'none';
+      }
+    }
     if ($('#dm-box-pool-hint')) {
+      var ssrPctText = (s && typeof s.boxSsrRatePercent === 'number')
+        ? (' · 当前 SSR 爆率 ' + s.boxSsrRatePercent.toFixed(1) + '%')
+        : '';
       var poolMsg = '当前段位奖池：青铜/基础池';
-      if (tier.order >= 6) poolMsg = '👑 最强王者传说池已激活：SR/SSR 与限定动态框大幅加成！';
-      else if (tier.order >= 5) poolMsg = '🌟 至尊星耀动态池已激活：动态光环与高稀有度加成！';
-      else if (tier.order >= 4) poolMsg = '💎 永恒钻石史诗池已激活：史诗装扮权重提升！';
-      else if (tier.order >= 2) poolMsg = '🏅 黄金/铂金进阶池已激活：稀有收藏掉率提升！';
+      if (tier.order >= 6) poolMsg = '👑 最强王者传说池已激活';
+      else if (tier.order >= 5) poolMsg = '🌟 至尊星耀动态池已激活';
+      else if (tier.order >= 4) poolMsg = '💎 永恒钻石史诗池已激活';
+      else if (tier.order >= 2) poolMsg = '🏅 黄金/铂金进阶池已激活';
+      poolMsg += ssrPctText;
       if (activeVT.length) {
-        poolMsg += ' · 含 ' + activeVT.length + ' 种老师投放课堂特权券！';
+        poolMsg += ' · 含 ' + activeVT.length + ' 种特权券';
       }
       $('#dm-box-pool-hint').textContent = poolMsg;
     }
@@ -907,10 +936,30 @@
 
         var cycleNum = Number(dexRewards.cycle || 1);
         var compNum = Number(dexRewards.completedCount || 0);
-        var cycleBarHtml = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">'
+        var cooldownDays = Number(dexRewards.cooldownDays || 150);
+        var endsAtIso = dexRewards.cycleEndsAt || '';
+        var formatCycleCountdown = function (isoStr) {
+          if (!isoStr) return '';
+          var diff = Date.parse(isoStr) - Date.now();
+          if (!Number.isFinite(diff) || diff <= 0) return '';
+          var totalMin = Math.floor(diff / 60000);
+          var d = Math.floor(totalMin / 1440);
+          var h = Math.floor((totalMin % 1440) / 60);
+          var m = totalMin % 60;
+          return d + ' 天 ' + (h < 10 ? '0' : '') + h + ' 小时 ' + (m < 10 ? '0' : '') + m + ' 分';
+        };
+        var cdText = LOGGED_IN ? formatCycleCountdown(endsAtIso) : '';
+        var countdownBadgeHtml = LOGGED_IN
+          ? (cdText
+            ? ('<span style="display:inline-flex;align-items:center;gap:5px;font-weight:800;padding:3px 10px;border-radius:999px;background:#fffbeb;border:1px solid #fde68a;color:#b45309;font-variant-numeric:tabular-nums;">⏳ 新一轮冷却倒计时：<span class="js-dm-cycle-countdown" data-ends-at="' + escapeHtml(endsAtIso) + '">' + escapeHtml(cdText) + '</span></span>')
+            : '<span style="display:inline-flex;align-items:center;gap:4px;font-weight:800;padding:3px 10px;border-radius:999px;background:#ecfdf5;border:1px solid #a7f3d0;color:#047857;">✅ 周期冷却已就绪（每 ' + cooldownDays + ' 天一轮）</span>')
+          : '<span style="font-weight:700;padding:3px 10px;border-radius:999px;background:#ffffff;border:1px solid #e9d5ff;color:#6d28d9;">⏳ 集卡轮回周期：每 ' + cooldownDays + ' 天可开启新一轮</span>';
+
+        var cycleBarHtml = '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:11px 14px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">'
           + '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#4c1d95;">'
-          + '<span style="font-weight:800;padding:2px 9px;border-radius:999px;background:#7e22ce;color:#fff;">第 ' + cycleNum + ' 轮集卡</span>'
-          + (compNum > 0 ? ('<span style="font-weight:800;padding:2px 9px;border-radius:999px;background:#fef3c7;color:#92400e;">🎴 全图鉴荣誉 ×' + compNum + '</span>') : '')
+          + '<span style="font-weight:800;padding:3px 10px;border-radius:999px;background:#7e22ce;color:#fff;">第 ' + cycleNum + ' 轮集卡</span>'
+          + (compNum > 0 ? ('<span style="font-weight:800;padding:3px 10px;border-radius:999px;background:#fef3c7;color:#92400e;">🎴 全图鉴荣誉 ×' + compNum + '</span>') : '')
+          + countdownBadgeHtml
           + '<span style="color:var(--dm-muted);">' + escapeHtml(dexRewards.resetHint || '') + '</span>'
           + '</div>'
           + (LOGGED_IN && !IS_STAFF && dexRewards.canResetCycle
@@ -1032,7 +1081,11 @@
     if (typeof res.balance === 'number') state.data.summary.balance = res.balance;
     if (typeof res.seasonPoints === 'number') state.data.summary.seasonPoints = res.seasonPoints;
     if (typeof res.pityCounter === 'number') state.data.summary.boxPityCounter = res.pityCounter;
+    if (typeof res.pityThreshold === 'number') state.data.summary.pityThreshold = res.pityThreshold;
     if (typeof res.pityRemaining === 'number') state.data.summary.pityRemaining = res.pityRemaining;
+    if (typeof res.ssrPityCounter === 'number') state.data.summary.boxSsrPityCounter = res.ssrPityCounter;
+    if (typeof res.ssrPityThreshold === 'number') state.data.summary.ssrPityThreshold = res.ssrPityThreshold;
+    if (typeof res.ssrPityRemaining === 'number') state.data.summary.ssrPityRemaining = res.ssrPityRemaining;
     if (typeof res.dailyPlayCount === 'number') state.data.summary.dailyPlayCount = res.dailyPlayCount;
     if (typeof res.dailyGameLimit === 'number') state.data.summary.dailyGameLimit = res.dailyGameLimit;
     renderAll(oldBal);
@@ -1716,6 +1769,23 @@
     }
   }
   window.addEventListener('hashchange', function () { syncFromHash(true); });
+
+  setInterval(function () {
+    $$('.js-dm-cycle-countdown').forEach(function (el) {
+      var iso = el.getAttribute('data-ends-at') || '';
+      if (!iso) return;
+      var diff = Date.parse(iso) - Date.now();
+      if (!Number.isFinite(diff) || diff <= 0) {
+        el.textContent = '0 天 00 小时 00 分（已就绪，刷新可开启）';
+        return;
+      }
+      var totalMin = Math.floor(diff / 60000);
+      var d = Math.floor(totalMin / 1440);
+      var h = Math.floor((totalMin % 1440) / 60);
+      var m = totalMin % 60;
+      el.textContent = d + ' 天 ' + (h < 10 ? '0' : '') + h + ' 小时 ' + (m < 10 ? '0' : '') + m + ' 分';
+    });
+  }, 30000);
 
   renderAll();
   syncFromHash(Boolean(window.location.hash));

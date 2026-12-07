@@ -347,23 +347,50 @@ describe('dtoj-diamond: 装扮与闪卡目录完整性', () => {
         for (const card of DIAMOND_CARDS) {
             assert.ok(card.svgMarkup.startsWith('<svg'));
             assert.equal(getCardById(card.id)?.id, card.id);
+            assert.equal(card.minTier, undefined, `闪卡 ${card.id} 不应设 minTier 避免星耀段位抽卡倒挂`);
         }
         assert.deepEqual(DUPLICATE_REFUND, { N: 5, R: 10, SR: 20, SSR: 40 });
     });
 });
 
 describe('dtoj-diamond: 3 款首发小游戏服务端规则与防作弊状态机', () => {
-    it('盲盒高段位权重提升且 10 抽保底必不出 N', () => {
+    it('盲盒高段位权重提升，支持后台自定义 SSR 爆率、R+ 小保底与 SSR 大保底', () => {
         const wBronze = getBoxRarityWeights(0, false);
         const wKing = getBoxRarityWeights(6, false);
+        assert.equal(wBronze.N + wBronze.R + wBronze.SR + wBronze.SSR, 1000);
+        assert.equal(wKing.N + wKing.R + wKing.SR + wKing.SSR, 1000);
+        assert.equal(wBronze.SSR, 15);
+        assert.equal(wKing.SSR, 40);
         assert.ok(wKing.SR + wKing.SSR > wBronze.SR + wBronze.SSR);
 
-        const wPity = getBoxRarityWeights(0, true);
+        const customCfg = normalizeDiamondConfig({
+            boxConfig: {
+                rPityThreshold: 8,
+                ssrPityThreshold: 60,
+                ssrRateBase: 3.0,
+                ssrRateDiamond: 5.0,
+                ssrRateStar: 6.5,
+                ssrRateKing: 8.0,
+            },
+            cardShopLink: { cycleCooldownDays: 90 },
+        });
+        assert.equal(customCfg.boxConfig.rPityThreshold, 8);
+        assert.equal(customCfg.boxConfig.ssrPityThreshold, 60);
+        assert.equal(customCfg.cardShopLink.cycleCooldownDays, 90);
+        const wCustomKing = getBoxRarityWeights(6, false, customCfg.boxConfig);
+        assert.equal(wCustomKing.SSR, 80);
+        assert.equal(wCustomKing.N + wCustomKing.R + wCustomKing.SR + wCustomKing.SSR, 1000);
+
+        const wPity = getBoxRarityWeights(0, true, customCfg.boxConfig);
         assert.equal(wPity.N, 0);
         for (const r of [0, 0.2, 0.5, 0.85, 0.99]) {
             const rolled = rollWeightedRarity(wPity, () => r);
             assert.notEqual(rolled, 'N');
         }
+
+        const wSsrPity = getBoxRarityWeights(0, true, customCfg.boxConfig, true);
+        assert.deepEqual(wSsrPity, { N: 0, R: 0, SR: 0, SSR: 1000 });
+        assert.equal(rollWeightedRarity(wSsrPity, () => 0.1), 'SSR');
     });
 
     it('算法记忆翻牌状态机校验非法操作、配对与 S/A/B 评级', () => {

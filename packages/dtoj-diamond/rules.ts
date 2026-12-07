@@ -398,6 +398,21 @@ export interface CardShopLinkConfig {
     cycleCooldownDays: number;
 }
 
+export interface DiamondBoxConfig {
+    /** R+ 小保底抽数（默认 10 抽，范围 3~30） */
+    rPityThreshold: number;
+    /** SSR 大保底抽数（0 表示关闭；开启范围 10~500） */
+    ssrPityThreshold: number;
+    /** 青铜~铂金段位 SSR 爆率百分比（默认 1.5%） */
+    ssrRateBase: number;
+    /** 永恒钻石段位 SSR 爆率百分比（默认 2.5%） */
+    ssrRateDiamond: number;
+    /** 至尊星耀段位 SSR 爆率百分比（默认 3.5%） */
+    ssrRateStar: number;
+    /** 最强王者段位 SSR 爆率百分比（默认 4.0%） */
+    ssrRateKing: number;
+}
+
 export interface DiamondConfig {
     enabled: boolean;
     dailyGameLimit: number;
@@ -407,6 +422,7 @@ export interface DiamondConfig {
         medium: DiamondDropRange;
         hard: DiamondDropRange;
     };
+    boxConfig: DiamondBoxConfig;
     cardShopLink: CardShopLinkConfig;
     globalFocusLock: DiamondFocusLock;
     groupFocusLocks: Record<string, DiamondFocusLock>;
@@ -935,6 +951,14 @@ export function getDefaultDiamondConfig(): DiamondConfig {
             medium: { min: 7, max: 13 },
             hard: { min: 9, max: 16 },
         },
+        boxConfig: {
+            rPityThreshold: BOX_PITY_THRESHOLD,
+            ssrPityThreshold: 0,
+            ssrRateBase: 1.5,
+            ssrRateDiamond: 2.5,
+            ssrRateStar: 3.5,
+            ssrRateKing: 4.0,
+        },
         cardShopLink: {
             enabled: true,
             tier18Id: 'tier-card-18',
@@ -1046,13 +1070,38 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
         seenIds.add(tpl.id);
         voucherTemplates.push(tpl);
     }
+    const rawBox = (obj.boxConfig && typeof obj.boxConfig === 'object')
+        ? obj.boxConfig as Record<string, unknown>
+        : {};
+    const clampRate = (val: unknown, fallback: number) => {
+        const n = Number(val);
+        if (!Number.isFinite(n) || n < 0.1 || n > 30) return fallback;
+        return Math.round(n * 10) / 10;
+    };
+    const rawRPity = Math.floor(Number(rawBox.rPityThreshold));
+    const rPityThreshold = Number.isFinite(rawRPity) && rawRPity >= 3 && rawRPity <= 30
+        ? rawRPity
+        : def.boxConfig.rPityThreshold;
+    const rawSsrPity = Math.floor(Number(rawBox.ssrPityThreshold));
+    const ssrPityThreshold = Number.isFinite(rawSsrPity) && (rawSsrPity === 0 || (rawSsrPity >= 10 && rawSsrPity <= 500))
+        ? rawSsrPity
+        : def.boxConfig.ssrPityThreshold;
+    const boxConfig: DiamondBoxConfig = {
+        rPityThreshold,
+        ssrPityThreshold,
+        ssrRateBase: clampRate(rawBox.ssrRateBase, def.boxConfig.ssrRateBase),
+        ssrRateDiamond: clampRate(rawBox.ssrRateDiamond, def.boxConfig.ssrRateDiamond),
+        ssrRateStar: clampRate(rawBox.ssrRateStar, def.boxConfig.ssrRateStar),
+        ssrRateKing: clampRate(rawBox.ssrRateKing, def.boxConfig.ssrRateKing),
+    };
+
     const rawCardShop = (obj.cardShopLink && typeof obj.cardShopLink === 'object')
         ? obj.cardShopLink as Record<string, unknown>
         : {};
     const tier18Id = String(rawCardShop.tier18Id ?? def.cardShopLink.tier18Id).trim().slice(0, 40) || def.cardShopLink.tier18Id;
     const tier26Id = String(rawCardShop.tier26Id ?? def.cardShopLink.tier26Id).trim().slice(0, 40) || def.cardShopLink.tier26Id;
     const rawCooldown = Math.floor(Number(rawCardShop.cycleCooldownDays));
-    const cycleCooldownDays = Number.isFinite(rawCooldown) && rawCooldown >= 30 && rawCooldown <= 365
+    const cycleCooldownDays = Number.isFinite(rawCooldown) && rawCooldown >= 1 && rawCooldown <= 365
         ? rawCooldown
         : def.cardShopLink.cycleCooldownDays;
     return {
@@ -1064,6 +1113,7 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
             medium: normalizeRange(rawRanges.medium, def.dropRanges.medium),
             hard: normalizeRange(rawRanges.hard, def.dropRanges.hard),
         },
+        boxConfig,
         cardShopLink: {
             enabled: rawCardShop.enabled !== false,
             tier18Id,
@@ -1125,23 +1175,50 @@ export function getGameMeta(gameId: DiamondGameId): DiamondGameMeta | undefined 
     return DIAMOND_GAMES.find((g) => g.id === gameId);
 }
 
+export function getBoxSsrRateForTier(tierOrder: number, boxConfig?: DiamondBoxConfig): number {
+    const cfg = boxConfig || getDefaultDiamondConfig().boxConfig;
+    if (tierOrder >= DIAMOND_TIER_MAP.king.order) return cfg.ssrRateKing;
+    if (tierOrder >= DIAMOND_TIER_MAP.star.order) return cfg.ssrRateStar;
+    if (tierOrder >= DIAMOND_TIER_MAP.diamond.order) return cfg.ssrRateDiamond;
+    return cfg.ssrRateBase;
+}
+
 /**
- * 根据当前段位阶序返回盲盒稀有度权重；达到 10 抽保底时强制剔除 N 档确保 R+。
+ * 根据当前段位阶序与后台盲盒参数返回盲盒稀有度权重（千分制，支持 0.1% 精度）；
+ * - forceSsr = true：触发 SSR 大保底，直接 100% 出 SSR
+ * - forceRarePlus = true：触发 R+ 小保底，剔除 N 档确保 R 及以上
  */
-export function getBoxRarityWeights(tierOrder: number, forceRarePlus = false): Record<ItemRarity, number> {
-    // 权重总和 200：青铜~铂金 SSR 1.5%、钻石 2.5%、星耀 3.5%、王者 4.0%（契合一学期 4~5 个月集齐 26 张节奏）
-    let base: Record<ItemRarity, number>;
-    if (tierOrder >= DIAMOND_TIER_MAP.king.order) {
-        base = { N: 80, R: 70, SR: 42, SSR: 8 };
-    } else if (tierOrder >= DIAMOND_TIER_MAP.star.order) {
-        base = { N: 89, R: 68, SR: 36, SSR: 7 };
-    } else if (tierOrder >= DIAMOND_TIER_MAP.diamond.order) {
-        base = { N: 99, R: 66, SR: 30, SSR: 5 };
-    } else {
-        base = { N: 117, R: 60, SR: 20, SSR: 3 };
+export function getBoxRarityWeights(
+    tierOrder: number,
+    forceRarePlus = false,
+    boxConfig?: DiamondBoxConfig,
+    forceSsr = false,
+): Record<ItemRarity, number> {
+    if (forceSsr) {
+        return { N: 0, R: 0, SR: 0, SSR: 1000 };
     }
-    if (!forceRarePlus) return base;
-    return { N: 0, R: base.R, SR: base.SR, SSR: base.SSR };
+    const ssrRatePct = getBoxSsrRateForTier(tierOrder, boxConfig);
+    const ssrW = Math.max(1, Math.min(300, Math.round(ssrRatePct * 10)));
+    let rW: number;
+    let srW: number;
+    if (tierOrder >= DIAMOND_TIER_MAP.king.order) {
+        rW = 350;
+        srW = 210;
+    } else if (tierOrder >= DIAMOND_TIER_MAP.star.order) {
+        rW = 340;
+        srW = 180;
+    } else if (tierOrder >= DIAMOND_TIER_MAP.diamond.order) {
+        rW = 330;
+        srW = 150;
+    } else {
+        rW = 300;
+        srW = 100;
+    }
+    const nW = Math.max(0, 1000 - rW - srW - ssrW);
+    if (!forceRarePlus) {
+        return { N: nW, R: rW, SR: srW, SSR: ssrW };
+    }
+    return { N: 0, R: rW, SR: srW, SSR: ssrW };
 }
 
 export function rollWeightedRarity(

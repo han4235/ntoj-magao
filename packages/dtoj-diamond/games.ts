@@ -439,21 +439,30 @@ export async function playBlindBox(input: {
     const inv = charged.preview ? [] : await listUserInventory(input.domainId, input.uid);
     const ownedIds = new Set(inv.map((d) => d.itemId));
 
-    let pityCounter = Math.max(0, Math.min(BOX_PITY_THRESHOLD - 1, charged.account.boxPityCounter || 0));
+    const rPityThreshold = charged.config.boxConfig?.rPityThreshold || BOX_PITY_THRESHOLD;
+    const ssrPityThreshold = charged.config.boxConfig?.ssrPityThreshold || 0;
+    let pityCounter = Math.max(0, Math.min(rPityThreshold - 1, charged.account.boxPityCounter || 0));
+    let ssrPityCounter = ssrPityThreshold > 0
+        ? Math.max(0, Math.min(ssrPityThreshold - 1, charged.account.boxSsrPityCounter || 0))
+        : 0;
     let totalRefundDiamonds = 0;
     const results: BlindBoxPullResult[] = [];
 
     for (let i = 0; i < count; i++) {
-        const isPityTriggered = pityCounter >= BOX_PITY_THRESHOLD - 1;
+        const isSsrPityTriggered = ssrPityThreshold > 0 && ssrPityCounter >= ssrPityThreshold - 1;
+        const isPityTriggered = isSsrPityTriggered || pityCounter >= rPityThreshold - 1;
 
-        // 8% 概率掉落管理员开启且有库存的课堂特权券
+        // 8% 概率掉落管理员开启且有库存的课堂特权券（SSR 大保底触发时不截胡）
         const enabledVouchers = charged.config.voucherTemplates.filter((t) => t.enabled && (t.stock === -1 || t.stock > 0));
-        if (enabledVouchers.length > 0 && cryptoRng() < 0.08) {
+        if (!isSsrPityTriggered && enabledVouchers.length > 0 && cryptoRng() < 0.08) {
             const candidate = pickWeightedVoucherTemplate(enabledVouchers);
             if (candidate) {
                 if (charged.preview) {
                     if (RARITY_ORDER[candidate.rarity] >= RARITY_ORDER.R) pityCounter = 0;
                     else pityCounter += 1;
+                    if (ssrPityThreshold > 0) {
+                        ssrPityCounter = candidate.rarity === 'SSR' ? 0 : ssrPityCounter + 1;
+                    }
                     results.push({
                         pullType: 'voucher',
                         rarity: candidate.rarity,
@@ -485,6 +494,9 @@ export async function playBlindBox(input: {
                     });
                     if (RARITY_ORDER[claimedTpl.rarity] >= RARITY_ORDER.R) pityCounter = 0;
                     else pityCounter += 1;
+                    if (ssrPityThreshold > 0) {
+                        ssrPityCounter = claimedTpl.rarity === 'SSR' ? 0 : ssrPityCounter + 1;
+                    }
                     results.push({
                         pullType: 'voucher',
                         rarity: claimedTpl.rarity,
@@ -505,9 +517,12 @@ export async function playBlindBox(input: {
             }
         }
 
-        const weights = getBoxRarityWeights(effectiveTierOrder, isPityTriggered);
+        const weights = getBoxRarityWeights(effectiveTierOrder, isPityTriggered, charged.config.boxConfig, isSsrPityTriggered);
         const rarity = rollWeightedRarity(weights, cryptoRng);
         pityCounter = rarity === 'N' ? pityCounter + 1 : 0;
+        if (ssrPityThreshold > 0) {
+            ssrPityCounter = rarity === 'SSR' ? 0 : ssrPityCounter + 1;
+        }
 
         const chosen = pickCatalogItemForPool(rarity, effectiveTierId, ownedIds);
         if (charged.preview) {
@@ -543,7 +558,7 @@ export async function playBlindBox(input: {
     if (!charged.preview) {
         const afterAcc = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
             { _id: charged.account._id },
-            { $set: { boxPityCounter: pityCounter, updatedAt: now } },
+            { $set: { boxPityCounter: pityCounter, boxSsrPityCounter: ssrPityCounter, updatedAt: now } },
             { returnDocument: 'after' },
         );
         if (afterAcc) {
@@ -561,7 +576,11 @@ export async function playBlindBox(input: {
         balance: finalBalance,
         seasonPoints: finalSeasonPoints,
         pityCounter,
-        pityRemaining: Math.max(1, BOX_PITY_THRESHOLD - pityCounter),
+        pityThreshold: rPityThreshold,
+        pityRemaining: Math.max(1, rPityThreshold - pityCounter),
+        ssrPityCounter,
+        ssrPityThreshold,
+        ssrPityRemaining: ssrPityThreshold > 0 ? Math.max(1, ssrPityThreshold - ssrPityCounter) : 0,
         dailyPlayCount: charged.dailyPlayCount,
         dailyGameLimit: charged.dailyGameLimit,
     };

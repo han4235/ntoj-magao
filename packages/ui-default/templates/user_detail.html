@@ -4,16 +4,165 @@
 {% block content %}
 {{ set(UiContext, 'udoc', udoc) }}
 {% include "dtoj_style.html" %}
+<style>
+  {% if diamondDecorationCss %}{{ diamondDecorationCss | safe }}{% endif %}
+  .dtoj-user-avatar-wrap {
+    width: 96px;
+    height: 96px;
+    flex: none;
+  }
+  .dtoj-user-diamond-badges {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  .dtoj-user-diamond-mark {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #fef3c7, #fde68a);
+    border: 1px solid #f59e0b;
+    color: #92400e;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .dtoj-user-diamond-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+  .dtoj-user-diamond-card__head h2 {
+    margin: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+  .dtoj-user-diamond-card__head h2 svg { width: 19px; height: 19px; display: block; }
+  .dtoj-user-diamond-card__link {
+    font-size: 12px;
+    font-weight: 700;
+    color: #7e22ce !important;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .dtoj-user-diamond-card__link:hover { text-decoration: underline; }
+  .dtoj-user-diamond-card__tier {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 8px;
+  }
+  .dtoj-user-diamond-card__pts {
+    font-size: 12px;
+    font-weight: 700;
+    color: #6b21a8;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-user-diamond-card__bar {
+    height: 7px;
+    border-radius: 999px;
+    background: #ede9fe;
+    overflow: hidden;
+    margin-bottom: 12px;
+  }
+  .dtoj-user-diamond-card__bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #9333ea 0%, #c084fc 60%, #f59e0b 100%);
+  }
+  .dtoj-user-diamond-card__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    margin: 0 0 10px;
+  }
+  .dtoj-user-diamond-card__stat {
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #faf5ff;
+    border: 1px solid rgba(147, 51, 234, 0.14);
+  }
+  .dtoj-user-diamond-card__stat span {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .dtoj-user-diamond-card__stat strong {
+    display: block;
+    margin-top: 2px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #581c87;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-user-diamond-card__meta {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+  .dtoj-user-diamond-card__medals {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+  .dtoj-user-diamond-card__medal {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #fef3c7;
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    font-size: 11px;
+    font-weight: 700;
+  }
+</style>
+{% set _dmFrame = diamondBadge.frame if (diamondBadge and diamondBadge.frame) else (diamondSummary.equippedFrame if (diamondSummary and diamondSummary.equippedFrame) else null) %}
+{% set _dmTitle = diamondBadge.title if (diamondBadge and diamondBadge.title) else (diamondSummary.equippedTitle if (diamondSummary and diamondSummary.equippedTitle) else null) %}
+{% set _dmKingCount = diamondSummary.kingMarkCount if diamondSummary else (diamondBadge.kingMarkCount if diamondBadge else 0) %}
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-user">
     <div class="dtoj-shell">
       <article class="dtoj-panel dtoj-user-hero">
         <div class="dtoj-user-hero-top">
           <div class="dtoj-user-identity">
-            <img src="{{ avatarUrl(udoc.avatar, 120) }}" width="96" height="96" alt="" class="dtoj-user-avatar user-profile-avatar">
+            <div class="dtoj-dm-avatar-wrap dtoj-user-avatar-wrap{% if _dmFrame %} {{ _dmFrame.cssClass }}{% endif %}">
+              <img src="{{ avatarUrl(udoc.avatar, 120) }}" width="96" height="96" alt="" class="dtoj-user-avatar user-profile-avatar">
+              {% if _dmFrame %}
+              <span class="dtoj-dm-frame-overlay" title="头像框：{{ _dmFrame.name }}">{{ _dmFrame.svgMarkup | safe }}</span>
+              {% endif %}
+            </div>
             <div class="dtoj-user-names">
               <p class="dtoj-user-kicker">{% if isSelfProfile %}我的主页{% else %}个人主页{% endif %}</p>
               <h1 class="dtoj-user-title">{{ udoc['uname'] }}</h1>
+              {% if diamondBadge or _dmTitle or _dmKingCount %}
+              <div class="dtoj-user-diamond-badges">
+                {% if diamondBadge %}
+                <span class="dtoj-dm-tier-badge" style="background:{{ diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ diamondBadge.fullTierName }}（{{ diamondBadge.seasonPoints }} 分）">{{ diamondBadge.fullTierName }}{% if diamondBadge.kingStars %} ★{{ diamondBadge.kingStars }}{% endif %}</span>
+                {% endif %}
+                {% if _dmTitle %}
+                <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _dmTitle.rarity|lower }}" style="background:{{ _dmTitle.bgStyle }};color:{{ _dmTitle.textColor }};border-color:{{ _dmTitle.borderColor }}" title="个性称号：{{ _dmTitle.name }}">{% if _dmTitle.icon %}{{ _dmTitle.icon }} {% endif %}{{ _dmTitle.name }}</span>
+                {% endif %}
+                {% if _dmKingCount %}
+                <span class="dtoj-user-diamond-mark" title="累计达成最强王者印记">👑 王者印记 ×{{ _dmKingCount }}</span>
+                {% endif %}
+              </div>
+              {% endif %}
               {% if handler.user.hasPerm(perm.PERM_VIEW_USER_PRIVATE_INFO) and udoc.displayName and udoc.displayName != udoc.uname %}
               <p class="dtoj-user-subtitle">{{ udoc.displayName }}</p>
               {% elif udoc.displayName and udoc.displayName != udoc.uname and isSelfProfile %}
@@ -255,6 +404,47 @@
           {% if isSelfProfile %}
           <div class="dtoj-panel dtoj-user-side-card">
             {{ home.render_sidebar() }}
+          </div>
+          {% endif %}
+          {% if diamondSummary %}
+          <div class="dtoj-panel dtoj-user-side-card dtoj-user-diamond-card">
+            <div class="dtoj-user-diamond-card__head">
+              <h2>{{ diamondSvgIcon | default('') | safe }}<span>紫钻与段位荣誉</span></h2>
+              <a class="dtoj-user-diamond-card__link" href="{{ diamondHallUrl | default('/diamond') }}">升级之路 →</a>
+            </div>
+            <div class="dtoj-user-diamond-card__tier">
+              <span class="dtoj-dm-tier-badge" style="background:{{ diamondSummary.tier.bgGradient }}">{{ diamondSummary.tier.fullName }}{% if diamondSummary.tier.kingStars %} ★{{ diamondSummary.tier.kingStars }}{% endif %}</span>
+              <span class="dtoj-user-diamond-card__pts">本月 {{ diamondSummary.seasonPoints }} 分</span>
+            </div>
+            <div class="dtoj-user-diamond-card__bar" aria-hidden="true"><span style="width:{{ diamondSummary.tier.progressPercent }}%"></span></div>
+            <div class="dtoj-user-diamond-card__grid">
+              {% if isSelfProfile %}
+              <div class="dtoj-user-diamond-card__stat">
+                <span>可用紫钻</span>
+                <strong>{{ diamondSummary.balance }}</strong>
+              </div>
+              {% endif %}
+              <div class="dtoj-user-diamond-card__stat">
+                <span>累计产钻</span>
+                <strong>{{ diamondSummary.lifetimeEarned }}</strong>
+              </div>
+              <div class="dtoj-user-diamond-card__stat">
+                <span>历史最高段位</span>
+                <strong>{{ diamondSummary.highestTier.tierName }}</strong>
+              </div>
+              <div class="dtoj-user-diamond-card__stat">
+                <span>王者印记</span>
+                <strong>{{ diamondSummary.kingMarkCount }} 枚</strong>
+              </div>
+            </div>
+            <p class="dtoj-user-diamond-card__meta">收藏图鉴：头像框 {{ diamondSummary.collectionStats.framesOwned }}/{{ diamondSummary.collectionStats.framesTotal }} · 称号 {{ diamondSummary.collectionStats.titlesOwned }}/{{ diamondSummary.collectionStats.titlesTotal }} · 闪卡 {{ diamondSummary.collectionStats.cardsOwned }}/{{ diamondSummary.collectionStats.cardsTotal }}</p>
+            {% if diamondSummary.quarterMedals and diamondSummary.quarterMedals.length %}
+            <div class="dtoj-user-diamond-card__medals">
+              {% for m in diamondSummary.quarterMedals %}
+              <span class="dtoj-user-diamond-card__medal" title="{{ m.awardedAtText }}">🏅 {{ m.label }}</span>
+              {% endfor %}
+            </div>
+            {% endif %}
           </div>
           {% endif %}
           <div class="dtoj-panel dtoj-user-side-card">

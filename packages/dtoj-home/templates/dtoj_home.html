@@ -2,6 +2,186 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_style.html" %}
+<style>
+  {% if diamondDecorationCss %}{{ diamondDecorationCss | safe }}{% endif %}
+  .dtoj-dm-home-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dtoj-dm-home-head-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .dtoj-dm-home-head-title svg { width: 20px; height: 20px; display: block; }
+  .dtoj-dm-home-hero {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(147, 51, 234, 0.08), rgba(232, 121, 249, 0.12));
+    border: 1px solid rgba(147, 51, 234, 0.18);
+  }
+  .dtoj-dm-home-bal-wrap {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .dtoj-dm-home-bal-wrap svg { width: 32px; height: 32px; display: block; flex: 0 0 32px; }
+  .dtoj-dm-home-bal {
+    font-family: "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
+    font-size: 28px;
+    font-weight: 900;
+    line-height: 1;
+    color: #581c87;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-dm-home-unit {
+    margin-left: 3px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #7e22ce;
+  }
+  .dtoj-dm-home-prog {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  .dtoj-dm-home-prog-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-dm-home-prog-meta strong { color: #6b21a8; font-weight: 800; }
+  .dtoj-dm-home-bar {
+    height: 8px;
+    border-radius: 999px;
+    background: #ede9fe;
+    overflow: hidden;
+  }
+  .dtoj-dm-home-bar > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #9333ea 0%, #c084fc 60%, #f59e0b 100%);
+    transition: width 260ms ease;
+  }
+  .dtoj-dm-home-sub {
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  .dtoj-dm-home-profile {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(147, 51, 234, 0.06), rgba(232, 121, 249, 0.09));
+    border: 1px solid rgba(147, 51, 234, 0.14);
+  }
+  .dtoj-dm-home-avatar-wrap {
+    position: relative;
+    width: 44px;
+    height: 44px;
+    flex: 0 0 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dtoj-dm-home-avatar-img {
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background: #fff;
+    border: 2px solid rgba(147, 51, 234, 0.22);
+  }
+  .dtoj-dm-home-profile-meta {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .dtoj-dm-home-profile-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dtoj-dm-home-profile-name {
+    font-size: 14px;
+    font-weight: 800;
+    color: var(--ink, #1c2833);
+    line-height: 1.2;
+  }
+  .dtoj-dm-home-lock {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: #f3e8ff;
+    color: #6b21a8;
+    font-size: 11.5px;
+    font-weight: 700;
+  }
+  .dtoj-dm-home-guest {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: linear-gradient(135deg, rgba(147, 51, 234, 0.08), rgba(232, 121, 249, 0.12));
+    border: 1px solid rgba(147, 51, 234, 0.16);
+  }
+  .dtoj-dm-home-guest svg { width: 34px; height: 34px; flex: 0 0 34px; display: block; margin-top: 2px; }
+  .dtoj-dm-home-guest-title { margin: 0; font-size: 14px; font-weight: 800; color: #4c1d95; }
+  .dtoj-dm-home-guest-sub { margin: 4px 0 0; font-size: 12.5px; line-height: 1.5; color: var(--muted); }
+  .dtoj-dm-home-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: auto;
+    padding-top: 2px;
+  }
+  .dtoj-dm-home-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: 1 1 auto;
+    min-height: 34px;
+    padding: 0 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(147, 51, 234, 0.28);
+    background: #faf5ff;
+    color: #6b21a8 !important;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+    transition: background 140ms ease, transform 140ms ease;
+  }
+  .dtoj-dm-home-btn:hover { background: #f3e8ff; transform: translateY(-1px); }
+  .dtoj-dm-home-btn.is-primary {
+    border-color: #7e22ce;
+    background: linear-gradient(135deg, #9333ea, #a855f7);
+    color: #fff !important;
+    box-shadow: 0 5px 14px rgba(147, 51, 234, 0.22);
+  }
+  .dtoj-dm-home-btn.is-primary:hover { filter: brightness(1.06); }
+</style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home">
     <div class="dtoj-shell">
@@ -276,17 +456,87 @@
         })();
         </script>
         {% elif cardId == 'asset' %}
-        <article class="dtoj-panel dtoj-asset is-coin dtoj-size-{{ cardSizes.asset }}" data-card="asset"{% if cardLookStyle.asset %} style="{{ cardLookStyle.asset }}"{% endif %}>
+        <article class="dtoj-panel dtoj-asset dtoj-dm-home-card is-coin dtoj-size-{{ cardSizes.asset }}" data-card="asset"{% if cardLookStyle.asset %} style="{{ cardLookStyle.asset }}"{% endif %}>
           <header class="dtoj-mini-head">
-            <h2>羊币与装扮</h2>
+            <h2 class="dtoj-dm-home-head-title">{{ diamondSvgIcon | default('') | safe }}<span>紫钻升级之路</span></h2>
             {% if canEditHome %}<a class="dtoj-panel-edit" href="{{ url('dtoj_home_edit', section='asset') }}">配置</a>{% endif %}
           </header>
-          <p class="dtoj-asset-num">{{ coin }}</p>
-          <p class="dtoj-asset-note">{{ assetNote }}</p>
-          <div class="dtoj-asset-links">
-            <a href="{{ url('dtoj_theme') }}">主题商店</a>
-            <a href="{{ url('dtoj_card') }}">闪卡</a>
+          {% if diamondGuest %}
+          <div class="dtoj-dm-home-guest">
+            {{ diamondSvgIcon | default('') | safe }}
+            <div>
+              <p class="dtoj-dm-home-guest-title">首 AC 掉紫钻 · 冲击最强王者</p>
+              <p class="dtoj-dm-home-guest-sub">每道新题首次通过都有随机紫钻掉落与 10% 双倍暴击，升段解锁盲盒、记忆翻牌与地牢扫雷！</p>
+            </div>
           </div>
+          <div class="dtoj-dm-home-actions">
+            <a class="dtoj-dm-home-btn is-primary" href="{{ url('user_login') }}">登录开启升级之路</a>
+            <a class="dtoj-dm-home-btn" href="{{ diamondUrl | default('/diamond') }}">预览大厅</a>
+          </div>
+          {% elif diamondSummary %}
+          <div class="dtoj-dm-home-profile">
+            <div class="dtoj-dm-home-avatar-wrap">
+              <img class="dtoj-dm-home-avatar-img" src="{{ avatarUrl(handler.user.avatar, 64) }}" alt="{{ who }}">
+              {% if diamondSummary.equippedFrame %}
+              <span class="dtoj-dm-frame-overlay{% if diamondSummary.equippedFrame.cssClass %} {{ diamondSummary.equippedFrame.cssClass }}{% endif %}" title="头像框：{{ diamondSummary.equippedFrame.name }}">{{ diamondSummary.equippedFrame.svgMarkup | safe }}</span>
+              {% endif %}
+            </div>
+            <div class="dtoj-dm-home-profile-meta">
+              <div class="dtoj-dm-home-profile-row">
+                <span class="dtoj-dm-home-profile-name">{{ who }}</span>
+                {% if diamondSummary.equippedTitle %}
+                <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ diamondSummary.equippedTitle.rarity|lower }}" style="background:{{ diamondSummary.equippedTitle.bgStyle }};color:{{ diamondSummary.equippedTitle.textColor }};border-color:{{ diamondSummary.equippedTitle.borderColor }}" title="个性称号：{{ diamondSummary.equippedTitle.name }}">{% if diamondSummary.equippedTitle.icon %}{{ diamondSummary.equippedTitle.icon }} {% endif %}{{ diamondSummary.equippedTitle.name }}</span>
+                {% endif %}
+              </div>
+              <div class="dtoj-dm-home-profile-row">
+                <span class="dtoj-dm-tier-badge" style="background:{{ diamondSummary.tier.bgGradient }}">{{ diamondSummary.tier.fullName }}{% if diamondSummary.tier.kingStars %} ★{{ diamondSummary.tier.kingStars }}{% endif %}</span>
+              </div>
+            </div>
+          </div>
+          <div class="dtoj-dm-home-hero">
+            <div class="dtoj-dm-home-bal-wrap">
+              {{ diamondSvgIcon | default('') | safe }}
+              <div>
+                <span class="dtoj-dm-home-bal">{{ diamondSummary.balance }}</span><span class="dtoj-dm-home-unit">紫钻</span>
+              </div>
+            </div>
+          </div>
+          <div class="dtoj-dm-home-prog">
+            <div class="dtoj-dm-home-prog-meta">
+              <span>本月赛季分 <strong>{{ diamondSummary.seasonPoints }}</strong></span>
+              {% if diamondSummary.tier.nextTierName %}
+              <span>距 {{ diamondSummary.tier.nextTierName }} 差 {{ diamondSummary.tier.pointsToNext }} 分</span>
+              {% else %}
+              <span>👑 王者印记 ×{{ diamondSummary.kingMarkCount }}</span>
+              {% endif %}
+            </div>
+            <div class="dtoj-dm-home-bar" aria-hidden="true"><span style="width:{{ diamondSummary.tier.progressPercent }}%"></span></div>
+          </div>
+          {% if diamondSummary.focusLock and diamondSummary.focusLock.locked %}
+          <p class="dtoj-dm-home-sub"><span class="dtoj-dm-home-lock">🔒 专注锁生效中 · 做题掉钻与升段照常</span></p>
+          {% else %}
+          <p class="dtoj-dm-home-sub">{{ diamondSummary.seasonLabel }} · 闪卡 {{ diamondSummary.collectionStats.cardsOwned }}/{{ diamondSummary.collectionStats.cardsTotal }} · 头像框 {{ diamondSummary.collectionStats.framesOwned }}/{{ diamondSummary.collectionStats.framesTotal }}</p>
+          {% endif %}
+          <div class="dtoj-dm-home-actions">
+            <a class="dtoj-dm-home-btn is-primary" href="{{ diamondUrl | default('/diamond') }}">进入升级之路</a>
+            <a class="dtoj-dm-home-btn" href="{{ diamondCollectionUrl | default('/diamond#collection') }}">装扮图鉴</a>
+          </div>
+          {% else %}
+          <div class="dtoj-dm-home-hero">
+            <div class="dtoj-dm-home-bal-wrap">
+              {{ diamondSvgIcon | default('') | safe }}
+              <div>
+                <span class="dtoj-dm-home-bal">0</span><span class="dtoj-dm-home-unit">紫钻</span>
+              </div>
+            </div>
+            <span class="dtoj-dm-tier-badge" style="background:linear-gradient(135deg,#92400e 0%,#d97706 100%)">倔强青铜 III</span>
+          </div>
+          <p class="dtoj-dm-home-sub">{{ assetNote or '首 AC 掉紫钻，升段解锁盲盒、记忆翻牌、扫雷寻宝与专属装扮。' }}</p>
+          <div class="dtoj-dm-home-actions">
+            <a class="dtoj-dm-home-btn is-primary" href="{{ diamondUrl | default('/diamond') }}">进入升级之路</a>
+            <a class="dtoj-dm-home-btn" href="{{ diamondCollectionUrl | default('/diamond#collection') }}">装扮图鉴</a>
+          </div>
+          {% endif %}
         </article>
         {% elif cardId == 'activities' %}
         <article class="dtoj-panel dtoj-acts is-act dtoj-size-{{ cardSizes.activities }}" data-card="activities"{% if cardLookStyle.activities %} style="{{ cardLookStyle.activities }}"{% endif %}>

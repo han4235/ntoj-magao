@@ -475,6 +475,71 @@
     body .nav .dtoj-nav-drop-btn { border: 0; }
     body .nav .nav__logo { height: 30px; margin: 17px 14px 17px 0; }
     body .nav--shadow { display: none; }
+    body .nav .dtoj-nav-diamond {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 34px;
+      margin: 0 2px;
+      padding: 0 10px 0 8px;
+      border: 1px solid rgba(147, 51, 234, 0.24);
+      border-radius: 999px;
+      background: linear-gradient(135deg, rgba(147, 51, 234, 0.09), rgba(232, 121, 249, 0.14));
+      color: #6b21a8;
+      font-size: 13px;
+      font-weight: 750;
+      line-height: 1;
+      text-decoration: none;
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+      transition: background 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 140ms ease;
+    }
+    body .nav .dtoj-nav-diamond:hover,
+    body .nav .dtoj-nav-diamond:focus-visible {
+      border-color: rgba(147, 51, 234, 0.45);
+      background: linear-gradient(135deg, rgba(147, 51, 234, 0.16), rgba(232, 121, 249, 0.22));
+      color: #581c87;
+      box-shadow: 0 4px 12px rgba(147, 51, 234, 0.16);
+      transform: translateY(-1px);
+      outline: none;
+    }
+    body .nav .dtoj-nav-diamond.is-active {
+      border-color: #7e22ce;
+      background: linear-gradient(135deg, #9333ea, #a855f7);
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(147, 51, 234, 0.28);
+    }
+    body .nav .dtoj-nav-diamond__ico {
+      width: 16px;
+      height: 16px;
+      flex: 0 0 16px;
+      display: block;
+    }
+    @media (min-width: 601px) and (max-width: 1299px) {
+      /* 1200px 视口留足安全余量，新增紫钻胶囊不触发主导航折叠进「更多」 */
+      body .nav > .row { padding: 0 12px; }
+      body .nav .nav__item { padding: 0 10px; }
+      body .nav .nav__logo { margin: 17px 10px 17px 0; }
+      body .nav .nav__list--secondary { gap: 4px; }
+      body .nav .dtoj-nav-diamond { padding: 0 8px 0 7px; gap: 4px; font-size: 12.5px; }
+    }
+  }
+  @media (max-width: 600px) {
+    .dtoj-nav-diamond {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 16px;
+      color: #6b21a8;
+      font-weight: 700;
+      text-decoration: none;
+    }
+    .dtoj-nav-diamond__ico {
+      width: 18px;
+      height: 18px;
+      flex: 0 0 18px;
+      display: block;
+    }
   }
 </style>
 {%- macro nav_item(item) -%}
@@ -556,8 +621,35 @@
         ]]
       ] %}
     </ol>
+    {% set _diamondBase = ('/d/' + handler.domain._id + '/diamond') if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '/diamond' %}
+    {% macro nav_diamond_pill(initialLabel, initialTitle) -%}
+      <li class="nav__list-item dtoj-nav-diamond-item">
+        <a href="{{ _diamondBase }}" class="dtoj-nav-diamond{% if page_name.startsWith('dtoj_diamond') %} is-active{% endif %}" id="dtoj-nav-diamond" data-api="{{ _diamondBase }}/api/nav" title="{{ initialTitle }}" aria-label="{{ initialTitle }}">
+          <svg class="dtoj-nav-diamond__ico" viewBox="0 0 64 64" aria-hidden="true" focusable="false">
+            <defs>
+              <linearGradient id="dtoj-nav-dm-g1" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stop-color="#f5d0fe"/>
+                <stop offset="45%" stop-color="#c084fc"/>
+                <stop offset="100%" stop-color="#7e22ce"/>
+              </linearGradient>
+              <linearGradient id="dtoj-nav-dm-g2" x1="0%" y1="0%" x2="0%" y2="100%">
+                <stop offset="0%" stop-color="#e879f9"/>
+                <stop offset="100%" stop-color="#581c87"/>
+              </linearGradient>
+            </defs>
+            <polygon points="18,10 46,10 58,25 32,56 6,25" fill="url(#dtoj-nav-dm-g1)" stroke="#6b21a8" stroke-width="2.5" stroke-linejoin="round"/>
+            <polygon points="18,10 46,10 42,25 22,25" fill="#fae8ff" opacity="0.88"/>
+            <polygon points="22,25 42,25 32,56" fill="url(#dtoj-nav-dm-g2)" opacity="0.82"/>
+            <polygon points="6,25 22,25 32,56" fill="#9333ea" opacity="0.55"/>
+            <polygon points="42,25 58,25 32,56" fill="#a855f7" opacity="0.65"/>
+          </svg>
+          <span class="dtoj-nav-diamond__num" id="dtoj-nav-diamond-num">{{ initialLabel }}</span>
+        </a>
+      </li>
+    {%- endmacro %}
     <ol class="nav__list nav__list--secondary clearfix">
     {% if not handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
+      {{ nav_diamond_pill('紫钻', '紫钻升级之路 · 登录开启刷题掉钻') }}
       <li class="nav__list-item"><a href="{{ url('user_login') }}" class="nav__item" name="nav_login">{{ _('Login') }}</a></li>
       {% if handler.user.hasPriv(PRIV.PRIV_REGISTER_USER) and model.system.get('server.login') %}
       <li class="nav__list-item"><a href="{{ url('user_register') }}" class="nav__item--round">{{ _('Sign Up') }}</a></li>
@@ -578,7 +670,7 @@
          非管理员到不了 /home/domain（那是域管理台），所以对它们只把域名当标识显示，
          去掉下拉和箭头；域下拉原本也只装了「管理」一项，点开是空的。 #}
       {% set canManageDomain = handler.user.hasPerm(perm.PERM_EDIT_DOMAIN) %}
-      {% macro domain_avatar(ddoc) %}<span class="icon"><img class="small user-profile-avatar v-center" loading="lazy" src="{{ avatarUrl(ddoc.avatar|default('')) }}" width="20" height="20"></span>{% endmacro %}
+      {% macro domain_avatar(ddoc) %}<span class="icon"><img class="small user-profile-avatar v-center" loading="lazy" src="{{ avatarUrl(ddoc.avatar|default('')) }}" width="20" height="20" onerror="this.onerror=null;var p=this.parentElement;if(p)p.style.display='none';else this.style.display='none';"></span>{% endmacro %}
       {% if handler.user.domains|length or canManageDomain %}
       <li class="nav__list-item" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-domain" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
         <span class="nav__item">{{ domain_avatar(handler.domain) }} {{ handler.domain.name }} <span class="icon icon-expand_more nojs--hide"></span></span>
@@ -611,6 +703,7 @@
       </li>
       {% endif %}
     {% endif %}
+      {{ nav_diamond_pill('--', '紫钻升级之路') }}
       <li class="nav__list-item" data-dropdown-pos="bottom right" data-dropdown-custom-class="nav__dropdown" data-dropdown-target="#menu-nav-user" data-dropdown-disabledconstrainToWindow data-dropdown-trigger-desktop-only>
         <a href="{{ url('user_detail', uid=handler.user._id) }}" class="nav__item">{% if handler.user.displayName and handler.user.displayName != handler.user.uname %}{{ handler.user.displayName }} ({{ handler.user.uname }}){% else %}{{ handler.user.uname }}{% endif %} <span class="icon icon-expand_more nojs--hide"></span></a>
         <ol class="dropdown-target menu dtoj-user-dropdown" id="menu-nav-user">
@@ -622,6 +715,11 @@
           <li class="menu__item">
             <a href="{{ url('home_messages') }}" class="menu__link">
               <span class="icon icon-comment--multiple"></span> {{ _('home_messages') }}
+            </a>
+          </li>
+          <li class="menu__item">
+            <a href="{{ _diamondBase }}" class="menu__link">
+              <span class="icon icon-star"></span> 紫钻升级之路
             </a>
           </li>
           <li class="menu__seperator"></li>
@@ -946,5 +1044,73 @@
         renderBadge(count, hasNew);
       })
       .catch(function () {});
+  }());
+</script>
+<script>
+  (function () {
+    var pill = document.getElementById('dtoj-nav-diamond');
+    var numEl = document.getElementById('dtoj-nav-diamond-num');
+    if (!pill || !numEl) return;
+    var apiUrl = pill.getAttribute('data-api') || '/diamond/api/nav';
+    var uid = (window.UserContext && window.UserContext._id) ? String(window.UserContext._id) : '0';
+    var CACHE_KEY = 'dtoj_diamond_nav_v1_' + uid;
+    var TTL_MS = 45000;
+
+    function paint(data) {
+      if (!data || !data.loggedIn) {
+        numEl.textContent = '紫钻';
+        pill.setAttribute('title', '紫钻升级之路 · 登录开启刷题掉钻');
+        pill.setAttribute('aria-label', '紫钻升级之路');
+        return;
+      }
+      var bal = typeof data.balance === 'number' && isFinite(data.balance) ? Math.max(0, Math.floor(data.balance)) : 0;
+      numEl.textContent = String(bal);
+      var tierLabel = (data.tierName || '倔强青铜') + (data.subTier ? ' ' + data.subTier : '');
+      var tip = tierLabel + ' · 可用紫钻 ' + bal + ' · 本月 ' + (Number(data.seasonPoints) || 0) + ' 分';
+      if (data.focusLocked) tip += '（专注锁生效中）';
+      tip += ' · 点击进入紫钻升级之路';
+      pill.setAttribute('title', tip);
+      pill.setAttribute('aria-label', tip);
+    }
+
+    window.dtojDiamondNavSync = function (patch) {
+      try { sessionStorage.removeItem(CACHE_KEY); } catch (e) {}
+      if (patch && typeof patch.balance === 'number') {
+        paint(Object.assign({ loggedIn: true }, patch));
+      } else {
+        fetchFresh();
+      }
+    };
+    window.addEventListener('dtoj:diamond-updated', function (ev) {
+      window.dtojDiamondNavSync(ev && ev.detail ? ev.detail : null);
+    });
+
+    function fetchFresh() {
+      fetch(apiUrl, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data) return;
+          try { sessionStorage.setItem(CACHE_KEY, JSON.stringify({ data: data, ts: Date.now() })); } catch (e) {}
+          paint(data);
+        })
+        .catch(function () {
+          if (numEl.textContent === '--') numEl.textContent = '紫钻';
+        });
+    }
+
+    var onDiamondPage = location.pathname.indexOf('/diamond') >= 0;
+    if (!onDiamondPage) {
+      try {
+        var raw = sessionStorage.getItem(CACHE_KEY);
+        if (raw) {
+          var cached = JSON.parse(raw);
+          if (cached && cached.data && (Date.now() - cached.ts) < TTL_MS) {
+            paint(cached.data);
+            return;
+          }
+        }
+      } catch (e) {}
+    }
+    fetchFresh();
   }());
 </script>

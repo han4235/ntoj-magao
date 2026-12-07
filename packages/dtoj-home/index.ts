@@ -28,9 +28,21 @@ import {
     resolveProblemDifficulty,
     SCRATCH_DIFFICULTY_LABELS,
 } from 'hydrooj/src/lib/difficultyDisplay';
+import {
+    getUserDiamondBadgesBatch,
+    getUserDiamondSummary,
+    isDiamondStaffUid,
+    type UserDiamondSummary,
+} from '../dtoj-diamond/store';
+import { DIAMOND_DECORATION_CSS, DIAMOND_SVG_ICON } from '../dtoj-diamond/catalog';
 
 const levelNames = [...LUOGU_DIFFICULTY_LABELS];
 const scratchLevelNames = [...SCRATCH_DIFFICULTY_LABELS];
+const displayHomeCardTitles = { ...homeCardTitles, asset: '紫钻升级之路' };
+const displayHomeSectionTitles = { ...homeSectionTitles, asset: '紫钻升级之路' };
+const displayHomeEditMenu = homeEditMenu.map((item) => (
+    item.section === 'asset' ? { ...item, hint: '紫钻升级之路卡片外观与说明' } : item
+));
 
 function passRate(nSubmit = 0, nAccept = 0) {
     if (!nSubmit) return null;
@@ -65,6 +77,17 @@ class DtojHomeHandler extends DtojPageHandler {
         const fortuneIndex = fortuneIndexForDay(uid, cal.dayKey);
         const checkinFortune = checkinFortunes[fortuneIndex] || checkinFortunes[0];
         const { boardLayout, bandLayout } = splitHomeLayout(cfg.layout);
+        const diamondBase = domainId === 'system'
+            ? '/diamond'
+            : `/d/${encodeURIComponent(domainId)}/diamond`;
+        let diamondSummary: UserDiamondSummary | null = null;
+        if (!guest && uid > 1) {
+            try {
+                diamondSummary = await getUserDiamondSummary(domainId, uid);
+            } catch {
+                diamondSummary = null;
+            }
+        }
         this.view('dtoj_home', {
             brand,
             hero: cfg.hero,
@@ -72,6 +95,13 @@ class DtojHomeHandler extends DtojPageHandler {
             streak,
             who: name,
             mark: name.slice(0, 1),
+            diamondGuest: guest,
+            diamondSummary,
+            diamondSvgIcon: DIAMOND_SVG_ICON,
+            diamondDecorationCss: DIAMOND_DECORATION_CSS,
+            diamondUrl: diamondBase,
+            diamondCollectionUrl: `${diamondBase}#collection`,
+            diamondCardsUrl: `${diamondBase}#cards`,
             hwPending,
             recommends: {
                 fresh: recommends.fresh.map((item) => ({
@@ -106,7 +136,7 @@ class DtojHomeHandler extends DtojPageHandler {
                 col: cfg.cardPlaces[id].col,
                 span: spanOfSize(cfg.cardSizes[id]),
             }))),
-            homeCardTitles,
+            homeCardTitles: displayHomeCardTitles,
             countdownSubtitle: cfg.countdownSubtitle,
             countdowns: buildCountdownDisplay(cfg.countdowns, zone),
             assetNote: cfg.asset.note,
@@ -223,8 +253,8 @@ class DtojHomeEditHubHandler extends DtojDataHandler {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         this.view('dtoj_home_edit_hub', {
             page_name: 'dtoj_home_edit',
-            homeEditMenu,
-            homeSectionTitles,
+            homeEditMenu: displayHomeEditMenu,
+            homeSectionTitles: displayHomeSectionTitles,
             currentSection: '',
         });
     }
@@ -243,10 +273,10 @@ class DtojHomeEditHandler extends DtojDataHandler {
         const cfg = await loadHomeConfig(domainId);
         this.view('dtoj_home_edit', {
             section: this.section,
-            sectionTitle: homeSectionTitles[this.section as keyof typeof homeSectionTitles],
-            homeCardTitlesJson: JSON.stringify(homeCardTitles),
-            homeEditMenu,
-            homeSectionTitles,
+            sectionTitle: displayHomeSectionTitles[this.section as keyof typeof displayHomeSectionTitles],
+            homeCardTitlesJson: JSON.stringify(displayHomeCardTitles),
+            homeEditMenu: displayHomeEditMenu,
+            homeSectionTitles: displayHomeSectionTitles,
             currentSection: this.section,
             error,
             heroUploadUrl: this.section === 'hero' ? this.url('dtoj_home_hero_upload') : '',
@@ -664,6 +694,45 @@ export async function apply(ctx: Context) {
         const target = handler.url('dtoj_problems');
         handler.response.redirect = querystring ? `${target}?${querystring}` : target;
         return 'cleanup';
+    });
+    ctx.on('handler/after/UserDetail#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        const uid = Number(body?.udoc?._id || 0);
+        if (!body || !uid || uid <= 1 || body.diamondSummary || body.diamondBadge) return;
+        const domainId = String(that.args?.domainId || that.domain?._id || 'system');
+        const diamondBase = domainId === 'system'
+            ? '/diamond'
+            : `/d/${encodeURIComponent(domainId)}/diamond`;
+        body.diamondDecorationCss = DIAMOND_DECORATION_CSS;
+        body.diamondSvgIcon = DIAMOND_SVG_ICON;
+        body.diamondHallUrl = diamondBase;
+        try {
+            const badgeMap = await getUserDiamondBadgesBatch(domainId, [uid]);
+            const badge = badgeMap[uid] || null;
+            body.diamondBadge = badge;
+            if (badge || (body.isSelfProfile && !(await isDiamondStaffUid(domainId, uid)))) {
+                const summary = await getUserDiamondSummary(domainId, uid);
+                body.diamondSummary = summary;
+                if (!body.diamondBadge && summary) {
+                    body.diamondBadge = {
+                        uid,
+                        tierId: summary.tier.tierId,
+                        tierName: summary.tier.tierName,
+                        subTier: summary.tier.subTier,
+                        fullTierName: summary.tier.fullName,
+                        tierColor: summary.tier.color,
+                        tierBgGradient: summary.tier.bgGradient,
+                        seasonPoints: summary.seasonPoints,
+                        kingStars: summary.tier.kingStars,
+                        kingMarkCount: summary.kingMarkCount,
+                        frame: summary.equippedFrame,
+                        title: summary.equippedTitle,
+                    };
+                }
+            }
+        } catch {
+            // 紫钻数据读取失败绝不影响个人主页打开
+        }
     });
     dropEarlierRoutes(ctx, ['/']);
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {

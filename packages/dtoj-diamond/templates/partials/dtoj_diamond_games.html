@@ -1,0 +1,256 @@
+{% set isFocusLocked = summary and summary.focusLock and summary.focusLock.locked %}
+<div id="dm-focus-lock-banner" class="dtoj-dm-focus-banner"{% if not isFocusLocked %} style="display:none;"{% endif %}>
+  <div class="dtoj-dm-focus-banner__main">
+    <div class="dtoj-dm-focus-banner__ico" aria-hidden="true">🔒</div>
+    <div>
+      <h3 class="dtoj-dm-focus-banner__title">当前处于「上课专注锁」时段，游乐场暂歇开放</h3>
+      <p class="dtoj-dm-focus-banner__desc">
+        <span id="dm-focus-lock-reason">{{ (summary.focusLock.reason if isFocusLocked else '') or '老师已开启课堂专注模式，请安心听课与刷题。' }}</span>
+        <span id="dm-focus-lock-until">{% if isFocusLocked and summary.focusLock.untilText %} · 预计解锁时间：<strong>{{ summary.focusLock.untilText }}</strong>{% endif %}</span>
+        <br>提示：专注锁期间<strong>做题首 AC 掉钻、升段、领晋级礼盒与月度里程碑宝箱均不受任何影响</strong>！
+      </p>
+    </div>
+  </div>
+  <span class="dtoj-dm-phase2-badge" id="dm-focus-staff-tip"{% if not isStaff %} style="display:none;"{% endif %}>教职人员开启「教研试玩模式」可演示</span>
+</div>
+
+<section class="dtoj-dm-card" aria-label="游乐场控制台">
+  <div class="dtoj-dm-section-head">
+    <div>
+      <h2 class="dtoj-dm-section-title">🎮 紫钻游乐场 · 一期 3 款首发</h2>
+      <p class="dtoj-dm-section-sub">消耗可用紫钻畅玩，花钻绝不掉段；小游戏赢回的紫钻直接入账余额（不计入月度段位分）。</p>
+    </div>
+    <div class="dtoj-dm-quick-row">
+      <span class="dtoj-dm-phase2-badge" id="dm-daily-plays-pill">今日游玩：0 / 10 局</span>
+      <span class="dtoj-dm-status dtoj-dm-status--pending" id="dm-preview-indicator" style="display:none;">🧪 教研试玩模式已开启（零消耗·不落库）</span>
+    </div>
+  </div>
+
+  <div class="dtoj-dm-arcade-nav" role="tablist" aria-label="切换小游戏">
+    <button type="button" class="dtoj-dm-game-pill is-active js-dm-game-tab" data-game="box" role="tab" aria-selected="true">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">🎁</div>
+      <div>
+        <div class="dtoj-dm-game-pill__title">① 紫钻盲盒</div>
+        <div class="dtoj-dm-game-pill__meta">青铜解锁 · 15钻/抽 · 五连70钻</div>
+      </div>
+    </button>
+    <button type="button" class="dtoj-dm-game-pill js-dm-game-tab" data-game="memory" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">🃏</div>
+      <div>
+        <div class="dtoj-dm-game-pill__title">② 算法记忆翻牌</div>
+        <div class="dtoj-dm-game-pill__meta" id="dm-memory-tab-meta">白银(50分)解锁 · 15钻/局</div>
+      </div>
+    </button>
+    <button type="button" class="dtoj-dm-game-pill js-dm-game-tab" data-game="mines" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">⛏️</div>
+      <div>
+        <div class="dtoj-dm-game-pill__title">③ 地牢扫雷寻宝</div>
+        <div class="dtoj-dm-game-pill__meta" id="dm-mines-tab-meta">黄金(120分)解锁 · 20钻/局</div>
+      </div>
+    </button>
+  </div>
+</section>
+
+<!-- ================= 游戏 ①：紫钻盲盒 ================= -->
+<section class="dtoj-dm-card dtoj-dm-game-stage is-active" data-game-stage="box" aria-label="紫钻盲盒">
+  <div class="dtoj-dm-box-layout">
+    <div class="dtoj-dm-box-stage">
+      <div class="dtoj-dm-box-cube" id="dm-box-cube" aria-hidden="true">
+        <span class="js-dm-gem-slot"></span>
+      </div>
+      <div>
+        <h3 style="margin:0;font-size:18px;font-weight:900;color:#fff;">紫晶神秘盲盒</h3>
+        <p style="margin:5px 0 0;font-size:12px;color:rgba(243,232,255,0.85);line-height:1.5;">
+          随机开出炫彩头像框、个性称号、算法萌宠闪卡、返钻惊喜与课堂特权券！<br>
+          <span id="dm-box-pool-hint">当前段位奖池已激活，高段位提升 SR / SSR 掉率</span>
+        </p>
+      </div>
+
+      <div class="dtoj-dm-pity-bar" aria-label="保底进度">
+        <div class="dtoj-dm-pity-text" id="dm-pity-text">✨ 距必出稀有 (R+) 保底还差 10 抽</div>
+        <div class="dtoj-dm-pity-segs" id="dm-pity-segs">
+          {% for i in range(0, 10) %}
+          <span class="dtoj-dm-pity-seg"></span>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="dtoj-dm-box-actions">
+        <button type="button" class="dtoj-dm-btn dtoj-dm-btn--gold dtoj-dm-btn--lg js-dm-box-draw" data-count="1">
+          单抽 · <span class="js-dm-cost-label" data-cost="15">15 紫钻</span>
+        </button>
+        <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--lg js-dm-box-draw" data-count="5">
+          五连特惠 · <span class="js-dm-cost-label" data-cost="70">70 紫钻</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="dtoj-dm-box-results">
+      <div class="dtoj-dm-section-head" style="margin-bottom:4px;">
+        <h3 style="margin:0;font-size:16px;font-weight:800;color:var(--dm-ink);" id="dm-box-result-title">✨ 开盒成果展示墙</h3>
+        <span class="dtoj-dm-section-sub" style="margin:0;" id="dm-box-result-summary">重复装扮/闪卡自动折算返钻（N+5 / R+10 / SR+20 / SSR+40）</span>
+      </div>
+      <div class="dtoj-dm-reward-wall" id="dm-box-reward-wall">
+        <div class="dtoj-dm-empty" style="grid-column:1 / -1;">
+          点击左侧「单抽」或「五连特惠」，唤醒紫晶能量开启你的专属盲盒！<br>
+          每 10 抽必出 <strong>R 级及以上</strong> 稀有收藏，钻石 / 星耀 / 王者段位还可解锁史诗与传说动态池。
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ================= 游戏 ②：算法记忆翻牌 ================= -->
+<section class="dtoj-dm-card dtoj-dm-game-stage" data-game-stage="memory" aria-label="算法记忆翻牌">
+  <div class="dtoj-dm-lock-notice" id="dm-memory-tier-lock" style="display:none;">
+    <span>🥈 <strong>秩序白银（当月 50 段位分）</strong> 即可解锁「算法记忆翻牌」，再做几道新题马上开启！</span>
+    <span class="dtoj-dm-phase2-badge">当前未达白银</span>
+  </div>
+
+  <div class="dtoj-dm-memory-hud">
+    <div class="dtoj-dm-hud-metrics">
+      <span class="dtoj-dm-hud-metric">翻牌步数 <strong id="dm-mem-moves">0</strong></span>
+      <span class="dtoj-dm-hud-metric">已配对 <strong id="dm-mem-matched">0 / 8</strong></span>
+      <span class="dtoj-dm-hud-metric">当前评级预期 <strong id="dm-mem-grade-est" style="color:var(--dm-purple-deep);">S 级</strong></span>
+    </div>
+    <div class="dtoj-dm-quick-row">
+      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-mem-start-btn">
+        🃏 开始翻牌 · <span class="js-dm-cost-label" data-cost="15">15 紫钻</span>
+      </button>
+    </div>
+  </div>
+
+  <div class="dtoj-dm-memory-board" id="dm-mem-board" aria-label="4乘4记忆翻牌棋盘">
+    {% for idx in range(0, 16) %}
+    <button type="button" class="dtoj-dm-mem-card" data-mem-idx="{{ idx }}" disabled aria-label="第 {{ idx + 1 }} 张卡牌">
+      <div class="dtoj-dm-mem-card__inner">
+        <div class="dtoj-dm-mem-face dtoj-dm-mem-face--back">
+          <span class="dtoj-dm-mem-face--back-glyph">❖</span>
+          <span style="font-size:10px;opacity:0.75;font-weight:700;">#{{ idx + 1 }}</span>
+        </div>
+        <div class="dtoj-dm-mem-face dtoj-dm-mem-face--front">
+          <div class="dtoj-dm-mem-art" data-mem-art></div>
+          <span class="dtoj-dm-mem-label" data-mem-label></span>
+        </div>
+      </div>
+    </button>
+    {% endfor %}
+  </div>
+
+  <p class="dtoj-dm-section-sub" style="text-align:center;margin-top:16px;">
+    通关评级宝箱：<strong>S 级（≤12 步）</strong>高额返钻 + 稀有闪卡 · <strong>A 级（≤18 步）</strong>返钻 + 随机闪卡 · <strong>B 级（&gt;18 步）</strong>基础返钻鼓励（服务端洗牌与逐次校验，杜绝透视）
+  </p>
+</section>
+
+<!-- ================= 游戏 ③：地牢扫雷寻宝 ================= -->
+<section class="dtoj-dm-card dtoj-dm-game-stage" data-game-stage="mines" aria-label="地牢扫雷寻宝">
+  <div class="dtoj-dm-lock-notice" id="dm-mines-tier-lock" style="display:none;">
+    <span>🥇 <strong>荣耀黄金（当月 120 段位分）</strong> 即可解锁「地牢扫雷寻宝」，冲刺黄金开启地下晶矿！</span>
+    <span class="dtoj-dm-phase2-badge">当前未达黄金</span>
+  </div>
+
+  <div class="dtoj-dm-mines-layout">
+    <div class="dtoj-dm-mines-cavern">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;color:#e9d5ff;font-size:12px;font-weight:700;">
+        <span>⛏️ 5×5 地下紫晶矿洞</span>
+        <span id="dm-mines-status-text">埋藏 4 颗炸弹 · 1 个隐藏黄金珍宝盒</span>
+      </div>
+      <div class="dtoj-dm-mines-grid" id="dm-mines-grid" aria-label="5乘5扫雷矿洞格阵">
+        {% for idx in range(0, 25) %}
+        <button type="button" class="dtoj-dm-mine-cell" data-mine-idx="{{ idx }}" disabled aria-label="矿洞第 {{ idx + 1 }} 格">
+          <span>✦</span>
+        </button>
+        {% endfor %}
+      </div>
+    </div>
+
+    <aside class="dtoj-dm-mines-side" aria-label="扫雷状态与撤离操作">
+      <div class="dtoj-dm-mines-payout">
+        <div class="dtoj-dm-mines-kpi">
+          <div class="dtoj-dm-mines-kpi__k">当前倍率</div>
+          <div class="dtoj-dm-mines-kpi__v" id="dm-mines-mult">0.00x</div>
+        </div>
+        <div class="dtoj-dm-mines-kpi">
+          <div class="dtoj-dm-mines-kpi__k">可带走紫钻</div>
+          <div class="dtoj-dm-mines-kpi__v dtoj-dm-mines-kpi__v--green" id="dm-mines-payout">0</div>
+        </div>
+      </div>
+
+      <div>
+        <div style="font-size:12px;font-weight:800;color:var(--dm-ink);margin-bottom:7px;">安全挖矿倍率阶梯（越挖越翻倍）</div>
+        <div class="dtoj-dm-mult-ladder" id="dm-mines-ladder">
+          <span class="dtoj-dm-mult-chip" data-step="1">1格 · 0.3x</span>
+          <span class="dtoj-dm-mult-chip" data-step="2">2格 · 0.5x</span>
+          <span class="dtoj-dm-mult-chip" data-step="3">3格 · 0.75x</span>
+          <span class="dtoj-dm-mult-chip" data-step="4">4格 · 1.05x</span>
+          <span class="dtoj-dm-mult-chip" data-step="5">5格 · 1.4x</span>
+          <span class="dtoj-dm-mult-chip" data-step="6">6格 · 1.8x</span>
+          <span class="dtoj-dm-mult-chip" data-step="7">7格 · 2.3x</span>
+          <span class="dtoj-dm-mult-chip" data-step="8">8格+ · 3.0x</span>
+        </div>
+      </div>
+
+      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--lg" id="dm-mines-start-btn" style="width:100%;">
+        ⛏️ 进入矿洞寻宝 · <span class="js-dm-cost-label" data-cost="20">20 紫钻</span>
+      </button>
+
+      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--emerald dtoj-dm-btn--lg" id="dm-mines-cashout-btn" style="width:100%;" disabled>
+        💰 见好就收 · 安全撤离
+      </button>
+
+      <div id="dm-mines-next-hint" style="font-size:12px;font-weight:700;color:#7e22ce;text-align:center;"></div>
+
+      <p class="dtoj-dm-section-sub" style="margin:0;font-size:12px;">
+        每安全翻开 1 格倍率立即上升；挖到<strong>隐藏黄金盒</strong>额外 +12 紫钻并必掉 1 件闪卡/装扮！随时可点绿色按钮安全撤离；若不慎踩雷，本局未带走奖励归零但仍赠送 <strong>+3 紫钻安慰返还</strong>。
+      </p>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= 二期高段位预告卡（3 款） ================= -->
+<section class="dtoj-dm-card" aria-label="二期高段位预告游戏">
+  <div class="dtoj-dm-section-head">
+    <div>
+      <h2 class="dtoj-dm-section-title">🚀 高段位进阶游乐场 · 二期预告</h2>
+      <p class="dtoj-dm-section-sub">先冲铂金 / 钻石 / 星耀 / 王者，提前攒好紫钻和段位印记，二期开放立刻畅玩！</p>
+    </div>
+  </div>
+  <div class="dtoj-dm-phase2-grid" id="dm-phase2-grid">
+    <article class="dtoj-dm-preview-card">
+      <div class="dtoj-dm-preview-card__top">
+        <span class="dtoj-dm-preview-card__ico" aria-hidden="true">💠</span>
+        <span class="dtoj-dm-phase2-badge">二期即将开放</span>
+      </div>
+      <h3 class="dtoj-dm-preview-card__title">④ 合成大紫钻 2048</h3>
+      <p class="dtoj-dm-preview-card__desc">4×4 紫晶宝石滑动合成：原石 → 水晶 → 紫晶 → 王者神钻 2048，按最高合成等级开启阶梯紫晶宝箱。</p>
+      <div class="dtoj-dm-preview-card__foot">
+        <span>💎 尊贵铂金（220分）解锁</span>
+        <span>20 紫钻 / 局</span>
+      </div>
+    </article>
+    <article class="dtoj-dm-preview-card">
+      <div class="dtoj-dm-preview-card__top">
+        <span class="dtoj-dm-preview-card__ico" aria-hidden="true">🐍</span>
+        <span class="dtoj-dm-phase2-badge">二期即将开放</span>
+      </div>
+      <h3 class="dtoj-dm-preview-card__title">⑤ 迷宫贪吃蛇·宝库</h3>
+      <p class="dtoj-dm-preview-card__desc">限时 90 秒在像素宝库内操控萌蛇吃紫钻、集宝箱钥匙并躲避陷阱，凭积分与钥匙数开启史诗宝库。</p>
+      <div class="dtoj-dm-preview-card__foot">
+        <span>🔮 永恒钻石（350分）解锁</span>
+        <span>25 紫钻 / 局</span>
+      </div>
+    </article>
+    <article class="dtoj-dm-preview-card">
+      <div class="dtoj-dm-preview-card__top">
+        <span class="dtoj-dm-preview-card__ico" aria-hidden="true">🤖</span>
+        <span class="dtoj-dm-phase2-badge">二期即将开放</span>
+      </div>
+      <h3 class="dtoj-dm-preview-card__title">⑥ 代码指令寻路</h3>
+      <p class="dtoj-dm-preview-card__desc">用方向、循环与条件指令块编排机器人规划最短路径收集紫钻并避开激光，王者段位开放极速高难图！</p>
+      <div class="dtoj-dm-preview-card__foot">
+        <span>🌟 至尊星耀(500) / 王者(650)</span>
+        <span>25 紫钻 / 局</span>
+      </div>
+    </article>
+  </div>
+</section>

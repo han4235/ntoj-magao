@@ -1,0 +1,1046 @@
+import {
+    Context,
+    ForbiddenError,
+    Logger,
+    PERM,
+    PRIV,
+    ProblemModel,
+    RecordModel,
+    STATUS,
+} from 'hydrooj';
+import { DtojPageHandler } from 'dtoj-ui';
+import {
+    DIAMOND_CARDS,
+    DIAMOND_DECORATION_CSS,
+    DIAMOND_FRAMES,
+    DIAMOND_SVG_ICON,
+    DIAMOND_TITLES,
+} from './catalog';
+import {
+    cashoutMinesGame,
+    DiamondGameError,
+    flipMemoryCard,
+    playBlindBox,
+    revealMinesCell,
+    startMemoryGame,
+    startMinesGame,
+} from './games';
+import {
+    DIAMOND_GAMES,
+    DIAMOND_TIERS,
+    DUPLICATE_REFUND,
+    formatDateTimeCN,
+    getSeasonKey,
+    getSeasonLabel,
+    isFocusLockActive,
+    isPretestOrGenerateContest,
+    isScratchProblemLike,
+    MINES_MULTIPLIERS,
+    parseObjectiveConfigLite,
+    type ItemRarity,
+} from './rules';
+import { registerDiamondSeasonJob } from './season';
+import {
+    adjustUserDiamonds,
+    awardFirstAcDiamond,
+    claimMonthlyMilestone,
+    ensureDiamondIndexes,
+    equipUserCosmetic,
+    fulfillUserVoucher,
+    getDiamondManageOverview,
+    getRecordDiamondDrop,
+    getUserDiamondBadgesBatch,
+    getUserDiamondSummary,
+    isUserActorStaff,
+    listUserInventory,
+    listUserLedger,
+    listUserVouchers,
+    loadDiamondConfig,
+    requestVoucherRedeem,
+    resolveDiamondManagerScope,
+    saveDiamondConfig,
+    saveVoucherTemplate,
+    setDiamondFocusLock,
+} from './store';
+
+export {
+    awardFirstAcDiamond,
+    DIAMOND_DECORATION_CSS,
+    DIAMOND_SVG_ICON,
+    ensureDiamondIndexes,
+    getRecordDiamondDrop,
+    getUserDiamondBadgesBatch,
+    getUserDiamondSummary,
+};
+export { getTierByPoints } from './rules';
+
+const logger = new Logger('dtoj-diamond');
+
+const VOUCHER_STATUS_LABELS: Record<string, string> = {
+    owned: '可使用',
+    pending: '待老师核销',
+    fulfilled: '已核销',
+    rejected: '已驳回',
+};
+
+const MANAGE_FLASH_OK: Record<string, string> = {
+    config_saved: '全局紫钻参数配置已保存。',
+    focus_saved: '上课专注锁状态已更新。',
+    adjusted: '学生紫钻余额已调整并已发送站内信通知。',
+    template_saved: '课堂特权券模板已保存。',
+    template_toggled: '课堂特权券启用状态已切换。',
+    template_deleted: '课堂特权券模板已删除。',
+    voucher_fulfilled: '学生特权券已核销并已通知学生。',
+    voucher_rejected: '学生特权券申请已驳回并已通知学生。',
+};
+
+const MANAGE_FLASH_ERR: Record<string, string> = {
+    forbidden: '无权执行此操作。',
+    forbidden_group: '只能管理自己名下小组的专注锁。',
+    forbidden_student_scope: '只能调整或核销本组内学生的紫钻与特权券。',
+    invalid_params: '提交参数无效，请检查后重试。',
+    reason_required: '请填写调整原因（将写入流水并通知学生）。',
+    insufficient_balance: '该学生当前可用紫钻为 0，无法继续扣减。',
+    cannot_adjust_staff: '教职或管理员账号不参与学生紫钻账本调整。',
+    action_failed: '操作未成功，请刷新页面后重试。',
+};
+
+function clip(value: unknown, maxLen: number): string {
+    return String(value ?? '').trim().slice(0, maxLen);
+}
+
+function safeJsonForHtml(obj: unknown): string {
+    return JSON.stringify(obj)
+        .replace(/</g, '\\u003c')
+        .replace(/>/g, '\\u003e')
+        .replace(/&/g, '\\u0026');
+}
+
+function wantsJson(handler: DtojPageHandler): boolean {
+    const accept = String(handler.request.headers?.accept || '');
+    const contentType = String(handler.request.headers?.['content-type'] || '');
+    const xhr = String(handler.request.headers?.['x-requested-with'] || '');
+    return accept.includes('application/json')
+        || contentType.includes('application/json')
+        || xhr.toLowerCase() === 'xmlhttprequest';
+}
+
+function sendJson(handler: DtojPageHandler, payload: unknown, status = 200): void {
+    handler.response.status = status;
+    handler.response.type = 'application/json';
+    handler.response.addHeader('Cache-Control', 'no-store');
+    handler.response.body = payload;
+}
+
+function sendGameError(handler: DtojPageHandler, err: unknown): void {
+    if (err instanceof DiamondGameError) {
+        sendJson(handler, {
+            ok: false,
+            error: err.code,
+            message: err.message,
+            ...(err.extra || {}),
+        }, err.status);
+        return;
+    }
+    const code = err instanceof Error ? err.message : 'action_failed';
+    logger.warn('diamond api error: %o', err);
+    sendJson(handler, { ok: false, error: code, message: '操作失败，请稍后重试' }, 400);
+}
+
+function parseBool(value: unknown): boolean {
+    return value === true || value === 'true' || value === '1' || value === 1 || value === 'on';
+}
+
+function buildHallUrls(handler: DtojPageHandler) {
+    return {
+        home: handler.url('homepage'),
+        hall: handler.url('dtoj_diamond'),
+        manage: handler.url('dtoj_diamond_manage'),
+        nav: handler.url('dtoj_diamond_nav'),
+        summary: handler.url('dtoj_diamond_summary'),
+        recordDrop: handler.url('dtoj_diamond_record_drop'),
+        box: handler.url('dtoj_diamond_api_box'),
+        memoryStart: handler.url('dtoj_diamond_api_memory_start'),
+        memoryFlip: handler.url('dtoj_diamond_api_memory_flip'),
+        minesStart: handler.url('dtoj_diamond_api_mines_start'),
+        minesReveal: handler.url('dtoj_diamond_api_mines_reveal'),
+        minesCashout: handler.url('dtoj_diamond_api_mines_cashout'),
+        equip: handler.url('dtoj_diamond_api_equip'),
+        claimMilestone: handler.url('dtoj_diamond_api_claim_milestone'),
+        voucherRedeem: handler.url('dtoj_diamond_api_voucher_redeem'),
+        login: handler.url('user_login'),
+    };
+}
+
+async function buildStudentHallPayload(domainId: string, uid: number) {
+    const [config, summary, inventory, userVouchers, ledgerDocs] = await Promise.all([
+        loadDiamondConfig(domainId),
+        getUserDiamondSummary(domainId, uid),
+        listUserInventory(domainId, uid),
+        listUserVouchers(domainId, uid, 50),
+        listUserLedger(domainId, uid, 50),
+    ]);
+
+    const invMap = new Map(inventory.map((d) => [d.itemId, d]));
+    const catalog = {
+        frames: DIAMOND_FRAMES.map((f) => {
+            const ownedDoc = invMap.get(f.id);
+            return {
+                ...f,
+                owned: Boolean(ownedDoc),
+                count: ownedDoc?.count || 0,
+                equipped: summary.equippedFrameId === f.id,
+            };
+        }),
+        titles: DIAMOND_TITLES.map((t) => {
+            const ownedDoc = invMap.get(t.id);
+            return {
+                ...t,
+                owned: Boolean(ownedDoc),
+                count: ownedDoc?.count || 0,
+                equipped: summary.equippedTitleId === t.id,
+            };
+        }),
+        cards: DIAMOND_CARDS.map((c) => {
+            const ownedDoc = invMap.get(c.id);
+            return {
+                ...c,
+                owned: Boolean(ownedDoc),
+                count: ownedDoc?.count || 0,
+            };
+        }),
+    };
+
+    const vouchers = userVouchers.map((v) => ({
+        _id: v._id.toHexString(),
+        templateId: v.templateId,
+        title: v.title,
+        description: v.description,
+        rarity: v.rarity,
+        status: v.status,
+        statusLabel: VOUCHER_STATUS_LABELS[v.status] || v.status,
+        studentNote: v.studentNote || '',
+        staffNote: v.staffNote || '',
+        createdAtText: formatDateTimeCN(v.createdAt),
+        requestedAtText: formatDateTimeCN(v.requestedAt),
+        fulfilledAtText: formatDateTimeCN(v.fulfilledAt),
+    }));
+
+    const ledger = ledgerDocs.map((l) => ({
+        _id: l._id.toHexString(),
+        kind: l.kind,
+        deltaBalance: l.deltaBalance,
+        deltaSeasonPoints: l.deltaSeasonPoints,
+        balanceAfter: l.balanceAfter,
+        seasonPointsAfter: l.seasonPointsAfter,
+        title: l.title,
+        detail: l.detail || '',
+        createdAtText: formatDateTimeCN(l.createdAt),
+    }));
+
+    const activeVoucherTemplates = config.voucherTemplates
+        .filter((t) => t.enabled && (t.stock === -1 || t.stock > 0))
+        .map((t) => ({
+            id: t.id,
+            title: t.title,
+            description: t.description,
+            rarity: t.rarity,
+            stock: t.stock,
+        }));
+
+    return {
+        config,
+        summary,
+        catalog,
+        vouchers,
+        ledger,
+        activeVoucherTemplates,
+    };
+}
+
+/** GET /diamond — 紫钻升级之路大厅 + 游乐场 + 装扮与闪卡图鉴 + 我的卡券 + 账单 */
+class DtojDiamondHallHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const loggedIn = Boolean(this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user?._id);
+        const uid = loggedIn ? Number(this.user._id) : 0;
+        const isStaff = loggedIn ? isUserActorStaff(this.user) : false;
+        const scope = loggedIn ? await resolveDiamondManagerScope(domainId, this.user) : null;
+        const canManage = Boolean(scope?.canManage);
+        const urls = buildHallUrls(this);
+
+        if (!loggedIn) {
+            const config = await loadDiamondConfig(domainId);
+            const guestCatalog = {
+                frames: DIAMOND_FRAMES.map((f) => ({ ...f, owned: false, count: 0, equipped: false })),
+                titles: DIAMOND_TITLES.map((t) => ({ ...t, owned: false, count: 0, equipped: false })),
+                cards: DIAMOND_CARDS.map((c) => ({ ...c, owned: false, count: 0 })),
+            };
+            const initialData = {
+                loggedIn: false,
+                isStaff: false,
+                canManage: false,
+                diamondEnabled: config.enabled,
+                summary: null,
+                tiers: DIAMOND_TIERS,
+                games: DIAMOND_GAMES,
+                minesMultipliers: MINES_MULTIPLIERS,
+                duplicateRefund: DUPLICATE_REFUND,
+                catalog: guestCatalog,
+                vouchers: [],
+                ledger: [],
+                activeVoucherTemplates: [],
+                urls,
+            };
+            this.view('dtoj_diamond', {
+                pageName: 'dtoj_diamond',
+                loggedIn: false,
+                isStaff: false,
+                canManage: false,
+                diamondEnabled: config.enabled,
+                diamondSvgIcon: DIAMOND_SVG_ICON,
+                diamondDecorationCss: DIAMOND_DECORATION_CSS,
+                summary: null,
+                tiers: DIAMOND_TIERS,
+                games: DIAMOND_GAMES,
+                minesMultipliers: MINES_MULTIPLIERS,
+                duplicateRefund: DUPLICATE_REFUND,
+                catalog: guestCatalog,
+                vouchers: [],
+                ledger: [],
+                activeVoucherTemplates: [],
+                urls,
+                initialDataJson: safeJsonForHtml(initialData),
+            });
+            return;
+        }
+
+        const payload = await buildStudentHallPayload(domainId, uid);
+        const initialData = {
+            loggedIn: true,
+            isStaff,
+            canManage,
+            diamondEnabled: payload.config.enabled,
+            summary: payload.summary,
+            tiers: DIAMOND_TIERS,
+            games: DIAMOND_GAMES,
+            minesMultipliers: MINES_MULTIPLIERS,
+            duplicateRefund: DUPLICATE_REFUND,
+            catalog: payload.catalog,
+            vouchers: payload.vouchers,
+            ledger: payload.ledger,
+            activeVoucherTemplates: payload.activeVoucherTemplates,
+            urls,
+        };
+
+        this.view('dtoj_diamond', {
+            pageName: 'dtoj_diamond',
+            loggedIn: true,
+            isStaff,
+            canManage,
+            diamondEnabled: payload.config.enabled,
+            diamondSvgIcon: DIAMOND_SVG_ICON,
+            diamondDecorationCss: DIAMOND_DECORATION_CSS,
+            summary: payload.summary,
+            tiers: DIAMOND_TIERS,
+            games: DIAMOND_GAMES,
+            minesMultipliers: MINES_MULTIPLIERS,
+            duplicateRefund: DUPLICATE_REFUND,
+            catalog: payload.catalog,
+            vouchers: payload.vouchers,
+            ledger: payload.ledger,
+            activeVoucherTemplates: payload.activeVoucherTemplates,
+            urls,
+            initialDataJson: safeJsonForHtml(initialData),
+        });
+    }
+}
+
+/** GET /diamond/api/nav — 顶栏紫钻胶囊轻量数据 */
+class DtojDiamondNavHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const loggedIn = Boolean(this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user?._id);
+        if (!loggedIn) {
+            sendJson(this, {
+                loggedIn: false,
+                enabled: true,
+                balance: 0,
+                tierId: 'bronze',
+                tierName: '倔强青铜',
+                tierColor: '#b45309',
+                tierBgGradient: 'linear-gradient(135deg, #92400e 0%, #d97706 100%)',
+                subTier: 'III',
+                fullTierName: '倔强青铜 III',
+                seasonPoints: 0,
+                nextTierPoints: 50,
+                focusLocked: false,
+                focusLockReason: '',
+                isStaff: false,
+            });
+            return;
+        }
+        try {
+            const uid = Number(this.user._id);
+            const [config, summary] = await Promise.all([
+                loadDiamondConfig(domainId),
+                getUserDiamondSummary(domainId, uid),
+            ]);
+            sendJson(this, {
+                loggedIn: true,
+                enabled: config.enabled,
+                balance: summary.balance,
+                tierId: summary.tier.tierId,
+                tierName: summary.tier.tierName,
+                tierColor: summary.tier.color,
+                tierBgGradient: summary.tier.bgGradient,
+                subTier: summary.tier.subTier,
+                fullTierName: summary.tier.fullName,
+                seasonPoints: summary.seasonPoints,
+                nextTierPoints: summary.tier.nextTierPoints,
+                focusLocked: summary.focusLock.locked,
+                focusLockReason: summary.focusLock.reason,
+                isStaff: isUserActorStaff(this.user),
+            });
+        } catch (err) {
+            logger.warn('diamond nav api failed: %o', err);
+            sendJson(this, {
+                loggedIn: true,
+                enabled: true,
+                balance: 0,
+                tierId: 'bronze',
+                tierName: '倔强青铜',
+                tierColor: '#b45309',
+                subTier: 'III',
+                seasonPoints: 0,
+                nextTierPoints: 50,
+                focusLocked: false,
+                focusLockReason: '',
+                isStaff: isUserActorStaff(this.user),
+            });
+        }
+    }
+}
+
+/** GET /diamond/api/record-drop?rid=... — 查询某次评测记录是否触发了首次 AC 紫钻掉落 */
+class DtojDiamondRecordDropHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const loggedIn = Boolean(this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user?._id);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rid = clip(query.rid, 64);
+        if (!loggedIn || !rid) {
+            sendJson(this, { drop: null });
+            return;
+        }
+        try {
+            const isStaff = isUserActorStaff(this.user);
+            const drop = await getRecordDiamondDrop(
+                domainId,
+                rid,
+                isStaff ? undefined : Number(this.user._id),
+            );
+            sendJson(this, { drop });
+        } catch (err) {
+            logger.warn('diamond record-drop api failed: %o', err);
+            sendJson(this, { drop: null });
+        }
+    }
+}
+
+/** GET /diamond/api/summary — 完整学生紫钻大厅 JSON */
+class DtojDiamondSummaryHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const loggedIn = Boolean(this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user?._id);
+        if (!loggedIn) {
+            const config = await loadDiamondConfig(domainId);
+            sendJson(this, {
+                loggedIn: false,
+                enabled: config.enabled,
+                tiers: DIAMOND_TIERS,
+                games: DIAMOND_GAMES,
+            });
+            return;
+        }
+        const uid = Number(this.user._id);
+        const [payload, scope] = await Promise.all([
+            buildStudentHallPayload(domainId, uid),
+            resolveDiamondManagerScope(domainId, this.user),
+        ]);
+        sendJson(this, {
+            loggedIn: true,
+            enabled: payload.config.enabled,
+            isStaff: isUserActorStaff(this.user),
+            canManage: scope.canManage,
+            summary: payload.summary,
+            tiers: DIAMOND_TIERS,
+            games: DIAMOND_GAMES,
+            minesMultipliers: MINES_MULTIPLIERS,
+            duplicateRefund: DUPLICATE_REFUND,
+            catalog: payload.catalog,
+            vouchers: payload.vouchers,
+            ledger: payload.ledger,
+            activeVoucherTemplates: payload.activeVoucherTemplates,
+        });
+    }
+}
+
+/** POST /diamond/api/box */
+class DtojDiamondBoxHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await playBlindBox({
+                domainId,
+                uid: Number(this.user._id),
+                uname: String(this.user.uname || `User#${this.user._id}`),
+                count: Number(body.count ?? 1),
+                preview: parseBool(body.preview),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/memory/start */
+class DtojDiamondMemoryStartHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await startMemoryGame({
+                domainId,
+                uid: Number(this.user._id),
+                preview: parseBool(body.preview),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/memory/flip */
+class DtojDiamondMemoryFlipHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await flipMemoryCard({
+                domainId,
+                uid: Number(this.user._id),
+                sessionId: clip(body.sessionId, 64),
+                index: Number(body.index),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/mines/start */
+class DtojDiamondMinesStartHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await startMinesGame({
+                domainId,
+                uid: Number(this.user._id),
+                preview: parseBool(body.preview),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/mines/reveal */
+class DtojDiamondMinesRevealHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await revealMinesCell({
+                domainId,
+                uid: Number(this.user._id),
+                sessionId: clip(body.sessionId, 64),
+                index: Number(body.index),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/mines/cashout */
+class DtojDiamondMinesCashoutHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await cashoutMinesGame({
+                domainId,
+                uid: Number(this.user._id),
+                sessionId: clip(body.sessionId, 64),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/equip */
+class DtojDiamondEquipHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const kind = clip(body.kind, 16);
+        const itemId = clip(body.itemId, 64);
+        if (kind !== 'frame' && kind !== 'title') {
+            sendJson(this, { ok: false, error: 'invalid_kind', message: '装扮类型无效' }, 400);
+            return;
+        }
+        try {
+            const allowAnyOwned = isUserActorStaff(this.user);
+            const result = await equipUserCosmetic(domainId, Number(this.user._id), kind, itemId, allowAnyOwned);
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            const msg = err instanceof Error ? err.message : 'equip_failed';
+            const friendly = msg === 'not_owned' ? '你还没有获得这件装扮哦' : '装扮切换失败';
+            sendJson(this, { ok: false, error: msg, message: friendly }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/claim-milestone */
+class DtojDiamondClaimMilestoneHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const milestoneId = clip(body.milestoneId, 20);
+        try {
+            const result = await claimMonthlyMilestone(domainId, Number(this.user._id), milestoneId);
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'claim_failed';
+            const msgMap: Record<string, string> = {
+                invalid_milestone: '无效的里程碑宝箱',
+                milestone_not_reached: '本月段位分尚未达到该宝箱门槛',
+                milestone_already_claimed: '这个里程碑宝箱本月已经领过啦',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '领取失败' }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/voucher/redeem */
+class DtojDiamondVoucherRedeemHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const userVoucherId = clip(body.userVoucherId, 64);
+        const note = clip(body.note, 200);
+        try {
+            const updated = await requestVoucherRedeem(domainId, Number(this.user._id), userVoucherId, note);
+            sendJson(this, {
+                ok: true,
+                voucher: {
+                    _id: updated._id.toHexString(),
+                    status: updated.status,
+                    statusLabel: VOUCHER_STATUS_LABELS[updated.status] || updated.status,
+                    studentNote: updated.studentNote,
+                    requestedAtText: formatDateTimeCN(updated.requestedAt),
+                },
+            });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'redeem_failed';
+            sendJson(this, { ok: false, error: code, message: '该特权券当前不可提交申请' }, 400);
+        }
+    }
+}
+
+/** GET /diamond/manage — 管理员与管组老师管理台 */
+class DtojDiamondManageHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const scope = await resolveDiamondManagerScope(domainId, this.user);
+        if (!scope.canManage) {
+            throw new ForbiddenError('仅管理员或负责小组的老师可访问紫钻管理台');
+        }
+
+        const now = new Date();
+        const [config, overview] = await Promise.all([
+            loadDiamondConfig(domainId),
+            getDiamondManageOverview(domainId, scope, now),
+        ]);
+
+        const nowMs = now.getTime();
+        const globalFocusActive = isFocusLockActive(config.globalFocusLock, nowMs);
+        const managedGroups = scope.managedGroups.map((g) => {
+            const lock = config.groupFocusLocks[g.name];
+            const active = isFocusLockActive(lock, nowMs);
+            return {
+                name: g.name,
+                memberCount: g.uids.length,
+                lockActive: active,
+                lockReason: active ? (lock.reason || '') : '',
+                lockUntilText: active ? (lock.until ? formatDateTimeCN(lock.until) : '手动解锁') : '',
+                lockUpdatedBy: active ? (lock.updatedByName || '') : '',
+            };
+        });
+
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const okKey = clip(query.ok, 40);
+        const errKey = clip(query.err, 40);
+        const seasonKey = getSeasonKey(now);
+
+        const urls = {
+            hall: this.url('dtoj_diamond'),
+            manage: this.url('dtoj_diamond_manage'),
+            saveConfig: this.url('dtoj_diamond_manage_config'),
+            saveFocus: this.url('dtoj_diamond_manage_focus'),
+            adjust: this.url('dtoj_diamond_manage_adjust'),
+            voucherTemplate: this.url('dtoj_diamond_manage_voucher_template'),
+            voucherFulfill: this.url('dtoj_diamond_manage_voucher_fulfill'),
+        };
+
+        this.view('dtoj_diamond_manage', {
+            pageName: 'dtoj_diamond_manage',
+            isAdmin: scope.isAdmin,
+            isAllGroupManager: scope.isAllGroupManager,
+            diamondSvgIcon: DIAMOND_SVG_ICON,
+            diamondDecorationCss: DIAMOND_DECORATION_CSS,
+            seasonKey,
+            seasonLabel: getSeasonLabel(seasonKey),
+            config: {
+                ...config,
+                critPercent: Math.round(config.critRate * 100),
+                globalFocusActive,
+                globalFocusUntilText: globalFocusActive
+                    ? (config.globalFocusLock.until ? formatDateTimeCN(config.globalFocusLock.until) : '手动解锁')
+                    : '',
+            },
+            managedGroups,
+            overview,
+            urls,
+            flashSuccess: MANAGE_FLASH_OK[okKey] || '',
+            flashError: MANAGE_FLASH_ERR[errKey] || '',
+        });
+    }
+}
+
+function respondManage(handler: DtojPageHandler, ok: boolean, code: string, data: Record<string, unknown> = {}, status = 200) {
+    if (wantsJson(handler)) {
+        sendJson(handler, ok ? { ok: true, code, ...data } : { ok: false, error: code, message: MANAGE_FLASH_ERR[code] || code, ...data }, ok ? 200 : status);
+        return;
+    }
+    const manageUrl = handler.url('dtoj_diamond_manage');
+    handler.response.redirect = ok
+        ? `${manageUrl}?ok=${encodeURIComponent(code)}`
+        : `${manageUrl}?err=${encodeURIComponent(code)}`;
+}
+
+/** POST /diamond/manage/config — 仅管理员：全局掉落区间、暴击率、每日游玩上限、总开关 */
+class DtojDiamondManageConfigHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const critRateRaw = body.critPercent !== undefined && body.critPercent !== ''
+                ? Number(body.critPercent) / 100
+                : Number(body.critRate ?? 0.1);
+            const updated = await saveDiamondConfig(domainId, {
+                enabled: body.enabled === undefined ? true : parseBool(body.enabled),
+                dailyGameLimit: Math.floor(Number(body.dailyGameLimit ?? 10)),
+                critRate: Number.isFinite(critRateRaw) ? critRateRaw : 0.1,
+                dropRanges: {
+                    basic: { min: Number(body.basicMin ?? 5), max: Number(body.basicMax ?? 10) },
+                    medium: { min: Number(body.mediumMin ?? 7), max: Number(body.mediumMax ?? 13) },
+                    hard: { min: Number(body.hardMin ?? 9), max: Number(body.hardMax ?? 16) },
+                },
+            });
+            respondManage(this, true, 'config_saved', { config: updated });
+        } catch (err) {
+            logger.warn('manage config save failed: %o', err);
+            respondManage(this, false, 'invalid_params', {}, 400);
+        }
+    }
+}
+
+/** POST /diamond/manage/focus — 上课专注锁（管理员支持全站或任意组，老师仅限本组） */
+class DtojDiamondManageFocusHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const scope = await resolveDiamondManagerScope(domainId, this.user);
+        if (!scope.canManage) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const targetScope = clip(body.scope, 16) === 'global' ? 'global' : 'group';
+        const groupName = clip(body.groupName, 120);
+        const enabled = parseBool(body.enabled);
+        const durationHours = Number(body.durationHours ?? 0);
+        const reason = clip(body.reason, 120);
+
+        if (targetScope === 'global' && !scope.isAdmin) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        if (targetScope === 'group') {
+            if (!groupName || !scope.managedGroupNames.includes(groupName)) {
+                respondManage(this, false, 'forbidden_group', {}, 403);
+                return;
+            }
+        }
+
+        try {
+            const config = await setDiamondFocusLock(domainId, {
+                scope: targetScope,
+                groupName,
+                enabled,
+                durationHours,
+                reason,
+                actorUid: Number(this.user._id),
+                actorName: String(this.user.uname || `User#${this.user._id}`),
+            });
+            respondManage(this, true, 'focus_saved', {
+                globalFocusLock: config.globalFocusLock,
+                groupFocusLocks: config.groupFocusLocks,
+            });
+        } catch (err) {
+            logger.warn('manage focus lock failed: %o', err);
+            respondManage(this, false, 'action_failed', {}, 400);
+        }
+    }
+}
+
+/** POST /diamond/manage/adjust — 老师/管理员人工发钻/扣钻（老师仅限本组学生） */
+class DtojDiamondManageAdjustHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const scope = await resolveDiamondManagerScope(domainId, this.user);
+        if (!scope.canManage) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const targetUid = Math.floor(Number(body.uid ?? body.targetUid));
+        const deltaBalance = Math.trunc(Number(body.delta ?? body.deltaBalance));
+        const includeSeasonPoints = parseBool(body.includeSeasonPoints);
+        const reason = clip(body.reason, 160);
+
+        if (!Number.isSafeInteger(targetUid) || targetUid <= 1 || !Number.isSafeInteger(deltaBalance) || deltaBalance === 0) {
+            respondManage(this, false, 'invalid_params', {}, 400);
+            return;
+        }
+        if (!reason) {
+            respondManage(this, false, 'reason_required', {}, 400);
+            return;
+        }
+
+        try {
+            const result = await adjustUserDiamonds({
+                domainId,
+                targetUid,
+                deltaBalance,
+                includeSeasonPoints,
+                reason,
+                actorUid: Number(this.user._id),
+                actorName: String(this.user.uname || `User#${this.user._id}`),
+                allowedUids: scope.managedStudentUids,
+            });
+            respondManage(this, true, 'adjusted', { result });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'action_failed';
+            const status = code === 'forbidden_student_scope' ? 403 : 400;
+            respondManage(this, false, code, {}, status);
+        }
+    }
+}
+
+/** POST /diamond/manage/voucher-template — 仅管理员：新增/编辑/启停/删除课堂特权券模板 */
+class DtojDiamondManageVoucherTemplateHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const rawAction = clip(body.action, 20);
+        const action = rawAction === 'delete' ? 'delete' : (rawAction === 'toggle' ? 'toggle' : 'save');
+        const rawRarity = clip(body.rarity, 8);
+        const rarity: ItemRarity = (rawRarity === 'N' || rawRarity === 'R' || rawRarity === 'SR' || rawRarity === 'SSR')
+            ? rawRarity
+            : 'R';
+        const rawStock = String(body.stock ?? '').trim();
+        const stock = rawStock === '' ? -1 : Math.floor(Number(rawStock));
+
+        try {
+            const config = await saveVoucherTemplate(domainId, {
+                action,
+                id: clip(body.id, 40),
+                title: clip(body.title, 48),
+                description: clip(body.description, 200),
+                rarity,
+                enabled: body.enabled === undefined ? true : parseBool(body.enabled),
+                stock: Number.isFinite(stock) ? stock : -1,
+                dropWeight: Math.floor(Number(body.dropWeight ?? 10)),
+            });
+            const okCode = action === 'delete'
+                ? 'template_deleted'
+                : (action === 'toggle' ? 'template_toggled' : 'template_saved');
+            respondManage(this, true, okCode, { voucherTemplates: config.voucherTemplates });
+        } catch (err) {
+            logger.warn('manage voucher template failed: %o', err);
+            respondManage(this, false, 'invalid_params', {}, 400);
+        }
+    }
+}
+
+/** POST /diamond/manage/voucher-fulfill — 老师/管理员核销或驳回学生特权券申领 */
+class DtojDiamondManageVoucherFulfillHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const scope = await resolveDiamondManagerScope(domainId, this.user);
+        if (!scope.canManage) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const userVoucherId = clip(body.userVoucherId, 64);
+        const rawAction = clip(body.action, 16);
+        const action: 'fulfill' | 'reject' = rawAction === 'reject' ? 'reject' : 'fulfill';
+        const staffNote = clip(body.staffNote, 200);
+
+        if (!userVoucherId) {
+            respondManage(this, false, 'invalid_params', {}, 400);
+            return;
+        }
+
+        try {
+            const updated = await fulfillUserVoucher({
+                domainId,
+                userVoucherId,
+                action,
+                staffUid: Number(this.user._id),
+                staffName: String(this.user.uname || `User#${this.user._id}`),
+                staffNote,
+                allowedUids: scope.managedStudentUids,
+            });
+            respondManage(
+                this,
+                true,
+                action === 'fulfill' ? 'voucher_fulfilled' : 'voucher_rejected',
+                {
+                    voucher: {
+                        _id: updated._id.toHexString(),
+                        status: updated.status,
+                        staffNote: updated.staffNote,
+                    },
+                },
+            );
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'action_failed';
+            const status = code === 'forbidden_student_scope' ? 403 : 400;
+            respondManage(this, false, code, {}, status);
+        }
+    }
+}
+
+const titles = {
+    dtoj_diamond: '紫钻升级之路',
+    dtoj_diamond_manage: '紫钻管理台',
+};
+
+export async function apply(ctx: Context) {
+    ensureDiamondIndexes().catch((err) => {
+        logger.error('ensureDiamondIndexes on startup failed: %o', err);
+    });
+
+    // 页面路由
+    ctx.Route('dtoj_diamond', '/diamond', DtojDiamondHallHandler);
+    ctx.Route('dtoj_diamond_manage', '/diamond/manage', DtojDiamondManageHandler, PRIV.PRIV_USER_PROFILE);
+
+    // 读取 API
+    ctx.Route('dtoj_diamond_nav', '/diamond/api/nav', DtojDiamondNavHandler);
+    ctx.Route('dtoj_diamond_record_drop', '/diamond/api/record-drop', DtojDiamondRecordDropHandler);
+    ctx.Route('dtoj_diamond_summary', '/diamond/api/summary', DtojDiamondSummaryHandler);
+
+    // 游戏与学生操作 API（独立子路径，避免 Hydro operation 路由分发陷阱）
+    ctx.Route('dtoj_diamond_api_box', '/diamond/api/box', DtojDiamondBoxHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_memory_start', '/diamond/api/memory/start', DtojDiamondMemoryStartHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_memory_flip', '/diamond/api/memory/flip', DtojDiamondMemoryFlipHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_mines_start', '/diamond/api/mines/start', DtojDiamondMinesStartHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_mines_reveal', '/diamond/api/mines/reveal', DtojDiamondMinesRevealHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_mines_cashout', '/diamond/api/mines/cashout', DtojDiamondMinesCashoutHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_equip', '/diamond/api/equip', DtojDiamondEquipHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_claim_milestone', '/diamond/api/claim-milestone', DtojDiamondClaimMilestoneHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_voucher_redeem', '/diamond/api/voucher/redeem', DtojDiamondVoucherRedeemHandler, PRIV.PRIV_USER_PROFILE);
+
+    // 管理台写操作 API（全部使用清晰独立子路径）
+    ctx.Route('dtoj_diamond_manage_config', '/diamond/manage/config', DtojDiamondManageConfigHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_manage_focus', '/diamond/manage/focus', DtojDiamondManageFocusHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_manage_adjust', '/diamond/manage/adjust', DtojDiamondManageAdjustHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_manage_voucher_template', '/diamond/manage/voucher-template', DtojDiamondManageVoucherTemplateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_manage_voucher_fulfill', '/diamond/manage/voucher-fulfill', DtojDiamondManageVoucherFulfillHandler, PRIV.PRIV_USER_PROFILE);
+
+    // 监听评测完成事件：编程题 AC & 客观题满分触发首次 AC 掉钻
+    ctx.on('record/judge', async (rdoc, _updated, pdoc, callback: any) => {
+        try {
+            if (!rdoc || rdoc.status !== STATUS.STATUS_ACCEPTED) return;
+            if (callback?.meta?.rejudge) return;
+            if (
+                isPretestOrGenerateContest(rdoc.contest)
+                || (rdoc.contest && (RecordModel.RECORD_PRETEST.equals(rdoc.contest) || RecordModel.RECORD_GENERATE.equals(rdoc.contest)))
+            ) {
+                return;
+            }
+            if (!rdoc.uid || !rdoc.pid) return;
+
+            const problemDoc = pdoc || await ProblemModel.get(rdoc.domainId, rdoc.pid, undefined, true);
+            if (!problemDoc || problemDoc.owner === rdoc.uid) return;
+
+            const objInfo = parseObjectiveConfigLite(problemDoc.config);
+            const source = isScratchProblemLike(problemDoc)
+                ? 'scratch'
+                : (objInfo.isObjective ? 'objective' : 'code');
+
+            await awardFirstAcDiamond({
+                domainId: rdoc.domainId,
+                uid: rdoc.uid,
+                pid: rdoc.pid,
+                source,
+                rid: rdoc._id,
+                pdoc: problemDoc,
+                questionCount: objInfo.isObjective ? objInfo.questionCount : undefined,
+            });
+        } catch (err) {
+            logger.error('record/judge diamond drop failed: %o', err);
+        }
+    });
+
+    // 跨月自动赛季结算 + 季度荣誉定时巡检
+    registerDiamondSeasonJob(ctx);
+
+    for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
+        ctx.i18n.load(lang, titles);
+    }
+}

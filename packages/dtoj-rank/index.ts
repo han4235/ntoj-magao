@@ -8,6 +8,8 @@ import {
     formatRpChange, ProblemRpEntry, roundRpChange,
 } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
+import { getUserDiamondBadgesBatch, type UserDiamondBadge } from '../dtoj-diamond/store';
+import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BASELINE_CACHE_TTL_MS = 60 * 1000;
@@ -279,7 +281,7 @@ class DtojRankHandler extends DtojDataHandler {
 
         const uids = dudocs.map(({ uid }) => uid);
         const filter = { domainId, uid: { $in: uids } };
-        const [udict, submissions, scratchWorks] = await Promise.all([
+        const [udict, submissions, scratchWorks, diamondBadges] = await Promise.all([
             UserModel.getList(domainId, uids),
             RecordModel.coll.aggregate<{ _id: { uid: number; lang: string }; count: number }>([
                 { $match: {
@@ -293,6 +295,7 @@ class DtojRankHandler extends DtojDataHandler {
                 { $match: { ...filter, status: 'submitted' } },
                 { $group: { _id: '$uid', count: { $sum: 1 } } },
             ]).toArray(),
+            getUserDiamondBadgesBatch(domainId, uids).catch(() => ({} as Record<number, UserDiamondBadge>)),
         ]);
         const languageCounts = new Map<number, Map<string, number>>();
         for (const { _id: uid, count } of scratchWorks) {
@@ -317,6 +320,7 @@ class DtojRankHandler extends DtojDataHandler {
             return {
                 rank: sortBy === 'rp' && !ascending && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
                 udoc,
+                diamondBadge: diamondBadges[dudoc.uid] || null,
                 mainLanguage: languages[0]?.[0],
                 problemRp: formatRpPart(rpInfo.problem),
                 joycodeRp: formatRpPart(rawJoycode),
@@ -335,6 +339,7 @@ class DtojRankHandler extends DtojDataHandler {
         this.view('dtoj_rank', {
             rows, page, pages: upcount, sortBy, sortDays, ascending,
             sortQuery,
+            diamondDecorationCss: DIAMOND_DECORATION_CSS,
         });
     }
 }

@@ -6,6 +6,205 @@
   {{ set(UiContext, 'socketUrl', "record-detail-conn?domainId=" + rdoc.domainId + "&rid=" + rdoc._id) }}
 {% endif %}
 {% include "dtoj_style.html" %}
+<style>
+  .dtoj-dm-drop-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    flex-wrap: wrap;
+    padding: 14px 18px;
+    border-radius: 16px;
+    border: 1px solid rgba(147, 51, 234, 0.28);
+    background: linear-gradient(135deg, #faf5ff 0%, #fdf2f8 52%, #fffbeb 100%);
+    box-shadow: 0 10px 26px rgba(147, 51, 234, 0.12);
+    animation: dtoj-dm-banner-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .dtoj-dm-drop-banner.is-crit {
+    border-color: rgba(234, 179, 8, 0.55);
+    background: linear-gradient(135deg, #fefce8 0%, #fdf2f8 46%, #f3e8ff 100%);
+    box-shadow: 0 12px 30px rgba(217, 70, 239, 0.18), 0 0 0 2px rgba(250, 204, 21, 0.22);
+  }
+  .dtoj-dm-drop-banner__main {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .dtoj-dm-drop-banner__ico {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 12px;
+    background: linear-gradient(135deg, rgba(147, 51, 234, 0.15), rgba(232, 121, 249, 0.2));
+  }
+  .dtoj-dm-drop-banner__ico svg { width: 30px; height: 30px; display: block; }
+  .dtoj-dm-drop-banner__body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .dtoj-dm-drop-banner__title {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 800;
+    color: #4c1d95;
+  }
+  .dtoj-dm-drop-banner__pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    color: #fff;
+    background: linear-gradient(135deg, #9333ea, #c026d3);
+  }
+  .dtoj-dm-drop-banner__pill.is-crit {
+    background: linear-gradient(135deg, #f59e0b, #ec4899);
+    box-shadow: 0 3px 10px rgba(236, 72, 153, 0.35);
+  }
+  .dtoj-dm-drop-banner__promo {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 700;
+    color: #9a3412;
+  }
+  .dtoj-dm-drop-banner__sub {
+    margin: 0;
+    font-size: 12.5px;
+    color: #6b21a8;
+    opacity: 0.88;
+  }
+  .dtoj-dm-drop-banner__cta {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0 15px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #9333ea, #a855f7);
+    color: #fff !important;
+    font-size: 13px;
+    font-weight: 700;
+    text-decoration: none;
+    box-shadow: 0 6px 16px rgba(147, 51, 234, 0.26);
+    transition: transform 140ms ease, filter 140ms ease;
+  }
+  .dtoj-dm-drop-banner__cta:hover { transform: translateY(-1px); filter: brightness(1.06); }
+  .dtoj-dm-drop-toast {
+    position: fixed;
+    right: 22px;
+    bottom: 24px;
+    z-index: 10050;
+    width: min(368px, calc(100vw - 32px));
+    padding: 16px 18px;
+    border-radius: 18px;
+    border: 1px solid rgba(192, 132, 252, 0.55);
+    background: linear-gradient(145deg, #2e1065 0%, #581c87 55%, #701a75 100%);
+    color: #fff;
+    box-shadow: 0 18px 44px rgba(46, 16, 101, 0.42), 0 0 0 1px rgba(255, 255, 255, 0.1) inset;
+    animation: dtoj-dm-toast-in 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+  .dtoj-dm-drop-toast.is-crit {
+    border-color: rgba(253, 224, 71, 0.78);
+    box-shadow: 0 20px 48px rgba(147, 51, 234, 0.48), 0 0 24px rgba(250, 204, 21, 0.32);
+  }
+  .dtoj-dm-drop-toast__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+  .dtoj-dm-drop-toast__brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 800;
+    color: #f5d0fe;
+  }
+  .dtoj-dm-drop-toast__brand svg { width: 22px; height: 22px; display: block; }
+  .dtoj-dm-drop-toast__close {
+    width: 26px;
+    height: 26px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    font-size: 16px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dtoj-dm-drop-toast__close:hover { background: rgba(255, 255, 255, 0.24); }
+  .dtoj-dm-drop-toast__amount {
+    font-size: 24px;
+    font-weight: 900;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+    color: #fff;
+  }
+  .dtoj-dm-drop-toast__amount em {
+    font-style: normal;
+    margin-left: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #facc15, #f97316);
+    color: #3b0764;
+    font-size: 12px;
+    font-weight: 900;
+    vertical-align: 3px;
+  }
+  .dtoj-dm-drop-toast__promo {
+    margin: 8px 0 0;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: rgba(253, 224, 71, 0.16);
+    border: 1px solid rgba(253, 224, 71, 0.35);
+    color: #fef08a;
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 1.45;
+  }
+  .dtoj-dm-drop-toast__foot {
+    margin-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+    color: #e9d5ff;
+  }
+  .dtoj-dm-drop-toast__link {
+    display: inline-flex;
+    align-items: center;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: #fff;
+    color: #6b21a8 !important;
+    font-size: 12px;
+    font-weight: 800;
+    text-decoration: none;
+  }
+  .dtoj-dm-drop-toast__link:hover { background: #faf5ff; }
+  @keyframes dtoj-dm-banner-in {
+    from { opacity: 0; transform: translateY(-6px) scale(0.99); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @keyframes dtoj-dm-toast-in {
+    from { opacity: 0; transform: translateY(18px) scale(0.95); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-dm-drop-banner, .dtoj-dm-drop-toast { animation: none; }
+  }
+</style>
 {% if recordNoteSection and recordNoteSection.isScratch %}
 <script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
 <script defer src="/static/scratchblocks/solution.js?v=5"></script>
@@ -81,7 +280,9 @@
 </style>
 {% endif %}
 <div class="row">
-  <div class="medium-12 columns dtoj-page dtoj-record-detail-page" data-record-id="{{ rdoc._id }}" data-accepted-status="{{ STATUS.STATUS_ACCEPTED }}">
+  <div class="medium-12 columns dtoj-page dtoj-record-detail-page" data-record-id="{{ rdoc._id }}" data-accepted-status="{{ STATUS.STATUS_ACCEPTED }}" data-own-record="{{ '1' if isOwnRecord else '0' }}" data-diamond-drop-api="{{ diamondDropApiUrl | default('/diamond/api/record-drop') }}" data-diamond-hall-url="{{ diamondHallUrl | default('/diamond') }}">
+    <script type="application/json" id="dtoj-record-diamond-drop">{{ diamondDropJson | default('null') | safe }}</script>
+    <template id="dtoj-record-diamond-svg">{{ diamondSvgIcon | default('') | safe }}</template>
     <div class="dtoj-shell">
       <header class="dtoj-record-head">
         <div class="dtoj-record-head-main">
@@ -94,6 +295,32 @@
           </div>
         </div>
       </header>
+
+      <div id="dtoj-diamond-drop-host">
+        {% if diamondDrop %}
+        <section class="dtoj-dm-drop-banner{% if diamondDrop.isCrit %} is-crit{% endif %}" role="status" aria-live="polite">
+          <div class="dtoj-dm-drop-banner__main">
+            <span class="dtoj-dm-drop-banner__ico" aria-hidden="true">{{ diamondSvgIcon | safe }}</span>
+            <div class="dtoj-dm-drop-banner__body">
+              <div class="dtoj-dm-drop-banner__title">
+                <span>首次 AC 紫钻掉落 +{{ diamondDrop.amount }} 钻</span>
+                {% if diamondDrop.isCrit %}
+                <span class="dtoj-dm-drop-banner__pill is-crit">💥 双倍幸运暴击（{{ diamondDrop.baseAmount }} × 2）</span>
+                {% else %}
+                <span class="dtoj-dm-drop-banner__pill">首通奖励</span>
+                {% endif %}
+              </div>
+              {% if diamondDrop.promotedTo %}
+              <p class="dtoj-dm-drop-banner__promo">🎉 恭喜晋级「{{ diamondDrop.promotedTo.tierName }}」！晋级礼盒 +{{ diamondDrop.promotedTo.bonus }} 紫钻 · {{ diamondDrop.promotedTo.unlockLabel }}</p>
+              {% else %}
+              <p class="dtoj-dm-drop-banner__sub">已自动入账可用紫钻与本月赛季段位分，继续刷未做过的新题冲击更高段位！</p>
+              {% endif %}
+            </div>
+          </div>
+          <a class="dtoj-dm-drop-banner__cta" href="{{ diamondHallUrl | default('/diamond') }}">前往紫钻升级之路 →</a>
+        </section>
+        {% endif %}
+      </div>
 
       <div class="dtoj-record-layout">
         <div class="dtoj-record-main">
@@ -462,10 +689,200 @@
     document.body.appendChild(overlay);
     window.setTimeout(function () { overlay.remove(); }, 4200);
   }
+  var isOwnRecord = root.getAttribute('data-own-record') === '1';
+  var diamondDropApi = root.getAttribute('data-diamond-drop-api') || '/diamond/api/record-drop';
+  var diamondHallUrl = root.getAttribute('data-diamond-hall-url') || '/diamond';
+  var diamondSvgTpl = document.getElementById('dtoj-record-diamond-svg');
+  var diamondSvgHtml = diamondSvgTpl ? diamondSvgTpl.innerHTML : '';
+  var diamondDropShown = false;
+  var diamondPolling = false;
+
+  function renderDiamondDropBanner(drop) {
+    var host = document.getElementById('dtoj-diamond-drop-host');
+    if (!host || !drop || host.querySelector('.dtoj-dm-drop-banner')) return;
+    var sec = document.createElement('section');
+    sec.className = 'dtoj-dm-drop-banner' + (drop.isCrit ? ' is-crit' : '');
+    sec.setAttribute('role', 'status');
+    sec.setAttribute('aria-live', 'polite');
+
+    var main = document.createElement('div');
+    main.className = 'dtoj-dm-drop-banner__main';
+    var ico = document.createElement('span');
+    ico.className = 'dtoj-dm-drop-banner__ico';
+    ico.setAttribute('aria-hidden', 'true');
+    ico.innerHTML = diamondSvgHtml;
+    main.appendChild(ico);
+
+    var body = document.createElement('div');
+    body.className = 'dtoj-dm-drop-banner__body';
+    var titleRow = document.createElement('div');
+    titleRow.className = 'dtoj-dm-drop-banner__title';
+    var titleSpan = document.createElement('span');
+    titleSpan.textContent = '首次 AC 紫钻掉落 +' + String(drop.amount || 0) + ' 钻';
+    titleRow.appendChild(titleSpan);
+    var pill = document.createElement('span');
+    pill.className = 'dtoj-dm-drop-banner__pill' + (drop.isCrit ? ' is-crit' : '');
+    pill.textContent = drop.isCrit
+      ? ('💥 双倍幸运暴击（' + String(drop.baseAmount || 0) + ' × 2）')
+      : '首通奖励';
+    titleRow.appendChild(pill);
+    body.appendChild(titleRow);
+
+    var desc = document.createElement('p');
+    if (drop.promotedTo && drop.promotedTo.tierName) {
+      desc.className = 'dtoj-dm-drop-banner__promo';
+      desc.textContent = '🎉 恭喜晋级「' + drop.promotedTo.tierName + '」！晋级礼盒 +'
+        + String(drop.promotedTo.bonus || 0) + ' 紫钻'
+        + (drop.promotedTo.unlockLabel ? (' · ' + drop.promotedTo.unlockLabel) : '');
+    } else {
+      desc.className = 'dtoj-dm-drop-banner__sub';
+      desc.textContent = '已自动入账可用紫钻与本月赛季段位分，继续刷未做过的新题冲击更高段位！';
+    }
+    body.appendChild(desc);
+    main.appendChild(body);
+    sec.appendChild(main);
+
+    var cta = document.createElement('a');
+    cta.className = 'dtoj-dm-drop-banner__cta';
+    cta.href = diamondHallUrl;
+    cta.textContent = '前往紫钻升级之路 →';
+    sec.appendChild(cta);
+    host.appendChild(sec);
+  }
+
+  function showDiamondDropToast(drop) {
+    if (!drop || diamondDropShown) return;
+    diamondDropShown = true;
+    renderDiamondDropBanner(drop);
+    try {
+      window.dispatchEvent(new CustomEvent('dtoj:diamond-updated'));
+    } catch (e) {}
+
+    var recordId = root.getAttribute('data-record-id') || '';
+    var toastKey = 'dtoj-diamond-drop-toast:' + recordId;
+    try {
+      if (recordId && sessionStorage.getItem(toastKey)) return;
+      if (recordId) sessionStorage.setItem(toastKey, '1');
+    } catch (e) {}
+
+    var existing = document.querySelector('.dtoj-dm-drop-toast');
+    if (existing) existing.remove();
+    var toast = document.createElement('div');
+    toast.className = 'dtoj-dm-drop-toast' + (drop.isCrit ? ' is-crit' : '');
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+
+    var head = document.createElement('div');
+    head.className = 'dtoj-dm-drop-toast__head';
+    var brand = document.createElement('span');
+    brand.className = 'dtoj-dm-drop-toast__brand';
+    brand.innerHTML = diamondSvgHtml;
+    var brandText = document.createElement('span');
+    brandText.textContent = drop.isCrit ? '紫钻双倍暴击掉落！' : '首次 AC 紫钻掉落！';
+    brand.appendChild(brandText);
+    head.appendChild(brand);
+
+    var closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'dtoj-dm-drop-toast__close';
+    closeBtn.setAttribute('aria-label', '关闭提示');
+    closeBtn.textContent = '×';
+    closeBtn.addEventListener('click', function () { toast.remove(); });
+    head.appendChild(closeBtn);
+    toast.appendChild(head);
+
+    var amt = document.createElement('div');
+    amt.className = 'dtoj-dm-drop-toast__amount';
+    amt.appendChild(document.createTextNode('+' + String(drop.amount || 0) + ' 紫钻'));
+    if (drop.isCrit) {
+      var em = document.createElement('em');
+      em.textContent = '💥 2× 暴击';
+      amt.appendChild(em);
+    }
+    toast.appendChild(amt);
+
+    if (drop.promotedTo && drop.promotedTo.tierName) {
+      var promo = document.createElement('p');
+      promo.className = 'dtoj-dm-drop-toast__promo';
+      promo.textContent = '🎉 晋级「' + drop.promotedTo.tierName + '」！礼盒 +'
+        + String(drop.promotedTo.bonus || 0) + ' 紫钻'
+        + (drop.promotedTo.unlockLabel ? (' · ' + drop.promotedTo.unlockLabel) : '');
+      toast.appendChild(promo);
+    }
+
+    var foot = document.createElement('div');
+    foot.className = 'dtoj-dm-drop-toast__foot';
+    var footHint = document.createElement('span');
+    footHint.textContent = '已同步计入本月段位分';
+    foot.appendChild(footHint);
+    var link = document.createElement('a');
+    link.className = 'dtoj-dm-drop-toast__link';
+    link.href = diamondHallUrl;
+    link.textContent = '去升级之路 →';
+    foot.appendChild(link);
+    toast.appendChild(foot);
+
+    document.body.appendChild(toast);
+    window.setTimeout(function () {
+      if (toast.parentNode) toast.remove();
+    }, 6800);
+  }
+
+  function pollDiamondDropForRecord(delays) {
+    if (!isOwnRecord || diamondDropShown || diamondPolling) return;
+    var recordId = root.getAttribute('data-record-id') || '';
+    if (!recordId) return;
+    diamondPolling = true;
+    var schedule = delays || [180, 500, 1000, 1800];
+    var step = 0;
+    function attempt() {
+      if (diamondDropShown || step >= schedule.length) {
+        diamondPolling = false;
+        return;
+      }
+      var waitMs = schedule[step++];
+      window.setTimeout(function () {
+        if (diamondDropShown) {
+          diamondPolling = false;
+          return;
+        }
+        fetch(diamondDropApi + '?rid=' + encodeURIComponent(recordId), {
+          credentials: 'same-origin',
+          headers: { Accept: 'application/json' },
+        })
+          .then(function (res) { return res.ok ? res.json() : null; })
+          .then(function (data) {
+            if (data && data.drop) {
+              diamondPolling = false;
+              showDiamondDropToast(data.drop);
+              return;
+            }
+            attempt();
+          })
+          .catch(function () { attempt(); });
+      }, waitMs);
+    }
+    attempt();
+  }
+
+  var initialDrop = null;
+  try {
+    var dropNode = document.getElementById('dtoj-record-diamond-drop');
+    initialDrop = dropNode ? JSON.parse(dropNode.textContent || 'null') : null;
+  } catch (e) { initialDrop = null; }
+  if (initialDrop) {
+    showDiamondDropToast(initialDrop);
+  } else if (isOwnRecord && statusRoot && previousStatus === acceptedStatus) {
+    pollDiamondDropForRecord([220, 850]);
+  }
+
   function checkAcTransition() {
     if (!statusRoot) return;
     var currentStatus = statusRoot.getAttribute('data-status');
-    if (currentStatus === acceptedStatus && previousStatus !== acceptedStatus) showAcCelebration();
+    if (currentStatus === acceptedStatus && previousStatus !== acceptedStatus) {
+      showAcCelebration();
+      pollDiamondDropForRecord([180, 500, 1000, 1800]);
+    }
     previousStatus = currentStatus;
   }
   if (statusRoot && previousStatus === acceptedStatus) showAcCelebration();

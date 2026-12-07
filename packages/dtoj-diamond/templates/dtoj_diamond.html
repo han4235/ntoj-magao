@@ -1302,7 +1302,7 @@
     $$('#dm-mines-grid .dtoj-dm-mine-cell').forEach(function (cell) {
       cell.className = 'dtoj-dm-mine-cell';
       cell.disabled = !enabled;
-      cell.innerHTML = '<span>✦</span>';
+      cell.innerHTML = '<span class="dtoj-dm-mine-ore" aria-hidden="true"></span>';
     });
   }
 

@@ -27,24 +27,30 @@
   </div>
 
   <div class="dtoj-dm-arcade-nav" role="tablist" aria-label="切换小游戏">
-    <button type="button" class="dtoj-dm-game-pill is-active js-dm-game-tab" data-game="box" role="tab" aria-selected="true">
-      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">🎁</div>
-      <div>
-        <div class="dtoj-dm-game-pill__title">① 紫钻盲盒</div>
-        <div class="dtoj-dm-game-pill__meta">青铜解锁 · 15钻/抽 · 五连70钻</div>
+    <button type="button" class="dtoj-dm-game-pill dtoj-dm-game-pill--box is-active js-dm-game-tab" data-game="box" role="tab" aria-selected="true">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="26" height="26" fill="none"><rect x="5" y="14" width="26" height="17" rx="4" fill="#f59e0b"/><rect x="3" y="9" width="30" height="7" rx="3" fill="#fbbf24"/><rect x="15.5" y="9" width="5" height="22" fill="#db2777"/><path d="M18 9C14.5 9 11 6.8 11 4.8C11 3.3 12.4 2.5 14 3.2C15.8 4 17.2 6.5 18 9Z" fill="#ec4899"/><path d="M18 9C21.5 9 25 6.8 25 4.8C25 3.3 23.6 2.5 22 3.2C20.2 4 18.8 6.5 18 9Z" fill="#f472b6"/></svg>
+      </div>
+      <div class="dtoj-dm-game-pill__body">
+        <div class="dtoj-dm-game-pill__title">紫钻神秘盲盒</div>
+        <div class="dtoj-dm-game-pill__meta">青铜解锁 · 15钻/抽 · 五连省5钻</div>
       </div>
     </button>
-    <button type="button" class="dtoj-dm-game-pill js-dm-game-tab" data-game="memory" role="tab" aria-selected="false">
-      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">🃏</div>
-      <div>
-        <div class="dtoj-dm-game-pill__title">② 算法记忆翻牌</div>
+    <button type="button" class="dtoj-dm-game-pill dtoj-dm-game-pill--memory js-dm-game-tab" data-game="memory" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="26" height="26" fill="none"><rect x="4" y="7" width="19" height="24" rx="4" transform="rotate(-8 4 7)" fill="#93c5fd" stroke="#2563eb" stroke-width="1.8"/><rect x="12" y="5" width="20" height="25" rx="4" fill="#2563eb" stroke="#ffffff" stroke-width="1.8"/><polygon points="22,12 26.5,17.5 22,23 17.5,17.5" fill="#fde047"/></svg>
+      </div>
+      <div class="dtoj-dm-game-pill__body">
+        <div class="dtoj-dm-game-pill__title">算法记忆翻牌</div>
         <div class="dtoj-dm-game-pill__meta" id="dm-memory-tab-meta">白银(50分)解锁 · 15钻/局</div>
       </div>
     </button>
-    <button type="button" class="dtoj-dm-game-pill js-dm-game-tab" data-game="mines" role="tab" aria-selected="false">
-      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">⛏️</div>
-      <div>
-        <div class="dtoj-dm-game-pill__title">③ 地牢扫雷寻宝</div>
+    <button type="button" class="dtoj-dm-game-pill dtoj-dm-game-pill--mines js-dm-game-tab" data-game="mines" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="26" height="26" fill="none"><rect x="5" y="6" width="26" height="24" rx="5" fill="#0f766e"/><polygon points="18,10 25,17 18,26 11,17" fill="#34d399"/><polygon points="18,10 25,17 18,17" fill="#a7f3d0"/><circle cx="27" cy="10" r="2.4" fill="#fde047"/></svg>
+      </div>
+      <div class="dtoj-dm-game-pill__body">
+        <div class="dtoj-dm-game-pill__title">地牢扫雷寻宝</div>
         <div class="dtoj-dm-game-pill__meta" id="dm-mines-tab-meta">黄金(120分)解锁 · 20钻/局</div>
       </div>
     </button>
@@ -55,15 +61,50 @@
 <section class="dtoj-dm-card dtoj-dm-game-stage is-active" data-game-stage="box" aria-label="紫钻盲盒">
   <div class="dtoj-dm-box-layout">
     <div class="dtoj-dm-box-stage">
-      <div class="dtoj-dm-box-cube" id="dm-box-cube" aria-hidden="true">
-        <span class="js-dm-gem-slot"></span>
+      <div class="dtoj-dm-box-rays" aria-hidden="true"></div>
+      <div class="dtoj-dm-box-pedestal">
+        <div class="dtoj-dm-box-cube" id="dm-box-cube" aria-hidden="true">
+          <svg class="dtoj-dm-chest-svg" viewBox="0 0 120 120" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+              <linearGradient id="dmChestBody" x1="18" y1="48" x2="102" y2="104" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#a855f7"/>
+                <stop offset="55%" stop-color="#7c3aed"/>
+                <stop offset="100%" stop-color="#5b21b6"/>
+              </linearGradient>
+              <linearGradient id="dmChestLid" x1="14" y1="24" x2="106" y2="54" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#e879f9"/>
+                <stop offset="50%" stop-color="#a855f7"/>
+                <stop offset="100%" stop-color="#7e22ce"/>
+              </linearGradient>
+              <linearGradient id="dmChestGold" x1="50" y1="20" x2="70" y2="104" gradientUnits="userSpaceOnUse">
+                <stop offset="0%" stop-color="#fef08a"/>
+                <stop offset="50%" stop-color="#f59e0b"/>
+                <stop offset="100%" stop-color="#d97706"/>
+              </linearGradient>
+            </defs>
+            <ellipse cx="60" cy="108" rx="40" ry="7" fill="rgba(124,58,237,0.2)"/>
+            <rect x="20" y="50" width="80" height="52" rx="13" fill="url(#dmChestBody)" stroke="#f5d0fe" stroke-width="2.2"/>
+            <rect x="14" y="34" width="92" height="24" rx="10" fill="url(#dmChestLid)" stroke="#fae8ff" stroke-width="2.2"/>
+            <rect x="52" y="34" width="16" height="68" fill="url(#dmChestGold)"/>
+            <rect x="20" y="55" width="80" height="7" fill="rgba(255,255,255,0.18)"/>
+            <path d="M60 34C50 34 38 26 39 18C40 12 48 11 54 17C58 21 59.5 28 60 34Z" fill="#fbbf24" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+            <path d="M60 34C70 34 82 26 81 18C80 12 72 11 66 17C62 21 60.5 28 60 34Z" fill="#f59e0b" stroke="#fef08a" stroke-width="2" stroke-linejoin="round"/>
+            <rect x="49" y="50" width="22" height="20" rx="6" fill="#fef3c7" stroke="#d97706" stroke-width="2.2"/>
+            <polygon points="60,54 66,60 60,66 54,60" fill="#9333ea"/>
+            <path d="M16 18l2.5 5.5 5.5 2.5-5.5 2.5-2.5 5.5-2.5-5.5-5.5-2.5 5.5-2.5 2.5-5.5z" fill="#fbbf24"/>
+            <path d="M104 20l2 4.5 4.5 2-4.5 2-2 4.5-2-4.5-4.5-2 4.5-2 2-4.5z" fill="#f472b6"/>
+            <circle cx="102" cy="78" r="3" fill="#fde047"/>
+            <circle cx="16" cy="72" r="2.5" fill="#e879f9"/>
+          </svg>
+        </div>
       </div>
-      <div>
-        <h3 style="margin:0;font-size:18px;font-weight:900;color:#fff;">紫晶神秘盲盒</h3>
-        <p style="margin:5px 0 0;font-size:12px;color:rgba(243,232,255,0.85);line-height:1.5;">
-          随机开出炫彩头像框、个性称号、算法萌宠闪卡、返钻惊喜与课堂特权券！<br>
-          <span id="dm-box-pool-hint">当前段位奖池已激活，高段位提升 SR / SSR 掉率</span>
+
+      <div class="dtoj-dm-box-copy">
+        <h3 class="dtoj-dm-box-title">紫晶神秘盲盒</h3>
+        <p class="dtoj-dm-box-desc">
+          开出限定动态头像框、个性称号、算法闪卡与课堂特权券
         </p>
+        <div class="dtoj-dm-box-pool-pill" id="dm-box-pool-hint">当前段位奖池已激活，高段位提升 SR / SSR 掉率</div>
       </div>
 
       <div class="dtoj-dm-pity-bar" aria-label="保底进度">
@@ -76,11 +117,14 @@
       </div>
 
       <div class="dtoj-dm-box-actions">
-        <button type="button" class="dtoj-dm-btn dtoj-dm-btn--gold dtoj-dm-btn--lg js-dm-box-draw" data-count="1">
-          单抽 · <span class="js-dm-cost-label" data-cost="15">15 紫钻</span>
+        <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--amber js-dm-box-draw" data-count="1">
+          <span class="dtoj-dm-arcade-cta__main">单抽开盒</span>
+          <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="15">15 紫钻</span>
         </button>
-        <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--lg js-dm-box-draw" data-count="5">
-          五连特惠 · <span class="js-dm-cost-label" data-cost="70">70 紫钻</span>
+        <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--berry js-dm-box-draw" data-count="5">
+          <span class="dtoj-dm-arcade-cta__badge">省 5 钻</span>
+          <span class="dtoj-dm-arcade-cta__main">五连特惠</span>
+          <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="70">70 紫钻</span>
         </button>
       </div>
     </div>
@@ -88,12 +132,40 @@
     <div class="dtoj-dm-box-results">
       <div class="dtoj-dm-section-head" style="margin-bottom:4px;">
         <h3 style="margin:0;font-size:16px;font-weight:800;color:var(--dm-ink);" id="dm-box-result-title">✨ 开盒成果展示墙</h3>
-        <span class="dtoj-dm-section-sub" style="margin:0;" id="dm-box-result-summary">重复装扮/闪卡自动折算返钻（N+5 / R+10 / SR+20 / SSR+40）</span>
+        <span class="dtoj-dm-section-sub" style="margin:0;" id="dm-box-result-summary">重复藏品自动折算返钻（N+5 / R+10 / SR+20 / SSR+40）</span>
       </div>
       <div class="dtoj-dm-reward-wall" id="dm-box-reward-wall">
-        <div class="dtoj-dm-empty" style="grid-column:1 / -1;">
-          点击左侧「单抽」或「五连特惠」，唤醒紫晶能量开启你的专属盲盒！<br>
-          每 10 抽必出 <strong>R 级及以上</strong> 稀有收藏，钻石 / 星耀 / 王者段位还可解锁史诗与传说动态池。
+        <div class="dtoj-dm-box-showcase">
+          <div class="dtoj-dm-box-showcase__lead">
+            <strong>盲盒人气大奖一览</strong>
+            <span>每 10 抽必出 R 级及以上稀有藏品，高段位自动解锁 SR / SSR 史诗传说动态池</span>
+          </div>
+          <div class="dtoj-dm-box-showcase__grid">
+            <div class="dtoj-dm-loot-preview dtoj-dm-loot-preview--ssr">
+              <span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--SSR">SSR</span>
+              <div class="dtoj-dm-loot-preview__ico">👑</div>
+              <div class="dtoj-dm-loot-preview__name">传说动态头像框</div>
+              <div class="dtoj-dm-loot-preview__sub">王者神钻 / 神龙御天等 6 款</div>
+            </div>
+            <div class="dtoj-dm-loot-preview dtoj-dm-loot-preview--sr">
+              <span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--SR">SR+</span>
+              <div class="dtoj-dm-loot-preview__ico">⚔️</div>
+              <div class="dtoj-dm-loot-preview__name">扫光个性称号</div>
+              <div class="dtoj-dm-loot-preview__sub">复杂度终结者 / 算法炼金师</div>
+            </div>
+            <div class="dtoj-dm-loot-preview dtoj-dm-loot-preview--card">
+              <span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--R">图鉴</span>
+              <div class="dtoj-dm-loot-preview__ico">🃏</div>
+              <div class="dtoj-dm-loot-preview__name">26 张通用闪卡</div>
+              <div class="dtoj-dm-loot-preview__sub">集满 18 / 26 张领神秘商店礼</div>
+            </div>
+            <div class="dtoj-dm-loot-preview dtoj-dm-loot-preview--bonus">
+              <span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--N">惊喜</span>
+              <div class="dtoj-dm-loot-preview__ico">🎟️</div>
+              <div class="dtoj-dm-loot-preview__name">特权券 &amp; 返钻</div>
+              <div class="dtoj-dm-loot-preview__sub">课堂福利券或暴击返钻</div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -107,39 +179,64 @@
     <span class="dtoj-dm-phase2-badge">当前未达白银</span>
   </div>
 
-  <div class="dtoj-dm-memory-hud">
-    <div class="dtoj-dm-hud-metrics">
-      <span class="dtoj-dm-hud-metric">翻牌步数 <strong id="dm-mem-moves">0</strong></span>
-      <span class="dtoj-dm-hud-metric">已配对 <strong id="dm-mem-matched">0 / 8</strong></span>
-      <span class="dtoj-dm-hud-metric">当前评级预期 <strong id="dm-mem-grade-est" style="color:var(--dm-purple-deep);">S 级</strong></span>
-    </div>
-    <div class="dtoj-dm-quick-row">
-      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-mem-start-btn">
-        🃏 开始翻牌 · <span class="js-dm-cost-label" data-cost="15">15 紫钻</span>
-      </button>
-    </div>
-  </div>
-
-  <div class="dtoj-dm-memory-board" id="dm-mem-board" aria-label="4乘4记忆翻牌棋盘">
-    {% for idx in range(0, 16) %}
-    <button type="button" class="dtoj-dm-mem-card" data-mem-idx="{{ idx }}" disabled aria-label="第 {{ idx + 1 }} 张卡牌">
-      <div class="dtoj-dm-mem-card__inner">
-        <div class="dtoj-dm-mem-face dtoj-dm-mem-face--back">
-          <span class="dtoj-dm-mem-face--back-glyph">❖</span>
-          <span style="font-size:10px;opacity:0.75;font-weight:700;">#{{ idx + 1 }}</span>
+  <div class="dtoj-dm-memory-arena">
+    <div class="dtoj-dm-memory-hud">
+      <div class="dtoj-dm-hud-metrics">
+        <div class="dtoj-dm-hud-pill">
+          <span class="dtoj-dm-hud-pill__k">翻牌步数</span>
+          <strong class="dtoj-dm-hud-pill__v" id="dm-mem-moves">0</strong>
         </div>
-        <div class="dtoj-dm-mem-face dtoj-dm-mem-face--front">
-          <div class="dtoj-dm-mem-art" data-mem-art></div>
-          <span class="dtoj-dm-mem-label" data-mem-label></span>
+        <div class="dtoj-dm-hud-pill">
+          <span class="dtoj-dm-hud-pill__k">已配对</span>
+          <strong class="dtoj-dm-hud-pill__v" id="dm-mem-matched">0 / 8</strong>
+        </div>
+        <div class="dtoj-dm-hud-pill dtoj-dm-hud-pill--grade">
+          <span class="dtoj-dm-hud-pill__k">评级预期</span>
+          <strong class="dtoj-dm-hud-pill__v" id="dm-mem-grade-est">S 级</strong>
         </div>
       </div>
-    </button>
-    {% endfor %}
-  </div>
+      <div class="dtoj-dm-quick-row">
+        <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--cobalt" id="dm-mem-start-btn">
+          <span class="dtoj-dm-arcade-cta__main">🃏 开始翻牌</span>
+          <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="15">15 紫钻</span>
+        </button>
+      </div>
+    </div>
 
-  <p class="dtoj-dm-section-sub" style="text-align:center;margin-top:16px;">
-    通关评级宝箱：<strong>S 级（≤12 步）</strong>高额返钻 + 稀有闪卡 · <strong>A 级（≤18 步）</strong>返钻 + 随机闪卡 · <strong>B 级（&gt;18 步）</strong>基础返钻鼓励（服务端洗牌与逐次校验，杜绝透视）
-  </p>
+    <div class="dtoj-dm-memory-board" id="dm-mem-board" aria-label="4乘4记忆翻牌棋盘">
+      {% for idx in range(0, 16) %}
+      <button type="button" class="dtoj-dm-mem-card" data-mem-idx="{{ idx }}" disabled aria-label="第 {{ idx + 1 }} 张卡牌">
+        <div class="dtoj-dm-mem-card__inner">
+          <div class="dtoj-dm-mem-face dtoj-dm-mem-face--back">
+            <span class="dtoj-dm-mem-num">{{ '0' + (idx + 1) if idx < 9 else (idx + 1) }}</span>
+            <span class="dtoj-dm-mem-back-emblem" aria-hidden="true">
+              <svg viewBox="0 0 40 40" width="32" height="32" fill="none"><polygon points="20,4 34,20 20,36 6,20" stroke="rgba(255,255,255,0.85)" stroke-width="1.8" fill="rgba(255,255,255,0.12)"/><polygon points="20,11 27,20 20,29 13,20" fill="#fde047" fill-opacity="0.92"/><circle cx="20" cy="20" r="2.5" fill="#1d4ed8"/></svg>
+            </span>
+          </div>
+          <div class="dtoj-dm-mem-face dtoj-dm-mem-face--front">
+            <div class="dtoj-dm-mem-art" data-mem-art></div>
+            <span class="dtoj-dm-mem-label" data-mem-label></span>
+          </div>
+        </div>
+      </button>
+      {% endfor %}
+    </div>
+
+    <div class="dtoj-dm-mem-tiers">
+      <div class="dtoj-dm-mem-tier-chip dtoj-dm-mem-tier-chip--s">
+        <strong>🏆 S 级（≤12 步）</strong>
+        <span>高额返钻 + 稀有闪卡</span>
+      </div>
+      <div class="dtoj-dm-mem-tier-chip dtoj-dm-mem-tier-chip--a">
+        <strong>⭐ A 级（≤18 步）</strong>
+        <span>返钻 + 随机闪卡</span>
+      </div>
+      <div class="dtoj-dm-mem-tier-chip dtoj-dm-mem-tier-chip--b">
+        <strong>🎯 B 级（&gt;18 步）</strong>
+        <span>基础返钻鼓励</span>
+      </div>
+    </div>
+  </div>
 </section>
 
 <!-- ================= 游戏 ③：地牢扫雷寻宝 ================= -->
@@ -151,14 +248,17 @@
 
   <div class="dtoj-dm-mines-layout">
     <div class="dtoj-dm-mines-cavern">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:14px;color:#e9d5ff;font-size:12px;font-weight:700;">
-        <span>⛏️ 5×5 地下紫晶矿洞</span>
-        <span id="dm-mines-status-text">埋藏 4 颗炸弹 · 1 个隐藏黄金珍宝盒</span>
+      <div class="dtoj-dm-mines-head">
+        <div class="dtoj-dm-mines-head__title">
+          <span class="dtoj-dm-mines-head__badge">5×5 翡翠晶矿洞</span>
+          <span class="dtoj-dm-mines-head__meta">💣 4 炸弹 · 🎁 1 隐藏黄金盒</span>
+        </div>
+        <span class="dtoj-dm-mines-head__status" id="dm-mines-status-text">点击右侧「进入矿洞寻宝」开始探险</span>
       </div>
       <div class="dtoj-dm-mines-grid" id="dm-mines-grid" aria-label="5乘5扫雷矿洞格阵">
         {% for idx in range(0, 25) %}
         <button type="button" class="dtoj-dm-mine-cell" data-mine-idx="{{ idx }}" disabled aria-label="矿洞第 {{ idx + 1 }} 格">
-          <span>✦</span>
+          <span class="dtoj-dm-mine-ore" aria-hidden="true"></span>
         </button>
         {% endfor %}
       </div>
@@ -166,43 +266,44 @@
 
     <aside class="dtoj-dm-mines-side" aria-label="扫雷状态与撤离操作">
       <div class="dtoj-dm-mines-payout">
-        <div class="dtoj-dm-mines-kpi">
+        <div class="dtoj-dm-mines-kpi dtoj-dm-mines-kpi--mult">
           <div class="dtoj-dm-mines-kpi__k">当前倍率</div>
           <div class="dtoj-dm-mines-kpi__v" id="dm-mines-mult">0.00x</div>
         </div>
-        <div class="dtoj-dm-mines-kpi">
+        <div class="dtoj-dm-mines-kpi dtoj-dm-mines-kpi--gain">
           <div class="dtoj-dm-mines-kpi__k">可带走紫钻</div>
           <div class="dtoj-dm-mines-kpi__v dtoj-dm-mines-kpi__v--green" id="dm-mines-payout">0</div>
         </div>
       </div>
 
       <div>
-        <div style="font-size:12px;font-weight:800;color:var(--dm-ink);margin-bottom:7px;">安全挖矿倍率阶梯（越挖越翻倍）</div>
+        <div class="dtoj-dm-mines-subhead">安全挖矿倍率阶梯（越挖越翻倍）</div>
         <div class="dtoj-dm-mult-ladder" id="dm-mines-ladder">
-          <span class="dtoj-dm-mult-chip" data-step="1">1格 · 0.3x</span>
-          <span class="dtoj-dm-mult-chip" data-step="2">2格 · 0.5x</span>
-          <span class="dtoj-dm-mult-chip" data-step="3">3格 · 0.75x</span>
-          <span class="dtoj-dm-mult-chip" data-step="4">4格 · 1.05x</span>
-          <span class="dtoj-dm-mult-chip" data-step="5">5格 · 1.4x</span>
-          <span class="dtoj-dm-mult-chip" data-step="6">6格 · 1.8x</span>
-          <span class="dtoj-dm-mult-chip" data-step="7">7格 · 2.3x</span>
-          <span class="dtoj-dm-mult-chip" data-step="8">8格+ · 3.0x</span>
+          <span class="dtoj-dm-mult-chip" data-step="1"><em>1格</em><b>0.3x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="2"><em>2格</em><b>0.5x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="3"><em>3格</em><b>0.75x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="4"><em>4格</em><b>1.05x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="5"><em>5格</em><b>1.4x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="6"><em>6格</em><b>1.8x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="7"><em>7格</em><b>2.3x</b></span>
+          <span class="dtoj-dm-mult-chip" data-step="8"><em>8格+</em><b>3.0x</b></span>
         </div>
       </div>
 
-      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--lg" id="dm-mines-start-btn" style="width:100%;">
-        ⛏️ 进入矿洞寻宝 · <span class="js-dm-cost-label" data-cost="20">20 紫钻</span>
+      <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--amber dtoj-dm-arcade-cta--full" id="dm-mines-start-btn">
+        <span class="dtoj-dm-arcade-cta__main">⛏️ 进入矿洞寻宝</span>
+        <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="20">20 紫钻</span>
       </button>
 
-      <button type="button" class="dtoj-dm-btn dtoj-dm-btn--emerald dtoj-dm-btn--lg" id="dm-mines-cashout-btn" style="width:100%;" disabled>
-        💰 见好就收 · 安全撤离
+      <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--emerald dtoj-dm-arcade-cta--full" id="dm-mines-cashout-btn" disabled>
+        <span class="dtoj-dm-arcade-cta__main">💰 见好就收 · 安全撤离</span>
       </button>
 
-      <div id="dm-mines-next-hint" style="font-size:12px;font-weight:700;color:#7e22ce;text-align:center;"></div>
+      <div id="dm-mines-next-hint" class="dtoj-dm-mines-hint"></div>
 
-      <p class="dtoj-dm-section-sub" style="margin:0;font-size:12px;">
-        每安全翻开 1 格倍率立即上升；挖到<strong>隐藏黄金盒</strong>额外 +12 紫钻并必掉 1 件闪卡/装扮！随时可点绿色按钮安全撤离；若不慎踩雷，本局未带走奖励归零但仍赠送 <strong>+3 紫钻安慰返还</strong>。
-      </p>
+      <div class="dtoj-dm-mines-rules">
+        挖开安全格倍率递增，挖到<strong>黄金珍宝盒</strong>额外 +12 钻并必掉 1 件闪卡/装扮！随时可安全撤离；踩雷也有 <strong>+3 紫钻</strong> 安慰返还。
+      </div>
     </aside>
   </div>
 </section>

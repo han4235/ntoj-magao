@@ -933,7 +933,7 @@
   .dtoj-dm-panel.is-active { display: flex; flex-direction: column; gap: 18px; }
 
   /* =====================================================================
-   * 游乐场：游戏选择条 + 3 款首发舞台 + 3 款二期预告卡
+   * 游乐场：差异化 3 大游戏主题舞台（盲盒晶彩 / 翻牌蓝桌 / 翡翠晶矿）
    * ===================================================================== */
   .dtoj-dm-arcade-nav {
     display: grid;
@@ -941,10 +941,11 @@
     gap: 12px;
   }
   .dtoj-dm-game-pill {
+    position: relative;
     display: flex !important;
     align-items: center !important;
     gap: 12px !important;
-    padding: 14px 16px !important;
+    padding: 13px 15px !important;
     margin: 0 !important;
     border-radius: 16px !important;
     border: 1.5px solid #e2e8f0 !important;
@@ -952,22 +953,14 @@
     color: var(--dm-ink) !important;
     text-align: left !important;
     cursor: pointer !important;
-    transition: all 0.16s ease;
+    transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
     width: 100%;
   }
   .dtoj-dm-game-pill:hover {
-    border-color: var(--dm-purple-light) !important;
-    transform: translateY(-1px);
+    transform: translateY(-2px);
+    box-shadow: 0 8px 20px rgba(15, 23, 42, 0.06);
   }
-  .dtoj-dm-game-pill.is-active {
-    border-color: var(--dm-purple) !important;
-    background: linear-gradient(135deg, #faf5ff 0%, #ffffff 100%) !important;
-    box-shadow: 0 8px 22px rgba(147, 51, 234, 0.14);
-  }
-  .dtoj-dm-game-pill.is-locked {
-    opacity: 0.78;
-    background: #f8fafc !important;
-  }
+  .dtoj-dm-game-pill__body { min-width: 0; }
   .dtoj-dm-game-pill__ico {
     width: 46px;
     height: 46px;
@@ -975,9 +968,31 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    font-size: 24px;
-    background: var(--dm-purple-tint);
     flex: 0 0 auto;
+    transition: transform 0.18s ease;
+  }
+  .dtoj-dm-game-pill:hover .dtoj-dm-game-pill__ico { transform: scale(1.06); }
+  .dtoj-dm-game-pill--box .dtoj-dm-game-pill__ico { background: linear-gradient(135deg, #fff7ed, #fce7f3); border: 1px solid #fbcfe8; }
+  .dtoj-dm-game-pill--memory .dtoj-dm-game-pill__ico { background: linear-gradient(135deg, #eff6ff, #dbeafe); border: 1px solid #bfdbfe; }
+  .dtoj-dm-game-pill--mines .dtoj-dm-game-pill__ico { background: linear-gradient(135deg, #ecfdf5, #ccfbf1); border: 1px solid #99f6e4; }
+  .dtoj-dm-game-pill--box.is-active {
+    border-color: #d946ef !important;
+    background: linear-gradient(135deg, #fdf4ff 0%, #fffbeb 100%) !important;
+    box-shadow: 0 8px 22px rgba(217, 70, 239, 0.14);
+  }
+  .dtoj-dm-game-pill--memory.is-active {
+    border-color: #3b82f6 !important;
+    background: linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%) !important;
+    box-shadow: 0 8px 22px rgba(59, 130, 246, 0.15);
+  }
+  .dtoj-dm-game-pill--mines.is-active {
+    border-color: #0d9488 !important;
+    background: linear-gradient(135deg, #f0fdfa 0%, #ecfdf5 100%) !important;
+    box-shadow: 0 8px 22px rgba(13, 148, 136, 0.15);
+  }
+  .dtoj-dm-game-pill.is-locked {
+    opacity: 0.78;
+    background: #f8fafc !important;
   }
   .dtoj-dm-game-pill__title {
     font-size: 15px;
@@ -992,6 +1007,78 @@
   }
   .dtoj-dm-game-stage { display: none; }
   .dtoj-dm-game-stage.is-active { display: block; }
+
+  /* 街机立体按压按钮体系 */
+  .dtoj-dm-arcade-cta {
+    position: relative;
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 8px !important;
+    min-height: 46px !important;
+    padding: 0 20px !important;
+    margin: 0 !important;
+    border-radius: 13px !important;
+    border: 0 !important;
+    color: #ffffff !important;
+    font-family: inherit !important;
+    font-weight: 800 !important;
+    cursor: pointer !important;
+    white-space: nowrap !important;
+    transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
+  }
+  .dtoj-dm-arcade-cta--full { width: 100% !important; }
+  .dtoj-dm-arcade-cta__main { font-size: 14px; letter-spacing: 0.01em; }
+  .dtoj-dm-arcade-cta__cost {
+    font-size: 12px;
+    font-weight: 800;
+    padding: 3px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.22);
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-dm-arcade-cta__badge {
+    position: absolute;
+    top: -9px;
+    right: 10px;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #fef08a;
+    color: #92400e;
+    font-size: 10px;
+    font-weight: 900;
+    box-shadow: 0 2px 6px rgba(146, 64, 14, 0.22);
+  }
+  .dtoj-dm-arcade-cta--amber {
+    background: linear-gradient(180deg, #fbbf24 0%, #f59e0b 55%, #d97706 100%) !important;
+    box-shadow: 0 4px 0 #b45309, 0 10px 20px rgba(217, 119, 6, 0.26);
+  }
+  .dtoj-dm-arcade-cta--berry {
+    background: linear-gradient(180deg, #c084fc 0%, #9333ea 52%, #db2777 100%) !important;
+    box-shadow: 0 4px 0 #86198f, 0 10px 22px rgba(147, 51, 234, 0.28);
+  }
+  .dtoj-dm-arcade-cta--cobalt {
+    background: linear-gradient(180deg, #3b82f6 0%, #2563eb 60%, #1d4ed8 100%) !important;
+    box-shadow: 0 4px 0 #1e40af, 0 10px 20px rgba(37, 99, 235, 0.26);
+  }
+  .dtoj-dm-arcade-cta--emerald {
+    background: linear-gradient(180deg, #34d399 0%, #10b981 55%, #059669 100%) !important;
+    box-shadow: 0 4px 0 #047857, 0 10px 20px rgba(5, 150, 105, 0.26);
+  }
+  .dtoj-dm-arcade-cta:hover:not(:disabled) {
+    filter: brightness(1.05);
+    transform: translateY(-2px);
+  }
+  .dtoj-dm-arcade-cta:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: 0 1px 0 rgba(15, 23, 42, 0.25);
+  }
+  .dtoj-dm-arcade-cta:disabled {
+    opacity: 0.45 !important;
+    cursor: not-allowed !important;
+    transform: none !important;
+    box-shadow: none !important;
+  }
 
   .dtoj-dm-lock-notice {
     display: flex;
@@ -1009,115 +1096,259 @@
     margin-bottom: 14px;
   }
 
-  /* ① 紫钻盲盒舞台 */
+  /* ① 紫钻盲盒：明快香槟金 × 紫晶扭蛋舞台 */
   .dtoj-dm-box-layout {
     display: grid;
-    grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
-    gap: 22px;
+    grid-template-columns: minmax(300px, 380px) minmax(0, 1fr);
+    gap: 20px;
     align-items: stretch;
   }
   .dtoj-dm-box-stage {
     position: relative;
     overflow: hidden;
-    border-radius: 18px;
-    padding: 24px 20px;
+    border-radius: 20px;
+    padding: 24px 20px 22px;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
     gap: 14px;
-    color: #ffffff;
+    color: var(--dm-ink);
     background:
-      radial-gradient(circle at 50% 38%, rgba(232, 121, 249, 0.38), transparent 62%),
-      linear-gradient(160deg, #1f103b 0%, #4c1d95 62%, #701a75 100%);
-    border: 1px solid rgba(192, 132, 252, 0.35);
-    min-height: 320px;
+      radial-gradient(circle at 50% 24%, rgba(251, 191, 36, 0.24), transparent 56%),
+      radial-gradient(circle at 18% 85%, rgba(232, 121, 249, 0.22), transparent 58%),
+      linear-gradient(165deg, #fffdf7 0%, #fdf4ff 52%, #ede9fe 100%);
+    border: 1.5px solid rgba(192, 132, 252, 0.36);
+    box-shadow: 0 10px 28px rgba(147, 51, 234, 0.08);
+    min-height: 360px;
+  }
+  .dtoj-dm-box-rays {
+    position: absolute;
+    top: -40px;
+    left: 50%;
+    width: 280px;
+    height: 280px;
+    margin-left: -140px;
+    border-radius: 50%;
+    background: conic-gradient(
+      from 0deg,
+      rgba(251, 191, 36, 0.16) 0deg 18deg,
+      transparent 18deg 45deg,
+      rgba(192, 132, 252, 0.14) 45deg 63deg,
+      transparent 63deg 90deg,
+      rgba(251, 191, 36, 0.16) 90deg 108deg,
+      transparent 108deg 135deg,
+      rgba(232, 121, 249, 0.14) 135deg 153deg,
+      transparent 153deg 180deg,
+      rgba(251, 191, 36, 0.16) 180deg 198deg,
+      transparent 198deg 225deg,
+      rgba(192, 132, 252, 0.14) 225deg 243deg,
+      transparent 243deg 270deg,
+      rgba(251, 191, 36, 0.16) 270deg 288deg,
+      transparent 288deg 315deg,
+      rgba(232, 121, 249, 0.14) 315deg 333deg,
+      transparent 333deg 360deg
+    );
+    animation: dmSpinSlow 24s linear infinite;
+    pointer-events: none;
+  }
+  @keyframes dmSpinSlow {
+    to { transform: rotate(360deg); }
+  }
+  .dtoj-dm-box-pedestal {
+    position: relative;
+    z-index: 1;
+    padding: 4px 0;
   }
   .dtoj-dm-box-cube {
     position: relative;
-    width: 124px;
-    height: 124px;
-    border-radius: 28px;
+    width: 126px;
+    height: 126px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.28), rgba(147, 51, 234, 0.45));
-    border: 2px solid rgba(245, 208, 254, 0.65);
-    box-shadow: 0 0 42px rgba(232, 121, 249, 0.55), inset 0 2px 12px rgba(255, 255, 255, 0.35);
-    transition: transform 0.25s ease;
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: dmGemFloat 3.6s ease-in-out infinite;
   }
-  .dtoj-dm-box-cube svg,
-  .dtoj-dm-box-cube .dtoj-dm-gem-svg {
-    width: 76px;
-    height: 76px;
+  .dtoj-dm-box-stage:hover .dtoj-dm-box-cube {
+    transform: translateY(-4px) scale(1.04);
+  }
+  .dtoj-dm-chest-svg {
+    width: 118px;
+    height: 118px;
     display: block;
-    filter: drop-shadow(0 8px 20px rgba(147, 51, 234, 0.65));
+    filter: drop-shadow(0 12px 18px rgba(124, 58, 237, 0.26));
   }
   .dtoj-dm-box-cube.is-shaking {
-    animation: dmBoxShake 0.45s ease-in-out infinite;
+    animation: dmBoxShake 0.42s ease-in-out infinite !important;
   }
   .dtoj-dm-box-cube.is-burst {
-    animation: dmBoxBurst 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+    animation: dmBoxBurst 0.55s cubic-bezier(0.22, 1, 0.36, 1) !important;
   }
   @keyframes dmBoxShake {
-    0%, 100% { transform: rotate(0deg) scale(1.02); }
-    25% { transform: rotate(-7deg) scale(1.07); }
-    75% { transform: rotate(7deg) scale(1.07); }
+    0%, 100% { transform: rotate(0deg) scale(1.04); }
+    25% { transform: rotate(-8deg) scale(1.1); }
+    75% { transform: rotate(8deg) scale(1.1); }
   }
   @keyframes dmBoxBurst {
-    0% { transform: scale(1.24); box-shadow: 0 0 80px rgba(253, 224, 71, 0.95); }
+    0% { transform: scale(1.26); filter: drop-shadow(0 0 28px rgba(245, 158, 11, 0.9)); }
     100% { transform: scale(1); }
   }
+  .dtoj-dm-box-copy {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+  }
+  .dtoj-dm-box-title {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 900;
+    color: #3b0764;
+    letter-spacing: -0.02em;
+  }
+  .dtoj-dm-box-desc {
+    margin: 0;
+    font-size: 12.5px;
+    color: #5b21b6;
+    line-height: 1.45;
+  }
+  .dtoj-dm-box-pool-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.82);
+    border: 1px solid rgba(168, 85, 247, 0.24);
+    font-size: 11px;
+    font-weight: 700;
+    color: #6b21a8;
+  }
   .dtoj-dm-pity-bar {
+    position: relative;
+    z-index: 1;
     width: 100%;
-    max-width: 280px;
-    background: rgba(255, 255, 255, 0.12);
-    border: 1px solid rgba(255, 255, 255, 0.2);
-    border-radius: 12px;
-    padding: 9px 12px;
+    max-width: 310px;
+    background: rgba(255, 255, 255, 0.86);
+    border: 1px solid rgba(192, 132, 252, 0.32);
+    border-radius: 13px;
+    padding: 10px 12px;
+    box-shadow: 0 3px 10px rgba(147, 51, 234, 0.06);
   }
   .dtoj-dm-pity-text {
     font-size: 12px;
-    font-weight: 700;
-    color: #fde68a;
-    margin-bottom: 6px;
+    font-weight: 800;
+    color: #b45309;
+    margin-bottom: 7px;
   }
   .dtoj-dm-pity-segs {
     display: grid;
     grid-template-columns: repeat(10, 1fr);
-    gap: 4px;
+    gap: 5px;
   }
   .dtoj-dm-pity-seg {
-    height: 6px;
+    height: 7px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.18);
+    background: #ede9fe;
+    transition: background 0.2s ease, transform 0.2s ease;
   }
   .dtoj-dm-pity-seg.is-filled {
-    background: linear-gradient(90deg, #e879f9, #fbbf24);
-    box-shadow: 0 0 6px rgba(251, 191, 36, 0.7);
+    background: linear-gradient(90deg, #a855f7, #f59e0b);
+    box-shadow: 0 0 6px rgba(245, 158, 11, 0.55);
   }
   .dtoj-dm-box-actions {
-    display: flex;
+    position: relative;
+    z-index: 1;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     gap: 10px;
-    flex-wrap: wrap;
-    justify-content: center;
     width: 100%;
+    margin-top: 2px;
   }
   .dtoj-dm-box-results {
     display: flex;
     flex-direction: column;
-    gap: 12px;
-    border-radius: 18px;
-    padding: 18px;
-    background: #faf8ff;
-    border: 1px solid var(--dm-purple-border);
+    gap: 14px;
+    border-radius: 20px;
+    padding: 18px 20px;
+    background: #ffffff;
+    border: 1px solid #e9d5ff;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
   }
   .dtoj-dm-reward-wall {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
     gap: 12px;
+    flex: 1;
   }
+  /* 盲盒初始大奖预览墙（告别空虚线框） */
+  .dtoj-dm-box-showcase {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    padding: 8px 2px;
+  }
+  .dtoj-dm-box-showcase__lead {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .dtoj-dm-box-showcase__lead strong {
+    font-size: 13.5px;
+    font-weight: 800;
+    color: #3b0764;
+  }
+  .dtoj-dm-box-showcase__lead span {
+    font-size: 12px;
+    color: #64748b;
+  }
+  .dtoj-dm-box-showcase__grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 11px;
+  }
+  .dtoj-dm-loot-preview {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 5px;
+    padding: 13px 14px;
+    border-radius: 14px;
+    border: 1.5px solid #e2e8f0;
+    background: #f8fafc;
+    transition: transform 0.16s ease, box-shadow 0.16s ease;
+  }
+  .dtoj-dm-loot-preview:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 8px 18px rgba(15, 23, 42, 0.06);
+  }
+  .dtoj-dm-loot-preview--ssr {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border-color: #fcd34d;
+  }
+  .dtoj-dm-loot-preview--sr {
+    background: linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%);
+    border-color: #d8b4fe;
+  }
+  .dtoj-dm-loot-preview--card {
+    background: linear-gradient(135deg, #eff6ff 0%, #e0f2fe 100%);
+    border-color: #93c5fd;
+  }
+  .dtoj-dm-loot-preview--bonus {
+    background: linear-gradient(135deg, #ecfdf5 0%, #f0fdfa 100%);
+    border-color: #99f6e4;
+  }
+  .dtoj-dm-loot-preview__ico { font-size: 24px; line-height: 1; margin-top: 2px; }
+  .dtoj-dm-loot-preview__name { font-size: 13.5px; font-weight: 800; color: #0f172a; }
+  .dtoj-dm-loot-preview__sub { font-size: 11.5px; color: #475569; line-height: 1.35; }
+
   .dtoj-dm-drop-card {
     position: relative;
     display: flex;
@@ -1183,44 +1414,68 @@
   .dtoj-dm-drop-card__tag--new { background: #dcfce7; color: #15803d; }
   .dtoj-dm-drop-card__tag--dup { background: #f3e8ff; color: #7e22ce; }
 
-  /* ② 算法记忆翻牌（4×4 3D 翻牌棋盘） */
+  /* ② 算法记忆翻牌（晴空蓝卡牌桌面 + 精装典藏卡背） */
+  .dtoj-dm-memory-arena {
+    padding: 18px 20px 20px;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse 65% 55% at 50% 0%, rgba(59, 130, 246, 0.1), transparent 65%),
+      linear-gradient(180deg, #f0f7ff 0%, #eef2ff 100%);
+    border: 1.5px solid #dbeafe;
+  }
   .dtoj-dm-memory-hud {
     display: flex;
     justify-content: space-between;
     align-items: center;
     gap: 12px;
     flex-wrap: wrap;
-    padding: 12px 16px;
-    border-radius: 14px;
-    background: #f8fafc;
-    border: 1px solid var(--dm-line);
-    margin-bottom: 16px;
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid #dbeafe;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.06);
+    margin-bottom: 18px;
   }
   .dtoj-dm-hud-metrics {
     display: flex;
-    gap: 16px;
+    gap: 10px;
     flex-wrap: wrap;
     align-items: center;
   }
-  .dtoj-dm-hud-metric {
-    font-size: 13px;
-    color: var(--dm-muted);
-    font-weight: 600;
+  .dtoj-dm-hud-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 13px;
+    border-radius: 11px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
   }
-  .dtoj-dm-hud-metric strong {
-    color: var(--dm-ink);
+  .dtoj-dm-hud-pill--grade {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border-color: #fcd34d;
+  }
+  .dtoj-dm-hud-pill__k {
+    font-size: 12px;
+    font-weight: 700;
+    color: #64748b;
+  }
+  .dtoj-dm-hud-pill__v {
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 900;
+    color: #0f172a;
     font-variant-numeric: tabular-nums;
-    margin-left: 4px;
+  }
+  .dtoj-dm-hud-pill--grade .dtoj-dm-hud-pill__v {
+    color: #b45309;
   }
   .dtoj-dm-memory-board {
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 12px;
+    gap: 13px;
     max-width: 520px;
     margin: 0 auto;
-    perspective: 960px;
+    perspective: 1000px;
   }
   .dtoj-dm-mem-card {
     position: relative;
@@ -1230,7 +1485,7 @@
     border: 0 !important;
     background: transparent !important;
     cursor: pointer;
-    perspective: 800px;
+    perspective: 860px;
   }
   .dtoj-dm-mem-card:disabled { cursor: default; }
   .dtoj-dm-mem-card__inner {
@@ -1238,7 +1493,10 @@
     width: 100%;
     height: 100%;
     transform-style: preserve-3d;
-    transition: transform 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .dtoj-dm-mem-card:hover:not(:disabled):not(.is-flipped):not(.is-matched) .dtoj-dm-mem-card__inner {
+    transform: translateY(-4px) rotate(-1.5deg);
   }
   .dtoj-dm-mem-card.is-flipped .dtoj-dm-mem-card__inner,
   .dtoj-dm-mem-card.is-matched .dtoj-dm-mem-card__inner {
@@ -1255,7 +1513,7 @@
   .dtoj-dm-mem-face {
     position: absolute;
     inset: 0;
-    border-radius: 15px;
+    border-radius: 16px;
     backface-visibility: hidden;
     -webkit-backface-visibility: hidden;
     display: flex;
@@ -1266,34 +1524,55 @@
     padding: 8px;
   }
   .dtoj-dm-mem-face--back {
-    background: linear-gradient(145deg, #4c1d95 0%, #7e22ce 60%, #a855f7 100%);
-    border: 2px solid rgba(233, 213, 255, 0.45);
-    color: rgba(255, 255, 255, 0.9);
-    box-shadow: 0 6px 16px rgba(88, 28, 135, 0.22);
+    background:
+      repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.06) 0 6px, transparent 6px 12px),
+      linear-gradient(145deg, #2563eb 0%, #4f46e5 58%, #6d28d9 100%);
+    border: 3px solid #ffffff;
+    box-shadow: 0 5px 0 #1e3a8a, 0 10px 18px rgba(37, 99, 235, 0.22);
+    color: #ffffff;
+  }
+  .dtoj-dm-mem-face--back::after {
+    content: "";
+    position: absolute;
+    inset: 6px;
+    border-radius: 10px;
+    border: 1.5px solid rgba(255, 255, 255, 0.32);
+    pointer-events: none;
   }
   .dtoj-dm-mem-card:hover:not(:disabled):not(.is-flipped):not(.is-matched) .dtoj-dm-mem-face--back {
     border-color: #fde68a;
-    filter: brightness(1.08);
+    box-shadow: 0 6px 0 #1e40af, 0 14px 24px rgba(37, 99, 235, 0.32);
   }
-  .dtoj-dm-mem-face--back-glyph {
-    font-size: 26px;
-    font-weight: 900;
-    opacity: 0.9;
+  .dtoj-dm-mem-num {
+    position: absolute;
+    top: 9px;
+    left: 11px;
+    font-size: 10px;
+    font-weight: 800;
+    color: rgba(255, 255, 255, 0.72);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+  .dtoj-dm-mem-back-emblem {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    filter: drop-shadow(0 3px 6px rgba(15, 23, 42, 0.28));
   }
   .dtoj-dm-mem-face--front {
     transform: rotateY(180deg);
     background: #ffffff;
-    border: 2px solid #c084fc;
-    box-shadow: 0 8px 18px rgba(147, 51, 234, 0.14);
+    border: 2.5px solid #60a5fa;
+    box-shadow: 0 4px 0 #bfdbfe, 0 10px 18px rgba(37, 99, 235, 0.14);
   }
   .dtoj-dm-mem-card.is-matched .dtoj-dm-mem-face--front {
     background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 100%);
     border-color: #10b981;
-    box-shadow: 0 0 0 2px rgba(16, 185, 129, 0.2);
+    box-shadow: 0 4px 0 #a7f3d0, 0 0 0 2px rgba(16, 185, 129, 0.2);
   }
   .dtoj-dm-mem-art {
-    width: 62%;
-    max-width: 66px;
+    width: 64%;
+    max-width: 68px;
     aspect-ratio: 1;
     display: flex;
     align-items: center;
@@ -1316,39 +1595,105 @@
     -webkit-box-orient: vertical;
     overflow: hidden;
   }
+  .dtoj-dm-mem-tiers {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 18px;
+  }
+  .dtoj-dm-mem-tier-chip {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 2px;
+    padding: 9px 12px;
+    border-radius: 12px;
+    background: rgba(255, 255, 255, 0.88);
+    border: 1px solid #dbeafe;
+    font-size: 12px;
+  }
+  .dtoj-dm-mem-tier-chip strong { font-size: 12.5px; color: #0f172a; }
+  .dtoj-dm-mem-tier-chip span { font-size: 11.5px; color: #64748b; }
+  .dtoj-dm-mem-tier-chip--s { border-color: #fcd34d; background: linear-gradient(135deg, #fffbeb, #ffffff); }
+  .dtoj-dm-mem-tier-chip--s strong { color: #b45309; }
+  .dtoj-dm-mem-tier-chip--a { border-color: #93c5fd; background: linear-gradient(135deg, #eff6ff, #ffffff); }
+  .dtoj-dm-mem-tier-chip--a strong { color: #1d4ed8; }
+
   .dtoj-dm-mine-cell .dtoj-dm-gem-svg {
     width: 30px;
     height: 30px;
     display: block;
   }
 
-  /* ③ 地牢扫雷寻宝（5×5 地下晶石矿洞） */
+  /* ③ 地牢扫雷寻宝（翡翠晶矿立体石块棋盘） */
   .dtoj-dm-mines-layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 310px;
+    grid-template-columns: minmax(0, 1fr) 330px;
     gap: 20px;
-    align-items: start;
+    align-items: stretch;
   }
   .dtoj-dm-mines-cavern {
-    padding: 18px;
-    border-radius: 18px;
-    background: linear-gradient(160deg, #1e1b4b 0%, #2e1065 100%);
-    border: 1px solid rgba(192, 132, 252, 0.3);
-    box-shadow: inset 0 2px 18px rgba(0, 0, 0, 0.35);
+    padding: 20px 22px 22px;
+    border-radius: 20px;
+    background:
+      radial-gradient(ellipse 60% 50% at 15% 0%, rgba(251, 191, 36, 0.14), transparent 62%),
+      radial-gradient(ellipse 65% 60% at 88% 100%, rgba(16, 185, 129, 0.18), transparent 60%),
+      linear-gradient(160deg, #0f172a 0%, #132a3e 55%, #0f293a 100%);
+    border: 2px solid #264059;
+    box-shadow: inset 0 2px 16px rgba(0, 0, 0, 0.35), 0 10px 28px rgba(15, 23, 42, 0.16);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+  .dtoj-dm-mines-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-bottom: 16px;
+  }
+  .dtoj-dm-mines-head__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .dtoj-dm-mines-head__badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(16, 185, 129, 0.2);
+    border: 1px solid rgba(52, 211, 153, 0.4);
+    color: #a7f3d0;
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .dtoj-dm-mines-head__meta {
+    font-size: 12px;
+    font-weight: 700;
+    color: #cbd5e1;
+  }
+  .dtoj-dm-mines-head__status {
+    font-size: 12px;
+    font-weight: 700;
+    color: #fde68a;
   }
   .dtoj-dm-mines-grid {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: 9px;
-    max-width: 440px;
+    gap: 10px;
+    max-width: 430px;
+    width: 100%;
     margin: 0 auto;
   }
   .dtoj-dm-mine-cell {
+    position: relative;
     aspect-ratio: 1;
-    border-radius: 13px !important;
-    border: 1.5px solid rgba(192, 132, 252, 0.32) !important;
-    background: linear-gradient(145deg, #3b2667 0%, #271a4a 100%) !important;
-    color: rgba(233, 213, 255, 0.65) !important;
+    border-radius: 14px !important;
+    border: 1.5px solid #3c5a75 !important;
+    background: linear-gradient(160deg, #2d4660 0%, #1d3147 100%) !important;
+    color: #94a3b8 !important;
     display: flex !important;
     flex-direction: column !important;
     align-items: center !important;
@@ -1359,34 +1704,55 @@
     font-size: 22px !important;
     font-weight: 800 !important;
     cursor: pointer !important;
-    box-shadow: 0 4px 0 rgba(15, 10, 35, 0.55);
-    transition: transform 0.14s ease, filter 0.14s ease, background 0.18s ease;
+    box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.14), 0 5px 0 #0b1622, 0 8px 14px rgba(0, 0, 0, 0.3);
+    transition: transform 0.13s ease, border-color 0.13s ease, box-shadow 0.13s ease, background 0.18s ease;
+  }
+  .dtoj-dm-mine-ore {
+    width: 16px;
+    height: 16px;
+    transform: rotate(45deg);
+    border-radius: 3px;
+    background: linear-gradient(135deg, rgba(167, 243, 208, 0.45) 0%, rgba(56, 189, 248, 0.18) 100%);
+    border: 1.5px solid rgba(125, 211, 252, 0.35);
+    box-shadow: 0 0 10px rgba(56, 189, 248, 0.18);
+    transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
   }
   .dtoj-dm-mine-cell:hover:not(:disabled) {
-    transform: translateY(-2px);
-    border-color: #e879f9 !important;
-    filter: brightness(1.16);
+    transform: translateY(-3px);
+    border-color: #fbbf24 !important;
+    background: linear-gradient(160deg, #375776 0%, #243d57 100%) !important;
+    box-shadow: inset 0 2px 0 rgba(254, 240, 138, 0.3), 0 7px 0 #0b1622, 0 12px 20px rgba(245, 158, 11, 0.25);
+  }
+  .dtoj-dm-mine-cell:hover:not(:disabled) .dtoj-dm-mine-ore {
+    transform: rotate(45deg) scale(1.18);
+    background: linear-gradient(135deg, #fde047 0%, #34d399 100%);
+    border-color: #fef9c3;
+    box-shadow: 0 0 12px rgba(253, 224, 71, 0.65);
+  }
+  .dtoj-dm-mine-cell:active:not(:disabled) {
+    transform: translateY(2px);
+    box-shadow: 0 2px 0 #0b1622;
   }
   .dtoj-dm-mine-cell:disabled { cursor: default !important; }
   .dtoj-dm-mine-cell.is-safe {
-    background: linear-gradient(145deg, #581c87 0%, #7e22ce 100%) !important;
-    border-color: #e879f9 !important;
+    background: linear-gradient(145deg, #047857 0%, #0d9488 100%) !important;
+    border-color: #5eead4 !important;
     color: #ffffff !important;
-    box-shadow: 0 0 16px rgba(232, 121, 249, 0.45);
-    transform: scale(0.97);
+    box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.22), 0 0 18px rgba(45, 212, 191, 0.45);
+    transform: translateY(2px);
   }
   .dtoj-dm-mine-cell.is-treasure {
-    background: linear-gradient(145deg, #d97706 0%, #f59e0b 100%) !important;
+    background: linear-gradient(145deg, #d97706 0%, #fbbf24 100%) !important;
     border-color: #fef08a !important;
     color: #ffffff !important;
-    box-shadow: 0 0 22px rgba(251, 191, 36, 0.65);
+    box-shadow: 0 0 24px rgba(251, 191, 36, 0.72);
     animation: dmChestPulse 1.6s ease-in-out infinite;
   }
   .dtoj-dm-mine-cell.is-bomb {
     background: linear-gradient(145deg, #991b1b 0%, #ef4444 100%) !important;
     border-color: #fecaca !important;
     color: #ffffff !important;
-    box-shadow: 0 0 24px rgba(239, 68, 68, 0.7);
+    box-shadow: 0 0 24px rgba(239, 68, 68, 0.72);
     animation: dmBombBlast 0.4s ease;
   }
   .dtoj-dm-mine-cell.is-reveal-dim {
@@ -1404,9 +1770,10 @@
     flex-direction: column;
     gap: 14px;
     padding: 18px;
-    border-radius: 18px;
-    background: #faf8ff;
-    border: 1px solid var(--dm-purple-border);
+    border-radius: 20px;
+    background: #ffffff;
+    border: 1.5px solid #e2e8f0;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
   }
   .dtoj-dm-mines-payout {
     display: grid;
@@ -1414,11 +1781,18 @@
     gap: 10px;
   }
   .dtoj-dm-mines-kpi {
-    padding: 12px;
-    border-radius: 12px;
-    background: #ffffff;
-    border: 1px solid var(--dm-line);
+    padding: 12px 10px;
+    border-radius: 14px;
+    border: 1px solid #e2e8f0;
     text-align: center;
+  }
+  .dtoj-dm-mines-kpi--mult {
+    background: linear-gradient(180deg, #fffbeb 0%, #ffffff 100%);
+    border-color: #fde68a;
+  }
+  .dtoj-dm-mines-kpi--gain {
+    background: linear-gradient(180deg, #ecfdf5 0%, #ffffff 100%);
+    border-color: #a7f3d0;
   }
   .dtoj-dm-mines-kpi__k {
     font-size: 11px;
@@ -1427,31 +1801,76 @@
   }
   .dtoj-dm-mines-kpi__v {
     margin-top: 4px;
-    font-size: 24px;
+    font-size: 25px;
     font-weight: 900;
     font-variant-numeric: tabular-nums;
-    color: var(--dm-purple-deep);
+    color: #b45309;
     line-height: 1.1;
   }
-  .dtoj-dm-mines-kpi__v--green { color: var(--dm-emerald-deep); }
+  .dtoj-dm-mines-kpi__v--green { color: #047857; }
+  .dtoj-dm-mines-subhead {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--dm-ink);
+    margin-bottom: 8px;
+  }
   .dtoj-dm-mult-ladder {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 6px;
   }
   .dtoj-dm-mult-chip {
-    padding: 4px 8px;
-    border-radius: 8px;
-    font-size: 11px;
-    font-weight: 800;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 6px 4px;
+    border-radius: 10px;
     font-variant-numeric: tabular-nums;
-    background: #ffffff;
+    background: #f8fafc;
     border: 1px solid #e2e8f0;
     color: #64748b;
+    transition: all 0.15s ease;
   }
-  .dtoj-dm-mult-chip.is-done { background: #f3e8ff; border-color: #d8b4fe; color: #7e22ce; }
-  .dtoj-dm-mult-chip.is-now { background: linear-gradient(135deg, #9333ea, #c084fc); border-color: transparent; color: #ffffff; }
+  .dtoj-dm-mult-chip em {
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 700;
+    opacity: 0.85;
+  }
+  .dtoj-dm-mult-chip b {
+    font-size: 12.5px;
+    font-weight: 900;
+    color: #334155;
+  }
+  .dtoj-dm-mult-chip.is-done { background: #ecfdf5; border-color: #6ee7b7; color: #047857; }
+  .dtoj-dm-mult-chip.is-done b { color: #047857; }
+  .dtoj-dm-mult-chip.is-now {
+    background: linear-gradient(135deg, #059669, #10b981);
+    border-color: transparent;
+    color: #ffffff;
+    box-shadow: 0 4px 10px rgba(16, 185, 129, 0.28);
+  }
+  .dtoj-dm-mult-chip.is-now b { color: #ffffff; }
   .dtoj-dm-mult-chip.is-next { border-style: dashed; border-color: #f59e0b; color: #b45309; background: #fffbeb; }
+  .dtoj-dm-mult-chip.is-next b { color: #b45309; }
+  .dtoj-dm-mines-hint {
+    font-size: 12px;
+    font-weight: 700;
+    color: #0f766e;
+    text-align: center;
+    min-height: 16px;
+  }
+  .dtoj-dm-mines-rules {
+    margin-top: auto;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    font-size: 12px;
+    color: #475569;
+    line-height: 1.5;
+  }
+  .dtoj-dm-mines-rules strong { color: #0f172a; }
 
   /* 二期预告卡 */
   .dtoj-dm-phase2-grid {
@@ -2069,6 +2488,9 @@
     .dtoj-dm-milestones { grid-template-columns: 1fr; }
     .dtoj-dm-card { padding: 16px 14px; }
     .dtoj-dm-memory-board { gap: 8px; }
+    .dtoj-dm-mem-tiers { grid-template-columns: 1fr; }
+    .dtoj-dm-box-actions,
+    .dtoj-dm-box-showcase__grid { grid-template-columns: 1fr; }
     .dtoj-dm-mines-grid { gap: 6px; }
     .dtoj-dm-kpi-grid,
     .dtoj-dm-form-grid--2,

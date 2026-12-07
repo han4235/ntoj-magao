@@ -424,8 +424,10 @@ class HomeSettingsHandler extends Handler {
         this.response.template = 'home_settings.html';
         this.response.body = {
             category,
-            page_name: `home_${category}`,
+            page_name: 'home_account',
             current: this.user,
+            codeLangRange: setting.SETTINGS_BY_KEY.codeLang?.range || {},
+            genderRange: setting.SETTINGS_BY_KEY.gender?.range || {},
         };
         if (category === 'preference') {
             this.response.body.settings = setting.PREFERENCE_SETTINGS;
@@ -437,19 +439,28 @@ class HomeSettingsHandler extends Handler {
     }
 
     async post(args: any) {
-        const $set = {};
+        const $userSet: Record<string, any> = {};
+        const $domainSet: Record<string, any> = {};
         const booleanKeys = args.booleanKeys || {};
         delete args.booleanKeys;
-        const setter = args.category === 'domain'
-            ? (s) => domain.setUserInDomain(args.domainId, this.user._id, s)
-            : (s) => user.setById(this.user._id, s);
-        const settings = args.category === 'domain' ? setting.DOMAIN_USER_SETTINGS_BY_KEY : setting.SETTINGS_BY_KEY;
         for (const key in args) {
-            const val = set(settings[key], key, args[key]);
-            if (val !== undefined) $set[key] = val;
+            if (setting.DOMAIN_USER_SETTINGS_BY_KEY[key]) {
+                const dVal = set(setting.DOMAIN_USER_SETTINGS_BY_KEY[key], key, args[key]);
+                if (dVal !== undefined) $domainSet[key] = dVal;
+            }
+            if (setting.SETTINGS_BY_KEY[key]) {
+                const uVal = set(setting.SETTINGS_BY_KEY[key], key, args[key]);
+                if (uVal !== undefined) $userSet[key] = uVal;
+            }
         }
-        for (const key in booleanKeys) if (!args[key]) $set[key] = false;
-        if (Object.keys($set).length) await setter($set);
+        for (const key in booleanKeys) {
+            if (!args[key]) {
+                if (setting.DOMAIN_USER_SETTINGS_BY_KEY[key]) $domainSet[key] = false;
+                else if (setting.SETTINGS_BY_KEY[key]) $userSet[key] = false;
+            }
+        }
+        if (Object.keys($domainSet).length) await domain.setUserInDomain(args.domainId, this.user._id, $domainSet);
+        if (Object.keys($userSet).length) await user.setById(this.user._id, $userSet);
         if (args.viewLang && args.viewLang !== this.session.viewLang) this.session.viewLang = '';
         this.back();
     }

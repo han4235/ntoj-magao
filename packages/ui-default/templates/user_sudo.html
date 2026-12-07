@@ -1,54 +1,166 @@
-{% extends "layout/immersive.html" %}
+{% extends "layout/basic.html" %}
 {% block content %}
-<div class="row"><div class="columns">
-  <div class="immersive--content immersive--center">
-    <h1>{{ _('Confirm Access') }}</h1>
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-sudo-page {
+    min-height: calc(100vh - 140px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 36px 16px;
+  }
+  .dtoj-sudo-card {
+    width: 100%;
+    max-width: 420px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 20px;
+    padding: 30px 28px 26px;
+    box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+  }
+  .dtoj-sudo-badge {
+    width: 52px;
+    height: 52px;
+    margin: 0 auto 14px;
+    border-radius: 15px;
+    background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+    border: 1px solid #bfdbfe;
+    color: #1d4ed8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+  }
+  .dtoj-sudo-title {
+    margin: 0;
+    text-align: center;
+    font-size: 20px;
+    font-weight: 900;
+    color: #0f172a;
+    letter-spacing: -0.02em;
+  }
+  .dtoj-sudo-sub {
+    margin: 8px 0 22px;
+    text-align: center;
+    font-size: 13px;
+    color: #64748b;
+    line-height: 1.55;
+  }
+  .dtoj-sudo-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 16px;
+  }
+  .dtoj-sudo-field label {
+    margin: 0 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #334155 !important;
+  }
+  .dtoj-sudo-input {
+    display: block !important;
+    width: 100% !important;
+    height: 42px !important;
+    margin: 0 !important;
+    padding: 0 13px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 11px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 14px !important;
+    box-shadow: none !important;
+  }
+  .dtoj-sudo-input:focus {
+    outline: none !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14) !important;
+  }
+  .dtoj-sudo-submit {
+    display: block !important;
+    width: 100% !important;
+    height: 42px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 11px !important;
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+    color: #ffffff !important;
+    font-size: 14.5px !important;
+    font-weight: 800 !important;
+    cursor: pointer !important;
+    box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24) !important;
+  }
+  .dtoj-sudo-submit:hover {
+    filter: brightness(1.06);
+  }
+  .dtoj-sudo-tip {
+    margin: 16px 0 0;
+    padding-top: 14px;
+    border-top: 1px solid #f1f5f9;
+    font-size: 12px;
+    color: #64748b;
+    text-align: center;
+    line-height: 1.55;
+  }
+  .dtoj-sudo-alt {
+    margin-top: 12px;
+    text-align: center;
+    font-size: 12.5px;
+  }
+  .dtoj-sudo-alt ol {
+    list-style: none;
+    margin: 6px 0 0;
+    padding: 0;
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+  }
+  .dtoj-sudo-alt a {
+    color: #2563eb;
+    font-weight: 700;
+    cursor: pointer;
+  }
+</style>
+
+<div class="dtoj-sudo-page">
+  <section class="dtoj-sudo-card">
+    <div class="dtoj-sudo-badge" aria-hidden="true">🛡️</div>
+    <h1 class="dtoj-sudo-title">验证账号身份</h1>
+    <p class="dtoj-sudo-sub">即将进入账号安全设置，请先输入登录密码以确认是本人操作。</p>
+
     <form method="POST">
       {% if UserContext.authn %}
-      <div class="row sudo-div confirm-div nojs--hide" data-sudo="authn"><div class="columns">
-        <input value="{{ _('Use Authenticator') }}" class="inverse expanded rounded primary button" name="webauthn_verify">
+      <div class="sudo-div confirm-div nojs--hide" data-sudo="authn" style="margin-bottom:14px;">
+        <input value="{{ _('Use Authenticator') }}" class="dtoj-sudo-submit" name="webauthn_verify">
         <input type="hidden" name="authnChallenge" value="">
-      </div></div>
+      </div>
       {% endif %}
       {% if UserContext.tfa %}
-      <div class="row sudo-div" data-sudo="tfa" style="display:none"><div class="columns">
-        <label class="inverse material textbox">
-          {{ _('Two Factor Authentication Code') }}
-          <input name="tfa" type="number">
-        </label>
-      </div></div>
+      <div class="sudo-div dtoj-sudo-field" data-sudo="tfa" style="display:none">
+        <label for="dtoj-sudo-tfa">{{ _('Two Factor Authentication Code') }}</label>
+        <input id="dtoj-sudo-tfa" class="dtoj-sudo-input" name="tfa" type="number" placeholder="请输入 6 位动态验证码">
+      </div>
       {% endif %}
-      <div class="row sudo-div" data-sudo="password"><div class="columns">
-        <label class="inverse material textbox">
-          {{ _('Password') }}
-          <input name="password" type="password">
-        </label>
-      </div></div>
-      <div class="row confirm-div"><div class="columns">
-        <div class="text-center">
-          <input value="{{ _('Confirm') }}" class="inverse expanded rounded primary button" name="confirm">
-        </div>
-      </div></div>
+      <div class="sudo-div dtoj-sudo-field" data-sudo="password">
+        <label for="dtoj-sudo-password">登录密码</label>
+        <input id="dtoj-sudo-password" class="dtoj-sudo-input" name="password" type="password" placeholder="请输入当前账号登录密码" autocomplete="current-password">
+      </div>
+      <div class="confirm-div">
+        <input type="submit" value="确认并继续" class="dtoj-sudo-submit" name="confirm">
+      </div>
     </form>
-    <div class="row"><div class="columns">
-      <div class="text-center supplementary inverse typo">
-        <p>{{ _('Tip: You are entering sudo mode.')|safe }}</p>
-        <p>{{ _("After you've performed a sudo-protected action, you'll only be asked to re-authenticate again after a few hours of inactivity.") }}</p>
-      </div>
-    </div></div>
+
+    <p class="dtoj-sudo-tip">验证通过后短时间内访问安全设置无需重复输入密码。</p>
+
     {% if UserContext.authn or UserContext.tfa %}
-    <br>
-    <div class="row nojs--hide"><div class="columns">
-      <div class="supplementary inverse typo">
-        <p><strong>{{ _('Or use other methods:') }}</strong></p>
-        <ol>
-          {% if UserContext.authn %}<li class="sudo-switch" data-sudo="authn"><a>{{ _('Use Authenticator') }}</a></li>{% endif %}
-          {% if UserContext.tfa %}<li class="sudo-switch" data-sudo="tfa"><a>{{ _('Use TFA Code') }}</a></li>{% endif %}
-          <li class="sudo-switch" data-sudo="password" style="display:none"><a>{{ _('Use Password') }}</a></li>
-        </ol>
-      </div>
-    </div></div>
+    <div class="dtoj-sudo-alt nojs--hide">
+      <ol>
+        {% if UserContext.authn %}<li class="sudo-switch" data-sudo="authn"><a>使用认证器验证</a></li>{% endif %}
+        {% if UserContext.tfa %}<li class="sudo-switch" data-sudo="tfa"><a>使用两步验证码</a></li>{% endif %}
+        <li class="sudo-switch" data-sudo="password" style="display:none"><a>改用密码验证</a></li>
+      </ol>
+    </div>
     {% endif %}
-  </div>
-</div></div>
+  </section>
+</div>
 {% endblock %}

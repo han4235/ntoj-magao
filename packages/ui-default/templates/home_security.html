@@ -1,224 +1,320 @@
 {% extends "layout/home_base.html" %}
 {% block home_content %}
-<div data-heading-extract-to="#menu-item-home_security">
-<div class="row">
+<style>
+  .dtoj-sec-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 24px;
+  }
+  .dtoj-sec-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 18px;
+    align-items: start;
+  }
+  .dtoj-sec-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 22px 24px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  }
+  .dtoj-sec-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    margin-bottom: 16px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .dtoj-sec-title {
+    margin: 0;
+    font-size: 16.5px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .dtoj-sec-sub {
+    margin: 3px 0 0;
+    font-size: 12.5px;
+    color: #64748b;
+  }
+  .dtoj-sec-warn {
+    padding: 12px 16px;
+    border-radius: 12px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dtoj-sec-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .dtoj-sec-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .dtoj-sec-field label {
+    margin: 0 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #334155 !important;
+  }
+  .dtoj-sec-input {
+    display: block !important;
+    width: 100% !important;
+    height: 40px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-size: 13.5px !important;
+    box-shadow: none !important;
+  }
+  .dtoj-sec-input:focus {
+    outline: none !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+  }
+  .dtoj-sec-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 38px !important;
+    padding: 0 18px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+    color: #ffffff !important;
+    font-size: 13.5px !important;
+    font-weight: 700 !important;
+    cursor: pointer !important;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.22) !important;
+  }
+  .dtoj-sec-btn--ghost {
+    background: #f8fafc !important;
+    border: 1px solid #cbd5e1 !important;
+    color: #334155 !important;
+    box-shadow: none !important;
+    height: 32px !important;
+    padding: 0 12px !important;
+    font-size: 12px !important;
+  }
+  .dtoj-sec-btn--ghost:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
+  }
+  .dtoj-sec-btn--danger {
+    background: #fef2f2 !important;
+    border: 1px solid #fecaca !important;
+    color: #b91c1c !important;
+    box-shadow: none !important;
+  }
+  .dtoj-sec-btn--danger:hover {
+    background: #fee2e2 !important;
+  }
+  .dtoj-sec-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .dtoj-sec-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+  }
+  .dtoj-sec-row__left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+  }
+  .dtoj-sec-row__ico {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: #334155;
+    flex: 0 0 36px;
+  }
+  .dtoj-sec-row__title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #0f172a;
+    word-break: break-all;
+  }
+  .dtoj-sec-row__meta {
+    font-size: 12px;
+    color: #64748b;
+    margin-top: 2px;
+    line-height: 1.45;
+  }
+  .dtoj-sec-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    border: 1px solid #a7f3d0;
+    color: #047857;
+    font-size: 11px;
+    font-weight: 700;
+    margin-left: 6px;
+  }
+  @media (max-width: 900px) {
+    .dtoj-sec-grid { grid-template-columns: 1fr; }
+  }
+</style>
+
+<div class="dtoj-sec-wrap">
   {% if handler.user.mail.endsWith('.local') %}
-    <div class="medium-12 columns">
-      <div class="section">
-        <div class="section__body">
-          <blockquote class="warn">{{ _("You haven't set an email.")}}</blockquote>
-        </div>
-      </div>
-    </div>
+  <div class="dtoj-sec-warn">⚠️ 你尚未绑定常用邮箱，建议点击下方「更换」绑定邮箱以便找回密码。</div>
   {% endif %}
-  <div class="medium-6 columns">
-    <div class="section">
-      <div class="section__header">
-        <h1 class="section__title" id="password" data-heading>{{ _('Change Password') }}</h1>
-      </div>
-      <div class="section__body">
-        <form method="post">
-          {{ form.form_text({
-               type:'password',
-               label:"SuperUser's Password" if sudoUid else 'Current Password',
-               columns:10,
-               name:'current',
-               required:true
-             }) }}
-          {{ form.form_text({
-               type:'password',
-               label:'New Password',
-               columns:10,
-               name:'password',
-               required:true
-             }) }}
-          {{ form.form_text({
-               type:'password',
-               label:'Repeat Password',
-               columns:10,
-               name:'verifyPassword',
-               required:true
-             }) }}
-          <div class="row"><div class="columns">
-            <input type="hidden" name="operation" value="change_password">
-            <input type="submit" class="rounded primary button" value="{{ _('Change Password') }}">
-          </div></div>
-        </form>
-      </div>
-    </div>
-  </div>
-  <div class="medium-6 columns">
-    <div class="section">
-      <div class="section__header">
-        <h1 class="section__title" id="linked-accounts" data-heading>{{ _('Linked Accounts') }}</h1>
-      </div>
-      <div class="section__body">
-        <ul class="platform-list">
-          <li class="platform-list__item">
-            <div class="media">
-              <div class="media__left medium">
-                <span class="autherlist__icon icon icon-mail"></span>
-              </div>
-              <div class="media__body medium typo">
-                <p>{{ _('Email Account') }}: {{ handler.user.mail }}</p>
-              </div>
-              <div class="media__right medium">
-                <button type="button" class="rounded button" data-operation="change_mail">{{ _('Change') }}</button>
-              </div>
-            </div>
-          </li>
-          <form method="post">
-            <input type="hidden" name="operation" value="unlink_account">
-            {%- for relation in relations -%}{% if relation.platform != 'mail' %}
-            {% set platform = loginMethods.find(eval("r => r.id === '" + relation.platform + "'")) %}
-            <li class="platform-list__item">
-              <div class="media">
-                {% if platform.icon %}
-                  <div class="media__left medium">{{ platform.icon|safe }}</div>
-                {% endif %}
-                <div class="media__body medium typo">
-                  <p>{{ platform.name }}: {{ relation.id }}</p>
-                </div>
-                <div class="media__right medium">
-                  <button type="submit" name="platform" value="{{ relation.platform }}" class="rounded button">{{ _('Unlink') }}</button>
-                </div>
-              </div>
-            </li>
-            {%- endif -%}{%- endfor -%}
-          </form>
-          <form method="post">
-            <input type="hidden" name="operation" value="link_account">
-            {%- for method in loginMethods -%}
-              {%- if not relations.some(eval("r => r.platform === '" + method.id + "'")) -%}
-              <li class="platform-list__item">
-                <div class="media">
-                  {% if method.icon %}
-                    <div class="media__left medium">{{ method.icon|safe }}</div>
-                  {% endif %}
-                  <div class="media__body">
-                    <p>{{ method.name }}</p>
-                  </div>
-                  <div class="media__right">
-                    <button type="submit" name="platform" value="{{ method.id }}" class="rounded button">{{ _('Link') }}</button>
-                  </div>
-                  </div>
-                </li>
-              {%- endif -%}
-            {%- endfor -%}
-          </form>
-        </ul>
-      </div>
-    </div>
-  </div>
-</div>
-<div class="row nojs--hide">
-  <div class="columns">
-    <div class="section">
-      <div class="section__header">
-        <h1 class="section__title" id="authenticator" data-heading>{{ _('Authenticators') }}</h1>
-        <div class="section__tools">
-          <button class="primary rounded button" name="auth_enable"><span class="icon icon-wrench"></span> {{ _('Add Authenticator') }}</button>
+
+  <div class="dtoj-sec-grid">
+    <section class="dtoj-sec-card">
+      <div class="dtoj-sec-head">
+        <div>
+          <h1 class="dtoj-sec-title" id="password">修改密码</h1>
+          <p class="dtoj-sec-sub">定期更换高强度密码，保护个人账号安全。</p>
         </div>
       </div>
-      <div class="section__body">
-        <ul class="autherlist">
-          {%- if handler.user.tfa -%}
-          <li class="autherlist__item">
-            <div class="media">
-              <div class="media__left medium">
-                <span class="autherlist__icon icon icon-platform--mobile }}"></span>
-              </div>
-              <div class="media__body medium typo">
-                <p>{{ _('Authenticator') }}: {{ _('Two Factor Authentication') }}</p>
-              </div>
-              <div class="media__right medium">
-                <form method="POST">
-                  <input type="hidden" name="operation" value="disable_tfa">
-                  <input type="submit" value="{{ _('Remove') }}" class="rounded button">
-                </form>
+      <form method="post" class="dtoj-sec-form">
+        <div class="dtoj-sec-field">
+          <label for="dtoj-sec-current">{{ "管理员密码" if sudoUid else "当前密码" }}</label>
+          <input id="dtoj-sec-current" class="dtoj-sec-input" type="password" name="current" required autocomplete="current-password">
+        </div>
+        <div class="dtoj-sec-field">
+          <label for="dtoj-sec-new">新密码</label>
+          <input id="dtoj-sec-new" class="dtoj-sec-input" type="password" name="password" required autocomplete="new-password">
+        </div>
+        <div class="dtoj-sec-field">
+          <label for="dtoj-sec-verify">确认新密码</label>
+          <input id="dtoj-sec-verify" class="dtoj-sec-input" type="password" name="verifyPassword" required autocomplete="new-password">
+        </div>
+        <div style="padding-top:4px;">
+          <input type="hidden" name="operation" value="change_password">
+          <button type="submit" class="dtoj-sec-btn">更新密码</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="dtoj-sec-card">
+      <div class="dtoj-sec-head">
+        <div>
+          <h2 class="dtoj-sec-title" id="linked-accounts">邮箱与第三方绑定</h2>
+          <p class="dtoj-sec-sub">管理登录邮箱与第三方快捷登录方式。</p>
+        </div>
+      </div>
+      <ul class="dtoj-sec-list">
+        <li class="dtoj-sec-row">
+          <div class="dtoj-sec-row__left">
+            <span class="dtoj-sec-row__ico"><span class="icon icon-mail"></span></span>
+            <div>
+              <div class="dtoj-sec-row__title">电子邮箱</div>
+              <div class="dtoj-sec-row__meta">{{ handler.user.mail }}</div>
+            </div>
+          </div>
+          <button type="button" class="dtoj-sec-btn dtoj-sec-btn--ghost" data-operation="change_mail">更换</button>
+        </li>
+
+        {%- for relation in relations -%}{% if relation.platform != 'mail' %}
+        {% set platform = loginMethods.find(eval("r => r.id === '" + relation.platform + "'")) %}
+        <li class="dtoj-sec-row">
+          <div class="dtoj-sec-row__left">
+            {% if platform and platform.icon %}<span class="dtoj-sec-row__ico">{{ platform.icon|safe }}</span>{% endif %}
+            <div>
+              <div class="dtoj-sec-row__title">{{ platform.name if platform else relation.platform }}</div>
+              <div class="dtoj-sec-row__meta">{{ relation.id }}</div>
+            </div>
+          </div>
+          <form method="post" style="margin:0;">
+            <input type="hidden" name="operation" value="unlink_account">
+            <button type="submit" name="platform" value="{{ relation.platform }}" class="dtoj-sec-btn dtoj-sec-btn--ghost">解绑</button>
+          </form>
+        </li>
+        {%- endif -%}{%- endfor -%}
+
+        {%- for method in loginMethods -%}
+          {%- if not relations.some(eval("r => r.platform === '" + method.id + "'")) -%}
+          <li class="dtoj-sec-row">
+            <div class="dtoj-sec-row__left">
+              {% if method.icon %}<span class="dtoj-sec-row__ico">{{ method.icon|safe }}</span>{% endif %}
+              <div>
+                <div class="dtoj-sec-row__title">{{ method.name }}</div>
+                <div class="dtoj-sec-row__meta">未绑定</div>
               </div>
             </div>
+            <form method="post" style="margin:0;">
+              <input type="hidden" name="operation" value="link_account">
+              <button type="submit" name="platform" value="{{ method.id }}" class="dtoj-sec-btn dtoj-sec-btn--ghost">去绑定</button>
+            </form>
           </li>
           {%- endif -%}
-          {%- for authenticator in authenticators -%}
-          <li class="autherlist__item">
-            <div class="media">
-              <div class="media__left medium">
-                <span class="autherlist__icon icon icon-{{ 'fingerprint' if authenticator.authenticatorAttachment === 'platform' else 'usb' }}"></span>
-              </div>
-              <div class="media__body medium typo">
-                <p>{{ _('Authenticator') }}: {{ authenticator.name }} ({{ authenticator.credentialID.buffer.toString('base64')|truncate(6, end='') }})</p>
-                <p>{{ _('Type') }}: {{ authenticator.credentialDeviceType }}:{{ authenticator.fmt }}</p>
-                <p>{{ _('Registered at') }}: {{ datetimeSpan(authenticator.regat)|safe }}</p>
-              </div>
-              <div class="media__right medium">
-                <form method="POST">
-                  <input type="hidden" name="id" value="{{ authenticator.credentialID.buffer.toString('base64') }}">
-                  <input type="hidden" name="operation" value="disable_authn">
-                  <input type="submit" value="{{ _('Remove') }}" class="rounded button">
-                </form>
-              </div>
-            </div>
-          </li>
-          {%- endfor -%}
-        </ul>
-      </div>
-    </div>
+        {%- endfor -%}
+      </ul>
+    </section>
   </div>
-</div>
-<div class="row">
-  <div class="columns">
-    <div class="section">
-      <div class="section__header">
-        <h1 class="section__title" id="session" data-heading>{{ _('Active Sessions') }}</h1>
+
+  <section class="dtoj-sec-card">
+    <div class="dtoj-sec-head">
+      <div>
+        <h2 class="dtoj-sec-title" id="session">当前登录设备</h2>
+        <p class="dtoj-sec-sub">如发现陌生设备登录，可随时下线对应会话或全部退出。</p>
       </div>
-      <div class="section__body">
-        <ul class="sessionlist">
-          {%- for session in sessions -%}
-          <li class="sessionlist__item">
-            <div class="media">
-              <div class="media__left medium">
-                <span class="sessionlist__icon icon icon-platform--{{ platformIcon(session.updateUaInfo.os.name) }}"></span>
-              </div>
-              <div class="media__body medium typo">
-                <p>{{ _('Last Update At') }}: {{ datetimeSpan(session.updateAt)|safe }}</p>
-                {% if session.createHost %}
-                  <p>{{ _('Hostname') }}: {{ session.createHost }}</p>
-                {% endif %}
-                <p>{{ _('Location') }}: {{ _(session.updateGeoip.display) }} ({{ session.updateIp }})</p>
-                <p>{{ _('Operating System') }}: {{ session.updateUaInfo.os.name }} {{ session.updateUaInfo.os.version }}</p>
-                <p>{{ _('Browser') }}: {{ session.updateUaInfo.browser.name }} {{ session.updateUaInfo.browser.version }}</p>
-                {% if session.isCurrent %}
-                <p class="sessionlist__current-session"><span class="icon icon-check"></span> {{ _('This is the current session') }}</p>
-                {% endif %}
-              </div>
-              {% if not session.isCurrent %}
-              <div class="media__right medium">
-                <form method="post">
-                  <input type="hidden" name="operation" value="delete_token">
-                  <input type="hidden" name="tokenDigest" value="{{ session._id }}">
-                  <input type="submit" value="{{ _('Logout This Session') }}" class="rounded button">
-                </form>
-              </div>
-              {% endif %}
+      <form method="post" style="margin:0;">
+        <input type="hidden" name="operation" value="delete_all_tokens">
+        <button type="submit" class="dtoj-sec-btn dtoj-sec-btn--danger" style="height:34px !important;padding:0 14px !important;font-size:12.5px !important;">下线全部设备</button>
+      </form>
+    </div>
+    <ul class="dtoj-sec-list">
+      {%- for session in sessions -%}
+      <li class="dtoj-sec-row">
+        <div class="dtoj-sec-row__left">
+          <span class="dtoj-sec-row__ico">
+            <span class="icon icon-platform--{{ platformIcon(session.updateUaInfo.os.name) }}"></span>
+          </span>
+          <div>
+            <div class="dtoj-sec-row__title">
+              {{ session.updateUaInfo.os.name }} {{ session.updateUaInfo.os.version }} · {{ session.updateUaInfo.browser.name }} {{ session.updateUaInfo.browser.version }}
+              {% if session.isCurrent %}<span class="dtoj-sec-pill">当前设备</span>{% endif %}
             </div>
-          </li>
-          {%- endfor -%}
-        </ul>
-      </div>
-      <div class="section__body">
-        <form method="post">
-          <input type="hidden" name="operation" value="delete_all_tokens">
-          <input type="submit" value="{{ _('Logout All Sessions') }}" class="primary rounded button">
-        </form>
-        {% if geoipProvider %}
-        <div class="typo">
-          <p><small>IP geo-location data is provided by {{ geoipProvider|safe }}.</small></p>
+            <div class="dtoj-sec-row__meta">
+              最近活跃：{{ datetimeSpan(session.updateAt)|safe }} · {{ _(session.updateGeoip.display) }}（{{ session.updateIp }}）
+            </div>
+          </div>
         </div>
+        {% if not session.isCurrent %}
+        <form method="post" style="margin:0;">
+          <input type="hidden" name="operation" value="delete_token">
+          <input type="hidden" name="tokenDigest" value="{{ session._id }}">
+          <button type="submit" class="dtoj-sec-btn dtoj-sec-btn--ghost">下线</button>
+        </form>
         {% endif %}
-      </div>
-    </div>
-    </div>
-  </div>
+      </li>
+      {%- endfor -%}
+    </ul>
+  </section>
 </div>
 {% endblock %}

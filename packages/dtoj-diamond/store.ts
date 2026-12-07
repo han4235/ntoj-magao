@@ -45,7 +45,10 @@ import {
     normalizeDiamondConfig,
     normalizeVoucherTemplate,
     RARITY_ORDER,
+    FLASHCARD_SERIES_REWARDS,
+    FLASHCARD_SHOP_GOALS,
     rollFirstAcDrop,
+    type CardShopLinkConfig,
     type CatalogItemKind,
     type DiamondConfig,
     type DiamondDropBand,
@@ -103,6 +106,7 @@ export interface DiamondAccountDoc {
     kingMarks: string[];
     quarterMedals: QuarterMedalRecord[];
     claimedMilestones: string[];
+    claimedCardRewards?: string[];
     promotedTiers: DiamondTierId[];
     boxPityCounter: number;
     equippedFrameId: string;
@@ -214,6 +218,7 @@ export interface DiamondConfigDoc {
     dailyGameLimit: number;
     critRate: number;
     dropRanges: DiamondConfig['dropRanges'];
+    cardShopLink?: CardShopLinkConfig;
     globalFocusLock: DiamondFocusLock;
     /** 使用数组存储小组专注锁，规避组名中可能包含 `.` 或 `$` 导致的 MongoDB 字段路径问题 */
     groupFocusLocksList?: StoredGroupFocusLockEntry[];
@@ -409,7 +414,7 @@ export async function loadDiamondConfig(domainId: string): Promise<DiamondConfig
 
 export async function saveDiamondConfig(
     domainId: string,
-    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'critRate' | 'dropRanges'>>,
+    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'critRate' | 'dropRanges' | 'cardShopLink'>>,
 ): Promise<DiamondConfig> {
     await ensureDiamondIndexes();
     const current = await loadDiamondConfig(domainId);
@@ -417,6 +422,7 @@ export async function saveDiamondConfig(
         ...current,
         ...patch,
         dropRanges: patch.dropRanges ? { ...current.dropRanges, ...patch.dropRanges } : current.dropRanges,
+        cardShopLink: patch.cardShopLink ? { ...current.cardShopLink, ...patch.cardShopLink } : current.cardShopLink,
     });
     const now = new Date();
     await db.collection(DIAMOND_CONFIG_COLL).updateOne(
@@ -428,6 +434,7 @@ export async function saveDiamondConfig(
                 dailyGameLimit: next.dailyGameLimit,
                 critRate: next.critRate,
                 dropRanges: next.dropRanges,
+                cardShopLink: next.cardShopLink,
                 globalFocusLock: next.globalFocusLock,
                 groupFocusLocksList: groupLocksToList(next.groupFocusLocks),
                 voucherTemplates: next.voucherTemplates,
@@ -1166,6 +1173,283 @@ export async function claimMonthlyMilestone(
         totalDiamonds: milestone.diamonds + duplicateRefund,
         balance: finalBalance,
         seasonPoints: updated.seasonPoints,
+    };
+}
+
+export interface ShopTierBrief {
+    id: string;
+    name: string;
+    minPrice: number;
+    maxPrice: number;
+}
+
+export async function loadAvailableShopTiers(domainId: string): Promise<ShopTierBrief[]> {
+    try {
+        const { loadShopConfig } = await import('../dtoj-shop/config');
+        const cfg = await loadShopConfig(domainId);
+        if (cfg && Array.isArray(cfg.tiers) && cfg.tiers.length) {
+            return cfg.tiers.map((t) => ({
+                id: t.id,
+                name: t.name,
+                minPrice: t.minPrice,
+                maxPrice: t.maxPrice,
+            }));
+        }
+    } catch {
+        // dtoj-shop 未加载时退回默认档位元数据
+    }
+    return [
+        { id: 'tier-1', name: '一档大奖', minPrice: 60, maxPrice: 150 },
+        { id: 'tier-2', name: '二档好礼', minPrice: 30, maxPrice: 60 },
+        { id: 'tier-3', name: '三档小礼', minPrice: 10, maxPrice: 30 },
+    ];
+}
+
+export interface CardDexRewardsState {
+    shopLinkEnabled: boolean;
+    shopUrl: string;
+    ownedCardCount: number;
+    totalCardCount: number;
+    series: Array<{
+        id: string;
+        category: string;
+        label: string;
+        owned: number;
+        total: number;
+        diamonds: number;
+        eligible: boolean;
+        claimed: boolean;
+    }>;
+    shopGoals: Array<{
+        id: string;
+        requiredCount: number;
+        ownedCount: number;
+        title: string;
+        subtitle: string;
+        tierId: string;
+        tierName: string;
+        priceLabel: string;
+        enabled: boolean;
+        eligible: boolean;
+        claimed: boolean;
+    }>;
+}
+
+export function computeCardDexRewards(
+    domainId: string,
+    ownedCardIds: ReadonlySet<string>,
+    claimedIds: readonly string[],
+    config: DiamondConfig,
+    shopTiers: readonly ShopTierBrief[],
+): CardDexRewardsState {
+    const claimedSet = new Set(claimedIds || []);
+    const totalCardCount = DIAMOND_CARDS.length;
+    const ownedCardCount = DIAMOND_CARDS.filter((c) => ownedCardIds.has(c.id)).length;
+    const shopUrl = domainId === 'system' ? '/coin/shop' : `/d/${encodeURIComponent(domainId)}/coin/shop`;
+
+    const series = FLASHCARD_SERIES_REWARDS.map((def) => {
+        const inCat = DIAMOND_CARDS.filter((c) => c.category === def.category);
+        const owned = inCat.filter((c) => ownedCardIds.has(c.id)).length;
+        const total = inCat.length;
+        const claimed = claimedSet.has(def.id);
+        return {
+            id: def.id,
+            category: def.category,
+            label: def.label,
+            owned,
+            total,
+            diamonds: def.diamonds,
+            eligible: !claimed && total > 0 && owned >= total,
+            claimed,
+        };
+    });
+
+    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-3', name: '三档小礼', minPrice: 10, maxPrice: 30 };
+    const shopGoals = FLASHCARD_SHOP_GOALS.map((g) => {
+        const wantTierId = config.cardShopLink?.[g.configField] || g.defaultTierId;
+        const matched = shopTiers.find((t) => t.id === wantTierId) || fallbackTier;
+        const claimed = claimedSet.has(g.id);
+        const requiredCount = Math.min(g.requiredCount, totalCardCount);
+        return {
+            id: g.id,
+            requiredCount,
+            ownedCount: ownedCardCount,
+            title: g.title,
+            subtitle: g.subtitle,
+            tierId: matched.id,
+            tierName: matched.name,
+            priceLabel: `${matched.minPrice}~${matched.maxPrice}元档`,
+            enabled: Boolean(config.cardShopLink?.enabled !== false),
+            eligible: Boolean(config.cardShopLink?.enabled !== false) && !claimed && ownedCardCount >= requiredCount,
+            claimed,
+        };
+    });
+
+    return {
+        shopLinkEnabled: Boolean(config.cardShopLink?.enabled !== false),
+        shopUrl,
+        ownedCardCount,
+        totalCardCount,
+        series,
+        shopGoals,
+    };
+}
+
+export async function claimCardDexReward(input: {
+    domainId: string;
+    uid: number;
+    uname: string;
+    rewardId: string;
+    isStaff?: boolean;
+    now?: Date;
+}): Promise<{
+    rewardId: string;
+    kind: 'series' | 'shop';
+    title: string;
+    diamonds: number;
+    tierName?: string;
+    shopUrl?: string;
+    balanceAfter: number;
+}> {
+    await ensureDiamondIndexes();
+    const now = input.now || new Date();
+    const rewardId = String(input.rewardId || '').trim();
+    const [account, inv, config, shopTiers] = await Promise.all([
+        getOrCreateAccount(input.domainId, input.uid, now),
+        listUserInventory(input.domainId, input.uid),
+        loadDiamondConfig(input.domainId),
+        loadAvailableShopTiers(input.domainId),
+    ]);
+    const ownedCardIds = new Set(inv.filter((d) => d.kind === 'card').map((d) => d.itemId));
+    const claimedIds = Array.isArray(account.claimedCardRewards) ? account.claimedCardRewards : [];
+    const shopUrl = input.domainId === 'system' ? '/coin/shop' : `/d/${encodeURIComponent(input.domainId)}/coin/shop`;
+
+    const seriesDef = FLASHCARD_SERIES_REWARDS.find((s) => s.id === rewardId);
+    if (seriesDef) {
+        const inCat = DIAMOND_CARDS.filter((c) => c.category === seriesDef.category);
+        const owned = inCat.filter((c) => ownedCardIds.has(c.id)).length;
+        if (owned < inCat.length) throw new Error('card_reward_not_reached');
+        if (claimedIds.includes(rewardId)) throw new Error('card_reward_already_claimed');
+
+        const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id, claimedCardRewards: { $nin: [rewardId] } },
+            {
+                $addToSet: { claimedCardRewards: rewardId },
+                $inc: { balance: seriesDef.diamonds, lifetimeEarned: seriesDef.diamonds },
+                $set: { updatedAt: now },
+            },
+            { returnDocument: 'after' },
+        );
+        if (!updated) throw new Error('card_reward_already_claimed');
+        await appendLedger({
+            domainId: input.domainId,
+            uid: input.uid,
+            kind: 'milestone',
+            deltaBalance: seriesDef.diamonds,
+            deltaSeasonPoints: 0,
+            balanceAfter: updated.balance,
+            seasonPointsAfter: updated.seasonPoints,
+            seasonKey: updated.seasonKey,
+            title: `闪卡图鉴羁绊 · ${seriesDef.label}`,
+            detail: `集齐「${seriesDef.label}」全部 ${inCat.length} 张闪卡，奖励 +${seriesDef.diamonds} 紫钻`,
+            refId: `card_dex:${rewardId}`,
+            createdAt: now,
+        });
+        return {
+            rewardId,
+            kind: 'series',
+            title: seriesDef.label,
+            diamonds: seriesDef.diamonds,
+            balanceAfter: updated.balance,
+        };
+    }
+
+    const shopGoal = FLASHCARD_SHOP_GOALS.find((g) => g.id === rewardId);
+    if (!shopGoal) throw new Error('invalid_card_reward');
+    if (input.isStaff) throw new Error('staff_cannot_claim_shop');
+    if (config.cardShopLink?.enabled === false) throw new Error('card_shop_disabled');
+
+    const totalCardCount = DIAMOND_CARDS.length;
+    const ownedCardCount = DIAMOND_CARDS.filter((c) => ownedCardIds.has(c.id)).length;
+    const requiredCount = Math.min(shopGoal.requiredCount, totalCardCount);
+    if (ownedCardCount < requiredCount) throw new Error('card_reward_not_reached');
+    if (claimedIds.includes(rewardId)) throw new Error('card_reward_already_claimed');
+
+    const wantTierId = config.cardShopLink?.[shopGoal.configField] || shopGoal.defaultTierId;
+    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-3', name: '三档小礼', minPrice: 10, maxPrice: 30 };
+    const tier = shopTiers.find((t) => t.id === wantTierId) || fallbackTier;
+
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id, claimedCardRewards: { $nin: [rewardId] } },
+        {
+            $addToSet: { claimedCardRewards: rewardId },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+    if (!updated) throw new Error('card_reward_already_claimed');
+
+    const awardId = `${input.domainId}:diamond_dex:${rewardId}:${input.uid}`;
+    const expiresAt = new Date(now.getTime() + 60 * 24 * 60 * 60 * 1000);
+    const tierDisplayName = `${tier.name}（闪卡图鉴兑换）`;
+    await db.collection('dtoj_shop_awards' as any).updateOne(
+        { _id: awardId },
+        {
+            $setOnInsert: {
+                _id: awardId,
+                domainId: input.domainId,
+                month: getSeasonKey(now),
+                uid: input.uid,
+                uname: input.uname,
+                rank: 0,
+                rpDelta: 0,
+                tierId: tier.id,
+                tierName: tierDisplayName,
+                minPrice: tier.minPrice,
+                maxPrice: tier.maxPrice,
+                status: 'available',
+                expiresAt,
+                settledAt: now,
+                notifiedAt: now,
+            },
+        },
+        { upsert: true },
+    );
+
+    await appendLedger({
+        domainId: input.domainId,
+        uid: input.uid,
+        kind: 'milestone',
+        deltaBalance: 0,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: `闪卡图鉴兑换 · ${tierDisplayName}`,
+        detail: `点亮 ${ownedCardCount}/${totalCardCount} 张闪卡，已发放神秘商店「${tier.name}」领奖资格（60 天内有效）`,
+        refId: awardId,
+        createdAt: now,
+    });
+
+    try {
+        await MessageModel.send(
+            1,
+            input.uid,
+            `🎉 恭喜你集齐 ${ownedCardCount} 张闪卡，成功解锁 1 次神秘商店【${tier.name}（${tier.minPrice}~${tier.maxPrice}元档）】免费挑礼资格！\n请在 60 天内前往 [神秘商店](${shopUrl}) 挑选心仪礼物并提交申领。`,
+            MessageModel.FLAG_UNREAD,
+        );
+    } catch {
+        // 站内信失败不影响领奖资格生效
+    }
+
+    return {
+        rewardId,
+        kind: 'shop',
+        title: shopGoal.title,
+        diamonds: 0,
+        tierName: tier.name,
+        shopUrl,
+        balanceAfter: updated.balance,
     };
 }
 

@@ -43,11 +43,14 @@ import { registerDiamondSeasonJob } from './season';
 import {
     adjustUserDiamonds,
     awardFirstAcDiamond,
+    claimCardDexReward,
     claimMonthlyMilestone,
+    computeCardDexRewards,
     ensureDiamondIndexes,
     equipUserCosmetic,
     fulfillUserVoucher,
     getDiamondManageOverview,
+    getOrCreateAccount,
     getRecordDiamondDrop,
     getUserDiamondBadgesBatch,
     getUserDiamondSummary,
@@ -55,6 +58,7 @@ import {
     listUserInventory,
     listUserLedger,
     listUserVouchers,
+    loadAvailableShopTiers,
     loadDiamondConfig,
     requestVoucherRedeem,
     resolveDiamondManagerScope,
@@ -167,18 +171,21 @@ function buildHallUrls(handler: DtojPageHandler) {
         minesCashout: handler.url('dtoj_diamond_api_mines_cashout'),
         equip: handler.url('dtoj_diamond_api_equip'),
         claimMilestone: handler.url('dtoj_diamond_api_claim_milestone'),
+        claimCardReward: handler.url('dtoj_diamond_api_claim_card_reward'),
         voucherRedeem: handler.url('dtoj_diamond_api_voucher_redeem'),
         login: handler.url('user_login'),
     };
 }
 
 async function buildStudentHallPayload(domainId: string, uid: number) {
-    const [config, summary, inventory, userVouchers, ledgerDocs] = await Promise.all([
+    const [config, account, summary, inventory, userVouchers, ledgerDocs, shopTiers] = await Promise.all([
         loadDiamondConfig(domainId),
+        getOrCreateAccount(domainId, uid),
         getUserDiamondSummary(domainId, uid),
         listUserInventory(domainId, uid),
         listUserVouchers(domainId, uid, 50),
         listUserLedger(domainId, uid, 50),
+        loadAvailableShopTiers(domainId),
     ]);
 
     const invMap = new Map(inventory.map((d) => [d.itemId, d]));
@@ -248,10 +255,20 @@ async function buildStudentHallPayload(domainId: string, uid: number) {
             stock: t.stock,
         }));
 
+    const ownedCardIds = new Set(inventory.filter((d) => d.kind === 'card').map((d) => d.itemId));
+    const cardDexRewards = computeCardDexRewards(
+        domainId,
+        ownedCardIds,
+        Array.isArray(account.claimedCardRewards) ? account.claimedCardRewards : [],
+        config,
+        shopTiers,
+    );
+
     return {
         config,
         summary,
         catalog,
+        cardDexRewards,
         vouchers,
         ledger,
         activeVoucherTemplates,
@@ -327,6 +344,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
             minesMultipliers: MINES_MULTIPLIERS,
             duplicateRefund: DUPLICATE_REFUND,
             catalog: payload.catalog,
+            cardDexRewards: payload.cardDexRewards,
             vouchers: payload.vouchers,
             ledger: payload.ledger,
             activeVoucherTemplates: payload.activeVoucherTemplates,
@@ -347,6 +365,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
             minesMultipliers: MINES_MULTIPLIERS,
             duplicateRefund: DUPLICATE_REFUND,
             catalog: payload.catalog,
+            cardDexRewards: payload.cardDexRewards,
             vouchers: payload.vouchers,
             ledger: payload.ledger,
             activeVoucherTemplates: payload.activeVoucherTemplates,
@@ -501,6 +520,7 @@ class DtojDiamondSummaryHandler extends DtojPageHandler {
             minesMultipliers: MINES_MULTIPLIERS,
             duplicateRefund: DUPLICATE_REFUND,
             catalog: payload.catalog,
+            cardDexRewards: payload.cardDexRewards,
             vouchers: payload.vouchers,
             ledger: payload.ledger,
             activeVoucherTemplates: payload.activeVoucherTemplates,
@@ -667,6 +687,35 @@ class DtojDiamondClaimMilestoneHandler extends DtojPageHandler {
     }
 }
 
+/** POST /diamond/api/claim-card-reward — 领取闪卡系列羁绊紫钻或神秘商店实物领奖资格 */
+class DtojDiamondClaimCardRewardHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const rewardId = clip(body.rewardId, 48);
+        try {
+            const result = await claimCardDexReward({
+                domainId,
+                uid: Number(this.user._id),
+                uname: String(this.user.uname || `User#${this.user._id}`),
+                rewardId,
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'claim_failed';
+            const msgMap: Record<string, string> = {
+                invalid_card_reward: '无效的闪卡图鉴奖励',
+                card_reward_not_reached: '尚未达到对应闪卡收集数量',
+                card_reward_already_claimed: '该闪卡奖励已经领取过了',
+                card_shop_disabled: '管理员暂未开启闪卡兑换神秘商店礼物',
+                staff_cannot_claim_shop: '教职账号不参与实物奖品申领，仅可预览图鉴',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '领取失败' }, 400);
+        }
+    }
+}
+
 /** POST /diamond/api/voucher/redeem */
 class DtojDiamondVoucherRedeemHandler extends DtojPageHandler {
     async post() {
@@ -703,9 +752,10 @@ class DtojDiamondManageHandler extends DtojPageHandler {
         }
 
         const now = new Date();
-        const [config, overview] = await Promise.all([
+        const [config, overview, shopTiers] = await Promise.all([
             loadDiamondConfig(domainId),
             getDiamondManageOverview(domainId, scope, now),
+            loadAvailableShopTiers(domainId),
         ]);
 
         const nowMs = now.getTime();
@@ -755,6 +805,7 @@ class DtojDiamondManageHandler extends DtojPageHandler {
                     : '',
             },
             managedGroups,
+            shopTiers,
             overview,
             urls,
             flashSuccess: MANAGE_FLASH_OK[okKey] || '',
@@ -795,6 +846,11 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
                     basic: { min: Number(body.basicMin ?? 5), max: Number(body.basicMax ?? 10) },
                     medium: { min: Number(body.mediumMin ?? 7), max: Number(body.mediumMax ?? 13) },
                     hard: { min: Number(body.hardMin ?? 9), max: Number(body.hardMax ?? 16) },
+                },
+                cardShopLink: {
+                    enabled: body.cardShopEnabled === undefined ? true : parseBool(body.cardShopEnabled),
+                    tier18Id: clip(body.cardShopTier18, 40) || 'tier-3',
+                    tier26Id: clip(body.cardShopTier26, 40) || 'tier-2',
                 },
             });
             respondManage(this, true, 'config_saved', { config: updated });
@@ -1015,6 +1071,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_api_mines_cashout', '/diamond/api/mines/cashout', DtojDiamondMinesCashoutHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_equip', '/diamond/api/equip', DtojDiamondEquipHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_milestone', '/diamond/api/claim-milestone', DtojDiamondClaimMilestoneHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_claim_card_reward', '/diamond/api/claim-card-reward', DtojDiamondClaimCardRewardHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_voucher_redeem', '/diamond/api/voucher/redeem', DtojDiamondVoucherRedeemHandler, PRIV.PRIV_USER_PROFILE);
 
     // 管理台写操作 API（全部使用清晰独立子路径）

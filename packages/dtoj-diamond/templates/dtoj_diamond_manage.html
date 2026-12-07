@@ -455,6 +455,31 @@
               </label>
             </div>
 
+            <div style="padding:14px 16px;border-radius:12px;background:#faf5ff;border:1px solid #e9d5ff;display:flex;flex-direction:column;gap:12px;">
+              <label class="dtoj-dm-check">
+                <input type="checkbox" name="cardShopEnabled" value="1"{% if not config or not config.cardShopLink or config.cardShopLink.enabled != false %} checked{% endif %}>
+                <span>启用「闪卡图鉴联动神秘商店」（学生点亮满 18 / 26 张闪卡自动发放对应档位神秘商店领奖资格，每人每档限领 1 次）</span>
+              </label>
+              <div class="dtoj-dm-form-grid dtoj-dm-form-grid--2">
+                <label class="dtoj-dm-field">
+                  点亮 18 张闪卡 · 解锁神秘商店档位
+                  <select name="cardShopTier18" class="dtoj-dm-select">
+                    {% for t in shopTiers %}
+                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier18Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-3') %} selected{% endif %}>{{ t.name }}（{{ t.minPrice }}~{{ t.maxPrice }}元档）</option>
+                    {% endfor %}
+                  </select>
+                </label>
+                <label class="dtoj-dm-field">
+                  集齐 26 张全图鉴 · 解锁神秘商店档位
+                  <select name="cardShopTier26" class="dtoj-dm-select">
+                    {% for t in shopTiers %}
+                    <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier26Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-2') %} selected{% endif %}>{{ t.name }}（{{ t.minPrice }}~{{ t.maxPrice }}元档）</option>
+                    {% endfor %}
+                  </select>
+                </label>
+              </div>
+            </div>
+
             <div class="dtoj-dm-quick-row">
               <button type="submit" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-config-submit">保存全局配置</button>
             </div>
@@ -943,6 +968,9 @@
         hardMax: hardMax,
         critPercent: Number(fd.get('critPercent') || 10),
         dailyGameLimit: Math.floor(Number(fd.get('dailyGameLimit') || 10)),
+        cardShopEnabled: Boolean(fd.get('cardShopEnabled')),
+        cardShopTier18: String(fd.get('cardShopTier18') || 'tier-3'),
+        cardShopTier26: String(fd.get('cardShopTier26') || 'tier-2'),
       }).then(function () {
         showToast('全局紫钻参数配置已保存！', 'ok');
         btn.disabled = false;

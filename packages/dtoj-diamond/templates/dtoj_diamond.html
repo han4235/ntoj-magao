@@ -139,7 +139,7 @@
           <div class="dtoj-dm-section-head">
             <div>
               <h2 class="dtoj-dm-section-title">🗺️ 月度 7 段升级之路</h2>
-              <p class="dtoj-dm-section-sub">单月认真刷约 65 道新题即可冲刺「最强王者」；跨大段自动发放晋级礼盒，钻石及以上下月享白银 50 分软继承！</p>
+              <p class="dtoj-dm-section-sub"><strong>每首 AC 掉落 1 紫钻 = +1 赛季分</strong>（花钻玩游戏绝不掉段，游戏返钻不涨段位分）；单月认真刷约 65 道新题即可冲刺「最强王者」，钻石及以上下月享白银 50 分软继承！</p>
             </div>
             <span class="dtoj-dm-phase2-badge">每大段含 III / II / I 小阶 · 王者每 +60 分加 1 星</span>
           </div>
@@ -233,7 +233,7 @@
             <div class="dtoj-dm-section-head">
               <div>
                 <h2 class="dtoj-dm-section-title">🃏 算法 &amp; 编程萌宠闪卡图鉴</h2>
-                <p class="dtoj-dm-section-sub">收录 C++ / Python / Scratch / 经典算法主题原创 SVG 闪卡，重复获得自动折算返还紫钻（N+5 / R+10 / SR+20 / SSR+40）。</p>
+                <p class="dtoj-dm-section-sub">收录 26 张原创编程主题闪卡：集齐主题系列领紫钻礼盒，点亮 18 / 26 张直接解锁<strong>神秘商店真实实物挑礼资格</strong>！重复获得自动折算返钻（N+5 / R+10 / SR+20 / SSR+40）。</p>
               </div>
               <div class="dtoj-dm-subtabs" style="margin-bottom:0;" id="dm-card-rarity-filters">
                 <button type="button" class="dtoj-dm-pill-btn is-active js-dm-card-filter" data-rarity="ALL">全部</button>
@@ -245,11 +245,13 @@
             </div>
 
             <div class="dtoj-dm-dex-bar">
-              <strong style="font-size:14px;color:var(--dm-purple-deep);" id="dm-dex-progress-text">已收集 0 / 24（0%）</strong>
+              <strong style="font-size:14px;color:var(--dm-purple-deep);" id="dm-dex-progress-text">已收集 0 / 26（0%）</strong>
               <div class="dtoj-dm-dex-bar__track">
                 <div class="dtoj-dm-dex-bar__fill" id="dm-dex-progress-fill" style="width:0%;"></div>
               </div>
             </div>
+
+            <div id="dm-card-rewards-panel" style="margin-bottom:16px;display:flex;flex-direction:column;gap:12px;"></div>
 
             <div class="dtoj-dm-item-grid" id="dm-cards-grid"></div>
           </section>
@@ -357,6 +359,7 @@
     minesCashout: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/cashout',
     equip: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/equip',
     claimMilestone: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-milestone',
+    claimCardReward: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-card-reward',
     voucherRedeem: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/voucher/redeem',
   };
 
@@ -833,6 +836,52 @@
         : ('已收集 ' + ownedCards + ' / ' + total + '（' + pct + '%）');
     }
     if ($('#dm-dex-progress-fill')) $('#dm-dex-progress-fill').style.width = pct + '%';
+
+    var rewardsPanel = $('#dm-card-rewards-panel');
+    var dexRewards = state.data && state.data.cardDexRewards ? state.data.cardDexRewards : null;
+    if (rewardsPanel) {
+      if (!dexRewards) {
+        rewardsPanel.innerHTML = '';
+      } else {
+        var shopUrl = dexRewards.shopUrl || '/coin/shop';
+        var shopCardsHtml = (dexRewards.shopGoals || []).filter(function (g) { return g.enabled; }).map(function (g) {
+          var act = '';
+          if (!LOGGED_IN) {
+            act = '<span style="font-size:12px;color:var(--dm-muted);">登录后可领取</span>';
+          } else if (g.claimed) {
+            act = '<a class="dtoj-dm-btn dtoj-dm-btn--emerald dtoj-dm-btn--sm" href="' + escapeHtml(shopUrl) + '">✅ 已发放 · 去神秘商店挑礼 →</a>';
+          } else if (IS_STAFF) {
+            act = '<span style="font-size:12px;color:#7c3aed;font-weight:700;">教职预览（学生点亮满 ' + g.requiredCount + ' 张可领）</span>';
+          } else if (g.eligible) {
+            act = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-claim-card-reward" data-reward-id="' + escapeHtml(g.id) + '">🎁 领取神秘商店资格</button>';
+          } else {
+            act = '<span style="font-size:12px;color:var(--dm-muted);font-weight:700;">进度 ' + g.ownedCount + ' / ' + g.requiredCount + '（差 ' + Math.max(0, g.requiredCount - g.ownedCount) + ' 张）</span>';
+          }
+          return '<div style="flex:1 1 280px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;border-radius:14px;background:linear-gradient(135deg,#faf5ff,#fffbeb);border:1px solid ' + (g.eligible ? '#9333ea' : '#e9d5ff') + ';">'
+            + '<div style="min-width:0;">'
+            + '<div style="font-size:13.5px;font-weight:800;color:#4c1d95;">🎁 ' + escapeHtml(g.title) + ' <span style="font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#fef3c7;color:#92400e;margin-left:4px;">' + escapeHtml(g.tierName) + ' · ' + escapeHtml(g.priceLabel) + '</span></div>'
+            + '<div style="font-size:12px;color:var(--dm-muted);margin-top:3px;">' + escapeHtml(g.subtitle) + '</div>'
+            + '</div>'
+            + '<div>' + act + '</div>'
+            + '</div>';
+        }).join('');
+
+        var seriesHtml = (dexRewards.series || []).map(function (sr) {
+          var badge = sr.claimed
+            ? '<span style="font-size:11px;font-weight:800;color:#059669;">✓ 已领 +' + sr.diamonds + '钻</span>'
+            : (sr.eligible
+              ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-claim-card-reward" data-reward-id="' + escapeHtml(sr.id) + '" style="height:26px;padding:0 10px;font-size:11.5px;">领 +' + sr.diamonds + ' 钻</button>'
+              : '<span style="font-size:11.5px;color:var(--dm-muted);font-weight:700;">' + sr.owned + '/' + sr.total + ' · 奖+' + sr.diamonds + '钻</span>');
+          return '<div style="flex:1 1 180px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:11px;background:#f8fafc;border:1px solid ' + (sr.eligible ? '#a855f7' : '#e2e8f0') + ';">'
+            + '<span style="font-size:12.5px;font-weight:800;color:var(--dm-ink);">' + escapeHtml(sr.label) + '</span>'
+            + badge
+            + '</div>';
+        }).join('');
+
+        rewardsPanel.innerHTML = (shopCardsHtml ? ('<div style="display:flex;gap:10px;flex-wrap:wrap;">' + shopCardsHtml + '</div>') : '')
+          + (seriesHtml ? ('<div style="display:flex;gap:8px;flex-wrap:wrap;">' + seriesHtml + '</div>') : '');
+      }
+    }
 
     var grid = $('#dm-cards-grid');
     if (!grid) return;
@@ -1531,6 +1580,29 @@
       renderCards(state.data.summary || null, state.data.catalog || {});
     });
   });
+
+  // 闪卡图鉴奖励领取（系列紫钻 / 神秘商店领奖资格）
+  if ($('#dm-card-rewards-panel')) {
+    $('#dm-card-rewards-panel').addEventListener('click', function (e) {
+      var btn = e.target.closest('.js-dm-claim-card-reward');
+      if (!btn || btn.disabled) return;
+      var rid = btn.getAttribute('data-reward-id') || '';
+      if (!rid) return;
+      btn.disabled = true;
+      apiPost(URLS.claimCardReward, { rewardId: rid }).then(function (res) {
+        if (res.kind === 'shop') {
+          showToast('🎉 已发放神秘商店「' + (res.tierName || '专属档位') + '」领奖资格！快去神秘商店挑礼物吧！', 'ok');
+        } else {
+          showToast('🎉 集齐「' + (res.title || '闪卡系列') + '」，获得 +' + (res.diamonds || 0) + ' 紫钻！', 'ok');
+        }
+        refreshSummary(false);
+        try { window.dispatchEvent(new CustomEvent('dtoj:diamond-updated')); } catch (err) {}
+      }).catch(function (err) {
+        showToast(err.message || '领取失败', 'err');
+        btn.disabled = false;
+      });
+    });
+  }
 
   // 特权券核销弹窗
   var vModal = $('#dm-voucher-modal');

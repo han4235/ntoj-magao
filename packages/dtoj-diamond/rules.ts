@@ -391,6 +391,12 @@ export interface DiamondVoucherTemplate {
     dropWeight: number;
 }
 
+export interface CardShopLinkConfig {
+    enabled: boolean;
+    tier18Id: string;
+    tier26Id: string;
+}
+
 export interface DiamondConfig {
     enabled: boolean;
     dailyGameLimit: number;
@@ -400,10 +406,53 @@ export interface DiamondConfig {
         medium: DiamondDropRange;
         hard: DiamondDropRange;
     };
+    cardShopLink: CardShopLinkConfig;
     globalFocusLock: DiamondFocusLock;
     groupFocusLocks: Record<string, DiamondFocusLock>;
     voucherTemplates: DiamondVoucherTemplate[];
 }
+
+export interface FlashcardSeriesRewardDef {
+    id: string;
+    category: 'cpp' | 'python' | 'scratch' | 'algo';
+    label: string;
+    diamonds: number;
+}
+
+export const FLASHCARD_SERIES_REWARDS: readonly FlashcardSeriesRewardDef[] = [
+    { id: 'series_cpp', category: 'cpp', label: 'C++ 系列全集', diamonds: 50 },
+    { id: 'series_python', category: 'python', label: 'Python 系列全集', diamonds: 50 },
+    { id: 'series_scratch', category: 'scratch', label: 'Scratch 系列全集', diamonds: 50 },
+    { id: 'series_algo', category: 'algo', label: '经典算法系列全集', diamonds: 60 },
+];
+
+export interface FlashcardShopGoalDef {
+    id: 'card_shop_18' | 'card_shop_26';
+    requiredCount: number;
+    title: string;
+    subtitle: string;
+    configField: 'tier18Id' | 'tier26Id';
+    defaultTierId: string;
+}
+
+export const FLASHCARD_SHOP_GOALS: readonly FlashcardShopGoalDef[] = [
+    {
+        id: 'card_shop_18',
+        requiredCount: 18,
+        title: '闪卡达人 · 神秘商店三档小礼',
+        subtitle: '累计点亮 18 张闪卡，免费解锁 1 次神秘商店挑礼资格',
+        configField: 'tier18Id',
+        defaultTierId: 'tier-3',
+    },
+    {
+        id: 'card_shop_26',
+        requiredCount: 26,
+        title: '全图鉴大师 · 神秘商店二档好礼',
+        subtitle: '集齐全部 26 张闪卡，免费解锁 1 次神秘商店进阶挑礼资格',
+        configField: 'tier26Id',
+        defaultTierId: 'tier-2',
+    },
+];
 
 export interface FocusLockStatus {
     locked: boolean;
@@ -885,6 +934,11 @@ export function getDefaultDiamondConfig(): DiamondConfig {
             medium: { min: 7, max: 13 },
             hard: { min: 9, max: 16 },
         },
+        cardShopLink: {
+            enabled: true,
+            tier18Id: 'tier-3',
+            tier26Id: 'tier-2',
+        },
         globalFocusLock: emptyFocusLock(),
         groupFocusLocks: {},
         voucherTemplates: [],
@@ -990,6 +1044,11 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
         seenIds.add(tpl.id);
         voucherTemplates.push(tpl);
     }
+    const rawCardShop = (obj.cardShopLink && typeof obj.cardShopLink === 'object')
+        ? obj.cardShopLink as Record<string, unknown>
+        : {};
+    const tier18Id = String(rawCardShop.tier18Id ?? def.cardShopLink.tier18Id).trim().slice(0, 40) || def.cardShopLink.tier18Id;
+    const tier26Id = String(rawCardShop.tier26Id ?? def.cardShopLink.tier26Id).trim().slice(0, 40) || def.cardShopLink.tier26Id;
     return {
         enabled: obj.enabled !== false,
         dailyGameLimit,
@@ -998,6 +1057,11 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
             basic: normalizeRange(rawRanges.basic, def.dropRanges.basic),
             medium: normalizeRange(rawRanges.medium, def.dropRanges.medium),
             hard: normalizeRange(rawRanges.hard, def.dropRanges.hard),
+        },
+        cardShopLink: {
+            enabled: rawCardShop.enabled !== false,
+            tier18Id,
+            tier26Id,
         },
         globalFocusLock: normalizeFocusLock(obj.globalFocusLock),
         groupFocusLocks,

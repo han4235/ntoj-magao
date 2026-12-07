@@ -167,6 +167,9 @@
         {% for creator in creatorOptions %}<option value="{{ creator }}">{{ creator }}</option>{% endfor %}
       </select>
       {% endif %}
+      {% if isDomainAdmin %}
+      <a class="rounded button" href="{{ url('domain_group') }}">批量导入/导出</a>
+      {% endif %}
       <button type="button" class="rounded primary button" id="dtoj-group-create-open">＋ 新建小组</button>
     </div>
   </div>

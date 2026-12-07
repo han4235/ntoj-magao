@@ -72,30 +72,24 @@
     display: inline-flex !important;
     flex-direction: row !important;
     align-items: center !important;
-    gap: 6px !important;
+    gap: 8px !important;
     flex-wrap: nowrap !important;
     margin: 0 !important;
   }
   .dtoj-domain-main .dtoj-groups__track-select {
     display: inline-block !important;
-    width: 112px !important;
-    height: 34px !important;
-    min-height: 34px !important;
+    width: 118px !important;
+    height: 36px !important;
+    min-height: 36px !important;
     margin: 0 !important;
-    padding: 0 24px 0 10px !important;
+    padding: 0 26px 0 12px !important;
     border: 1px solid var(--line) !important;
-    border-radius: 8px !important;
+    border-radius: 10px !important;
     background-color: #fff !important;
     font: inherit;
-    font-size: 12px !important;
-  }
-  .dtoj-domain-main .dtoj-groups__track-form .button.rounded {
-    height: 34px !important;
-    min-height: 34px !important;
-    margin: 0 !important;
-    padding: 0 12px !important;
-    font-size: 12px !important;
-    white-space: nowrap !important;
+    font-size: 13px !important;
+    line-height: 34px !important;
+    box-sizing: border-box !important;
   }
   .dtoj-groups__members {
     margin: 8px 0 0;
@@ -105,7 +99,21 @@
     overflow-wrap: anywhere;
   }
   .dtoj-groups__acts { display: flex; align-items: center; gap: 8px; flex: none; }
-  .dtoj-groups__acts form { display: block; margin: 0; }
+  .dtoj-groups__acts form { display: inline-flex !important; align-items: center !important; margin: 0 !important; }
+  .dtoj-domain-main .dtoj-groups__acts .button.rounded {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin: 0 !important;
+    padding: 0 14px !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    line-height: 1 !important;
+    white-space: nowrap !important;
+    box-sizing: border-box !important;
+  }
   /* 删除要比「编辑组员」轻一档：无边框、常态灰字，悬停才转失败色。
      两个同级描边按钮并排，误点删除的概率会明显变高。
      悬停色取 DESIGN.md 的 fail-ink / fail-wash。 */

@@ -3982,21 +3982,20 @@ class DtojDomainTracksHandler extends DtojDataHandler {
         await this.renderTracksPage(domainId, { page, role, track, q });
     }
 
-    async post(domainId: string) {
+    @param('uid', Types.PositiveInt)
+    @param('tracks', Types.String, true)
+    async postSetOne(domainId: string, uid: number, tracks = '') {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const saved = await setUserSubjectTracks(domainId, this.user, uid, tracks);
+        await OplogModel.log(this, 'dtoj.domain.setUserTracks', { domainId, uid, tracks: saved });
+        this.response.type = 'application/json';
+        this.response.body = { ok: true, tracks: saved };
+    }
+
+    @param('uids', Types.NumericArray, true)
+    async postBatch(domainId: string, uids: number[] = []) {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         const body = (this.request.body || {}) as Record<string, any>;
-        const operation = String(body.operation || '');
-        if (operation === 'set_one') {
-            const uid = Number(body.uid);
-            if (!Number.isSafeInteger(uid) || uid <= 0) throw new ValidationError('uid');
-            const saved = await setUserSubjectTracks(domainId, this.user, uid, body.tracks);
-            await OplogModel.log(this, 'dtoj.domain.setUserTracks', { domainId, uid, tracks: saved });
-            this.response.type = 'application/json';
-            this.response.body = { ok: true, tracks: saved };
-            return;
-        }
-        const rawUids = Array.isArray(body.uids) ? body.uids : (body.uids !== undefined ? [body.uids] : []);
-        const uids = rawUids.map((v: any) => Number(v)).filter((n: number) => Number.isSafeInteger(n) && n > 0);
         const rawMode = String(body.mode || 'replace');
         const mode: 'replace' | 'add' | 'remove' = rawMode === 'add' || rawMode === 'remove' ? rawMode : 'replace';
         const tracks = normalizeSubjectTracks(body.tracks);

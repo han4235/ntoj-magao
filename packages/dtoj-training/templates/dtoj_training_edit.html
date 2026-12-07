@@ -290,9 +290,9 @@
             <label>标题<input name="title" value="{{ title }}"></label>
             <label>编程语言
               <select name="language">
-                <option value="cpp"{% if language == 'cpp' %} selected{% endif %}>C++</option>
-                <option value="python"{% if language == 'python' %} selected{% endif %}>Python</option>
-                <option value="scratch"{% if language == 'scratch' %} selected{% endif %}>Scratch</option>
+                {% if not allowedTracks or 'cpp' in allowedTracks %}<option value="cpp"{% if language == 'cpp' %} selected{% endif %}>C++</option>{% endif %}
+                {% if not allowedTracks or 'python' in allowedTracks %}<option value="python"{% if language == 'python' %} selected{% endif %}>Python</option>{% endif %}
+                {% if not allowedTracks or 'scratch' in allowedTracks %}<option value="scratch"{% if language == 'scratch' %} selected{% endif %}>Scratch</option>{% endif %}
               </select>
             </label>
             <label data-cpp-task{% if language != 'cpp' %} hidden{% endif %}>题目类型

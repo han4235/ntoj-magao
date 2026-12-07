@@ -1055,17 +1055,25 @@
         <div>
           <h1>{{ trainingTitle }}</h1>
           <p>{{ trainingDescription }}</p>
+          {% if not noTrackAccess %}
           <nav class="dtoj-training-languages" aria-label="训练语言">
-            <a href="{{ cppTrainingUrl }}"{% if language == 'cpp' %} class="is-on" aria-current="page"{% endif %}>C++训练</a>
-            <a href="{{ pythonTrainingUrl }}"{% if language == 'python' %} class="is-on" aria-current="page"{% endif %}>Python训练</a>
-            <a href="{{ scratchTrainingUrl }}"{% if language == 'scratch' %} class="is-on" aria-current="page"{% endif %}>Scratch训练</a>
+            {% if not allowedTracks or 'cpp' in allowedTracks %}<a href="{{ cppTrainingUrl }}"{% if language == 'cpp' %} class="is-on" aria-current="page"{% endif %}>C++训练</a>{% endif %}
+            {% if not allowedTracks or 'python' in allowedTracks %}<a href="{{ pythonTrainingUrl }}"{% if language == 'python' %} class="is-on" aria-current="page"{% endif %}>Python训练</a>{% endif %}
+            {% if not allowedTracks or 'scratch' in allowedTracks %}<a href="{{ scratchTrainingUrl }}"{% if language == 'scratch' %} class="is-on" aria-current="page"{% endif %}>Scratch训练</a>{% endif %}
           </nav>
+          {% endif %}
         </div>
-        {% if canCreate or canSeedCurriculum or canReview %}<div class="dtoj-train-head-actions">
+        {% if not noTrackAccess and (canCreate or canSeedCurriculum or canReview) %}<div class="dtoj-train-head-actions">
           {% if language == 'scratch' and canReview %}<a class="dtoj-train-secondary" href="{{ reviewUrl }}">待审核作品</a>{% endif %}
           {% if language == 'scratch' and (canCreate or canSeedCurriculum) %}<a class="dtoj-train-new" href="{{ url('dtoj_scratch_course_create') }}">新建计划</a>{% elif canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建计划</a>{% endif %}
         </div>{% endif %}
       </header>
+      {% if noTrackAccess %}
+      <section class="dtoj-sheet dtoj-sheet-pad" style="text-align:center;padding:48px 24px;">
+        <h2 style="margin:0 0 10px;font-size:20px;color:#0f172a;">暂未开通学科权限</h2>
+        <p style="margin:0;color:#64748b;font-size:14px;">你的账号尚未分配 C++ / Python / Scratch 学科权限，请联系任课老师或管理员为你开通对应的训练计划。</p>
+      </section>
+      {% else %}
       {% if curriculumNotice %}<p class="dtoj-train-empty-note" role="status">{{ curriculumNotice }}</p>{% endif %}
       {% if lastProblem %}
       <a class="dtoj-train-resume" href="{{ url('problem_detail', pid=lastProblem.pid) }}">
@@ -1704,6 +1712,7 @@
           });
         }());
       </script>
+      {% endif %}
     </div>
   </div>
 </div>

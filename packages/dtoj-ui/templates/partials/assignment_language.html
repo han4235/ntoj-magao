@@ -1,6 +1,6 @@
 <select class="select" name="assignmentLanguage" required>
   <option value="">请选择所属训练语言</option>
-  <option value="cpp"{% if assignmentLanguage == 'cpp' %} selected{% endif %}>C++</option>
-  <option value="python"{% if assignmentLanguage == 'python' %} selected{% endif %}>Python</option>
-  <option value="scratch"{% if assignmentLanguage == 'scratch' %} selected{% endif %}>Scratch</option>
+  {% if not allowedTracks or 'cpp' in allowedTracks %}<option value="cpp"{% if assignmentLanguage == 'cpp' or (not assignmentLanguage and allowedTracks and allowedTracks.length == 1 and allowedTracks[0] == 'cpp') %} selected{% endif %}>C++</option>{% endif %}
+  {% if not allowedTracks or 'python' in allowedTracks %}<option value="python"{% if assignmentLanguage == 'python' or (not assignmentLanguage and allowedTracks and allowedTracks.length == 1 and allowedTracks[0] == 'python') %} selected{% endif %}>Python</option>{% endif %}
+  {% if not allowedTracks or 'scratch' in allowedTracks %}<option value="scratch"{% if assignmentLanguage == 'scratch' or (not assignmentLanguage and allowedTracks and allowedTracks.length == 1 and allowedTracks[0] == 'scratch') %} selected{% endif %}>Scratch</option>{% endif %}
 </select>

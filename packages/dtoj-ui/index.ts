@@ -125,6 +125,25 @@ import {
     managesAllGroups, memberNames, myGroupNames, ownsGroup,
 } from './userGroups';
 import {
+    appendTrackToUsers,
+    assertSubjectTrackAccess,
+    batchSetUserSubjectTracks,
+    canAccessSubjectTrack,
+    getAllowedSubjectTracks,
+    getGroupSubjectTrack,
+    getGroupSubjectTrackMap,
+    getUserSubjectTracks,
+    getUserSubjectTracksMap,
+    isSubjectTrackAdmin,
+    normalizeSubjectTrack,
+    normalizeSubjectTracks,
+    setGroupSubjectTrack,
+    setUserSubjectTracks,
+    SUBJECT_TRACK_LABELS,
+    SUBJECT_TRACKS,
+    type SubjectTrack,
+} from './subjectTracks';
+import {
     CreateStudentsResult, createStudents, initStudentPasswords, listStudents, setStudentNote,
     studentNotesForUsers,
     STUDENT_DEFAULT_PASSWORD, studentRoleName,
@@ -142,6 +161,33 @@ export { buildRatingView, getProblemRatingSummaries } from './problemRating';
 export { latestSolvedProblem, recommendProblems } from './problemRecommend';
 export { logRecoClick, logRecoImpressions, recoAffinity } from './recoFeedback';
 export { aiServerUrl } from './aiServer';
+export {
+    appendSubjectTracks,
+    appendTrackToUsers,
+    applyBatchTracksWithinScope,
+    assertSubjectTrackAccess,
+    batchSetUserSubjectTracks,
+    canAccessSubjectTrack,
+    firstAllowedSubjectTrack,
+    getAllowedSubjectTracks,
+    getGroupSubjectTrack,
+    getGroupSubjectTrackMap,
+    getUserSubjectTracks,
+    getUserSubjectTracksMap,
+    isSubjectTrackAdmin,
+    mergeTracksWithinScope,
+    normalizeSubjectTrack,
+    normalizeSubjectTracks,
+    resolveAllowedTracks,
+    setGroupSubjectTrack,
+    setUserSubjectTracks,
+    SUBJECT_TRACK_LABELS,
+    SUBJECT_TRACK_TRAINING_LABELS,
+    SUBJECT_TRACKS,
+    subjectTrackTrainingRoute,
+    type SubjectTrack,
+    type SubjectTrackActor,
+} from './subjectTracks';
 
 /** 交过题的作业不给撤认领，见 DtojHomeworkUnclaimHandler 与 hasHomeworkSubmission。 */
 export const HomeworkSubmittedError = Err(
@@ -3443,6 +3489,7 @@ class DtojProblemAddHomeworkHandler extends DtojDataHandler {
         );
         const language = await homeworkProblemCourseLanguage(this, domainId, trid, pdoc.docId)
             || requireAssignmentLanguage(requestedLanguage);
+        await assertSubjectTrackAccess(domainId, this.user, language);
         const beginAt = new Date();
         const penaltySince = addOneMonth(beginAt);
         const createdQuestionDocIds: number[] = [];
@@ -3649,9 +3696,11 @@ class DtojGroupHandler extends DtojDataHandler {
     // DomainUserGroupHandler 那样从 args 里取，别写成 get(domainId: string)。
     async get({ domainId }: { domainId: string }) {
         requireGroupManager(this);
-        const [groups, members] = await Promise.all([
+        const [groups, members, groupTrackMap, operatorTracks] = await Promise.all([
             manageableGroups(domainId, this.user),
             addableGroupMembers(domainId),
+            getGroupSubjectTrackMap(domainId),
+            getAllowedSubjectTracks(domainId, this.user),
         ]);
         const usage = await groupUsageCounts(domainId, groups.map((gdoc) => gdoc.name));
         const creators = await groupCreators(domainId, groups);
@@ -3660,6 +3709,7 @@ class DtojGroupHandler extends DtojDataHandler {
         for (const gdoc of groups) for (const uid of gdoc.uids || []) uids.add(uid);
         const creatorOptions = [...new Set(groups.map((gdoc) => creators[gdoc.name]))]
             .sort((a, b) => a.localeCompare(b, 'zh-Hans-CN'));
+        const synced = Number(queryOf(this, 'synced') || 0);
         this.view('dtoj_domain_group', {
             groups: groups.map((gdoc) => ({
                 name: gdoc.name,
@@ -3668,11 +3718,16 @@ class DtojGroupHandler extends DtojDataHandler {
                 creator: creators[gdoc.name],
                 uids: [...(gdoc.uids || [])],
                 used: usage[gdoc.name] || 0,
+                track: groupTrackMap[gdoc.name] || '',
+                trackLabel: groupTrackMap[gdoc.name] ? SUBJECT_TRACK_LABELS[groupTrackMap[gdoc.name]] : '',
             })),
             creatorOptions,
             members,
             names: await memberNames(domainId, [...uids]),
             canManageAll: managesAllGroups(this.user),
+            operatorTracks,
+            trackLabels: SUBJECT_TRACK_LABELS,
+            syncedCount: Number.isFinite(synced) && synced > 0 ? synced : 0,
         });
     }
 }
@@ -3680,16 +3735,46 @@ class DtojGroupHandler extends DtojDataHandler {
 /** 建组。组名不可重复、建完不可改；owner 记成建组人。 */
 class DtojGroupCreateHandler extends DtojDataHandler {
     @param('name', Types.Name)
-    async post(domainId: string, name: string) {
+    @param('track', Types.String, true)
+    async post(domainId: string, name: string, track = '') {
         requireGroupManager(this);
         const want = (name || '').trim();
         // 纯数字的组名要挡掉：UserModel.listGroup 会给每个 uid 补一条同名合成组，
         // 建一个叫「16」的组，assign 里的「16」就分不清是人还是组了
         if (Number.isSafeInteger(+want)) throw new ValidationError('name');
+        const normalizedTrack = normalizeSubjectTrack(track);
+        if (normalizedTrack) {
+            await assertSubjectTrackAccess(domainId, this.user, normalizedTrack);
+        }
         if (!await UserModel.createGroup(domainId, want, this.user._id)) {
             throw new ValidationError('name', null, `已经有一个叫「${want}」的小组了，换个名字`);
         }
+        if (normalizedTrack) {
+            await setGroupSubjectTrack(domainId, want, normalizedTrack);
+        }
         this.response.redirect = this.url('dtoj_group');
+    }
+}
+
+/** 修改班级默认学科，并可选一键追加下发给当前全班成员。 */
+class DtojGroupTrackHandler extends DtojDataHandler {
+    @param('name', Types.Name)
+    @param('track', Types.String, true)
+    @param('syncMembers', Types.String, true)
+    async post(domainId: string, name: string, track = '', syncMembers = '') {
+        const gdoc = await requireMyGroup(this, domainId, name);
+        const normalizedTrack = normalizeSubjectTrack(track);
+        if (normalizedTrack) {
+            await assertSubjectTrackAccess(domainId, this.user, normalizedTrack);
+        }
+        await setGroupSubjectTrack(domainId, gdoc.name, normalizedTrack || '');
+        let synced = 0;
+        if (normalizedTrack && (syncMembers === '1' || syncMembers === 'on' || syncMembers === 'true')) {
+            synced = await appendTrackToUsers(domainId, gdoc.uids || [], normalizedTrack);
+        }
+        this.response.redirect = synced
+            ? this.url('dtoj_group', { query: { synced: String(synced) } })
+            : this.url('dtoj_group');
     }
 }
 
@@ -3704,14 +3789,24 @@ class DtojGroupMembersHandler extends DtojDataHandler {
         // 名单外的老组员原样留着，这次只是改不动他们 —— 老师一保存就把老数据抹掉更糟
         const want = new Set([...current].filter((uid) => !allowed.has(uid)));
         for (const uid of uids) if (allowed.has(uid)) want.add(uid);
+        const addedUids = [...want].filter((uid) => !current.has(uid));
+        const removedUids = [...current].filter((uid) => !want.has(uid));
         // 按人做原子的增删，不整表覆盖。学生自助加入和老师保存名单赶在一起时，
         // 覆盖式写入会把对方刚加的人抹掉，逐人增删不会
         await Promise.all([
-            ...[...want].filter((uid) => !current.has(uid))
-                .map((uid) => UserModel.addGroupUser(domainId, gdoc.name, uid)),
-            ...[...current].filter((uid) => !want.has(uid))
-                .map((uid) => UserModel.removeGroupUser(domainId, gdoc.name, uid)),
+            ...addedUids.map((uid) => UserModel.addGroupUser(domainId, gdoc.name, uid)),
+            ...removedUids.map((uid) => UserModel.removeGroupUser(domainId, gdoc.name, uid)),
         ]);
+        // 拉学生进带默认学科的班级时，自动为其追加该学科（移出班不收回，避免误伤升班/转班学生）
+        if (addedUids.length) {
+            const groupTrack = await getGroupSubjectTrack(domainId, gdoc.name);
+            if (groupTrack) {
+                const operatorAllowed = await getAllowedSubjectTracks(domainId, this.user);
+                if (canAccessSubjectTrack(operatorAllowed, groupTrack)) {
+                    await appendTrackToUsers(domainId, addedUids, groupTrack);
+                }
+            }
+        }
         this.response.redirect = this.url('dtoj_group');
     }
 }
@@ -3743,8 +3838,9 @@ class DtojDomainUserHandler extends DtojDataHandler {
     @query('page', Types.PositiveInt, true)
     @query('q', Types.Content, true)
     @query('find', Types.Int, true)
-    async get(domainId: string, page = 1, q = '', find?: number) {
-        await this.renderPage(domainId, { page, q, find });
+    @query('track', Types.String, true)
+    async get(domainId: string, page = 1, q = '', find?: number, track = '') {
+        await this.renderPage(domainId, { page, q, find, track });
     }
 
     @param('usernames', Types.Content)
@@ -3753,6 +3849,19 @@ class DtojDomainUserHandler extends DtojDataHandler {
         const names = usernames.split(/[\s,，、;；]+/).filter(Boolean);
         if (!names.length) throw new ValidationError('usernames');
         const result = await createStudents(domainId, names, this.request.ip);
+        const requestedTracks = normalizeSubjectTracks(this.request.body?.tracks);
+        if (requestedTracks.length) {
+            const targetUnames = [...result.created, ...result.linked];
+            const uids: number[] = [];
+            for (const uname of targetUnames) {
+                // eslint-disable-next-line no-await-in-loop
+                const udoc = await UserModel.getByUname('system', uname);
+                if (udoc?._id) uids.push(udoc._id);
+            }
+            if (uids.length) {
+                await batchSetUserSubjectTracks(domainId, this.user, uids, requestedTracks, 'add');
+            }
+        }
         await OplogModel.log(this, 'dtoj.domain.createStudents', {
             domainId, created: result.created, linked: result.linked, failed: result.failed.map((i) => i.uname),
         });
@@ -3766,6 +3875,26 @@ class DtojDomainUserHandler extends DtojDataHandler {
         await this.renderPage(domainId, { page: 1, initDone: done.length });
     }
 
+    @param('uids', Types.NumericArray, true)
+    async postSetTracks(domainId: string, uids: number[] = []) {
+        const students = await listStudents(domainId);
+        const studentSet = new Set(students.map((s) => s.uid));
+        const targets = uids.filter((uid) => studentSet.has(uid));
+        const rawMode = String(this.request.body?.mode || 'add');
+        const mode: 'replace' | 'add' | 'remove' = rawMode === 'replace' || rawMode === 'remove' ? rawMode : 'add';
+        const requestedTracks = normalizeSubjectTracks(this.request.body?.tracks);
+        const tracksDone = await batchSetUserSubjectTracks(domainId, this.user, targets, requestedTracks, mode);
+        await OplogModel.log(this, 'dtoj.domain.batchStudentTracks', {
+            domainId, uids: targets, mode, tracks: requestedTracks, updated: tracksDone,
+        });
+        await this.renderPage(domainId, {
+            page: Number(this.request.body?.page) || 1,
+            q: String(this.request.body?.q || ''),
+            track: String(this.request.body?.trackFilter || ''),
+            tracksDone,
+        });
+    }
+
     /**
      * 列表和操作结果都从这儿出。POST 完直接重画这一页，结果就留在表单上方，
      * 省得再想一个提示条的位置（也免了跳转后被刷新重提交的尴尬）。
@@ -3774,12 +3903,26 @@ class DtojDomainUserHandler extends DtojDataHandler {
         page?: number,
         q?: string,
         find?: number,
+        track?: string,
         result?: CreateStudentsResult,
         initDone?: number,
+        tracksDone?: number,
     }) {
-        const [domain, all] = await Promise.all([DomainModel.get(domainId), listStudents(domainId, opts.q)]);
+        const [domain, all, operatorTracks] = await Promise.all([
+            DomainModel.get(domainId),
+            listStudents(domainId, opts.q),
+            getAllowedSubjectTracks(domainId, this.user),
+        ]);
+        const tracksMap = await getUserSubjectTracksMap(domainId, all.map((s) => s.uid));
+        const trackFilter = String(opts.track || '').trim();
+        const withTracks = all.map((s) => ({ ...s, tracks: tracksMap[s.uid] || [] }));
         // find 是 core 那边的一栏「按 uid 找人」，这里保留是为了从别处跳过来能对上号
-        const list = opts.find ? all.filter((student) => student.uid === opts.find) : all;
+        let list = opts.find ? withTracks.filter((student) => student.uid === opts.find) : withTracks;
+        if (trackFilter === 'none') list = list.filter((s) => !s.tracks.length);
+        else if (normalizeSubjectTrack(trackFilter)) {
+            const want = normalizeSubjectTrack(trackFilter)!;
+            list = list.filter((s) => s.tracks.includes(want));
+        }
         const ucount = list.length;
         const upcount = Math.max(1, Math.ceil(ucount / DOMAIN_STUDENT_PAGE_SIZE));
         const page = Math.min(Math.max(1, opts.page || 1), upcount);
@@ -3791,10 +3934,159 @@ class DtojDomainUserHandler extends DtojDataHandler {
             ucount,
             q: opts.q || '',
             find: opts.find,
+            trackFilter,
+            operatorTracks,
+            trackLabels: SUBJECT_TRACK_LABELS,
             role: studentRoleName(),
             defaultPassword: STUDENT_DEFAULT_PASSWORD,
             result: opts.result,
             initDone: opts.initDone,
+            tracksDone: opts.tracksDone,
+        });
+    }
+}
+
+/** 老师和域管理员维护本域学生学科权限（老师严格限定在自己拥有的学科范围内，不覆盖学生已有其他学科）。 */
+class DtojStudentTracksHandler extends DtojDataHandler {
+    noCheckPermView = true;
+
+    @param('uid', Types.PositiveInt)
+    @param('tracks', Types.String, true)
+    async post(domainId: string, uid: number, tracks = '') {
+        if (!this.user.hasPerm(PERM.PERM_MANAGE_STUDENT, PERM.PERM_EDIT_DOMAIN)) {
+            throw new PermissionError(PERM.PERM_MANAGE_STUDENT);
+        }
+        const isStudent = await DomainModel.getMultiUserInDomain(domainId, {
+            uid,
+            role: studentRoleName(),
+            join: true,
+        }).limit(1).hasNext();
+        if (!isStudent && !isSubjectTrackAdmin(this.user)) throw new ForbiddenError();
+        const saved = await setUserSubjectTracks(domainId, this.user, uid, tracks);
+        await OplogModel.log(this, 'dtoj.domain.setStudentTracks', { domainId, uid, tracks: saved });
+        this.response.type = 'application/json';
+        this.response.body = { ok: true, tracks: saved };
+    }
+}
+
+const DOMAIN_TRACKS_PAGE_SIZE = 40;
+
+/** 域管理员全量学科权限管理页（可按角色/学科/未分配筛选，并支持单行保存和批量设为/追加/移除）。 */
+class DtojDomainTracksHandler extends DtojDataHandler {
+    @query('page', Types.PositiveInt, true)
+    @query('role', Types.String, true)
+    @query('track', Types.String, true)
+    @query('q', Types.Content, true)
+    async get(domainId: string, page = 1, role = '', track = '', q = '') {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        await this.renderTracksPage(domainId, { page, role, track, q });
+    }
+
+    async post(domainId: string) {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const body = (this.request.body || {}) as Record<string, any>;
+        const operation = String(body.operation || '');
+        if (operation === 'set_one') {
+            const uid = Number(body.uid);
+            if (!Number.isSafeInteger(uid) || uid <= 0) throw new ValidationError('uid');
+            const saved = await setUserSubjectTracks(domainId, this.user, uid, body.tracks);
+            await OplogModel.log(this, 'dtoj.domain.setUserTracks', { domainId, uid, tracks: saved });
+            this.response.type = 'application/json';
+            this.response.body = { ok: true, tracks: saved };
+            return;
+        }
+        const rawUids = Array.isArray(body.uids) ? body.uids : (body.uids !== undefined ? [body.uids] : []);
+        const uids = rawUids.map((v: any) => Number(v)).filter((n: number) => Number.isSafeInteger(n) && n > 0);
+        const rawMode = String(body.mode || 'replace');
+        const mode: 'replace' | 'add' | 'remove' = rawMode === 'add' || rawMode === 'remove' ? rawMode : 'replace';
+        const tracks = normalizeSubjectTracks(body.tracks);
+        const batchDone = await batchSetUserSubjectTracks(domainId, this.user, uids, tracks, mode);
+        await OplogModel.log(this, 'dtoj.domain.batchUserTracks', {
+            domainId, uids, mode, tracks, updated: batchDone,
+        });
+        await this.renderTracksPage(domainId, {
+            page: Number(body.page) || 1,
+            role: String(body.role || ''),
+            track: String(body.track || ''),
+            q: String(body.q || ''),
+            batchDone,
+        });
+    }
+
+    private async renderTracksPage(domainId: string, opts: {
+        page?: number,
+        role?: string,
+        track?: string,
+        q?: string,
+        batchDone?: number,
+    }) {
+        const [domain, dudocs] = await Promise.all([
+            DomainModel.get(domainId),
+            DomainModel.getMultiUserInDomain(domainId, { join: true }).toArray(),
+        ]);
+        const uids = dudocs.map((d) => d.uid).filter((uid) => !HIDDEN_DOMAIN_USER_IDS.has(uid));
+        const udict = await UserModel.getList(domainId, uids);
+        const roleSet = new Set<string>();
+        const allRows = dudocs
+            .filter((d) => !HIDDEN_DOMAIN_USER_IDS.has(d.uid))
+            .map((d) => {
+                const udoc = udict[d.uid];
+                if (!udoc || !udoc.hasPriv(PRIV.PRIV_USER_PROFILE)) return null;
+                const role = String(d.role || 'default');
+                roleSet.add(role);
+                const isAdmin = isSubjectTrackAdmin(udoc);
+                const tracks = isAdmin ? [...SUBJECT_TRACKS] : normalizeSubjectTracks((d as any).tracks);
+                return {
+                    uid: d.uid,
+                    uname: udoc.uname,
+                    name: udoc.displayName || udoc.uname,
+                    role,
+                    isAdmin,
+                    tracks,
+                };
+            })
+            .filter((r): r is NonNullable<typeof r> => Boolean(r));
+
+        const roleFilter = String(opts.role || '').trim();
+        const trackFilter = String(opts.track || '').trim();
+        const needle = String(opts.q || '').trim().toLowerCase();
+
+        let filtered = allRows;
+        if (roleFilter) filtered = filtered.filter((r) => r.role === roleFilter);
+        if (trackFilter === 'none') filtered = filtered.filter((r) => !r.isAdmin && !r.tracks.length);
+        else if (normalizeSubjectTrack(trackFilter)) {
+            const want = normalizeSubjectTrack(trackFilter)!;
+            filtered = filtered.filter((r) => r.tracks.includes(want));
+        }
+        if (needle) {
+            filtered = filtered.filter((r) =>
+                r.uname.toLowerCase().includes(needle)
+                || r.name.toLowerCase().includes(needle)
+                || String(r.uid).includes(needle));
+        }
+        const sRole = studentRoleName();
+        filtered.sort((a, b) => {
+            const rankA = a.isAdmin ? 2 : (a.role === sRole ? 1 : 0);
+            const rankB = b.isAdmin ? 2 : (b.role === sRole ? 1 : 0);
+            if (rankA !== rankB) return rankA - rankB;
+            return a.name.localeCompare(b.name, 'zh-Hans-CN');
+        });
+
+        const ucount = filtered.length;
+        const upcount = Math.max(1, Math.ceil(ucount / DOMAIN_TRACKS_PAGE_SIZE));
+        const page = Math.min(Math.max(1, opts.page || 1), upcount);
+        this.view('dtoj_domain_tracks', {
+            pageName: 'dtoj_domain_tracks',
+            domain,
+            rows: filtered.slice((page - 1) * DOMAIN_TRACKS_PAGE_SIZE, page * DOMAIN_TRACKS_PAGE_SIZE),
+            roleOptions: [...roleSet].sort((a, b) => a.localeCompare(b, 'zh-Hans-CN')),
+            roleFilter,
+            trackFilter,
+            q: opts.q || '',
+            page,
+            upcount,
+            ucount,
+            batchDone: opts.batchDone,
         });
     }
 }
@@ -3992,16 +4284,21 @@ async function lessonGroups(domainId: string, handler: Handler) {
 
 async function lessonTrainingOptions(domainId: string, handler: Handler) {
     if (!handler.user.hasPerm(PERM.PERM_VIEW_TRAINING)) return [];
+    const allowedTracks = await getAllowedSubjectTracks(domainId, handler.user);
+    if (!allowedTracks.length) return [];
     const courses = await TrainingModel.getMulti(domainId, {}).toArray();
-    return courses.flatMap((course) => (course.dag || [])
-        .filter((node: any) => Number.isSafeInteger(+node._id) && +node._id > 0 && node.pids?.length)
-        .map((node: any) => ({
-            value: `${course.docId.toHexString()}:${node._id}`,
-            title: `${course.title} / ${node.title || `第 ${node._id} 章`}`,
-            count: node.pids.length,
-            language: courseAssignmentLanguage(course),
-        })))
-        .sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'));
+    return courses.flatMap((course) => {
+        const language = courseAssignmentLanguage(course);
+        if (!canAccessSubjectTrack(allowedTracks, language)) return [];
+        return (course.dag || [])
+            .filter((node: any) => Number.isSafeInteger(+node._id) && +node._id > 0 && node.pids?.length)
+            .map((node: any) => ({
+                value: `${course.docId.toHexString()}:${node._id}`,
+                title: `${course.title} / ${node.title || `第 ${node._id} 章`}`,
+                count: node.pids.length,
+                language,
+            }));
+    }).sort((a, b) => a.title.localeCompare(b.title, 'zh-Hans-CN'));
 }
 
 async function lessonProblems(domainId: string, handler: Handler, raw: string, allowEmpty = false) {
@@ -4042,6 +4339,8 @@ async function lessonProblemSource(
     const course = await TrainingModel.get(domainId, trainingId).catch(() => null);
     const chapter = course?.dag?.find((node: any) => +node._id === trainingNodeId);
     if (!course || !chapter?.pids?.length) throw new ValidationError('trainingChapter');
+    const courseLang = courseAssignmentLanguage(course);
+    await assertSubjectTrackAccess(domainId, handler.user, courseLang);
     const pids = Array.from(new Set<number>(
         (chapter.pids as number[]).map((pid) => Number(pid)).filter((pid) => Number.isSafeInteger(pid) && pid > 0),
     ));
@@ -4175,12 +4474,14 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
                 assignmentLanguage: await savedAssignmentLanguage(domainId, homework),
             };
         }
+        const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
         this.view('dtoj_lesson_prep_edit', {
             groups: groups.map((group) => ({ name: group.name, label: group.displayName || group.name })),
             trainingOptions,
             lesson: null,
             prefill,
             fromHomework,
+            allowedTracks,
             assignmentLanguage: prefill?.assignmentLanguage || assignmentLanguage(queryOf(this, 'assignmentLanguage')),
             joycodeConfigured: joycodeIntegrationConfigured(),
             joycodeCatalogUrl: this.url('dtoj_joycode_catalog'),
@@ -4213,6 +4514,7 @@ class DtojLessonPrepNewHandler extends DtojDataHandler {
         const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
         const language = source.language || requireAssignmentLanguage(requestedLanguage);
+        await assertSubjectTrackAccess(domainId, this.user, language);
         const trainingReturnUrl = fromHomework
             ? this.url(assignmentTrainingRoute(language), { anchor: 'dtoj-classroom-title' })
             : '';
@@ -4349,12 +4651,16 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
     @query('merged', Types.String, true)
     @query('classroomSource', Types.String, true)
     async get(domainId: string, id: ObjectId, merged = '', classroomSource = '') {
-        const [doc, groups, trainingOptions] = await Promise.all([
-            lessonEditDoc(domainId, this, id), lessonGroups(domainId, this), lessonTrainingOptions(domainId, this),
+        const [doc, groups, trainingOptions, allowedTracks] = await Promise.all([
+            lessonEditDoc(domainId, this, id),
+            lessonGroups(domainId, this),
+            lessonTrainingOptions(domainId, this),
+            getAllowedSubjectTracks(domainId, this.user),
         ]);
         this.view('dtoj_lesson_prep_edit', {
             groups: groups.map((group) => ({ name: group.name, label: group.displayName || group.name })),
             trainingOptions,
+            allowedTracks,
             merged: merged === '1',
             classroomSource,
             classroomReturnUrl: classroomEditReturnUrl(this, id, classroomSource),
@@ -4398,6 +4704,7 @@ class DtojLessonPrepEditHandler extends DtojDataHandler {
         const cleanJoycodeLang = normalizeJoycodeLang(joycodeLang);
         const source = await lessonProblemSource(domainId, this, trainingChapter, pids, parsedJoycodeLevels.length > 0);
         const language = source.language || requireAssignmentLanguage(requestedLanguage);
+        await assertSubjectTrackAccess(domainId, this.user, language);
         const problemAssignees = group === lesson.group
             ? Object.fromEntries(Object.entries(lesson.problemAssignees || {}).filter(([pid]) => source.pids.includes(Number(pid))))
             : {};
@@ -4628,6 +4935,8 @@ export async function apply(ctx: Context) {
             && handler.user.hasPerm(PERM.PERM_MANAGE_GROUP, PERM.PERM_MANAGE_GROUP_ALL));
     global.Hydro.ui.inject('DomainManage', 'dtoj_domain_user', { family: 'Access Control', icon: 'user' },
         (handler: Handler) => teacherOnly(handler) && handler.user.hasPerm(PERM.PERM_MANAGE_STUDENT));
+    global.Hydro.ui.inject('DomainManage', 'dtoj_domain_tracks', { family: 'Access Control', icon: 'flag' },
+        PERM.PERM_EDIT_DOMAIN);
 
     // Nav 项的文字取自 item.name 的 i18n 目录（见 nav.html 的 _() 调用），
     // 不注册的话顶栏会直接显示 'dtoj_courseware' 这个名字。
@@ -4651,6 +4960,9 @@ export async function apply(ctx: Context) {
     ctx.i18n.load('zh', { dtoj_domain_user: '管理用户' });
     ctx.i18n.load('zh_TW', { dtoj_domain_user: '管理用戶' });
     ctx.i18n.load('en', { dtoj_domain_user: 'Users' });
+    ctx.i18n.load('zh', { dtoj_domain_tracks: '学科权限' });
+    ctx.i18n.load('zh_TW', { dtoj_domain_tracks: '學科權限' });
+    ctx.i18n.load('en', { dtoj_domain_tracks: 'Subject Tracks' });
     // 顶栏那项也走 i18n：nav.html 取的是 item.name（args 里的 displayName 模板读不到）
     ctx.i18n.load('zh', { dtoj_domain: '管理域' });
     ctx.i18n.load('zh_TW', { dtoj_domain: '管理域' });
@@ -4732,12 +5044,15 @@ export async function apply(ctx: Context) {
     // 只挂登录门槛（管组权限是「或」，路由上表达不了），实际判定在方法里。
     ctx.Route('dtoj_group', '/group', DtojGroupHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_group_create', '/group/create', DtojGroupCreateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_group_track', '/group/track', DtojGroupTrackHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_group_members', '/group/members', DtojGroupMembersHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_group_delete', '/group/delete', DtojGroupDeleteHandler, PRIV.PRIV_USER_PROFILE);
 
     // 教师的「管理用户」，见 DtojDomainUserHandler。挂 PERM_MANAGE_STUDENT：
     // 这个权限位只够看学生、建学生、重置学生密码，拿不到改角色和域设置。
     ctx.Route('dtoj_domain_user', '/domain/student', DtojDomainUserHandler, PERM.PERM_MANAGE_STUDENT);
+    ctx.Route('dtoj_student_tracks', '/dtoj/student-tracks', DtojStudentTracksHandler);
+    ctx.Route('dtoj_domain_tracks', '/domain/tracks', DtojDomainTracksHandler, PERM.PERM_EDIT_DOMAIN);
     // 备注写入口允许教师或域管理员；Handler 内部仍会核验目标是当前域的学生。
     ctx.Route('dtoj_student_note', '/dtoj/student-note', DtojStudentNoteHandler);
 
@@ -4751,6 +5066,7 @@ export async function apply(ctx: Context) {
     ctx.on('handler/after/HomeworkEdit#get', async (that) => {
         const body = that.response.body as Record<string, any> | undefined;
         if (!body || !['homework_create', 'homework_edit'].includes(body.page_name)) return;
+        body.allowedTracks = await getAllowedSubjectTracks(that.args.domainId, that.user);
         body.joycodeConfigured = joycodeIntegrationConfigured();
         body.joycodeCatalogUrl = that.url('dtoj_joycode_catalog');
         if (body.tdoc) {
@@ -4790,14 +5106,17 @@ export async function apply(ctx: Context) {
         const canCreateHomework = that.user.hasPerm(PERM.PERM_CREATE_HOMEWORK);
         if (!canCreateHomework && !canManageGroups(that.user)) return;
         const beginAt = new Date();
-        if (canCreateHomework) body.hwAdd = {
-            ...await homeworkAssignOptions(that.args.domainId),
-            assignmentLanguage: await homeworkProblemCourseLanguage(
-                that, that.args.domainId, queryOf(that, 'trid'), body.pdoc.docId,
-            ),
-            beginText: timeText(beginAt, that.user.timeZone),
-            endText: timeText(addOneMonth(beginAt), that.user.timeZone),
-        };
+        if (canCreateHomework) {
+            body.allowedTracks = await getAllowedSubjectTracks(that.args.domainId, that.user);
+            body.hwAdd = {
+                ...await homeworkAssignOptions(that.args.domainId),
+                assignmentLanguage: await homeworkProblemCourseLanguage(
+                    that, that.args.domainId, queryOf(that, 'trid'), body.pdoc.docId,
+                ),
+                beginText: timeText(beginAt, that.user.timeZone),
+                endText: timeText(addOneMonth(beginAt), that.user.timeZone),
+            };
+        }
         if (body.pdoc.config?.type === 'objective') {
             const picker = { objective: true, questions: [] as { number: number; preview: string }[], questionError: '' };
             body.objectivePicker = picker;
@@ -5148,6 +5467,9 @@ export async function apply(ctx: Context) {
         }
         const requested = that.request.body?.assignmentLanguage;
         const language = sourceLanguage || (requested !== undefined || !tid ? requireAssignmentLanguage(requested) : undefined);
+        if (language) {
+            await assertSubjectTrackAccess(domainId, that.user, language);
+        }
         (that as any).homeworkExtraPatch = {
             joycodeLevels: jcLevels,
             joycodeLang: jcLang,

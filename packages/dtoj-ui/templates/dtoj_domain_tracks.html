@@ -1,0 +1,242 @@
+{% extends "domain_base.html" %}
+{% import "components/paginator.html" as paginator with context %}
+{% block domain_content %}
+<style>
+  .dtoj-tracks__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dtoj-tracks__tools form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0; }
+  .dtoj-tracks__input,
+  .dtoj-tracks__select {
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fff;
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+  }
+  .dtoj-tracks__input { width: 190px; }
+  .dtoj-tracks__batch {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: #f8fafc;
+    font-size: 13px;
+  }
+  .dtoj-tracks__checks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .dtoj-tracks__check {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-weight: 600;
+    cursor: pointer;
+    user-select: none;
+  }
+  .dtoj-tracks__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #eef2ff;
+    color: #1e40af;
+  }
+  .dtoj-tracks__badge--admin { background: #ecfdf5; color: #065f46; }
+  .dtoj-tracks__badge--none { background: #fef3c7; color: #92400e; }
+  .dtoj-tracks__role {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    background: #f1f5f9;
+    color: #334155;
+  }
+  .dtoj-tracks__status { margin-left: 6px; font-size: 12px; color: #067647; }
+  .dtoj-tracks__status--err { color: #b42318; }
+  .dtoj-tracks__flash {
+    margin: 0;
+    padding: 10px 16px;
+    background: #ecfdf5;
+    border-bottom: 1px solid #a7f3d0;
+    color: #065f46;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .dtoj-tracks__table-wrap { overflow-x: auto; }
+  .dtoj-tracks__table .col--checkbox { width: 44px; padding-left: 16px; }
+  .dtoj-tracks__table .col--uid { width: 76px; color: var(--muted); }
+  .dtoj-tracks__table .col--role { width: 110px; }
+  .dtoj-tracks__table .col--tracks { min-width: 280px; }
+  .dtoj-tracks__table .col--act { width: 100px; text-align: right; padding-right: 16px; }
+</style>
+<div class="section">
+  <div class="section__header">
+    <h1 class="section__title">学科权限管理 · {{ domain.name }}</h1>
+    <div class="section__tools dtoj-tracks__tools">
+      <form method="get" action="{{ url('dtoj_domain_tracks') }}">
+        <select class="dtoj-tracks__select" name="role" aria-label="按角色筛选">
+          <option value="">全部角色</option>
+          {% for r in roleOptions %}
+          <option value="{{ r }}"{% if roleFilter == r %} selected{% endif %}>{{ r }}</option>
+          {% endfor %}
+        </select>
+        <select class="dtoj-tracks__select" name="track" aria-label="按学科筛选">
+          <option value="">全部学科状态</option>
+          <option value="none"{% if trackFilter == 'none' %} selected{% endif %}>未分配学科</option>
+          <option value="cpp"{% if trackFilter == 'cpp' %} selected{% endif %}>含 C++</option>
+          <option value="python"{% if trackFilter == 'python' %} selected{% endif %}>含 Python</option>
+          <option value="scratch"{% if trackFilter == 'scratch' %} selected{% endif %}>含 Scratch</option>
+        </select>
+        <input type="search" class="dtoj-tracks__input" name="q" value="{{ q }}" placeholder="搜姓名、账号或 UID" autocomplete="off">
+        <button type="submit" class="rounded button">筛选</button>
+        {% if q or roleFilter or trackFilter %}
+        <a href="{{ url('dtoj_domain_tracks') }}" class="rounded button">清空</a>
+        {% endif %}
+      </form>
+      <span style="font-size:13px;color:var(--muted);">共 {{ ucount }} 人</span>
+    </div>
+  </div>
+
+  {% if batchDone %}
+  <p class="dtoj-tracks__flash">批量更新完成，已修改 {{ batchDone }} 个账号的学科权限。</p>
+  {% endif %}
+
+  <form method="post" action="{{ url('dtoj_domain_tracks') }}" id="dtoj-tracks-batch-form">
+    <input type="hidden" name="operation" value="batch">
+    <input type="hidden" name="role" value="{{ roleFilter }}">
+    <input type="hidden" name="track" value="{{ trackFilter }}">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="page" value="{{ page }}">
+    <div class="dtoj-tracks__batch">
+      <strong>选中用户批量操作：</strong>
+      <span class="dtoj-tracks__checks">
+        <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="cpp"> C++</label>
+        <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="python"> Python</label>
+        <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="scratch"> Scratch</label>
+      </span>
+      <select class="dtoj-tracks__select" name="mode" aria-label="批量操作方式">
+        <option value="replace">覆盖设为所选学科</option>
+        <option value="add">追加开通所选学科</option>
+        <option value="remove">移除所选学科</option>
+      </select>
+      <button type="submit" class="rounded primary button">应用到选中账号</button>
+    </div>
+
+    {% if rows.length %}
+    <div class="section__body no-padding dtoj-tracks__table-wrap">
+      <table class="data-table dtoj-tracks__table" data-save-url="{{ url('dtoj_domain_tracks') }}">
+        <thead>
+          <tr>
+            <th class="col--checkbox"><input type="checkbox" id="dtoj-tracks-select-all" aria-label="全选"></th>
+            <th class="col--uid">UID</th>
+            <th>用户</th>
+            <th class="col--role">域角色</th>
+            <th class="col--tracks">学科权限（严格白名单）</th>
+            <th class="col--act">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+          <tr data-uid="{{ row.uid }}">
+            <td class="col--checkbox">
+              {% if not row.isAdmin %}
+              <input type="checkbox" name="uids" value="{{ row.uid }}" data-track-uid>
+              {% endif %}
+            </td>
+            <td class="col--uid">{{ row.uid }}</td>
+            <td>
+              <strong>{{ row.uname }}</strong>
+              {% if row.name != row.uname %}<div style="font-size:12px;color:var(--muted);">{{ row.name }}</div>{% endif %}
+            </td>
+            <td class="col--role"><span class="dtoj-tracks__role">{{ row.role }}</span></td>
+            <td class="col--tracks">
+              {% if row.isAdmin %}
+                <span class="dtoj-tracks__badge dtoj-tracks__badge--admin">管理员（默认全部 3 科）</span>
+              {% else %}
+                <span class="dtoj-tracks__checks">
+                  <label class="dtoj-tracks__check"><input type="checkbox" data-row-track="cpp"{% if 'cpp' in row.tracks %} checked{% endif %}> C++</label>
+                  <label class="dtoj-tracks__check"><input type="checkbox" data-row-track="python"{% if 'python' in row.tracks %} checked{% endif %}> Python</label>
+                  <label class="dtoj-tracks__check"><input type="checkbox" data-row-track="scratch"{% if 'scratch' in row.tracks %} checked{% endif %}> Scratch</label>
+                </span>
+                {% if not row.tracks.length %}<span class="dtoj-tracks__badge dtoj-tracks__badge--none" data-none-badge style="margin-left:6px;">未分配</span>{% endif %}
+                <span class="dtoj-tracks__status" data-row-status aria-live="polite"></span>
+              {% endif %}
+            </td>
+            <td class="col--act">
+              {% if not row.isAdmin %}
+              <button type="button" class="rounded button" data-save-row>保存</button>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="section__body">
+      <p style="color:var(--muted);margin:0;">没有符合条件的用户。</p>
+    </div>
+    {% endif %}
+  </form>
+
+  {{ paginator.render(page, upcount, add_qs=utils.buildQueryString({ role: roleFilter, track: trackFilter, q: q })) }}
+</div>
+<script>
+(function () {
+  var selectAll = document.getElementById('dtoj-tracks-select-all');
+  var table = document.querySelector('.dtoj-tracks__table');
+  var batchForm = document.getElementById('dtoj-tracks-batch-form');
+  if (selectAll && table) {
+    selectAll.addEventListener('change', function () {
+      table.querySelectorAll('[data-track-uid]').forEach(function (box) { box.checked = selectAll.checked; });
+    });
+  }
+  if (batchForm) {
+    batchForm.addEventListener('submit', function (e) {
+      var picked = batchForm.querySelectorAll('[data-track-uid]:checked').length;
+      if (!picked) {
+        e.preventDefault();
+        window.alert('请先勾选至少一个账号。');
+      }
+    });
+  }
+  if (!table) return;
+  var saveUrl = table.getAttribute('data-save-url');
+  table.addEventListener('click', function (e) {
+    var btn = e.target.closest('[data-save-row]');
+    if (!btn) return;
+    var tr = btn.closest('tr[data-uid]');
+    if (!tr) return;
+    var uid = tr.getAttribute('data-uid');
+    var status = tr.querySelector('[data-row-status]');
+    var tracks = Array.prototype.slice.call(tr.querySelectorAll('[data-row-track]:checked'))
+      .map(function (el) { return el.getAttribute('data-row-track'); });
+    btn.disabled = true;
+    if (status) { status.className = 'dtoj-tracks__status'; status.textContent = '保存中…'; }
+    var body = new URLSearchParams({ operation: 'set_one', uid: uid, tracks: tracks.join(',') });
+    fetch(saveUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'Accept': 'application/json' },
+      body: body.toString(),
+    }).then(function (res) {
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return res.json();
+    }).then(function (data) {
+      var badge = tr.querySelector('[data-none-badge]');
+      if (badge) badge.style.display = (data.tracks && data.tracks.length) ? 'none' : '';
+      if (status) { status.className = 'dtoj-tracks__status'; status.textContent = '已保存'; }
+    }).catch(function () {
+      if (status) { status.className = 'dtoj-tracks__status dtoj-tracks__status--err'; status.textContent = '保存失败'; }
+    }).finally(function () {
+      btn.disabled = false;
+    });
+  });
+})();
+</script>
+{% endblock %}

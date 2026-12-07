@@ -4,7 +4,9 @@ import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { DtojDataHandler, DtojPageHandler, suggestArtworkReview } from 'dtoj-ui';
+import {
+    assertSubjectTrackAccess, DtojDataHandler, DtojPageHandler, suggestArtworkReview,
+} from 'dtoj-ui';
 import {
     AccessDeniedError, Context, db, NotFoundError, ObjectId, param, query,
     PERM, PRIV, ProblemModel, SettingModel, StorageModel,
@@ -3364,4 +3366,12 @@ export async function applyScratch(ctx: Context) {
         'dtoj_scratch_complete', '/training/scratch/:tid/lesson/:lessonId/complete',
         ScratchLessonHandler, PERM.PERM_VIEW_TRAINING,
     );
+
+    ctx.on('handler/before', async (that: any) => {
+        const reqPath = String(that.request?.path || '');
+        if (!/^(\/d\/[^/]+)?\/training\/scratch\/.+/.test(reqPath)) return;
+        if (!that.user?.hasPriv?.(PRIV.PRIV_USER_PROFILE)) return;
+        const domainId = String(that.args?.domainId || that.domain?._id || 'system');
+        await assertSubjectTrackAccess(domainId, that.user, 'scratch');
+    });
 }

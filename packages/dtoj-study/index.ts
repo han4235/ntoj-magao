@@ -12,7 +12,7 @@ import {
     ValidationError,
     type Handler,
 } from 'hydrooj';
-import { DtojPageHandler } from 'dtoj-ui';
+import { DtojPageHandler, getAllowedSubjectTracks, type SubjectTrack } from 'dtoj-ui';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
 import {
     scheduleNotifyStudentBatchVerifyResult,
@@ -187,9 +187,11 @@ function safeJsonForScript(value: unknown): string {
     return JSON.stringify(value).replace(/</g, '\\u003c');
 }
 
-function buildPlanFormOptions() {
+function buildPlanFormOptions(allowedTracks?: readonly SubjectTrack[]) {
+    const entries = Object.entries(STUDY_LANGUAGE_LABELS)
+        .filter(([value]) => !allowedTracks || !allowedTracks.length || allowedTracks.includes(value as SubjectTrack));
     return {
-        languageOptions: Object.entries(STUDY_LANGUAGE_LABELS).map(([value, label]) => ({
+        languageOptions: entries.map(([value, label]) => ({
             key: value,
             value,
             label,
@@ -457,7 +459,9 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
                 langCountMap[card.languageTrack as 'cpp' | 'python' | 'scratch'] += 1;
             }
         }
-        const languageFilterOptions = (['cpp', 'python', 'scratch'] as const).map((key) => ({
+        const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
+        const visibleTrackList = allowedTracks.length ? allowedTracks : (['cpp', 'python', 'scratch'] as const);
+        const languageFilterOptions = visibleTrackList.map((key) => ({
             key,
             value: key,
             label: STUDY_LANGUAGE_LABELS[key],

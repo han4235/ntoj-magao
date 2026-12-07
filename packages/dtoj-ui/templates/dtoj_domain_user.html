@@ -48,9 +48,16 @@
   .dtoj-domain-main .dtoj-students .data-table { table-layout: fixed; }
   .dtoj-domain-main .dtoj-students .data-table col.col--checkbox { width: 46px; }
   .dtoj-domain-main .dtoj-students .data-table col.col--uid { width: 88px; }
-  .dtoj-domain-main .dtoj-students .data-table col.col--note { width: 220px; }
+  .dtoj-domain-main .dtoj-students .data-table col.col--note { width: 200px; }
+  .dtoj-domain-main .dtoj-students .data-table col.col--tracks { width: 230px; }
   /* ui-default 里有一条全局的 .col--actions { width: 300px }，一行按钮用不了那么宽 */
   .dtoj-domain-main .dtoj-students .data-table col.col--actions { width: 136px; }
+  .dtoj-students__track-checks { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 12px; }
+  .dtoj-students__track-check { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; cursor: pointer; }
+  .dtoj-students__track-ro { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: #f1f5f9; color: #475569; font-size: 11px; font-weight: 600; }
+  .dtoj-students__track-none { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 999px; background: #fef3c7; color: #92400e; font-size: 11px; font-weight: 600; }
+  .dtoj-students__track-status { display: block; min-height: 1em; font-size: 11px; color: #067647; margin-top: 2px; }
+  .dtoj-students__batch-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
   .dtoj-domain-main .dtoj-students .data-table th.col--checkbox,
   .dtoj-domain-main .dtoj-students .data-table td.col--checkbox {
     width: 46px;
@@ -101,9 +108,16 @@
     <h1 class="section__title">{{ _('domain_user') }} · {{ domain.name }}</h1>
     <div class="section__tools dtoj-students__tools">
       <form method="get" action="{{ url('dtoj_domain_user') }}">
+        <select class="dtoj-students__search" style="width:140px;" name="track" aria-label="按学科筛选">
+          <option value="">全部学科状态</option>
+          <option value="none"{% if trackFilter == 'none' %} selected{% endif %}>未分配学科</option>
+          <option value="cpp"{% if trackFilter == 'cpp' %} selected{% endif %}>含 C++</option>
+          <option value="python"{% if trackFilter == 'python' %} selected{% endif %}>含 Python</option>
+          <option value="scratch"{% if trackFilter == 'scratch' %} selected{% endif %}>含 Scratch</option>
+        </select>
         <input type="search" class="dtoj-students__search" name="q" value="{{ q }}" placeholder="搜姓名、账号或备注" autocomplete="off">
         <button type="submit" class="rounded button">搜索</button>
-        {% if q %}<a href="{{ url('dtoj_domain_user') }}" class="rounded button">清空</a>{% endif %}
+        {% if q or trackFilter %}<a href="{{ url('dtoj_domain_user') }}" class="rounded button">清空</a>{% endif %}
       </form>
       <span class="dtoj-students__count">共 {{ ucount }} 人</span>
     </div>
@@ -122,26 +136,45 @@
     <p class="dtoj-students__ok">已把 {{ initDone }} 个学生账号的密码重置为 {{ defaultPassword }}。</p>
   </div>
   {% endif %}
+  {% if tracksDone %}
+  <div class="section__body dtoj-students__result">
+    <p class="dtoj-students__ok">已更新 {{ tracksDone }} 个学生的学科权限。</p>
+  </div>
+  {% endif %}
 
   <div class="section__body">
     <form method="post" action="{{ url('dtoj_domain_user') }}" class="dtoj-students__add">
       <input type="hidden" name="operation" value="create">
       <label for="dtoj-students-usernames">添加学生（角色固定为「{{ role }}」，密码统一为 {{ defaultPassword }}）</label>
       <textarea id="dtoj-students-usernames" name="usernames" required autocomplete="off" placeholder="一行一个账号，例如：&#10;zhangsan&#10;lisi"></textarea>
+      {% if operatorTracks and operatorTracks.length %}
+      <div style="margin:8px 0 6px;display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:13px;">
+        <span style="color:var(--muted);font-weight:700;">初始开通学科：</span>
+        {% for t in operatorTracks %}
+        <label class="dtoj-students__track-check" style="margin:0;color:var(--ink);">
+          <input type="checkbox" name="tracks" value="{{ t }}" checked> {{ trackLabels[t] }}
+        </label>
+        {% endfor %}
+      </div>
+      {% endif %}
       <p class="help-text">账号已经存在时不会重复建：本来就是本域学生的跳过，别的普通账号会拉进本域当学生（密码不变）；已经有管理权限、或在本域是别的角色的，会被拒绝并说明原因。</p>
       <button type="submit" class="rounded primary button">添加学生</button>
     </form>
   </div>
 
-  <form method="post" action="{{ url('dtoj_domain_user') }}">
-    <input type="hidden" name="operation" value="init_password">
+  <form method="post" action="{{ url('dtoj_domain_user') }}" id="dtoj-students-main-form">
+    <input type="hidden" name="operation" value="init_password" id="dtoj-students-op">
+    <input type="hidden" name="q" value="{{ q }}">
+    <input type="hidden" name="trackFilter" value="{{ trackFilter }}">
+    <input type="hidden" name="page" value="{{ page }}">
     {% if rows.length %}
     <div class="section__body no-padding dtoj-students">
-      <table class="data-table" data-student-note-url="{{ url('dtoj_student_note') }}">
+      <table class="data-table" data-student-note-url="{{ url('dtoj_student_note') }}" data-student-tracks-url="{{ url('dtoj_student_tracks') }}">
         <colgroup>
           <col class="col--checkbox">
           <col class="col--uid">
           <col class="col--user">
+          <col class="col--tracks">
           <col class="col--note">
           <col class="col--actions">
         </colgroup>
@@ -154,6 +187,7 @@
             </th>
             <th class="col--uid">{{ _('User ID') }}</th>
             <th class="col--user">{{ _('Username') }}</th>
+            <th class="col--tracks">学科权限</th>
             <th class="col--note">{{ _('Student note') }}</th>
             <th class="col--actions"></th>
           </tr>
@@ -170,6 +204,21 @@
             <td class="col--user">
               <span class="dtoj-students__name">{{ row.uname }}{% if row.note %}<span class="dtoj-students__inline-note" data-student-note-inline>（{{ row.note }}）</span>{% endif %}</span>
               {% if row.name != row.uname %}<em class="dtoj-students__sub">{{ row.name }}</em>{% endif %}
+            </td>
+            <td class="col--tracks" data-student-tracks-cell>
+              <div class="dtoj-students__track-checks">
+                {% for t in ['cpp', 'python', 'scratch'] %}
+                  {% if operatorTracks and t in operatorTracks %}
+                  <label class="dtoj-students__track-check">
+                    <input type="checkbox" data-row-student-track="{{ t }}"{% if t in row.tracks %} checked{% endif %}> {{ trackLabels[t] }}
+                  </label>
+                  {% elif t in row.tracks %}
+                  <span class="dtoj-students__track-ro" title="学生已开通该学科（不在你的可管学科范围内，修改其他学科不会影响此项）">{{ trackLabels[t] }}</span>
+                  {% endif %}
+                {% endfor %}
+                {% if not row.tracks.length %}<span class="dtoj-students__track-none" data-track-none>未分配</span>{% endif %}
+              </div>
+              <span class="dtoj-students__track-status" data-track-status aria-live="polite"></span>
             </td>
             <td class="col--note dtoj-students__note-cell" data-student-note-cell>
               <div class="dtoj-students__note-view">
@@ -191,19 +240,34 @@
         </tbody>
       </table>
     </div>
-    <div class="section__body">
-      <button type="submit" class="rounded button">初始化选中学生的密码</button>
+    <div class="section__body dtoj-students__batch-bar">
+      <button type="submit" class="rounded button" data-batch-op="init_password">初始化选中学生的密码</button>
+      {% if operatorTracks and operatorTracks.length %}
+      <span style="color:var(--line);">|</span>
+      <span style="font-size:13px;font-weight:700;color:var(--muted);">批量设置选中学生学科：</span>
+      {% for t in operatorTracks %}
+      <label class="dtoj-students__track-check" style="margin:0;">
+        <input type="checkbox" name="tracks" value="{{ t }}"> {{ trackLabels[t] }}
+      </label>
+      {% endfor %}
+      <select name="mode" class="dtoj-students__search" style="width:130px;min-height:34px;">
+        <option value="add">追加开通</option>
+        <option value="replace">范围内覆盖</option>
+        <option value="remove">移除所选</option>
+      </select>
+      <button type="submit" class="rounded primary button" data-batch-op="set_tracks">应用学科权限</button>
+      {% endif %}
     </div>
     {% else %}
     <div class="section__body">
       <p class="dtoj-students__empty">
-        {% if q %}没有姓名、账号或备注包含「{{ q }}」的学生。{% else %}本域还没有学生账号。上面「添加学生」里粘一批账号就能建。{% endif %}
+        {% if q or trackFilter %}没有符合当前筛选条件的学生。{% else %}本域还没有学生账号。上面「添加学生」里粘一批账号就能建。{% endif %}
       </p>
     </div>
     {% endif %}
   </form>
 
-  {{ paginator.render(page, upcount, add_qs=utils.buildQueryString({ q: q })) }}
+  {{ paginator.render(page, upcount, add_qs=utils.buildQueryString({ q: q, track: trackFilter })) }}
 </div>
 <script>
 (function () {
@@ -223,6 +287,12 @@
   // 单个学生忘密码是最常见的情况，给个直接按行就走的按钮：
   // 只勾这一行再提交，省得先找复选框再拉到底部
   form.addEventListener('click', function (event) {
+    var opBtn = event.target.closest('[data-batch-op]');
+    if (opBtn) {
+      var opInput = document.getElementById('dtoj-students-op');
+      if (opInput) opInput.value = opBtn.getAttribute('data-batch-op');
+      return;
+    }
     var btn = event.target.closest('[data-init-one]');
     if (!btn) return;
     var row = btn.closest('tr[data-uid]');
@@ -230,10 +300,41 @@
     if (!box) return;
     var name = (row.querySelector('.dtoj-students__name') || {}).textContent || box.value;
     if (!window.confirm('确认把 ' + name + ' 的密码重置为 ' + INIT_PASSWORD + ' 吗？')) return;
+    var opInput2 = document.getElementById('dtoj-students-op');
+    if (opInput2) opInput2.value = 'init_password';
     boxes().forEach(function (item) { item.checked = false; });
     box.checked = true;
     form.submit();
   });
+
+  if (table && table.getAttribute('data-student-tracks-url')) {
+    table.addEventListener('change', function (event) {
+      if (!event.target.matches('[data-row-student-track]')) return;
+      var cell = event.target.closest('[data-student-tracks-cell]');
+      var row = event.target.closest('tr[data-uid]');
+      if (!cell || !row) return;
+      var uid = row.getAttribute('data-uid');
+      var status = cell.querySelector('[data-track-status]');
+      var picked = Array.prototype.slice.call(cell.querySelectorAll('[data-row-student-track]:checked'))
+        .map(function (el) { return el.getAttribute('data-row-student-track'); });
+      if (status) status.textContent = '保存中…';
+      fetch(table.getAttribute('data-student-tracks-url'), {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8', 'Accept': 'application/json' },
+        body: new URLSearchParams({ uid: uid, tracks: picked.join(',') }).toString(),
+      }).then(function (res) {
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        return res.json();
+      }).then(function (data) {
+        var noneBadge = cell.querySelector('[data-track-none]');
+        if (noneBadge) noneBadge.style.display = (data.tracks && data.tracks.length) ? 'none' : '';
+        if (status) status.textContent = '已保存';
+      }).catch(function () {
+        if (status) status.textContent = '保存失败，请刷新重试';
+      });
+    });
+  }
 
   if (table) {
     table.addEventListener('click', function (event) {

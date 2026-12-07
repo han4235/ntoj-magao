@@ -99,7 +99,26 @@
   .shop-status--fulfilled { background: #dcfce7; color: #166534; }
   .shop-status--expired, .shop-status--cancelled, .shop-status--revoked { background: #f1f5f9; color: #64748b; }
 
-  .shop-cat-pills { display: flex; gap: 10px 8px; flex-wrap: wrap; margin: 0 0 16px; padding-top: 8px; }
+  .shop-cat-pills { display: flex; gap: 10px 8px; flex-wrap: wrap; margin: 0 0 12px; padding-top: 8px; }
+  .shop-subcat-pills {
+    display: flex; gap: 6px 8px; flex-wrap: wrap; align-items: center;
+    margin: -4px 0 14px; padding: 8px 12px;
+    border-radius: 10px; background: #f8fafc; border: 1px solid #e2e8f0;
+  }
+  .shop-subcat-pill {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 11px; border-radius: 999px; border: 1px solid #dbe3ee;
+    background: #fff; color: #475569; font-size: 12px; font-weight: 600;
+    cursor: pointer; transition: all 0.14s ease;
+  }
+  .shop-subcat-pill:hover { border-color: #93c5fd; color: #1d4ed8; }
+  .shop-subcat-pill.is-active {
+    background: #eff6ff; border-color: #3b82f6; color: #1d4ed8; font-weight: 700;
+  }
+  .shop-subcat-pill__count {
+    font-size: 11px; font-weight: 600; color: #94a3b8;
+  }
+  .shop-subcat-pill.is-active .shop-subcat-pill__count { color: #2563eb; }
   .shop-cat-pill {
     position: relative; padding: 4px 12px; border-radius: 999px; border: 1px solid var(--line);
     background: #fff; color: var(--muted); font-size: 12px; font-weight: 600; cursor: pointer;
@@ -426,6 +445,7 @@
             <button type="button" class="shop-cat-pill js-cat-pill" data-tier-id="{{ tier.id }}" data-cat="{{ cat.name }}">{{ cat.name }}{% if cat.isNew %}<span class="shop-new-tag">上新</span>{% endif %}</button>
             {% endfor %}
           </div>
+          <div class="shop-subcat-pills" data-tier-subcats="{{ tier.id }}" style="display:none;"></div>
           {% endif %}
           {% if tier.hasLowerTier %}
           <p class="shop-tier-hint" style="margin:0 0 14px;font-size:12px;color:var(--muted);">提示：获得本档位资格的同学，也可切换右侧其他档位挑选益智潮玩、零食与更多好物。</p>
@@ -615,8 +635,8 @@
     });
     var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
     if (grid && grid.dataset.loaded !== '1') {
-      var st = tierState[tierId] || { cat: '', page: 1 };
-      loadTierPage(tierId, st.cat, st.page);
+      var st = tierState[tierId] || { cat: '', subCat: '', page: 1 };
+      loadTierPage(tierId, st.cat, st.subCat, st.page);
     }
   }
   document.querySelectorAll('.js-tier-tab').forEach(function (btn) {
@@ -649,8 +669,8 @@
       btn.disabled = Boolean(disabled);
       if (!disabled && !active) {
         btn.addEventListener('click', function () {
-          var st = tierState[tierId] || { cat: '', page: 1 };
-          loadTierPage(tierId, st.cat, targetPage);
+          var st = tierState[tierId] || { cat: '', subCat: '', page: 1 };
+          loadTierPage(tierId, st.cat, st.subCat, targetPage);
           var el = document.getElementById('shop-showcase');
           if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
@@ -829,17 +849,52 @@
     return article;
   }
 
-  function loadTierPage(tierId, cat, page) {
+  function renderSubCategories(tierId, cat, activeSubCat, catTotal, subCategories) {
+    var box = document.querySelector('[data-tier-subcats="' + tierId + '"]');
+    if (!box) return;
+    if (!cat || !Array.isArray(subCategories) || subCategories.length <= 1) {
+      box.style.display = 'none';
+      box.innerHTML = '';
+      return;
+    }
+    box.style.display = 'flex';
+    box.innerHTML = '';
+
+    function makePill(label, count, subValue, isActive) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'shop-subcat-pill' + (isActive ? ' is-active' : '');
+      btn.appendChild(document.createTextNode(label));
+      if (typeof count === 'number') {
+        var num = document.createElement('span');
+        num.className = 'shop-subcat-pill__count';
+        num.textContent = String(count);
+        btn.appendChild(num);
+      }
+      btn.addEventListener('click', function () {
+        loadTierPage(tierId, cat, subValue, 1);
+      });
+      return btn;
+    }
+
+    box.appendChild(makePill('全部', typeof catTotal === 'number' ? catTotal : null, '', !activeSubCat));
+    subCategories.forEach(function (sub) {
+      box.appendChild(makePill(sub.name, sub.count, sub.name, activeSubCat === sub.name));
+    });
+  }
+
+  function loadTierPage(tierId, cat, subCat, page) {
     var grid = document.querySelector('[data-tier-grid="' + tierId + '"]');
     if (!grid) return;
     var seq = (tierReqSeq[tierId] || 0) + 1;
     tierReqSeq[tierId] = seq;
-    tierState[tierId] = { cat: cat || '', page: Math.max(1, Number(page) || 1) };
+    tierState[tierId] = { cat: cat || '', subCat: subCat || '', page: Math.max(1, Number(page) || 1) };
 
     grid.style.opacity = '0.55';
     var qs = new URLSearchParams({
       tierId: tierId,
       cat: cat || '',
+      subCat: subCat || '',
       page: String(tierState[tierId].page),
       pageSize: String(PAGE_SIZE),
     });
@@ -876,7 +931,8 @@
         if (tabBadge && typeof data.uniqueCount === 'number') {
           tabBadge.textContent = String(data.uniqueCount);
         }
-        tierState[tierId] = { cat: data.cat || '', page: data.page || 1 };
+        tierState[tierId] = { cat: data.cat || '', subCat: data.subCat || '', page: data.page || 1 };
+        renderSubCategories(tierId, data.cat || '', data.subCat || '', data.catTotal, data.subCategories);
         renderPager(tierId, data.total || 0, data.page || 1, data.totalPages || 1);
       })
       .catch(function () {
@@ -887,7 +943,7 @@
 
   document.querySelectorAll('[data-tier-grid]').forEach(function (grid) {
     var tierId = grid.dataset.tierGrid;
-    tierState[tierId] = { cat: '', page: 1 };
+    tierState[tierId] = { cat: '', subCat: '', page: 1 };
     if (grid.dataset.loaded === '1') {
       renderPager(
         tierId,
@@ -905,7 +961,7 @@
       document.querySelectorAll('.js-cat-pill[data-tier-id="' + tierId + '"]').forEach(function (p) {
         p.classList.toggle('is-active', p === pill);
       });
-      loadTierPage(tierId, cat, 1);
+      loadTierPage(tierId, cat, '', 1);
     });
   });
 
@@ -983,8 +1039,8 @@
         pinBtn.disabled = true;
         postAdminAction('toggle_pin', itemId).then(function (data) {
           if (!data || !data.ok) throw new Error('failed');
-          var st = tierState[tierId] || { cat: '', page: 1 };
-          loadTierPage(tierId, st.cat, st.page);
+          var st = tierState[tierId] || { cat: '', subCat: '', page: 1 };
+          loadTierPage(tierId, st.cat, st.subCat, st.page);
         }).catch(function () {
           pinBtn.disabled = false;
           window.alert('置顶操作失败，请刷新页面重试。');
@@ -1002,8 +1058,8 @@
         delBtn.disabled = true;
         postAdminAction('delete_item', delItemId).then(function (data) {
           if (!data || !data.ok) throw new Error('failed');
-          var st = tierState[delTierId] || { cat: '', page: 1 };
-          loadTierPage(delTierId, st.cat, st.page);
+          var st = tierState[delTierId] || { cat: '', subCat: '', page: 1 };
+          loadTierPage(delTierId, st.cat, st.subCat, st.page);
         }).catch(function () {
           delBtn.disabled = false;
           window.alert('删除商品失败，请刷新页面重试。');

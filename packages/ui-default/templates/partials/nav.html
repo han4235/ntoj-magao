@@ -682,20 +682,20 @@
             <div class="dtoj-nav-idcard__top">
               <span class="dtoj-nav-avatar-wrap dtoj-nav-avatar-wrap--lg">
                 <img class="dtoj-nav-avatar-img" src="{{ avatarUrl(handler.user.avatar, 96) }}" alt="{{ handler.user.uname }}" width="40" height="40">
-                <span class="dtoj-nav-frame-overlay" id="dtoj-nav-card-frame"></span>
+                <span class="dtoj-nav-frame-overlay js-dtoj-nav-card-frame" id="dtoj-nav-card-frame"></span>
               </span>
               <div class="dtoj-nav-idcard__meta">
                 <div class="dtoj-nav-idcard__name">{% if handler.user.displayName and handler.user.displayName != handler.user.uname %}{{ handler.user.displayName }} <small>({{ handler.user.uname }})</small>{% else %}{{ handler.user.uname }}{% endif %}</div>
                 <div class="dtoj-nav-idcard__badges">
-                  <span class="dtoj-nav-tier-chip is-always" id="dtoj-nav-card-tier" hidden></span>
-                  <span class="dtoj-nav-title-chip" id="dtoj-nav-card-title" hidden></span>
-                  <span class="dtoj-nav-king-chip" id="dtoj-nav-card-king" hidden></span>
+                  <span class="dtoj-nav-tier-chip is-always js-dtoj-nav-card-tier" id="dtoj-nav-card-tier" hidden></span>
+                  <span class="dtoj-nav-title-chip js-dtoj-nav-card-title" id="dtoj-nav-card-title" hidden></span>
+                  <span class="dtoj-nav-king-chip js-dtoj-nav-card-king" id="dtoj-nav-card-king" hidden></span>
                 </div>
               </div>
             </div>
             <div class="dtoj-nav-idcard__links">
-              <a href="{{ _diamondBase }}#collection">✨ 换装扮</a>
-              <a href="{{ _diamondBase }}">💎 紫钻大厅</a>
+              <a href="{{ _diamondBase }}#collection">✨ 装扮衣橱</a>
+              <a href="{{ _diamondBase }}#cards">🃏 闪卡图鉴</a>
             </div>
           </li>
           <li class="menu__seperator"></li>
@@ -1203,22 +1203,33 @@
     var uid = (window.UserContext && window.UserContext._id) ? String(window.UserContext._id) : '0';
     var CACHE_KEY = 'dtoj_diamond_nav_v2_' + uid;
     var TTL_MS = 45000;
+    var lastDiamondData = null;
+
+    function allNodes(id, cls) {
+      var list = [];
+      var byId = document.getElementById(id);
+      if (byId) list.push(byId);
+      if (cls) {
+        Array.prototype.forEach.call(document.querySelectorAll('.' + cls), function (el) {
+          if (list.indexOf(el) < 0) list.push(el);
+        });
+      }
+      return list;
+    }
 
     function paintIdentity(data) {
-      var navFrame = document.getElementById('dtoj-nav-user-frame');
-      var cardFrame = document.getElementById('dtoj-nav-card-frame');
-      var navTier = document.getElementById('dtoj-nav-user-tier');
-      var cardTier = document.getElementById('dtoj-nav-card-tier');
-      var navTitle = document.getElementById('dtoj-nav-user-title');
-      var cardTitle = document.getElementById('dtoj-nav-card-title');
-      var cardKing = document.getElementById('dtoj-nav-card-king');
+      lastDiamondData = data;
+      var navFrames = allNodes('dtoj-nav-user-frame', null).concat(allNodes('dtoj-nav-card-frame', 'js-dtoj-nav-card-frame'));
+      var navTiers = allNodes('dtoj-nav-user-tier', null).concat(allNodes('dtoj-nav-card-tier', 'js-dtoj-nav-card-tier'));
+      var navTitles = allNodes('dtoj-nav-user-title', null).concat(allNodes('dtoj-nav-card-title', 'js-dtoj-nav-card-title'));
+      var cardKings = allNodes('dtoj-nav-card-king', 'js-dtoj-nav-card-king');
 
       var frame = data && data.frame ? data.frame : null;
       var frameHtml = (frame && frame.svgMarkup) ? frame.svgMarkup : '';
       var frameCls = 'dtoj-nav-frame-overlay' + (frame && frame.cssClass ? (' ' + frame.cssClass) : '');
-      [navFrame, cardFrame].forEach(function (el) {
-        if (!el) return;
-        el.className = frameCls;
+      navFrames.forEach(function (el) {
+        var keepCardCls = el.classList.contains('js-dtoj-nav-card-frame') ? ' js-dtoj-nav-card-frame' : '';
+        el.className = frameCls + keepCardCls;
         el.innerHTML = frameHtml;
         if (frame && frame.name) el.setAttribute('title', '头像框：' + frame.name);
         else el.removeAttribute('title');
@@ -1227,8 +1238,7 @@
       var tierText = (data && data.fullTierName) ? data.fullTierName : ((data && data.tierName) ? (data.tierName + (data.subTier ? ' ' + data.subTier : '')) : '');
       if (tierText && data && data.kingStars > 0) tierText += ' ★' + data.kingStars;
       var tierBg = (data && data.tierBgGradient) ? data.tierBgGradient : 'linear-gradient(135deg,#92400e,#d97706)';
-      [navTier, cardTier].forEach(function (el) {
-        if (!el) return;
+      navTiers.forEach(function (el) {
         if (tierText) {
           el.textContent = tierText;
           el.style.background = tierBg;
@@ -1239,8 +1249,7 @@
       });
 
       var title = data && data.title ? data.title : null;
-      [navTitle, cardTitle].forEach(function (el) {
-        if (!el) return;
+      navTitles.forEach(function (el) {
         if (title && title.name) {
           el.textContent = (title.icon ? (title.icon + ' ') : '') + title.name;
           el.style.background = title.bgStyle || '#f3e8ff';
@@ -1253,15 +1262,24 @@
         }
       });
 
-      if (cardKing) {
-        var kc = Number(data && data.kingMarkCount) || 0;
+      var kc = Number(data && data.kingMarkCount) || 0;
+      cardKings.forEach(function (cardKing) {
         if (kc > 0) {
           cardKing.textContent = '👑 ×' + kc;
           cardKing.hidden = false;
         } else {
           cardKing.hidden = true;
         }
-      }
+      });
+    }
+
+    var userTrigger = document.getElementById('dtoj-nav-user-trigger');
+    if (userTrigger) {
+      ['mouseenter', 'focus', 'click'].forEach(function (evt) {
+        userTrigger.addEventListener(evt, function () {
+          if (lastDiamondData) setTimeout(function () { paintIdentity(lastDiamondData); }, 0);
+        });
+      });
     }
 
     function paint(data) {

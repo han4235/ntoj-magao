@@ -1672,14 +1672,24 @@
   $('#dm-reward-modal-close').addEventListener('click', closeRewardModal);
   $('#dm-reward-modal').addEventListener('click', function (e) { if (e.target === $('#dm-reward-modal')) closeRewardModal(); });
 
-  // Hash 初始化与监听
-  function syncFromHash() {
+  // Hash 初始化与监听（带定位滚动，确保从顶栏点击 #collection / #cards 直达对应分区）
+  function syncFromHash(shouldScroll) {
     var h = (window.location.hash || '').replace(/^#/, '');
-    if (VALID_TABS[h]) switchMainTab(h, false);
+    if (VALID_TABS[h]) {
+      switchMainTab(h, false);
+      if (shouldScroll) {
+        var tabsEl = $('#dm-main-tabs');
+        if (tabsEl && tabsEl.scrollIntoView) {
+          setTimeout(function () {
+            tabsEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 60);
+        }
+      }
+    }
   }
-  window.addEventListener('hashchange', syncFromHash);
+  window.addEventListener('hashchange', function () { syncFromHash(true); });
 
-  syncFromHash();
+  syncFromHash(Boolean(window.location.hash));
   renderAll();
 })();
 </script>

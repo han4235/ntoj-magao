@@ -1,14 +1,14 @@
 import { Types } from '@hydrooj/framework/validator';
-import { md5 } from '../utils';
 
 type AvatarProvider = (src: string, size: number) => string;
 
+export const DEFAULT_AVATAR_URL = '/img/avatar.png';
+
 export const providers: Record<string, AvatarProvider> = {
-    gravatar: (email, size) => `${global.Hydro.model.system.get('avatar.gravatar_url')}`
-        + `${md5((email || '').toString().trim().toLowerCase())}?d=mm&s=${size || 32}`,
-    qq: (id) => `//q1.qlogo.cn/g?b=qq&nk=${(/(\d+)/.exec(id) || ['', ''])[1]}&s=160`,
-    github: (id, size) => `//github.com/${id}.png?size=${Math.min(size, 460)}`,
-    url: (url) => url,
+    gravatar: () => DEFAULT_AVATAR_URL,
+    qq: () => DEFAULT_AVATAR_URL,
+    github: () => DEFAULT_AVATAR_URL,
+    url: (url) => (url && url.startsWith('/') && !url.startsWith('//') ? url : DEFAULT_AVATAR_URL),
 };
 
 function avatar(src: string, size = 64, fallback = '') {
@@ -18,9 +18,9 @@ function avatar(src: string, size = 64, fallback = '') {
         src = fallback;
         index = src.indexOf(':');
     }
-    if (index === -1) return providers.gravatar('', size);
+    if (index === -1) return DEFAULT_AVATAR_URL;
     const [provider, str] = [src.substring(0, index), src.substring(index + 1, src.length)];
-    if (!providers[provider] || !str) return providers.gravatar('', size);
+    if (!providers[provider] || !str) return DEFAULT_AVATAR_URL;
     return providers[provider](str, size);
 }
 

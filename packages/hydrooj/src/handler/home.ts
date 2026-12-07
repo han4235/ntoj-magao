@@ -478,10 +478,9 @@ class HomeAvatarHandler extends Handler {
             const file = this.request.files.file;
             if (file.size > 8 * 1024 * 1024) throw new ValidationError('file');
             const ext = path.extname(file.originalFilename).toLowerCase();
-            if (!['.jpg', '.jpeg', '.png'].includes(ext)) throw new ValidationError('file');
+            if (!['.jpg', '.jpeg', '.png', '.webp'].includes(ext)) throw new ValidationError('file');
             await storage.put(`user/${this.user._id}/.avatar${ext}`, file.filepath, this.user._id);
-            // TODO: cached avatar
-            await user.setById(this.user._id, { avatar: `url:/file/${this.user._id}/.avatar${ext}` });
+            await user.setById(this.user._id, { avatar: `url:/file/${this.user._id}/.avatar${ext}?v=${Date.now()}` });
         } else throw new ValidationError('avatar');
         this.back();
     }

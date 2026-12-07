@@ -1,21 +1,270 @@
 {% extends "layout/home_base.html" %}
 {% block home_content %}
-{% if category == "account" %}
-  <div class="section" id="upload_avatar" data-heading-extract-to="#menu-item-home_account" style="nojs--hide">
-    <div class="section__header">
-      <h1 class="section__title" id="avatar" data-heading>{{ _('Avatar') }}</h1>
+<style>
+  .dtoj-set-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 18px;
+    padding-bottom: 24px;
+  }
+  .dtoj-set-card {
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 18px;
+    padding: 22px 24px;
+    box-shadow: 0 4px 18px rgba(15, 23, 42, 0.04);
+  }
+  .dtoj-set-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    margin-bottom: 18px;
+    border-bottom: 1px solid #f1f5f9;
+  }
+  .dtoj-set-title {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 800;
+    color: #0f172a;
+    letter-spacing: -0.01em;
+  }
+  .dtoj-set-sub {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: #64748b;
+  }
+  .dtoj-set-avatar-row {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    padding: 14px 16px;
+    border-radius: 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    margin-bottom: 20px;
+  }
+  .dtoj-set-avatar-img {
+    width: 76px;
+    height: 76px;
+    border-radius: 50%;
+    object-fit: cover;
+    border: 3px solid #ffffff;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+    background: #ffffff;
+    flex: 0 0 76px;
+  }
+  .dtoj-set-avatar-meta {
+    flex: 1;
+    min-width: 200px;
+  }
+  .dtoj-set-avatar-meta h3 {
+    margin: 0 0 4px;
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .dtoj-set-avatar-meta p {
+    margin: 0 0 10px;
+    font-size: 12px;
+    color: #64748b;
+  }
+  .dtoj-set-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px 20px;
+  }
+  .dtoj-set-grid--3 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dtoj-set-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+  }
+  .dtoj-set-field--full {
+    grid-column: 1 / -1;
+  }
+  .dtoj-set-field label {
+    margin: 0 !important;
+    font-size: 13px !important;
+    font-weight: 700 !important;
+    color: #334155 !important;
+    line-height: 1.4 !important;
+  }
+  .dtoj-set-field .dtoj-set-hint {
+    font-size: 11.5px;
+    color: #64748b;
+    line-height: 1.45;
+  }
+  .dtoj-set-input,
+  .dtoj-set-select {
+    display: block !important;
+    width: 100% !important;
+    height: 40px !important;
+    min-height: 40px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-family: inherit !important;
+    font-size: 13.5px !important;
+    box-shadow: none !important;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  }
+  .dtoj-set-textarea {
+    display: block !important;
+    width: 100% !important;
+    min-height: 112px !important;
+    margin: 0 !important;
+    padding: 10px 12px !important;
+    border: 1px solid #cbd5e1 !important;
+    border-radius: 10px !important;
+    background: #ffffff !important;
+    color: #0f172a !important;
+    font-family: inherit !important;
+    font-size: 13.5px !important;
+    line-height: 1.55 !important;
+    resize: vertical !important;
+    box-shadow: none !important;
+  }
+  .dtoj-set-textarea--code {
+    font-family: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, monospace !important;
+    font-size: 12.5px !important;
+    min-height: 150px !important;
+    background: #f8fafc !important;
+  }
+  .dtoj-set-input:focus,
+  .dtoj-set-select:focus,
+  .dtoj-set-textarea:focus {
+    outline: none !important;
+    border-color: #2563eb !important;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12) !important;
+  }
+  .dtoj-set-actions {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    padding-top: 4px;
+  }
+  .dtoj-set-btn {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    gap: 6px !important;
+    height: 40px !important;
+    padding: 0 22px !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 10px !important;
+    background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%) !important;
+    color: #ffffff !important;
+    font-size: 14px !important;
+    font-weight: 700 !important;
+    cursor: pointer !important;
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.24) !important;
+    transition: transform 0.14s ease, filter 0.14s ease;
+  }
+  .dtoj-set-btn:hover {
+    filter: brightness(1.06);
+    transform: translateY(-1px);
+  }
+  .dtoj-set-avatar-row .change-avatar {
+    margin: 0 !important;
+    border-radius: 9px !important;
+    font-weight: 700 !important;
+  }
+  .dtoj-set-avatar-row .changeAvatar {
+    margin-top: 8px;
+  }
+  @media (max-width: 720px) {
+    .dtoj-set-card { padding: 18px 16px; }
+    .dtoj-set-grid,
+    .dtoj-set-grid--3 { grid-template-columns: 1fr; }
+  }
+</style>
+
+<div class="dtoj-set-wrap">
+  <div class="dtoj-set-card" id="upload_avatar">
+    <div class="dtoj-set-head">
+      <div>
+        <h1 class="dtoj-set-title">个人资料</h1>
+        <p class="dtoj-set-sub">修改头像、站内显示名与个人简介，保存后全站实时生效。</p>
+      </div>
     </div>
-    <div class="section__body typo">
-      <p>{{ _('You can also upload your avatar to Gravatar and it will be automatically updated here.')|safe }}</p>
+
+    <div class="dtoj-set-avatar-row">
+      <img class="dtoj-set-avatar-img" src="{{ avatarUrl(current.avatar, 128) }}" alt="{{ current.uname }}">
+      <div class="dtoj-set-avatar-meta">
+        <h3>个人头像</h3>
+        <p>支持上传 JPG / PNG 图片（不超过 8MB），展示在顶栏、个人主页与实力榜。</p>
+        <div class="changeAvatar"></div>
+        <button type="button" class="change-avatar button rounded primary">{{ _('Change avatar') }}</button>
+      </div>
     </div>
-    <div class="section__body">
-      <img width="128px" height="128px" src="{{ avatarUrl(current.avatar, 128) }}" alt="{{ current.uname }}">
-      <div class="changeAvatar"></div>
-      <button class="change-avatar button rounded primary">{{ _('Change avatar') }}</button>
-    </div>
+
+    <form method="post" action="{{ url('home_settings', { category: 'account' }) }}">
+      <div class="dtoj-set-grid dtoj-set-grid--3">
+        <div class="dtoj-set-field">
+          <label for="dtoj-set-displayName">显示名</label>
+          <input id="dtoj-set-displayName" name="displayName" type="text" class="dtoj-set-input" value="{{ current.displayName or '' }}" placeholder="如真实姓名或常用昵称">
+          <span class="dtoj-set-hint">优先展示在导航栏、实力榜与老师分组列表中。</span>
+        </div>
+
+        <div class="dtoj-set-field">
+          <label for="dtoj-set-gender">性别</label>
+          <select id="dtoj-set-gender" name="gender" class="dtoj-set-select">
+            {% for val, label in genderRange %}
+            <option value="{{ val }}"{% if (current.gender|string) == (val|string) %} selected{% endif %}>{{ _(label) }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="dtoj-set-field">
+          <label for="dtoj-set-school">学校</label>
+          <input id="dtoj-set-school" name="school" type="text" class="dtoj-set-input" value="{{ current.school or '' }}" placeholder="选填">
+        </div>
+
+        <div class="dtoj-set-field dtoj-set-field--full">
+          <label for="dtoj-set-bio">个人简介</label>
+          <textarea id="dtoj-set-bio" name="bio" class="dtoj-set-textarea" placeholder="写一段自我介绍，支持 Markdown 格式…">{{ current.bio or '' }}</textarea>
+        </div>
+      </div>
+
+      <div class="dtoj-set-head" style="margin-top:26px;">
+        <div>
+          <h2 class="dtoj-set-title">编程偏好</h2>
+          <p class="dtoj-set-sub">设置做题提交时的默认编程语言与初始代码模板。</p>
+        </div>
+      </div>
+
+      <div class="dtoj-set-grid">
+        <div class="dtoj-set-field dtoj-set-field--full" style="max-width:420px;">
+          <label for="dtoj-set-codeLang">默认编程语言</label>
+          <select id="dtoj-set-codeLang" name="codeLang" class="dtoj-set-select">
+            {% for val, label in codeLangRange %}
+            <option value="{{ val }}"{% if (current.codeLang or 'cc.cc11o2') == val %} selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div class="dtoj-set-field dtoj-set-field--full">
+          <label for="dtoj-set-codeTemplate">默认代码模板</label>
+          <textarea id="dtoj-set-codeTemplate" name="codeTemplate" class="dtoj-set-textarea dtoj-set-textarea--code" placeholder="留空则自动使用对应编程语言的内置默认模板">{{ current.codeTemplate or '' }}</textarea>
+          <span class="dtoj-set-hint">留空时将使用所选语言的内置默认模板。</span>
+        </div>
+      </div>
+
+      <div class="dtoj-set-actions" style="margin-top:20px;">
+        <button type="submit" class="dtoj-set-btn">保存全部设置</button>
+      </div>
+    </form>
   </div>
-{% endif %}
-<div class="section" data-heading-extract-to="#menu-item-home_{{ category }}">
-  {% include "partials/setting.html" %}
 </div>
 {% endblock %}

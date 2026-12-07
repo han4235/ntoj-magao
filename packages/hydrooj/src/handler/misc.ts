@@ -94,6 +94,37 @@ export class FSDownloadHandler extends Handler {
     @param('noDisposition', Types.Boolean)
     async get(domainId: string, uid: number, filename: string, noDisposition = false) {
         const target = `user/${uid}/${filename}`;
+        const isPublicAvatar = /^\.(?:avatar|domain-[^/]+-avatar)\.(?:jpe?g|png|webp)$/i.test(filename);
+        if (isPublicAvatar) {
+            try {
+                const file = await storage.getMeta(target);
+                if (!file) {
+                    this.response.redirect = '/img/avatar.png';
+                    this.response.addHeader('Cache-Control', 'public, max-age=300');
+                    return;
+                }
+                const etag = file.etag
+                    ? `"${file.etag}"`
+                    : `"${file.size || 0}-${file.lastModified ? new Date(file.lastModified).getTime() : 0}"`;
+                const hasVersion = Boolean(this.request.query?.v);
+                const cacheControl = hasVersion
+                    ? 'public, max-age=2592000, immutable'
+                    : 'public, max-age=86400, stale-while-revalidate=86400';
+                this.response.addHeader('ETag', etag);
+                this.response.addHeader('Cache-Control', cacheControl);
+                if (this.request.headers['if-none-match'] === etag) {
+                    this.response.status = 304;
+                    return;
+                }
+                this.response.body = await storage.get(target);
+                this.response.type = lookup(target) || 'image/png';
+                return;
+            } catch {
+                this.response.redirect = '/img/avatar.png';
+                this.response.addHeader('Cache-Control', 'public, max-age=300');
+                return;
+            }
+        }
         const file = await storage.getMeta(target);
         await oplog.log(this, 'download.file.user', {
             target,

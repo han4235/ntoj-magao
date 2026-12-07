@@ -175,14 +175,38 @@
     filter: brightness(1.06);
     transform: translateY(-1px);
   }
-  .dtoj-set-avatar-row .change-avatar {
+  .dtoj-set-avatar-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .dtoj-set-btn--ghost {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    height: 36px !important;
+    padding: 0 14px !important;
     margin: 0 !important;
+    border: 1px solid #cbd5e1 !important;
     border-radius: 9px !important;
-    font-weight: 700 !important;
+    background: #ffffff !important;
+    color: #334155 !important;
+    font-size: 13px !important;
+    font-weight: 600 !important;
+    cursor: pointer !important;
+    transition: background 0.14s ease, border-color 0.14s ease;
   }
-  .dtoj-set-avatar-row .changeAvatar {
-    margin-top: 8px;
+  .dtoj-set-btn--ghost:hover {
+    background: #f1f5f9 !important;
+    border-color: #94a3b8 !important;
   }
+  .dtoj-set-avatar-status {
+    font-size: 12px;
+    color: #475569;
+  }
+  .dtoj-set-avatar-status.is-error { color: #dc2626; }
+  .dtoj-set-avatar-status.is-ok { color: #16a34a; }
   @media (max-width: 720px) {
     .dtoj-set-card { padding: 18px 16px; }
     .dtoj-set-grid,
@@ -201,12 +225,16 @@
     </div>
 
     <div class="dtoj-set-avatar-row">
-      <img class="dtoj-set-avatar-img" src="{{ avatarUrl(current.avatar, 128) }}" alt="{{ current.uname }}">
+      <img id="dtoj-avatar-preview" class="dtoj-set-avatar-img" src="{{ avatarUrl(current.avatar, 128) }}" alt="{{ current.uname }}">
       <div class="dtoj-set-avatar-meta">
         <h3>个人头像</h3>
-        <p>支持上传 JPG / PNG 图片（不超过 8MB），展示在顶栏、个人主页与实力榜。</p>
-        <div class="changeAvatar"></div>
-        <button type="button" class="change-avatar button rounded primary">{{ _('Change avatar') }}</button>
+        <p>支持 JPG / PNG / WebP，上传时将自动居中裁剪并压缩至 256×256，全站极速加载。</p>
+        <input id="dtoj-avatar-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="display:none">
+        <div class="dtoj-set-avatar-actions">
+          <button type="button" id="dtoj-avatar-upload-btn" class="dtoj-set-btn" style="height:36px!important;padding:0 16px!important;font-size:13px!important;border-radius:9px!important;">上传新头像</button>
+          <button type="button" id="dtoj-avatar-reset-btn" class="dtoj-set-btn--ghost">恢复默认头像</button>
+          <span id="dtoj-avatar-status" class="dtoj-set-avatar-status"></span>
+        </div>
       </div>
     </div>
 
@@ -268,4 +296,112 @@
     </form>
   </div>
 </div>
+<script>
+(function () {
+  var fileInput = document.getElementById('dtoj-avatar-file');
+  var uploadBtn = document.getElementById('dtoj-avatar-upload-btn');
+  var resetBtn = document.getElementById('dtoj-avatar-reset-btn');
+  var statusEl = document.getElementById('dtoj-avatar-status');
+  var previewEl = document.getElementById('dtoj-avatar-preview');
+  if (!fileInput || !uploadBtn) return;
+
+  function setStatus(msg, cls) {
+    if (!statusEl) return;
+    statusEl.textContent = msg || '';
+    statusEl.className = 'dtoj-set-avatar-status' + (cls ? ' ' + cls : '');
+  }
+
+  function compressAvatar(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('读取图片失败')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('无法解析该图片格式')); };
+        img.onload = function () {
+          var size = 256;
+          var canvas = document.createElement('canvas');
+          canvas.width = size;
+          canvas.height = size;
+          var ctx = canvas.getContext('2d');
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(0, 0, size, size);
+          var side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+          var sx = Math.floor(((img.naturalWidth || img.width) - side) / 2);
+          var sy = Math.floor(((img.naturalHeight || img.height) - side) / 2);
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+          canvas.toBlob(function (blob) {
+            if (!blob) return reject(new Error('图片压缩失败'));
+            resolve(blob);
+          }, 'image/jpeg', 0.86);
+        };
+        img.src = reader.result;
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  uploadBtn.addEventListener('click', function () {
+    fileInput.value = '';
+    fileInput.click();
+  });
+
+  fileInput.addEventListener('change', async function () {
+    var file = fileInput.files && fileInput.files[0];
+    if (!file) return;
+    if (file.size > 8 * 1024 * 1024) {
+      setStatus('图片不能超过 8MB', 'is-error');
+      return;
+    }
+    uploadBtn.disabled = true;
+    setStatus('正在压缩并上传…');
+    try {
+      var blob = await compressAvatar(file);
+      var fd = new FormData();
+      fd.append('file', blob, 'avatar.jpg');
+      var res = await fetch('/home/avatar', {
+        method: 'POST',
+        body: fd,
+        headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin',
+      });
+      if (!res.ok) throw new Error('上传失败（HTTP ' + res.status + '）');
+      if (previewEl) previewEl.src = URL.createObjectURL(blob);
+      setStatus('头像已更新（' + Math.max(1, Math.round(blob.size / 1024)) + ' KB）', 'is-ok');
+      setTimeout(function () { window.location.reload(); }, 600);
+    } catch (err) {
+      setStatus(err && err.message ? err.message : '上传失败', 'is-error');
+    } finally {
+      uploadBtn.disabled = false;
+    }
+  });
+
+  if (resetBtn) {
+    resetBtn.addEventListener('click', async function () {
+      resetBtn.disabled = true;
+      setStatus('正在恢复默认头像…');
+      try {
+        var res = await fetch('/home/avatar', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
+          body: JSON.stringify({ avatar: 'url:/img/avatar.png' }),
+          credentials: 'same-origin',
+        });
+        if (!res.ok) throw new Error('操作失败（HTTP ' + res.status + '）');
+        if (previewEl) previewEl.src = '/img/avatar.png';
+        setStatus('已恢复默认头像', 'is-ok');
+        setTimeout(function () { window.location.reload(); }, 500);
+      } catch (err) {
+        setStatus(err && err.message ? err.message : '操作失败', 'is-error');
+      } finally {
+        resetBtn.disabled = false;
+      }
+    });
+  }
+})();
+</script>
 {% endblock %}

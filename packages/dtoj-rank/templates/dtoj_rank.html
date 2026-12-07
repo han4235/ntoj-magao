@@ -612,7 +612,7 @@
                       {% if row.udoc %}
                       <a class="dtoj-rank__avatar-link" href="{{ url('user_detail', uid=row.udoc._id) }}" aria-label="{{ row.udoc.uname }}">
                         <span class="dtoj-dm-avatar-wrap dtoj-rank__avatar-wrap{% if row.diamondBadge and row.diamondBadge.frame %} {{ row.diamondBadge.frame.cssClass }}{% endif %}">
-                          <img class="user-profile-avatar" loading="lazy" src="{{ avatarUrl(row.udoc.avatar|default('')) }}" width="42" height="42" alt="">
+                          <img class="user-profile-avatar" loading="{{ 'eager' if loop.index <= 15 else 'lazy' }}" decoding="async" src="{{ avatarUrl(row.udoc.avatar|default('')) }}" width="42" height="42" alt="">
                           {% if row.diamondBadge and row.diamondBadge.frame %}
                           <span class="dtoj-dm-frame-overlay" title="头像框：{{ row.diamondBadge.frame.name }}">{{ row.diamondBadge.frame.svgMarkup | safe }}</span>
                           {% endif %}

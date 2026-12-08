@@ -31,7 +31,7 @@ export interface ShopProductProvider {
 const FETCH_TIMEOUT_MS = 8000;
 const SYNC_CHECK_INTERVAL_MS = 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
-const DEFAULT_MAX_ITEMS_PER_CATEGORY = 12;
+const DEFAULT_MAX_ITEMS_PER_CATEGORY = 8;
 const UNLIMITED_FETCH_LIMIT = 400;
 
 const BOOK_BLOCK_RE = /(教辅|练习册|同步练习|口算|应用题|试卷|测试卷|真题卷|黄冈|五三|53天天练|必刷题|实验班|学霸笔记|字帖|描红|控笔|练字|教材全解|课堂笔记|寒假作业|暑假作业|默写|0到3岁|0-3岁|1-3岁|0-6岁|2-4岁|3-6岁|一岁|二岁|三岁|早教|蒙氏|启蒙绘本|幼儿美绘本|点读版|撕不烂|翻翻书|洞洞书|触摸书|认知卡|识字卡|宝宝|婴幼儿|婴儿|新生儿|幼儿园小班|学前班|DeepSeek|ChatGPT|AI绘画|零基础学AI|少年学AI|从入门到精通|Python编程|C\+\+|Java编程|C语言|算法竞赛|编程入门|考公|公务员|考研|雅思|托福|四六级|会计|注会|法考|一建|二建|驾考|炒股|理财|股票|基金|职场|情商|口才|人性的弱点|鬼谷子|厚黑学|成功学|狼道|羊皮卷|赚钱|副业|耽美|腐漫|霸总|总裁|甜宠|言情|后宫|恐怖|惊悚|灵异|鬼故事|成人|18禁)/i;

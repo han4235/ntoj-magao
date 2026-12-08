@@ -71,7 +71,7 @@ const FLASH_SUCCESS_MAP: Record<string, string> = {
     claimed: '领奖申请已提交，等待老师采购发放！',
     claim_cancelled: '已撤回申领并退回领奖资格，你可以重新挑选礼物！',
     config_saved: '档位与榜单排除配置已保存。',
-    preset_applied: '已一键套用中小学生热门三档预设。',
+    preset_applied: '已一键套用中小学生热门均衡预设。',
     preset_synced: '已套用中小学生热门预设并完成商品同步。',
     provider_saved: '数据源配置已保存。',
     synced: '商品同步已完成。',
@@ -157,8 +157,14 @@ function parseTiersFromBody(body: Record<string, unknown>, fallback: ShopTier[])
         const id = clip(body[`tier_${i}_id`], 32) || `tier-${i + 1}`;
         const name = clip(body[`tier_${i}_name`], 30);
         if (!name) continue;
-        const rankStart = Math.max(1, Math.floor(Number(body[`tier_${i}_rankStart`]) || 1));
-        const rankEnd = Math.max(rankStart, Math.floor(Number(body[`tier_${i}_rankEnd`]) || rankStart));
+        const rawRankStart = body[`tier_${i}_rankStart`];
+        const parsedRankStart = (rawRankStart === '' || rawRankStart === undefined || rawRankStart === null)
+            ? 1
+            : Math.floor(Number(rawRankStart));
+        const rankStart = Number.isFinite(parsedRankStart) && parsedRankStart >= 0 ? parsedRankStart : 1;
+        const rankEnd = rankStart === 0
+            ? 0
+            : Math.max(rankStart, Math.floor(Number(body[`tier_${i}_rankEnd`]) || rankStart));
         const minPrice = Math.max(1, Math.round(Number(body[`tier_${i}_minPrice`]) || 1));
         const maxPrice = Math.max(minPrice, Math.round(Number(body[`tier_${i}_maxPrice`]) || minPrice));
         const categories = String(body[`tier_${i}_categories`] ?? '')
@@ -500,8 +506,8 @@ class DtojShopHandler extends DtojPageHandler {
                 rpDelta: 100,
                 tierId: firstTier?.id || 'tier-1',
                 tierName: firstTier?.name || '第 1 名专属',
-                minPrice: firstTier?.minPrice ?? 80,
-                maxPrice: firstTier?.maxPrice ?? 150,
+                minPrice: firstTier?.minPrice ?? 60,
+                maxPrice: firstTier?.maxPrice ?? 100,
                 status: 'available' as ShopAwardStatus,
                 statusLabel: AWARD_STATUS_LABELS.available,
                 expiresAtText: '次月月底（预览示例）',
@@ -721,6 +727,10 @@ class DtojShopEditHandler extends DtojDataHandler {
                 const nextConfig: ShopConfig = {
                     ...current,
                     tiers: getDefaultShopTiers(),
+                    provider: {
+                        ...current.provider,
+                        maxItemsPerCategory: 8,
+                    },
                 };
                 await saveShopConfig(domainId, nextConfig);
                 if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
@@ -743,8 +753,8 @@ class DtojShopEditHandler extends DtojDataHandler {
                 const type: ShopProviderType = isShopProviderType(rawType) ? rawType : 'none';
                 const rawSecret = clip(body.appSecret, 200);
                 const rawMax = String(body.maxItemsPerCategory ?? '').trim();
-                const parsedMax = rawMax === '' ? 12 : Math.floor(Number(rawMax));
-                const maxItemsPerCategory = (Number.isFinite(parsedMax) && parsedMax >= 0) ? parsedMax : 12;
+                const parsedMax = rawMax === '' ? 8 : Math.floor(Number(rawMax));
+                const maxItemsPerCategory = (Number.isFinite(parsedMax) && parsedMax >= 0) ? parsedMax : 8;
                 const nextConfig: ShopConfig = {
                     ...current,
                     provider: {

@@ -496,11 +496,11 @@
             <div style="padding:14px 16px;border-radius:12px;background:#faf5ff;border:1px solid #e9d5ff;display:flex;flex-direction:column;gap:12px;">
               <label class="dtoj-dm-check">
                 <input type="checkbox" name="cardShopEnabled" value="1"{% if not config or not config.cardShopLink or config.cardShopLink.enabled != false %} checked{% endif %}>
-                <span>启用「闪卡图鉴联动神秘商店」（本轮点亮满 18 / 26 张闪卡发放低成本专属神秘商店资格，集满后按冷却天数可开启新一轮）</span>
+                <span>启用「闪卡图鉴联动神秘商店」（本轮点亮满 16 / 26 张闪卡发放低成本专属神秘商店资格，集满后按冷却天数可开启新一轮）</span>
               </label>
               <div class="dtoj-dm-form-grid" style="grid-template-columns:repeat(3,minmax(0,1fr));">
                 <label class="dtoj-dm-field">
-                  点亮 18 张闪卡 · 解锁神秘商店档位
+                  点亮 16 张闪卡 · 解锁神秘商店档位
                   <select name="cardShopTier18" class="dtoj-dm-select">
                     {% for t in shopTiers %}
                     <option value="{{ t.id }}"{% if (config and config.cardShopLink and config.cardShopLink.tier18Id == t.id) or ((not config or not config.cardShopLink) and t.id == 'tier-card-18') %} selected{% endif %}>{{ t.name }}</option>

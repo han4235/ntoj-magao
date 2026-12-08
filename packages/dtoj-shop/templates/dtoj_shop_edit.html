@@ -209,7 +209,7 @@
               <input name="pid" value="{{ config.provider.pid or '' }}" autocomplete="off" maxlength="120" placeholder="例如：mm_123456_789012_345678">
             </label>
             <label class="shop-field">每品类最多保留商品数（0 表示不限）
-              <input type="number" name="maxItemsPerCategory" value="{{ config.provider.maxItemsPerCategory if config.provider.maxItemsPerCategory is defined else 12 }}" min="0" step="1">
+              <input type="number" name="maxItemsPerCategory" value="{{ config.provider.maxItemsPerCategory if config.provider.maxItemsPerCategory is defined else 8 }}" min="0" step="1">
             </label>
             <label class="shop-field">自动同步间隔（小时）
               <input type="number" name="syncIntervalHours" value="{{ config.provider.syncIntervalHours }}" min="1" step="1" required>
@@ -369,7 +369,7 @@
 
   if (presetForm) {
     presetForm.addEventListener('submit', function (e) {
-      if (!window.confirm('确认将当前档位替换为中小学生热门 3 档预设？（联盟 API 密钥与排除名单会完整保留；如已启用自动同步将立即刷新商品）')) {
+      if (!window.confirm('确认将当前档位替换为中小学生均衡预设（月榜前 8 名 4 档 + 闪卡 2 档，每品类 8 件）？（联盟 API 密钥与排除名单会完整保留；如已启用自动同步将立即刷新商品）')) {
         e.preventDefault();
       }
     });

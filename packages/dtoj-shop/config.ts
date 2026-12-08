@@ -84,8 +84,8 @@ export const DEFAULT_SHOP_TIERS: readonly ShopTier[] = [
         name: '第 1 名专属',
         rankStart: 1,
         rankEnd: 1,
-        minPrice: 80,
-        maxPrice: 150,
+        minPrice: 60,
+        maxPrice: 100,
         categories: [...STANDARD_SHOP_CATEGORIES],
     },
     {
@@ -93,8 +93,8 @@ export const DEFAULT_SHOP_TIERS: readonly ShopTier[] = [
         name: '第 2-3 名',
         rankStart: 2,
         rankEnd: 3,
-        minPrice: 40,
-        maxPrice: 80,
+        minPrice: 35,
+        maxPrice: 60,
         categories: [...STANDARD_SHOP_CATEGORIES],
     },
     {
@@ -103,25 +103,34 @@ export const DEFAULT_SHOP_TIERS: readonly ShopTier[] = [
         rankStart: 4,
         rankEnd: 5,
         minPrice: 20,
-        maxPrice: 40,
+        maxPrice: 35,
         categories: [...STANDARD_SHOP_CATEGORIES],
+    },
+    {
+        id: 'tier-4',
+        name: '第 6-8 名',
+        rankStart: 6,
+        rankEnd: 8,
+        minPrice: 15,
+        maxPrice: 25,
+        categories: ['文具水杯', '益智潮玩', '图书读物', '运动户外', '休闲零食'],
     },
     {
         id: 'tier-card-26',
         name: '闪卡精选',
         rankStart: 0,
         rankEnd: 0,
-        minPrice: 15,
-        maxPrice: 30,
-        categories: ['文具水杯', '益智潮玩', '图书读物', '休闲零食', '运动户外'],
+        minPrice: 35,
+        maxPrice: 55,
+        categories: [...STANDARD_SHOP_CATEGORIES],
     },
     {
         id: 'tier-card-18',
         name: '闪卡小礼',
         rankStart: 0,
         rankEnd: 0,
-        minPrice: 5,
-        maxPrice: 15,
+        minPrice: 15,
+        maxPrice: 25,
         categories: ['文具水杯', '休闲零食', '益智潮玩', '图书读物'],
     },
 ];
@@ -160,7 +169,7 @@ export function getDefaultShopConfig(): ShopConfig {
             pid: '',
             enabled: false,
             syncIntervalHours: 12,
-            maxItemsPerCategory: 12,
+            maxItemsPerCategory: 8,
         },
         excludeUids: [],
     };
@@ -216,7 +225,7 @@ export function normalizeShopConfig(raw: unknown): ShopConfig {
         : 'none';
     const rawMax = rawProvider.maxItemsPerCategory;
     const parsedMax = rawMax === '' || rawMax === undefined || rawMax === null ? NaN : Math.floor(Number(rawMax));
-    const maxItemsPerCategory = Number.isFinite(parsedMax) && parsedMax >= 0 ? parsedMax : 12;
+    const maxItemsPerCategory = Number.isFinite(parsedMax) && parsedMax >= 0 ? parsedMax : 8;
     const interval = Number(rawProvider.syncIntervalHours);
 
     const provider: ShopProviderConfig = {

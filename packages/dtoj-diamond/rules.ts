@@ -491,9 +491,9 @@ export interface FlashcardShopGoalDef {
 export const FLASHCARD_SHOP_GOALS: readonly FlashcardShopGoalDef[] = [
     {
         id: 'card_shop_18',
-        requiredCount: 18,
+        requiredCount: 16,
         title: '闪卡达人 · 闪卡小礼',
-        subtitle: '本轮点亮 18 张闪卡，免费解锁 1 次神秘商店闪卡小礼资格',
+        subtitle: '本轮点亮 16 张闪卡，免费解锁 1 次神秘商店闪卡小礼资格',
         configField: 'tier18Id',
         defaultTierId: 'tier-card-18',
     },

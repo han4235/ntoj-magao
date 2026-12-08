@@ -19,11 +19,17 @@ import {
 import {
     cashoutMinesGame,
     DiamondGameError,
+    finish2048Game,
+    finishPathfinderGame,
+    finishSnakeGame,
     flipMemoryCard,
     playBlindBox,
     revealMinesCell,
+    start2048Game,
     startMemoryGame,
     startMinesGame,
+    startPathfinderGame,
+    startSnakeGame,
 } from './games';
 import {
     DIAMOND_GAMES,
@@ -170,6 +176,12 @@ function buildHallUrls(handler: DtojPageHandler) {
         minesStart: handler.url('dtoj_diamond_api_mines_start'),
         minesReveal: handler.url('dtoj_diamond_api_mines_reveal'),
         minesCashout: handler.url('dtoj_diamond_api_mines_cashout'),
+        game2048Start: handler.url('dtoj_diamond_api_game2048_start'),
+        game2048Finish: handler.url('dtoj_diamond_api_game2048_finish'),
+        snakeStart: handler.url('dtoj_diamond_api_snake_start'),
+        snakeFinish: handler.url('dtoj_diamond_api_snake_finish'),
+        pathfinderStart: handler.url('dtoj_diamond_api_pathfinder_start'),
+        pathfinderFinish: handler.url('dtoj_diamond_api_pathfinder_finish'),
         equip: handler.url('dtoj_diamond_api_equip'),
         claimMilestone: handler.url('dtoj_diamond_api_claim_milestone'),
         claimCardReward: handler.url('dtoj_diamond_api_claim_card_reward'),
@@ -650,6 +662,126 @@ class DtojDiamondMinesCashoutHandler extends DtojPageHandler {
     }
 }
 
+/** POST /diamond/api/game2048/start */
+class DtojDiamondGame2048StartHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await start2048Game({
+                domainId,
+                uid: Number(this.user._id),
+                preview: parseBool(body.preview),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/game2048/finish */
+class DtojDiamondGame2048FinishHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await finish2048Game({
+                domainId,
+                uid: Number(this.user._id),
+                sessionId: clip(body.sessionId, 64),
+                moves: body.moves,
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/snake/start */
+class DtojDiamondSnakeStartHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await startSnakeGame({
+                domainId,
+                uid: Number(this.user._id),
+                preview: parseBool(body.preview),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/snake/finish */
+class DtojDiamondSnakeFinishHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await finishSnakeGame({
+                domainId,
+                uid: Number(this.user._id),
+                sessionId: clip(body.sessionId, 64),
+                gemsEaten: Number(body.gemsEaten || 0),
+                keysCollected: Number(body.keysCollected || 0),
+                elapsedSec: Number(body.elapsedSec || 0),
+                reason: clip(body.reason, 32),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/pathfinder/start */
+class DtojDiamondPathfinderStartHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const difficulty = clip(body.difficulty, 16) === 'king' ? 'king' : 'standard';
+        try {
+            const result = await startPathfinderGame({
+                domainId,
+                uid: Number(this.user._id),
+                difficulty,
+                preview: parseBool(body.preview),
+                isStaff: isUserActorStaff(this.user),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
+/** POST /diamond/api/pathfinder/finish */
+class DtojDiamondPathfinderFinishHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const result = await finishPathfinderGame({
+                domainId,
+                uid: Number(this.user._id),
+                sessionId: clip(body.sessionId, 64),
+                program: body.program,
+                giveUp: parseBool(body.giveUp),
+            });
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            sendGameError(this, err);
+        }
+    }
+}
+
 /** POST /diamond/api/equip */
 class DtojDiamondEquipHandler extends DtojPageHandler {
     async post() {
@@ -873,9 +1005,13 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
             const critRateRaw = body.critPercent !== undefined && body.critPercent !== ''
                 ? Number(body.critPercent) / 100
                 : Number(body.critRate ?? 0.1);
+            const parseOptInt = (val: unknown, fallback: number) => (
+                val !== undefined && val !== null && val !== '' ? Math.floor(Number(val)) : fallback
+            );
             const updated = await saveDiamondConfig(domainId, {
                 enabled: body.enabled === undefined ? true : parseBool(body.enabled),
-                dailyGameLimit: Math.floor(Number(body.dailyGameLimit ?? 10)),
+                dailyGameLimit: parseOptInt(body.dailyGameLimit, 6),
+                dailyFirstAcLimit: parseOptInt(body.dailyFirstAcLimit, 15),
                 critRate: Number.isFinite(critRateRaw) ? critRateRaw : 0.1,
                 dropRanges: {
                     basic: { min: Number(body.basicMin ?? 5), max: Number(body.basicMax ?? 10) },
@@ -883,8 +1019,8 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
                     hard: { min: Number(body.hardMin ?? 9), max: Number(body.hardMax ?? 16) },
                 },
                 boxConfig: {
-                    rPityThreshold: Math.floor(Number(body.boxRPityThreshold ?? 10)),
-                    ssrPityThreshold: Math.floor(Number(body.boxSsrPityThreshold ?? 0)),
+                    rPityThreshold: parseOptInt(body.boxRPityThreshold, 10),
+                    ssrPityThreshold: parseOptInt(body.boxSsrPityThreshold, 80),
                     ssrRateBase: Number(body.boxSsrRateBase ?? 1.5),
                     ssrRateDiamond: Number(body.boxSsrRateDiamond ?? 2.5),
                     ssrRateStar: Number(body.boxSsrRateStar ?? 3.5),
@@ -894,7 +1030,18 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
                     enabled: body.cardShopEnabled === undefined ? true : parseBool(body.cardShopEnabled),
                     tier18Id: clip(body.cardShopTier18, 40) || 'tier-card-18',
                     tier26Id: clip(body.cardShopTier26, 40) || 'tier-card-26',
-                    cycleCooldownDays: Math.floor(Number(body.cardCycleCooldownDays ?? 150)),
+                    cycleCooldownDays: parseOptInt(body.cardCycleCooldownDays, 150),
+                },
+                studyRewards: {
+                    checkinGreatBase: parseOptInt(body.studyCheckinGreatBase, 2),
+                    checkinNormalBase: parseOptInt(body.studyCheckinNormalBase, 1),
+                    checkinGoodAcBonus: parseOptInt(body.studyCheckinGoodAcBonus, 2),
+                    checkinBadAcBonus: parseOptInt(body.studyCheckinBadAcBonus, 4),
+                    streakWeek1: parseOptInt(body.studyStreakWeek1, 6),
+                    streakWeek2to3: parseOptInt(body.studyStreakWeek2to3, 10),
+                    streakWeek4to7: parseOptInt(body.studyStreakWeek4to7, 15),
+                    streakWeek8Plus: parseOptInt(body.studyStreakWeek8Plus, 20),
+                    weeklyQuestReward: parseOptInt(body.studyWeeklyQuestReward, 35),
                 },
             });
             respondManage(this, true, 'config_saved', { config: updated });
@@ -1113,6 +1260,12 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_api_mines_start', '/diamond/api/mines/start', DtojDiamondMinesStartHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_mines_reveal', '/diamond/api/mines/reveal', DtojDiamondMinesRevealHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_mines_cashout', '/diamond/api/mines/cashout', DtojDiamondMinesCashoutHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_game2048_start', '/diamond/api/game2048/start', DtojDiamondGame2048StartHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_game2048_finish', '/diamond/api/game2048/finish', DtojDiamondGame2048FinishHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_snake_start', '/diamond/api/snake/start', DtojDiamondSnakeStartHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_snake_finish', '/diamond/api/snake/finish', DtojDiamondSnakeFinishHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_pathfinder_start', '/diamond/api/pathfinder/start', DtojDiamondPathfinderStartHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_pathfinder_finish', '/diamond/api/pathfinder/finish', DtojDiamondPathfinderFinishHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_equip', '/diamond/api/equip', DtojDiamondEquipHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_milestone', '/diamond/api/claim-milestone', DtojDiamondClaimMilestoneHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_card_reward', '/diamond/api/claim-card-reward', DtojDiamondClaimCardRewardHandler, PRIV.PRIV_USER_PROFILE);

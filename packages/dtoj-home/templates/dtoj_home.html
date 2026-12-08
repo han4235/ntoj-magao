@@ -418,16 +418,17 @@
               });
             }
             if (rewardTip) {
-              if (isGreat) {
-                rewardTip.textContent = '🎉 大吉暴击！今日签到已入账 +' + state.baseAmount + ' 紫钻';
+              var totalEarned = Number(state.baseAmount || 0) + Number(state.bonusAmount || 0);
+              if (state.bonusClaimed) {
+                rewardTip.textContent = isBad
+                  ? ('✓ 逆天改命已到账（今日共 +' + totalEarned + ' 紫钻）')
+                  : ('✓ 首 AC 加成已到账（今日共 +' + totalEarned + ' 紫钻）');
               } else if (isBad) {
-                if (state.bonusClaimed) {
-                  rewardTip.textContent = '✓ 逆天改命已到账（今日共 +' + (state.baseAmount + state.bonusAmount) + ' 紫钻）';
-                } else {
-                  rewardTip.textContent = '⚡ 凶签已领 +' + state.baseAmount + ' 钻 · 今日 AC 1 题可赴学习中心再领 +' + state.bonusAmount + ' 钻';
-                }
+                rewardTip.textContent = '⚡ 凶签已领 +' + state.baseAmount + ' 钻 · 今日 AC 1 题可赴学习中心逆天改命 +' + state.bonusAmount + ' 钻';
+              } else if (isGreat) {
+                rewardTip.textContent = '🎉 大吉已领 +' + state.baseAmount + ' 钻 · 今日 AC 1 题可赴学习中心再领 +' + state.bonusAmount + ' 钻';
               } else {
-                rewardTip.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;"><svg style="display:inline-block;flex-shrink:0;" width="15" height="15" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg><span>今日签到已入账 +' + Number(state.baseAmount || 0) + ' 紫钻</span></span>';
+                rewardTip.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;"><svg style="display:inline-block;flex-shrink:0;" width="15" height="15" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg><span>已领 +' + Number(state.baseAmount || 0) + ' 钻 · 今日 AC 1 题再领 +' + Number(state.bonusAmount || 0) + ' 钻</span></span>';
               }
             }
             if (streakEl) {

@@ -10,6 +10,7 @@ import {
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 import { getUserDiamondBadgesBatch, type UserDiamondBadge } from '../dtoj-diamond/store';
 import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
+import { buildRankHallOfFame, type RankCandidate, type RankHallOfFameResult } from './hallOfFame';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const BASELINE_CACHE_TTL_MS = 60 * 1000;
@@ -24,12 +25,90 @@ interface HistoricalRpCacheEntry {
     contest30: Map<number, number>;
 }
 
+interface HallOfFameCacheEntry {
+    expiresAt: number;
+    result: RankHallOfFameResult;
+}
+
 const historicalCache = new Map<string, HistoricalRpCacheEntry>();
+const hallOfFameCache = new Map<string, HallOfFameCacheEntry>();
 
 function formatRpPart(value: unknown): string {
     const n = Number(value);
     if (!Number.isFinite(n) || n <= 0) return '—';
     return Number(n.toFixed(1)).toString();
+}
+
+async function loadMainLanguageMap(domainId: string, uids: number[]): Promise<Map<number, string>> {
+    const result = new Map<number, string>();
+    if (!uids.length) return result;
+    const filter = { domainId, uid: { $in: uids } };
+    const [submissions, scratchWorks] = await Promise.all([
+        RecordModel.coll.aggregate<{ _id: { uid: number; lang: string }; count: number }>([
+            { $match: {
+                ...filter,
+                lang: { $type: 'string', $nin: ['', '_'] },
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            } },
+            { $group: { _id: { uid: '$uid', lang: '$lang' }, count: { $sum: 1 } } },
+        ]).toArray(),
+        db.collection('dtoj_scratch_problem_submission').aggregate<{ _id: number; count: number }>([
+            { $match: { ...filter, status: 'submitted' } },
+            { $group: { _id: '$uid', count: { $sum: 1 } } },
+        ]).toArray(),
+    ]);
+    const languageCounts = new Map<number, Map<string, number>>();
+    for (const { _id: uid, count } of scratchWorks) {
+        languageCounts.set(uid, new Map([['Scratch', count]]));
+    }
+    for (const { _id: { uid, lang }, count } of submissions) {
+        const family = lang.replace(/^py[23]$/, 'py').split('.')[0];
+        const label = family === 'scratch' ? 'Scratch' : SettingModel.langs[family]?.display;
+        if (!label) continue;
+        const counts = languageCounts.get(uid) ?? new Map<string, number>();
+        counts.set(label, (counts.get(label) ?? 0) + count);
+        languageCounts.set(uid, counts);
+    }
+    for (const [uid, counts] of languageCounts) {
+        const languages = [...counts];
+        languages.sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
+        if (languages[0]?.[0]) result.set(uid, languages[0][0]);
+    }
+    return result;
+}
+
+export async function getRankHallOfFame(domainId: string): Promise<RankHallOfFameResult> {
+    const nowMs = Date.now();
+    const cached = hallOfFameCache.get(domainId);
+    if (cached && cached.expiresAt > nowMs) return cached.result;
+
+    const allDocs = await db.collection('domain.user')
+        .find({ domainId, uid: { $gt: 1 }, rp: { $gt: 0 }, join: true })
+        .project<{ uid: number; rp?: number; rpInfo?: Record<string, unknown> }>({
+            uid: 1, rp: 1, rpInfo: 1,
+        })
+        .toArray();
+    const uids = allDocs.map((d) => d.uid);
+    const mainLangByUid = await loadMainLanguageMap(domainId, uids);
+    const candidates: RankCandidate[] = allDocs.map((doc) => ({
+        uid: doc.uid,
+        rp: Number(doc.rp) || 0,
+        problemRp: Number(doc.rpInfo?.problem) || 0,
+        joycodeRp: Number(doc.rpInfo?.joycode) || 0,
+        contestRp: Number(doc.rpInfo?.contest) || 0,
+        mainLanguage: mainLangByUid.get(doc.uid),
+    }));
+    const result = buildRankHallOfFame(candidates);
+    hallOfFameCache.set(domainId, {
+        expiresAt: nowMs + BASELINE_CACHE_TTL_MS,
+        result,
+    });
+    return result;
+}
+
+export async function getUserRankHonor(domainId: string, uid: number) {
+    const hall = await getRankHallOfFame(domainId);
+    return hall.honorsByUid[uid] || null;
 }
 
 export { formatRpChange, roundRpChange };
@@ -217,7 +296,10 @@ class DtojRankHandler extends DtojDataHandler {
         const sortDays = sortBy === '7' ? 7 : sortBy === '30' ? 30 : null;
         const ascending = order === 'asc';
         const rankedUsers = { uid: { $gt: 1 }, rp: { $gt: 0 }, join: true };
-        const historical = await getHistoricalRpBaseline(domainId);
+        const [historical, hallOfFame] = await Promise.all([
+            getHistoricalRpBaseline(domainId),
+            getRankHallOfFame(domainId),
+        ]);
 
         const computeChangesForDocs = async (
             docs: Array<{ uid: number; rp?: number; rpInfo?: Record<string, unknown> }>,
@@ -287,40 +369,21 @@ class DtojRankHandler extends DtojDataHandler {
             changesByUid = await computeChangesForDocs(dudocs);
         }
 
-        const uids = dudocs.map(({ uid }) => uid);
-        const filter = { domainId, uid: { $in: uids } };
-        const [udict, submissions, scratchWorks, diamondBadges] = await Promise.all([
-            UserModel.getList(domainId, uids),
-            RecordModel.coll.aggregate<{ _id: { uid: number; lang: string }; count: number }>([
-                { $match: {
-                    ...filter,
-                    lang: { $type: 'string', $nin: ['', '_'] },
-                    contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
-                } },
-                { $group: { _id: { uid: '$uid', lang: '$lang' }, count: { $sum: 1 } } },
-            ]).toArray(),
-            db.collection('dtoj_scratch_problem_submission').aggregate<{ _id: number; count: number }>([
-                { $match: { ...filter, status: 'submitted' } },
-                { $group: { _id: '$uid', count: { $sum: 1 } } },
-            ]).toArray(),
-            getUserDiamondBadgesBatch(domainId, uids).catch(() => ({} as Record<number, UserDiamondBadge>)),
+        const showHallOfFame = page === 1 && sortBy === 'rp' && !ascending && hallOfFame.podium.length > 0;
+        const rowUids = dudocs.map(({ uid }) => uid);
+        const displayUidSet = new Set<number>(rowUids);
+        if (showHallOfFame) {
+            for (const p of hallOfFame.podium) displayUidSet.add(p.uid);
+            for (const m of hallOfFame.masters) displayUidSet.add(m.uid);
+        }
+        const allDisplayUids = [...displayUidSet];
+        const [udict, mainLangByUid, diamondBadges] = await Promise.all([
+            UserModel.getList(domainId, allDisplayUids),
+            loadMainLanguageMap(domainId, rowUids),
+            getUserDiamondBadgesBatch(domainId, allDisplayUids).catch(() => ({} as Record<number, UserDiamondBadge>)),
         ]);
-        const languageCounts = new Map<number, Map<string, number>>();
-        for (const { _id: uid, count } of scratchWorks) {
-            languageCounts.set(uid, new Map([['Scratch', count]]));
-        }
-        for (const { _id: { uid, lang }, count } of submissions) {
-            const family = lang.replace(/^py[23]$/, 'py').split('.')[0];
-            const label = family === 'scratch' ? 'Scratch' : SettingModel.langs[family]?.display;
-            if (!label) continue;
-            const counts = languageCounts.get(uid) ?? new Map<string, number>();
-            counts.set(label, (counts.get(label) ?? 0) + count);
-            languageCounts.set(uid, counts);
-        }
         const rows = dudocs.map((dudoc, index) => {
             const udoc = udict[dudoc.uid];
-            const languages = [...(languageCounts.get(dudoc.uid) ?? [])];
-            languages.sort(([a, countA], [b, countB]) => countB - countA || a.localeCompare(b));
             const now = Math.round(Number(dudoc.rp) || 0);
             const rpInfo = ((udoc as any)?.rpInfo ?? (dudoc as any).rpInfo ?? {}) as Record<string, unknown>;
             const [c7, c30] = changesByUid.get(dudoc.uid) ?? [0, 0];
@@ -329,7 +392,8 @@ class DtojRankHandler extends DtojDataHandler {
                 rank: sortBy === 'rp' && !ascending && Number(dudoc.rank) > 0 ? dudoc.rank : offset + index + 1,
                 udoc,
                 diamondBadge: diamondBadges[dudoc.uid] || null,
-                mainLanguage: languages[0]?.[0],
+                honor: hallOfFame.honorsByUid[dudoc.uid] || null,
+                mainLanguage: mainLangByUid.get(dudoc.uid),
                 problemRp: formatRpPart(rpInfo.problem),
                 joycodeRp: formatRpPart(rawJoycode),
                 joycodeStrengthRp: formatRpPart(calcJoycodeStrengthRp(rawJoycode)),
@@ -341,12 +405,47 @@ class DtojRankHandler extends DtojDataHandler {
                 ],
             };
         });
+        const hallPodium = showHallOfFame
+            ? hallOfFame.podium
+                .map((p) => {
+                    const udoc = udict[p.uid];
+                    if (!udoc) return null;
+                    const [c7] = changesByUid.get(p.uid) ?? [0, 0];
+                    return {
+                        ...p,
+                        udoc,
+                        diamondBadge: diamondBadges[p.uid] || null,
+                        problemRpText: formatRpPart(p.problemRp),
+                        joycodeRpText: formatRpPart(p.joycodeRp),
+                        contestRpText: formatRpPart(p.contestRp),
+                        change7Value: c7,
+                        change7Text: formatRpChange(c7),
+                    };
+                })
+                .filter((item): item is NonNullable<typeof item> => Boolean(item))
+            : [];
+        const hallMasters = showHallOfFame
+            ? hallOfFame.masters
+                .map((m) => {
+                    const udoc = udict[m.uid];
+                    if (!udoc) return null;
+                    return {
+                        ...m,
+                        udoc,
+                        diamondBadge: diamondBadges[m.uid] || null,
+                    };
+                })
+                .filter((item): item is NonNullable<typeof item> => Boolean(item))
+            : [];
         const sortQuery = sortDays
             ? `sort=${sortDays}&order=${ascending ? 'asc' : 'desc'}`
             : ascending ? 'sort=rp&order=asc' : '';
         this.view('dtoj_rank', {
             rows, page, pages: upcount, sortBy, sortDays, ascending,
             sortQuery,
+            showHallOfFame,
+            hallPodium,
+            hallMasters,
             diamondDecorationCss: DIAMOND_DECORATION_CSS,
         });
     }

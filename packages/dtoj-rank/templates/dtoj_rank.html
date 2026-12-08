@@ -394,8 +394,336 @@
     .dtoj-rank__score { font-size: 17px; }
     .dtoj-rank__pagination { padding: 10px 8px 12px; }
   }
+  .dtoj-rank__place.is-rank-1 {
+    background: linear-gradient(135deg, #fef08a 0%, #f59e0b 100%);
+    color: #78350f;
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.28);
+  }
+  .dtoj-rank__place.is-rank-2 {
+    background: linear-gradient(135deg, #f1f5f9 0%, #cbd5e1 100%);
+    color: #334155;
+    box-shadow: 0 2px 6px rgba(100, 116, 139, 0.22);
+  }
+  .dtoj-rank__place.is-rank-3 {
+    background: linear-gradient(135deg, #fed7aa 0%, #ea580c 100%);
+    color: #fff7ed;
+    box-shadow: 0 2px 6px rgba(234, 88, 12, 0.22);
+  }
+  .dtoj-rank__hall {
+    padding: 20px 22px 22px;
+    border-radius: 20px;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  }
+  .dtoj-rank__hall-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 16px;
+    margin-bottom: 18px;
+  }
+  .dtoj-rank__hall-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 12px;
+  }
+  .dtoj-rank__hall-title h2 {
+    margin: 0;
+    color: var(--ink);
+    font-size: 16px;
+    font-weight: 800;
+  }
+  .dtoj-rank__hall-title span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .dtoj-rank__hall-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border: 1px solid #dbeafe;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: var(--brand-deep);
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-rank__podium {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: end;
+    gap: 16px;
+  }
+  .dtoj-rank__podium-card {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 18px 16px 16px;
+    border: 1px solid var(--line);
+    border-radius: 18px;
+    background: #fff;
+    text-align: center;
+    transition: transform 160ms ease, box-shadow 160ms ease;
+  }
+  .dtoj-rank__podium-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px rgba(15, 23, 42, 0.08);
+  }
+  .dtoj-rank__podium-card.is-rank-1 {
+    order: 2;
+    padding: 22px 18px 18px;
+    border-color: #fcd34d;
+    background: linear-gradient(180deg, #fffbeb 0%, #ffffff 62%);
+    box-shadow: 0 8px 24px rgba(245, 158, 11, 0.14);
+  }
+  .dtoj-rank__podium-card.is-rank-2 {
+    order: 1;
+    border-color: #cbd5e1;
+    background: linear-gradient(180deg, #f8fafc 0%, #ffffff 60%);
+  }
+  .dtoj-rank__podium-card.is-rank-3 {
+    order: 3;
+    border-color: #fdba74;
+    background: linear-gradient(180deg, #fff7ed 0%, #ffffff 60%);
+  }
+  .dtoj-rank__podium-seat {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
+  }
+  .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat {
+    background: linear-gradient(135deg, #fef08a 0%, #f59e0b 100%);
+    color: #78350f;
+  }
+  .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat {
+    background: #e2e8f0;
+    color: #334155;
+  }
+  .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat {
+    background: #ffedd5;
+    color: #9a3412;
+  }
+  .dtoj-rank__podium-avatar {
+    width: 60px;
+    height: 60px;
+  }
+  .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-avatar {
+    width: 68px;
+    height: 68px;
+  }
+  .dtoj-rank__podium-avatar .user-profile-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e8eef5;
+  }
+  .dtoj-rank__podium-user {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 4px 6px;
+    max-width: 100%;
+  }
+  .dtoj-rank__podium-user .user-profile-name {
+    color: var(--brand-deep);
+    font-size: 15px;
+    font-weight: 800;
+    text-decoration: none;
+  }
+  .dtoj-rank__podium-user .user-profile-name:hover { text-decoration: underline; }
+  .dtoj-rank__podium-score-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+  }
+  .dtoj-rank__podium-rp {
+    color: var(--brand-deep);
+    font-size: 24px;
+    font-weight: 900;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-rp {
+    font-size: 28px;
+    color: #b45309;
+  }
+  .dtoj-rank__podium-rp small {
+    margin-left: 2px;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .dtoj-rank__podium-parts {
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-rank__masters-block {
+    margin-top: 18px;
+    padding-top: 16px;
+    border-top: 1px dashed var(--line);
+  }
+  .dtoj-rank__masters-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .dtoj-rank__masters-head strong {
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 800;
+  }
+  .dtoj-rank__masters-head span {
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .dtoj-rank__masters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
+    gap: 10px;
+  }
+  .dtoj-rank__master-card {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #fff;
+    text-decoration: none;
+    transition: border-color 140ms ease, background-color 140ms ease;
+  }
+  .dtoj-rank__master-card:hover {
+    border-color: #93c5fd;
+    background: #f8fbff;
+    text-decoration: none;
+  }
+  .dtoj-rank__master-avatar {
+    flex: 0 0 auto;
+    width: 36px;
+    height: 36px;
+  }
+  .dtoj-rank__master-avatar .user-profile-avatar {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    object-fit: cover;
+    background: #e8eef5;
+  }
+  .dtoj-rank__master-info {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+  .dtoj-rank__master-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    align-self: flex-start;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .dtoj-rank__master-badge.is-blue,
+  .dtoj-rank__honor-pill.is-blue { background: #dbeafe; color: #1d4ed8; }
+  .dtoj-rank__master-badge.is-rose,
+  .dtoj-rank__honor-pill.is-rose { background: #ffe4e6; color: #be123c; }
+  .dtoj-rank__master-badge.is-emerald,
+  .dtoj-rank__honor-pill.is-emerald { background: #d1fae5; color: #047857; }
+  .dtoj-rank__master-badge.is-indigo,
+  .dtoj-rank__honor-pill.is-indigo { background: #e0e7ff; color: #4338ca; }
+  .dtoj-rank__master-badge.is-amber,
+  .dtoj-rank__honor-pill.is-amber { background: #fef3c7; color: #b45309; }
+  .dtoj-rank__master-badge.is-orange,
+  .dtoj-rank__honor-pill.is-orange { background: #ffedd5; color: #c2410c; }
+  .dtoj-rank__master-name {
+    overflow: hidden;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 800;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dtoj-rank__master-metric {
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .dtoj-rank__honor-tags {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+  }
+  .dtoj-rank__honor-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .dtoj-rank__honor-pill.is-seat-1 {
+    background: linear-gradient(135deg, #fef08a 0%, #f59e0b 100%);
+    color: #78350f;
+  }
+  .dtoj-rank__honor-pill.is-seat-2 {
+    background: #e2e8f0;
+    color: #334155;
+  }
+  .dtoj-rank__honor-pill.is-seat-3 {
+    background: #ffedd5;
+    color: #9a3412;
+  }
+  .dtoj-rank__honor-pill.is-more {
+    background: #f1f5f9;
+    color: var(--muted);
+  }
+  @media (max-width: 900px) {
+    .dtoj-rank__podium {
+      grid-template-columns: 1fr;
+      align-items: stretch;
+    }
+    .dtoj-rank__podium-card.is-rank-1,
+    .dtoj-rank__podium-card.is-rank-2,
+    .dtoj-rank__podium-card.is-rank-3 {
+      order: 0;
+    }
+  }
+  @media (max-width: 640px) {
+    .dtoj-rank__hall { padding: 16px 14px; border-radius: 16px; }
+    .dtoj-rank__masters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  }
   @media (prefers-reduced-motion: reduce) {
-    .dtoj-rank__table tbody td { transition: none; }
+    .dtoj-rank__table tbody td,
+    .dtoj-rank__podium-card,
+    .dtoj-rank__master-card { transition: none; }
   }
 </style>
 <div class="row">
@@ -573,6 +901,67 @@
           </div>
         </div>
       </details>
+      {% if showHallOfFame and hallPodium.length %}
+      <section class="dtoj-sheet dtoj-rank__hall" aria-label="实力殿堂">
+        <div class="dtoj-rank__hall-head">
+          <div class="dtoj-rank__hall-title">
+            <h2>🏛️ 实力殿堂</h2>
+            <span>全站三甲巅峰席位与分赛道宗师 · 纯身份荣耀，随实时榜单流转交接</span>
+          </div>
+          <span class="dtoj-rank__hall-tag">实时流转 · 掉榜即交接</span>
+        </div>
+        <div class="dtoj-rank__podium" aria-label="全站三甲王座">
+          {% for item in hallPodium %}
+          <article class="dtoj-rank__podium-card is-rank-{{ item.rank }}">
+            <span class="dtoj-rank__podium-seat">{{ item.seatIcon }} {{ item.seatTitle }} #{{ item.rank }}</span>
+            <a class="dtoj-rank__avatar-link" href="{{ url('user_detail', uid=item.udoc._id) }}" aria-label="{{ item.udoc.uname }}">
+              <span class="dtoj-dm-avatar-wrap dtoj-rank__podium-avatar{% if item.diamondBadge and item.diamondBadge.frame %} {{ item.diamondBadge.frame.cssClass }}{% endif %}">
+                <img class="user-profile-avatar" loading="eager" decoding="async" src="{{ avatarUrl(item.udoc.avatar|default('')) }}" width="68" height="68" alt="">
+                {% if item.diamondBadge and item.diamondBadge.frame %}
+                <span class="dtoj-dm-frame-overlay" title="头像框：{{ item.diamondBadge.frame.name }}">{{ item.diamondBadge.frame.svgMarkup | safe }}</span>
+                {% endif %}
+              </span>
+            </a>
+            <div class="dtoj-rank__podium-user">
+              {{ user.render_inline(item.udoc, avatar=false, badge=true, languageBadge=item.mainLanguage) }}
+            </div>
+            <div class="dtoj-rank__podium-score-row">
+              <span class="dtoj-rank__podium-rp">{{ item.rp }}<small>RP</small></span>
+              {% if item.change7Value != 0 %}
+              <span class="dtoj-rank__change{% if item.change7Value > 0 %} is-up{% elif item.change7Value < 0 %} is-down{% endif %}" title="近 7 天实力 RP 变化" style="font-size:12px;">7日 {{ item.change7Text }}</span>
+              {% endif %}
+            </div>
+            <div class="dtoj-rank__podium-parts">题 {{ item.problemRpText }} · 闯 {{ item.joycodeRpText }} · 赛 {{ item.contestRpText }}</div>
+          </article>
+          {% endfor %}
+        </div>
+        {% if hallMasters.length %}
+        <div class="dtoj-rank__masters-block">
+          <div class="dtoj-rank__masters-head">
+            <strong>分赛道专项宗师</strong>
+            <span>各维度与主攻语言全站第 1 自动点亮</span>
+          </div>
+          <div class="dtoj-rank__masters" aria-label="分赛道专项宗师">
+            {% for master in hallMasters %}
+            <a class="dtoj-rank__master-card" href="{{ url('user_detail', uid=master.udoc._id) }}" title="{{ master.title }}：{{ master.udoc.uname }}（{{ master.metricLabel }} {{ master.metricText }}）">
+              <span class="dtoj-dm-avatar-wrap dtoj-rank__master-avatar{% if master.diamondBadge and master.diamondBadge.frame %} {{ master.diamondBadge.frame.cssClass }}{% endif %}">
+                <img class="user-profile-avatar" loading="eager" decoding="async" src="{{ avatarUrl(master.udoc.avatar|default('')) }}" width="36" height="36" alt="">
+                {% if master.diamondBadge and master.diamondBadge.frame %}
+                <span class="dtoj-dm-frame-overlay">{{ master.diamondBadge.frame.svgMarkup | safe }}</span>
+                {% endif %}
+              </span>
+              <span class="dtoj-rank__master-info">
+                <span class="dtoj-rank__master-badge is-{{ master.theme }}">{{ master.icon }} {{ master.title }}</span>
+                <span class="dtoj-rank__master-name">{{ master.udoc.uname }}</span>
+                <span class="dtoj-rank__master-metric">{{ master.metricLabel }} {{ master.metricText }}</span>
+              </span>
+            </a>
+            {% endfor %}
+          </div>
+        </div>
+        {% endif %}
+      </section>
+      {% endif %}
       <section class="dtoj-sheet dtoj-rank__sheet" aria-label="实力榜">
         <div class="dtoj-rank__table-scroll" role="region" aria-label="实力榜列表" tabindex="0">
           <table class="dtoj-rank__table">
@@ -605,7 +994,7 @@
                 {% for row in rows %}
                 <tr>
                   <td class="col--rank">
-                    <span class="dtoj-rank__place{% if row.rank <= 3 %} is-top{% endif %}">{{ row.rank }}</span>
+                    <span class="dtoj-rank__place{% if sortBy == 'rp' and not ascending and row.rank <= 3 %} is-rank-{{ row.rank }}{% elif row.rank <= 3 %} is-top{% endif %}">{{ row.rank }}</span>
                   </td>
                   <td class="col--user dtoj-rank__user">
                     <div class="dtoj-rank__user-cell">
@@ -620,6 +1009,19 @@
                       </a>
                       <div class="dtoj-rank__user-meta">
                         {{ user.render_inline(row.udoc, avatar=false, badge=true, languageBadge=row.mainLanguage) }}
+                        {% if row.honor %}
+                        <span class="dtoj-rank__honor-tags">
+                          {% if row.honor.podiumRank %}
+                          <span class="dtoj-rank__honor-pill is-seat-{{ row.honor.podiumRank }}" title="实力榜实时流转席位：{{ row.honor.seatTitle }} #{{ row.honor.podiumRank }}">{{ row.honor.seatIcon }} {{ row.honor.shortTitle }}</span>
+                          {% endif %}
+                          {% for m in row.honor.visibleMasters %}
+                          <span class="dtoj-rank__honor-pill is-{{ m.theme }}" title="实力榜实时流转专项宗师：{{ m.title }}">{{ m.icon }} {{ m.title }}</span>
+                          {% endfor %}
+                          {% if row.honor.extraMasterCount > 0 %}
+                          <span class="dtoj-rank__honor-pill is-more" title="{{ row.honor.extraMasterTooltip }}">+{{ row.honor.extraMasterCount }}</span>
+                          {% endif %}
+                        </span>
+                        {% endif %}
                         {% if row.diamondBadge %}
                         <span class="dtoj-rank__diamond-tags">
                           <span class="dtoj-dm-tier-badge" style="background:{{ row.diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ row.diamondBadge.fullTierName }}（{{ row.diamondBadge.seasonPoints }} 分）">{{ row.diamondBadge.fullTierName }}{% if row.diamondBadge.kingStars %} ★{{ row.diamondBadge.kingStars }}{% endif %}</span>

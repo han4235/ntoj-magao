@@ -296,6 +296,7 @@ export interface StudyShellProfile {
     };
     diamondBadge: any;
     diamondSummary: any;
+    rankHonor?: any;
 }
 
 export interface StudyShellLearningUrls {

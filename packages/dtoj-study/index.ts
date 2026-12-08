@@ -31,6 +31,7 @@ import {
     performDailyCheckin,
     WEEKLY_QUEST_REWARD_AMOUNT,
 } from '../dtoj-diamond/store';
+import { getUserRankHonor } from '../dtoj-rank/index';
 import { getShanghaiDayKey } from './weeklyStreak';
 import { buildCheckinEvents, checkinCalendar } from '../dtoj-home/checkin';
 import { checkinFortunes, fortuneIndexForDay } from '../dtoj-home/fortunes';
@@ -569,12 +570,12 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             checkedInToday: Boolean(rawCheckinStatus?.checkedInToday),
             streak: rawCheckinStatus?.streak ?? 0,
             hasAcToday,
-            baseAmount: rawCheckinStatus?.baseAmount ?? 2,
-            bonusAmount: rawCheckinStatus?.bonusAmount ?? 0,
+            baseAmount: rawCheckinStatus?.baseAmount ?? 1,
+            bonusAmount: rawCheckinStatus?.bonusAmount ?? 2,
             bonusClaimed: Boolean(rawCheckinStatus?.bonusClaimed),
             canClaimBonus: Boolean(
                 rawCheckinStatus?.checkedInToday
-                && rawCheckinStatus?.isBad
+                && (rawCheckinStatus?.bonusAmount ?? 0) > 0
                 && !rawCheckinStatus?.bonusClaimed
                 && hasAcToday,
             ),
@@ -745,7 +746,7 @@ class DtojStudyWeeklyQuestClaimHandler extends DtojPageHandler {
                 domainId,
                 uid: this.user._id,
                 weekKey: quests.weekKey,
-                amount: WEEKLY_QUEST_REWARD_AMOUNT,
+                amount: quests.reward.amount,
             });
 
             this.response.body = {
@@ -828,7 +829,7 @@ class DtojStudyDailyCheckinHandler extends DtojPageHandler {
     }
 }
 
-/** 1e. 凶签逆天改命额外紫钻 `/study/daily-checkin/fortune-bonus`（当日运势含凶 + 已签到 + 今日有 AC） */
+/** 1e. 每日签到首 AC 额外紫钻 `/study/daily-checkin/fortune-bonus`（吉签 +2 / 凶签逆天改命 +4，需当日已签到且有 AC） */
 class DtojStudyDailyCheckinBonusHandler extends DtojPageHandler {
     async post() {
         const domainId = domainIdOf(this);
@@ -843,7 +844,7 @@ class DtojStudyDailyCheckinBonusHandler extends DtojPageHandler {
             this.response.body = {
                 ok: false,
                 error: 'forbidden_proxy_claim',
-                message: '仅本人可领取凶签逆天改命奖励',
+                message: '仅本人可领取每日首 AC 紫钻加成',
             };
             return;
         }
@@ -852,15 +853,7 @@ class DtojStudyDailyCheckinBonusHandler extends DtojPageHandler {
             const now = new Date();
             const dayKey = getShanghaiDayKey(now);
             const fortune = checkinFortunes[fortuneIndexForDay(this.user._id, dayKey)] || checkinFortunes[0];
-            if (!String(fortune.level || '').includes('凶')) {
-                this.response.status = 400;
-                this.response.body = {
-                    ok: false,
-                    error: 'not_bad_fortune',
-                    message: '今日运势非凶签，无需逆天改命',
-                };
-                return;
-            }
+            const isBad = String(fortune.level || '').includes('凶');
 
             const hasAcToday = await hasUserAcOnShanghaiDay(domainId, this.user._id, now);
             if (!hasAcToday) {
@@ -868,7 +861,9 @@ class DtojStudyDailyCheckinBonusHandler extends DtojPageHandler {
                 this.response.body = {
                     ok: false,
                     error: 'no_ac_today',
-                    message: '今日还没有 AC 提交，快去 AC 1 题触发逆天改命吧！',
+                    message: isBad
+                        ? '今日还没有 AC 提交，快去 AC 1 题触发逆天改命吧！'
+                        : '今日还没有 AC 提交，快去 AC 1 题解锁首 AC 加成吧！',
                 };
                 return;
             }
@@ -2155,10 +2150,11 @@ function buildLearningUrls(
 }
 
 async function loadShellProfile(domainId: string, uid: number) {
-    const [udoc, diamondSummary, badgeMap] = await Promise.all([
+    const [udoc, diamondSummary, badgeMap, rankHonor] = await Promise.all([
         UserModel.getById(domainId, uid).catch(() => null),
         getUserDiamondSummary(domainId, uid).catch(() => null),
         getUserDiamondBadgesBatch(domainId, [uid]).catch(() => ({} as Record<number, any>)),
+        getUserRankHonor(domainId, uid).catch(() => null),
     ]);
     if (!udoc) return null;
     const rpInfo = (udoc.rpInfo || {}) as Record<string, unknown>;
@@ -2178,6 +2174,7 @@ async function loadShellProfile(domainId: string, uid: number) {
         },
         diamondBadge: (badgeMap && typeof (badgeMap as any).get === 'function' ? (badgeMap as any).get(uid) : (badgeMap as any)?.[uid]) || null,
         diamondSummary,
+        rankHonor,
     };
 }
 

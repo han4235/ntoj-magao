@@ -35,6 +35,7 @@ import { chapterGespLevel, gespLevelLabel, scratchDifficultyLabel } from '../dto
 import {
     getClaimedWeeklyQuestKeys,
     getClaimedWeeklyStreakKeys,
+    loadDiamondConfig,
     WEEKLY_QUEST_REWARD_AMOUNT,
 } from '../dtoj-diamond/store';
 import {
@@ -3284,7 +3285,7 @@ export async function getUserWeeklyStreakSummary(
     const lookbackStartDate = new Date(lookbackStartMs);
     const lookbackStartOid = ObjectId.createFromTime(Math.max(0, Math.floor((lookbackStartMs - 1000) / 1000)));
 
-    const [acRecords, mistakeDocs, claimedWeekKeys] = await Promise.all([
+    const [acRecords, mistakeDocs, claimedWeekKeys, diamondConfig] = await Promise.all([
         RecordModel.coll
             .find({
                 domainId,
@@ -3323,6 +3324,7 @@ export async function getUserWeeklyStreakSummary(
             })
             .toArray(),
         getClaimedWeeklyStreakKeys(domainId, uid).catch(() => [] as string[]),
+        loadDiamondConfig(domainId).catch(() => null),
     ]);
 
     const acTimestamps: number[] = [];
@@ -3350,11 +3352,20 @@ export async function getUserWeeklyStreakSummary(
         }
     }
 
+    const sr = diamondConfig?.studyRewards;
     return computeWeeklyStreak({
         acTimestamps,
         mistakeFixEvents,
         now,
         claimedWeekKeys,
+        rewardTiers: sr
+            ? {
+                week1: sr.streakWeek1,
+                week2to3: sr.streakWeek2to3,
+                week4to7: sr.streakWeek4to7,
+                week8Plus: sr.streakWeek8Plus,
+            }
+            : undefined,
     });
 }
 
@@ -3492,7 +3503,7 @@ export async function getUserWeeklyQuestsSummary(
     } = {},
 ): Promise<WeeklyQuestsSummary> {
     const now = options.now || new Date();
-    const [homeworkProgress, streakSummary, claimedQuestKeys] = await Promise.all([
+    const [homeworkProgress, streakSummary, claimedQuestKeys, diamondConfig] = await Promise.all([
         getUserActiveHomeworkProgress(domainId, uid).catch(() => ({
             totalHomeworks: 0,
             totalItems: 0,
@@ -3504,6 +3515,7 @@ export async function getUserWeeklyQuestsSummary(
         options.claimedQuestKeys !== undefined
             ? Promise.resolve(options.claimedQuestKeys)
             : getClaimedWeeklyQuestKeys(domainId, uid).catch(() => [] as string[]),
+        loadDiamondConfig(domainId).catch(() => null),
     ]);
 
     const planSummary = options.planSummary ?? null;
@@ -3523,13 +3535,14 @@ export async function getUserWeeklyQuestsSummary(
 
     const weekKey = streakSummary?.weekKey || getShanghaiWeekKey(now);
     const claimed = claimedQuestKeys.includes(weekKey);
+    const questRewardAmount = diamondConfig?.studyRewards?.weeklyQuestReward ?? WEEKLY_QUEST_REWARD_AMOUNT;
 
     return {
         ...evalResult,
         weekKey,
         reward: {
             weekKey,
-            amount: WEEKLY_QUEST_REWARD_AMOUNT,
+            amount: questRewardAmount,
             allCleared: evalResult.allCleared,
             claimed,
             canClaim: evalResult.allCleared && !claimed,

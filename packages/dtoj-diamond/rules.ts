@@ -94,7 +94,7 @@ export const DIAMOND_TIERS: readonly DiamondTierDef[] = [
         minPoints: 50,
         maxPoints: 119,
         promoteBonus: 15,
-        settleBonus: 10,
+        settleBonus: 5,
         softInheritPoints: 0,
         color: '#64748b',
         accentColor: '#cbd5e1',
@@ -111,7 +111,7 @@ export const DIAMOND_TIERS: readonly DiamondTierDef[] = [
         minPoints: 120,
         maxPoints: 219,
         promoteBonus: 25,
-        settleBonus: 20,
+        settleBonus: 12,
         softInheritPoints: 0,
         color: '#ca8a04',
         accentColor: '#fde047',
@@ -128,13 +128,13 @@ export const DIAMOND_TIERS: readonly DiamondTierDef[] = [
         minPoints: 220,
         maxPoints: 349,
         promoteBonus: 35,
-        settleBonus: 35,
+        settleBonus: 20,
         softInheritPoints: 0,
         color: '#0891b2',
         accentColor: '#67e8f9',
         bgGradient: 'linear-gradient(135deg, #0e7490 0%, #06b6d4 100%)',
         unlockGameId: 'game2048',
-        unlockLabel: '预告④合成大紫钻 2048',
+        unlockLabel: '解锁④合成大紫钻 2048',
         approxProblems: '~22题',
     },
     {
@@ -145,13 +145,13 @@ export const DIAMOND_TIERS: readonly DiamondTierDef[] = [
         minPoints: 350,
         maxPoints: 499,
         promoteBonus: 50,
-        settleBonus: 55,
+        settleBonus: 35,
         softInheritPoints: SOFT_INHERIT_POINTS,
         color: '#7c3aed',
         accentColor: '#c084fc',
         bgGradient: 'linear-gradient(135deg, #6d28d9 0%, #a855f7 100%)',
         unlockGameId: 'snake',
-        unlockLabel: '史诗池 + 下月白银50分软继承',
+        unlockLabel: '解锁⑤迷宫贪吃蛇 + 下月软继承',
         approxProblems: '~35题',
     },
     {
@@ -162,13 +162,13 @@ export const DIAMOND_TIERS: readonly DiamondTierDef[] = [
         minPoints: 500,
         maxPoints: 649,
         promoteBonus: 70,
-        settleBonus: 80,
+        settleBonus: 50,
         softInheritPoints: SOFT_INHERIT_POINTS,
         color: '#db2777',
         accentColor: '#f472b6',
         bgGradient: 'linear-gradient(135deg, #9333ea 0%, #ec4899 100%)',
         unlockGameId: 'pathfinder',
-        unlockLabel: '星耀动态光环池 + 白银软继承',
+        unlockLabel: '解锁⑥代码指令寻路 + 星耀动态池',
         approxProblems: '~50题',
     },
     {
@@ -179,7 +179,7 @@ export const DIAMOND_TIERS: readonly DiamondTierDef[] = [
         minPoints: 650,
         maxPoints: null,
         promoteBonus: 100,
-        settleBonus: 120,
+        settleBonus: 80,
         softInheritPoints: SOFT_INHERIT_POINTS,
         color: '#d97706',
         accentColor: '#fbbf24',
@@ -298,7 +298,7 @@ export const DIAMOND_GAMES: readonly DiamondGameMeta[] = [
         id: 'memory',
         name: '算法记忆翻牌',
         subtitle: '4×4 烧脑配对 · 步数评级赢宝箱',
-        description: '8 对信息学与编程萌宠卡牌服务端随机洗牌，≤12 步斩获 S 级宝箱返还 24 钻 + 稀有卡，锻炼专注力与瞬间记忆！',
+        description: '8 对信息学与编程萌宠卡牌服务端随机洗牌，≤12 步斩获 S 级宝箱返还 12 钻 + 稀有卡，锻炼专注力与瞬间记忆！',
         minTierId: 'silver',
         minTierName: '秩序白银',
         minTierPoints: 50,
@@ -332,8 +332,8 @@ export const DIAMOND_GAMES: readonly DiamondGameMeta[] = [
         minTierPoints: 220,
         ticketCost: 20,
         phase: 2,
-        active: false,
-        badgeText: '二期即将开放 · 铂金解锁',
+        active: true,
+        badgeText: '二期上线 · 铂金解锁',
         iconType: 'game2048',
     },
     {
@@ -346,8 +346,8 @@ export const DIAMOND_GAMES: readonly DiamondGameMeta[] = [
         minTierPoints: 350,
         ticketCost: 25,
         phase: 2,
-        active: false,
-        badgeText: '二期即将开放 · 钻石解锁',
+        active: true,
+        badgeText: '二期上线 · 钻石解锁',
         iconType: 'snake',
     },
     {
@@ -360,8 +360,8 @@ export const DIAMOND_GAMES: readonly DiamondGameMeta[] = [
         minTierPoints: 500,
         ticketCost: 25,
         phase: 2,
-        active: false,
-        badgeText: '二期即将开放 · 星耀解锁',
+        active: true,
+        badgeText: '二期上线 · 星耀解锁',
         iconType: 'pathfinder',
     },
 ] as const;
@@ -413,9 +413,44 @@ export interface DiamondBoxConfig {
     ssrRateKing: number;
 }
 
+export interface StudyRewardsConfig {
+    /** 每日签到 · 大吉基础紫钻（默认 2） */
+    checkinGreatBase: number;
+    /** 每日签到 · 普通/凶签基础紫钻（默认 1） */
+    checkinNormalBase: number;
+    /** 每日签到 · 吉签当日首 AC 额外紫钻（默认 2） */
+    checkinGoodAcBonus: number;
+    /** 每日签到 · 凶签当日首 AC 逆天改命紫钻（默认 4） */
+    checkinBadAcBonus: number;
+    /** 周学习连胜 · 连续 1 周紫钻（默认 6） */
+    streakWeek1: number;
+    /** 周学习连胜 · 连续 2~3 周紫钻（默认 10） */
+    streakWeek2to3: number;
+    /** 周学习连胜 · 连续 4~7 周紫钻（默认 15） */
+    streakWeek4to7: number;
+    /** 周学习连胜 · 连续 8 周及以上紫钻（默认 20） */
+    streakWeek8Plus: number;
+    /** 本周闯关主线 · 4 关全通额外紫钻（默认 35） */
+    weeklyQuestReward: number;
+}
+
+export const DEFAULT_STUDY_REWARDS: StudyRewardsConfig = {
+    checkinGreatBase: 2,
+    checkinNormalBase: 1,
+    checkinGoodAcBonus: 2,
+    checkinBadAcBonus: 4,
+    streakWeek1: 6,
+    streakWeek2to3: 10,
+    streakWeek4to7: 15,
+    streakWeek8Plus: 20,
+    weeklyQuestReward: 35,
+};
+
 export interface DiamondConfig {
     enabled: boolean;
     dailyGameLimit: number;
+    /** 每日首 AC 掉钻题数上限（0 表示不限，默认 15 题/天） */
+    dailyFirstAcLimit: number;
     critRate: number;
     dropRanges: {
         basic: DiamondDropRange;
@@ -424,6 +459,7 @@ export interface DiamondConfig {
     };
     boxConfig: DiamondBoxConfig;
     cardShopLink: CardShopLinkConfig;
+    studyRewards: StudyRewardsConfig;
     globalFocusLock: DiamondFocusLock;
     groupFocusLocks: Record<string, DiamondFocusLock>;
     voucherTemplates: DiamondVoucherTemplate[];
@@ -568,6 +604,14 @@ export function getDayKey(now: Date | number = Date.now()): string {
     const m = String(d.getUTCMonth() + 1).padStart(2, '0');
     const day = String(d.getUTCDate()).padStart(2, '0');
     return `${y}-${m}-${day}`;
+}
+
+/** 返回 Asia/Shanghai (UTC+8) 当日 00:00:00 对应的 UTC Date */
+export function getShanghaiDayStartUtc(now: Date | number = Date.now()): Date {
+    const ms = now instanceof Date ? now.getTime() : Number(now);
+    const dayMs = 24 * 60 * 60 * 1000;
+    const shiftedDayStart = Math.floor((ms + TZ_OFFSET_MS) / dayMs) * dayMs;
+    return new Date(shiftedDayStart - TZ_OFFSET_MS);
 }
 
 export function getSeasonLabel(seasonKey: string): string {
@@ -944,7 +988,8 @@ export function emptyFocusLock(): DiamondFocusLock {
 export function getDefaultDiamondConfig(): DiamondConfig {
     return {
         enabled: true,
-        dailyGameLimit: 10,
+        dailyGameLimit: 6,
+        dailyFirstAcLimit: 15,
         critRate: 0.1,
         dropRanges: {
             basic: { min: 5, max: 10 },
@@ -953,7 +998,7 @@ export function getDefaultDiamondConfig(): DiamondConfig {
         },
         boxConfig: {
             rPityThreshold: BOX_PITY_THRESHOLD,
-            ssrPityThreshold: 0,
+            ssrPityThreshold: 80,
             ssrRateBase: 1.5,
             ssrRateDiamond: 2.5,
             ssrRateStar: 3.5,
@@ -965,6 +1010,7 @@ export function getDefaultDiamondConfig(): DiamondConfig {
             tier26Id: 'tier-card-26',
             cycleCooldownDays: 150,
         },
+        studyRewards: { ...DEFAULT_STUDY_REWARDS },
         globalFocusLock: emptyFocusLock(),
         groupFocusLocks: {},
         voucherTemplates: [],
@@ -1046,6 +1092,12 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
     const dailyGameLimit = Number.isFinite(rawLimit) && rawLimit >= 1 && rawLimit <= 100
         ? rawLimit
         : def.dailyGameLimit;
+    const rawFirstAcLimit = obj.dailyFirstAcLimit === undefined || obj.dailyFirstAcLimit === ''
+        ? NaN
+        : Math.floor(Number(obj.dailyFirstAcLimit));
+    const dailyFirstAcLimit = Number.isFinite(rawFirstAcLimit) && rawFirstAcLimit >= 0 && rawFirstAcLimit <= 200
+        ? rawFirstAcLimit
+        : def.dailyFirstAcLimit;
     const rawCrit = Number(obj.critRate);
     const critRate = Number.isFinite(rawCrit) && rawCrit >= 0 && rawCrit <= 1
         ? Math.round(rawCrit * 1000) / 1000
@@ -1082,7 +1134,9 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
     const rPityThreshold = Number.isFinite(rawRPity) && rawRPity >= 3 && rawRPity <= 30
         ? rawRPity
         : def.boxConfig.rPityThreshold;
-    const rawSsrPity = Math.floor(Number(rawBox.ssrPityThreshold));
+    const rawSsrPity = rawBox.ssrPityThreshold === undefined || rawBox.ssrPityThreshold === ''
+        ? NaN
+        : Math.floor(Number(rawBox.ssrPityThreshold));
     const ssrPityThreshold = Number.isFinite(rawSsrPity) && (rawSsrPity === 0 || (rawSsrPity >= 10 && rawSsrPity <= 500))
         ? rawSsrPity
         : def.boxConfig.ssrPityThreshold;
@@ -1104,9 +1158,31 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
     const cycleCooldownDays = Number.isFinite(rawCooldown) && rawCooldown >= 1 && rawCooldown <= 365
         ? rawCooldown
         : def.cardShopLink.cycleCooldownDays;
+
+    const rawStudy = (obj.studyRewards && typeof obj.studyRewards === 'object')
+        ? obj.studyRewards as Record<string, unknown>
+        : {};
+    const clampStudyInt = (val: unknown, fallback: number) => {
+        if (val === undefined || val === null || val === '') return fallback;
+        const n = Math.floor(Number(val));
+        return Number.isFinite(n) && n >= 0 && n <= 200 ? n : fallback;
+    };
+    const studyRewards: StudyRewardsConfig = {
+        checkinGreatBase: clampStudyInt(rawStudy.checkinGreatBase, def.studyRewards.checkinGreatBase),
+        checkinNormalBase: clampStudyInt(rawStudy.checkinNormalBase, def.studyRewards.checkinNormalBase),
+        checkinGoodAcBonus: clampStudyInt(rawStudy.checkinGoodAcBonus, def.studyRewards.checkinGoodAcBonus),
+        checkinBadAcBonus: clampStudyInt(rawStudy.checkinBadAcBonus, def.studyRewards.checkinBadAcBonus),
+        streakWeek1: clampStudyInt(rawStudy.streakWeek1, def.studyRewards.streakWeek1),
+        streakWeek2to3: clampStudyInt(rawStudy.streakWeek2to3, def.studyRewards.streakWeek2to3),
+        streakWeek4to7: clampStudyInt(rawStudy.streakWeek4to7, def.studyRewards.streakWeek4to7),
+        streakWeek8Plus: clampStudyInt(rawStudy.streakWeek8Plus, def.studyRewards.streakWeek8Plus),
+        weeklyQuestReward: clampStudyInt(rawStudy.weeklyQuestReward, def.studyRewards.weeklyQuestReward),
+    };
+
     return {
         enabled: obj.enabled !== false,
         dailyGameLimit,
+        dailyFirstAcLimit,
         critRate,
         dropRanges: {
             basic: normalizeRange(rawRanges.basic, def.dropRanges.basic),
@@ -1120,6 +1196,7 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
             tier26Id,
             cycleCooldownDays,
         },
+        studyRewards,
         globalFocusLock: normalizeFocusLock(obj.globalFocusLock),
         groupFocusLocks,
         voucherTemplates,
@@ -1244,7 +1321,7 @@ export function evaluateMemoryGrade(moves: number): MemoryRewardSpec {
         return {
             grade: 'S',
             label: 'S 级 · 最强大脑',
-            refundDiamonds: 24,
+            refundDiamonds: 12,
             minRarity: 'R',
             maxRarity: 'SSR',
         };
@@ -1253,7 +1330,7 @@ export function evaluateMemoryGrade(moves: number): MemoryRewardSpec {
         return {
             grade: 'A',
             label: 'A 级 · 沉着精准',
-            refundDiamonds: 15,
+            refundDiamonds: 8,
             minRarity: 'N',
             maxRarity: 'SR',
         };
@@ -1261,7 +1338,7 @@ export function evaluateMemoryGrade(moves: number): MemoryRewardSpec {
     return {
         grade: 'B',
         label: 'B 级 · 坚持通关',
-        refundDiamonds: 8,
+        refundDiamonds: 4,
         minRarity: 'N',
         maxRarity: 'R',
     };
@@ -1450,16 +1527,35 @@ export interface DailyCheckinRewardSpec {
     isBad: boolean;
 }
 
-/** 机制 A：按当日运势决定基础签到紫钻与凶签逆天改命奖励 */
-export function resolveDailyCheckinReward(fortuneLevel: string): DailyCheckinRewardSpec {
+/** 每日签到与首 AC 返钻计算（支持管理台动态配置的 studyRewards，默认大吉 +2/其余 +1，吉签首 AC +2/凶签逆天改命 +4） */
+export function resolveDailyCheckinReward(
+    fortuneLevel: string,
+    studyRewards?: Partial<StudyRewardsConfig>,
+): DailyCheckinRewardSpec {
+    const cfg: StudyRewardsConfig = { ...DEFAULT_STUDY_REWARDS, ...(studyRewards || {}) };
     const level = String(fortuneLevel || '');
     if (level.includes('大吉')) {
-        return { baseAmount: 5, bonusAmount: 0, isGreat: true, isBad: false };
+        return {
+            baseAmount: cfg.checkinGreatBase,
+            bonusAmount: cfg.checkinGoodAcBonus,
+            isGreat: true,
+            isBad: false,
+        };
     }
     if (level.includes('凶')) {
-        return { baseAmount: 1, bonusAmount: 5, isGreat: false, isBad: true };
+        return {
+            baseAmount: cfg.checkinNormalBase,
+            bonusAmount: cfg.checkinBadAcBonus,
+            isGreat: false,
+            isBad: true,
+        };
     }
-    return { baseAmount: 2, bonusAmount: 0, isGreat: false, isBad: false };
+    return {
+        baseAmount: cfg.checkinNormalBase,
+        bonusAmount: cfg.checkinGoodAcBonus,
+        isGreat: false,
+        isBad: false,
+    };
 }
 
 function shiftDailyCheckinDayKey(dayKey: string, deltaDays: number): string {

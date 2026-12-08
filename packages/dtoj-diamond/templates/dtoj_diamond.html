@@ -396,6 +396,12 @@
     minesStart: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/start',
     minesReveal: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/reveal',
     minesCashout: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/mines/cashout',
+    game2048Start: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/game2048/start',
+    game2048Finish: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/game2048/finish',
+    snakeStart: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/snake/start',
+    snakeFinish: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/snake/finish',
+    pathfinderStart: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/pathfinder/start',
+    pathfinderFinish: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/pathfinder/finish',
     equip: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/equip',
     claimMilestone: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-milestone',
     claimCardReward: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-card-reward',
@@ -722,7 +728,7 @@
     }
     if ($('#dm-daily-plays-pill')) {
       var used = s ? (s.dailyPlayCount || 0) : 0;
-      var limit = s ? (s.dailyGameLimit || 10) : 10;
+      var limit = s ? (s.dailyGameLimit || 6) : 6;
       $('#dm-daily-plays-pill').textContent = '今日游玩：' + used + ' / ' + limit + ' 局';
     }
     if ($('#dm-preview-indicator')) {
@@ -733,15 +739,29 @@
       el.textContent = state.previewMode ? '免费试玩' : (cost + ' 紫钻');
     });
 
-    // 游戏段位锁提示
+    // 游戏段位锁提示（覆盖一期 3 款 + 二期 3 款）
     var canMemory = state.previewMode || (LOGGED_IN && tier.order >= 1);
     var canMines = state.previewMode || (LOGGED_IN && tier.order >= 2);
+    var can2048 = state.previewMode || (LOGGED_IN && tier.order >= 3);
+    var canSnake = state.previewMode || (LOGGED_IN && tier.order >= 4);
+    var canPf = state.previewMode || (LOGGED_IN && tier.order >= 5);
+    var canPfKing = state.previewMode || (LOGGED_IN && tier.order >= 6);
     if ($('#dm-memory-tier-lock')) $('#dm-memory-tier-lock').style.display = canMemory ? 'none' : '';
     if ($('#dm-mines-tier-lock')) $('#dm-mines-tier-lock').style.display = canMines ? 'none' : '';
+    if ($('#dm-2048-tier-lock')) $('#dm-2048-tier-lock').style.display = can2048 ? 'none' : '';
+    if ($('#dm-snake-tier-lock')) $('#dm-snake-tier-lock').style.display = canSnake ? 'none' : '';
+    if ($('#dm-pf-tier-lock')) $('#dm-pf-tier-lock').style.display = canPf ? 'none' : '';
+    if ($('#dm-pf-king-btn')) $('#dm-pf-king-btn').classList.toggle('is-locked', !canPfKing);
     var memPill = $('.js-dm-game-tab[data-game="memory"]');
     if (memPill) memPill.classList.toggle('is-locked', !canMemory);
     var minesPill = $('.js-dm-game-tab[data-game="mines"]');
     if (minesPill) minesPill.classList.toggle('is-locked', !canMines);
+    var p2048 = $('.js-dm-game-tab[data-game="game2048"]');
+    if (p2048) p2048.classList.toggle('is-locked', !can2048);
+    var pSnake = $('.js-dm-game-tab[data-game="snake"]');
+    if (pSnake) pSnake.classList.toggle('is-locked', !canSnake);
+    var pPf = $('.js-dm-game-tab[data-game="pathfinder"]');
+    if (pPf) pPf.classList.toggle('is-locked', !canPf);
 
     // 盲盒保底条与段位池提示（动态适配后台 R+ 小保底 / SSR 大保底与当前段位 SSR 爆率）
     var pityThreshold = s && typeof s.pityThreshold === 'number' && s.pityThreshold >= 3 ? s.pityThreshold : 10;
@@ -1829,6 +1849,8 @@
       el.textContent = d + ' 天 ' + (h < 10 ? '0' : '') + h + ' 小时 ' + (m < 10 ? '0' : '') + m + ' 分';
     });
   }, 30000);
+
+  {% include "partials/dtoj_diamond_phase2_js.html" %}
 
   renderAll();
   syncFromHash(Boolean(window.location.hash));

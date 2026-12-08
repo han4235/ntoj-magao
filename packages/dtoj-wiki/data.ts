@@ -13,6 +13,7 @@ type WikiArticle = {
 type WikiGroup = {
     id: string;
     title: string;
+    badge?: string;
     cells: WikiArticle[];
 };
 
@@ -27,10 +28,37 @@ function scratchGuide() {
     ));
 }
 
+function loadMarkdownDoc(filename: string) {
+    const raw = readFileSync(join(__dirname, filename), 'utf8').trim();
+    return raw.replace(/^#\s+[^\r\n]+\r?\n+/, '');
+}
+
 export const wikiGroups: WikiGroup[] = [
+    {
+        id: 'platform-rules',
+        title: '规则与激励体系',
+        badge: '规则文档',
+        cells: [
+            {
+                id: 'rp-dual-track-design',
+                title: '青石练习场 RP 双轨制设计文档（实力 RP + 月度活跃分）',
+                summary: '详解实力 RP 降序指数加权、GESP 1~8 级与 CSP 估分对照，以及商城月度活跃分四车道规则。',
+                source: '',
+                content: loadMarkdownDoc('rp-dual-track-design.md'),
+            },
+            {
+                id: 'diamond-reward-system-design',
+                title: '紫钻激励与王者荣耀式段位晋升系统设计文档',
+                summary: '完整说明紫钻双轨获取、七大段位与季度勋章、游乐场 6 款玩法规则、74 件藏品及神秘商店闪卡实物兑换机制。',
+                source: '',
+                content: loadMarkdownDoc('diamond-reward-system-design.md'),
+            },
+        ],
+    },
     {
         id: 'programming-environment',
         title: '编程环境',
+        badge: '操作指南',
         cells: [
             {
                 id: 'scratchblocks-writing-guide',

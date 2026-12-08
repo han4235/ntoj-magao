@@ -38,9 +38,9 @@
         <div>
           <p class="dtoj-wiki-eyebrow">青石练习场 · 本地 Wiki</p>
           <h1>Wiki 知识库</h1>
-          <p>整理竞赛环境安装、题目操作和编程工具说明，方便在本地快速查阅。</p>
+          <p>整理平台评分激励规则、竞赛环境安装、题目操作和编程工具说明，方便师生随时查阅。</p>
         </div>
-        <div class="dtoj-wiki-count">{{ groups[0].cells.length }} 篇操作指南</div>
+        <div class="dtoj-wiki-count">{{ totalCount or groups[0].cells.length }} 篇知识文档</div>
       </article>
       {% for group in groups %}
       <section class="dtoj-wiki-group" id="{{ group.id }}">
@@ -48,7 +48,7 @@
         <div class="dtoj-wiki-grid">
           {% for cell in group.cells %}
           <a class="dtoj-wiki-card" href="{{ url('wiki_article', slug=cell.id) }}">
-            <small>操作指南</small>
+            <small>{{ group.badge or '操作指南' }}</small>
             <h3>{{ cell.title }}</h3>
             <p>{{ cell.summary }}</p>
             <span>阅读文章 <span aria-hidden="true">→</span></span>

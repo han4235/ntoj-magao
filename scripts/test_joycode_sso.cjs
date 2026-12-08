@@ -9,6 +9,7 @@ const ts = require('typescript');
 // 导入真实插件模块，只替换 Hydro 与 Mongo 的宿主接口；不连接线上服务。
 function loadPlugin() {
     const docs = new Map();
+    const groups = [];
     const routes = new Map();
     const navigation = [];
     let member = true;
@@ -18,7 +19,11 @@ function loadPlugin() {
         _id: 101, uname: 'hydro-student', displayName: 'Hydro 同学',
         hasPriv: () => authenticated, hasPerm: () => false,
     };
-    const collection = {
+    const teachers = {
+        201: { _id: 201, uname: 'li_teacher', displayName: '李老师' },
+        202: { _id: 202, uname: 'wang_teacher', displayName: '' },
+    };
+    const grantCollection = {
         createIndex: async () => 'expiresAt_1',
         insertOne: async (doc) => docs.set(doc._id, doc),
         findOneAndDelete: async (query) => {
@@ -28,11 +33,34 @@ function loadPlugin() {
             return doc;
         },
     };
+    const groupCollection = {
+        find(query) {
+            const matches = groups.filter((gdoc) => {
+                if (query.domainId && gdoc.domainId !== query.domainId) return false;
+                if (typeof query.uids === 'number' && !(Array.isArray(gdoc.uids) && gdoc.uids.includes(query.uids))) return false;
+                if (Array.isArray(query.$or)) {
+                    const hit = query.$or.some((sub) => (
+                        (sub.owner !== undefined && gdoc.owner === sub.owner)
+                        || (sub.maintainers !== undefined && Array.isArray(gdoc.maintainers) && gdoc.maintainers.includes(sub.maintainers))
+                    ));
+                    if (!hit) return false;
+                }
+                return true;
+            });
+            return { toArray: async () => matches };
+        },
+    };
     class Handler {}
     const hydro = {
-        Handler, db: { collection: () => collection },
+        Handler,
+        db: {
+            collection: (name) => (name === 'user.group' ? groupCollection : grantCollection),
+        },
         DomainModel: { getMultiUserInDomain: () => ({ limit: () => ({ hasNext: async () => member, next: async () => member ? { uid: 101, studentNote } : null }) }) },
-        UserModel: { getById: async () => user },
+        UserModel: {
+            getById: async () => user,
+            getList: async (_domainId, uids) => Object.fromEntries(uids.map((id) => [id, teachers[id]]).filter(([, u]) => Boolean(u))),
+        },
         PERM: { PERM_EDIT_DOMAIN: 1, PERM_EDIT_PROBLEM: 2 }, PRIV: { PRIV_USER_PROFILE: 1 },
     };
     const input = fs.readFileSync(path.join(__dirname, '../packages/dtoj-ui/joycodeSso.ts'), 'utf8');
@@ -42,7 +70,7 @@ function loadPlugin() {
     vm.runInNewContext(compiled.outputText, {
         module, exports: module.exports,
         require: (name) => name === 'hydrooj' ? hydro : require(name),
-        process, Buffer, URL, Date,
+        process, Buffer, URL, Date, Set, Array, Number, String, Object,
         global: { Hydro: { ui: { inject: (...args) => navigation.push(args) } } },
     });
     module.exports.applyJoycodeSso({ Route: (name, url, handler) => routes.set(url, handler) });
@@ -54,7 +82,7 @@ function loadPlugin() {
         await instance[method]({ domainId });
         return instance.response;
     }
-    return { call, docs, navigation, setStudentNote: (value) => { studentNote = value; }, setMember: (value) => { member = value; }, setAuthenticated: (value) => { authenticated = value; } };
+    return { call, docs, groups, navigation, setStudentNote: (value) => { studentNote = value; }, setMember: (value) => { member = value; }, setAuthenticated: (value) => { authenticated = value; } };
 }
 
 async function main() {
@@ -79,13 +107,52 @@ async function main() {
     assert.equal((await token(code, { headers: {} })).status, 401);
     assert.equal((await token(code, { body: { code, code_verifier: state } })).status, 401);
     assert.equal((await token(code, { domainId: 'other-domain' })).status, 401);
+    plugin.groups.push(
+        { _id: { getTimestamp: () => new Date('2026-09-01T00:00:00Z') }, domainId: 'system', name: 'fall-li-sat', displayName: '秋季李老师周六13:15~15:15', owner: 201, maintainers: [202, 202], uids: [101, 102] },
+        { _id: { getTimestamp: () => new Date('2026-10-01T00:00:00Z') }, domainId: 'system', name: 'camp-nov', uids: [101] },
+        { _id: { getTimestamp: () => new Date('2026-11-01T00:00:00Z') }, domainId: 'system', name: 'other-class', displayName: '其他班', owner: 202, uids: [103] },
+        { _id: { getTimestamp: () => new Date('2026-11-02T00:00:00Z') }, domainId: 'other-domain', name: 'foreign', owner: 201, uids: [101] },
+    );
     plugin.setStudentNote('  六年级小林  ');
     const success = await token(code);
     assert.equal(success.status, 200);
     assert.equal(success.body.uid, 101);
     assert.equal(success.body.role, 'USER');
     assert.equal(success.body.remark, '六年级小林');
+    assert.equal(success.body.domainId, 'system');
+    assert.deepEqual(JSON.parse(JSON.stringify(success.body.groups)), [
+        {
+            name: 'camp-nov',
+            displayName: 'camp-nov',
+            ownerUid: null,
+            maintainerUids: [],
+            createdAtMs: Date.parse('2026-10-01T00:00:00Z'),
+        },
+        {
+            name: 'fall-li-sat',
+            displayName: '秋季李老师周六13:15~15:15',
+            ownerUid: 201,
+            maintainerUids: [202],
+            createdAtMs: Date.parse('2026-09-01T00:00:00Z'),
+        },
+    ]);
     assert.deepEqual([...callback.searchParams.keys()].sort(), ['code', 'state']);
+
+    // /joycode-sso/groups endpoint checks
+    assert.equal((await plugin.call('/joycode-sso/groups', 'get', { headers: {} })).status, 401);
+    assert.equal((await plugin.call('/joycode-sso/groups', 'get', { headers, query: { ownerUid: 'abc' } })).status, 400);
+    const allGroupsRes = await plugin.call('/joycode-sso/groups', 'get', { headers });
+    assert.equal(allGroupsRes.status, 200);
+    assert.equal(allGroupsRes.headers['Cache-Control'], 'no-store');
+    assert.equal(allGroupsRes.body.domainId, 'system');
+    assert.deepEqual(JSON.parse(JSON.stringify(allGroupsRes.body.groups.map((g) => [g.name, g.ownerName, g.memberCount]))), [
+        ['other-class', 'wang_teacher', 1],
+        ['camp-nov', '', 1],
+        ['fall-li-sat', '李老师', 2],
+    ]);
+    const teacherGroupsRes = await plugin.call('/joycode-sso/groups', 'get', { headers, query: { ownerUid: '202' } });
+    assert.equal(teacherGroupsRes.status, 200);
+    assert.deepEqual(JSON.parse(JSON.stringify(teacherGroupsRes.body.groups.map((g) => g.name))), ['other-class', 'fall-li-sat']);
     plugin.setStudentNote('');
     const noNoteCode = new URL((await authorize()).redirect).searchParams.get('code');
     assert.equal((await token(noNoteCode)).body.remark, '');
@@ -107,6 +174,7 @@ async function main() {
     assert.equal(fallback.navigation.length, 1);
     assert.equal(fallback.navigation[0][2].href, 'https://joycode.anosm.com/');
     assert.equal((await authorize()).status, 503);
+    assert.equal((await plugin.call('/joycode-sso/groups', 'get', { headers })).status, 503);
     console.log('Hydro SSO checks passed');
 
     await runCourseTests();

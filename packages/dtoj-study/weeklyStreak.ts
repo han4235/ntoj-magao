@@ -8,10 +8,10 @@
  * 4. 错题补签盾：若某周活跃日恰好为 2 天且该周累计完成 >= 2 道错题本订正，
  *    自动点亮补签盾为该周补齐第 3 天，保住周连胜不断（每周最多触发 1 次）；
  * 5. 周连胜紫钻阶梯奖励：
- *    - 连续 1 周：+10 紫钻
- *    - 连续 2~3 周：+20 紫钻
- *    - 连续 4~7 周：+40 紫钻
- *    - 连续 8 周及以上：+60 紫钻
+ *    - 连续 1 周：+6 紫钻
+ *    - 连续 2~3 周：+10 紫钻
+ *    - 连续 4~7 周：+15 紫钻
+ *    - 连续 8 周及以上：+20 紫钻
  */
 
 export const WEEKLY_STREAK_TZ_OFFSET_MS = 8 * 60 * 60 * 1000; // Asia/Shanghai (UTC+8)
@@ -33,11 +33,26 @@ export interface MistakeFixEvent {
     mistakeId?: string;
 }
 
+export interface WeeklyStreakRewardTiers {
+    week1: number;
+    week2to3: number;
+    week4to7: number;
+    week8Plus: number;
+}
+
+export const DEFAULT_WEEKLY_STREAK_REWARD_TIERS: WeeklyStreakRewardTiers = {
+    week1: 6,
+    week2to3: 10,
+    week4to7: 15,
+    week8Plus: 20,
+};
+
 export interface WeeklyStreakInput {
     acTimestamps: Array<Date | number>;
     mistakeFixEvents: MistakeFixEvent[];
     now?: Date | number;
     claimedWeekKeys?: Iterable<string>;
+    rewardTiers?: Partial<WeeklyStreakRewardTiers>;
 }
 
 export type WeeklyDayStatus = 'active' | 'shield' | 'missed' | 'upcoming';
@@ -99,6 +114,8 @@ export interface WeeklyStreakSummary {
     rewardClaimed: boolean;
     /** 本周是否可立即领取奖励 */
     canClaimReward: boolean;
+    /** 当前生效的周连胜阶梯奖励配置 */
+    rewardTiers: WeeklyStreakRewardTiers;
 }
 
 function toMs(value: Date | number | undefined): number {
@@ -147,18 +164,33 @@ export function isValidWeekKey(weekKey: string): boolean {
 
 /**
  * 周连胜紫钻阶梯奖励：
- * - 1 周: +10
- * - 2~3 周: +20
- * - 4~7 周: +40
- * - >= 8 周: +60
+ * - 1 周: +6
+ * - 2~3 周: +10
+ * - 4~7 周: +15
+ * - >= 8 周: +20
  */
-export function getWeeklyStreakRewardAmount(streakWeeks: number): number {
+export function resolveWeeklyStreakRewardTiers(
+    rewardTiers?: Partial<WeeklyStreakRewardTiers>,
+): WeeklyStreakRewardTiers {
+    return {
+        week1: rewardTiers?.week1 ?? DEFAULT_WEEKLY_STREAK_REWARD_TIERS.week1,
+        week2to3: rewardTiers?.week2to3 ?? DEFAULT_WEEKLY_STREAK_REWARD_TIERS.week2to3,
+        week4to7: rewardTiers?.week4to7 ?? DEFAULT_WEEKLY_STREAK_REWARD_TIERS.week4to7,
+        week8Plus: rewardTiers?.week8Plus ?? DEFAULT_WEEKLY_STREAK_REWARD_TIERS.week8Plus,
+    };
+}
+
+export function getWeeklyStreakRewardAmount(
+    streakWeeks: number,
+    rewardTiers?: Partial<WeeklyStreakRewardTiers>,
+): number {
     const n = Math.floor(Number(streakWeeks) || 0);
     if (n <= 0) return 0;
-    if (n === 1) return 10;
-    if (n <= 3) return 20;
-    if (n <= 7) return 40;
-    return 60;
+    const tiers = resolveWeeklyStreakRewardTiers(rewardTiers);
+    if (n === 1) return tiers.week1;
+    if (n <= 3) return tiers.week2to3;
+    if (n <= 7) return tiers.week4to7;
+    return tiers.week8Plus;
 }
 
 interface WeekBucket {
@@ -322,12 +354,13 @@ export function computeWeeklyStreak(input: WeeklyStreakInput): WeeklyStreakSumma
         ? Math.max(0, SHIELD_REQUIRED_MISTAKE_FIXES - currentEval.mistakeFixCount)
         : 0;
 
+    const rewardTiers = resolveWeeklyStreakRewardTiers(input.rewardTiers);
     const claimedSet = new Set<string>(input.claimedWeekKeys || []);
     const rewardClaimed = claimedSet.has(currentWeekKey);
-    const rewardAmount = currentEval.qualified ? getWeeklyStreakRewardAmount(currentStreak) : 0;
+    const rewardAmount = currentEval.qualified ? getWeeklyStreakRewardAmount(currentStreak, rewardTiers) : 0;
     const potentialRewardAmount = currentEval.qualified
         ? rewardAmount
-        : getWeeklyStreakRewardAmount(currentStreak + 1);
+        : getWeeklyStreakRewardAmount(currentStreak + 1, rewardTiers);
     const canClaimReward = currentEval.qualified && !rewardClaimed && rewardAmount > 0;
 
     return {
@@ -349,6 +382,7 @@ export function computeWeeklyStreak(input: WeeklyStreakInput): WeeklyStreakSumma
         potentialRewardAmount,
         rewardClaimed,
         canClaimReward,
+        rewardTiers,
     };
 }
 

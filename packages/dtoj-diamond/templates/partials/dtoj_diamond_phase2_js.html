@@ -1,0 +1,783 @@
+  // ===========================================================================
+  // 二期游乐场前端交互引擎：④ 合成大紫钻 2048 · ⑤ 迷宫贪吃蛇 · ⑥ 代码指令寻路
+  // ===========================================================================
+
+  function renderPhase2ResultModal(title, data, extraStatsHtml) {
+    var html = '<div style="display:flex;flex-direction:column;gap:12px;">'
+      + '<div style="padding:12px 14px;border-radius:12px;background:#faf5ff;border:1px solid #e9d5ff;">'
+      + '<div style="font-size:16px;font-weight:900;color:#581c87;">' + escapeHtml(data.gradeTitle || '挑战完成') + '</div>'
+      + (extraStatsHtml ? ('<div style="margin-top:4px;font-size:13px;color:#475569;">' + extraStatsHtml + '</div>') : '')
+      + '<div style="margin-top:8px;font-size:15px;font-weight:800;color:#7e22ce;">返还紫钻：+' + (data.totalDiamonds || data.rewardDiamonds || 0) + ' 💎'
+      + (data.preview ? ' <span style="font-size:12px;color:#64748b;">（教研试玩不落库）</span>' : '')
+      + '</div></div>';
+    if (data.bonusItem) {
+      html += '<div style="display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:12px;background:#fffbeb;border:1px solid #fde68a;">'
+        + '<div style="width:48px;height:48px;display:flex;align-items:center;justify-content:center;flex:0 0 48px;">' + renderItemArtHtml(data.bonusItem) + '</div>'
+        + '<div><div style="font-weight:800;color:#92400e;">额外掉落：[' + escapeHtml(data.bonusItem.rarity || 'R') + '] ' + escapeHtml(data.bonusItem.name || '') + '</div>'
+        + '<div style="font-size:12px;color:#b45309;">' + (data.isDuplicate ? ('已拥有，自动折算返还 +' + (data.duplicateRefund || 0) + ' 紫钻') : '已收入你的装扮衣橱 / 闪卡图鉴！') + '</div></div>'
+        + '</div>';
+    }
+    html += '</div>';
+    openRewardModal(title, html);
+  }
+
+  // ---------- ④ 合成大紫钻 2048 ----------
+  var GEM_2048_LABELS = {
+    2: '碎矿', 4: '晶屑', 8: '原石', 16: '蓝晶', 32: '紫晶', 64: '秘银',
+    128: '曜石', 256: '星辉', 512: '圣晶', 1024: '神钻', 2048: '王者神钻',
+  };
+  var g2048 = {
+    sessionId: null,
+    active: false,
+    busy: false,
+    rng: null,
+    board: Array(16).fill(0),
+    score: 0,
+    moves: [],
+    timeLeft: 180,
+    clockTimer: null,
+  };
+  function format2048Clock(sec) {
+    var s = Math.max(0, Math.floor(sec || 0));
+    var m = Math.floor(s / 60);
+    var r = s % 60;
+    return m + ':' + (r < 10 ? '0' : '') + r;
+  }
+  function update2048ClockUi() {
+    var el = $('#dm-2048-time');
+    if (!el) return;
+    el.textContent = format2048Clock(g2048.timeLeft);
+    el.style.color = (g2048.active && g2048.timeLeft <= 20) ? '#dc2626' : '';
+  }
+  function stop2048Clock() {
+    if (g2048.clockTimer) {
+      clearInterval(g2048.clockTimer);
+      g2048.clockTimer = null;
+    }
+  }
+
+  function makeSeededRng(seed) {
+    var a = (seed >>> 0) || 0x9e3779b9;
+    return function () {
+      a = (a + 0x6d2b79f5) >>> 0;
+      var t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+  function spawn2048Local(board, rng) {
+    var empty = [];
+    for (var i = 0; i < 16; i++) if (!board[i]) empty.push(i);
+    if (!empty.length) return board;
+    var next = board.slice();
+    var idx = empty[Math.floor(rng() * empty.length)];
+    next[idx] = rng() < 0.9 ? 4 : 8;
+    return next;
+  }
+  function slideLineLeftLocal(line) {
+    var nz = line.filter(function (v) { return v > 0; });
+    var out = [];
+    var gained = 0;
+    for (var i = 0; i < nz.length; i++) {
+      if (i + 1 < nz.length && nz[i] === nz[i + 1]) {
+        var m = nz[i] * 2;
+        out.push(m);
+        gained += m;
+        i += 1;
+      } else {
+        out.push(nz[i]);
+      }
+    }
+    while (out.length < 4) out.push(0);
+    var moved = out.some(function (v, idx) { return v !== line[idx]; });
+    return { line: out, gained: gained, moved: moved };
+  }
+  function slide2048Local(board, dir) {
+    var next = Array(16).fill(0);
+    var gained = 0;
+    var moved = false;
+    for (var i = 0; i < 4; i++) {
+      var line = [];
+      for (var j = 0; j < 4; j++) {
+        var idx = dir === 'L' ? i * 4 + j : (dir === 'R' ? i * 4 + (3 - j) : (dir === 'U' ? j * 4 + i : (3 - j) * 4 + i));
+        line.push(board[idx] || 0);
+      }
+      var res = slideLineLeftLocal(line);
+      gained += res.gained;
+      if (res.moved) moved = true;
+      for (var j2 = 0; j2 < 4; j2++) {
+        var idx2 = dir === 'L' ? i * 4 + j2 : (dir === 'R' ? i * 4 + (3 - j2) : (dir === 'U' ? j2 * 4 + i : (3 - j2) * 4 + i));
+        next[idx2] = res.line[j2];
+      }
+    }
+    return { board: next, gained: gained, moved: moved };
+  }
+  function canMove2048Local(board) {
+    for (var i = 0; i < 16; i++) {
+      if (!board[i]) return true;
+      var r = Math.floor(i / 4);
+      var c = i % 4;
+      if (c < 3 && board[i] === board[i + 1]) return true;
+      if (r < 3 && board[i] === board[i + 4]) return true;
+    }
+    return false;
+  }
+  function render2048Board() {
+    var cells = $$('#dm-2048-board .dtoj-dm-2048-cell');
+    var maxV = 0;
+    for (var i = 0; i < 16; i++) {
+      var v = g2048.board[i] || 0;
+      if (v > maxV) maxV = v;
+      var el = cells[i];
+      if (!el) continue;
+      if (v > 0) {
+        el.setAttribute('data-v', String(v >= 2048 ? 2048 : v));
+        el.innerHTML = '<span class="dtoj-dm-2048-cell__val">' + v + '</span>'
+          + '<span class="dtoj-dm-2048-cell__tag">' + escapeHtml(GEM_2048_LABELS[v] || '神钻+') + '</span>';
+      } else {
+        el.removeAttribute('data-v');
+        el.innerHTML = '';
+      }
+    }
+    if ($('#dm-2048-score')) $('#dm-2048-score').textContent = String(g2048.score);
+    if ($('#dm-2048-max')) $('#dm-2048-max').textContent = String(maxV);
+    var tierLabel = maxV >= 2048 ? '👑 S+ 王者' : (maxV >= 1024 ? '🌟 S 级' : (maxV >= 512 ? '💎 A 级' : (maxV >= 256 ? '⚡ B 级' : (maxV >= 128 ? '✨ C 级' : '鼓励奖'))));
+    if ($('#dm-2048-tier')) $('#dm-2048-tier').textContent = g2048.active ? tierLabel : '待开局';
+  }
+  function finish2048Session() {
+    if (!g2048.active || g2048.busy || !g2048.sessionId) return;
+    stop2048Clock();
+    g2048.busy = true;
+    g2048.active = false;
+    update2048ClockUi();
+    if ($('#dm-2048-finish-btn')) $('#dm-2048-finish-btn').disabled = true;
+    if ($('#dm-2048-status')) $('#dm-2048-status').textContent = '正在由服务端核验并结算宝箱…';
+    apiPost(URLS.game2048Finish, { sessionId: g2048.sessionId, moves: g2048.moves }).then(function (data) {
+      g2048.sessionId = null;
+      if ($('#dm-2048-status')) $('#dm-2048-status').textContent = '本局已结算：最高 ' + data.maxTile + ' · 得分 ' + data.score;
+      renderPhase2ResultModal('💠 合成大紫钻 2048 结算', data, '最高合成宝石：<strong>' + data.maxTile + '</strong> · 总得分：<strong>' + data.score + '</strong> · 有效步数：' + data.validMoves);
+      refreshSummary(true);
+    }).catch(function (err) {
+      showToast(err.message || '结算失败', 'err');
+      if ($('#dm-2048-status')) $('#dm-2048-status').textContent = '结算异常，请稍后重试';
+    }).finally(function () {
+      g2048.busy = false;
+      if ($('#dm-2048-start-btn')) $('#dm-2048-start-btn').disabled = false;
+    });
+  }
+  function move2048(dir) {
+    if (!g2048.active || g2048.busy) return;
+    var res = slide2048Local(g2048.board, dir);
+    if (!res.moved) return;
+    g2048.score += res.gained;
+    g2048.moves.push(dir);
+    g2048.board = spawn2048Local(res.board, g2048.rng);
+    render2048Board();
+    var reached2048 = g2048.board.some(function (v) { return v >= 2048; });
+    if (reached2048) {
+      showToast('👑 恭喜合出王者神钻 2048！正在自动开启最高阶宝箱！', 'ok');
+      finish2048Session();
+      return;
+    }
+    if (!canMove2048Local(g2048.board) || g2048.moves.length >= 1990) {
+      showToast('棋盘已满，正在自动结算宝箱！', 'ok');
+      finish2048Session();
+    }
+  }
+  if ($('#dm-2048-start-btn')) {
+    $('#dm-2048-start-btn').addEventListener('click', function () {
+      if (g2048.busy) return;
+      g2048.busy = true;
+      $('#dm-2048-start-btn').disabled = true;
+      stop2048Clock();
+      apiPost(URLS.game2048Start, { preview: state.previewMode }).then(function (data) {
+        g2048.sessionId = data.sessionId;
+        g2048.active = true;
+        g2048.score = 0;
+        g2048.moves = [];
+        g2048.timeLeft = data.durationSec || 180;
+        g2048.rng = makeSeededRng(data.seed);
+        // 消费初始两格的随机步，确保与服务端 init2048Board 完全同步
+        var b = Array(16).fill(0);
+        b = spawn2048Local(b, g2048.rng);
+        b = spawn2048Local(b, g2048.rng);
+        g2048.board = b;
+        render2048Board();
+        update2048ClockUi();
+        g2048.clockTimer = setInterval(function () {
+          if (!g2048.active) { stop2048Clock(); return; }
+          g2048.timeLeft -= 1;
+          update2048ClockUi();
+          if (g2048.timeLeft <= 0) {
+            showToast('⏰ 3 分钟时间到，正在自动结算宝箱！', 'ok');
+            finish2048Session();
+          }
+        }, 1000);
+        if ($('#dm-2048-finish-btn')) $('#dm-2048-finish-btn').disabled = false;
+        if ($('#dm-2048-status')) $('#dm-2048-status').textContent = '3 分钟极速挑战中（4/8 起步）！方向键 / WASD / 滑动合成';
+        if ($('#dm-2048-board')) $('#dm-2048-board').focus();
+        refreshSummary(false);
+      }).catch(function (err) {
+        showToast(err.message || '开局失败', 'err');
+        $('#dm-2048-start-btn').disabled = false;
+      }).finally(function () {
+        g2048.busy = false;
+      });
+    });
+  }
+  if ($('#dm-2048-finish-btn')) {
+    $('#dm-2048-finish-btn').addEventListener('click', finish2048Session);
+  }
+  $$('[data-2048-dir]').forEach(function (btn) {
+    btn.addEventListener('click', function () { move2048(btn.getAttribute('data-2048-dir')); });
+  });
+  var b2048El = $('#dm-2048-board');
+  if (b2048El) {
+    var touchStart = null;
+    b2048El.addEventListener('touchstart', function (e) {
+      if (e.touches && e.touches[0]) touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+    }, { passive: true });
+    b2048El.addEventListener('touchend', function (e) {
+      if (!touchStart || !e.changedTouches || !e.changedTouches[0]) return;
+      var dx = e.changedTouches[0].clientX - touchStart.x;
+      var dy = e.changedTouches[0].clientY - touchStart.y;
+      touchStart = null;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+      move2048(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'R' : 'L') : (dy > 0 ? 'D' : 'U'));
+    }, { passive: true });
+  }
+
+  // ---------- ⑤ 迷宫贪吃蛇·宝库 ----------
+  var snakeSt = {
+    sessionId: null,
+    active: false,
+    busy: false,
+    map: null,
+    body: [],
+    dir: 'R',
+    nextDir: 'R',
+    gem: null,
+    keyPos: null,
+    gemsEaten: 0,
+    keysCollected: 0,
+    score: 0,
+    timeLeft: 90,
+    startedAt: 0,
+    tickTimer: null,
+    clockTimer: null,
+  };
+  function posKey(x, y) { return x + ',' + y; }
+  function snakeOccupiedSet() {
+    var set = {};
+    if (snakeSt.map) {
+      snakeSt.map.walls.forEach(function (p) { set[posKey(p[0], p[1])] = 1; });
+      snakeSt.map.traps.forEach(function (p) { set[posKey(p[0], p[1])] = 1; });
+    }
+    snakeSt.body.forEach(function (p) { set[posKey(p[0], p[1])] = 1; });
+    if (snakeSt.gem) set[posKey(snakeSt.gem[0], snakeSt.gem[1])] = 1;
+    if (snakeSt.keyPos) set[posKey(snakeSt.keyPos[0], snakeSt.keyPos[1])] = 1;
+    return set;
+  }
+  function spawnSnakeFood() {
+    if (!snakeSt.map) return null;
+    var occ = snakeOccupiedSet();
+    var free = [];
+    for (var y = 0; y < snakeSt.map.rows; y++) {
+      for (var x = 0; x < snakeSt.map.cols; x++) {
+        if (!occ[posKey(x, y)]) free.push([x, y]);
+      }
+    }
+    return free.length ? free[Math.floor(Math.random() * free.length)] : null;
+  }
+  function drawSnakeCanvas() {
+    var canvas = $('#dm-snake-canvas');
+    if (!canvas || !canvas.getContext) return;
+    var ctx = canvas.getContext('2d');
+    var cols = snakeSt.map ? snakeSt.map.cols : 16;
+    var rows = snakeSt.map ? snakeSt.map.rows : 14;
+    var cell = 32;
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, cols * cell, rows * cell);
+    ctx.strokeStyle = 'rgba(148,163,184,0.08)';
+    ctx.lineWidth = 1;
+    for (var gx = 0; gx <= cols; gx++) {
+      ctx.beginPath(); ctx.moveTo(gx * cell, 0); ctx.lineTo(gx * cell, rows * cell); ctx.stroke();
+    }
+    for (var gy = 0; gy <= rows; gy++) {
+      ctx.beginPath(); ctx.moveTo(0, gy * cell); ctx.lineTo(cols * cell, gy * cell); ctx.stroke();
+    }
+    if (!snakeSt.map) {
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = 'bold 16px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('点击右侧「进入像素宝库」开始 90 秒寻宝', (cols * cell) / 2, (rows * cell) / 2);
+      return;
+    }
+    // 石墙
+    snakeSt.map.walls.forEach(function (w) {
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(w[0] * cell + 2, w[1] * cell + 2, cell - 4, cell - 4);
+      ctx.strokeStyle = '#64748b';
+      ctx.strokeRect(w[0] * cell + 2.5, w[1] * cell + 2.5, cell - 5, cell - 5);
+    });
+    // 熔岩陷阱
+    snakeSt.map.traps.forEach(function (t) {
+      ctx.fillStyle = 'rgba(239,68,68,0.28)';
+      ctx.fillRect(t[0] * cell + 2, t[1] * cell + 2, cell - 4, cell - 4);
+      ctx.font = '18px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('🔥', t[0] * cell + cell / 2, t[1] * cell + cell / 2 + 1);
+    });
+    // 紫钻与钥匙
+    ctx.font = '20px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    if (snakeSt.gem) ctx.fillText('💎', snakeSt.gem[0] * cell + cell / 2, snakeSt.gem[1] * cell + cell / 2 + 1);
+    if (snakeSt.keyPos) ctx.fillText('🔑', snakeSt.keyPos[0] * cell + cell / 2, snakeSt.keyPos[1] * cell + cell / 2 + 1);
+    // 蛇身
+    for (var i = snakeSt.body.length - 1; i >= 0; i--) {
+      var seg = snakeSt.body[i];
+      ctx.fillStyle = i === 0 ? '#34d399' : (i % 2 === 0 ? '#10b981' : '#059669');
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(seg[0] * cell + 3, seg[1] * cell + 3, cell - 6, cell - 6, 7) : ctx.rect(seg[0] * cell + 3, seg[1] * cell + 3, cell - 6, cell - 6);
+      ctx.fill();
+      if (i === 0) {
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(seg[0] * cell + 11, seg[1] * cell + 12, 2.5, 0, Math.PI * 2);
+        ctx.arc(seg[0] * cell + 21, seg[1] * cell + 12, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  function updateSnakeHud() {
+    if ($('#dm-snake-time')) $('#dm-snake-time').textContent = Math.max(0, snakeSt.timeLeft) + 's';
+    if ($('#dm-snake-score')) $('#dm-snake-score').textContent = String(snakeSt.score);
+    if ($('#dm-snake-loot')) $('#dm-snake-loot').textContent = '💎' + snakeSt.gemsEaten + ' · 🔑' + snakeSt.keysCollected + '/3';
+  }
+  function stopSnakeLoops() {
+    if (snakeSt.tickTimer) { clearInterval(snakeSt.tickTimer); snakeSt.tickTimer = null; }
+    if (snakeSt.clockTimer) { clearInterval(snakeSt.clockTimer); snakeSt.clockTimer = null; }
+  }
+  function finishSnakeSession(reason) {
+    if (!snakeSt.active || snakeSt.busy || !snakeSt.sessionId) return;
+    stopSnakeLoops();
+    snakeSt.active = false;
+    snakeSt.busy = true;
+    if ($('#dm-snake-finish-btn')) $('#dm-snake-finish-btn').disabled = true;
+    var elapsedSec = Math.round((Date.now() - snakeSt.startedAt) / 1000);
+    apiPost(URLS.snakeFinish, {
+      sessionId: snakeSt.sessionId,
+      gemsEaten: snakeSt.gemsEaten,
+      keysCollected: snakeSt.keysCollected,
+      elapsedSec: elapsedSec,
+      reason: reason || 'manual',
+    }).then(function (data) {
+      snakeSt.sessionId = null;
+      renderPhase2ResultModal('🐍 迷宫贪吃蛇·宝库结算', data, '宝库积分：<strong>' + data.score + '</strong> · 吃钻：<strong>' + data.gemsEaten + '</strong> · 钥匙：<strong>' + data.keysCollected + '/3</strong>');
+      refreshSummary(true);
+    }).catch(function (err) {
+      showToast(err.message || '结算失败', 'err');
+    }).finally(function () {
+      snakeSt.busy = false;
+      if ($('#dm-snake-start-btn')) $('#dm-snake-start-btn').disabled = false;
+    });
+  }
+  function stepSnake() {
+    if (!snakeSt.active || !snakeSt.map) return;
+    snakeSt.dir = snakeSt.nextDir;
+    var head = snakeSt.body[0];
+    var dx = snakeSt.dir === 'R' ? 1 : (snakeSt.dir === 'L' ? -1 : 0);
+    var dy = snakeSt.dir === 'D' ? 1 : (snakeSt.dir === 'U' ? -1 : 0);
+    var nx = head[0] + dx;
+    var ny = head[1] + dy;
+    if (nx < 0 || ny < 0 || nx >= snakeSt.map.cols || ny >= snakeSt.map.rows) {
+      showToast('撞到宝库外墙，本局结算！', 'err');
+      finishSnakeSession('wall');
+      return;
+    }
+    var hitWall = snakeSt.map.walls.some(function (p) { return p[0] === nx && p[1] === ny; });
+    var hitTrap = snakeSt.map.traps.some(function (p) { return p[0] === nx && p[1] === ny; });
+    var hitSelf = snakeSt.body.some(function (p, idx) { return idx < snakeSt.body.length - 1 && p[0] === nx && p[1] === ny; });
+    if (hitWall || hitTrap || hitSelf) {
+      showToast(hitTrap ? '踩到熔岩陷阱，立即结算！' : '撞到了障碍物，立即结算！', 'err');
+      finishSnakeSession(hitTrap ? 'trap' : 'collision');
+      return;
+    }
+    snakeSt.body.unshift([nx, ny]);
+    var grew = false;
+    if (snakeSt.gem && snakeSt.gem[0] === nx && snakeSt.gem[1] === ny) {
+      snakeSt.gemsEaten += 1;
+      snakeSt.score += 10;
+      grew = true;
+      snakeSt.gem = spawnSnakeFood();
+      if (snakeSt.gemsEaten % 3 === 0 && snakeSt.keysCollected < 3 && !snakeSt.keyPos) {
+        snakeSt.keyPos = spawnSnakeFood();
+        showToast('🔑 宝库刷新了一把金色宝箱钥匙！', 'ok');
+      }
+    }
+    if (snakeSt.keyPos && snakeSt.keyPos[0] === nx && snakeSt.keyPos[1] === ny) {
+      snakeSt.keysCollected += 1;
+      snakeSt.score += 30;
+      snakeSt.keyPos = null;
+      grew = true;
+      showToast('🔑 获得宝箱钥匙（' + snakeSt.keysCollected + '/3）+30分！', 'ok');
+    }
+    if (!grew) snakeSt.body.pop();
+    updateSnakeHud();
+    drawSnakeCanvas();
+  }
+  function setSnakeDir(d) {
+    if (!snakeSt.active) return;
+    var opp = { U: 'D', D: 'U', L: 'R', R: 'L' };
+    if (opp[snakeSt.dir] === d) return;
+    snakeSt.nextDir = d;
+  }
+  if ($('#dm-snake-start-btn')) {
+    $('#dm-snake-start-btn').addEventListener('click', function () {
+      if (snakeSt.busy) return;
+      snakeSt.busy = true;
+      $('#dm-snake-start-btn').disabled = true;
+      stopSnakeLoops();
+      apiPost(URLS.snakeStart, { preview: state.previewMode }).then(function (data) {
+        snakeSt.sessionId = data.sessionId;
+        snakeSt.map = data.map;
+        snakeSt.body = data.map.startSnake.map(function (p) { return [p[0], p[1]]; });
+        snakeSt.dir = data.map.startDir || 'R';
+        snakeSt.nextDir = snakeSt.dir;
+        snakeSt.gemsEaten = 0;
+        snakeSt.keysCollected = 0;
+        snakeSt.score = 0;
+        snakeSt.timeLeft = data.durationSec || 90;
+        snakeSt.startedAt = Date.now();
+        snakeSt.keyPos = null;
+        snakeSt.gem = spawnSnakeFood();
+        snakeSt.active = true;
+        if ($('#dm-snake-map-name')) $('#dm-snake-map-name').textContent = '当前宝库：' + data.map.name + '（方向键 / WASD 控制）';
+        if ($('#dm-snake-finish-btn')) $('#dm-snake-finish-btn').disabled = false;
+        updateSnakeHud();
+        drawSnakeCanvas();
+        snakeSt.tickTimer = setInterval(stepSnake, 165);
+        snakeSt.clockTimer = setInterval(function () {
+          if (!snakeSt.active) return;
+          snakeSt.timeLeft -= 1;
+          updateSnakeHud();
+          if (snakeSt.timeLeft <= 0) finishSnakeSession('timeout');
+        }, 1000);
+        refreshSummary(false);
+      }).catch(function (err) {
+        showToast(err.message || '开局失败', 'err');
+        $('#dm-snake-start-btn').disabled = false;
+      }).finally(function () {
+        snakeSt.busy = false;
+      });
+    });
+  }
+  if ($('#dm-snake-finish-btn')) {
+    $('#dm-snake-finish-btn').addEventListener('click', function () { finishSnakeSession('manual'); });
+  }
+  $$('[data-snake-dir]').forEach(function (btn) {
+    btn.addEventListener('click', function () { setSnakeDir(btn.getAttribute('data-snake-dir')); });
+  });
+  drawSnakeCanvas();
+
+  // 全局键盘监听（仅在对应游戏激活且正在对局时拦截方向键，避免干扰输入框）
+  document.addEventListener('keydown', function (e) {
+    var tag = e.target && e.target.tagName ? e.target.tagName.toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    var mapKey = {
+      ArrowUp: 'U', KeyW: 'U', w: 'U', W: 'U',
+      ArrowDown: 'D', KeyS: 'D', s: 'D', S: 'D',
+      ArrowLeft: 'L', KeyA: 'L', a: 'L', A: 'L',
+      ArrowRight: 'R', KeyD: 'R', d: 'R', D: 'R',
+    };
+    var dir = mapKey[e.key] || mapKey[e.code];
+    if (!dir) return;
+    if (state.activeGameTab === 'game2048' && g2048.active) {
+      e.preventDefault();
+      move2048(dir);
+    } else if (state.activeGameTab === 'snake' && snakeSt.active) {
+      e.preventDefault();
+      setSnakeDir(dir);
+    }
+  });
+
+  // ---------- ⑥ 代码指令寻路 ----------
+  var PF_OP_LABELS = { F: '⬆️ 前进', L: '↩️ 左转', R: '↪️ 右转', W: '⏳ 等待1步' };
+  var PF_DIR_ARROW = { N: '▲', E: '▶', S: '▼', W: '◀' };
+  var pfSt = {
+    sessionId: null,
+    active: false,
+    busy: false,
+    level: null,
+    program: [],
+    selectedLoopIdx: -1,
+    animTimer: null,
+    currentFrame: null,
+  };
+
+  function countPfBlocks() {
+    var total = 0;
+    pfSt.program.forEach(function (b) {
+      total += 1;
+      if (b.op === 'REPEAT' && Array.isArray(b.body)) total += b.body.length;
+    });
+    return total;
+  }
+  function setPfControlsEnabled(on) {
+    $$('.js-dm-pf-add').forEach(function (b) { b.disabled = !on; });
+    if ($('#dm-pf-clear-btn')) $('#dm-pf-clear-btn').disabled = !on;
+    if ($('#dm-pf-run-btn')) $('#dm-pf-run-btn').disabled = !on;
+    if ($('#dm-pf-giveup-btn')) $('#dm-pf-giveup-btn').disabled = !on;
+  }
+  function renderPfGrid(frame) {
+    var grid = $('#dm-pf-grid');
+    if (!grid) return;
+    if (!pfSt.level) {
+      grid.style.gridTemplateColumns = 'repeat(7, minmax(0, 1fr))';
+      grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;padding:80px 16px;color:#94a3b8;font-size:13px;">点击右侧「星耀标准图」或「王者高难图」加载算法迷宫</div>';
+      return;
+    }
+    var lv = pfSt.level;
+    var f = frame || { step: 0, x: lv.start.x, y: lv.start.y, dir: lv.start.dir, collectedGems: [] };
+    var step = f.step || 0;
+    var wallMap = {};
+    lv.walls.forEach(function (w) { wallMap[posKey(w[0], w[1])] = 1; });
+    var collectedMap = {};
+    (f.collectedGems || []).forEach(function (k) { collectedMap[k] = 1; });
+    var gemMap = {};
+    lv.gems.forEach(function (g) {
+      var k = posKey(g[0], g[1]);
+      if (!collectedMap[k]) gemMap[k] = 1;
+    });
+    var laserMap = {};
+    (lv.lasers || []).forEach(function (l) { laserMap[posKey(l.x, l.y)] = l.activeOn; });
+
+    grid.style.gridTemplateColumns = 'repeat(' + lv.cols + ', minmax(0, 1fr))';
+    var html = '';
+    for (var y = 0; y < lv.rows; y++) {
+      for (var x = 0; x < lv.cols; x++) {
+        var k = posKey(x, y);
+        var cls = 'dtoj-dm-pf-cell';
+        var inner = '';
+        if (wallMap[k]) {
+          cls += ' is-wall';
+          inner = '🧱';
+        } else {
+          if (lv.goal.x === x && lv.goal.y === y) {
+            cls += ' is-goal';
+            inner = '🚩';
+          }
+          if (laserMap[k]) {
+            var isOn = laserMap[k] === 'even' ? (step % 2 === 0) : (step % 2 === 1);
+            cls += isOn ? ' is-laser-on' : ' is-laser-off';
+            inner += (isOn ? '⚡' : '') + '<span class="dtoj-dm-pf-laser-tag">' + (laserMap[k] === 'even' ? '偶' : '奇') + '</span>';
+          }
+          if (gemMap[k]) inner = '💎' + (laserMap[k] ? '<span class="dtoj-dm-pf-laser-tag">' + (laserMap[k] === 'even' ? '偶' : '奇') + '</span>' : '');
+          if (f.x === x && f.y === y) {
+            inner = '<span class="dtoj-dm-pf-robot">🤖</span><span class="dtoj-dm-pf-robot-arrow">' + (PF_DIR_ARROW[f.dir] || '▶') + '</span>';
+          }
+        }
+        html += '<div class="' + cls + '">' + inner + '</div>';
+      }
+    }
+    grid.innerHTML = html;
+    if ($('#dm-pf-gems-stat')) $('#dm-pf-gems-stat').textContent = (f.collectedGems ? f.collectedGems.length : 0) + ' / ' + lv.gems.length;
+  }
+  function renderPfProgram() {
+    var list = $('#dm-pf-program-list');
+    if (!list) return;
+    var used = countPfBlocks();
+    if ($('#dm-pf-blocks-stat')) {
+      $('#dm-pf-blocks-stat').textContent = pfSt.level ? (used + ' / ' + pfSt.level.parBlocks) : '0 / -';
+    }
+    if (!pfSt.program.length) {
+      list.innerHTML = '<div class="dtoj-dm-pf-empty">' + (pfSt.active ? '点击上方积木块编排机器人指令（最多 30 块）' : '点击上方「星耀标准图」或「王者高难图」开启挑战') + '</div>';
+      return;
+    }
+    list.innerHTML = pfSt.program.map(function (blk, idx) {
+      if (blk.op === 'REPEAT') {
+        var selCls = pfSt.selectedLoopIdx === idx ? ' is-selected' : '';
+        var bodyHtml = (blk.body || []).map(function (sub, sidx) {
+          return '<span class="dtoj-dm-pf-mini">' + PF_OP_LABELS[sub.op]
+            + '<button type="button" class="dtoj-dm-pf-del js-pf-del-sub" data-idx="' + idx + '" data-sidx="' + sidx + '">×</button></span>';
+        }).join('') || '<span style="font-size:11px;color:#9333ea;opacity:0.75;">选中本块后点上方指令加入循环体</span>';
+        return '<div class="dtoj-dm-pf-loop js-pf-select-loop' + selCls + '" data-idx="' + idx + '">'
+          + '<div class="dtoj-dm-pf-loop__head">'
+          + '<span>🔁 循环 <select class="js-pf-loop-times" data-idx="' + idx + '" style="width:48px;height:22px;padding:0 4px;border-radius:6px;border:1px solid #c084fc;font-size:12px;">'
+          + [2, 3, 4, 5, 6].map(function (n) { return '<option value="' + n + '"' + (blk.times === n ? ' selected' : '') + '>' + n + '次</option>'; }).join('')
+          + '</select></span>'
+          + '<button type="button" class="dtoj-dm-pf-del js-pf-del" data-idx="' + idx + '" title="删除循环块">✕</button>'
+          + '</div>'
+          + '<div class="dtoj-dm-pf-loop__body">' + bodyHtml + '</div>'
+          + '</div>';
+      }
+      return '<div class="dtoj-dm-pf-block">'
+        + '<span>' + (idx + 1) + '. ' + (PF_OP_LABELS[blk.op] || blk.op) + '</span>'
+        + '<button type="button" class="dtoj-dm-pf-del js-pf-del" data-idx="' + idx + '" title="删除">✕</button>'
+        + '</div>';
+    }).join('');
+  }
+  function playPfAnimation(frames, onDone) {
+    if (pfSt.animTimer) { clearInterval(pfSt.animTimer); pfSt.animTimer = null; }
+    if (!frames || !frames.length) { if (onDone) onDone(); return; }
+    var idx = 0;
+    renderPfGrid(frames[0]);
+    pfSt.animTimer = setInterval(function () {
+      idx += 1;
+      if (idx >= frames.length) {
+        clearInterval(pfSt.animTimer);
+        pfSt.animTimer = null;
+        if (onDone) onDone();
+        return;
+      }
+      renderPfGrid(frames[idx]);
+    }, 220);
+  }
+
+  $$('.js-dm-pf-start').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (pfSt.busy) return;
+      var diff = btn.getAttribute('data-diff') || 'standard';
+      pfSt.busy = true;
+      if (pfSt.animTimer) { clearInterval(pfSt.animTimer); pfSt.animTimer = null; }
+      apiPost(URLS.pathfinderStart, { difficulty: diff, preview: state.previewMode }).then(function (data) {
+        pfSt.sessionId = data.sessionId;
+        pfSt.level = data.level;
+        pfSt.active = true;
+        pfSt.program = [];
+        pfSt.selectedLoopIdx = -1;
+        if ($('#dm-pf-level-name')) $('#dm-pf-level-name').textContent = data.level.name;
+        if ($('#dm-pf-hint')) $('#dm-pf-hint').textContent = '💡 ' + data.level.hint;
+        setPfControlsEnabled(true);
+        renderPfGrid(null);
+        renderPfProgram();
+        refreshSummary(false);
+      }).catch(function (err) {
+        showToast(err.message || '开局失败', 'err');
+      }).finally(function () {
+        pfSt.busy = false;
+      });
+    });
+  });
+
+  $$('.js-dm-pf-add').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      if (!pfSt.active || pfSt.busy) return;
+      if (countPfBlocks() >= 30) { showToast('最多可编排 30 个指令块', 'err'); return; }
+      var op = btn.getAttribute('data-op');
+      if (op === 'REPEAT') {
+        pfSt.program.push({ op: 'REPEAT', times: 3, body: [] });
+        pfSt.selectedLoopIdx = pfSt.program.length - 1;
+      } else if (pfSt.selectedLoopIdx >= 0 && pfSt.program[pfSt.selectedLoopIdx] && pfSt.program[pfSt.selectedLoopIdx].op === 'REPEAT') {
+        pfSt.program[pfSt.selectedLoopIdx].body.push({ op: op });
+      } else {
+        pfSt.program.push({ op: op });
+      }
+      renderPfProgram();
+    });
+  });
+
+  if ($('#dm-pf-program-list')) {
+    $('#dm-pf-program-list').addEventListener('click', function (e) {
+      var delSub = e.target.closest('.js-pf-del-sub');
+      if (delSub) {
+        e.stopPropagation();
+        var i1 = Number(delSub.getAttribute('data-idx'));
+        var s1 = Number(delSub.getAttribute('data-sidx'));
+        if (pfSt.program[i1] && pfSt.program[i1].body) pfSt.program[i1].body.splice(s1, 1);
+        renderPfProgram();
+        return;
+      }
+      var del = e.target.closest('.js-pf-del');
+      if (del) {
+        e.stopPropagation();
+        var i2 = Number(del.getAttribute('data-idx'));
+        pfSt.program.splice(i2, 1);
+        if (pfSt.selectedLoopIdx === i2) pfSt.selectedLoopIdx = -1;
+        else if (pfSt.selectedLoopIdx > i2) pfSt.selectedLoopIdx -= 1;
+        renderPfProgram();
+        return;
+      }
+      var loopEl = e.target.closest('.js-pf-select-loop');
+      if (loopEl && !e.target.closest('select')) {
+        var i3 = Number(loopEl.getAttribute('data-idx'));
+        pfSt.selectedLoopIdx = pfSt.selectedLoopIdx === i3 ? -1 : i3;
+        renderPfProgram();
+      }
+    });
+    $('#dm-pf-program-list').addEventListener('change', function (e) {
+      var sel = e.target.closest('.js-pf-loop-times');
+      if (!sel) return;
+      var idx = Number(sel.getAttribute('data-idx'));
+      if (pfSt.program[idx] && pfSt.program[idx].op === 'REPEAT') {
+        pfSt.program[idx].times = Number(sel.value) || 2;
+      }
+    });
+  }
+
+  if ($('#dm-pf-clear-btn')) {
+    $('#dm-pf-clear-btn').addEventListener('click', function () {
+      if (!pfSt.active || pfSt.busy) return;
+      pfSt.program = [];
+      pfSt.selectedLoopIdx = -1;
+      renderPfGrid(null);
+      renderPfProgram();
+    });
+  }
+
+  if ($('#dm-pf-run-btn')) {
+    $('#dm-pf-run-btn').addEventListener('click', function () {
+      if (!pfSt.active || pfSt.busy || !pfSt.sessionId) return;
+      if (!pfSt.program.length) { showToast('请先添加指令块再运行！', 'err'); return; }
+      pfSt.busy = true;
+      setPfControlsEnabled(false);
+      apiPost(URLS.pathfinderFinish, {
+        sessionId: pfSt.sessionId,
+        program: pfSt.program,
+        giveUp: false,
+      }).then(function (data) {
+        playPfAnimation(data.frames || [], function () {
+          pfSt.busy = false;
+          if (data.solved) {
+            pfSt.active = false;
+            pfSt.sessionId = null;
+            renderPhase2ResultModal('🤖 代码指令寻路通关！', data, '关卡：<strong>' + escapeHtml(data.levelName) + '</strong> · 使用 <strong>' + data.blocksUsed + '</strong> 块（最优 ≤' + data.parBlocks + ' 块）');
+            refreshSummary(true);
+          } else {
+            setPfControlsEnabled(true);
+            showToast(data.failReason || '未通关，可修改指令继续尝试！', 'err');
+          }
+        });
+      }).catch(function (err) {
+        pfSt.busy = false;
+        setPfControlsEnabled(true);
+        showToast(err.message || '运行验证失败', 'err');
+      });
+    });
+  }
+
+  if ($('#dm-pf-giveup-btn')) {
+    $('#dm-pf-giveup-btn').addEventListener('click', function () {
+      if (!pfSt.active || pfSt.busy || !pfSt.sessionId) return;
+      pfSt.busy = true;
+      setPfControlsEnabled(false);
+      apiPost(URLS.pathfinderFinish, {
+        sessionId: pfSt.sessionId,
+        program: [],
+        giveUp: true,
+      }).then(function (data) {
+        pfSt.active = false;
+        pfSt.sessionId = null;
+        renderPhase2ResultModal('🤖 代码指令寻路结算', data, '已结束本关挑战，鼓励返还 +' + (data.rewardDiamonds || 6) + ' 紫钻');
+        refreshSummary(true);
+      }).catch(function (err) {
+        showToast(err.message || '操作失败', 'err');
+        setPfControlsEnabled(true);
+      }).finally(function () {
+        pfSt.busy = false;
+      });
+    });
+  }
+  renderPfGrid(null);

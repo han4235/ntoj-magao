@@ -25,6 +25,7 @@ import {
     sumRpInfo,
 } from 'hydrooj/src/lib/rpMath';
 import { parseConfig } from 'hydrooj/src/lib/testdataConfig';
+import { buildRankHallOfFame, normalizeLangGroup } from './hallOfFame';
 
 describe('realtime RP helpers', () => {
     it('preserves the real paper maximum in the public configuration summary', async () => {
@@ -430,5 +431,58 @@ describe('realtime RP helpers', () => {
         const rpBefore = calcProblemStrengthRpFromEntries(maxLow);
         const rpAfterTinyHigh = calcProblemStrengthRpFromEntries([...maxLow, { score: 0.3, isLowTier: false }]);
         assert.ok(rpAfterTinyHigh > rpBefore);
+    });
+
+    it('builds Top-3 podium seats and flowing track masters cleanly', () => {
+        assert.equal(normalizeLangGroup('C++17'), 'cpp');
+        assert.equal(normalizeLangGroup('Python 3'), 'py');
+        assert.equal(normalizeLangGroup('PyPy 3'), 'py');
+        assert.equal(normalizeLangGroup('Scratch'), 'scratch');
+        assert.equal(normalizeLangGroup('Java'), null);
+
+        const result = buildRankHallOfFame([
+            { uid: 10, rp: 180.4, problemRp: 150.2, joycodeRp: 120.5, contestRp: 20, mainLanguage: 'C++' },
+            { uid: 11, rp: 160.2, problemRp: 130.0, joycodeRp: 10, contestRp: 45.6, mainLanguage: 'Python 3' },
+            { uid: 12, rp: 140.8, problemRp: 120.0, joycodeRp: 80, contestRp: 0, mainLanguage: 'C++17' },
+            { uid: 13, rp: 95.1, problemRp: 80.0, joycodeRp: 30, contestRp: 0, mainLanguage: 'Scratch' },
+            { uid: 14, rp: 0, problemRp: 0, joycodeRp: 0, contestRp: 0, mainLanguage: 'C++' },
+        ]);
+
+        // 方案 1：仅头部前三甲
+        assert.equal(result.podium.length, 3);
+        assert.deepEqual(
+            result.podium.map((p) => [p.uid, p.rank, p.seatTitle]),
+            [
+                [10, 1, '全站状元'],
+                [11, 2, '全站榜眼'],
+                [12, 3, '全站探花'],
+            ],
+        );
+        assert.equal(result.honorsByUid[13]?.podiumRank, undefined);
+        assert.equal(result.honorsByUid[14], undefined);
+
+        // 方案 4：分赛道专项宗师
+        const masterMap = new Map(result.masters.map((m) => [m.key, m]));
+        assert.equal(masterMap.get('problem')?.uid, 10);
+        assert.equal(masterMap.get('contest')?.uid, 11);
+        assert.equal(masterMap.get('joycode')?.uid, 10);
+        assert.equal(masterMap.get('lang_cpp')?.uid, 10);
+        assert.equal(masterMap.get('lang_py')?.uid, 11);
+        assert.equal(masterMap.get('lang_scratch')?.uid, 13);
+
+        // 兼任超过 2 项时，列表行只展开前 2 枚并折叠余项
+        const h10 = result.honorsByUid[10];
+        assert.equal(h10.podiumRank, 1);
+        assert.equal(h10.masters.length, 3);
+        assert.equal(h10.visibleMasters.length, 2);
+        assert.equal(h10.extraMasterCount, 1);
+        assert.ok(h10.extraMasterTooltip.includes('C++ 首席'));
+
+        // 无比赛/无 Scratch 时自动隐藏空赛道
+        const sparse = buildRankHallOfFame([
+            { uid: 20, rp: 50, problemRp: 50, joycodeRp: 0, contestRp: 0, mainLanguage: 'C++' },
+        ]);
+        assert.equal(sparse.podium.length, 1);
+        assert.deepEqual(sparse.masters.map((m) => m.key), ['problem', 'lang_cpp']);
     });
 });

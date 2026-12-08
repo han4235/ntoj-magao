@@ -3,6 +3,19 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import {
+    clampAndValidateSnakeReport,
+    evaluate2048Reward,
+    evaluatePathfinderReward,
+    evaluateSnakeReward,
+    init2048Board,
+    PATHFINDER_LEVELS,
+    replay2048Game,
+    simulatePathfinderProgram,
+    slide2048Board,
+    SNAKE_MAPS,
+    type PathfinderBlock,
+} from './phase2Rules';
+import {
     DIAMOND_ALL_ITEMS,
     DIAMOND_CARDS,
     DIAMOND_DECORATION_CSS,
@@ -35,6 +48,7 @@ import {
     getPreviousSeasonKey,
     getQuarterInfo,
     getSeasonKey,
+    getShanghaiDayStartUtc,
     getSoftInheritPoints,
     getTierByPoints,
     isPretestOrGenerateContest,
@@ -50,6 +64,7 @@ import {
     parseObjectiveConfigLite,
     RECORD_GENERATE_HEX,
     RECORD_PRETEST_HEX,
+    resolveDailyCheckinReward,
     rollFirstAcDrop,
     rollWeightedRarity,
     type MemoryGameState,
@@ -202,7 +217,7 @@ describe('dtoj-diamond: 7 大段位、小阶、晋级礼盒与软继承', () => 
         assert.equal(isTierAtLeast('silver', 'gold'), false);
     });
 
-    it('月度里程碑宝箱为 50/150/350/650 四档', () => {
+    it('月度里程碑宝箱为 50/150/350/650 四档，跨月结算礼包按合理梯度发放', () => {
         assert.deepEqual(
             MONTHLY_MILESTONES.map((m) => [m.id, m.points, m.diamonds, m.minCardRarity]),
             [
@@ -210,6 +225,18 @@ describe('dtoj-diamond: 7 大段位、小阶、晋级礼盒与软继承', () => 
                 ['m150', 150, 20, null],
                 ['m350', 350, 35, 'R'],
                 ['m650', 650, 60, 'SR'],
+            ],
+        );
+        assert.deepEqual(
+            DIAMOND_TIERS.map((t) => [t.id, t.settleBonus]),
+            [
+                ['bronze', 0],
+                ['silver', 5],
+                ['gold', 12],
+                ['platinum', 20],
+                ['diamond', 35],
+                ['star', 50],
+                ['king', 80],
             ],
         );
     });
@@ -314,6 +341,49 @@ describe('dtoj-diamond: 配置归一化与上课专注锁', () => {
         assert.equal(gRes.locked, true);
         assert.equal(gRes.scope, 'global');
     });
+
+    it('默认配置与归一化：每日游戏6局、首AC上限15题、SSR大保底80抽及学习中心动态激励', () => {
+        const def = getDefaultDiamondConfig();
+        assert.equal(def.dailyGameLimit, 6);
+        assert.equal(def.dailyFirstAcLimit, 15);
+        assert.equal(def.boxConfig.ssrPityThreshold, 80);
+        assert.deepEqual(def.studyRewards, {
+            checkinGreatBase: 2,
+            checkinNormalBase: 1,
+            checkinGoodAcBonus: 2,
+            checkinBadAcBonus: 4,
+            streakWeek1: 6,
+            streakWeek2to3: 10,
+            streakWeek4to7: 15,
+            streakWeek8Plus: 20,
+            weeklyQuestReward: 35,
+        });
+
+        const custom = normalizeDiamondConfig({
+            dailyFirstAcLimit: 0,
+            boxConfig: { ssrPityThreshold: 0 },
+            studyRewards: { checkinGreatBase: 3, checkinBadAcBonus: 6, weeklyQuestReward: 40 },
+        });
+        assert.equal(custom.dailyFirstAcLimit, 0);
+        assert.equal(custom.boxConfig.ssrPityThreshold, 0);
+        assert.equal(custom.studyRewards.checkinGreatBase, 3);
+        assert.equal(custom.studyRewards.checkinBadAcBonus, 6);
+        assert.equal(custom.studyRewards.weeklyQuestReward, 40);
+        assert.equal(custom.studyRewards.streakWeek1, 6);
+
+        assert.equal(resolveDailyCheckinReward('大吉', custom.studyRewards).baseAmount, 3);
+        assert.equal(resolveDailyCheckinReward('中凶', custom.studyRewards).bonusAmount, 6);
+
+        // UTC+8 当日起始时间边界校验：2026-12-08 00:00:00+08:00 === 2026-12-07T16:00:00.000Z
+        assert.equal(
+            getShanghaiDayStartUtc(new Date('2026-12-07T16:00:01Z')).toISOString(),
+            '2026-12-07T16:00:00.000Z',
+        );
+        assert.equal(
+            getShanghaiDayStartUtc(new Date('2026-12-07T15:59:59Z')).toISOString(),
+            '2026-12-06T16:00:00.000Z',
+        );
+    });
 });
 
 describe('dtoj-diamond: 装扮与闪卡目录完整性', () => {
@@ -323,7 +393,7 @@ describe('dtoj-diamond: 装扮与闪卡目录完整性', () => {
         assert.ok(DIAMOND_CARDS.length >= 24, `cards=${DIAMOND_CARDS.length}`);
         assert.equal(DIAMOND_GAMES.length, 6);
         assert.equal(DIAMOND_GAMES.filter((g) => g.phase === 1 && g.active).length, 3);
-        assert.equal(DIAMOND_GAMES.filter((g) => g.phase === 2 && !g.active).length, 3);
+        assert.equal(DIAMOND_GAMES.filter((g) => g.phase === 2 && g.active).length, 3);
 
         const idSet = new Set(DIAMOND_ALL_ITEMS.map((i) => i.id));
         assert.equal(idSet.size, DIAMOND_ALL_ITEMS.length);
@@ -440,14 +510,15 @@ describe('dtoj-diamond: 3 款首发小游戏服务端规则与防作弊状态机
         // 已配对卡不可再翻
         assert.deepEqual(applyMemoryFlip(state, 0), { ok: false, error: 'already_matched' });
 
-        // S / A / B 评级
+        // S / A / B 评级（堵住翻牌永动机：S=12 / A=8 / B=4）
         assert.equal(evaluateMemoryGrade(9).grade, 'S');
         assert.equal(evaluateMemoryGrade(12).grade, 'S');
-        assert.equal(evaluateMemoryGrade(12).refundDiamonds, 24);
+        assert.equal(evaluateMemoryGrade(12).refundDiamonds, 12);
         assert.equal(evaluateMemoryGrade(13).grade, 'A');
         assert.equal(evaluateMemoryGrade(18).grade, 'A');
+        assert.equal(evaluateMemoryGrade(18).refundDiamonds, 8);
         assert.equal(evaluateMemoryGrade(19).grade, 'B');
-        assert.equal(evaluateMemoryGrade(25).refundDiamonds, 8);
+        assert.equal(evaluateMemoryGrade(25).refundDiamonds, 4);
     });
 
     it('地牢扫雷倍率表精确匹配，支持珍宝盒加奖与踩雷安慰返钻', () => {
@@ -509,6 +580,12 @@ describe('dtoj-diamond: 保段契约与插件注册静态护栏', () => {
             "'/diamond/api/mines/start'",
             "'/diamond/api/mines/reveal'",
             "'/diamond/api/mines/cashout'",
+            "'/diamond/api/game2048/start'",
+            "'/diamond/api/game2048/finish'",
+            "'/diamond/api/snake/start'",
+            "'/diamond/api/snake/finish'",
+            "'/diamond/api/pathfinder/start'",
+            "'/diamond/api/pathfinder/finish'",
             "'/diamond/api/equip'",
             "'/diamond/api/claim-milestone'",
             "'/diamond/api/voucher/redeem'",
@@ -533,5 +610,132 @@ describe('dtoj-diamond: 保段契约与插件注册静态护栏', () => {
         const dmIdx = ep.indexOf("'dtoj-diamond'");
         const studyIdx = ep.indexOf("'dtoj-study'");
         assert.ok(shopIdx > 0 && dmIdx > shopIdx && studyIdx > dmIdx);
+    });
+});
+
+describe('dtoj-diamond: 二期 3 款进阶小游戏纯引擎与防作弊校验', () => {
+    it('④ 合成大紫钻 2048：确定性 PRNG 重演一致、合并计分准确且阶梯奖励完整', () => {
+        const { board } = init2048Board(123456);
+        assert.equal(board.filter((v) => v > 0).length, 2);
+
+        const merged = slide2048Board([2, 2, 4, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 'L');
+        assert.deepEqual(merged.board.slice(0, 4), [4, 8, 0, 0]);
+        assert.equal(merged.gained, 12);
+        assert.equal(merged.moved, true);
+
+        const r1 = replay2048Game(98765, ['L', 'D', 'R', 'U', 'L', 'D']);
+        const r2 = replay2048Game(98765, ['L', 'D', 'R', 'U', 'L', 'D']);
+        assert.deepEqual(r1, r2);
+        assert.ok(r1.maxTile >= 2);
+
+        assert.equal(evaluate2048Reward(2048).rewardDiamonds, 38);
+        assert.equal(evaluate2048Reward(2048).dropMinRarity, 'SR');
+        assert.equal(evaluate2048Reward(512).rewardDiamonds, 20);
+        assert.equal(evaluate2048Reward(64).rewardDiamonds, 4);
+    });
+
+    it('⑤ 迷宫贪吃蛇·宝库：3 张迷宫出生点安全，服务端反作弊速度与钥匙上限生效', () => {
+        assert.equal(SNAKE_MAPS.length, 3);
+        for (const m of SNAKE_MAPS) {
+            const wallSet = new Set(m.walls.map(([x, y]) => `${x},${y}`));
+            const trapSet = new Set(m.traps.map(([x, y]) => `${x},${y}`));
+            for (const [sx, sy] of m.startSnake) {
+                assert.equal(wallSet.has(`${sx},${sy}`), false, `${m.id} start hits wall`);
+                assert.equal(trapSet.has(`${sx},${sy}`), false, `${m.id} start hits trap`);
+            }
+        }
+        // 试图在 2 秒内伪造吃 50 颗钻 + 3 把钥匙：被服务端速度上限截断
+        const cheated = clampAndValidateSnakeReport({
+            gemsEaten: 50,
+            keysCollected: 3,
+            elapsedSec: 2,
+            serverElapsedSec: 2,
+        });
+        assert.ok(cheated.gemsEaten <= 5);
+        assert.ok(cheated.keysCollected <= 1);
+        assert.equal(cheated.score, cheated.gemsEaten * 10 + cheated.keysCollected * 30);
+
+        assert.equal(evaluateSnakeReward(220, 3).grade, 'S');
+        assert.equal(evaluateSnakeReward(220, 3).rewardDiamonds, 45);
+        assert.equal(evaluateSnakeReward(150, 2).grade, 'A');
+        assert.equal(evaluateSnakeReward(90, 0).grade, 'B');
+        assert.equal(evaluateSnakeReward(20, 0).grade, 'C');
+    });
+
+    it('⑥ 代码指令寻路：全部 8 张关卡（5 星耀 + 3 王者）均可严格按最优解通关，激光周期校验准确', () => {
+        assert.equal(PATHFINDER_LEVELS.length, 8);
+        const solutions: Record<string, PathfinderBlock[]> = {
+            'star-1': [
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }] },
+                { op: 'L' },
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }] },
+            ],
+            'star-2': [
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }, { op: 'L' }, { op: 'F' }, { op: 'R' }] },
+            ],
+            'star-3': [
+                { op: 'W' },
+                { op: 'REPEAT', times: 6, body: [{ op: 'F' }] },
+            ],
+            'star-4': [
+                { op: 'W' },
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }] },
+            ],
+            'star-5': [
+                { op: 'REPEAT', times: 3, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'REPEAT', times: 4, body: [{ op: 'F' }] },
+                { op: 'L' },
+                { op: 'REPEAT', times: 3, body: [{ op: 'F' }] },
+            ],
+            'king-1': [
+                { op: 'W' },
+                { op: 'F' },
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }, { op: 'L' }, { op: 'F' }, { op: 'R' }] },
+            ],
+            'king-2': [
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }] },
+                { op: 'R' }, { op: 'F' }, { op: 'F' }, { op: 'R' },
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }] },
+                { op: 'L' }, { op: 'F' }, { op: 'F' }, { op: 'F' }, { op: 'L' },
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }] },
+            ],
+            'king-3': [
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'W' },
+                { op: 'REPEAT', times: 5, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'REPEAT', times: 3, body: [{ op: 'F' }] },
+                { op: 'R' },
+                { op: 'F' }, { op: 'F' },
+            ],
+        };
+
+        for (const lv of PATHFINDER_LEVELS) {
+            const prog = solutions[lv.id];
+            assert.ok(prog, `missing solution for ${lv.id}`);
+            const sim = simulatePathfinderProgram(lv, prog);
+            assert.equal(sim.solved, true, `${lv.id} failed: ${sim.failReason}`);
+            assert.equal(sim.collectedCount, lv.gems.length);
+            assert.equal(sim.reachedGoal, true);
+        }
+
+        // 校验 star-3 不等待直接冲会触发偶数步激光
+        const star3 = PATHFINDER_LEVELS.find((l) => l.id === 'star-3')!;
+        const hitLaser = simulatePathfinderProgram(star3, [{ op: 'REPEAT', times: 6, body: [{ op: 'F' }] }]);
+        assert.equal(hitLaser.solved, false);
+        assert.ok(hitLaser.failReason.includes('激光'));
+
+        assert.equal(evaluatePathfinderReward(true, 6, 6, true).rewardDiamonds, 50);
+        assert.equal(evaluatePathfinderReward(false, 5, 5, true).rewardDiamonds, 42);
+        assert.equal(evaluatePathfinderReward(false, 10, 5, true).rewardDiamonds, 30);
+        assert.equal(evaluatePathfinderReward(false, 0, 5, false).rewardDiamonds, 6);
     });
 });

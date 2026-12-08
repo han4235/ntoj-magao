@@ -17,11 +17,11 @@
 <section class="dtoj-dm-card" aria-label="游乐场控制台">
   <div class="dtoj-dm-section-head">
     <div>
-      <h2 class="dtoj-dm-section-title">🎮 紫钻游乐场 · 一期 3 款首发</h2>
+      <h2 class="dtoj-dm-section-title">🎮 紫钻游乐场 · 全 6 款段位小游戏</h2>
       <p class="dtoj-dm-section-sub">消耗可用紫钻畅玩，花钻绝不掉段；小游戏赢回的紫钻直接入账余额（不计入月度段位分）。</p>
     </div>
     <div class="dtoj-dm-quick-row">
-      <span class="dtoj-dm-phase2-badge" id="dm-daily-plays-pill">今日游玩：0 / 10 局</span>
+      <span class="dtoj-dm-phase2-badge" id="dm-daily-plays-pill">今日游玩：0 / 6 局</span>
       <span class="dtoj-dm-status dtoj-dm-status--pending" id="dm-preview-indicator" style="display:none;">🧪 教研试玩模式已开启（零消耗·不落库）</span>
     </div>
   </div>
@@ -52,6 +52,33 @@
       <div class="dtoj-dm-game-pill__body">
         <div class="dtoj-dm-game-pill__title">地牢扫雷寻宝</div>
         <div class="dtoj-dm-game-pill__meta" id="dm-mines-tab-meta">黄金(120分)解锁 · 20钻/局</div>
+      </div>
+    </button>
+    <button type="button" class="dtoj-dm-game-pill dtoj-dm-game-pill--2048 js-dm-game-tab" data-game="game2048" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="26" height="26" fill="none"><rect x="4" y="4" width="13" height="13" rx="3.5" fill="#06b6d4"/><rect x="19" y="4" width="13" height="13" rx="3.5" fill="#8b5cf6"/><rect x="4" y="19" width="13" height="13" rx="3.5" fill="#3b82f6"/><rect x="19" y="19" width="13" height="13" rx="3.5" fill="#f59e0b"/><polygon points="25.5,22 29,25.5 25.5,29 22,25.5" fill="#fef08a"/></svg>
+      </div>
+      <div class="dtoj-dm-game-pill__body">
+        <div class="dtoj-dm-game-pill__title">合成大紫钻 2048</div>
+        <div class="dtoj-dm-game-pill__meta">铂金(220分)解锁 · 20钻/局</div>
+      </div>
+    </button>
+    <button type="button" class="dtoj-dm-game-pill dtoj-dm-game-pill--snake js-dm-game-tab" data-game="snake" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="26" height="26" fill="none"><rect x="4" y="6" width="28" height="24" rx="5" fill="#1e1b4b"/><path d="M9 22h10v-8h8" stroke="#34d399" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="27" cy="14" r="2.2" fill="#fde047"/><polygon points="12,12 15,15 12,18 9,15" fill="#c084fc"/></svg>
+      </div>
+      <div class="dtoj-dm-game-pill__body">
+        <div class="dtoj-dm-game-pill__title">迷宫贪吃蛇·宝库</div>
+        <div class="dtoj-dm-game-pill__meta">钻石(350分)解锁 · 25钻/局</div>
+      </div>
+    </button>
+    <button type="button" class="dtoj-dm-game-pill dtoj-dm-game-pill--pathfinder js-dm-game-tab" data-game="pathfinder" role="tab" aria-selected="false">
+      <div class="dtoj-dm-game-pill__ico" aria-hidden="true">
+        <svg viewBox="0 0 36 36" width="26" height="26" fill="none"><rect x="6" y="10" width="24" height="19" rx="5" fill="#db2777"/><rect x="11" y="15" width="5" height="5" rx="1.5" fill="#fef08a"/><rect x="20" y="15" width="5" height="5" rx="1.5" fill="#fef08a"/><path d="M18 10V6" stroke="#f472b6" stroke-width="2.5" stroke-linecap="round"/><circle cx="18" cy="5" r="2.2" fill="#fde047"/></svg>
+      </div>
+      <div class="dtoj-dm-game-pill__body">
+        <div class="dtoj-dm-game-pill__title">代码指令寻路</div>
+        <div class="dtoj-dm-game-pill__meta">星耀(500) / 王者(650) · 25钻/局</div>
       </div>
     </button>
   </div>
@@ -226,15 +253,15 @@
     <div class="dtoj-dm-mem-tiers">
       <div class="dtoj-dm-mem-tier-chip dtoj-dm-mem-tier-chip--s">
         <strong>🏆 S 级（≤12 步）</strong>
-        <span>高额返钻 + 稀有闪卡</span>
+        <span>返 12 钻 + 稀有闪卡</span>
       </div>
       <div class="dtoj-dm-mem-tier-chip dtoj-dm-mem-tier-chip--a">
         <strong>⭐ A 级（≤18 步）</strong>
-        <span>返钻 + 随机闪卡</span>
+        <span>返 8 钻 + 随机闪卡</span>
       </div>
       <div class="dtoj-dm-mem-tier-chip dtoj-dm-mem-tier-chip--b">
         <strong>🎯 B 级（&gt;18 步）</strong>
-        <span>基础返钻鼓励</span>
+        <span>返 4 钻鼓励</span>
       </div>
     </div>
   </div>
@@ -309,50 +336,228 @@
   </div>
 </section>
 
-<!-- ================= 二期高段位预告卡（3 款） ================= -->
-<section class="dtoj-dm-card" aria-label="二期高段位预告游戏">
-  <div class="dtoj-dm-section-head">
-    <div>
-      <h2 class="dtoj-dm-section-title">🚀 高段位进阶游乐场 · 二期预告</h2>
-      <p class="dtoj-dm-section-sub">先冲铂金 / 钻石 / 星耀 / 王者，提前攒好紫钻和段位印记，二期开放立刻畅玩！</p>
-    </div>
+<!-- ================= 游戏 ④：合成大紫钻 2048 ================= -->
+<section class="dtoj-dm-card dtoj-dm-game-stage" data-game-stage="game2048" aria-label="合成大紫钻 2048">
+  <div class="dtoj-dm-lock-notice" id="dm-2048-tier-lock" style="display:none;">
+    <span>💠 <strong>尊贵铂金（当月 220 段位分）</strong> 即可解锁「合成大紫钻 2048」，冲刺铂金开启宝石合成！</span>
+    <span class="dtoj-dm-phase2-badge">当前未达铂金</span>
   </div>
-  <div class="dtoj-dm-phase2-grid" id="dm-phase2-grid">
-    <article class="dtoj-dm-preview-card">
-      <div class="dtoj-dm-preview-card__top">
-        <span class="dtoj-dm-preview-card__ico" aria-hidden="true">💠</span>
-        <span class="dtoj-dm-phase2-badge">二期即将开放</span>
+
+  <div class="dtoj-dm-p2-layout">
+    <div class="dtoj-dm-2048-stage">
+      <div class="dtoj-dm-p2-hud">
+        <div class="dtoj-dm-hud-metrics">
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">剩余时间</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-2048-time">3:00</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">当前得分</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-2048-score">0</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">最高宝石</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-2048-max">0</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill dtoj-dm-hud-pill--grade">
+            <span class="dtoj-dm-hud-pill__k">当前宝箱</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-2048-tier">待开局</strong>
+          </div>
+        </div>
+        <span class="dtoj-dm-p2-hint" id="dm-2048-status">3 分钟极速版（4/8 起步）· 支持方向键 / WASD / 手机滑动</span>
       </div>
-      <h3 class="dtoj-dm-preview-card__title">④ 合成大紫钻 2048</h3>
-      <p class="dtoj-dm-preview-card__desc">4×4 紫晶宝石滑动合成：原石 → 水晶 → 紫晶 → 王者神钻 2048，按最高合成等级开启阶梯紫晶宝箱。</p>
-      <div class="dtoj-dm-preview-card__foot">
-        <span>💎 尊贵铂金（220分）解锁</span>
-        <span>20 紫钻 / 局</span>
+
+      <div class="dtoj-dm-2048-board" id="dm-2048-board" tabindex="0" aria-label="4乘4紫晶合成棋盘">
+        {% for idx in range(0, 16) %}
+        <div class="dtoj-dm-2048-cell" data-2048-idx="{{ idx }}"></div>
+        {% endfor %}
       </div>
-    </article>
-    <article class="dtoj-dm-preview-card">
-      <div class="dtoj-dm-preview-card__top">
-        <span class="dtoj-dm-preview-card__ico" aria-hidden="true">🐍</span>
-        <span class="dtoj-dm-phase2-badge">二期即将开放</span>
+
+      <div class="dtoj-dm-dpad" aria-label="2048 屏幕方向键">
+        <button type="button" class="dtoj-dm-dpad-btn" data-2048-dir="U" aria-label="向上滑动">▲</button>
+        <div class="dtoj-dm-dpad-mid">
+          <button type="button" class="dtoj-dm-dpad-btn" data-2048-dir="L" aria-label="向左滑动">◀</button>
+          <button type="button" class="dtoj-dm-dpad-btn" data-2048-dir="D" aria-label="向下滑动">▼</button>
+          <button type="button" class="dtoj-dm-dpad-btn" data-2048-dir="R" aria-label="向右滑动">▶</button>
+        </div>
       </div>
-      <h3 class="dtoj-dm-preview-card__title">⑤ 迷宫贪吃蛇·宝库</h3>
-      <p class="dtoj-dm-preview-card__desc">限时 90 秒在像素宝库内操控萌蛇吃紫钻、集宝箱钥匙并躲避陷阱，凭积分与钥匙数开启史诗宝库。</p>
-      <div class="dtoj-dm-preview-card__foot">
-        <span>🔮 永恒钻石（350分）解锁</span>
-        <span>25 紫钻 / 局</span>
+    </div>
+
+    <aside class="dtoj-dm-p2-side" aria-label="2048 操作与阶梯奖励">
+      <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--cobalt dtoj-dm-arcade-cta--full" id="dm-2048-start-btn">
+        <span class="dtoj-dm-arcade-cta__main">💠 开始合成挑战</span>
+        <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="20">20 紫钻</span>
+      </button>
+      <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--emerald dtoj-dm-arcade-cta--full" id="dm-2048-finish-btn" disabled>
+        <span class="dtoj-dm-arcade-cta__main">🎁 结束并领取当前宝箱</span>
+      </button>
+
+      <div class="dtoj-dm-p2-ladder">
+        <div class="dtoj-dm-mines-subhead">宝石阶梯宝箱（服务端重演核验）</div>
+        <div class="dtoj-dm-p2-ladder-list">
+          <div class="dtoj-dm-p2-ladder-row"><span>👑 2048 王者神钻</span><b>返 38 钻 + SR+ 藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>🌟 1024 神钻</span><b>返 28 钻 + R+ 藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>💎 512 圣晶</span><b>返 20 钻 + 随机藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>⚡ 256 星辉</span><b>返 14 钻 + 随机藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>✨ 128 曜石</span><b>返 8 钻</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>🪨 参与鼓励</span><b>返 4 钻</b></div>
+        </div>
       </div>
-    </article>
-    <article class="dtoj-dm-preview-card">
-      <div class="dtoj-dm-preview-card__top">
-        <span class="dtoj-dm-preview-card__ico" aria-hidden="true">🤖</span>
-        <span class="dtoj-dm-phase2-badge">二期即将开放</span>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= 游戏 ⑤：迷宫贪吃蛇·宝库 ================= -->
+<section class="dtoj-dm-card dtoj-dm-game-stage" data-game-stage="snake" aria-label="迷宫贪吃蛇·宝库">
+  <div class="dtoj-dm-lock-notice" id="dm-snake-tier-lock" style="display:none;">
+    <span>🔮 <strong>永恒钻石（当月 350 段位分）</strong> 即可解锁「迷宫贪吃蛇·宝库」，冲刺钻石进入霓虹金库！</span>
+    <span class="dtoj-dm-phase2-badge">当前未达钻石</span>
+  </div>
+
+  <div class="dtoj-dm-p2-layout">
+    <div class="dtoj-dm-snake-stage">
+      <div class="dtoj-dm-p2-hud">
+        <div class="dtoj-dm-hud-metrics">
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">剩余时间</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-snake-time">90s</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">宝库积分</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-snake-score">0</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">紫钻 / 钥匙</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-snake-loot">💎0 · 🔑0/3</strong>
+          </div>
+        </div>
+        <span class="dtoj-dm-p2-hint" id="dm-snake-map-name">方向键 / WASD 控蛇 · 避开石墙与熔岩陷阱</span>
       </div>
-      <h3 class="dtoj-dm-preview-card__title">⑥ 代码指令寻路</h3>
-      <p class="dtoj-dm-preview-card__desc">用方向、循环与条件指令块编排机器人规划最短路径收集紫钻并避开激光，王者段位开放极速高难图！</p>
-      <div class="dtoj-dm-preview-card__foot">
-        <span>🌟 至尊星耀(500) / 王者(650)</span>
-        <span>25 紫钻 / 局</span>
+
+      <div class="dtoj-dm-snake-canvas-wrap">
+        <canvas id="dm-snake-canvas" width="512" height="448" aria-label="16乘14迷宫贪吃蛇画布"></canvas>
       </div>
-    </article>
+
+      <div class="dtoj-dm-dpad" aria-label="贪吃蛇屏幕方向键">
+        <button type="button" class="dtoj-dm-dpad-btn" data-snake-dir="U" aria-label="向上">▲</button>
+        <div class="dtoj-dm-dpad-mid">
+          <button type="button" class="dtoj-dm-dpad-btn" data-snake-dir="L" aria-label="向左">◀</button>
+          <button type="button" class="dtoj-dm-dpad-btn" data-snake-dir="D" aria-label="向下">▼</button>
+          <button type="button" class="dtoj-dm-dpad-btn" data-snake-dir="R" aria-label="向右">▶</button>
+        </div>
+      </div>
+    </div>
+
+    <aside class="dtoj-dm-p2-side" aria-label="贪吃蛇操作与宝库奖励">
+      <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--berry dtoj-dm-arcade-cta--full" id="dm-snake-start-btn">
+        <span class="dtoj-dm-arcade-cta__main">🐍 进入像素宝库</span>
+        <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="25">25 紫钻</span>
+      </button>
+      <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--emerald dtoj-dm-arcade-cta--full" id="dm-snake-finish-btn" disabled>
+        <span class="dtoj-dm-arcade-cta__main">💰 提前撤离结算</span>
+      </button>
+
+      <div class="dtoj-dm-p2-ladder">
+        <div class="dtoj-dm-mines-subhead">史诗宝库评级（每吃 3 钻刷 1 把钥匙）</div>
+        <div class="dtoj-dm-p2-ladder-list">
+          <div class="dtoj-dm-p2-ladder-row"><span>👑 S 级（≥220分 &amp; 3钥匙）</span><b>返 45 钻 + SR+ 藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>🌟 A 级（≥150分 &amp; 2钥匙）</span><b>返 32 钻 + R+ 藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>💎 B 级（≥80分 或 1钥匙）</span><b>返 20 钻 + 随机藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>🐍 C 级（探索鼓励）</span><b>返 6 钻</b></div>
+        </div>
+      </div>
+      <div class="dtoj-dm-mines-rules">
+        紫钻 +10 分、宝箱钥匙 +30 分；撞墙、撞自己或踩到红色熔岩陷阱🔥会立即结束并按当前成绩结算。
+      </div>
+    </aside>
+  </div>
+</section>
+
+<!-- ================= 游戏 ⑥：代码指令寻路 ================= -->
+<section class="dtoj-dm-card dtoj-dm-game-stage" data-game-stage="pathfinder" aria-label="代码指令寻路">
+  <div class="dtoj-dm-lock-notice" id="dm-pf-tier-lock" style="display:none;">
+    <span>🌟 <strong>至尊星耀（当月 500 段位分）</strong> 解锁标准图，<strong>最强王者（650 分）</strong> 解锁极速高难图！</span>
+    <span class="dtoj-dm-phase2-badge">当前未达星耀</span>
+  </div>
+
+  <div class="dtoj-dm-pf-layout">
+    <div class="dtoj-dm-pf-arena">
+      <div class="dtoj-dm-p2-hud">
+        <div class="dtoj-dm-hud-metrics">
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">当前关卡</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-pf-level-name">待开始</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">已用积木 / 最优</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-pf-blocks-stat">0 / -</strong>
+          </div>
+          <div class="dtoj-dm-hud-pill">
+            <span class="dtoj-dm-hud-pill__k">收集紫晶</span>
+            <strong class="dtoj-dm-hud-pill__v" id="dm-pf-gems-stat">0 / 0</strong>
+          </div>
+        </div>
+        <span class="dtoj-dm-p2-hint" id="dm-pf-hint">用指令块编排机器人集齐全部紫晶并抵达终点🚩</span>
+      </div>
+
+      <div class="dtoj-dm-pf-grid-wrap">
+        <div class="dtoj-dm-pf-grid" id="dm-pf-grid" aria-label="代码寻路算法网格"></div>
+      </div>
+
+      <div class="dtoj-dm-pf-legend">
+        <span>🤖 机器人</span>
+        <span>💎 紫晶（全收）</span>
+        <span>🚩 终点门</span>
+        <span>⚡ 周期激光（偶/奇步开关）</span>
+        <span>🧱 石墙</span>
+      </div>
+    </div>
+
+    <aside class="dtoj-dm-pf-editor" aria-label="指令积木编排区">
+      <div class="dtoj-dm-pf-start-row">
+        <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--cobalt js-dm-pf-start" data-diff="standard">
+          <span class="dtoj-dm-arcade-cta__main">🌟 星耀标准图</span>
+          <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="25">25 紫钻</span>
+        </button>
+        <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--amber js-dm-pf-start" data-diff="king" id="dm-pf-king-btn">
+          <span class="dtoj-dm-arcade-cta__main">👑 王者高难图</span>
+          <span class="dtoj-dm-arcade-cta__cost js-dm-cost-label" data-cost="25">25 紫钻</span>
+        </button>
+      </div>
+
+      <div class="dtoj-dm-pf-palette" aria-label="添加指令积木">
+        <button type="button" class="dtoj-dm-pf-chip js-dm-pf-add" data-op="F" disabled>⬆️ 前进</button>
+        <button type="button" class="dtoj-dm-pf-chip js-dm-pf-add" data-op="L" disabled>↩️ 左转</button>
+        <button type="button" class="dtoj-dm-pf-chip js-dm-pf-add" data-op="R" disabled>↪️ 右转</button>
+        <button type="button" class="dtoj-dm-pf-chip js-dm-pf-add" data-op="W" disabled>⏳ 等待1步</button>
+        <button type="button" class="dtoj-dm-pf-chip dtoj-dm-pf-chip--loop js-dm-pf-add" data-op="REPEAT" disabled>🔁 + 循环块</button>
+      </div>
+
+      <div class="dtoj-dm-pf-program-box">
+        <div class="dtoj-dm-pf-program-head">
+          <span>📜 指令序列（点击循环块可选中向内添加积木）</span>
+          <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-pf-clear-btn" disabled>清空</button>
+        </div>
+        <div class="dtoj-dm-pf-program-list" id="dm-pf-program-list">
+          <div class="dtoj-dm-pf-empty">点击上方「星耀标准图」或「王者高难图」开启挑战</div>
+        </div>
+      </div>
+
+      <div class="dtoj-dm-pf-run-row">
+        <button type="button" class="dtoj-dm-arcade-cta dtoj-dm-arcade-cta--emerald" id="dm-pf-run-btn" disabled style="flex:1;">
+          <span class="dtoj-dm-arcade-cta__main">▶️ 运行并提交验证</span>
+        </button>
+        <button type="button" class="dtoj-dm-btn" id="dm-pf-giveup-btn" disabled>放弃结算</button>
+      </div>
+
+      <div class="dtoj-dm-p2-ladder">
+        <div class="dtoj-dm-mines-subhead">通关与最优解奖励（未通关可无限改代码重试）</div>
+        <div class="dtoj-dm-p2-ladder-list">
+          <div class="dtoj-dm-p2-ladder-row"><span>👑 王者最优解（≤最优积木）</span><b>返 50 钻 + SR+ 藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>🏆 星耀最优解（≤最优积木）</span><b>返 42 钻 + SR+ 藏品</b></div>
+          <div class="dtoj-dm-p2-ladder-row"><span>🌟 王者 / 星耀普通通关</span><b>返 36 / 30 钻 + R+ 藏品</b></div>
+        </div>
+      </div>
+    </aside>
   </div>
 </section>

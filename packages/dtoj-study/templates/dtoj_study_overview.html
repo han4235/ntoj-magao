@@ -1010,6 +1010,7 @@
 {% set _pFrame = _p.diamondBadge.frame if (_p and _p.diamondBadge and _p.diamondBadge.frame) else (_p.diamondSummary.equippedFrame if (_p and _p.diamondSummary and _p.diamondSummary.equippedFrame) else null) %}
 {% set _pTitle = _p.diamondBadge.title if (_p and _p.diamondBadge and _p.diamondBadge.title) else (_p.diamondSummary.equippedTitle if (_p and _p.diamondSummary and _p.diamondSummary.equippedTitle) else null) %}
 {% set _pBadge = _p.diamondBadge if (_p and _p.diamondBadge) else null %}
+{% set _pHonor = _p.rankHonor if (_p and _p.rankHonor) else null %}
 {% set _pKing = _p.diamondSummary.kingMarkCount if (_p and _p.diamondSummary and _p.diamondSummary.kingMarkCount) else (_pBadge.kingMarkCount if (_pBadge and _pBadge.kingMarkCount) else 0) %}
 {% set _pBalance = _p.diamondSummary.balance if (_p and _p.diamondSummary) else 0 %}
 {% set _diamondBase = ('/d/' + handler.domain._id + '/diamond') if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '/diamond' %}
@@ -1051,10 +1052,21 @@
           {% endif %}
         </div>
         {% endif %}
-        <p class="study-hero-card__meta">
-          <span>UID {{ _p.uid }}</span>
-          {% if _p.rank %}<span>·</span><span>实力榜第 {{ _p.rank }} 名</span>{% endif %}
-        </p>
+        {% if _pHonor and (_pHonor.podiumRank or (_pHonor.visibleMasters and _pHonor.visibleMasters.length)) %}
+        <div class="study-hero-card__badges study-hero-card__badges--honor">
+          {% if _pHonor.podiumRank %}
+          <a class="study-rank-honor is-seat-{{ _pHonor.podiumRank }}" href="{{ url('dtoj_rank') }}" title="实力榜实时流转席位：{{ _pHonor.seatTitle }} #{{ _pHonor.podiumRank }}（掉榜即交接）">{{ _pHonor.seatIcon }} {{ _pHonor.seatTitle }}</a>
+          {% endif %}
+          {% if _pHonor.visibleMasters %}
+            {% for m in _pHonor.visibleMasters %}
+            <a class="study-rank-honor is-{{ m.theme }}" href="{{ url('dtoj_rank') }}" title="实力榜实时流转专项宗师：{{ m.title }}">{{ m.icon }} {{ m.title }}</a>
+            {% endfor %}
+            {% if _pHonor.extraMasterCount > 0 %}
+            <a class="study-rank-honor is-more" href="{{ url('dtoj_rank') }}" title="{{ _pHonor.extraMasterTooltip }}">+{{ _pHonor.extraMasterCount }}</a>
+            {% endif %}
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
     </div>
 
@@ -1273,7 +1285,8 @@
           {% endif %}
         </span>
       {% endif %}
-      <span class="study-streak-reward__hint">阶梯：1周+10 · 2~3周+20 · 4~7周+40 · 8周+60</span>
+      {% set _srt = weeklyStreak.rewardTiers or { week1: 6, week2to3: 10, week4to7: 15, week8Plus: 20 } %}
+      <span class="study-streak-reward__hint">阶梯：1周+{{ _srt.week1 }} · 2~3周+{{ _srt.week2to3 }} · 4~7周+{{ _srt.week4to7 }} · 8周+{{ _srt.week8Plus }}</span>
     </div>
   </div>
 
@@ -1296,7 +1309,7 @@
 {% set _q3Done = _q3.done %}
 {% set _q4Done = _q4.done %}
 {% set _questDoneCount = weeklyQuests.completedCount if weeklyQuests else ((1 if _q1Done else 0) + (1 if _q2Done else 0) + (1 if _q3Done else 0) + (1 if _q4Done else 0)) %}
-{% set _questReward = (weeklyQuests and weeklyQuests.reward) or weeklyQuestReward or { amount: 50, allCleared: (_questDoneCount == 4), claimed: false, canClaim: (_questDoneCount == 4), claimUrl: (overviewUrl ~ '/weekly-quest/claim') } %}
+{% set _questReward = (weeklyQuests and weeklyQuests.reward) or weeklyQuestReward or { amount: 35, allCleared: (_questDoneCount == 4), claimed: false, canClaim: (_questDoneCount == 4), claimUrl: (overviewUrl ~ '/weekly-quest/claim') } %}
 <section class="study-quest-panel" aria-label="本周闯关主线">
   <div class="study-quest-panel__head">
     <div class="study-quest-panel__title-wrap">
@@ -1496,27 +1509,28 @@
       rewardBoxEl.innerHTML = '';
       if (bonusErrEl) { bonusErrEl.hidden = true; bonusErrEl.textContent = ''; }
 
-      if (cState.isGreat) {
-        rewardBoxEl.classList.add('is-great');
-        rewardBoxEl.textContent = '🎉 大吉暴击！已入账 +' + cState.baseAmount + ' 紫钻';
-        return;
-      }
-      if (!cState.isBad) {
-        rewardBoxEl.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;"><svg style="display:inline-block;flex-shrink:0;" width="15" height="15" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg><span>今日签到已入账 +' + Number(cState.baseAmount || 0) + ' 紫钻</span></span>';
-        return;
-      }
+      var dmMiniSvg = '<svg style="display:inline-block;flex-shrink:0;" width="15" height="15" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg>';
+      var totalEarned = Number(cState.baseAmount || 0) + Number(cState.bonusAmount || 0);
+
       if (cState.bonusClaimed) {
         rewardBoxEl.classList.add('is-done');
-        rewardBoxEl.textContent = '✓ 逆天改命已到账（今日共 +' + (cState.baseAmount + cState.bonusAmount) + ' 紫钻）';
+        rewardBoxEl.textContent = cState.isBad
+          ? ('✓ 逆天改命已到账（今日共 +' + totalEarned + ' 紫钻）')
+          : ('✓ 首 AC 加成已到账（今日共 +' + totalEarned + ' 紫钻）');
         return;
       }
-      if (cState.hasAcToday && !cReadonly) {
+      if (cState.bonusAmount > 0 && cState.hasAcToday && !cReadonly) {
+        if (cState.isGreat) rewardBoxEl.classList.add('is-great');
         var txt = document.createElement('span');
-        txt.textContent = '⚡ 凶签已 AC！立即逆天改命';
+        txt.textContent = cState.isBad
+          ? '⚡ 凶签已 AC！立即逆天改命'
+          : ('🎯 今日已 AC！已领 +' + cState.baseAmount + ' 钻');
         var bBtn = document.createElement('button');
         bBtn.type = 'button';
         bBtn.className = 'study-ticket-bonus-btn js-claim-fortune-bonus';
-        bBtn.textContent = '⚡ 逆天改命领 +' + cState.bonusAmount + ' 紫钻';
+        bBtn.textContent = cState.isBad
+          ? ('⚡ 逆天改命领 +' + cState.bonusAmount + ' 紫钻')
+          : ('🎯 首 AC 领 +' + cState.bonusAmount + ' 紫钻');
         bBtn.addEventListener('click', function () {
           if (bBtn.disabled) return;
           var orig = bBtn.textContent;
@@ -1559,9 +1573,18 @@
         });
         rewardBoxEl.appendChild(txt);
         rewardBoxEl.appendChild(bBtn);
-      } else {
-        rewardBoxEl.textContent = '⚡ 凶签已领 +' + cState.baseAmount + ' 钻 · 今日 AC 1 题再返 +' + cState.bonusAmount + ' 钻';
+        return;
       }
+      if (cState.isBad) {
+        rewardBoxEl.textContent = '⚡ 凶签已领 +' + cState.baseAmount + ' 钻 · 今日 AC 1 题逆天改命 +' + cState.bonusAmount + ' 钻';
+        return;
+      }
+      if (cState.isGreat) {
+        rewardBoxEl.classList.add('is-great');
+        rewardBoxEl.textContent = '🎉 大吉已领 +' + cState.baseAmount + ' 钻 · 今日 AC 1 题再领 +' + cState.bonusAmount + ' 钻';
+        return;
+      }
+      rewardBoxEl.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;">' + dmMiniSvg + '<span>已领 +' + Number(cState.baseAmount || 0) + ' 钻 · 今日 AC 1 题再领 +' + Number(cState.bonusAmount || 0) + ' 钻</span></span>';
     }
 
     function renderCheckinFortune() {

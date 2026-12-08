@@ -45,6 +45,27 @@ import {
     type TierSnapshot,
 } from './rules';
 import {
+    clampAndValidateSnakeReport,
+    evaluate2048Reward,
+    evaluatePathfinderReward,
+    evaluateSnakeReward,
+    GAME2048_DURATION_SEC,
+    GAME2048_MAX_MOVES,
+    GAME2048_TICKET_COST,
+    init2048Board,
+    PATHFINDER_LEVELS,
+    PATHFINDER_MAX_BLOCKS,
+    PATHFINDER_TICKET_COST,
+    replay2048Game,
+    simulatePathfinderProgram,
+    SNAKE_DURATION_SEC,
+    SNAKE_MAPS,
+    SNAKE_TICKET_COST,
+    type Dir2048,
+    type PathfinderBlock,
+    type PathfinderLevelDef,
+} from './phase2Rules';
+import {
     appendLedger,
     DIAMOND_ACCOUNT_COLL,
     DIAMOND_GAME_SESSIONS_COLL,
@@ -1183,4 +1204,547 @@ export async function cashoutMinesGame(input: {
     }
 
     return settleMinesCashoutInternal(closed, closed.state as unknown as MinesGameState, now);
+}
+
+// =============================================================================
+// 二期游戏通用掉落辅助（按最低保底稀有度抽取 1 件闪卡/装扮）
+// =============================================================================
+
+async function settlePhase2Drop(input: {
+    domainId: string;
+    uid: number;
+    preview: boolean;
+    effectiveTierId: DiamondTierId;
+    minRarity: ItemRarity | null;
+    sourceLabel: string;
+    now: Date;
+}): Promise<{
+    bonusItem: ReturnType<typeof serializeCatalogItemReward> | null;
+    isDuplicate: boolean;
+    duplicateRefund: number;
+    balanceAfter: number | null;
+}> {
+    if (!input.minRarity) {
+        return { bonusItem: null, isDuplicate: false, duplicateRefund: 0, balanceAfter: null };
+    }
+    const minOrder = RARITY_ORDER[input.minRarity] ?? 0;
+    const weights = getBoxRarityWeights(DIAMOND_TIER_MAP[input.effectiveTierId].order, minOrder >= 1);
+    let rarity = rollWeightedRarity(weights, cryptoRng);
+    if ((RARITY_ORDER[rarity] ?? 0) < minOrder) {
+        rarity = input.minRarity;
+    }
+    const inv = input.preview ? [] : await listUserInventory(input.domainId, input.uid);
+    const ownedIds = new Set(inv.map((d) => d.itemId));
+    const chosen = pickCatalogItemForPool(rarity, input.effectiveTierId, ownedIds);
+    const bonusItem = serializeCatalogItemReward(chosen);
+    if (input.preview) {
+        return { bonusItem, isDuplicate: false, duplicateRefund: 0, balanceAfter: null };
+    }
+    const granted = await grantCatalogItem(input.domainId, input.uid, chosen.id, input.sourceLabel, input.now);
+    return {
+        bonusItem,
+        isDuplicate: granted.isDuplicate,
+        duplicateRefund: granted.refundDiamonds,
+        balanceAfter: granted.balanceAfter,
+    };
+}
+
+// =============================================================================
+// 游戏 ④：合成大紫钻 2048
+// =============================================================================
+
+export async function start2048Game(input: {
+    domainId: string;
+    uid: number;
+    preview: boolean;
+    isStaff: boolean;
+    now?: Date;
+}) {
+    const now = input.now || new Date();
+    const charged = await chargeGameTicket({
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'game2048',
+        cost: GAME2048_TICKET_COST,
+        ticketTitle: '合成大紫钻 2048 入场券',
+        preview: input.preview,
+        isStaff: input.isStaff,
+        now,
+    });
+
+    const seed = randomInt(1, 2_000_000_000);
+    const { board } = init2048Board(seed);
+    const doc: DiamondGameSessionDoc = {
+        _id: new ObjectId(),
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'game2048',
+        status: 'active',
+        preview: charged.preview,
+        ticketCost: charged.preview ? 0 : GAME2048_TICKET_COST,
+        state: {
+            seed,
+            initialBoard: board,
+            startedAtMs: now.getTime(),
+        },
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    };
+    await db.collection(DIAMOND_GAME_SESSIONS_COLL).insertOne(doc);
+
+    return {
+        sessionId: doc._id.toHexString(),
+        preview: charged.preview,
+        durationSec: GAME2048_DURATION_SEC,
+        seed,
+        board,
+        balance: charged.account.balance,
+        seasonPoints: charged.account.seasonPoints,
+        dailyPlayCount: charged.dailyPlayCount,
+        dailyGameLimit: charged.dailyGameLimit,
+    };
+}
+
+export async function finish2048Game(input: {
+    domainId: string;
+    uid: number;
+    sessionId: string;
+    moves: unknown;
+    now?: Date;
+}) {
+    await ensureDiamondIndexes();
+    if (!ObjectId.isValid(input.sessionId)) {
+        throw new DiamondGameError('invalid_session', 400, '无效的游戏会话');
+    }
+    const oid = new ObjectId(input.sessionId);
+    const now = input.now || new Date();
+    const closed = await db.collection(DIAMOND_GAME_SESSIONS_COLL).findOneAndUpdate(
+        { _id: oid, domainId: input.domainId, uid: input.uid, gameId: 'game2048', status: 'active' },
+        { $set: { status: 'finished', updatedAt: now } },
+        { returnDocument: 'after' },
+    );
+    if (!closed) {
+        throw new DiamondGameError('session_not_active', 400, '该局 2048 不存在或已结算');
+    }
+
+    const seed = Number((closed.state as Record<string, unknown>)?.seed) || 1;
+    const rawMoves = Array.isArray(input.moves) ? input.moves : [];
+    const safeMoves: Dir2048[] = [];
+    for (let i = 0; i < Math.min(rawMoves.length, GAME2048_MAX_MOVES); i++) {
+        const m = String(rawMoves[i] || '').toUpperCase();
+        if (m === 'U' || m === 'D' || m === 'L' || m === 'R') safeMoves.push(m);
+    }
+
+    const replay = replay2048Game(seed, safeMoves);
+    const reward = evaluate2048Reward(replay.maxTile);
+    const acc = await getOrCreateAccount(input.domainId, input.uid, now);
+    const tier = getTierByPoints(acc.seasonPoints);
+    const effectiveTierId: DiamondTierId = closed.preview ? 'king' : tier.tierId;
+
+    let finalBalance = acc.balance;
+    let finalSeasonPoints = acc.seasonPoints;
+
+    if (!closed.preview && reward.rewardDiamonds > 0) {
+        const credited = await creditGameRewardDiamonds({
+            domainId: input.domainId,
+            uid: input.uid,
+            amount: reward.rewardDiamonds,
+            title: `合成大紫钻 2048 结算（最高 ${replay.maxTile} · ${reward.grade}）`,
+            detail: `${reward.gradeTitle}，得分 ${replay.score}，返还 +${reward.rewardDiamonds} 紫钻`,
+            refId: closed._id.toHexString(),
+            now,
+        });
+        finalBalance = credited.balance;
+        finalSeasonPoints = credited.seasonPoints;
+    }
+
+    const drop = await settlePhase2Drop({
+        domainId: input.domainId,
+        uid: input.uid,
+        preview: closed.preview,
+        effectiveTierId,
+        minRarity: reward.dropMinRarity,
+        sourceLabel: `合成大紫钻 2048（${reward.grade}）`,
+        now,
+    });
+    if (drop.balanceAfter !== null) finalBalance = drop.balanceAfter;
+
+    const payload = {
+        sessionId: closed._id.toHexString(),
+        preview: closed.preview,
+        status: 'finished' as const,
+        maxTile: replay.maxTile,
+        score: replay.score,
+        validMoves: replay.validMoves,
+        grade: reward.grade,
+        gradeTitle: reward.gradeTitle,
+        rewardDiamonds: reward.rewardDiamonds,
+        bonusItem: drop.bonusItem,
+        isDuplicate: drop.isDuplicate,
+        duplicateRefund: drop.duplicateRefund,
+        totalDiamonds: reward.rewardDiamonds + drop.duplicateRefund,
+        balance: finalBalance,
+        seasonPoints: finalSeasonPoints,
+    };
+
+    await db.collection(DIAMOND_GAME_SESSIONS_COLL).updateOne(
+        { _id: closed._id },
+        { $set: { result: payload, updatedAt: now } },
+    );
+
+    return payload;
+}
+
+// =============================================================================
+// 游戏 ⑤：迷宫贪吃蛇·宝库
+// =============================================================================
+
+export async function startSnakeGame(input: {
+    domainId: string;
+    uid: number;
+    preview: boolean;
+    isStaff: boolean;
+    now?: Date;
+}) {
+    const now = input.now || new Date();
+    const charged = await chargeGameTicket({
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'snake',
+        cost: SNAKE_TICKET_COST,
+        ticketTitle: '迷宫贪吃蛇·宝库入场券',
+        preview: input.preview,
+        isStaff: input.isStaff,
+        now,
+    });
+
+    const map = SNAKE_MAPS[randomInt(0, SNAKE_MAPS.length)];
+    const doc: DiamondGameSessionDoc = {
+        _id: new ObjectId(),
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'snake',
+        status: 'active',
+        preview: charged.preview,
+        ticketCost: charged.preview ? 0 : SNAKE_TICKET_COST,
+        state: {
+            mapId: map.id,
+            startedAtMs: now.getTime(),
+        },
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    };
+    await db.collection(DIAMOND_GAME_SESSIONS_COLL).insertOne(doc);
+
+    return {
+        sessionId: doc._id.toHexString(),
+        preview: charged.preview,
+        durationSec: SNAKE_DURATION_SEC,
+        map,
+        balance: charged.account.balance,
+        seasonPoints: charged.account.seasonPoints,
+        dailyPlayCount: charged.dailyPlayCount,
+        dailyGameLimit: charged.dailyGameLimit,
+    };
+}
+
+export async function finishSnakeGame(input: {
+    domainId: string;
+    uid: number;
+    sessionId: string;
+    gemsEaten: number;
+    keysCollected: number;
+    elapsedSec: number;
+    reason?: string;
+    now?: Date;
+}) {
+    await ensureDiamondIndexes();
+    if (!ObjectId.isValid(input.sessionId)) {
+        throw new DiamondGameError('invalid_session', 400, '无效的游戏会话');
+    }
+    const oid = new ObjectId(input.sessionId);
+    const now = input.now || new Date();
+    const closed = await db.collection(DIAMOND_GAME_SESSIONS_COLL).findOneAndUpdate(
+        { _id: oid, domainId: input.domainId, uid: input.uid, gameId: 'snake', status: 'active' },
+        { $set: { status: 'finished', updatedAt: now } },
+        { returnDocument: 'after' },
+    );
+    if (!closed) {
+        throw new DiamondGameError('session_not_active', 400, '该局贪吃蛇不存在或已结算');
+    }
+
+    const startedAtMs = Number((closed.state as Record<string, unknown>)?.startedAtMs) || closed.createdAt.getTime();
+    const serverElapsedSec = Math.max(1, (now.getTime() - startedAtMs) / 1000);
+    const validated = clampAndValidateSnakeReport({
+        gemsEaten: input.gemsEaten,
+        keysCollected: input.keysCollected,
+        elapsedSec: input.elapsedSec,
+        serverElapsedSec,
+    });
+    const reward = evaluateSnakeReward(validated.score, validated.keysCollected);
+    const acc = await getOrCreateAccount(input.domainId, input.uid, now);
+    const tier = getTierByPoints(acc.seasonPoints);
+    const effectiveTierId: DiamondTierId = closed.preview ? 'king' : tier.tierId;
+
+    let finalBalance = acc.balance;
+    let finalSeasonPoints = acc.seasonPoints;
+
+    if (!closed.preview && reward.rewardDiamonds > 0) {
+        const credited = await creditGameRewardDiamonds({
+            domainId: input.domainId,
+            uid: input.uid,
+            amount: reward.rewardDiamonds,
+            title: `迷宫贪吃蛇·宝库结算（${validated.score}分 · ${validated.keysCollected}钥匙）`,
+            detail: `${reward.gradeTitle}，吃钻 ${validated.gemsEaten} 颗，返还 +${reward.rewardDiamonds} 紫钻`,
+            refId: closed._id.toHexString(),
+            now,
+        });
+        finalBalance = credited.balance;
+        finalSeasonPoints = credited.seasonPoints;
+    }
+
+    const drop = await settlePhase2Drop({
+        domainId: input.domainId,
+        uid: input.uid,
+        preview: closed.preview,
+        effectiveTierId,
+        minRarity: reward.dropMinRarity,
+        sourceLabel: `迷宫贪吃蛇·宝库（${reward.grade}级）`,
+        now,
+    });
+    if (drop.balanceAfter !== null) finalBalance = drop.balanceAfter;
+
+    const payload = {
+        sessionId: closed._id.toHexString(),
+        preview: closed.preview,
+        status: 'finished' as const,
+        gemsEaten: validated.gemsEaten,
+        keysCollected: validated.keysCollected,
+        score: validated.score,
+        elapsedSec: validated.elapsedSec,
+        grade: reward.grade,
+        gradeTitle: reward.gradeTitle,
+        rewardDiamonds: reward.rewardDiamonds,
+        bonusItem: drop.bonusItem,
+        isDuplicate: drop.isDuplicate,
+        duplicateRefund: drop.duplicateRefund,
+        totalDiamonds: reward.rewardDiamonds + drop.duplicateRefund,
+        balance: finalBalance,
+        seasonPoints: finalSeasonPoints,
+    };
+
+    await db.collection(DIAMOND_GAME_SESSIONS_COLL).updateOne(
+        { _id: closed._id },
+        { $set: { result: payload, updatedAt: now } },
+    );
+
+    return payload;
+}
+
+// =============================================================================
+// 游戏 ⑥：代码指令寻路
+// =============================================================================
+
+export async function startPathfinderGame(input: {
+    domainId: string;
+    uid: number;
+    difficulty?: 'standard' | 'king';
+    preview: boolean;
+    isStaff: boolean;
+    now?: Date;
+}) {
+    const now = input.now || new Date();
+    const wantKing = input.difficulty === 'king';
+
+    // 王者高难图前置校验（教研试玩免校验）
+    if (wantKing && !input.preview) {
+        const accCheck = await getOrCreateAccount(input.domainId, input.uid, now);
+        const tierCheck = getTierByPoints(accCheck.seasonPoints);
+        if (!isTierAtLeast(tierCheck.tierId, 'king')) {
+            throw new DiamondGameError(
+                'tier_locked',
+                403,
+                '王者极速高难图需要达到「最强王者（当月 650 分）」才可挑战！',
+            );
+        }
+    }
+
+    const charged = await chargeGameTicket({
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'pathfinder',
+        cost: PATHFINDER_TICKET_COST,
+        ticketTitle: wantKing ? '代码指令寻路（王者高难图）入场券' : '代码指令寻路入场券',
+        preview: input.preview,
+        isStaff: input.isStaff,
+        now,
+    });
+
+    const pool = PATHFINDER_LEVELS.filter((lv) => lv.difficulty === (wantKing ? 'king' : 'standard'));
+    const level: PathfinderLevelDef = pool[randomInt(0, pool.length)] || PATHFINDER_LEVELS[0];
+
+    const doc: DiamondGameSessionDoc = {
+        _id: new ObjectId(),
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'pathfinder',
+        status: 'active',
+        preview: charged.preview,
+        ticketCost: charged.preview ? 0 : PATHFINDER_TICKET_COST,
+        state: {
+            levelId: level.id,
+            difficulty: level.difficulty,
+        },
+        createdAt: now,
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + SESSION_TTL_MS),
+    };
+    await db.collection(DIAMOND_GAME_SESSIONS_COLL).insertOne(doc);
+
+    return {
+        sessionId: doc._id.toHexString(),
+        preview: charged.preview,
+        level,
+        balance: charged.account.balance,
+        seasonPoints: charged.account.seasonPoints,
+        dailyPlayCount: charged.dailyPlayCount,
+        dailyGameLimit: charged.dailyGameLimit,
+    };
+}
+
+export async function finishPathfinderGame(input: {
+    domainId: string;
+    uid: number;
+    sessionId: string;
+    program: unknown;
+    giveUp?: boolean;
+    now?: Date;
+}) {
+    await ensureDiamondIndexes();
+    if (!ObjectId.isValid(input.sessionId)) {
+        throw new DiamondGameError('invalid_session', 400, '无效的游戏会话');
+    }
+    const oid = new ObjectId(input.sessionId);
+    const now = input.now || new Date();
+    const session = await db.collection(DIAMOND_GAME_SESSIONS_COLL).findOne({
+        _id: oid,
+        domainId: input.domainId,
+        uid: input.uid,
+        gameId: 'pathfinder',
+    });
+    if (!session) {
+        throw new DiamondGameError('session_not_found', 404, '未找到对应的代码寻路对局');
+    }
+    if (session.status !== 'active') {
+        throw new DiamondGameError('session_not_active', 400, '该局代码寻路已结算');
+    }
+
+    const levelId = String((session.state as Record<string, unknown>)?.levelId || '');
+    const level = PATHFINDER_LEVELS.find((lv) => lv.id === levelId) || PATHFINDER_LEVELS[0];
+    const isKing = level.difficulty === 'king';
+
+    const program: PathfinderBlock[] = Array.isArray(input.program)
+        ? (input.program.slice(0, PATHFINDER_MAX_BLOCKS) as PathfinderBlock[])
+        : [];
+    const sim = input.giveUp
+        ? {
+            solved: false,
+            blocksUsed: 0,
+            stepsUsed: 0,
+            collectedCount: 0,
+            totalGems: level.gems.length,
+            reachedGoal: false,
+            failReason: '已放弃本关挑战',
+            frames: [],
+        }
+        : simulatePathfinderProgram(level, program);
+
+    // 未通关且非放弃时，允许学生继续修改代码重试（不结束会话）！
+    if (!sim.solved && !input.giveUp) {
+        return {
+            sessionId: session._id.toHexString(),
+            preview: session.preview,
+            status: 'active' as const,
+            solved: false,
+            failReason: sim.failReason,
+            blocksUsed: sim.blocksUsed,
+            stepsUsed: sim.stepsUsed,
+            collectedCount: sim.collectedCount,
+            totalGems: sim.totalGems,
+            frames: sim.frames,
+        };
+    }
+
+    const closed = await db.collection(DIAMOND_GAME_SESSIONS_COLL).findOneAndUpdate(
+        { _id: oid, status: 'active' },
+        { $set: { status: 'finished', updatedAt: now } },
+        { returnDocument: 'after' },
+    );
+    if (!closed) {
+        throw new DiamondGameError('session_already_settled', 409, '该局状态已变更或已结算');
+    }
+
+    const reward = evaluatePathfinderReward(isKing, sim.blocksUsed, level.parBlocks, sim.solved);
+    const acc = await getOrCreateAccount(input.domainId, input.uid, now);
+    const tier = getTierByPoints(acc.seasonPoints);
+    const effectiveTierId: DiamondTierId = closed.preview ? 'king' : tier.tierId;
+
+    let finalBalance = acc.balance;
+    let finalSeasonPoints = acc.seasonPoints;
+
+    if (!closed.preview && reward.rewardDiamonds > 0) {
+        const credited = await creditGameRewardDiamonds({
+            domainId: input.domainId,
+            uid: input.uid,
+            amount: reward.rewardDiamonds,
+            title: `代码指令寻路结算（${level.name} · ${reward.grade}）`,
+            detail: `${reward.gradeTitle}，使用 ${sim.blocksUsed} 块指令，返还 +${reward.rewardDiamonds} 紫钻`,
+            refId: closed._id.toHexString(),
+            now,
+        });
+        finalBalance = credited.balance;
+        finalSeasonPoints = credited.seasonPoints;
+    }
+
+    const drop = await settlePhase2Drop({
+        domainId: input.domainId,
+        uid: input.uid,
+        preview: closed.preview,
+        effectiveTierId,
+        minRarity: reward.dropMinRarity,
+        sourceLabel: `代码指令寻路（${level.name}）`,
+        now,
+    });
+    if (drop.balanceAfter !== null) finalBalance = drop.balanceAfter;
+
+    const payload = {
+        sessionId: closed._id.toHexString(),
+        preview: closed.preview,
+        status: 'finished' as const,
+        solved: sim.solved,
+        levelName: level.name,
+        isKing,
+        blocksUsed: sim.blocksUsed,
+        parBlocks: level.parBlocks,
+        stepsUsed: sim.stepsUsed,
+        grade: reward.grade,
+        gradeTitle: reward.gradeTitle,
+        rewardDiamonds: reward.rewardDiamonds,
+        bonusItem: drop.bonusItem,
+        isDuplicate: drop.isDuplicate,
+        duplicateRefund: drop.duplicateRefund,
+        totalDiamonds: reward.rewardDiamonds + drop.duplicateRefund,
+        frames: sim.frames,
+        balance: finalBalance,
+        seasonPoints: finalSeasonPoints,
+    };
+
+    await db.collection(DIAMOND_GAME_SESSIONS_COLL).updateOne(
+        { _id: closed._id },
+        { $set: { result: payload, updatedAt: now } },
+    );
+
+    return payload;
 }

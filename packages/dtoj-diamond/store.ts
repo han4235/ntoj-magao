@@ -28,6 +28,7 @@ import {
     BOX_PITY_THRESHOLD,
     classifyProblemDropBand,
     computeConsecutiveCheckinStreak,
+    DEFAULT_STUDY_REWARDS,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
     evaluateFocusLock,
@@ -40,6 +41,7 @@ import {
     getQuarterInfo,
     getSeasonKey,
     getSeasonLabel,
+    getShanghaiDayStartUtc,
     getSoftInheritPoints,
     getTierByPoints,
     getTierDef,
@@ -65,6 +67,7 @@ import {
     type ItemRarity,
     type QuarterMedalRecord,
     type SeasonHistoryEntry,
+    type StudyRewardsConfig,
     type TierSnapshot,
 } from './rules';
 import { settleAccountIfNeeded } from './season';
@@ -228,15 +231,20 @@ interface StoredGroupFocusLockEntry {
     lock: DiamondFocusLock;
 }
 
+const DIAMOND_CONFIG_SCHEMA_VERSION = 2;
+
 export interface DiamondConfigDoc {
     _id: string;
     domainId: string;
+    configSchemaVersion?: number;
     enabled: boolean;
     dailyGameLimit: number;
+    dailyFirstAcLimit?: number;
     critRate: number;
     dropRanges: DiamondConfig['dropRanges'];
     boxConfig?: DiamondBoxConfig;
     cardShopLink?: CardShopLinkConfig;
+    studyRewards?: StudyRewardsConfig;
     globalFocusLock: DiamondFocusLock;
     /** 使用数组存储小组专注锁，规避组名中可能包含 `.` 或 `$` 导致的 MongoDB 字段路径问题 */
     groupFocusLocksList?: StoredGroupFocusLockEntry[];
@@ -267,18 +275,50 @@ export async function ensureDiamondIndexes(): Promise<void> {
             db.collection(DIAMOND_LEDGER_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
             db.collection(DIAMOND_LEDGER_COLL).createIndex({ domainId: 1, createdAt: -1 }),
             db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, uid: 1, pid: 1 }, { unique: true }),
+            db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
             db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, rid: 1 }),
             db.collection(DIAMOND_INVENTORY_COLL).createIndex({ domainId: 1, uid: 1, kind: 1 }),
             db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
             db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, status: 1, createdAt: -1 }),
             db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ domainId: 1, uid: 1, gameId: 1, status: 1 }),
             db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
-        ]).then(() => undefined).catch((err) => {
+        ]).then(() => migrateLegacyDiamondConfigs()).catch((err) => {
             indexesPromise = null;
             throw err;
         });
     }
     await indexesPromise;
+}
+
+/** 一次性幂等迁移旧版默认配置（将未手动改过的旧默认值 dailyGameLimit=10 -> 6、ssrPityThreshold=0 -> 80，并补齐新字段） */
+async function migrateLegacyDiamondConfigs(): Promise<void> {
+    const coll = db.collection(DIAMOND_CONFIG_COLL);
+    const legacyDocs = await coll.find({
+        $or: [
+            { configSchemaVersion: { $exists: false } },
+            { configSchemaVersion: { $lt: DIAMOND_CONFIG_SCHEMA_VERSION } },
+        ],
+    }).toArray();
+    const now = new Date();
+    for (const doc of legacyDocs) {
+        const $set: Record<string, unknown> = {
+            configSchemaVersion: DIAMOND_CONFIG_SCHEMA_VERSION,
+            updatedAt: now,
+        };
+        if (doc.dailyGameLimit === 10) {
+            $set.dailyGameLimit = 6;
+        }
+        if (doc.dailyFirstAcLimit === undefined) {
+            $set.dailyFirstAcLimit = 15;
+        }
+        if (!doc.boxConfig || doc.boxConfig.ssrPityThreshold === 0 || doc.boxConfig.ssrPityThreshold === undefined) {
+            $set['boxConfig.ssrPityThreshold'] = 80;
+        }
+        if (!doc.studyRewards) {
+            $set.studyRewards = { ...DEFAULT_STUDY_REWARDS };
+        }
+        await coll.updateOne({ _id: doc._id }, { $set });
+    }
 }
 
 export function accountDocId(domainId: string, uid: number): string {
@@ -432,7 +472,7 @@ export async function loadDiamondConfig(domainId: string): Promise<DiamondConfig
 
 export async function saveDiamondConfig(
     domainId: string,
-    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'critRate' | 'dropRanges' | 'boxConfig' | 'cardShopLink'>>,
+    patch: Partial<Pick<DiamondConfig, 'enabled' | 'dailyGameLimit' | 'dailyFirstAcLimit' | 'critRate' | 'dropRanges' | 'boxConfig' | 'cardShopLink' | 'studyRewards'>>,
 ): Promise<DiamondConfig> {
     await ensureDiamondIndexes();
     const current = await loadDiamondConfig(domainId);
@@ -442,6 +482,7 @@ export async function saveDiamondConfig(
         dropRanges: patch.dropRanges ? { ...current.dropRanges, ...patch.dropRanges } : current.dropRanges,
         boxConfig: patch.boxConfig ? { ...current.boxConfig, ...patch.boxConfig } : current.boxConfig,
         cardShopLink: patch.cardShopLink ? { ...current.cardShopLink, ...patch.cardShopLink } : current.cardShopLink,
+        studyRewards: patch.studyRewards ? { ...current.studyRewards, ...patch.studyRewards } : current.studyRewards,
     });
     const now = new Date();
     await db.collection(DIAMOND_CONFIG_COLL).updateOne(
@@ -449,12 +490,15 @@ export async function saveDiamondConfig(
         {
             $set: {
                 domainId,
+                configSchemaVersion: DIAMOND_CONFIG_SCHEMA_VERSION,
                 enabled: next.enabled,
                 dailyGameLimit: next.dailyGameLimit,
+                dailyFirstAcLimit: next.dailyFirstAcLimit,
                 critRate: next.critRate,
                 dropRanges: next.dropRanges,
                 boxConfig: next.boxConfig,
                 cardShopLink: next.cardShopLink,
+                studyRewards: next.studyRewards,
                 globalFocusLock: next.globalFocusLock,
                 groupFocusLocksList: groupLocksToList(next.groupFocusLocks),
                 voucherTemplates: next.voucherTemplates,
@@ -770,6 +814,24 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
     }
 
     const now = input.now || new Date();
+    if (config.dailyFirstAcLimit > 0) {
+        const existingFirstAc = await db.collection(DIAMOND_FIRST_AC_COLL).findOne(
+            { domainId, uid, pid },
+            { projection: { _id: 1 } },
+        );
+        if (existingFirstAc) {
+            return { awarded: false, reason: 'already_awarded' };
+        }
+        const dayStartUtc = getShanghaiDayStartUtc(now);
+        const todayDropCount = await db.collection(DIAMOND_FIRST_AC_COLL).countDocuments({
+            domainId,
+            uid,
+            createdAt: { $gte: dayStartUtc },
+        });
+        if (todayDropCount >= config.dailyFirstAcLimit) {
+            return { awarded: false, reason: 'daily_first_ac_limit' };
+        }
+    }
     const account = await getOrCreateAccount(domainId, uid, now);
     const seasonKey = account.seasonKey;
 
@@ -1324,7 +1386,7 @@ export async function claimWeeklyStreakReward(
     };
 }
 
-export const WEEKLY_QUEST_REWARD_AMOUNT = 50;
+export const WEEKLY_QUEST_REWARD_AMOUNT = 35;
 
 export interface ClaimWeeklyQuestRewardInput {
     domainId: string;
@@ -1367,7 +1429,10 @@ export async function claimWeeklyQuestReward(
     const domainId = String(input.domainId || '').trim();
     const uid = Number(input.uid);
     const weekKey = String(input.weekKey || '').trim();
-    const amount = Math.floor(Number(input.amount ?? WEEKLY_QUEST_REWARD_AMOUNT) || 0);
+    const resolvedDefaultAmount = input.amount === undefined
+        ? (await loadDiamondConfig(domainId)).studyRewards.weeklyQuestReward
+        : input.amount;
+    const amount = Math.floor(Number(resolvedDefaultAmount ?? WEEKLY_QUEST_REWARD_AMOUNT) || 0);
     const now = input.now || new Date();
 
     if (!domainId || !Number.isInteger(uid) || uid <= 1) {
@@ -1460,7 +1525,8 @@ export async function getUserDailyCheckinStatus(
     todayKey: string,
     fortuneLevel: string,
 ): Promise<UserDailyCheckinStatus> {
-    const reward = resolveDailyCheckinReward(fortuneLevel);
+    const config = domainId ? await loadDiamondConfig(domainId).catch(() => getDefaultDiamondConfig()) : getDefaultDiamondConfig();
+    const reward = resolveDailyCheckinReward(fortuneLevel, config.studyRewards);
     if (!domainId || !Number.isInteger(uid) || uid <= 1 || !/^\d{4}-\d{2}-\d{2}$/.test(todayKey)) {
         return {
             checkedInToday: false,
@@ -1527,7 +1593,8 @@ export async function performDailyCheckin(input: {
         throw new Error('invalid_day_key');
     }
 
-    const reward = resolveDailyCheckinReward(fortuneLevel);
+    const config = await loadDiamondConfig(domainId);
+    const reward = resolveDailyCheckinReward(fortuneLevel, config.studyRewards);
     const account = await getOrCreateAccount(domainId, uid, now);
     const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
         {
@@ -1566,10 +1633,10 @@ export async function performDailyCheckin(input: {
     const days = Array.isArray(updated.checkedInDays) ? updated.checkedInDays.map(String) : [dayKey];
     const streak = computeConsecutiveCheckinStreak(days, dayKey);
     const detail = reward.isGreat
-        ? `${dayKey} 签到抽中「${fortuneLevel}」暴击，获得 +${reward.baseAmount} 紫钻`
+        ? `${dayKey} 签到抽中「${fortuneLevel}」，基础奖励 +${reward.baseAmount} 紫钻（当日 AC 1 题再返 +${reward.bonusAmount} 紫钻）`
         : reward.isBad
             ? `${dayKey} 签到抽中「${fortuneLevel}」，基础奖励 +${reward.baseAmount} 紫钻（当日 AC 1 题可逆天改命再返 +${reward.bonusAmount} 紫钻）`
-            : `${dayKey} 每日学习签到（${fortuneLevel}），获得 +${reward.baseAmount} 紫钻`;
+            : `${dayKey} 每日学习签到（${fortuneLevel}），基础奖励 +${reward.baseAmount} 紫钻（当日 AC 1 题再返 +${reward.bonusAmount} 紫钻）`;
 
     await appendLedger({
         domainId,
@@ -1613,7 +1680,7 @@ export interface ClaimBadFortuneBonusResult {
     balance: number;
 }
 
-/** 凶签逆天改命奖励（当日已签到 + 当日有 AC 时发放 +5 紫钻，按 domainId + uid + dayKey 原子幂等防重） */
+/** 每日签到首 AC 额外奖励（吉签 +2 / 凶签逆天改命 +4，当日已签到 + 当日有 AC 时按 domainId + uid + dayKey 原子幂等防重） */
 export async function claimBadFortuneBonus(input: {
     domainId: string;
     uid: number;
@@ -1634,9 +1701,10 @@ export async function claimBadFortuneBonus(input: {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
         throw new Error('invalid_day_key');
     }
-    const reward = resolveDailyCheckinReward(fortuneLevel);
-    if (!reward.isBad || reward.bonusAmount <= 0) {
-        throw new Error('not_bad_fortune');
+    const config = await loadDiamondConfig(domainId);
+    const reward = resolveDailyCheckinReward(fortuneLevel, config.studyRewards);
+    if (reward.bonusAmount <= 0) {
+        throw new Error('no_checkin_bonus');
     }
 
     const account = await getOrCreateAccount(domainId, uid, now);
@@ -1689,8 +1757,10 @@ export async function claimBadFortuneBonus(input: {
         balanceAfter: updated.balance,
         seasonPointsAfter: updated.seasonPoints,
         seasonKey: updated.seasonKey,
-        title: `凶签逆天改命奖励 · ${fortuneLevel}`,
-        detail: `${dayKey} 抽中「${fortuneLevel}」后完成 AC 逆天改命，额外获得 +${reward.bonusAmount} 紫钻`,
+        title: reward.isBad ? `凶签逆天改命奖励 · ${fortuneLevel}` : `每日签到首 AC 加成 · ${fortuneLevel}`,
+        detail: reward.isBad
+            ? `${dayKey} 抽中「${fortuneLevel}」后完成 AC 逆天改命，额外获得 +${reward.bonusAmount} 紫钻`
+            : `${dayKey} 签到后完成今日 AC，额外获得 +${reward.bonusAmount} 紫钻`,
         refId: `daily_checkin_bonus:${domainId}:${uid}:${dayKey}`,
         meta: {
             dayKey,

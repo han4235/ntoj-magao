@@ -410,7 +410,7 @@
           <div class="dtoj-dm-section-head">
             <div>
               <h2 class="dtoj-dm-section-title">🎛️ 全局掉落与防沉迷参数配置（仅管理员）</h2>
-              <p class="dtoj-dm-section-sub">控制首 AC 随机紫钻掉落区间、双倍暴击概率、每日游乐场总限次以及紫钻系统总开关。</p>
+              <p class="dtoj-dm-section-sub">控制首 AC 随机紫钻掉落区间、每日首 AC 掉钻上限、双倍暴击概率、每日游乐场限次及学习中心激励参数。</p>
             </div>
           </div>
 
@@ -451,7 +451,11 @@
               </label>
               <label class="dtoj-dm-field">
                 每日小游戏游玩上限（局 / 天）
-                <input type="number" name="dailyGameLimit" class="dtoj-dm-input" min="1" max="100" step="1" value="{{ config.dailyGameLimit if config and config.dailyGameLimit is defined else 10 }}" required>
+                <input type="number" name="dailyGameLimit" class="dtoj-dm-input" min="1" max="100" step="1" value="{{ config.dailyGameLimit if config and config.dailyGameLimit is defined else 6 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                每日首 AC 掉钻上限（题 / 天，0=不限）
+                <input type="number" name="dailyFirstAcLimit" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.dailyFirstAcLimit if config and config.dailyFirstAcLimit is defined else 15 }}" required>
               </label>
             </div>
 
@@ -483,8 +487,8 @@
                   <input type="number" name="boxRPityThreshold" class="dtoj-dm-input" min="3" max="30" step="1" value="{{ config.boxConfig.rPityThreshold if config and config.boxConfig else 10 }}" required>
                 </label>
                 <label class="dtoj-dm-field">
-                  SSR 大保底抽数（0=关闭；填 10~500 如 60 则每 60 抽必出 SSR）
-                  <input type="number" name="boxSsrPityThreshold" class="dtoj-dm-input" min="0" max="500" step="1" value="{{ config.boxConfig.ssrPityThreshold if config and config.boxConfig else 0 }}" required>
+                  SSR 大保底抽数（0=关闭；默认 80 抽必出 SSR，范围 10~500）
+                  <input type="number" name="boxSsrPityThreshold" class="dtoj-dm-input" min="0" max="500" step="1" value="{{ config.boxConfig.ssrPityThreshold if config and config.boxConfig and config.boxConfig.ssrPityThreshold is defined else 80 }}" required>
                 </label>
               </div>
             </div>
@@ -514,6 +518,50 @@
                 <label class="dtoj-dm-field">
                   新一轮集卡冷却天数（默认 150 天 / 1~365 可调）
                   <input type="number" name="cardCycleCooldownDays" class="dtoj-dm-input" min="1" max="365" step="1" value="{{ config.cardShopLink.cycleCooldownDays if config and config.cardShopLink and config.cardShopLink.cycleCooldownDays is defined else 150 }}" required>
+                </label>
+              </div>
+            </div>
+
+            <div style="padding:14px 16px;border-radius:12px;background:#f0f9ff;border:1px solid #bae6fd;display:flex;flex-direction:column;gap:12px;">
+              <div style="font-size:13px;font-weight:800;color:#0369a1;">
+                📚 学习中心激励参数（每日签到 · 周学习连胜 · 本周闯关 4 关全通，修改后实时生效）
+              </div>
+              <div class="dtoj-dm-form-grid dtoj-dm-form-grid--4" style="align-items:end;">
+                <label class="dtoj-dm-field">
+                  每日签到 · 大吉基础（钻）
+                  <input type="number" name="studyCheckinGreatBase" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.checkinGreatBase if config and config.studyRewards and config.studyRewards.checkinGreatBase is defined else 2 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  每日签到 · 普通/凶签基础（钻）
+                  <input type="number" name="studyCheckinNormalBase" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.checkinNormalBase if config and config.studyRewards and config.studyRewards.checkinNormalBase is defined else 1 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  签到首 AC 加成 · 吉签（钻）
+                  <input type="number" name="studyCheckinGoodAcBonus" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.checkinGoodAcBonus if config and config.studyRewards and config.studyRewards.checkinGoodAcBonus is defined else 2 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  签到首 AC 加成 · 凶签改命（钻）
+                  <input type="number" name="studyCheckinBadAcBonus" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.checkinBadAcBonus if config and config.studyRewards and config.studyRewards.checkinBadAcBonus is defined else 4 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  周连胜 · 连续 1 周（钻）
+                  <input type="number" name="studyStreakWeek1" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.streakWeek1 if config and config.studyRewards and config.studyRewards.streakWeek1 is defined else 6 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  周连胜 · 连续 2~3 周（钻）
+                  <input type="number" name="studyStreakWeek2to3" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.streakWeek2to3 if config and config.studyRewards and config.studyRewards.streakWeek2to3 is defined else 10 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  周连胜 · 连续 4~7 周（钻）
+                  <input type="number" name="studyStreakWeek4to7" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.streakWeek4to7 if config and config.studyRewards and config.studyRewards.streakWeek4to7 is defined else 15 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  周连胜 · 连续 8 周及以上（钻）
+                  <input type="number" name="studyStreakWeek8Plus" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.streakWeek8Plus if config and config.studyRewards and config.studyRewards.streakWeek8Plus is defined else 20 }}" required>
+                </label>
+                <label class="dtoj-dm-field">
+                  本周闯关 · 4 关全通奖励（钻）
+                  <input type="number" name="studyWeeklyQuestReward" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ config.studyRewards.weeklyQuestReward if config and config.studyRewards and config.studyRewards.weeklyQuestReward is defined else 35 }}" required>
                 </label>
               </div>
             </div>
@@ -996,6 +1044,12 @@
       }
       var btn = $('#dm-config-submit');
       btn.disabled = true;
+      function fdInt(key, fallback) {
+        var raw = fd.get(key);
+        if (raw === null || raw === '') return fallback;
+        var n = Math.floor(Number(raw));
+        return isNaN(n) ? fallback : n;
+      }
       apiPost(URLS.saveConfig, {
         enabled: Boolean(fd.get('enabled')),
         basicMin: basicMin,
@@ -1004,10 +1058,11 @@
         mediumMax: mediumMax,
         hardMin: hardMin,
         hardMax: hardMax,
-        critPercent: Number(fd.get('critPercent') || 10),
-        dailyGameLimit: Math.floor(Number(fd.get('dailyGameLimit') || 10)),
-        boxRPityThreshold: Math.floor(Number(fd.get('boxRPityThreshold') || 10)),
-        boxSsrPityThreshold: Math.floor(Number(fd.get('boxSsrPityThreshold') || 0)),
+        critPercent: fdInt('critPercent', 10),
+        dailyGameLimit: fdInt('dailyGameLimit', 6),
+        dailyFirstAcLimit: fdInt('dailyFirstAcLimit', 15),
+        boxRPityThreshold: fdInt('boxRPityThreshold', 10),
+        boxSsrPityThreshold: fdInt('boxSsrPityThreshold', 80),
         boxSsrRateBase: Number(fd.get('boxSsrRateBase') || 1.5),
         boxSsrRateDiamond: Number(fd.get('boxSsrRateDiamond') || 2.5),
         boxSsrRateStar: Number(fd.get('boxSsrRateStar') || 3.5),
@@ -1015,7 +1070,16 @@
         cardShopEnabled: Boolean(fd.get('cardShopEnabled')),
         cardShopTier18: String(fd.get('cardShopTier18') || 'tier-card-18'),
         cardShopTier26: String(fd.get('cardShopTier26') || 'tier-card-26'),
-        cardCycleCooldownDays: Math.floor(Number(fd.get('cardCycleCooldownDays') || 150)),
+        cardCycleCooldownDays: fdInt('cardCycleCooldownDays', 150),
+        studyCheckinGreatBase: fdInt('studyCheckinGreatBase', 2),
+        studyCheckinNormalBase: fdInt('studyCheckinNormalBase', 1),
+        studyCheckinGoodAcBonus: fdInt('studyCheckinGoodAcBonus', 2),
+        studyCheckinBadAcBonus: fdInt('studyCheckinBadAcBonus', 4),
+        studyStreakWeek1: fdInt('studyStreakWeek1', 6),
+        studyStreakWeek2to3: fdInt('studyStreakWeek2to3', 10),
+        studyStreakWeek4to7: fdInt('studyStreakWeek4to7', 15),
+        studyStreakWeek8Plus: fdInt('studyStreakWeek8Plus', 20),
+        studyWeeklyQuestReward: fdInt('studyWeeklyQuestReward', 35),
       }).then(function () {
         showToast('全局紫钻参数配置已保存！', 'ok');
         btn.disabled = false;

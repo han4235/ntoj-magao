@@ -63,7 +63,7 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
         assert.equal(res.shieldTriggered, false);
         assert.equal(res.shieldNeededMistakes, 0);
         assert.equal(res.currentStreak, 1);
-        assert.equal(res.rewardAmount, 10);
+        assert.equal(res.rewardAmount, 6);
         assert.equal(res.canClaimReward, true);
 
         // 7 天打卡状态点验证：周一、周三、周四 active；周二 missed；周五~周日 upcoming
@@ -98,10 +98,10 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
         assert.equal(inProgress.currentWeekQualified, false);
         assert.equal(inProgress.currentStreak, 2);
         assert.equal(inProgress.rewardAmount, 0);
-        assert.equal(inProgress.potentialRewardAmount, 20);
+        assert.equal(inProgress.potentialRewardAmount, 10);
         assert.equal(inProgress.canClaimReward, false);
 
-        // 本周再补齐 2 天（共 3 天）：达标，连胜升至 3 周，可领 +20 紫钻
+        // 本周再补齐 2 天（共 3 天）：达标，连胜升至 3 周，可领 +10 紫钻
         const reached = computeWeeklyStreak({
             acTimestamps: [
                 ...prevTwoWeeksAc,
@@ -114,7 +114,7 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
         });
         assert.equal(reached.currentWeekQualified, true);
         assert.equal(reached.currentStreak, 3);
-        assert.equal(reached.rewardAmount, 20);
+        assert.equal(reached.rewardAmount, 10);
         assert.equal(reached.canClaimReward, true);
     });
 
@@ -138,7 +138,7 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
 
         assert.equal(res.currentWeekQualified, true);
         assert.equal(res.currentStreak, 1);
-        assert.equal(res.rewardAmount, 10);
+        assert.equal(res.rewardAmount, 6);
     });
 
     it('错题补签盾：2 天活跃 + 2 道错题订正自动触发补签盾，保住跨周连胜并在 7 天状态点标出盾牌', () => {
@@ -171,7 +171,7 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
         assert.equal(res.shieldNeededMistakes, 0);
         // 上周补签盾达标 + 本周补签盾达标 => 连续 2 周
         assert.equal(res.currentStreak, 2);
-        assert.equal(res.rewardAmount, 20);
+        assert.equal(res.rewardAmount, 10);
         // 7 天打卡中应恰好有 2 个 active + 1 个 shield（今天周四未活跃，盾牌优先落在今天）
         assert.equal(res.days.filter((d) => d.status === 'active').length, 2);
         assert.equal(res.days.filter((d) => d.status === 'shield').length, 1);
@@ -216,13 +216,13 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
     it('不同连胜阶梯奖励金额与幂等已领取状态', () => {
         assert.equal(getWeeklyStreakRewardAmount(0), 0);
         assert.equal(getWeeklyStreakRewardAmount(-2), 0);
-        assert.equal(getWeeklyStreakRewardAmount(1), 10);
-        assert.equal(getWeeklyStreakRewardAmount(2), 20);
-        assert.equal(getWeeklyStreakRewardAmount(3), 20);
-        assert.equal(getWeeklyStreakRewardAmount(4), 40);
-        assert.equal(getWeeklyStreakRewardAmount(7), 40);
-        assert.equal(getWeeklyStreakRewardAmount(8), 60);
-        assert.equal(getWeeklyStreakRewardAmount(15), 60);
+        assert.equal(getWeeklyStreakRewardAmount(1), 6);
+        assert.equal(getWeeklyStreakRewardAmount(2), 10);
+        assert.equal(getWeeklyStreakRewardAmount(3), 10);
+        assert.equal(getWeeklyStreakRewardAmount(4), 15);
+        assert.equal(getWeeklyStreakRewardAmount(7), 15);
+        assert.equal(getWeeklyStreakRewardAmount(8), 20);
+        assert.equal(getWeeklyStreakRewardAmount(15), 20);
 
         // 构造连续 8 周达标且本周已领取
         const acTimestamps: Date[] = [];
@@ -241,7 +241,7 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
             claimedWeekKeys: ['2026-12-07'],
         });
         assert.equal(claimedRes.currentStreak, 8);
-        assert.equal(claimedRes.rewardAmount, 60);
+        assert.equal(claimedRes.rewardAmount, 20);
         assert.equal(claimedRes.rewardClaimed, true);
         assert.equal(claimedRes.canClaimReward, false);
     });
@@ -302,35 +302,35 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
     });
 });
 
-describe('每日签到机制 A（运势倍率 + 凶签逆天改命）与连续签到计算', () => {
-    it('resolveDailyCheckinReward：大吉 +5、凶签 +1（改命 +5）、其余吉签 +2', () => {
+describe('每日签到方案 3（强刷题挂钩 + 全运势首 AC 返钻）与连续签到计算', () => {
+    it('resolveDailyCheckinReward：大吉 +2(首AC+2)、中/小吉 +1(首AC+2)、凶签 +1(逆天改命+4)', () => {
         assert.deepEqual(resolveDailyCheckinReward('大吉'), {
-            baseAmount: 5,
-            bonusAmount: 0,
+            baseAmount: 2,
+            bonusAmount: 2,
             isGreat: true,
             isBad: false,
         });
         assert.deepEqual(resolveDailyCheckinReward('中吉'), {
-            baseAmount: 2,
-            bonusAmount: 0,
+            baseAmount: 1,
+            bonusAmount: 2,
             isGreat: false,
             isBad: false,
         });
         assert.deepEqual(resolveDailyCheckinReward('小吉'), {
-            baseAmount: 2,
-            bonusAmount: 0,
+            baseAmount: 1,
+            bonusAmount: 2,
             isGreat: false,
             isBad: false,
         });
         assert.deepEqual(resolveDailyCheckinReward('凶'), {
             baseAmount: 1,
-            bonusAmount: 5,
+            bonusAmount: 4,
             isGreat: false,
             isBad: true,
         });
         assert.deepEqual(resolveDailyCheckinReward('大凶'), {
             baseAmount: 1,
-            bonusAmount: 5,
+            bonusAmount: 4,
             isGreat: false,
             isBad: true,
         });

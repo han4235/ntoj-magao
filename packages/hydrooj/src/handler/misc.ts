@@ -99,7 +99,7 @@ export class FSDownloadHandler extends Handler {
             try {
                 const file = await storage.getMeta(target);
                 if (!file) {
-                    this.response.redirect = '/img/avatar.png';
+                    this.response.redirect = '/img/avatar_boy.svg';
                     this.response.addHeader('Cache-Control', 'public, max-age=300');
                     return;
                 }
@@ -120,7 +120,7 @@ export class FSDownloadHandler extends Handler {
                 this.response.type = lookup(target) || 'image/png';
                 return;
             } catch {
-                this.response.redirect = '/img/avatar.png';
+                this.response.redirect = '/img/avatar_boy.svg';
                 this.response.addHeader('Cache-Control', 'public, max-age=300');
                 return;
             }

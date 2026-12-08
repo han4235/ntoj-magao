@@ -3,7 +3,28 @@
 {% block content %}
 {% include "dtoj_style.html" %}
 <style>
+  {% if diamondDecorationCss %}{{ diamondDecorationCss | safe }}{% endif %}
   .shop-head-row { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .shop-user-cell { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .shop-user-avatar-link { flex: 0 0 auto; display: inline-flex; text-decoration: none; }
+  .shop-user-avatar-wrap { width: 38px; height: 38px; }
+  .shop-user-avatar-wrap .user-profile-avatar { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; background: #e8eef5; display: block; }
+  .shop-user-meta { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .shop-user-top { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
+  .shop-user-name, a.shop-user-name, a.shop-user-name:visited { color: var(--brand-deep, #1e40af) !important; font-size: 14.5px; font-weight: 800; text-decoration: none; }
+  a.shop-user-name:hover { text-decoration: underline; }
+  .shop-user-tags { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+  .shop-honor-pill { display: inline-flex; align-items: center; gap: 3px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 800; line-height: 1.5; white-space: nowrap; }
+  .shop-honor-pill.is-seat-1 { background: linear-gradient(135deg, #fef08a 0%, #f59e0b 100%); color: #78350f; }
+  .shop-honor-pill.is-seat-2 { background: #e2e8f0; color: #334155; }
+  .shop-honor-pill.is-seat-3 { background: #ffedd5; color: #9a3412; }
+  .shop-honor-pill.is-blue { background: #dbeafe; color: #1d4ed8; }
+  .shop-honor-pill.is-rose { background: #ffe4e6; color: #be123c; }
+  .shop-honor-pill.is-emerald { background: #d1fae5; color: #047857; }
+  .shop-honor-pill.is-indigo { background: #e0e7ff; color: #4338ca; }
+  .shop-honor-pill.is-amber { background: #fef3c7; color: #b45309; }
+  .shop-honor-pill.is-orange { background: #ffedd5; color: #c2410c; }
+  .shop-honor-pill.is-more { background: #f1f5f9; color: var(--muted, #64748b); }
   .shop-admin-links { display: flex; gap: 10px; flex-wrap: wrap; }
   .shop-btn {
     display: inline-flex; align-items: center; justify-content: center; gap: 6px;
@@ -357,7 +378,34 @@
                 {% for a in prevAwards %}
                 <tr{% if currentUid and a.uid == currentUid %} class="shop-row-me"{% endif %}>
                   <td><span class="shop-rank-badge shop-rank-badge--{{ a.rank }}">#{{ a.rank }}</span></td>
-                  <td><a href="{{ url('user_detail', { uid: a.uid }) }}">{{ a.uname }}</a></td>
+                  <td>
+                    <div class="shop-user-cell">
+                      <a class="shop-user-avatar-link" href="{{ url('user_detail', { uid: a.uid }) }}" aria-label="{{ a.uname }}">
+                        <span class="dtoj-dm-avatar-wrap shop-user-avatar-wrap{% if a.diamondBadge and a.diamondBadge.frame %} {{ a.diamondBadge.frame.cssClass }}{% endif %}">
+                          <img class="user-profile-avatar" loading="lazy" decoding="async" src="{{ avatarUrl(a.avatar|default('')) }}" width="38" height="38" alt="">
+                          {% if a.diamondBadge and a.diamondBadge.frame %}<span class="dtoj-dm-frame-overlay" title="头像框：{{ a.diamondBadge.frame.name }}">{{ a.diamondBadge.frame.svgMarkup | safe }}</span>{% endif %}
+                        </span>
+                      </a>
+                      <div class="shop-user-meta">
+                        <div class="shop-user-top">
+                          <a class="shop-user-name" href="{{ url('user_detail', { uid: a.uid }) }}">{{ a.uname }}</a>
+                          {% if a.honor %}
+                          <span class="shop-user-tags">
+                            {% if a.honor.podiumRank %}<span class="shop-honor-pill is-seat-{{ a.honor.podiumRank }}" title="实力榜实时流转席位：{{ a.honor.seatTitle }} #{{ a.honor.podiumRank }}">{{ a.honor.seatIcon }} {{ a.honor.shortTitle }}</span>{% endif %}
+                            {% for m in a.honor.visibleMasters %}<span class="shop-honor-pill is-{{ m.theme }}" title="实力榜实时流转专项宗师：{{ m.title }}">{{ m.icon }} {{ m.title }}</span>{% endfor %}
+                            {% if a.honor.extraMasterCount > 0 %}<span class="shop-honor-pill is-more" title="{{ a.honor.extraMasterTooltip }}">+{{ a.honor.extraMasterCount }}</span>{% endif %}
+                          </span>
+                          {% endif %}
+                        </div>
+                        {% if a.diamondBadge %}
+                        <span class="shop-user-tags">
+                          <span class="dtoj-dm-tier-badge" style="background:{{ a.diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ a.diamondBadge.fullTierName }}（{{ a.diamondBadge.seasonPoints }} 分）">{{ a.diamondBadge.fullTierName }}{% if a.diamondBadge.kingStars %} ★{{ a.diamondBadge.kingStars }}{% endif %}</span>
+                          {% if a.diamondBadge.title %}<span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ a.diamondBadge.title.rarity|lower }}" style="background:{{ a.diamondBadge.title.bgStyle }};color:{{ a.diamondBadge.title.textColor }};border-color:{{ a.diamondBadge.title.borderColor }}" title="个性称号：{{ a.diamondBadge.title.name }}">{% if a.diamondBadge.title.icon %}{{ a.diamondBadge.title.icon }} {% endif %}{{ a.diamondBadge.title.name }}</span>{% endif %}
+                        </span>
+                        {% endif %}
+                      </div>
+                    </div>
+                  </td>
                   <td class="shop-rp-delta">+{{ a.rpDelta }}</td>
                   <td>{{ a.tierName }}</td>
                   <td><span class="shop-status shop-status--{{ a.status }}">{{ a.statusLabel }}</span></td>
@@ -403,7 +451,34 @@
                 {% for r in sprintTop10 %}
                 <tr{% if currentUid and r.uid == currentUid %} class="shop-row-me"{% endif %}>
                   <td><span class="shop-rank-badge shop-rank-badge--{{ r.rank }}">#{{ r.rank }}</span></td>
-                  <td><a href="{{ url('user_detail', { uid: r.uid }) }}">{{ r.uname }}</a></td>
+                  <td>
+                    <div class="shop-user-cell">
+                      <a class="shop-user-avatar-link" href="{{ url('user_detail', { uid: r.uid }) }}" aria-label="{{ r.uname }}">
+                        <span class="dtoj-dm-avatar-wrap shop-user-avatar-wrap{% if r.diamondBadge and r.diamondBadge.frame %} {{ r.diamondBadge.frame.cssClass }}{% endif %}">
+                          <img class="user-profile-avatar" loading="lazy" decoding="async" src="{{ avatarUrl(r.avatar|default('')) }}" width="38" height="38" alt="">
+                          {% if r.diamondBadge and r.diamondBadge.frame %}<span class="dtoj-dm-frame-overlay" title="头像框：{{ r.diamondBadge.frame.name }}">{{ r.diamondBadge.frame.svgMarkup | safe }}</span>{% endif %}
+                        </span>
+                      </a>
+                      <div class="shop-user-meta">
+                        <div class="shop-user-top">
+                          <a class="shop-user-name" href="{{ url('user_detail', { uid: r.uid }) }}">{{ r.uname }}</a>
+                          {% if r.honor %}
+                          <span class="shop-user-tags">
+                            {% if r.honor.podiumRank %}<span class="shop-honor-pill is-seat-{{ r.honor.podiumRank }}" title="实力榜实时流转席位：{{ r.honor.seatTitle }} #{{ r.honor.podiumRank }}">{{ r.honor.seatIcon }} {{ r.honor.shortTitle }}</span>{% endif %}
+                            {% for m in r.honor.visibleMasters %}<span class="shop-honor-pill is-{{ m.theme }}" title="实力榜实时流转专项宗师：{{ m.title }}">{{ m.icon }} {{ m.title }}</span>{% endfor %}
+                            {% if r.honor.extraMasterCount > 0 %}<span class="shop-honor-pill is-more" title="{{ r.honor.extraMasterTooltip }}">+{{ r.honor.extraMasterCount }}</span>{% endif %}
+                          </span>
+                          {% endif %}
+                        </div>
+                        {% if r.diamondBadge %}
+                        <span class="shop-user-tags">
+                          <span class="dtoj-dm-tier-badge" style="background:{{ r.diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ r.diamondBadge.fullTierName }}（{{ r.diamondBadge.seasonPoints }} 分）">{{ r.diamondBadge.fullTierName }}{% if r.diamondBadge.kingStars %} ★{{ r.diamondBadge.kingStars }}{% endif %}</span>
+                          {% if r.diamondBadge.title %}<span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ r.diamondBadge.title.rarity|lower }}" style="background:{{ r.diamondBadge.title.bgStyle }};color:{{ r.diamondBadge.title.textColor }};border-color:{{ r.diamondBadge.title.borderColor }}" title="个性称号：{{ r.diamondBadge.title.name }}">{% if r.diamondBadge.title.icon %}{{ r.diamondBadge.title.icon }} {% endif %}{{ r.diamondBadge.title.name }}</span>{% endif %}
+                        </span>
+                        {% endif %}
+                      </div>
+                    </div>
+                  </td>
                   <td class="shop-rp-delta">+{{ r.rpDelta }}</td>
                   <td>{{ r.currentRp }}</td>
                   <td>{% if r.tierName %}{{ r.tierName }}{% else %}<span class="dtoj-muted">冲刺中</span>{% endif %}</td>

@@ -1,6 +1,9 @@
-import { Context, PERM, PRIV } from 'hydrooj';
+import { Context, PERM, PRIV, UserModel } from 'hydrooj';
 import { DtojDataHandler, DtojPageHandler } from 'dtoj-ui';
 import { canManageGroups } from '../dtoj-ui/userGroups';
+import { getUserDiamondBadgesBatch, type UserDiamondBadge } from '../dtoj-diamond/store';
+import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
+import { getRankHallOfFame } from '../dtoj-rank/index';
 import { places } from './data';
 import {
     getDefaultShopTiers,
@@ -437,8 +440,21 @@ class DtojShopHandler extends DtojPageHandler {
         ]);
 
         const maxAwardRank = config.tiers.reduce((m, t) => Math.max(m, t.rankEnd), 0) || 5;
-        const sprintTop10 = sprintAll.slice(0, 10).map((r) => ({
+        const top10Raw = sprintAll.slice(0, 10);
+        const boardUids = [...new Set([
+            ...top10Raw.map((r) => r.uid),
+            ...prevAwards.map((a) => a.uid),
+        ].filter((u) => Number.isInteger(u) && u > 0))];
+        const [boardUdict, boardDiamondBadges, rankHall] = await Promise.all([
+            boardUids.length ? UserModel.getList(domainId, boardUids).catch(() => ({} as Record<number, any>)) : Promise.resolve({} as Record<number, any>),
+            boardUids.length ? getUserDiamondBadgesBatch(domainId, boardUids).catch(() => ({} as Record<number, UserDiamondBadge>)) : Promise.resolve({} as Record<number, UserDiamondBadge>),
+            boardUids.length ? getRankHallOfFame(domainId).catch(() => null) : Promise.resolve(null),
+        ]);
+        const sprintTop10 = top10Raw.map((r) => ({
             ...r,
+            avatar: boardUdict[r.uid]?.avatar || '',
+            diamondBadge: boardDiamondBadges[r.uid] || null,
+            honor: rankHall?.honorsByUid?.[r.uid] || null,
             tierName: findTierForRank(config.tiers, r.rank)?.name || '',
         }));
 
@@ -542,12 +558,18 @@ class DtojShopHandler extends DtojPageHandler {
             currentUid,
             currMonthKey,
             prevMonthKey,
-            prevAwards: prevAwards.map((a) => formatAwardView(a, config.tiers)),
+            prevAwards: prevAwards.map((a) => ({
+                ...formatAwardView(a, config.tiers),
+                avatar: boardUdict[a.uid]?.avatar || '',
+                diamondBadge: boardDiamondBadges[a.uid] || null,
+                honor: rankHall?.honorsByUid?.[a.uid] || null,
+            })),
             sprintTop10,
             mySprint,
             availableAwards: displayAwards,
             tiers: tiersView,
             myClaims: myClaimsView,
+            diamondDecorationCss: DIAMOND_DECORATION_CSS,
             flashSuccess,
             flashError,
         });

@@ -3989,6 +3989,11 @@
   .study-sidebar__tier {
     flex-wrap: wrap;
   }
+  .study-sidebar__tier .dtoj-dm-title-pill {
+    font-size: 10px !important;
+    padding: 1px 6px !important;
+    line-height: 1.35 !important;
+  }
 </style>
 
 {% set _hasShell = shell and shell.counts %}
@@ -3996,6 +4001,7 @@
 {% set pendingHomeworkCount = (shell.counts.pendingHomework or 0) if _hasShell else 0 %}
 {% set _shellProfile = shell.profile if (_hasShell and shell.profile) else null %}
 {% set _shellFrame = _shellProfile.diamondBadge.frame if (_shellProfile and _shellProfile.diamondBadge and _shellProfile.diamondBadge.frame) else (_shellProfile.diamondSummary.equippedFrame if (_shellProfile and _shellProfile.diamondSummary and _shellProfile.diamondSummary.equippedFrame) else null) %}
+{% set _shellTitle = _shellProfile.diamondBadge.title if (_shellProfile and _shellProfile.diamondBadge and _shellProfile.diamondBadge.title) else (_shellProfile.diamondSummary.equippedTitle if (_shellProfile and _shellProfile.diamondSummary and _shellProfile.diamondSummary.equippedTitle) else null) %}
 {% set _shellBadge = _shellProfile.diamondBadge if (_shellProfile and _shellProfile.diamondBadge) else null %}
 {% set _shellHonor = _shellProfile.rankHonor if (_shellProfile and _shellProfile.rankHonor) else null %}
 {% set _learnUrls = shell.learningUrls if (_hasShell and shell.learningUrls) else {
@@ -4046,10 +4052,13 @@
               </span>
               <div class="study-sidebar__profile-meta">
                 <span class="study-sidebar__student-name">{{ shell.targetName }}</span>
-                {% if _shellBadge or (_shellHonor and _shellHonor.podiumRank) %}
+                {% if _shellBadge or _shellTitle or (_shellHonor and _shellHonor.podiumRank) %}
                 <span class="study-sidebar__tier">
                   {% if _shellBadge %}
                   <span class="dtoj-dm-tier-badge" style="background:{{ _shellBadge.tierBgGradient }}">{{ _shellBadge.fullTierName }}{% if _shellBadge.kingStars %} ★{{ _shellBadge.kingStars }}{% endif %}</span>
+                  {% endif %}
+                  {% if _shellTitle %}
+                  <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _shellTitle.rarity|lower }}" style="background:{{ _shellTitle.bgStyle }};color:{{ _shellTitle.textColor }};border-color:{{ _shellTitle.borderColor }}" title="个性称号：{{ _shellTitle.name }}">{% if _shellTitle.icon %}{{ _shellTitle.icon }} {% endif %}{{ _shellTitle.name }}</span>
                   {% endif %}
                   {% if _shellHonor and _shellHonor.podiumRank %}
                   <span class="study-rank-honor study-rank-honor--sm is-seat-{{ _shellHonor.podiumRank }}" title="实力榜实时流转席位：{{ _shellHonor.seatTitle }} #{{ _shellHonor.podiumRank }}">{{ _shellHonor.seatIcon }} {{ _shellHonor.shortTitle }}</span>

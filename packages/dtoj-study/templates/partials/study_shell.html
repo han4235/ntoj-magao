@@ -4052,17 +4052,9 @@
               </span>
               <div class="study-sidebar__profile-meta">
                 <span class="study-sidebar__student-name">{{ shell.targetName }}</span>
-                {% if _shellBadge or _shellTitle or (_shellHonor and _shellHonor.podiumRank) %}
+                {% if _shellBadge %}
                 <span class="study-sidebar__tier">
-                  {% if _shellBadge %}
                   <span class="dtoj-dm-tier-badge" style="background:{{ _shellBadge.tierBgGradient }}">{{ _shellBadge.fullTierName }}{% if _shellBadge.kingStars %} ★{{ _shellBadge.kingStars }}{% endif %}</span>
-                  {% endif %}
-                  {% if _shellTitle %}
-                  <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _shellTitle.rarity|lower }}" style="background:{{ _shellTitle.bgStyle }};color:{{ _shellTitle.textColor }};border-color:{{ _shellTitle.borderColor }}" title="个性称号：{{ _shellTitle.name }}">{% if _shellTitle.icon %}{{ _shellTitle.icon }} {% endif %}{{ _shellTitle.name }}</span>
-                  {% endif %}
-                  {% if _shellHonor and _shellHonor.podiumRank %}
-                  <span class="study-rank-honor study-rank-honor--sm is-seat-{{ _shellHonor.podiumRank }}" title="实力榜实时流转席位：{{ _shellHonor.seatTitle }} #{{ _shellHonor.podiumRank }}">{{ _shellHonor.seatIcon }} {{ _shellHonor.shortTitle }}</span>
-                  {% endif %}
                 </span>
                 {% else %}
                 <span class="study-sidebar__sub">学习中心</span>

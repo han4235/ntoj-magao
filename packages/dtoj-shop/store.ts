@@ -1,6 +1,6 @@
 import type { Collection } from 'mongodb';
 import { db, DomainModel, MessageModel, ObjectId } from 'hydrooj';
-import { getEligibleTierIds, loadShopConfig, ShopConfig } from './config';
+import { getEligibleTierIds, loadShopConfig, type ShopConfig } from './config';
 
 export type ShopPlatform = 'taobao' | 'jd';
 export type ShopItemSource = 'api' | 'manual';
@@ -324,19 +324,48 @@ export async function upsertManualItem(domainId: string, input: ManualShopItemIn
     return doc;
 }
 
+export interface UpsertApiItemsOptions {
+    getDedupKeys?: (title: string, image?: string, category?: string) => string[];
+    pruneOverflow?: boolean;
+}
+
 export async function upsertApiItems(
     domainId: string,
     tierId: string,
     category: string,
     items: ApiShopItemInput[],
     maxPerCategory = 12,
-): Promise<{ synced: number; added: number }> {
+    options?: UpsertApiItemsOptions,
+): Promise<{ synced: number; added: number; skippedDuplicates: number }> {
     await ensureIndexes();
-    if (!items.length) return { synced: 0, added: 0 };
+    if (!items.length) return { synced: 0, added: 0, skippedDuplicates: 0 };
+
+    const getDedupKeys = options?.getDedupKeys;
+    const existingDocs = await db.collection(ITEMS_COLL)
+        .find({ domainId, tierId })
+        .project({ source: 1, category: 1, externalId: 1, title: 1, image: 1 })
+        .toArray();
+
+    const existingApiExternalIds = new Set<string>();
+    const existingTierDedupKeys = new Set<string>();
+    for (const doc of existingDocs) {
+        if (doc.source === 'api' && doc.category === category && doc.externalId) {
+            existingApiExternalIds.add(String(doc.externalId));
+        }
+        if (getDedupKeys) {
+            const keys = getDedupKeys(
+                String(doc.title || ''),
+                String(doc.image || ''),
+                String(doc.category || ''),
+            );
+            for (const k of keys) existingTierDedupKeys.add(k);
+        }
+    }
 
     const now = new Date();
     let synced = 0;
     let added = 0;
+    let skippedDuplicates = 0;
 
     for (const item of items) {
         const externalId = clip(item.externalId, 128);
@@ -349,45 +378,70 @@ export async function upsertApiItems(
             : 0;
         if (!externalId || !title || !image || !link || !Number.isFinite(price)) continue;
 
+        const isExistingSameExternalId = existingApiExternalIds.has(externalId);
+        const dedupKeys = getDedupKeys ? getDedupKeys(title, image, category) : [];
+        if (!isExistingSameExternalId && dedupKeys.some((k) => existingTierDedupKeys.has(k))) {
+            skippedDuplicates++;
+            continue;
+        }
+
         const couponUrl = item.couponUrl ? httpUrl(item.couponUrl) : '';
         const couponAmount = Number.isFinite(Number(item.couponAmount)) && Number(item.couponAmount) > 0
             ? Math.round(Number(item.couponAmount) * 100) / 100
             : 0;
 
+        const $set: Record<string, unknown> = {
+            platform: item.platform === 'jd' ? 'jd' : 'taobao',
+            title,
+            price,
+            sales,
+            image,
+            link,
+            syncedAt: now,
+        };
+        const $unset: Record<string, ''> = {};
+        if (couponUrl) {
+            $set.couponUrl = couponUrl;
+        } else {
+            $unset.couponUrl = '';
+        }
+        if (couponAmount > 0) {
+            $set.couponAmount = couponAmount;
+        } else {
+            $unset.couponAmount = '';
+        }
+
+        const updateDoc: Record<string, unknown> = {
+            $set,
+            $setOnInsert: {
+                _id: new ObjectId(),
+                domainId,
+                tierId,
+                category,
+                source: 'api',
+                externalId,
+                pinned: false,
+                createdAt: now,
+            },
+        };
+        if (Object.keys($unset).length) {
+            updateDoc.$unset = $unset;
+        }
+
         const res = await db.collection(ITEMS_COLL).updateOne(
             { domainId, tierId, category, source: 'api', externalId },
-            {
-                $set: {
-                    platform: item.platform === 'jd' ? 'jd' : 'taobao',
-                    title,
-                    price,
-                    sales,
-                    image,
-                    link,
-                    ...(couponUrl ? { couponUrl } : {}),
-                    ...(couponAmount > 0 ? { couponAmount } : {}),
-                    syncedAt: now,
-                },
-                $setOnInsert: {
-                    _id: new ObjectId(),
-                    domainId,
-                    tierId,
-                    category,
-                    source: 'api',
-                    externalId,
-                    pinned: false,
-                    createdAt: now,
-                },
-            },
+            updateDoc,
             { upsert: true },
         );
         synced++;
+        existingApiExternalIds.add(externalId);
+        for (const k of dedupKeys) existingTierDedupKeys.add(k);
         if (res.upsertedCount > 0 || Boolean(res.upsertedId)) {
             added++;
         }
     }
 
-    if (maxPerCategory > 0) {
+    if (options?.pruneOverflow && maxPerCategory > 0) {
         const cap = Math.floor(maxPerCategory);
         const overflow = await db.collection(ITEMS_COLL)
             .find({ domainId, tierId, category, source: 'api', pinned: { $ne: true } })
@@ -406,7 +460,7 @@ export async function upsertApiItems(
         }
     }
 
-    return { synced, added };
+    return { synced, added, skippedDuplicates };
 }
 
 export async function cleanupApiItems(

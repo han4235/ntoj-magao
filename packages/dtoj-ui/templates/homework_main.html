@@ -1,5 +1,6 @@
-{% extends "layout/basic.html" %}
-{% block content %}
-{% include "dtoj_style.html" %}
+{% set page_name = 'homework_main' %}
+{% extends "partials/study_shell.html" %}
+{% block study_content %}
+{% set homeworkInWorkspace = true %}
 {% include "dtoj_homework_sections.html" %}
 {% endblock %}

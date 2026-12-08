@@ -1,5 +1,5 @@
 {% set page_name = pageName %}
-{% extends "layout/basic.html" %}
+{% extends "partials/study_shell.html" %}
 {% import "components/paginator.html" as paginator with context %}
 {% macro course_card(c) %}
 <a class="dtoj-course" draggable="false" data-id="{{ c.id }}" href="{% if c.href %}{{ c.href }}{% else %}{{ url('dtoj_training_detail', tid=c.id) }}?part={{ '讲义' if c.lessons else '练习' }}{% endif %}">
@@ -59,27 +59,26 @@
   </div>
 </a>
 {% endmacro %}
-{% block content %}
-{% include "dtoj_style.html" %}
+{% block study_content %}
 <style>
-  .dtoj-train { display: flex; flex-direction: column; gap: 28px; }
-  .dtoj-train-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
+  .dtoj-train { display: flex; flex-direction: column; gap: 22px; }
+  .dtoj-train-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   .dtoj-train-head h1 {
     margin: 0;
     color: var(--ink);
     font-family: "Source Han Serif SC", "Noto Serif SC", "Songti SC", serif;
-    font-size: clamp(32px, 4vw, 48px);
+    font-size: clamp(24px, 2.8vw, 32px);
     font-weight: 760;
-    letter-spacing: -0.04em;
-    line-height: 1.16;
+    letter-spacing: -0.02em;
+    line-height: 1.22;
   }
-  .dtoj-train-head p { margin: 8px 0 0; max-width: 42rem; color: var(--muted); font-size: 14px; line-height: 1.7; }
+  .dtoj-train-head p { margin: 6px 0 0; max-width: 44rem; color: var(--muted); font-size: 13.5px; line-height: 1.65; }
   .dtoj-training-languages {
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    margin-top: 16px;
-    padding: 4px;
+    margin-top: 12px;
+    padding: 3px;
     border-radius: 999px;
     background: #e9eff5;
   }
@@ -87,7 +86,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-height: 36px;
+    min-height: 32px;
     padding: 0 16px;
     border-radius: 999px;
     color: #3e4c63;
@@ -1048,22 +1047,22 @@
     .dtoj-train-head { align-items: flex-start; flex-direction: column; }
   }
 </style>
-<div class="row">
-  <div class="medium-12 columns dtoj-page dtoj-home">
-    <div class="dtoj-shell dtoj-train">
+{% set _activeView = trainingView or 'courses' %}
+{% set _showLangTabs = (not allowedTracks) or (allowedTracks.length >= 2) %}
+<div class="dtoj-train">
       <header class="dtoj-train-head">
         <div>
           <h1>{{ trainingTitle }}</h1>
           <p>{{ trainingDescription }}</p>
-          {% if not noTrackAccess %}
-          <nav class="dtoj-training-languages" aria-label="训练语言">
-            {% if not allowedTracks or 'cpp' in allowedTracks %}<a href="{{ cppTrainingUrl }}"{% if language == 'cpp' %} class="is-on" aria-current="page"{% endif %}>C++训练</a>{% endif %}
-            {% if not allowedTracks or 'python' in allowedTracks %}<a href="{{ pythonTrainingUrl }}"{% if language == 'python' %} class="is-on" aria-current="page"{% endif %}>Python训练</a>{% endif %}
-            {% if not allowedTracks or 'scratch' in allowedTracks %}<a href="{{ scratchTrainingUrl }}"{% if language == 'scratch' %} class="is-on" aria-current="page"{% endif %}>Scratch训练</a>{% endif %}
+          {% if not noTrackAccess and _showLangTabs %}
+          <nav class="dtoj-training-languages" aria-label="切换学科">
+            {% if not allowedTracks or 'cpp' in allowedTracks %}<a href="{{ cppTrainingUrl }}"{% if language == 'cpp' %} class="is-on" aria-current="page"{% endif %}>C++</a>{% endif %}
+            {% if not allowedTracks or 'python' in allowedTracks %}<a href="{{ pythonTrainingUrl }}"{% if language == 'python' %} class="is-on" aria-current="page"{% endif %}>Python</a>{% endif %}
+            {% if not allowedTracks or 'scratch' in allowedTracks %}<a href="{{ scratchTrainingUrl }}"{% if language == 'scratch' %} class="is-on" aria-current="page"{% endif %}>Scratch</a>{% endif %}
           </nav>
           {% endif %}
         </div>
-        {% if not noTrackAccess and (canCreate or canSeedCurriculum or canReview) %}<div class="dtoj-train-head-actions">
+        {% if not noTrackAccess and _activeView == 'courses' and (canCreate or canSeedCurriculum or canReview) %}<div class="dtoj-train-head-actions">
           {% if language == 'scratch' and canReview %}<a class="dtoj-train-secondary" href="{{ reviewUrl }}">待审核作品</a>{% endif %}
           {% if language == 'scratch' and (canCreate or canSeedCurriculum) %}<a class="dtoj-train-new" href="{{ url('dtoj_scratch_course_create') }}">新建计划</a>{% elif canCreate %}<a class="dtoj-train-new" href="{{ newTrainingUrl }}">新建计划</a>{% endif %}
         </div>{% endif %}
@@ -1075,7 +1074,7 @@
       </section>
       {% else %}
       {% if curriculumNotice %}<p class="dtoj-train-empty-note" role="status">{{ curriculumNotice }}</p>{% endif %}
-      {% if lastProblem %}
+      {% if _activeView == 'courses' and lastProblem %}
       <a class="dtoj-train-resume" href="{{ url('problem_detail', pid=lastProblem.pid) }}">
         <span class="dtoj-train-resume-tag">继续上次</span>
         <span class="dtoj-train-resume-title">
@@ -1104,6 +1103,7 @@
           {% for c in hot %}{{ course_card(c) }}{% else %}<p class="dtoj-train-empty-note">暂时没有置顶课程。</p>{% endfor %}
         </div>
       </section>
+      {% if _activeView == 'roadmap' %}
       {% if (language == 'cpp' or language == 'python') and gespRoadmap and gespRoadmap.length %}
       <section class="dtoj-train-block dtoj-gesp-roadmap" id="dtoj-gesp-roadmap">
         <h2>{% if language == 'python' %}GESP 1~4 级备考路线图{% else %}GESP 1~8 级备考路线图{% endif %}</h2>
@@ -1280,6 +1280,8 @@
         </div>
       </section>
       {% endif %}
+      {% endif %}
+      {% if _activeView == 'courses' %}
       <section class="dtoj-train-block dtoj-course-board" id="dtoj-course-board">
         <h2>全部课程</h2>
         <p>{{ boardDescription }}</p>
@@ -1350,9 +1352,11 @@
         </div>
         {% endif %}
       </section>
-      {% if trainingHomework %}
+      {% endif %}
+      {% if (_activeView == 'classroom' or _activeView == 'homework') and trainingHomework %}
         {% set homeworkList = trainingHomework %}
         {% set homeworkEmbedded = true %}
+        {% set homeworkOnlySection = _activeView %}
         {% include "dtoj_homework_sections.html" %}
       {% endif %}
       <script>
@@ -1713,7 +1717,5 @@
         }());
       </script>
       {% endif %}
-    </div>
-  </div>
 </div>
 {% endblock %}

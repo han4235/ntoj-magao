@@ -459,6 +459,11 @@
     }
   }
   trigger.addEventListener('click', function () { toggle(true); });
+  try {
+    if (new URLSearchParams(window.location.search).get('openGroup') === '1') {
+      toggle(true);
+    }
+  } catch (e) {}
   dialog.addEventListener('click', function (e) {
     if (e.target.closest('[data-group-dialog-close]')) toggle(false);
   });

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Context, db, DomainModel } from 'hydrooj';
-import { loadShopConfig, ShopConfig, ShopProviderConfig } from './config';
-import { cleanupApiItems, clearUnpinnedApiItems, ShopPlatform, upsertApiItems } from './store';
+import { loadShopConfig, type ShopConfig, type ShopProviderConfig } from './config';
+import { clearUnpinnedApiItems, type ShopPlatform, upsertApiItems } from './store';
 
 export interface ProviderItem {
     externalId: string;
@@ -999,6 +999,7 @@ export interface ShopSyncProgress {
 export interface ShopSyncJobStatus {
     state: 'idle' | 'running' | 'done' | 'error';
     mode: 'sync' | 'reset' | 'config' | 'preset';
+    scopeLabel?: string;
     totalBatches: number;
     completedBatches: number;
     currentLabel: string;
@@ -1007,6 +1008,49 @@ export interface ShopSyncJobStatus {
     startedAt?: string;
     finishedAt?: string;
     error?: string;
+}
+
+export interface ShopSyncTask {
+    tier: ShopConfig['tiers'][number];
+    category: string;
+    label: string;
+}
+
+export interface ShopSyncFilter {
+    tierId?: string;
+    category?: string;
+}
+
+export function selectSyncTasks(
+    tiers: ShopConfig['tiers'],
+    filter?: ShopSyncFilter,
+): ShopSyncTask[] {
+    const filterTierId = String(filter?.tierId || '').trim();
+    const filterCategory = String(filter?.category || '').trim();
+    const tasks: ShopSyncTask[] = [];
+    for (const tier of tiers) {
+        if (filterTierId && tier.id !== filterTierId) continue;
+        for (const category of tier.categories) {
+            if (filterCategory && category !== filterCategory) continue;
+            tasks.push({ tier, category, label: `${tier.name} / ${category}` });
+        }
+    }
+    return tasks;
+}
+
+export function formatSyncScopeLabel(
+    tiers: ShopConfig['tiers'],
+    filter?: ShopSyncFilter,
+): string {
+    const filterTierId = String(filter?.tierId || '').trim();
+    const filterCategory = String(filter?.category || '').trim();
+    const tierName = filterTierId
+        ? (tiers.find((t) => t.id === filterTierId)?.name || filterTierId)
+        : '';
+    if (tierName && filterCategory) return `${tierName} / ${filterCategory}`;
+    if (tierName) return `${tierName}（全部品类）`;
+    if (filterCategory) return `${filterCategory}（全部档位）`;
+    return '';
 }
 
 const syncJobStatuses = new Map<string, ShopSyncJobStatus>();
@@ -1023,14 +1067,26 @@ export function getShopSyncStatus(domainId: string): ShopSyncJobStatus {
     };
 }
 
+export interface SyncShopProductsOptions {
+    reset?: boolean;
+    manual?: boolean;
+    tierId?: string;
+    category?: string;
+    onProgress?: (progress: ShopSyncProgress) => void;
+    providerClient?: ShopProductProvider;
+}
+
 export async function syncShopProducts(
     domainId: string,
     configInput?: ShopConfig,
-    options?: { reset?: boolean; manual?: boolean; onProgress?: (progress: ShopSyncProgress) => void },
+    options?: SyncShopProductsOptions,
 ): Promise<{ synced: number; added: number; error?: string }> {
     const config = configInput || await loadShopConfig(domainId);
     const { provider } = config;
     const isManual = Boolean(options?.manual);
+    const filterTierId = String(options?.tierId || '').trim();
+    const filterCategory = String(options?.category || '').trim();
+    const isPartialSync = Boolean(filterTierId || filterCategory);
 
     const recordEarlyError = async (msg: string) => {
         if (isManual) {
@@ -1039,16 +1095,34 @@ export async function syncShopProducts(
         return { synced: 0, added: 0, error: msg };
     };
 
-    if (provider.type === 'none' || !provider.appKey) {
-        return recordEarlyError('未选择外部商品数据源或缺少 AppKey');
-    }
-    if (!isManual && !provider.enabled) {
-        return { synced: 0, added: 0, error: '未启用定时自动同步' };
-    }
+    const client = options?.providerClient || (() => {
+        if (provider.type === 'none' || !provider.appKey) return null;
+        if (!isManual && !provider.enabled) return null;
+        return createShopProvider(provider, { ignoreEnabled: isManual });
+    })();
 
-    const client = createShopProvider(provider, { ignoreEnabled: isManual });
+    if (!options?.providerClient) {
+        if (provider.type === 'none' || !provider.appKey) {
+            return recordEarlyError('未选择外部商品数据源或缺少 AppKey');
+        }
+        if (!isManual && !provider.enabled) {
+            return { synced: 0, added: 0, error: '未启用定时自动同步' };
+        }
+    }
     if (!client) {
         return recordEarlyError('不支持的商品数据源类型');
+    }
+
+    const tasks = selectSyncTasks(config.tiers, {
+        tierId: filterTierId || undefined,
+        category: filterCategory || undefined,
+    });
+    if (!tasks.length) {
+        return recordEarlyError(
+            isPartialSync
+                ? '所选档位下不包含该品类，请重新选择后再同步'
+                : '当前未配置任何可同步的档位与品类',
+        );
     }
 
     if (options?.reset) {
@@ -1057,11 +1131,9 @@ export async function syncShopProducts(
 
     if (client instanceof JdUnionProvider) {
         const eliteIds = new Set<number>();
-        for (const tier of config.tiers) {
-            for (const category of tier.categories) {
-                for (const id of getChannelsForCategory(category)) {
-                    eliteIds.add(id);
-                }
+        for (const task of tasks) {
+            for (const id of getChannelsForCategory(task.category)) {
+                eliteIds.add(id);
             }
         }
         await client.prefetchChannels(Array.from(eliteIds), 4);
@@ -1072,16 +1144,8 @@ export async function syncShopProducts(
         : DEFAULT_MAX_ITEMS_PER_CATEGORY;
     const fetchLimit = maxPerCategory > 0 ? maxPerCategory : UNLIMITED_FETCH_LIMIT;
 
-    const tasks: Array<{ tier: ShopConfig['tiers'][number]; category: string; label: string }> = [];
-    for (const tier of config.tiers) {
-        for (const category of tier.categories) {
-            tasks.push({ tier, category, label: `${tier.name} / ${category}` });
-        }
-    }
-
     let synced = 0;
     let added = 0;
-    let succeededBatches = 0;
     let completedBatches = 0;
     const errors: string[] = [];
 
@@ -1101,10 +1165,16 @@ export async function syncShopProducts(
                 maxPrice: task.tier.maxPrice,
                 limit: fetchLimit,
             });
-            succeededBatches++;
             const items = fetched.slice(0, fetchLimit);
             if (items.length) {
-                const upsertRes = await upsertApiItems(domainId, task.tier.id, task.category, items, maxPerCategory);
+                const upsertRes = await upsertApiItems(
+                    domainId,
+                    task.tier.id,
+                    task.category,
+                    items,
+                    maxPerCategory,
+                    { getDedupKeys: getItemDedupKeys, pruneOverflow: false },
+                );
                 synced += upsertRes.synced;
                 added += upsertRes.added;
             }
@@ -1122,15 +1192,14 @@ export async function syncShopProducts(
         }
     });
 
-    if (succeededBatches > 0) {
-        await cleanupApiItems(domainId, config, isBlacklistedText, 7, getItemDedupKeys);
-    }
-
     const error = errors.length ? errors.slice(0, 3).join('；') : undefined;
-    await DomainModel.edit(domainId, {
-        'dtojShopConfig.provider.lastSyncAt': new Date().toISOString(),
+    const domainPatch: Record<string, unknown> = {
         'dtojShopConfig.provider.lastSyncError': error || '',
-    });
+    };
+    if (!isPartialSync) {
+        domainPatch['dtojShopConfig.provider.lastSyncAt'] = new Date().toISOString();
+    }
+    await DomainModel.edit(domainId, domainPatch);
 
     return { synced, added, error };
 }
@@ -1150,7 +1219,13 @@ export async function resetAndSyncShopProducts(
 export function startShopSyncJob(
     domainId: string,
     configInput?: ShopConfig,
-    options?: { reset?: boolean; manual?: boolean; mode?: ShopSyncJobStatus['mode'] },
+    options?: {
+        reset?: boolean;
+        manual?: boolean;
+        mode?: ShopSyncJobStatus['mode'];
+        tierId?: string;
+        category?: string;
+    },
 ): { started: boolean; alreadyRunning: boolean; status: ShopSyncJobStatus } {
     const existing = syncJobStatuses.get(domainId);
     if (existing && existing.state === 'running') {
@@ -1158,11 +1233,15 @@ export function startShopSyncJob(
     }
 
     const totalBatches = configInput
-        ? configInput.tiers.reduce((sum, t) => sum + t.categories.length, 0)
+        ? selectSyncTasks(configInput.tiers, { tierId: options?.tierId, category: options?.category }).length
         : 0;
+    const scopeLabel = configInput
+        ? formatSyncScopeLabel(configInput.tiers, { tierId: options?.tierId, category: options?.category })
+        : '';
     const status: ShopSyncJobStatus = {
         state: 'running',
         mode: options?.mode || (options?.reset ? 'reset' : 'sync'),
+        ...(scopeLabel ? { scopeLabel } : {}),
         totalBatches,
         completedBatches: 0,
         currentLabel: '准备同步…',
@@ -1175,6 +1254,8 @@ export function startShopSyncJob(
     void syncShopProducts(domainId, configInput, {
         reset: options?.reset,
         manual: options?.manual,
+        tierId: options?.tierId,
+        category: options?.category,
         onProgress: (p) => {
             const cur = syncJobStatuses.get(domainId);
             if (!cur || cur.state !== 'running') return;

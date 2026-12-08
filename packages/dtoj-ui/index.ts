@@ -4999,9 +4999,9 @@ export async function apply(ctx: Context) {
 
     // Nav 项的文字取自 item.name 的 i18n 目录（见 nav.html 的 _() 调用），
     // 不注册的话顶栏会直接显示 'dtoj_courseware' 这个名字。
-    ctx.i18n.load('zh', { dtoj_courseware: '课件', dtoj_study: '错题本' });
-    ctx.i18n.load('zh_TW', { dtoj_courseware: '課件', dtoj_study: '錯題本' });
-    ctx.i18n.load('en', { dtoj_courseware: 'Courseware', dtoj_study: 'Mistakes' });
+    ctx.i18n.load('zh', { dtoj_courseware: '课件', dtoj_study: '学习中心' });
+    ctx.i18n.load('zh_TW', { dtoj_courseware: '課件', dtoj_study: '學習中心' });
+    ctx.i18n.load('en', { dtoj_courseware: 'Courseware', dtoj_study: 'Study Center' });
     ctx.i18n.load('zh', { dtoj_lesson_prep: '备课' });
     ctx.i18n.load('zh_TW', { dtoj_lesson_prep: '備課' });
     ctx.i18n.load('en', { dtoj_lesson_prep: 'Lesson prep' });

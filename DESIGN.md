@@ -30,34 +30,40 @@ typography:
     lineHeight: 1.18
     letterSpacing: "-0.055em"
   headline:
-    fontFamily: "Source Han Serif SC, Noto Serif SC, Songti SC, serif"
+    fontFamily: "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
     fontSize: "clamp(32px, 4vw, 48px)"
-    fontWeight: 760
-    lineHeight: 1.16
-    letterSpacing: "-0.045em"
+    fontWeight: 700
+    lineHeight: 1.18
+    letterSpacing: "-0.02em"
   title:
-    fontFamily: "Source Han Serif SC, Noto Serif SC, Songti SC, serif"
+    fontFamily: "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
     fontSize: "22px"
-    fontWeight: 800
+    fontWeight: 700
     lineHeight: 1.3
-    letterSpacing: "-0.04em"
+    letterSpacing: "-0.02em"
   body:
-    fontFamily: "Open Sans, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
+    fontFamily: "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
     fontSize: "14px"
     fontWeight: 400
-    lineHeight: 1.9
+    lineHeight: 1.7
     letterSpacing: "normal"
   label:
-    fontFamily: "Open Sans, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
+    fontFamily: "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
     fontSize: "12px"
     fontWeight: 700
     lineHeight: 1.4
     letterSpacing: "0.14em"
-  mono:
-    fontFamily: "JetBrains Mono, Cascadia Code, monospace"
-    fontSize: "30px"
-    fontWeight: 900
+  number:
+    fontFamily: "Inter, PingFang SC, Hiragino Sans GB, Microsoft YaHei, sans-serif"
+    fontSize: "28px"
+    fontWeight: 700
     lineHeight: 1
+    fontVariantNumeric: "tabular-nums"
+  mono:
+    fontFamily: "JetBrains Mono, Cascadia Code, ui-monospace, monospace"
+    fontSize: "14px"
+    fontWeight: 400
+    lineHeight: 1.6
     letterSpacing: "normal"
 rounded:
   hero: "30px"
@@ -156,22 +162,21 @@ components:
 
 ## Typography
 
-**Display Font:** Source Han Serif SC，其次 Noto Serif SC、Songti SC
-**Body Font:** Open Sans，中文落到 PingFang SC、冬青黑体、微软雅黑
-**Label/Mono Font:** 倒计时数字和首屏角落的符号用 JetBrains Mono，其次 Cascadia Code
-
-**Character:** 站名重、紧、衬线。说明轻、无衬线、行距接近 1.9。数字不跟正文混用字体。
+**Display / Accent Font:** Noto Serif SC，其次 Source Han Serif SC、Songti SC（仅用于首页站名大标语与「每日打卡」等仪式感点缀）
+**UI / Heading / Body Font:** Inter + Noto Sans SC（站内自托管 `packages/dtoj-ui/public/fonts/dtoj-fonts.css` 按 `unicode-range` 分片加载，零外链支持纯离线内网；回退 PingFang SC、冬青黑体、微软雅黑，统一使用 `400 / 600 / 700` 标准字重）
+**Number Font:** 倒计时、签到日历、资产余额等大数字使用无衬线 + `font-variant-numeric: tabular-nums`
+**Code Font:** 代码块与步骤编号用 JetBrains Mono，其次 Cascadia Code，关闭连字
 
 ### Hierarchy
 
-- **Display** (700, clamp(52px, 5.4vw, 78px), 1.18): 首页站名。字距 -0.055em。颜色用训练蓝，不把渐变铺进字里。
-- **Headline** (760, clamp(32px, 4vw, 48px), 1.16): 路径区和资料区的大标题。字距 -0.045em。
-- **Title** (800, 22px): 卡片标题。倒计时条目用 17px、字重 800 的无衬线，不升到衬线。
-- **Body** (400, 14px, 1.9): 卡片说明。最长大约 370px 到 720px，看它是侧栏还是主标题下的那一句。
-- **Label** (700, 12px, 字距 0.14em): 站名上方的一行小字，以及倒计时上的短标签。
-- **Mono** (900, 30px, 行高 1): 倒计时天数。单位是 12px 无衬线。
+- **Display** (700, clamp(52px, 5.4vw, 78px), 1.18): 首页站名大标题，使用衬线点缀。
+- **Headline** (700, clamp(32px, 4vw, 48px), 1.18): 页面主标题与分区标题，无衬线黑体，字距 -0.02em。
+- **Title** (700, 18px–22px): 功能卡片标题，无衬线黑体，字距 -0.02em；仅「每日打卡」卡片标题保留衬线点缀。
+- **Body** (400, 14px, 1.7): 正文与卡片说明。
+- **Label** (700, 12px, 字距 0.14em): 站名上方小字与短标签。
+- **Number** (700, 28px, tabular-nums): 倒计时天数与资产大字，单位用 12px 无衬线。
 
-**The Serif Once Rule.** 衬线只给站名、区块大标题和卡片标题。按钮、芯片、倒计时附注和正文保持无衬线。
+**The Serif Accent Rule.** 全站以现代无衬线黑体为主骨架，衬线仅克制用于首页站名与每日打卡等少数仪式感点缀。
 
 ## Layout
 

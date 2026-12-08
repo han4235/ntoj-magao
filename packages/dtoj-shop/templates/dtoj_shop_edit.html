@@ -33,6 +33,11 @@
     border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; background: #fafcff;
   }
   .shop-actions-bar { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+  .shop-sync-inline { display: inline-flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .shop-select-inline {
+    padding: 7px 10px; border: 1px solid var(--line); border-radius: 10px;
+    font-size: 13px; background: #fff; color: var(--ink);
+  }
   .shop-sync-meta { font-size: 12px; color: var(--muted); margin-top: 8px; }
   .shop-sync-meta--err { color: #b91c1c; }
   .shop-thumb { width: 48px; height: 48px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: #f4f6f8; }
@@ -96,11 +101,11 @@
         {% if not syncStatus or syncStatus.state == 'idle' %}style="display:none;"{% endif %}
       >
         {% if syncStatus and syncStatus.state == 'running' %}
-        正在后台同步商品：{{ syncStatus.completedBatches }}/{{ syncStatus.totalBatches or '?' }} 组（{{ syncStatus.currentLabel or '准备中' }}），已处理 {{ syncStatus.synced }} 条，其中新增 {{ syncStatus.added }} 件…
+        正在后台同步商品{% if syncStatus.scopeLabel %}（{{ syncStatus.scopeLabel }}）{% endif %}：{{ syncStatus.completedBatches }}/{{ syncStatus.totalBatches or '?' }} 组（{{ syncStatus.currentLabel or '准备中' }}），已处理 {{ syncStatus.synced }} 条，其中新增 {{ syncStatus.added }} 件…
         {% elif syncStatus and syncStatus.state == 'done' %}
-        后台商品同步已完成：共同步 {{ syncStatus.synced }} 条商品记录，其中新增 {{ syncStatus.added }} 件。
+        后台商品同步已完成{% if syncStatus.scopeLabel %}（{{ syncStatus.scopeLabel }}）{% endif %}：共同步 {{ syncStatus.synced }} 条商品记录，其中新增 {{ syncStatus.added }} 件。
         {% elif syncStatus and syncStatus.state == 'error' %}
-        后台商品同步出现异常：{{ syncStatus.error or '请稍后重试' }}（已同步 {{ syncStatus.synced }} 条，新增 {{ syncStatus.added }} 件）
+        后台商品同步出现异常{% if syncStatus.scopeLabel %}（{{ syncStatus.scopeLabel }}）{% endif %}：{{ syncStatus.error or '请稍后重试' }}（已同步 {{ syncStatus.synced }} 条，新增 {{ syncStatus.added }} 件）
         {% endif %}
       </div>
 
@@ -208,7 +213,7 @@
             <label class="shop-field">推广位 PID（淘宝领券转链必填 mm_xxx，京东联盟可选）
               <input name="pid" value="{{ config.provider.pid or '' }}" autocomplete="off" maxlength="120" placeholder="例如：mm_123456_789012_345678">
             </label>
-            <label class="shop-field">每品类最多保留商品数（0 表示不限）
+            <label class="shop-field">单次同步每品类最多拉取条数（0 表示不限，纯增量不删旧品）
               <input type="number" name="maxItemsPerCategory" value="{{ config.provider.maxItemsPerCategory if config.provider.maxItemsPerCategory is defined else 8 }}" min="0" step="1">
             </label>
             <label class="shop-field">自动同步间隔（小时）
@@ -225,8 +230,20 @@
         </form>
 
         <div class="shop-actions-bar" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);">
-          <form method="post" class="shop-inline-form">
+          <form method="post" class="shop-sync-inline">
             <input type="hidden" name="action" value="sync_now">
+            <select name="syncTierId" id="sync-tier-select" class="shop-select-inline" aria-label="同步档位">
+              <option value="">全部档位</option>
+              {% for tier in config.tiers %}
+              <option value="{{ tier.id }}">{{ tier.name }}</option>
+              {% endfor %}
+            </select>
+            <select name="syncCategory" id="sync-category-select" class="shop-select-inline" aria-label="同步品类">
+              <option value="">全部品类</option>
+              {% for cat in syncCategories %}
+              <option value="{{ cat }}">{{ cat }}</option>
+              {% endfor %}
+            </select>
             <button type="submit" class="shop-btn">立即同步商品</button>
           </form>
           <form method="post" class="shop-inline-form" id="reset-sync-form">
@@ -437,6 +454,37 @@
     });
   });
 
+  var syncTierSelect = document.getElementById('sync-tier-select');
+  var syncCategorySelect = document.getElementById('sync-category-select');
+  if (syncTierSelect && syncCategorySelect) {
+    var tierCategoriesMap = {{ tierCategoriesJson | safe }};
+    var allSyncCategories = Array.from(syncCategorySelect.options)
+      .map(function (opt) { return opt.value; })
+      .filter(Boolean);
+    function refreshSyncCategoryOptions() {
+      var selectedTier = syncTierSelect.value || '';
+      var prevCat = syncCategorySelect.value || '';
+      var allowed = selectedTier && Array.isArray(tierCategoriesMap[selectedTier])
+        ? tierCategoriesMap[selectedTier]
+        : allSyncCategories;
+      syncCategorySelect.innerHTML = '';
+      var allOpt = document.createElement('option');
+      allOpt.value = '';
+      allOpt.textContent = '全部品类';
+      syncCategorySelect.appendChild(allOpt);
+      allowed.forEach(function (cat) {
+        var opt = document.createElement('option');
+        opt.value = cat;
+        opt.textContent = cat;
+        syncCategorySelect.appendChild(opt);
+      });
+      if (prevCat && allowed.indexOf(prevCat) >= 0) {
+        syncCategorySelect.value = prevCat;
+      }
+    }
+    syncTierSelect.addEventListener('change', refreshSyncCategoryOptions);
+  }
+
   var syncBanner = document.getElementById('shop-sync-banner');
   if (syncBanner && syncBanner.dataset.state === 'running' && syncBanner.dataset.statusUrl) {
     var pollTimer = null;
@@ -449,11 +497,12 @@
         .then(function (data) {
           if (!data || !data.status) return;
           var st = data.status;
+          var scopeText = st.scopeLabel ? ('（' + st.scopeLabel + '）') : '';
           syncBanner.style.display = '';
           syncBanner.dataset.state = st.state || 'idle';
           if (st.state === 'running') {
             syncBanner.className = 'shop-flash shop-flash--ok';
-            syncBanner.textContent = '正在后台同步商品：'
+            syncBanner.textContent = '正在后台同步商品' + scopeText + '：'
               + (st.completedBatches || 0) + '/' + (st.totalBatches || '?')
               + ' 组（' + (st.currentLabel || '准备中') + '），已处理 '
               + (st.synced || 0) + ' 条，其中新增 ' + (st.added || 0) + ' 件…';
@@ -465,11 +514,11 @@
           }
           if (st.state === 'done') {
             syncBanner.className = 'shop-flash shop-flash--ok';
-            syncBanner.textContent = '后台商品同步已完成：共同步 '
+            syncBanner.textContent = '后台商品同步已完成' + scopeText + '：共同步 '
               + (st.synced || 0) + ' 条商品记录，其中新增 ' + (st.added || 0) + ' 件。';
           } else if (st.state === 'error') {
             syncBanner.className = 'shop-flash shop-flash--err';
-            syncBanner.textContent = '后台商品同步出现异常：'
+            syncBanner.textContent = '后台商品同步出现异常' + scopeText + '：'
               + (st.error || '请稍后重试')
               + '（已同步 ' + (st.synced || 0) + ' 条，新增 ' + (st.added || 0) + ' 件）';
           }

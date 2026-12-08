@@ -29,11 +29,13 @@
   <meta property="og:title" content="{{ handler.renderTitle(page_name) }}" />
   {% endblock %}
   <title>{{ handler.renderTitle(page_name) }}</title>
+  <link rel="stylesheet" href="/fonts/dtoj-fonts.css">
   <style>
     body {
-      --font-family: "{{ UserContext.fontFamily }}", "Open Sans", "Seravek", "Segoe UI", "Verdana", "PingFang SC", "Hiragino Sans GB", "Lantinghei SC", "Microsoft Yahei", "WenQuanYi Micro Hei", "sans";
-      --code-font-family: "{{ UserContext.codeFontFamily }}", "monaco", "Source Code Pro", "Consolas", "Lucida Console", "monospace";
+      --font-family: "{{ UserContext.fontFamily }}", "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --code-font-family: "{{ UserContext.codeFontFamily }}", "JetBrains Mono", "Cascadia Code", ui-monospace, monospace;
       --font-ligatures: {{ "normal" if UserContext.codeFontLigatures else "none" }} !important;
+      font-family: var(--font-family);
     }
     {% if not isIE(handler.request.headers['user-agent']) and not handler.session.legacy %}
       #panel { display: flex; flex-direction: column; }

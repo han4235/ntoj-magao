@@ -1,6 +1,6 @@
 <style>
   .nav {
-    font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-family: var(--font-family, "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
     font-size: 13px;
     font-weight: 400;
   }
@@ -215,7 +215,7 @@
     margin: 0 12px 6px;
     color: #5f6b7a;
     font-size: 13px;
-    font-weight: 650;
+    font-weight: 600;
   }
   .dtoj-nav-link {
     display: flex;
@@ -226,12 +226,12 @@
     color: #111827;
     text-decoration: none;
   }
-  .dtoj-nav-link strong { font-size: 16px; font-weight: 760; }
+  .dtoj-nav-link strong { font-size: 16px; font-weight: 700; }
   .dtoj-nav-link small { color: #5f6b7a; font-size: 13px; font-weight: 500; }
   .dtoj-nav-link:hover, .dtoj-nav-link.is-on { background: #f4f7fb; }
   .drop.nav__dropdown .menu,
   .drop.nav__dropdown .menu__link {
-    font-family: "Open Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    font-family: var(--font-family, "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
     font-size: 13px;
     font-weight: 400;
     letter-spacing: 0;
@@ -389,7 +389,7 @@
       border-radius: 999px;
       color: #405d67;
       font-size: 14px;
-      font-weight: 650;
+      font-weight: 600;
       line-height: 54px;
       white-space: nowrap;
     }
@@ -411,7 +411,7 @@
       background: #eaf2f5;
       color: #174754;
       font-size: 14px;
-      font-weight: 750;
+      font-weight: 700;
       line-height: 1;
     }
     body .nav .nav__list--secondary .nav__item--round:is(:visited, :active) { color: #174754; }
@@ -467,7 +467,7 @@
     body .nav .nav__item.nav--active {
       background: #eaf2f5;
       color: #174754;
-      font-weight: 750;
+      font-weight: 700;
     }
     body .nav .nav__item.nav--active::before {
       top: -5px;
@@ -493,7 +493,7 @@
       background: linear-gradient(135deg, #faf5ff 0%, #ede9fe 100%);
       color: #6d28d9;
       font-size: 13px;
-      font-weight: 750;
+      font-weight: 700;
       line-height: 1;
       text-decoration: none;
       white-space: nowrap;

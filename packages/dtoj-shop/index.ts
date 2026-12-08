@@ -34,6 +34,7 @@ import {
     getShopSyncStatus,
     registerProductSyncJob,
     resolveCouponPurchase,
+    selectSyncTasks,
     startShopSyncJob,
 } from './provider';
 import {
@@ -96,6 +97,7 @@ const FLASH_ERROR_MAP: Record<string, string> = {
     cancel_failed: '撤回失败：仅未下单的待采购申领可自行撤回。',
     preview_mode: '当前为管理员预览模式，不会真实提交领奖申请。',
     sync_failed: '同步失败：请检查联盟 API 配置或查看下方错误信息。',
+    sync_empty_scope: '所选档位下不包含该品类，请重新选择后再同步。',
     invalid_item: '商品信息不完整（标题、价格及 https:// 链接和头图均为必填）。',
     action_failed: '操作未能完成，请刷新页面后重试。',
 };
@@ -681,6 +683,14 @@ class DtojShopEditHandler extends DtojDataHandler {
             ? `同步失败：${config.provider.lastSyncError}`
             : baseFlashError;
 
+        const allCategoriesSet = new Set<string>();
+        const tierCategoriesMap: Record<string, string[]> = {};
+        for (const t of config.tiers) {
+            tierCategoriesMap[t.id] = t.categories;
+            for (const c of t.categories) {
+                if (c) allCategoriesSet.add(c);
+            }
+        }
         this.view('dtoj_shop_edit', {
             pageName: 'dtoj_shop_edit',
             config: {
@@ -688,6 +698,8 @@ class DtojShopEditHandler extends DtojDataHandler {
                 provider: maskedProvider,
                 excludeUids: config.excludeUids,
             },
+            syncCategories: [...allCategoriesSet],
+            tierCategoriesJson: JSON.stringify(tierCategoriesMap),
             studentCategoryGroups: STUDENT_CATEGORY_GROUPS,
             hasAppSecret: maskedProvider.hasSecret,
             excludeUidsText: config.excludeUids.join(', '),
@@ -766,7 +778,23 @@ class DtojShopEditHandler extends DtojDataHandler {
             }
 
             if (action === 'sync_now') {
-                const job = startShopSyncJob(domainId, undefined, { manual: true, mode: 'sync' });
+                const current = await loadShopConfig(domainId);
+                const syncTierId = clip(body.syncTierId, 32);
+                const syncCategory = clip(body.syncCategory, 20);
+                const matchedTasks = selectSyncTasks(current.tiers, {
+                    tierId: syncTierId || undefined,
+                    category: syncCategory || undefined,
+                });
+                if (!matchedTasks.length) {
+                    this.response.redirect = `${editUrl}?err=sync_empty_scope`;
+                    return;
+                }
+                const job = startShopSyncJob(domainId, current, {
+                    manual: true,
+                    mode: 'sync',
+                    tierId: syncTierId || undefined,
+                    category: syncCategory || undefined,
+                });
                 this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'sync_started'}`;
                 return;
             }

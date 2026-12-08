@@ -1,0 +1,464 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, it } from 'node:test';
+import {
+    computeConsecutiveCheckinStreak,
+    resolveDailyCheckinReward,
+} from '../dtoj-diamond/rules';
+import {
+    computeWeeklyStreak,
+    evaluateHomeworkQuest,
+    evaluateSyllabusGrowthQuest,
+    evaluateWeeklyQuotaQuest,
+    evaluateWeeklyQuests,
+    getShanghaiDayKey,
+    getShanghaiWeekKey,
+    getWeeklyStreakRewardAmount,
+    isValidWeekKey,
+    startOfShanghaiWeekMs,
+} from './weeklyStreak';
+
+/** 构造 Asia/Shanghai (UTC+8) 时间的 Date 对象，例如 sh('2026-12-07 09:00:00') */
+function sh(dateTimeStr: string): Date {
+    return new Date(`${dateTimeStr.replace(' ', 'T')}+08:00`);
+}
+
+describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
+    it('按 Asia/Shanghai 自然周（周一 00:00 至周日 23:59:59）精准划分日期与周键', () => {
+        // 2026-12-06 是周日，2026-12-07 是周一
+        const sunLate = new Date('2026-12-06T15:59:59Z'); // 2026-12-06 23:59:59 +08:00 (周日)
+        const monZero = new Date('2026-12-06T16:00:00Z'); // 2026-12-07 00:00:00 +08:00 (周一)
+
+        assert.equal(getShanghaiDayKey(sunLate), '2026-12-06');
+        assert.equal(getShanghaiDayKey(monZero), '2026-12-07');
+
+        assert.equal(getShanghaiWeekKey(sunLate), '2026-11-30');
+        assert.equal(getShanghaiWeekKey(monZero), '2026-12-07');
+        assert.equal(startOfShanghaiWeekMs(monZero), monZero.getTime());
+        assert.equal(isValidWeekKey('2026-12-07'), true);
+        assert.equal(isValidWeekKey('2026-W50'), false);
+    });
+
+    it('正常 3 天达标：AC 提交与错题订正均可计入活跃日，同一天多次只算 1 天', () => {
+        const now = sh('2026-12-10 18:00:00'); // 周四
+        const res = computeWeeklyStreak({
+            acTimestamps: [
+                sh('2026-12-07 08:30:00'), // 周一（多次 AC 仅算 1 天）
+                sh('2026-12-07 20:15:00'),
+                sh('2026-12-09 19:00:00'), // 周三
+            ],
+            mistakeFixEvents: [
+                { timestamp: sh('2026-12-10 10:00:00'), mistakeId: 'm1' }, // 周四错题订正
+            ],
+            now,
+        });
+
+        assert.equal(res.weekKey, '2026-12-07');
+        assert.equal(res.activeDays, 3);
+        assert.equal(res.displayDays, 3);
+        assert.equal(res.daysRemaining, 0);
+        assert.equal(res.currentWeekQualified, true);
+        assert.equal(res.currentWeekQualifiedNaturally, true);
+        assert.equal(res.shieldTriggered, false);
+        assert.equal(res.shieldNeededMistakes, 0);
+        assert.equal(res.currentStreak, 1);
+        assert.equal(res.rewardAmount, 10);
+        assert.equal(res.canClaimReward, true);
+
+        // 7 天打卡状态点验证：周一、周三、周四 active；周二 missed；周五~周日 upcoming
+        assert.equal(res.days.length, 7);
+        assert.deepEqual(
+            res.days.map((d) => d.status),
+            ['active', 'missed', 'active', 'active', 'upcoming', 'upcoming', 'upcoming'],
+        );
+        assert.equal(res.days[3].isToday, true);
+    });
+
+    it('跨多周连胜：连续 3 周达标返回 streak=3 且奖励 +20 紫钻；本周进行中未达标时保留截至上周连胜', () => {
+        const now = sh('2026-12-08 12:00:00'); // 周二（2026-12-07 周）
+        // 连续前两周（11-23 周、11-30 周）均达标 3 天
+        const prevTwoWeeksAc = [
+            // 11-23 周
+            sh('2026-11-23 10:00:00'),
+            sh('2026-11-25 10:00:00'),
+            sh('2026-11-27 10:00:00'),
+            // 11-30 周
+            sh('2026-11-30 10:00:00'),
+            sh('2026-12-02 10:00:00'),
+            sh('2026-12-04 10:00:00'),
+        ];
+
+        // 本周仅活跃 1 天：尚未达标，应保留上周的 2 周连胜，并预告达标后可领 +20 紫钻（第 3 周）
+        const inProgress = computeWeeklyStreak({
+            acTimestamps: [...prevTwoWeeksAc, sh('2026-12-07 10:00:00')],
+            mistakeFixEvents: [],
+            now,
+        });
+        assert.equal(inProgress.currentWeekQualified, false);
+        assert.equal(inProgress.currentStreak, 2);
+        assert.equal(inProgress.rewardAmount, 0);
+        assert.equal(inProgress.potentialRewardAmount, 20);
+        assert.equal(inProgress.canClaimReward, false);
+
+        // 本周再补齐 2 天（共 3 天）：达标，连胜升至 3 周，可领 +20 紫钻
+        const reached = computeWeeklyStreak({
+            acTimestamps: [
+                ...prevTwoWeeksAc,
+                sh('2026-12-07 10:00:00'),
+                sh('2026-12-08 10:00:00'),
+                sh('2026-12-09 10:00:00'),
+            ],
+            mistakeFixEvents: [],
+            now: sh('2026-12-09 20:00:00'),
+        });
+        assert.equal(reached.currentWeekQualified, true);
+        assert.equal(reached.currentStreak, 3);
+        assert.equal(reached.rewardAmount, 20);
+        assert.equal(reached.canClaimReward, true);
+    });
+
+    it('中间断周重置：前周达标、上周未达标、本周达标则连胜重置为 1', () => {
+        const res = computeWeeklyStreak({
+            acTimestamps: [
+                // 11-23 周达标
+                sh('2026-11-23 10:00:00'),
+                sh('2026-11-24 10:00:00'),
+                sh('2026-11-25 10:00:00'),
+                // 11-30 周仅活跃 1 天（断周）
+                sh('2026-12-01 10:00:00'),
+                // 12-07 本周达标
+                sh('2026-12-07 10:00:00'),
+                sh('2026-12-08 10:00:00'),
+                sh('2026-12-09 10:00:00'),
+            ],
+            mistakeFixEvents: [],
+            now: sh('2026-12-09 21:00:00'),
+        });
+
+        assert.equal(res.currentWeekQualified, true);
+        assert.equal(res.currentStreak, 1);
+        assert.equal(res.rewardAmount, 10);
+    });
+
+    it('错题补签盾：2 天活跃 + 2 道错题订正自动触发补签盾，保住跨周连胜并在 7 天状态点标出盾牌', () => {
+        const res = computeWeeklyStreak({
+            acTimestamps: [
+                // 上周（11-30 周）仅活跃 2 天，但靠 2 道错题订正触发补签盾达标
+                sh('2026-11-30 10:00:00'),
+                sh('2026-12-02 10:00:00'),
+                // 本周（12-07 周）活跃 2 天（周一、周二）
+                sh('2026-12-07 10:00:00'),
+                sh('2026-12-08 10:00:00'),
+            ],
+            mistakeFixEvents: [
+                // 上周 2 道不同错题订正
+                { timestamp: sh('2026-11-30 15:00:00'), mistakeId: 'prev-m1' },
+                { timestamp: sh('2026-12-02 16:00:00'), mistakeId: 'prev-m2' },
+                // 本周 2 道不同错题订正（都在周二完成）
+                { timestamp: sh('2026-12-08 15:00:00'), mistakeId: 'cur-m1' },
+                { timestamp: sh('2026-12-08 16:00:00'), mistakeId: 'cur-m2' },
+            ],
+            now: sh('2026-12-10 10:00:00'), // 周四
+        });
+
+        assert.equal(res.activeDays, 2);
+        assert.equal(res.displayDays, 3);
+        assert.equal(res.weekMistakeFixCount, 2);
+        assert.equal(res.shieldTriggered, true);
+        assert.equal(res.currentWeekQualified, true);
+        assert.equal(res.currentWeekQualifiedNaturally, false);
+        assert.equal(res.shieldNeededMistakes, 0);
+        // 上周补签盾达标 + 本周补签盾达标 => 连续 2 周
+        assert.equal(res.currentStreak, 2);
+        assert.equal(res.rewardAmount, 20);
+        // 7 天打卡中应恰好有 2 个 active + 1 个 shield（今天周四未活跃，盾牌优先落在今天）
+        assert.equal(res.days.filter((d) => d.status === 'active').length, 2);
+        assert.equal(res.days.filter((d) => d.status === 'shield').length, 1);
+        assert.equal(res.days[3].status, 'shield');
+    });
+
+    it('错题补签盾不触发：2 天活跃 + 1 道错题订正不触发，并准确提示还差 1 道；同一道错题多次事件去重', () => {
+        const res = computeWeeklyStreak({
+            acTimestamps: [
+                sh('2026-12-07 10:00:00'),
+                sh('2026-12-08 10:00:00'),
+            ],
+            mistakeFixEvents: [
+                // 同一道错题 mistakeId='same-1' 有 fixedAt 和 verifiedAt 两次事件，只应算 1 道错题
+                { timestamp: sh('2026-12-07 11:00:00'), mistakeId: 'same-1' },
+                { timestamp: sh('2026-12-08 11:00:00'), mistakeId: 'same-1' },
+            ],
+            now: sh('2026-12-09 10:00:00'),
+        });
+
+        assert.equal(res.activeDays, 2);
+        assert.equal(res.displayDays, 2);
+        assert.equal(res.weekMistakeFixCount, 1);
+        assert.equal(res.shieldTriggered, false);
+        assert.equal(res.currentWeekQualified, false);
+        assert.equal(res.shieldNeededMistakes, 1);
+        assert.equal(res.days.filter((d) => d.status === 'shield').length, 0);
+
+        // 2 天活跃 + 0 道错题 => 提示还差 2 道
+        const zeroMistake = computeWeeklyStreak({
+            acTimestamps: [
+                sh('2026-12-07 10:00:00'),
+                sh('2026-12-08 10:00:00'),
+            ],
+            mistakeFixEvents: [],
+            now: sh('2026-12-09 10:00:00'),
+        });
+        assert.equal(zeroMistake.shieldTriggered, false);
+        assert.equal(zeroMistake.shieldNeededMistakes, 2);
+    });
+
+    it('不同连胜阶梯奖励金额与幂等已领取状态', () => {
+        assert.equal(getWeeklyStreakRewardAmount(0), 0);
+        assert.equal(getWeeklyStreakRewardAmount(-2), 0);
+        assert.equal(getWeeklyStreakRewardAmount(1), 10);
+        assert.equal(getWeeklyStreakRewardAmount(2), 20);
+        assert.equal(getWeeklyStreakRewardAmount(3), 20);
+        assert.equal(getWeeklyStreakRewardAmount(4), 40);
+        assert.equal(getWeeklyStreakRewardAmount(7), 40);
+        assert.equal(getWeeklyStreakRewardAmount(8), 60);
+        assert.equal(getWeeklyStreakRewardAmount(15), 60);
+
+        // 构造连续 8 周达标且本周已领取
+        const acTimestamps: Date[] = [];
+        const baseMonday = sh('2026-12-07 10:00:00').getTime();
+        for (let w = 0; w < 8; w += 1) {
+            const weekMon = baseMonday - w * 7 * 24 * 60 * 60 * 1000;
+            acTimestamps.push(new Date(weekMon));
+            acTimestamps.push(new Date(weekMon + 1 * 24 * 60 * 60 * 1000));
+            acTimestamps.push(new Date(weekMon + 2 * 24 * 60 * 60 * 1000));
+        }
+
+        const claimedRes = computeWeeklyStreak({
+            acTimestamps,
+            mistakeFixEvents: [],
+            now: sh('2026-12-10 12:00:00'),
+            claimedWeekKeys: ['2026-12-07'],
+        });
+        assert.equal(claimedRes.currentStreak, 8);
+        assert.equal(claimedRes.rewardAmount, 60);
+        assert.equal(claimedRes.rewardClaimed, true);
+        assert.equal(claimedRes.canClaimReward, false);
+    });
+
+    it('模板与路由回归保护：包含补签盾提示、错题本入口、教师只读分支与服务端防代领校验', () => {
+        const overviewTpl = fs.readFileSync(
+            path.join(__dirname, 'templates/dtoj_study_overview.html'),
+            'utf8',
+        );
+        assert.match(overviewTpl, /study-bento-top/);
+        assert.match(overviewTpl, /dtoj-checkin-card/);
+        assert.match(overviewTpl, /今日学习通行证/);
+        assert.match(overviewTpl, /study-ticket-stamp/);
+        assert.match(overviewTpl, /study-ticket-tear/);
+        assert.match(overviewTpl, /study-ticket-reward/);
+        assert.match(overviewTpl, /逆天改命领/);
+        assert.match(overviewTpl, /\/study\/daily-checkin/);
+        assert.match(overviewTpl, /\/study\/daily-checkin\/fortune-bonus/);
+        assert.match(overviewTpl, /study-streak-card/);
+        assert.match(overviewTpl, /study-quest-panel/);
+        assert.match(overviewTpl, /本周闯关主线/);
+        assert.match(overviewTpl, /\.study-quest-card:hover \*/);
+        assert.match(overviewTpl, /text-decoration:\s*none !important;/);
+        assert.match(overviewTpl, /查看节奏 →/);
+        assert.match(overviewTpl, /去领 \+\{\{ weeklyStreak\.rewardAmount \}\} 紫钻 →/);
+        assert.match(overviewTpl, /紫钻中心 →/);
+        assert.match(overviewTpl, /js-claim-weekly-quest/);
+        assert.match(overviewTpl, /4 关全通额外 \+\{\{ _questReward\.amount \}\} 紫钻/);
+        assert.match(overviewTpl, /全通领 \+\{\{ _questReward\.amount \}\} 紫钻/);
+        assert.match(overviewTpl, /完成本周课后作业/);
+        assert.match(overviewTpl, /完成每周训练配额/);
+        assert.match(overviewTpl, /推进考纲覆盖 \+/);
+        assert.match(overviewTpl, /达标线 \{\{ _q1\.targetPct \}\}%/);
+        assert.doesNotMatch(overviewTpl, /study-analytics-collapse/);
+        assert.match(overviewTpl, /再订正 .* 道错题即可触发补签盾保住连胜/);
+        assert.match(overviewTpl, /js-claim-weekly-streak/);
+        assert.match(overviewTpl, /js-hero-diamond-balance/);
+        assert.match(overviewTpl, /\{% if shell\.isSelf %\}/);
+
+        const indexSrc = fs.readFileSync(path.join(__dirname, 'index.ts'), 'utf8');
+        assert.match(indexSrc, /dtoj_study_weekly_streak_claim/);
+        assert.match(indexSrc, /dtoj_study_weekly_quest_claim/);
+        assert.match(indexSrc, /dtoj_study_daily_checkin/);
+        assert.match(indexSrc, /dtoj_study_daily_checkin_bonus/);
+        assert.match(indexSrc, /forbidden_proxy_claim/);
+        assert.match(indexSrc, /forbidden_proxy_checkin/);
+        assert.match(indexSrc, /quests_not_cleared/);
+        assert.match(indexSrc, /getUserWeeklyQuestsSummary/);
+        assert.match(indexSrc, /performDailyCheckin/);
+        assert.match(indexSrc, /claimBadFortuneBonus/);
+        assert.match(indexSrc, /claimWeeklyStreakReward/);
+        assert.match(indexSrc, /claimWeeklyQuestReward/);
+        assert.match(indexSrc, /getClaimedWeeklyQuestKeys/);
+        assert.match(indexSrc, /WEEKLY_QUEST_REWARD_AMOUNT/);
+        assert.match(indexSrc, /checkinCalendar/);
+        assert.match(indexSrc, /buildCheckinEvents/);
+        assert.match(indexSrc, /hasAnalyticsFilterParam/);
+    });
+});
+
+describe('每日签到机制 A（运势倍率 + 凶签逆天改命）与连续签到计算', () => {
+    it('resolveDailyCheckinReward：大吉 +5、凶签 +1（改命 +5）、其余吉签 +2', () => {
+        assert.deepEqual(resolveDailyCheckinReward('大吉'), {
+            baseAmount: 5,
+            bonusAmount: 0,
+            isGreat: true,
+            isBad: false,
+        });
+        assert.deepEqual(resolveDailyCheckinReward('中吉'), {
+            baseAmount: 2,
+            bonusAmount: 0,
+            isGreat: false,
+            isBad: false,
+        });
+        assert.deepEqual(resolveDailyCheckinReward('小吉'), {
+            baseAmount: 2,
+            bonusAmount: 0,
+            isGreat: false,
+            isBad: false,
+        });
+        assert.deepEqual(resolveDailyCheckinReward('凶'), {
+            baseAmount: 1,
+            bonusAmount: 5,
+            isGreat: false,
+            isBad: true,
+        });
+        assert.deepEqual(resolveDailyCheckinReward('大凶'), {
+            baseAmount: 1,
+            bonusAmount: 5,
+            isGreat: false,
+            isBad: true,
+        });
+    });
+
+    it('computeConsecutiveCheckinStreak：今日已签从今日往前数，今日未签保留截至昨日连签，跨月跨年准确', () => {
+        assert.equal(computeConsecutiveCheckinStreak([], '2026-12-08'), 0);
+        // 今日已签，连续 3 天
+        assert.equal(
+            computeConsecutiveCheckinStreak(['2026-12-06', '2026-12-07', '2026-12-08'], '2026-12-08'),
+            3,
+        );
+        // 今日未签，昨日与前日已签 => 保留 2 天
+        assert.equal(
+            computeConsecutiveCheckinStreak(['2026-12-06', '2026-12-07'], '2026-12-08'),
+            2,
+        );
+        // 昨日断签 => 归零
+        assert.equal(
+            computeConsecutiveCheckinStreak(['2026-12-05', '2026-12-06'], '2026-12-08'),
+            0,
+        );
+        // 跨年连续签到：12-30, 12-31, 01-01
+        assert.equal(
+            computeConsecutiveCheckinStreak(['2026-12-30', '2026-12-31', '2027-01-01'], '2027-01-01'),
+            3,
+        );
+    });
+});
+
+describe('本周闯关主线 4 关新指标纯函数判定', () => {
+    it('第 1 关课后作业：59% 不通过、60% 通过、无进行中作业默认 100% 通过', () => {
+        const fail59 = evaluateHomeworkQuest({ totalHomeworks: 2, totalItems: 100, doneItems: 59 });
+        assert.equal(fail59.done, false);
+        assert.equal(fail59.completionPct, 59);
+        assert.equal(fail59.hasActiveHomeworks, true);
+
+        const pass60 = evaluateHomeworkQuest({ totalHomeworks: 2, totalItems: 20, doneItems: 12 });
+        assert.equal(pass60.done, true);
+        assert.equal(pass60.completionPct, 60);
+        assert.equal(pass60.hasActiveHomeworks, true);
+
+        const noHw = evaluateHomeworkQuest({ totalHomeworks: 0, totalItems: 0, doneItems: 0 });
+        assert.equal(noHw.done, true);
+        assert.equal(noHw.completionPct, 100);
+        assert.equal(noHw.hasActiveHomeworks, false);
+
+        const zeroItems = evaluateHomeworkQuest({ totalHomeworks: 1, totalItems: 0, doneItems: 0 });
+        assert.equal(zeroItems.done, true);
+        assert.equal(zeroItems.completionPct, 100);
+        assert.equal(zeroItems.hasActiveHomeworks, false);
+    });
+
+    it('第 3 关每周训练配额：单项超额但另一项未满不通过，全部设定项达成才通过', () => {
+        const noPlan = evaluateWeeklyQuotaQuest(null);
+        assert.equal(noPlan.done, false);
+        assert.equal(noPlan.hasPlan, false);
+
+        // 编程远超配额（20/5），但错题未满（1/5）=> 不通过，防止超额项顶满 overallPct
+        const partial = evaluateWeeklyQuotaQuest({
+            codeDone: 20,
+            codeTarget: 5,
+            theoryDone: 10,
+            theoryTarget: 10,
+            reviewDone: 1,
+            reviewTarget: 5,
+            overallPct: 100,
+        });
+        assert.equal(partial.done, false);
+        assert.equal(partial.hasPlan, true);
+
+        // 全部 target > 0 分项达标（其中 theoryTarget = 0 忽略）=> 通过
+        const full = evaluateWeeklyQuotaQuest({
+            codeDone: 5,
+            codeTarget: 5,
+            theoryDone: 0,
+            theoryTarget: 0,
+            reviewDone: 3,
+            reviewTarget: 3,
+        });
+        assert.equal(full.done, true);
+        assert.equal(full.overallPct, 100);
+    });
+
+    it('第 4 关考纲覆盖增长：增长 1.9% 不通过、增长 2.0% 通过、100% 满覆盖直接通过', () => {
+        const noPlan = evaluateSyllabusGrowthQuest({ hasPlan: false, currentPct: 80, beforePct: 70 });
+        assert.equal(noPlan.done, false);
+
+        const grow19 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 51.9, beforePct: 50.0 });
+        assert.equal(grow19.done, false);
+        assert.equal(grow19.growthPct, 1.9);
+
+        const grow20 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 52.0, beforePct: 50.0 });
+        assert.equal(grow20.done, true);
+        assert.equal(grow20.growthPct, 2);
+
+        const full100 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 100, beforePct: 100 });
+        assert.equal(full100.done, true);
+        assert.equal(full100.growthPct, 0);
+    });
+
+    it('4 关联合汇总：任一关未达标则 allCleared=false，4 关全达标则 allCleared=true', () => {
+        const qualifiedStreak = computeWeeklyStreak({
+            acTimestamps: [
+                sh('2026-12-07 10:00:00'),
+                sh('2026-12-08 10:00:00'),
+                sh('2026-12-09 10:00:00'),
+            ],
+            mistakeFixEvents: [],
+            now: sh('2026-12-10 10:00:00'),
+        });
+
+        const threeOfFour = evaluateWeeklyQuests({
+            homework: { totalHomeworks: 1, totalItems: 10, doneItems: 6 },
+            streak: qualifiedStreak,
+            quota: { codeDone: 5, codeTarget: 5, theoryDone: 5, theoryTarget: 5, reviewDone: 2, reviewTarget: 2 },
+            syllabus: { hasPlan: true, currentPct: 41.5, beforePct: 40 },
+        });
+        assert.equal(threeOfFour.completedCount, 3);
+        assert.equal(threeOfFour.allCleared, false);
+
+        const allFour = evaluateWeeklyQuests({
+            homework: { totalHomeworks: 1, totalItems: 10, doneItems: 6 },
+            streak: qualifiedStreak,
+            quota: { codeDone: 5, codeTarget: 5, theoryDone: 5, theoryTarget: 5, reviewDone: 2, reviewTarget: 2 },
+            syllabus: { hasPlan: true, currentPct: 42, beforePct: 40 },
+        });
+        assert.equal(allFour.completedCount, 4);
+        assert.equal(allFour.allCleared, true);
+    });
+});

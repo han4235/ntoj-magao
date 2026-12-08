@@ -3,19 +3,14 @@ import { getTierByPoints, type DiamondTierId, type ItemRarity } from './rules';
 export { getTierByPoints };
 
 /**
- * 主视觉紫钻 SVG 图标（切面紫钻，渐变紫-粉紫高光，无内部 <defs> ID 冲突，可全站多处复用）。
+ * 主视觉紫钻 SVG 图标（方案 3 · 扁平几何矢量紫钻，4 切面 + 深紫描边，无内部 <defs> ID 冲突，全站统一复用）。
  */
-export const DIAMOND_SVG_ICON = `<svg class="dtoj-dm-gem-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-<polygon points="18,10 46,10 58,24 32,56 6,24" fill="#9333ea"/>
-<polygon points="18,10 32,10 24,24 6,24" fill="#e879f9"/>
-<polygon points="32,10 46,10 58,24 40,24" fill="#c084fc"/>
-<polygon points="32,10 40,24 24,24" fill="#f5d0fe"/>
-<polygon points="6,24 24,24 32,56" fill="#7e22ce"/>
-<polygon points="24,24 40,24 32,56" fill="#a855f7"/>
-<polygon points="40,24 58,24 32,56" fill="#6b21a8"/>
-<polygon points="26,24 32,13 38,24" fill="#ffffff" fill-opacity="0.45"/>
-<path d="M51 7l1.6 3.8 3.8 1.6-3.8 1.6L51 17.8l-1.6-3.8-3.8-1.6 3.8-1.6L51 7z" fill="#fde047"/>
-<circle cx="13" cy="13" r="2.2" fill="#f5d0fe"/>
+export const DIAMOND_SVG_ICON = `<svg class="dtoj-dm-gem-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+<polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/>
+<polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/>
+<polygon points="12,13 20,13 16,27" fill="#C084FC"/>
+<polygon points="20,13 28,13 16,27" fill="#7E22CE"/>
+<line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/>
 </svg>`;
 
 export interface DiamondFrameItem {

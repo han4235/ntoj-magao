@@ -864,6 +864,8 @@ export interface StudyAnalyticsView {
         weakCount: number;
         unstartedCount: number;
         coveragePct: number;
+        beforeWeekCoveragePct?: number;
+        weeklyGrowthPct?: number;
         hotspotGapCount: number;
     };
     chapters: SyllabusChapterRow[];
@@ -885,6 +887,8 @@ export interface ActivePlanOverviewSummary {
     plan: StudyPlanView;
     quotaProgress: WeeklyQuotaProgress;
     syllabusCoveragePct: number;
+    syllabusCoverageBeforeWeekPct: number;
+    syllabusGrowthPct: number;
     hotspotGapCount: number;
     topDirections: TrainingDirectionCard[];
 }

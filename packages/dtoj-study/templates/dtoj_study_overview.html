@@ -6,22 +6,34 @@
   .study-badge--lang-python { background: #e6f7ef; color: #047857; }
   .study-badge--lang-scratch { background: #fef3c7; color: #b45309; }
 
-  /* 首屏个人装扮与战绩大名片（融合「我的资料」图1 高光视觉） */
+  /* 首屏顶部 2:1 非对称 Bento 网格（左侧装扮大名片 + 右侧每日打卡） */
+  .study-bento-top {
+    display: grid;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  /* 首屏个人装扮与战绩大名片（亮钴蓝浅色柔光风格） */
   .study-hero-card {
     background: #ffffff;
     border: 1px solid var(--study-border);
-    border-radius: 16px;
+    border-radius: 14px;
     overflow: hidden;
-    box-shadow: 0 4px 18px rgba(28, 40, 51, 0.05);
+    box-shadow: 0 4px 18px rgba(37, 99, 235, 0.06);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
   }
   .study-hero-card__top {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 16px 20px;
+    gap: 14px 18px;
     flex-wrap: wrap;
-    padding: 20px 24px 18px;
-    background: linear-gradient(135deg, #ffffff 0%, #f8fbff 60%, #f5f3ff 100%);
+    padding: 20px 22px 18px;
+    background: linear-gradient(135deg, #ffffff 0%, #f5f9ff 58%, #eef4ff 100%);
+    flex: 1 1 auto;
   }
   .study-hero-card__identity {
     display: flex;
@@ -134,13 +146,13 @@
     transform: translateY(-1px);
   }
   .study-hero-btn--spark {
-    background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
-    border-color: #c4b5fd;
-    color: #5b21b6 !important;
+    background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+    border-color: #93c5fd;
+    color: var(--brand-deep) !important;
   }
   .study-hero-btn--spark:hover {
-    background: linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%);
-    border-color: #a78bfa;
+    background: linear-gradient(135deg, #dbeafe 0%, #bfdbfe 100%);
+    border-color: var(--brand);
   }
   .study-hero-card__stats {
     display: grid;
@@ -188,88 +200,802 @@
     max-width: 100%;
   }
 
-  /* 今日学习督促行动条 */
-  .study-todo-strip {
-    display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  /* 本周学习节奏与连胜卡片 */
+  .study-streak-card {
+    border-radius: 14px;
+    background: linear-gradient(135deg, #ffffff 0%, #f6faff 100%);
+    border: 1px solid var(--study-border);
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.06);
+    padding: 15px 18px;
+    display: flex;
+    flex-direction: column;
     gap: 12px;
   }
-  .study-todo-card {
+  .study-streak-card__main {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 16px 20px;
+    flex-wrap: wrap;
+  }
+  .study-streak-card__left {
+    display: flex;
+    align-items: center;
     gap: 12px;
-    padding: 13px 16px;
+    min-width: 220px;
+    flex: 1 1 250px;
+  }
+  .study-streak-badge {
+    flex: 0 0 auto;
+    min-width: 64px;
+    padding: 8px 10px;
     border-radius: 12px;
-    background: #ffffff;
-    border: 1px solid var(--study-border);
-    text-decoration: none;
-    color: var(--study-ink) !important;
-    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-deep) 100%);
+    color: #ffffff;
+    text-align: center;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
+    line-height: 1.15;
   }
-  .study-todo-card:hover {
-    border-color: var(--study-accent-border);
-    box-shadow: 0 4px 12px rgba(47, 93, 130, 0.08);
-    transform: translateY(-1px);
+  .study-streak-badge.is-idle {
+    background: linear-gradient(135deg, #64748b 0%, #475569 100%);
+    box-shadow: none;
   }
-  .study-todo-card.is-warn {
-    background: linear-gradient(135deg, #fffaf9 0%, #fff4f2 100%);
-    border-color: #f6c9c2;
+  .study-streak-badge__num {
+    display: block;
+    font-size: 20px;
+    font-weight: 900;
+    font-variant-numeric: tabular-nums;
   }
-  .study-todo-card.is-active-goal {
-    background: linear-gradient(135deg, #f8fbff 0%, #eef5fc 100%);
-    border-color: var(--study-accent-border);
+  .study-streak-badge__lbl {
+    display: block;
+    font-size: 11px;
+    font-weight: 700;
+    opacity: 0.92;
+    margin-top: 2px;
   }
-  .study-todo-card__body {
+  .study-streak-info {
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
   }
-  .study-todo-card__kicker {
+  .study-streak-info__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-streak-info__title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .study-streak-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    border-radius: 999px;
     font-size: 11.5px;
     font-weight: 700;
+    background: #eff6ff;
+    color: var(--brand-deep);
+    border: 1px solid #bfdbfe;
+  }
+  .study-streak-pill.is-shield {
+    background: #ecfeff;
+    color: #0e7490;
+    border-color: #a5f3fc;
+  }
+  .study-streak-pill.is-done {
+    background: #ecf8f1;
+    color: #1b7a4c;
+    border-color: #b5e3cb;
+  }
+  .study-streak-info__sub {
+    margin: 0;
+    font-size: 12.5px;
     color: var(--study-muted);
   }
-  .study-todo-card.is-warn .study-todo-card__kicker { color: #b93827; }
-  .study-todo-card__title {
+  .study-streak-days {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .study-streak-day {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    min-width: 34px;
+  }
+  .study-streak-day__dot {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    border: 1.5px solid #d5e0ec;
+    background: #f8fafc;
+    color: #94a3b8;
+    position: relative;
+    transition: transform 0.14s ease, box-shadow 0.14s ease;
+  }
+  .study-streak-day.is-active .study-streak-day__dot {
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-deep) 100%);
+    border-color: var(--brand-deep);
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(37, 99, 235, 0.25);
+  }
+  .study-streak-day.is-shield .study-streak-day__dot {
+    background: linear-gradient(135deg, #06b6d4 0%, #0284c7 100%);
+    border-color: #0369a1;
+    color: #ffffff;
+    box-shadow: 0 2px 6px rgba(6, 182, 212, 0.28);
+  }
+  .study-streak-day.is-missed .study-streak-day__dot {
+    background: #f1f5f9;
+    border-style: dashed;
+    border-color: #cbd5e1;
+    color: #94a3b8;
+  }
+  .study-streak-day.is-upcoming .study-streak-day__dot {
+    background: #ffffff;
+    border-color: #e2e8f0;
+    color: #cbd5e1;
+  }
+  .study-streak-day.is-today .study-streak-day__dot {
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+    border-color: var(--brand);
+  }
+  .study-streak-day__lbl {
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--study-muted);
+    line-height: 1;
+  }
+  .study-streak-day.is-today .study-streak-day__lbl {
+    color: var(--brand-deep);
+    font-weight: 800;
+  }
+  .study-streak-reward {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 4px;
+    flex: 0 0 auto;
+    min-width: 168px;
+  }
+  .study-streak-claim-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 8px 16px;
+    border-radius: 10px;
+    border: 1px solid var(--brand-deep);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-deep) 100%);
+    color: #ffffff;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
+    transition: transform 0.12s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+    white-space: nowrap;
+  }
+  .study-streak-claim-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 14px rgba(37, 99, 235, 0.28);
+  }
+  .study-streak-claim-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+  .study-streak-claim-btn.is-locked {
+    background: #f1f5f9;
+    border-color: #cbd5e1;
+    color: #64748b;
+    box-shadow: none;
+  }
+  .study-streak-claim-btn.is-claimed {
+    background: #ecf8f1;
+    border-color: #b5e3cb;
+    color: #1b7a4c;
+    box-shadow: none;
+    cursor: default;
+  }
+  .study-streak-reward__hint {
+    font-size: 11.5px;
+    color: var(--study-muted);
+    text-align: right;
+  }
+  .study-streak-reward__status {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1b7a4c;
+    min-height: 16px;
+  }
+  .study-streak-reward__status.is-err {
+    color: #c94a38;
+  }
+  .study-streak-shield-tip {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+    padding: 9px 12px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border: 1px solid #fcd34d;
+    color: #92400e;
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  .study-streak-shield-tip__link {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--brand);
+    color: #ffffff !important;
+    font-size: 12px;
+    font-weight: 700;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .study-streak-shield-tip__link:hover {
+    background: var(--brand-deep);
+  }
+
+  /* 首屏右侧：样式 5 · 学习通行证票根风（机制 A：运势倍率 + 凶签逆天改命） */
+  .study-checkin-card {
+    position: relative;
+    background: #ffffff;
+    border: 1px solid var(--study-border);
+    border-radius: 14px;
+    box-shadow: 0 4px 18px rgba(37, 99, 235, 0.06);
+    padding: 15px 18px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    min-width: 0;
+    overflow: hidden;
+  }
+  .study-checkin-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid #eef2f7;
+  }
+  .study-checkin-card__title {
+    margin: 0;
     font-size: 14.5px;
     font-weight: 800;
     color: #0f172a;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
-  .study-todo-card__sub {
-    font-size: 12px;
-    color: var(--study-muted);
+  .study-checkin-card__ticket-no {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    border: 1px solid #dbe4ef;
+    color: #475569;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
     white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
-  .study-todo-card__cta {
-    flex: 0 0 auto;
+  .study-ticket-stamp {
+    position: absolute;
+    top: 42px;
+    right: 14px;
+    width: 60px;
+    height: 60px;
+    border-radius: 50%;
+    border: 2px solid rgba(220, 38, 38, 0.78);
+    box-shadow: inset 0 0 0 2px rgba(220, 38, 38, 0.2);
+    color: rgba(220, 38, 38, 0.85);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    font-weight: 900;
+    line-height: 1.1;
+    transform: rotate(-16deg);
+    pointer-events: none;
+    user-select: none;
+    background: rgba(254, 242, 242, 0.55);
+    z-index: 2;
+  }
+  .study-ticket-stamp__top {
+    font-size: 11px;
+    letter-spacing: 0.08em;
+  }
+  .study-ticket-stamp__date {
+    font-size: 10.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    margin-top: 2px;
+  }
+  .study-ticket-stamp.is-fresh-stamp {
+    animation: studyStampIn 0.36s cubic-bezier(0.2, 0.9, 0.3, 1.15) both;
+  }
+  @keyframes studyStampIn {
+    0% { opacity: 0; transform: scale(1.75) rotate(-26deg); }
+    70% { opacity: 0.95; transform: scale(0.94) rotate(-14deg); }
+    100% { opacity: 1; transform: scale(1) rotate(-16deg); }
+  }
+  .study-ticket-tear {
+    position: relative;
+    margin: 2px -18px;
+    padding: 0 18px;
+    height: 12px;
+    display: flex;
+    align-items: center;
+  }
+  .study-ticket-tear::before,
+  .study-ticket-tear::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--study-subtle, #f7f9fb);
+    border: 1px solid var(--study-border);
+    transform: translateY(-50%);
+  }
+  .study-ticket-tear::before { left: -8px; }
+  .study-ticket-tear::after { right: -8px; }
+  .study-ticket-tear__line {
+    width: 100%;
+    border-top: 1.5px dashed #cbd5e1;
+  }
+  .study-ticket-reward {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 8px 11px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+    border: 1px solid #ddd6fe;
+    color: #5b21b6;
     font-size: 12px;
     font-weight: 700;
-    color: var(--study-accent-deep);
-    padding: 5px 10px;
-    border-radius: 8px;
-    background: rgba(47, 93, 130, 0.08);
-    white-space: nowrap;
   }
-  .study-todo-card.is-warn .study-todo-card__cta {
-    background: #c94a38;
+  .study-ticket-reward.is-great {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%);
+    border-color: #fde68a;
+    color: #92400e;
+  }
+  .study-ticket-reward.is-done {
+    background: linear-gradient(135deg, #ecf8f1 0%, #dcfce7 100%);
+    border-color: #b5e3cb;
+    color: #166534;
+  }
+  .study-ticket-bonus-btn {
+    padding: 4px 10px;
+    border-radius: 8px;
+    border: 1px solid #6d28d9;
+    background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%);
     color: #ffffff;
+    font-size: 11.5px;
+    font-weight: 800;
+    cursor: pointer;
+    white-space: nowrap;
+    box-shadow: 0 2px 6px rgba(109, 40, 217, 0.24);
+  }
+  .study-ticket-bonus-btn:hover:not(:disabled) {
+    filter: brightness(1.06);
+  }
+  .study-ticket-bonus-btn:disabled {
+    opacity: 0.65;
+    cursor: not-allowed;
+  }
+  .study-checkin-err {
+    margin: 0;
+    text-align: center;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #c94a38;
+  }
+  .study-checkin-err[hidden] {
+    display: none;
+  }
+  .study-checkin-before,
+  .study-checkin-after {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    flex: 1 1 auto;
+    justify-content: space-between;
+  }
+  .study-checkin-after.is-hidden,
+  .study-checkin-before[hidden],
+  .study-checkin-after[hidden] {
+    display: none;
+  }
+  .study-checkin-welcome {
+    margin: 0;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--study-muted);
+  }
+  .study-checkin-welcome .is-name {
+    color: var(--brand-deep);
+    font-weight: 700;
+  }
+  .study-checkin-date {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 8px 12px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #f8fbff 0%, #eff6ff 100%);
+    border: 1px solid #dbeafe;
+  }
+  .study-checkin-date__side {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--brand-deep);
+  }
+  .study-checkin-date__day {
+    font-size: 38px;
+    font-weight: 900;
+    line-height: 1;
+    color: var(--brand);
+    font-variant-numeric: tabular-nums;
+  }
+  .study-checkin-events {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    text-align: center;
+    font-size: 12px;
+    color: #475569;
+  }
+  .study-checkin-events b {
+    color: var(--brand-deep);
+    font-weight: 800;
+  }
+  .study-checkin-events .is-muted {
+    color: #94a3b8;
+  }
+  .study-checkin-go {
+    width: 100%;
+    padding: 9px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--brand-deep);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-deep) 100%);
+    color: #ffffff;
+    font-size: 13.5px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(37, 99, 235, 0.22);
+    transition: transform 0.12s ease, box-shadow 0.14s ease;
+  }
+  .study-checkin-go:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 14px rgba(37, 99, 235, 0.28);
+  }
+  .study-checkin-go:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+    box-shadow: none;
+  }
+  .study-checkin-fortune-title {
+    margin: 0;
+    text-align: center;
+    font-size: 12.5px;
+    color: var(--study-muted);
+  }
+  .study-checkin-fortune-title .is-name {
+    color: var(--brand-deep);
+    font-weight: 700;
+  }
+  .study-checkin-level {
+    margin: 0;
+    text-align: center;
+    font-size: 24px;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    line-height: 1.2;
+  }
+  .study-checkin-fortune-box {
+    border-radius: 10px;
+    background: #f8fbff;
+    border: 1px solid #dbeafe;
+    padding: 9px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .study-checkin-advice {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 800;
+    text-align: center;
+  }
+  .study-checkin-taboos {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 10px;
+  }
+  .study-checkin-taboos li {
+    display: flex;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 12px;
+    color: #334155;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    padding: 5px 8px;
+  }
+  .study-checkin-taboos li strong {
+    font-size: 12px;
+    color: #0f172a;
+  }
+  .study-checkin-taboos li span {
+    font-size: 11px;
+    color: #64748b;
+  }
+  .study-checkin-streak {
+    margin: 0;
+    text-align: center;
+    font-size: 11.5px;
+    color: #64748b;
   }
 
+  /* 本周闯关主线（4 列横向闯关卡片） */
+  .study-quest-panel {
+    background: #ffffff;
+    border: 1px solid var(--study-border);
+    border-radius: 14px;
+    box-shadow: 0 2px 10px rgba(37, 99, 235, 0.05);
+    padding: 15px 18px 17px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .study-quest-panel__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px 14px;
+    flex-wrap: wrap;
+  }
+  .study-quest-panel__title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-quest-panel__title {
+    margin: 0;
+    font-size: 15.5px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .study-quest-panel__progress {
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 800;
+    background: #eff6ff;
+    color: var(--brand-deep);
+    border: 1px solid #bfdbfe;
+  }
+  .study-quest-panel__progress.is-all-done {
+    background: #ecf8f1;
+    color: #1b7a4c;
+    border-color: #b5e3cb;
+  }
+  .study-quest-bonus-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: #f5f3ff;
+    color: #6d28d9;
+    border: 1px solid #ddd6fe;
+    white-space: nowrap;
+  }
+  .study-quest-bonus-pill.is-claimed {
+    background: #ecf8f1;
+    color: #1b7a4c;
+    border-color: #b5e3cb;
+  }
+  .study-quest-claim-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--brand-deep);
+    background: linear-gradient(135deg, var(--brand) 0%, var(--brand-deep) 100%);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(37, 99, 235, 0.22);
+    transition: transform 0.12s ease, box-shadow 0.14s ease, opacity 0.14s ease;
+    white-space: nowrap;
+  }
+  .study-quest-claim-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.28);
+  }
+  .study-quest-claim-btn:disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+    transform: none;
+    box-shadow: none;
+  }
+  .study-quest-claim-btn.is-claimed {
+    background: #ecf8f1;
+    border-color: #b5e3cb;
+    color: #1b7a4c;
+    box-shadow: none;
+    cursor: default;
+  }
+  .study-quest-claim-msg {
+    font-size: 12px;
+    font-weight: 700;
+    color: #1b7a4c;
+  }
+  .study-quest-claim-msg.is-err {
+    color: #c94a38;
+  }
+  .study-quest-panel__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-quest-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .study-quest-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 13px 14px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid var(--study-border);
+    text-decoration: none !important;
+    color: var(--study-ink) !important;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+    min-width: 0;
+  }
+  .study-quest-card,
+  .study-quest-card:hover,
+  .study-quest-card:focus,
+  .study-quest-card:hover * {
+    text-decoration: none !important;
+  }
+  .study-quest-card:hover {
+    border-color: var(--brand);
+    box-shadow: 0 4px 14px rgba(37, 99, 235, 0.1);
+    transform: translateY(-2px);
+  }
+  .study-quest-card.is-active {
+    background: linear-gradient(135deg, #ffffff 0%, #f5f9ff 100%);
+    border-color: #bfdbfe;
+  }
+  .study-quest-card.is-done {
+    background: linear-gradient(135deg, #ffffff 0%, #f2fbf6 100%);
+    border-color: #b5e3cb;
+  }
+  .study-quest-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .study-quest-card__stage {
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--study-muted);
+    letter-spacing: 0.02em;
+  }
+  .study-quest-card__state {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .study-quest-card__state.is-done {
+    background: #dcfce7;
+    color: #15803d;
+  }
+  .study-quest-card__state.is-doing {
+    background: #dbeafe;
+    color: var(--brand-deep);
+  }
+  .study-quest-card__body {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .study-quest-card__title {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.3;
+  }
+  .study-quest-card__desc {
+    font-size: 12px;
+    color: var(--study-muted);
+    line-height: 1.45;
+  }
+  .study-quest-card__cta {
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--brand);
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+  }
+  .study-quest-card.is-done .study-quest-card__cta {
+    color: #15803d;
+  }
+
+  @media (max-width: 980px) {
+    .study-bento-top { grid-template-columns: 1fr; }
+    .study-quest-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
   @media (max-width: 900px) {
     .study-hero-card__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .study-hero-stat:nth-child(2) { border-right: 0; }
     .study-hero-stat:nth-child(1),
     .study-hero-stat:nth-child(2) { border-bottom: 1px solid #edf2f6; }
-    .study-todo-strip { grid-template-columns: 1fr; }
+    .study-streak-card__main { flex-direction: column; align-items: stretch; }
+    .study-streak-days { justify-content: space-between; }
+    .study-streak-reward { align-items: flex-start; min-width: 0; }
+    .study-streak-reward__hint { text-align: left; }
+  }
+  @media (max-width: 600px) {
+    .study-quest-grid { grid-template-columns: 1fr; }
   }
 </style>
+{% macro dm_ico(size=16) %}<svg style="display:inline-block;vertical-align:-0.16em;flex-shrink:0;" width="{{ size }}" height="{{ size }}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg>{% endmacro %}
 {% set mistakesUrl = url('dtoj_study_mistakes') %}
 {% set overviewUrl = url('dtoj_study') %}
 {% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
@@ -292,7 +1018,8 @@
 {% set _hwUrl = (shell.learningUrls and shell.learningUrls.homework) or (url('training_main') ~ '?view=homework') %}
 {% set _masteryPct = ((stats.masteredCount or 0) * 100 / totalAct) | round(0) if totalAct > 0 else 100 %}
 
-{# 1. 个人装扮与战绩大名片卡 #}
+{# 1. 首屏顶部：2:1 非对称 Bento 并排网格（左：装扮大名片，右：每日打卡） #}
+<section class="study-bento-top" aria-label="个人名片与每日打卡">
 {% if _p %}
 <article class="study-hero-card" aria-label="个人装扮与学习战绩">
   <div class="study-hero-card__top">
@@ -370,7 +1097,7 @@
     </a>
     <a class="study-hero-stat" href="{{ _diamondBase }}">
       <dt>可用紫钻</dt>
-      <dd style="color:#6d28d9;">💎 {{ _pBalance }}</dd>
+      <dd style="color:#6d28d9;display:inline-flex;align-items:center;justify-content:center;gap:5px;">{{ dm_ico(22) }}<span class="js-hero-diamond-balance">{{ _pBalance }}</span></dd>
       <span class="study-hero-stat__sub">{% if _pBadge %}本月段位积分 {{ _pBadge.seasonPoints or 0 }}{% else %}前往紫钻升级之路{% endif %}</span>
     </a>
     <a class="study-hero-stat" href="{{ mistakesUrl }}{{ shell.uidQuery }}">
@@ -391,646 +1118,325 @@
 </header>
 {% endif %}
 
-{# 2. 今日学习督促行动条：错题订正 / 课后作业 / 学习规划 #}
-<section class="study-todo-strip" aria-label="今日学习行动提醒">
-  <a class="study-todo-card{% if _pendingMistakes > 0 %} is-warn{% endif %}" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered">
-    <div class="study-todo-card__body">
-      <span class="study-todo-card__kicker">错题闭环督促</span>
-      <span class="study-todo-card__title">{% if _pendingMistakes > 0 %}有 {{ _pendingMistakes }} 道错题待订正{% else %}错题已清空，继续保持{% endif %}</span>
-      <span class="study-todo-card__sub">未掌握 {{ shell.counts.unmastered or 0 }} · 待巩固 {{ shell.counts.consolidating or 0 }} · 待验收 {{ shell.counts.pendingReview or 0 }}</span>
-    </div>
-    <span class="study-todo-card__cta">{% if _pendingMistakes > 0 %}去订正 →{% else %}错题本 →{% endif %}</span>
-  </a>
+{% if checkinData %}
+{% set _dc = dailyCheckinStatus or { checkedInToday: false, streak: 0, hasAcToday: false, baseAmount: 2, bonusAmount: 0, bonusClaimed: false, canClaimBonus: false, isGreat: false, isBad: false, checkinUrl: '/study/daily-checkin', bonusUrl: '/study/daily-checkin/fortune-bonus', ticketNo: checkinData.dayKey | replace('-', ''), stampDate: checkinData.dayKey.slice(5) | replace('-', '.') } %}
+<article
+  class="study-checkin-card"
+  id="dtoj-checkin-card"
+  aria-label="今日学习通行证"
+  data-uid="{{ checkinData.uid }}"
+  data-day="{{ checkinData.dayKey }}"
+  data-streak="{{ _dc.streak }}"
+  data-checked-in="{{ '1' if _dc.checkedInToday else '0' }}"
+  data-has-ac="{{ '1' if _dc.hasAcToday else '0' }}"
+  data-base-amount="{{ _dc.baseAmount }}"
+  data-bonus-amount="{{ _dc.bonusAmount }}"
+  data-bonus-claimed="{{ '1' if _dc.bonusClaimed else '0' }}"
+  data-is-great="{{ '1' if _dc.isGreat else '0' }}"
+  data-is-bad="{{ '1' if _dc.isBad else '0' }}"
+  data-checkin-url="{{ _dc.checkinUrl }}"
+  data-bonus-url="{{ _dc.bonusUrl }}"
+  data-stamp-date="{{ _dc.stampDate }}"
+  data-readonly="{{ '0' if shell.isSelf else '1' }}"
+>
+  <script type="application/json" id="dtoj-checkin-fortune-data">{{ checkinData.fortuneJson | safe }}</script>
+  <header class="study-checkin-card__head">
+    <h2 class="study-checkin-card__title">🎫 今日学习通行证</h2>
+    <span class="study-checkin-card__ticket-no">NO. {{ _dc.ticketNo }}</span>
+  </header>
 
-  <a class="study-todo-card{% if _pendingHw > 0 %} is-warn{% endif %}" href="{{ _hwUrl }}">
-    <div class="study-todo-card__body">
-      <span class="study-todo-card__kicker">课后作业提醒</span>
-      <span class="study-todo-card__title">{% if _pendingHw > 0 %}有 {{ _pendingHw }} 份课后作业待完成{% else %}暂无未认领课后作业{% endif %}</span>
-      <span class="study-todo-card__sub">按时完成课堂配套作业与复习题单</span>
+  <div class="study-checkin-before" id="dtoj-checkin-before"{% if _dc.checkedInToday %} hidden{% endif %}>
+    <p class="study-checkin-welcome">{{ checkinData.welcomeText }}<span class="is-name">{{ checkinData.who }}</span></p>
+    <div class="study-checkin-date">
+      <span class="study-checkin-date__side">{{ checkinData.calendar.monthLong }}</span>
+      <span class="study-checkin-date__day">{{ checkinData.calendar.day }}</span>
+      <span class="study-checkin-date__side">{{ checkinData.calendar.weekday }}</span>
     </div>
-    <span class="study-todo-card__cta">{% if _pendingHw > 0 %}去写作业 →{% else %}看作业 →{% endif %}</span>
-  </a>
-
-  {% if planSummary and planSummary.plan %}
-  {% set _qpPct = (planSummary.quotaProgress and planSummary.quotaProgress.overallPct) or 0 %}
-  <a class="study-todo-card is-active-goal" href="{{ url('dtoj_study_analytics') }}{{ uidAmp }}planId={{ planSummary.plan.id }}">
-    <div class="study-todo-card__body">
-      <span class="study-todo-card__kicker">按学习规划刷题</span>
-      <span class="study-todo-card__title">{{ planSummary.plan.badgeText }} · 本周 {{ _qpPct }}%</span>
-      <span class="study-todo-card__sub">考纲覆盖 {{ planSummary.syllabusCoveragePct or 0 }}%{% if (planSummary.hotspotGapCount or 0) > 0 %} · 高频缺口 {{ planSummary.hotspotGapCount }} 章{% endif %}</span>
-    </div>
-    <span class="study-todo-card__cta">去刷题 →</span>
-  </a>
-  {% else %}
-  <a class="study-todo-card is-active-goal" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
-    <div class="study-todo-card__body">
-      <span class="study-todo-card__kicker">按学习规划刷题</span>
-      <span class="study-todo-card__title">制定目标考级与刷题计划</span>
-      <span class="study-todo-card__sub">设定 GESP / CSP 目标，解锁考纲薄弱点追踪</span>
-    </div>
-    <span class="study-todo-card__cta">去规划 →</span>
-  </a>
-  {% endif %}
-</section>
-
-{# 当前备考规划横幅 #}
-{% if planSummary and planSummary.plan %}
-{% set curPlan = planSummary.plan %}
-{% set curQp = planSummary.quotaProgress %}
-{% set qpOverall = (curQp and curQp.overallPct) or 0 %}
-{% set qpBarW = 100 if qpOverall > 100 else (0 if qpOverall < 0 else qpOverall) %}
-<section class="study-plan-banner" aria-label="当前备考规划">
-  <div class="study-plan-banner__main">
-    {% if allActivePlans.length >= 2 %}
-    <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; margin-bottom:6px;">
-      <span style="font-size:11.5px; font-weight:700; color:var(--study-muted);">并行目标切换：</span>
-      {% for p in allActivePlans %}
-      <a
-        class="study-sub-pill{% if p.id == curPlan.id %} is-current{% endif %}"
-        style="padding:2px 9px; font-size:11.5px;"
-        href="{{ overviewUrl }}{{ uidAmp }}planId={{ p.id }}&scope={{ curOverviewScope }}"
-      >
-        {% if p.isPrimary %}★ {% endif %}{{ p.badgeText }}
-      </a>
-      {% endfor %}
-    </div>
-    {% endif %}
-    <div class="study-plan-banner__top">
-      <span class="study-plan-banner__eyebrow">当前备考规划</span>
-      <span class="study-badge study-badge--accent">{{ curPlan.badgeText }}</span>
-      <span class="study-badge study-badge--neutral">{{ curPlan.configuredByRoleLabel or ('教师规划' if curPlan.configuredByRole == 'teacher' else '自主规划') }}</span>
-      {% if curPlan.daysRemaining is number %}
-        {% if curPlan.daysRemaining >= 0 %}
-        <span class="study-countdown-pill{% if curPlan.daysRemaining <= 14 %} study-countdown-pill--urgent{% endif %}">距考试 {{ curPlan.daysRemaining }} 天</span>
-        {% else %}
-        <span class="study-countdown-pill study-countdown-pill--past">已过目标日</span>
+    <ul class="study-checkin-events">
+      {% for ev in checkinData.events %}
+        {% if loop.index0 < 2 %}
+        <li>距 {{ ev.label }} 还剩 <b>{{ ev.days }}</b> 天</li>
         {% endif %}
+      {% endfor %}
+      {% if not checkinData.events or not checkinData.events.length %}
+      <li class="is-muted">{{ checkinData.emptyEventsText }}</li>
       {% endif %}
-      <span class="study-chip study-chip--folder">考纲覆盖 {{ planSummary.syllabusCoveragePct or 0 }}%</span>
-      {% if (planSummary.hotspotGapCount or 0) > 0 %}
-      <span class="study-chip study-chip--relapse">高频缺口 {{ planSummary.hotspotGapCount }} 章</span>
-      {% endif %}
-    </div>
-
-    {% if curQp %}
-    <div class="study-plan-banner__progress">
-      <span>本周计划 <strong style="color:var(--study-ink);">{{ qpOverall }}%</strong></span>
-      <div class="study-progress-track study-plan-banner__bar" aria-hidden="true">
-        <div class="study-progress-fill{% if qpOverall >= 100 %} study-progress-fill--mastered{% endif %}" style="width: {{ qpBarW }}%;"></div>
-      </div>
-      <span>编程 {{ curQp.codeDone or 0 }}/{{ curQp.codeTarget or 0 }}</span>
-      <span>·</span>
-      <span>理论 {{ curQp.theoryDone or 0 }}/{{ curQp.theoryTarget or 0 }}</span>
-      <span>·</span>
-      <span>复盘 {{ curQp.reviewDone or 0 }}/{{ curQp.reviewTarget or 0 }}</span>
-    </div>
-    {% endif %}
-  </div>
-
-  <div class="study-plan-banner__actions">
-    <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_analytics') }}{{ uidAmp }}planId={{ curPlan.id }}">查看考纲与训练方向</a>
-    <a class="study-btn study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ uidAmp }}planId={{ curPlan.id }}">调整规划</a>
-  </div>
-</section>
-
-{# 统计口径统一切换条：当前目标 vs 全部生效目标 vs 全部错题 #}
-{% if hasActivePlan %}
-<section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px;" aria-label="统计口径切换">
-  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">下方学情统计口径：</span>
-    <div class="study-segmented" role="tablist" aria-label="切换统计范围">
-      <a
-        class="study-seg__btn{% if curOverviewScope == 'plan' %} is-active{% endif %}"
-        href="{{ overviewUrl }}{{ uidAmp }}scope=plan{{ planIdParam }}"
-        role="tab"
-        aria-selected="{{ 'true' if curOverviewScope == 'plan' else 'false' }}"
-      >
-        当前目标 · {{ curPlan.badgeText }} ({{ planScopedCount or 0 }})
-      </a>
-      {% if allActivePlans.length >= 2 %}
-      <a
-        class="study-seg__btn{% if curOverviewScope == 'all_plans' %} is-active{% endif %}"
-        href="{{ overviewUrl }}{{ uidAmp }}scope=all_plans{{ planIdParam }}"
-        role="tab"
-        aria-selected="{{ 'true' if curOverviewScope == 'all_plans' else 'false' }}"
-      >
-        全部生效目标 ({{ allPlansScopedCount or 0 }})
-      </a>
-      {% endif %}
-      <a
-        class="study-seg__btn{% if curOverviewScope == 'all' %} is-active{% endif %}"
-        href="{{ overviewUrl }}{{ uidAmp }}scope=all{{ planIdParam }}"
-        role="tab"
-        aria-selected="{{ 'true' if curOverviewScope == 'all' else 'false' }}"
-      >
-        全部错题 ({{ allActiveCount or 0 }})
-      </a>
-    </div>
-  </div>
-  <span class="study-card__sub">
-    {% if curOverviewScope == 'plan' %}
-      已按已关联路线图题池与目标考级自动聚焦，不混入其他级别历史错题
-    {% elif curOverviewScope == 'all_plans' %}
-      汇总当前全部 {{ allActivePlans.length }} 个并行生效目标范围内的错题统计
+    </ul>
+    {% if shell.isSelf %}
+    <button type="button" class="study-checkin-go" id="dtoj-checkin-go">✨ 点击签到领紫钻</button>
+    <p class="study-checkin-err" id="dtoj-checkin-err" hidden></p>
     {% else %}
-      当前展示该生历史全部未归档错题统计
+    <button type="button" class="study-checkin-go" disabled>仅学生本人可签到</button>
     {% endif %}
-  </span>
+    <p class="study-checkin-streak">{% if _dc.streak > 0 %}已连续签到 {{ _dc.streak }} 天{% else %}今日签到即刻开启连续记录{% endif %}</p>
+  </div>
+
+  <div class="study-checkin-after{% if not _dc.checkedInToday %} is-hidden{% endif %}" id="dtoj-checkin-after"{% if not _dc.checkedInToday %} hidden{% endif %}>
+    <div class="study-ticket-stamp" id="dtoj-ticket-stamp" aria-hidden="true">
+      <span class="study-ticket-stamp__top">已签</span>
+      <span class="study-ticket-stamp__date">{{ _dc.stampDate }}</span>
+    </div>
+    <p class="study-checkin-fortune-title"><span class="is-name">{{ checkinData.who }}</span>{{ checkinData.fortuneSuffix }}</p>
+    <p class="study-checkin-level" id="dtoj-checkin-level"></p>
+    <div class="study-checkin-fortune-box">
+      <p class="study-checkin-advice" id="dtoj-checkin-advice"></p>
+      <ul class="study-checkin-taboos" id="dtoj-checkin-taboos"></ul>
+    </div>
+    <div class="study-ticket-tear" aria-hidden="true"><span class="study-ticket-tear__line"></span></div>
+    <div class="study-ticket-reward" id="dtoj-ticket-reward"></div>
+    <p class="study-checkin-err" id="dtoj-ticket-bonus-err" hidden></p>
+    <p class="study-checkin-streak" id="dtoj-checkin-streak"></p>
+  </div>
+</article>
+{% endif %}
 </section>
 
-{% if (curOverviewScope == 'plan' and (planScopedCount or 0) == 0 and (allActiveCount or 0) > 0) or (curOverviewScope == 'all_plans' and (allPlansScopedCount or 0) == 0 and (allActiveCount or 0) > 0) %}
-<div class="study-flash" style="background:#f4f8fc; border-color:#cfe0ed; color:var(--study-accent-deep); display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
-  <span>当前所选规划范围内暂无错题记录，历史错题本共有 <strong>{{ allActiveCount }}</strong> 道活跃错题。</span>
-  <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ overviewUrl }}{{ uidAmp }}scope=all{{ planIdParam }}">切换到全部错题 →</a>
-</div>
-{% endif %}
-{% endif %}
-{% else %}
-<section class="study-plan-banner study-plan-banner--empty" aria-label="配置学习规划引导">
-  <div class="study-plan-banner__prompt">
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2f5d82" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;" aria-hidden="true">
-      <rect x="3" y="4" width="18" height="18" rx="2"></rect>
-      <path d="M16 2v4M8 2v4M3 10h18"></path>
-    </svg>
-    <span>尚未配置个人考级 / 竞赛学习规划 — 设定目标后可自动解锁考纲覆盖矩阵与每周训练方向</span>
-  </div>
-  <div class="study-plan-banner__actions">
-    <a class="study-btn study-btn--primary study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">立即配置规划</a>
-  </div>
-</section>
-{% endif %}
+{# 2. 首屏中段第 1 条（通栏）：本周学习节奏与连胜（周达标 + 错题补签盾 + 紫钻领奖） #}
+{% if weeklyStreak %}
+<section class="study-streak-card" id="study-streak-section" aria-label="本周学习节奏与连胜">
+  <div class="study-streak-card__main">
+    <div class="study-streak-card__left">
+      <div class="study-streak-info">
+        <div class="study-streak-info__head">
+          <h2 class="study-streak-info__title">本周学习节奏与连胜</h2>
+          <span class="study-streak-pill{% if weeklyStreak.currentWeekQualified %} is-done{% endif %}">
+            本周 {{ weeklyStreak.displayDays }} / {{ weeklyStreak.targetDays }} 天
+          </span>
+          {% if weeklyStreak.currentStreak > 0 %}
+          <span class="study-streak-pill is-done">已连胜 {{ weeklyStreak.currentStreak }} 周</span>
+          {% endif %}
+          {% if weeklyStreak.shieldTriggered %}
+          <span class="study-streak-pill is-shield" title="本周活跃 2 天且完成 {{ weeklyStreak.weekMistakeFixCount }} 道错题订正，补签盾已自动补齐第 3 天">
+            🛡️ 补签盾已守护
+          </span>
+          {% endif %}
+        </div>
+        <p class="study-streak-info__sub">
+          {% if weeklyStreak.currentWeekQualified %}
+            {% if weeklyStreak.shieldTriggered %}
+              本周活跃 {{ weeklyStreak.activeDays }} 天 + 错题订正 {{ weeklyStreak.weekMistakeFixCount }} 道，补签盾已保住连胜！
+            {% else %}
+              本周已达成学习节奏目标（≥ 3 个活跃日），继续保持！
+            {% endif %}
+          {% else %}
+            每天至少 1 次 AC 或 1 次错题订正计为活跃日，本周还差 {{ weeklyStreak.daysRemaining }} 天达标
+          {% endif %}
+        </p>
+      </div>
+    </div>
 
-{# 语言分轨快速筛选条 #}
-{% if languageFilterOptions and languageFilterOptions.length %}
-<section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:8px 14px;" aria-label="按语言分轨筛选概览">
-  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">语言分轨：</span>
-    <div class="study-segmented" role="tablist" aria-label="切换错题语言分轨">
-      {% for opt in languageFilterOptions %}
-      {% set oVal = opt.value if opt.value is defined else (opt.key or '') %}
-      <a
-        class="study-seg__btn{% if curSelectedLang == oVal %} is-active{% endif %}"
-        href="{{ overviewUrl }}{{ uidAmp }}scope={{ curOverviewScope }}{{ planIdParam }}{% if oVal %}&lang={{ oVal }}{% endif %}"
-        role="tab"
-        aria-selected="{{ 'true' if curSelectedLang == oVal else 'false' }}"
-      >
-        {{ opt.label }}{% if opt.count is defined %} ({{ opt.count }}){% endif %}
-      </a>
+    <div class="study-streak-days" role="list" aria-label="周一到周日学习打卡状态">
+      {% for d in weeklyStreak.days %}
+      {% set dayTitle = d.weekdayLabel ~ ' (' ~ d.dayKey ~ ')：' ~ (
+        '已活跃（AC ' ~ d.acCount ~ ' 次 / 订正 ' ~ d.mistakeFixCount ~ ' 次）' if d.status == 'active'
+        else ('错题补签盾保护' if d.status == 'shield'
+        else ('未打卡' if d.status == 'missed' else '待到来'))
+      ) %}
+      <div class="study-streak-day is-{{ d.status }}{% if d.isToday %} is-today{% endif %}" role="listitem" title="{{ dayTitle }}">
+        <span class="study-streak-day__dot" aria-hidden="true">
+          {% if d.status == 'active' %}✓{% elif d.status == 'shield' %}🛡{% elif d.isToday %}今{% else %}·{% endif %}
+        </span>
+        <span class="study-streak-day__lbl">{{ d.shortLabel }}</span>
+      </div>
       {% endfor %}
     </div>
+
+    <div class="study-streak-reward">
+      {% if shell.isSelf %}
+        {% if weeklyStreak.rewardClaimed %}
+        <button type="button" class="study-streak-claim-btn is-claimed" disabled>
+          ✓ 本周已领取{% if weeklyStreak.rewardAmount %} +{{ weeklyStreak.rewardAmount }} 紫钻{% endif %}
+        </button>
+        {% elif weeklyStreak.canClaimReward %}
+        <button
+          type="button"
+          class="study-streak-claim-btn js-claim-weekly-streak"
+          data-claim-url="{{ weeklyStreakClaimUrl or (overviewUrl ~ '/weekly-streak/claim') }}"
+          data-amount="{{ weeklyStreak.rewardAmount }}"
+        >
+          {{ dm_ico(15) }} 领取 +{{ weeklyStreak.rewardAmount }} 紫钻
+        </button>
+        {% else %}
+        <button type="button" class="study-streak-claim-btn is-locked" disabled>
+          {{ dm_ico(15) }} 达标领 +{{ weeklyStreak.potentialRewardAmount }} 紫钻
+        </button>
+        {% endif %}
+        <span class="study-streak-reward__status js-weekly-streak-status" aria-live="polite"></span>
+      {% else %}
+        <span class="study-streak-pill{% if weeklyStreak.rewardClaimed %} is-done{% endif %}">
+          {% if weeklyStreak.rewardClaimed %}
+            ✓ 本周已领取 +{{ weeklyStreak.rewardAmount }} 紫钻
+          {% elif weeklyStreak.currentWeekQualified %}
+            {{ dm_ico(14) }} 待学生领取 +{{ weeklyStreak.rewardAmount }} 紫钻
+          {% else %}
+            {{ dm_ico(14) }} 本周达标可领 +{{ weeklyStreak.potentialRewardAmount }} 紫钻
+          {% endif %}
+        </span>
+      {% endif %}
+      <span class="study-streak-reward__hint">阶梯：1周+10 · 2~3周+20 · 4~7周+40 · 8周+60</span>
+    </div>
   </div>
-  {% if curSelectedLang %}
-  <a class="study-btn study-btn--sm" href="{{ mistakesUrl }}{{ uidAmp }}lang={{ curSelectedLang }}">查看该语言错题 →</a>
+
+  {% if weeklyStreak.shieldNeededMistakes > 0 %}
+  <div class="study-streak-shield-tip" role="status">
+    <span>🛡️ 本周已活跃 2 天，<strong>再订正 {{ weeklyStreak.shieldNeededMistakes }} 道错题即可触发补签盾保住连胜</strong>（本周已订正 {{ weeklyStreak.weekMistakeFixCount }} / 2 道）。</span>
+    <a class="study-streak-shield-tip__link" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered">前往错题本订正 →</a>
+  </div>
   {% endif %}
 </section>
 {% endif %}
 
-{# 4 个核心 KPI 卡片 #}
-<section class="study-kpi-grid" aria-label="错题核心指标">
-  <article class="study-kpi study-kpi--unmastered">
-    <span class="study-kpi__label">待攻克错题（未掌握）</span>
-    <div class="study-kpi__value">{{ stats.unmasteredCount or 0 }}</div>
-    <div class="study-kpi__foot">
-      <span>本周新增 {{ stats.weekNewCount or 0 }}</span>
-      {% set newDelta = stats.weekNewDelta or 0 %}
-      {% if newDelta > 0 %}
-      <span class="study-delta-pill study-delta-pill--up-bad">↑ +{{ newDelta }} 较上周</span>
-      {% elif newDelta < 0 %}
-      <span class="study-delta-pill study-delta-pill--down-good">↓ {{ newDelta }} 较上周</span>
+{# 3. 首屏中段第 2 条（通栏）：本周闯关主线（4 列横向闯关卡片，前后端共用 weeklyQuests 口径） #}
+{% set _q1 = weeklyQuests.homework if weeklyQuests else { done: (_pendingHw == 0), hasActiveHomeworks: (_pendingHw > 0), completionPct: (100 if _pendingHw == 0 else 0), doneItems: 0, totalItems: 0, targetPct: 60 } %}
+{% set _q2 = weeklyQuests.streak if weeklyQuests else { done: (weeklyStreak and weeklyStreak.currentWeekQualified) } %}
+{% set _q3 = weeklyQuests.quota if weeklyQuests else { done: false, hasPlan: false, codeDone: 0, codeTarget: 0, theoryDone: 0, theoryTarget: 0, reviewDone: 0, reviewTarget: 0 } %}
+{% set _q4 = weeklyQuests.syllabus if weeklyQuests else { done: false, hasPlan: false, currentPct: 0, beforePct: 0, growthPct: 0, targetGrowthPct: 2 } %}
+{% set _q1Done = _q1.done %}
+{% set _q2Done = _q2.done %}
+{% set _q3Done = _q3.done %}
+{% set _q4Done = _q4.done %}
+{% set _questDoneCount = weeklyQuests.completedCount if weeklyQuests else ((1 if _q1Done else 0) + (1 if _q2Done else 0) + (1 if _q3Done else 0) + (1 if _q4Done else 0)) %}
+{% set _questReward = (weeklyQuests and weeklyQuests.reward) or weeklyQuestReward or { amount: 50, allCleared: (_questDoneCount == 4), claimed: false, canClaim: (_questDoneCount == 4), claimUrl: (overviewUrl ~ '/weekly-quest/claim') } %}
+<section class="study-quest-panel" aria-label="本周闯关主线">
+  <div class="study-quest-panel__head">
+    <div class="study-quest-panel__title-wrap">
+      <h2 class="study-quest-panel__title">🗺️ 本周闯关主线</h2>
+      <span class="study-quest-panel__progress{% if _questDoneCount == 4 %} is-all-done{% endif %}">已完成 {{ _questDoneCount }} / 4 关</span>
+      {% if _questDoneCount == 4 %}
+        {% if shell.isSelf %}
+          {% if _questReward.claimed %}
+          <span class="study-quest-bonus-pill is-claimed">✓ 全通已领 +{{ _questReward.amount }} 紫钻</span>
+          {% else %}
+          <button
+            type="button"
+            class="study-quest-claim-btn js-claim-weekly-quest"
+            data-claim-url="{{ _questReward.claimUrl }}"
+            data-amount="{{ _questReward.amount }}"
+          >
+            🎁 全通领 +{{ _questReward.amount }} 紫钻
+          </button>
+          <span class="study-quest-claim-msg js-weekly-quest-status" aria-live="polite"></span>
+          {% endif %}
+        {% else %}
+          <span class="study-quest-bonus-pill{% if _questReward.claimed %} is-claimed{% endif %}">
+            {% if _questReward.claimed %}✓ 全通已领 +{{ _questReward.amount }} 紫钻{% else %}🎁 待学生领 +{{ _questReward.amount }} 紫钻{% endif %}
+          </span>
+        {% endif %}
       {% else %}
-      <span class="study-delta-pill">较上周持平</span>
+        <span class="study-quest-bonus-pill">🎁 4 关全通额外 +{{ _questReward.amount }} 紫钻</span>
       {% endif %}
     </div>
-  </article>
-
-  <article class="study-kpi study-kpi--progress">
-    <span class="study-kpi__label">待巩固 / 待验收</span>
-    <div class="study-kpi__split">
-      <span class="study-kpi__split-num study-kpi__split-num--amber">{{ stats.consolidatingCount or 0 }}</span>
-      <span class="study-kpi__split-sep">/</span>
-      <span class="study-kpi__split-num study-kpi__split-num--indigo">{{ stats.pendingReviewCount or 0 }}</span>
-    </div>
-    <div class="study-kpi__foot">
-      <span><i class="study-kpi__dot study-kpi__dot--amber"></i> {{ stats.consolidatingCount or 0 }} 待巩固</span>
-      <span>·</span>
-      <span><i class="study-kpi__dot study-kpi__dot--indigo"></i> {{ stats.pendingReviewCount or 0 }} 待验收</span>
-    </div>
-  </article>
-
-  <article class="study-kpi study-kpi--mastered">
-    <span class="study-kpi__label">已掌握错题</span>
-    <div class="study-kpi__value">{{ stats.masteredCount or 0 }}</div>
-    <div class="study-kpi__foot">
-      <span>本周新增掌握 {{ stats.weekMasteredCount or 0 }}</span>
-      {% set mDelta = stats.weekMasteredDelta or 0 %}
-      {% if mDelta > 0 %}
-      <span class="study-delta-pill study-delta-pill--up-good">↑ +{{ mDelta }} 较上周</span>
-      {% elif mDelta < 0 %}
-      <span class="study-delta-pill">↓ {{ mDelta }} 较上周</span>
+    <div class="study-quest-panel__right">
+      {% if planSummary and planSummary.plan %}
+      <span class="study-badge study-badge--accent">{{ planSummary.plan.badgeText }}</span>
+      <span class="study-chip study-chip--folder">考纲覆盖 {{ planSummary.syllabusCoveragePct or 0 }}%</span>
+      <a class="study-btn study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ uidAmp }}planId={{ planSummary.plan.id }}">调整规划</a>
       {% else %}
-      <span class="study-delta-pill">较上周持平</span>
+      <a class="study-btn study-btn--sm" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">制定备考规划</a>
       {% endif %}
     </div>
-  </article>
+  </div>
 
-  <article class="study-kpi study-kpi--rate">
-    <span class="study-kpi__label">错题掌握率</span>
-    <div class="study-kpi__value">{{ stats.masteryRate or 0 }}%</div>
-    <div class="study-progress-track" aria-hidden="true">
-      <div class="study-progress-fill study-progress-fill--mastered" style="width: {{ stats.masteryRate or 0 }}%;"></div>
-    </div>
-    <div class="study-kpi__foot">
-      <span>复习推进率 {{ stats.reviewProgressRate or 0 }}%</span>
-      <span>·</span>
-      <span>活跃错题 {{ totalAct }} 道</span>
-    </div>
-  </article>
-</section>
+  <div class="study-quest-grid">
+    {# 第 1 关：完成本周课后作业（完成度 >= 60%） #}
+    <a class="study-quest-card {% if _q1Done %}is-done{% else %}is-active{% endif %}" href="{{ _hwUrl }}">
+      <div class="study-quest-card__top">
+        <span class="study-quest-card__stage">第 1 关</span>
+        <span class="study-quest-card__state {% if _q1Done %}is-done{% else %}is-doing{% endif %}">{% if _q1Done %}✓ 已通关{% else %}🔥 进行中{% endif %}</span>
+      </div>
+      <div class="study-quest-card__body">
+        <span class="study-quest-card__title">完成本周课后作业</span>
+        <span class="study-quest-card__desc">
+          {% if not _q1.hasActiveHomeworks %}
+            暂无进行中课后作业
+          {% else %}
+            当前完成 {{ _q1.completionPct }}%（{{ _q1.doneItems }}/{{ _q1.totalItems }} 题）· 达标线 {{ _q1.targetPct }}%
+          {% endif %}
+        </span>
+      </div>
+      <span class="study-quest-card__cta">{% if _q1Done %}查看作业 →{% else %}去写作业 →{% endif %}</span>
+    </a>
 
-{# 2x2 学情分析图表区 #}
-{% macro render_bar_panel(panelKey, bars, emptyMsg, isActive, mistakesUrl, uidAmp) %}
-<div class="study-chart-panel{% if isActive %} is-active{% endif %}" data-dim-panel="{{ panelKey }}">
-  {% if bars and bars.length %}
-  <div class="study-bar-list">
-    {% for bar in bars %}
-    {% set unmPct = ((bar.unmastered / bar.count) * bar.percent) if bar.count > 0 else 0 %}
-    <a class="study-bar-row" href="{{ mistakesUrl }}{{ uidAmp }}{{ bar.filterParam }}={{ bar.filterValue | urlencode }}" title="点击筛选「{{ bar.label }}」（共 {{ bar.count }} 题，未掌握 {{ bar.unmastered }} 题）">
-      <span class="study-bar-row__label">{{ bar.label }}</span>
-      <span class="study-bar-row__track">
-        <span class="study-bar-row__fill" style="width: {{ bar.percent }}%;"></span>
-        {% if bar.unmastered > 0 %}
-        <span class="study-bar-row__fill study-bar-row__fill--unmastered" style="width: {{ unmPct | round(1) }}%;"></span>
+    {# 第 2 关：达成 3 天节奏领紫钻 #}
+    {% set _q2Href = _diamondBase if (_q2Done and weeklyStreak and weeklyStreak.rewardClaimed) else '#study-streak-section' %}
+    <a class="study-quest-card {% if _q2Done %}is-done{% else %}is-active{% endif %}" href="{{ _q2Href }}">
+      <div class="study-quest-card__top">
+        <span class="study-quest-card__stage">第 2 关</span>
+        <span class="study-quest-card__state {% if _q2Done %}is-done{% else %}is-doing{% endif %}">{% if _q2Done %}✓ 已通关{% else %}🔥 进行中{% endif %}</span>
+      </div>
+      <div class="study-quest-card__body">
+        <span class="study-quest-card__title">达成 3 天节奏领紫钻</span>
+        <span class="study-quest-card__desc">
+          {% if weeklyStreak %}
+            {% if weeklyStreak.currentWeekQualified %}
+              {% if weeklyStreak.rewardClaimed %}本周已领 +{{ weeklyStreak.rewardAmount }} 紫钻，连胜 {{ weeklyStreak.currentStreak }} 周{% else %}已达标！上方一键领取 +{{ weeklyStreak.rewardAmount }} 紫钻{% endif %}
+            {% elif weeklyStreak.shieldNeededMistakes > 0 %}
+              已活跃 2 天，再订正 {{ weeklyStreak.shieldNeededMistakes }} 道错题可触发补签盾
+            {% else %}
+              本周已活跃 {{ weeklyStreak.displayDays }} / 3 天，还差 {{ weeklyStreak.daysRemaining }} 天达标
+            {% endif %}
+          {% else %}
+            每周活跃 ≥ 3 天即可保持连胜并领紫钻
+          {% endif %}
+        </span>
+      </div>
+      <span class="study-quest-card__cta">
+        {% if not _q2Done %}
+          查看节奏 →
+        {% elif weeklyStreak and not weeklyStreak.rewardClaimed %}
+          去领 +{{ weeklyStreak.rewardAmount }} 紫钻 →
+        {% else %}
+          紫钻中心 →
         {% endif %}
       </span>
-      <span class="study-bar-row__val">{{ bar.count }} <small>({{ bar.percent }}%)</small></span>
     </a>
-    {% endfor %}
-  </div>
-  <div class="study-bar-legend">
-    <span><i class="study-legend-swatch" style="background: #c94a38;"></i>未掌握占比</span>
-    <span><i class="study-legend-swatch" style="background: #6a94b5;"></i>其余状态</span>
-    <span style="margin-left: auto;">点击任一条目可直达筛选</span>
-  </div>
-  {% else %}
-  <div class="study-empty study-empty--compact">
-    <p class="study-empty__desc">{{ emptyMsg }}</p>
-  </div>
-  {% endif %}
-</div>
-{% endmacro %}
 
-<section class="study-analytics-grid" aria-label="错题多维分析">
-  {# Card A: 多维错题分布 #}
-  <article class="study-card">
-    <div class="study-card__head">
-      <h2 class="study-card__title">多维错题分布</h2>
-      <div class="study-pill-tabs" role="tablist" aria-label="切换统计维度">
-        <button type="button" class="study-pill-tab is-active js-dim-tab" data-dim="family" role="tab" aria-selected="true">知识点族</button>
-        <button type="button" class="study-pill-tab js-dim-tab" data-dim="reason" role="tab" aria-selected="false">错因标签</button>
-        <button type="button" class="study-pill-tab js-dim-tab" data-dim="kind" role="tab" aria-selected="false">题型</button>
-        <button type="button" class="study-pill-tab js-dim-tab" data-dim="gesp" role="tab" aria-selected="false">考级级别</button>
+    {# 第 3 关：完成每周训练配额 #}
+    <a class="study-quest-card {% if _q3Done %}is-done{% else %}is-active{% endif %}" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
+      <div class="study-quest-card__top">
+        <span class="study-quest-card__stage">第 3 关</span>
+        <span class="study-quest-card__state {% if _q3Done %}is-done{% else %}is-doing{% endif %}">{% if _q3Done %}✓ 已通关{% else %}🔥 进行中{% endif %}</span>
       </div>
-    </div>
-    {{ render_bar_panel('family', stats.byFamily, '暂无知识点分布数据，产生错题后将自动按考点汇总。', true, mistakesUrl, uidAmp) }}
-    {{ render_bar_panel('reason', stats.byReason, '尚未标注错因标签，在错题详情页勾选错因后即可查看错因分布。', false, mistakesUrl, uidAmp) }}
-    {{ render_bar_panel('kind', stats.byKind, '暂无题型分布数据。', false, mistakesUrl, uidAmp) }}
-    {{ render_bar_panel('gesp', stats.byGespLevel, '暂无带考级标签的错题记录。', false, mistakesUrl, uidAmp) }}
-  </article>
+      <div class="study-quest-card__body">
+        <span class="study-quest-card__title">完成每周训练配额</span>
+        <span class="study-quest-card__desc">
+          {% if _q3.hasPlan %}
+            编程 {{ _q3.codeDone }}/{{ _q3.codeTarget }} · 理论 {{ _q3.theoryDone }}/{{ _q3.theoryTarget }} · 错题 {{ _q3.reviewDone }}/{{ _q3.reviewTarget }}
+          {% else %}
+            制定学习规划后解锁每周配额
+          {% endif %}
+        </span>
+      </div>
+      <span class="study-quest-card__cta">{% if _q3.hasPlan %}{% if _q3Done %}查看规划 →{% else %}去完成配额 →{% endif %}{% else %}制定规划 →{% endif %}</span>
+    </a>
 
-  {# Card B: 掌握闭环分布（纯内联 SVG 环形图） #}
-  <article class="study-card">
-    <div class="study-card__head">
-      <h2 class="study-card__title">掌握闭环分布</h2>
-      <span class="study-card__sub">共 {{ totalAct }} 题</span>
-    </div>
-    {% set circ = 402.12 %}
-    {% set cntU = stats.unmasteredCount or 0 %}
-    {% set cntC = stats.consolidatingCount or 0 %}
-    {% set cntP = stats.pendingReviewCount or 0 %}
-    {% set cntM = stats.masteredCount or 0 %}
-    <div class="study-donut-wrap">
-      <svg class="study-donut-svg" viewBox="0 0 180 180" role="img" aria-label="错题掌握状态分布环形图，掌握率 {{ stats.masteryRate or 0 }}%">
-        <circle cx="90" cy="90" r="64" fill="none" stroke="#ebf0f5" stroke-width="18"></circle>
-        {% if totalAct > 0 %}
-          {% set lenM = (cntM / totalAct) * circ %}
-          {% set lenP = (cntP / totalAct) * circ %}
-          {% set lenC = (cntC / totalAct) * circ %}
-          {% set lenU = (cntU / totalAct) * circ %}
-          {% if cntM > 0 %}
-          <circle cx="90" cy="90" r="64" fill="none" stroke="#1b7a4c" stroke-width="18"
-            stroke-dasharray="{{ lenM | round(2) }} {{ circ }}" stroke-dashoffset="0"
-            transform="rotate(-90 90 90)"></circle>
-          {% endif %}
-          {% if cntP > 0 %}
-          <circle cx="90" cy="90" r="64" fill="none" stroke="#3f51b5" stroke-width="18"
-            stroke-dasharray="{{ lenP | round(2) }} {{ circ }}" stroke-dashoffset="-{{ lenM | round(2) }}"
-            transform="rotate(-90 90 90)"></circle>
-          {% endif %}
-          {% if cntC > 0 %}
-          <circle cx="90" cy="90" r="64" fill="none" stroke="#b86e00" stroke-width="18"
-            stroke-dasharray="{{ lenC | round(2) }} {{ circ }}" stroke-dashoffset="-{{ (lenM + lenP) | round(2) }}"
-            transform="rotate(-90 90 90)"></circle>
-          {% endif %}
-          {% if cntU > 0 %}
-          <circle cx="90" cy="90" r="64" fill="none" stroke="#c94a38" stroke-width="18"
-            stroke-dasharray="{{ lenU | round(2) }} {{ circ }}" stroke-dashoffset="-{{ (lenM + lenP + lenC) | round(2) }}"
-            transform="rotate(-90 90 90)"></circle>
-          {% endif %}
-        {% endif %}
-        <text x="90" y="86" text-anchor="middle" fill="#1c2833" font-size="24" font-weight="800">{{ stats.masteryRate or 0 }}%</text>
-        <text x="90" y="106" text-anchor="middle" fill="#526375" font-size="12" font-weight="600">已掌握</text>
-      </svg>
-
-      <div class="study-donut-legend">
-        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered">
-          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#c94a38;"></i>未掌握</span>
-          <span class="study-donut-row__right">{{ cntU }}<small>{% if totalAct > 0 %}{{ ((cntU / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
-        </a>
-        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=consolidating">
-          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#b86e00;"></i>待巩固</span>
-          <span class="study-donut-row__right">{{ cntC }}<small>{% if totalAct > 0 %}{{ ((cntC / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
-        </a>
-        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=pending_review">
-          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#3f51b5;"></i>待验收</span>
-          <span class="study-donut-row__right">{{ cntP }}<small>{% if totalAct > 0 %}{{ ((cntP / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
-        </a>
-        <a class="study-donut-row" href="{{ mistakesUrl }}{{ uidAmp }}status=mastered">
-          <span class="study-donut-row__left"><i class="study-donut-row__dot" style="background:#1b7a4c;"></i>已掌握</span>
-          <span class="study-donut-row__right">{{ cntM }}<small>{% if totalAct > 0 %}{{ ((cntM / totalAct) * 100) | round }}%{% else %}0%{% endif %}</small></span>
-        </a>
+    {# 第 4 关：推进考纲覆盖增长 >= 2% #}
+    {% if _q4.hasPlan and planSummary and planSummary.plan %}
+    <a class="study-quest-card {% if _q4Done %}is-done{% else %}is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ uidAmp }}planId={{ planSummary.plan.id }}">
+      <div class="study-quest-card__top">
+        <span class="study-quest-card__stage">第 4 关</span>
+        <span class="study-quest-card__state {% if _q4Done %}is-done{% else %}is-doing{% endif %}">{% if _q4Done %}✓ 已通关{% else %}🔥 进行中{% endif %}</span>
       </div>
-    </div>
-  </article>
-
-  {# Card C: 近 4 周新增与掌握趋势（纯内联 SVG 双折线图） #}
-  <article class="study-card">
-    <div class="study-card__head">
-      <h2 class="study-card__title">近 4 周新增与掌握趋势</h2>
-      <div class="study-trend-legend">
-        <span><i class="study-legend-swatch" style="background:#c94a38;"></i>新增错题</span>
-        <span><i class="study-legend-swatch" style="background:#1b7a4c;"></i>已掌握</span>
+      <div class="study-quest-card__body">
+        <span class="study-quest-card__title">推进考纲覆盖 +{{ _q4.targetGrowthPct }}%</span>
+        <span class="study-quest-card__desc">当前覆盖 {{ _q4.currentPct }}% · 本周增长 +{{ _q4.growthPct }}%（目标 +{{ _q4.targetGrowthPct }}%）</span>
       </div>
-    </div>
-    {% if stats.weeklyTrend and stats.weeklyTrend.length %}
-    <div class="study-trend-host js-trend-host" aria-label="近四周新增与掌握趋势图">
-      <div class="js-trend-data" hidden>
-        {% for pt in stats.weeklyTrend %}
-        <span data-label="{{ pt.label }}" data-added="{{ pt.added or 0 }}" data-mastered="{{ pt.mastered or 0 }}"></span>
-        {% endfor %}
-      </div>
-    </div>
+      <span class="study-quest-card__cta">推进考纲 →</span>
+    </a>
     {% else %}
-    <div class="study-empty study-empty--compact">
-      <p class="study-empty__desc">暂无近 4 周错题趋势数据。</p>
-    </div>
+    <a class="study-quest-card is-active" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
+      <div class="study-quest-card__top">
+        <span class="study-quest-card__stage">第 4 关</span>
+        <span class="study-quest-card__state is-doing">🔥 进行中</span>
+      </div>
+      <div class="study-quest-card__body">
+        <span class="study-quest-card__title">推进考纲覆盖 +2%</span>
+        <span class="study-quest-card__desc">制定备考目标后解锁考纲覆盖追踪</span>
+      </div>
+      <span class="study-quest-card__cta">去规划 →</span>
+    </a>
     {% endif %}
-  </article>
-
-  {# Card D: 薄弱知识点 TOP 5 #}
-  <article class="study-card">
-    <div class="study-card__head">
-      <h2 class="study-card__title">薄弱知识点 TOP 5</h2>
-      <span class="study-card__sub">按未攻克占比排序</span>
-    </div>
-    {% if stats.weakTopics and stats.weakTopics.length %}
-    <div class="study-weak-list">
-      {% for topic in stats.weakTopics %}
-      <a class="study-weak-item" href="{{ mistakesUrl }}{{ uidAmp }}family={{ topic.family | urlencode }}">
-        <div class="study-weak-item__top">
-          <span class="study-weak-item__left">
-            <span class="study-rank study-rank--{{ loop.index }}">#{{ loop.index }}</span>
-            <span class="study-weak-item__name">{{ topic.label }}</span>
-          </span>
-          <span class="study-weak-item__meta">
-            未掌握 {{ topic.unmastered }} · 待巩固 {{ topic.consolidating }} / 共 {{ topic.total }} 题（<strong>{{ topic.weakRate }}%</strong>）
-          </span>
-        </div>
-        <div class="study-progress-track" aria-hidden="true">
-          <div class="study-progress-fill study-progress-fill--weak" style="width: {{ topic.weakRate }}%;"></div>
-        </div>
-      </a>
-      {% endfor %}
-    </div>
-    {% else %}
-    <div class="study-empty study-empty--compact">
-      <p class="study-empty__desc">暂无明显薄弱知识点，继续保持稳健的刷题节奏！</p>
-    </div>
-    {% endif %}
-  </article>
-</section>
-
-{# 底部：近期错题与待巩固队列 #}
-<section class="study-card" aria-label="近期错题与待巩固队列">
-  {% set queueEntries = recentEntries or [] %}
-  <div class="study-card__head">
-    <h2 class="study-card__title">
-      近期错题与待巩固队列
-      <span class="study-badge study-badge--neutral">{{ queueEntries.length if queueEntries.length else (recentMistakes or []).length }}</span>
-    </h2>
-    <a class="study-link" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看全部错题 →</a>
   </div>
-
-  {% if queueEntries.length or (recentMistakes and recentMistakes.length) %}
-  <div class="dtoj-table-scroll">
-    <table class="study-table">
-      <thead>
-        <tr>
-          <th>题型</th>
-          <th>题目与小题摘要</th>
-          <th>错因标签</th>
-          <th>知识点</th>
-          <th>状态</th>
-          <th>迁移巩固</th>
-          <th style="text-align:right;">操作</th>
-        </tr>
-      </thead>
-      <tbody>
-        {% for entry in queueEntries %}
-        {% if entry.entryType == 'paper' and entry.paper %}
-        {% set paper = entry.paper %}
-        {% set paperLangFirst = (paper.subItems and paper.subItems.length and paper.subItems[0]) or null %}
-        <tr>
-          <td>
-            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-              <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-                {% if paperLangFirst and paperLangFirst.languageLabel %}
-                <span class="study-badge study-badge--lang-{{ paperLangFirst.languageTrack }}">{{ paperLangFirst.languageLabel }}</span>
-                {% endif %}
-                <span class="study-badge study-badge--kind-objective">理论试卷</span>
-              </div>
-              <span class="study-card__sub">共错 {{ paper.totalCount }} 题</span>
-            </div>
-          </td>
-          <td style="min-width:240px;">
-            <div>
-              <a class="study-title-link" href="{{ paper.primaryDetailUrl }}">{{ paper.problemDisplayTitle }}</a>
-              {% if paper.difficultyText %}
-              <span class="study-chip" style="margin-left:4px;">{{ paper.difficultyText }}</span>
-              {% endif %}
-            </div>
-            <div class="study-sub-pills" style="margin-top:5px;">
-              {% for sub in paper.subItems %}
-                {% if loop.index0 < 8 %}
-                {% set subNo = sub.questionNumber or sub.subKey %}
-                <a class="study-sub-pill study-sub-pill--{{ sub.statusTone }}" style="padding:1px 7px; font-size:11.5px;" href="{{ sub.detailUrl }}" title="{% if subNo %}第 {{ subNo }} 小题{% else %}整卷记录{% endif %}（{{ sub.statusLabel }}）">{% if subNo %}#{{ subNo }}{% else %}整卷{% endif %}</a>
-                {% endif %}
-              {% endfor %}
-              {% if paper.subItems.length > 8 %}
-              <span class="study-card__sub">+{{ paper.subItems.length - 8 }} 题</span>
-              {% endif %}
-            </div>
-          </td>
-          <td>
-            {% if paper.errorReasons and paper.errorReasons.length %}
-            <div class="study-chips">
-              {% for r in paper.errorReasons %}
-              <span class="study-chip study-chip--reason">{{ r.shortLabel or r.label }}</span>
-              {% endfor %}
-            </div>
-            {% else %}
-            <span class="study-card__sub">待归因</span>
-            {% endif %}
-          </td>
-          <td>
-            <div class="study-chips">
-              {% for fam in (paper.tagFamilies or []) %}
-                {% if loop.index0 < 3 %}
-                <span class="study-chip">{{ fam.label }}</span>
-                {% endif %}
-              {% endfor %}
-              {% for lv in (paper.gespLevels or []) %}
-              <span class="study-chip study-chip--gesp">{{ lv }}</span>
-              {% endfor %}
-              {% if (not paper.tagFamilies or not paper.tagFamilies.length) and (not paper.gespLevels or not paper.gespLevels.length) %}
-              <span class="study-card__sub">—</span>
-              {% endif %}
-            </div>
-          </td>
-          <td>
-            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-              <span class="study-badge study-badge--{{ paper.statusTone }}">{{ paper.statusLabel }}</span>
-              <span class="study-card__sub">累计错 {{ paper.totalWrongCount }} 次</span>
-            </div>
-          </td>
-          <td>
-            <span class="study-card__sub">
-              {% if paper.unmasteredCount > 0 %}待订正 {{ paper.unmasteredCount }} 题{% else %}已订正{% endif %}
-            </span>
-          </td>
-          <td style="text-align:right; white-space:nowrap;">
-            <div style="display:inline-flex; gap:6px; align-items:center;">
-              <a class="study-btn study-btn--primary study-btn--sm" href="{{ paper.primaryDetailUrl }}">进入首道</a>
-              <a class="study-btn study-btn--sm" href="{{ paper.problemUrl }}">去原卷</a>
-            </div>
-          </td>
-        </tr>
-        {% elif entry.single %}
-        {% set item = entry.single %}
-        {% set itemDetailUrl = item.detailUrl or url('dtoj_study_mistake_detail', { id: item.id }) %}
-        <tr>
-          <td>
-            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-              <div style="display:flex; align-items:center; gap:4px; flex-wrap:wrap;">
-                {% if item.languageLabel %}
-                <span class="study-badge study-badge--lang-{{ item.languageTrack }}">{{ item.languageLabel }}</span>
-                {% endif %}
-                <span class="study-badge study-badge--kind-{{ item.kind }}">{{ item.kindLabel }}</span>
-              </div>
-              <span class="study-card__sub">{{ item.sourceLabel }}</span>
-            </div>
-          </td>
-          <td style="min-width:220px;">
-            <div>
-              <a class="study-title-link" href="{{ itemDetailUrl }}">{{ item.problemDisplayTitle or (item.problemSlug ~ ' · ' ~ item.problemTitle) }}</a>
-              {% if item.difficultyText %}
-              <span class="study-chip" style="margin-left:4px;">{{ item.difficultyText }}</span>
-              {% endif %}
-            </div>
-            {% if item.kind == 'objective' and (item.questionNumber or item.questionPreview) %}
-            <div class="study-card__sub" style="margin-top:3px;">
-              {% if item.questionNumber %}<strong>第 {{ item.questionNumber }} 小题</strong>{% endif %}
-              {% if item.questionPreview %} · {{ item.questionPreview }}{% endif %}
-            </div>
-            {% endif %}
-          </td>
-          <td>
-            {% if item.errorReasons and item.errorReasons.length %}
-            <div class="study-chips">
-              {% for r in item.errorReasons %}
-              <span class="study-chip study-chip--reason">{{ r.shortLabel or r.label }}</span>
-              {% endfor %}
-            </div>
-            {% else %}
-            <span class="study-card__sub">待归因</span>
-            {% endif %}
-          </td>
-          <td>
-            <div class="study-chips">
-              {% for fam in (item.tagFamilies or []) %}
-              <span class="study-chip">{{ fam.label }}</span>
-              {% endfor %}
-              {% for lv in (item.gespLevels or []) %}
-              <span class="study-chip study-chip--gesp">{{ lv }}</span>
-              {% endfor %}
-              {% if (not item.tagFamilies or not item.tagFamilies.length) and (not item.gespLevels or not item.gespLevels.length) %}
-              <span class="study-card__sub">—</span>
-              {% endif %}
-            </div>
-          </td>
-          <td>
-            <div style="display:flex; flex-direction:column; gap:4px; align-items:flex-start;">
-              <span class="study-badge study-badge--{{ item.statusTone }}">{{ item.statusLabel }}</span>
-              <span class="study-card__sub">
-                错 {{ item.wrongCount }} 次{% if item.relapseCount and item.relapseCount > 0 %} · 复发 {{ item.relapseCount }}{% endif %}
-              </span>
-            </div>
-          </td>
-          <td>
-            {% if item.status == 'unmastered' %}
-            <span class="study-card__sub">待原题订正</span>
-            {% elif item.consolidationTotal > 0 %}
-            <span class="study-badge {% if item.consolidationPassed > 0 %}study-badge--mastered{% else %}study-badge--neutral{% endif %}">
-              {{ item.consolidationPassed }}/{{ item.consolidationTotal }}
-            </span>
-            {% else %}
-            <span class="study-card__sub">待匹配</span>
-            {% endif %}
-          </td>
-          <td style="text-align:right; white-space:nowrap;">
-            <div style="display:inline-flex; gap:6px; align-items:center;">
-              {% if item.status == 'unmastered' %}
-              <a class="study-btn study-btn--primary study-btn--sm" href="{{ item.problemUrl }}">去订正</a>
-              {% elif item.status == 'consolidating' and item.primaryConsolidationUrl %}
-              <a class="study-btn study-btn--primary study-btn--sm" href="{{ item.primaryConsolidationUrl }}" title="{{ item.primaryConsolidationTitle }}">做迁移题</a>
-              {% endif %}
-              <a class="study-btn study-btn--sm" href="{{ itemDetailUrl }}">详情批注</a>
-            </div>
-          </td>
-        </tr>
-        {% endif %}
-        {% endfor %}
-      </tbody>
-    </table>
-  </div>
-  {% else %}
-  <div class="study-empty">
-    <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="#7d95aa" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
-      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
-      <path d="m9 11 2 2 4-4"></path>
-    </svg>
-    <p class="study-empty__title">当前没有待处理的错题记录</p>
-    <p class="study-empty__desc">
-      日常刷题、比赛与作业中未通过的编程题及理论小题会自动收录进错题本。{% if shell.backfillInfo and not shell.backfillInfo.hasScannedAll %}也可以点击下方按钮扫描 90 天前的更早提交记录。{% endif %}
-    </p>
-    <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:4px;">
-      {% if shell.isSelf or shell.isTeacherViewer %}
-      <button type="button" class="study-btn study-btn--primary study-btn--sm js-open-backfill-modal">扫描更早历史</button>
-      {% endif %}
-      <a class="study-btn study-btn--sm" href="{{ mistakesUrl }}{{ shell.uidQuery }}">查看错题本</a>
-    </div>
-  </div>
-  {% endif %}
 </section>
 
 {% set backfillRedirect = overviewUrl ~ shell.uidQuery %}
@@ -1048,141 +1454,345 @@
     });
   }
 
-  // 2. 多维错题分布标签页切换
-  var dimTabs = document.querySelectorAll('.js-dim-tab');
-  var dimPanels = document.querySelectorAll('[data-dim-panel]');
-  dimTabs.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      var dim = btn.getAttribute('data-dim');
-      dimTabs.forEach(function (t) {
-        var on = t === btn;
-        t.classList.toggle('is-active', on);
-        t.setAttribute('aria-selected', on ? 'true' : 'false');
-      });
-      dimPanels.forEach(function (p) {
-        p.classList.toggle('is-active', p.getAttribute('data-dim-panel') === dim);
-      });
-    });
-  });
-
-  // 3. 近 4 周新增与掌握趋势：纯内联 SVG 双折线图
-  var host = document.querySelector('.js-trend-host');
-  if (!host) return;
-  var nodes = host.querySelectorAll('.js-trend-data > span');
-  if (!nodes.length) return;
-
-  var pts = Array.prototype.map.call(nodes, function (el) {
-    return {
-      label: el.getAttribute('data-label') || '',
-      added: Number(el.getAttribute('data-added')) || 0,
-      mastered: Number(el.getAttribute('data-mastered')) || 0
+  // 1a. 今日学习通行证（真实入库发钻 + 机制 A 运势倍率 + 凶签逆天改命）
+  var checkinCard = document.getElementById('dtoj-checkin-card');
+  if (checkinCard) {
+    var fortuneNode = document.getElementById('dtoj-checkin-fortune-data');
+    var beforeEl = document.getElementById('dtoj-checkin-before');
+    var afterEl = document.getElementById('dtoj-checkin-after');
+    var checkinBtn = document.getElementById('dtoj-checkin-go');
+    var checkinErrEl = document.getElementById('dtoj-checkin-err');
+    var stampEl = document.getElementById('dtoj-ticket-stamp');
+    var rewardBoxEl = document.getElementById('dtoj-ticket-reward');
+    var bonusErrEl = document.getElementById('dtoj-ticket-bonus-err');
+    var cReadonly = checkinCard.getAttribute('data-readonly') === '1';
+    var checkinUrl = checkinCard.getAttribute('data-checkin-url') || '/study/daily-checkin';
+    var bonusUrl = checkinCard.getAttribute('data-bonus-url') || '/study/daily-checkin/fortune-bonus';
+    var cState = {
+      checkedIn: checkinCard.getAttribute('data-checked-in') === '1',
+      streak: Number(checkinCard.getAttribute('data-streak') || '0'),
+      hasAcToday: checkinCard.getAttribute('data-has-ac') === '1',
+      baseAmount: Number(checkinCard.getAttribute('data-base-amount') || '2'),
+      bonusAmount: Number(checkinCard.getAttribute('data-bonus-amount') || '0'),
+      bonusClaimed: checkinCard.getAttribute('data-bonus-claimed') === '1',
+      isGreat: checkinCard.getAttribute('data-is-great') === '1',
+      isBad: checkinCard.getAttribute('data-is-bad') === '1'
     };
-  });
+    var fortune = null;
+    try {
+      fortune = fortuneNode ? JSON.parse(fortuneNode.textContent || '') : null;
+    } catch (e) { fortune = null; }
 
-  var W = 440, H = 196;
-  var padL = 34, padR = 22, padT = 22, padB = 30;
-  var plotW = W - padL - padR;
-  var plotH = H - padT - padB;
-
-  var rawMax = 0;
-  pts.forEach(function (p) {
-    if (p.added > rawMax) rawMax = p.added;
-    if (p.mastered > rawMax) rawMax = p.mastered;
-  });
-  var maxY = Math.max(4, Math.ceil(rawMax / 4) * 4);
-  var ticks = 4;
-
-  function xAt(i) {
-    if (pts.length === 1) return padL + plotW / 2;
-    return padL + (plotW * i) / (pts.length - 1);
-  }
-  function yAt(v) {
-    return padT + plotH - (v / maxY) * plotH;
-  }
-
-  var ns = 'http://www.w3.org/2000/svg';
-  function elSvg(tag, attrs, text) {
-    var el = document.createElementNS(ns, tag);
-    if (attrs) {
-      Object.keys(attrs).forEach(function (k) { el.setAttribute(k, String(attrs[k])); });
+    function syncHeroBalance(balance) {
+      if (typeof balance !== 'number') return;
+      document.querySelectorAll('.js-hero-diamond-balance').forEach(function (el) {
+        el.textContent = String(balance);
+      });
     }
-    if (text !== undefined) el.textContent = String(text);
-    return el;
+
+    function renderTicketReward() {
+      if (!rewardBoxEl) return;
+      rewardBoxEl.className = 'study-ticket-reward';
+      rewardBoxEl.innerHTML = '';
+      if (bonusErrEl) { bonusErrEl.hidden = true; bonusErrEl.textContent = ''; }
+
+      if (cState.isGreat) {
+        rewardBoxEl.classList.add('is-great');
+        rewardBoxEl.textContent = '🎉 大吉暴击！已入账 +' + cState.baseAmount + ' 紫钻';
+        return;
+      }
+      if (!cState.isBad) {
+        rewardBoxEl.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;"><svg style="display:inline-block;flex-shrink:0;" width="15" height="15" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg><span>今日签到已入账 +' + Number(cState.baseAmount || 0) + ' 紫钻</span></span>';
+        return;
+      }
+      if (cState.bonusClaimed) {
+        rewardBoxEl.classList.add('is-done');
+        rewardBoxEl.textContent = '✓ 逆天改命已到账（今日共 +' + (cState.baseAmount + cState.bonusAmount) + ' 紫钻）';
+        return;
+      }
+      if (cState.hasAcToday && !cReadonly) {
+        var txt = document.createElement('span');
+        txt.textContent = '⚡ 凶签已 AC！立即逆天改命';
+        var bBtn = document.createElement('button');
+        bBtn.type = 'button';
+        bBtn.className = 'study-ticket-bonus-btn js-claim-fortune-bonus';
+        bBtn.textContent = '⚡ 逆天改命领 +' + cState.bonusAmount + ' 紫钻';
+        bBtn.addEventListener('click', function () {
+          if (bBtn.disabled) return;
+          var orig = bBtn.textContent;
+          bBtn.disabled = true;
+          bBtn.textContent = '领取中...';
+          if (bonusErrEl) { bonusErrEl.hidden = true; bonusErrEl.textContent = ''; }
+          fetch(bonusUrl, {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            body: JSON.stringify({})
+          })
+            .then(function (resp) { return resp.json().catch(function () { return { ok: false, message: '服务返回异常' }; }); })
+            .then(function (data) {
+              if (data && data.ok) {
+                cState.bonusClaimed = true;
+                syncHeroBalance(data.balance);
+                renderTicketReward();
+              } else {
+                bBtn.disabled = false;
+                bBtn.textContent = orig;
+                if (bonusErrEl) {
+                  bonusErrEl.textContent = (data && data.message) ? data.message : '领取失败，请稍后重试';
+                  bonusErrEl.hidden = false;
+                }
+              }
+            })
+            .catch(function () {
+              bBtn.disabled = false;
+              bBtn.textContent = orig;
+              if (bonusErrEl) {
+                bonusErrEl.textContent = '网络异常，请稍后重试';
+                bonusErrEl.hidden = false;
+              }
+            });
+        });
+        rewardBoxEl.appendChild(txt);
+        rewardBoxEl.appendChild(bBtn);
+      } else {
+        rewardBoxEl.textContent = '⚡ 凶签已领 +' + cState.baseAmount + ' 钻 · 今日 AC 1 题再返 +' + cState.bonusAmount + ' 钻';
+      }
+    }
+
+    function renderCheckinFortune() {
+      if (!fortune) return;
+      var level = document.getElementById('dtoj-checkin-level');
+      var advice = document.getElementById('dtoj-checkin-advice');
+      var taboos = document.getElementById('dtoj-checkin-taboos');
+      var streakEl = document.getElementById('dtoj-checkin-streak');
+      var levelStr = String(fortune.level || '');
+      var isGreat = cState.isGreat || levelStr.indexOf('大吉') >= 0;
+      var isBad = cState.isBad || levelStr.indexOf('凶') >= 0;
+      var toneColor = isGreat ? '#b45309' : (isBad ? '#6d28d9' : '#047857');
+      if (level) {
+        level.textContent = '§ ' + levelStr + ' §';
+        level.style.color = toneColor;
+      }
+      if (advice) {
+        advice.textContent = fortune.advice || '';
+        advice.style.color = toneColor;
+      }
+      if (taboos) {
+        taboos.innerHTML = '';
+        (fortune.taboos || []).forEach(function (t) {
+          var li = document.createElement('li');
+          var strong = document.createElement('strong');
+          strong.textContent = t.title || '';
+          var span = document.createElement('span');
+          span.textContent = t.note || '';
+          li.appendChild(strong);
+          li.appendChild(span);
+          taboos.appendChild(li);
+        });
+      }
+      renderTicketReward();
+      if (streakEl) {
+        streakEl.textContent = '已连续签到 ' + Math.max(1, cState.streak) + ' 天';
+      }
+    }
+
+    function showCheckinDone(animateStamp) {
+      if (beforeEl) beforeEl.hidden = true;
+      if (afterEl) {
+        afterEl.hidden = false;
+        afterEl.classList.remove('is-hidden');
+      }
+      if (stampEl && animateStamp) {
+        stampEl.classList.remove('is-fresh-stamp');
+        void stampEl.offsetWidth;
+        stampEl.classList.add('is-fresh-stamp');
+      }
+      renderCheckinFortune();
+    }
+
+    if (cState.checkedIn) {
+      showCheckinDone(false);
+    }
+
+    if (checkinBtn && !cReadonly) {
+      checkinBtn.addEventListener('click', function () {
+        if (checkinBtn.disabled) return;
+        var origText = checkinBtn.textContent;
+        checkinBtn.disabled = true;
+        checkinBtn.textContent = '签到中...';
+        if (checkinErrEl) { checkinErrEl.hidden = true; checkinErrEl.textContent = ''; }
+        fetch(checkinUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          body: JSON.stringify({})
+        })
+          .then(function (resp) { return resp.json().catch(function () { return { ok: false, message: '签到响应异常' }; }); })
+          .then(function (data) {
+            if (data && data.ok) {
+              cState.checkedIn = true;
+              cState.streak = Number(data.streak) || Math.max(1, cState.streak);
+              cState.baseAmount = Number(data.amount) || cState.baseAmount;
+              cState.bonusAmount = Number(data.bonusAmount) || cState.bonusAmount;
+              cState.hasAcToday = Boolean(data.hasAcToday);
+              cState.isGreat = Boolean(data.isGreat);
+              cState.isBad = Boolean(data.isBad);
+              if (data.fortune) fortune = data.fortune;
+              syncHeroBalance(data.balance);
+              showCheckinDone(true);
+            } else {
+              checkinBtn.disabled = false;
+              checkinBtn.textContent = origText;
+              if (checkinErrEl) {
+                checkinErrEl.textContent = (data && data.message) ? data.message : '签到失败，请稍后重试';
+                checkinErrEl.hidden = false;
+              }
+            }
+          })
+          .catch(function () {
+            checkinBtn.disabled = false;
+            checkinBtn.textContent = origText;
+            if (checkinErrEl) {
+              checkinErrEl.textContent = '网络异常，请稍后重试';
+              checkinErrEl.hidden = false;
+            }
+          });
+      });
+    }
   }
 
-  var svg = elSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
 
-  // 网格线与 Y 轴刻度
-  for (var t = 0; t <= ticks; t++) {
-    var val = Math.round((maxY * t) / ticks);
-    var y = yAt(val);
-    svg.appendChild(elSvg('line', {
-      x1: padL, y1: y.toFixed(1), x2: W - padR, y2: y.toFixed(1),
-      stroke: t === 0 ? '#cdd8e3' : '#e9eff5',
-      'stroke-dasharray': t === 0 ? 'none' : '3 3',
-      'stroke-width': 1
-    }));
-    svg.appendChild(elSvg('text', {
-      x: padL - 8, y: (y + 4).toFixed(1),
-      'text-anchor': 'end', fill: '#6c7d8e', 'font-size': 11
-    }, val));
+  // 1b. 本周学习连胜紫钻一键领取（无刷新更新状态与紫钻余额）
+  var claimStreakBtn = document.querySelector('.js-claim-weekly-streak');
+  if (claimStreakBtn) {
+    claimStreakBtn.addEventListener('click', function () {
+      if (claimStreakBtn.disabled) return;
+      var claimUrl = claimStreakBtn.getAttribute('data-claim-url');
+      var statusEl = document.querySelector('.js-weekly-streak-status');
+      var origText = claimStreakBtn.textContent;
+      claimStreakBtn.disabled = true;
+      claimStreakBtn.textContent = '领取中...';
+      if (statusEl) {
+        statusEl.textContent = '';
+        statusEl.classList.remove('is-err');
+      }
+      fetch(claimUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({})
+      })
+        .then(function (resp) {
+          return resp.json().catch(function () { return { ok: false, message: '服务返回异常' }; });
+        })
+        .then(function (data) {
+          if (data && data.ok) {
+            var amt = Number(data.amount) || Number(claimStreakBtn.getAttribute('data-amount')) || 0;
+            claimStreakBtn.classList.add('is-claimed');
+            claimStreakBtn.textContent = '✓ 本周已领取' + (amt > 0 ? (' +' + amt + ' 紫钻') : '');
+            if (typeof data.balance === 'number') {
+              document.querySelectorAll('.js-hero-diamond-balance').forEach(function (el) {
+                el.textContent = String(data.balance);
+              });
+            }
+            if (statusEl) {
+              statusEl.textContent = data.alreadyClaimed
+                ? '本周奖励已到账'
+                : ('已到账 +' + amt + ' 紫钻！');
+            }
+          } else {
+            claimStreakBtn.disabled = false;
+            claimStreakBtn.textContent = origText;
+            if (statusEl) {
+              statusEl.classList.add('is-err');
+              statusEl.textContent = (data && data.message) ? data.message : '领取失败，请稍后重试';
+            }
+          }
+        })
+        .catch(function () {
+          claimStreakBtn.disabled = false;
+          claimStreakBtn.textContent = origText;
+          if (statusEl) {
+            statusEl.classList.add('is-err');
+            statusEl.textContent = '网络异常，请稍后重试';
+          }
+        });
+    });
   }
 
-  // 已掌握面积浅填
-  if (pts.length > 1) {
-    var areaCoords = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.mastered).toFixed(1); });
-    var baseY = yAt(0).toFixed(1);
-    var dArea = 'M ' + areaCoords[0] + ' L ' + areaCoords.slice(1).join(' L ') +
-      ' L ' + xAt(pts.length - 1).toFixed(1) + ',' + baseY +
-      ' L ' + xAt(0).toFixed(1) + ',' + baseY + ' Z';
-    svg.appendChild(elSvg('path', { d: dArea, fill: 'rgba(27, 122, 76, 0.09)' }));
+  // 1d. 本周闯关主线 4 关全通额外紫钻奖励一键领取
+  var claimQuestBtn = document.querySelector('.js-claim-weekly-quest');
+  if (claimQuestBtn) {
+    claimQuestBtn.addEventListener('click', function () {
+      if (claimQuestBtn.disabled) return;
+      var claimUrl = claimQuestBtn.getAttribute('data-claim-url');
+      var statusEl = document.querySelector('.js-weekly-quest-status');
+      var origText = claimQuestBtn.textContent;
+      claimQuestBtn.disabled = true;
+      claimQuestBtn.textContent = '领取中...';
+      if (statusEl) {
+        statusEl.textContent = '';
+        statusEl.classList.remove('is-err');
+      }
+      fetch(claimUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({})
+      })
+        .then(function (resp) {
+          return resp.json().catch(function () { return { ok: false, message: '服务返回异常' }; });
+        })
+        .then(function (data) {
+          if (data && data.ok) {
+            var amt = Number(data.amount) || Number(claimQuestBtn.getAttribute('data-amount')) || 15;
+            claimQuestBtn.classList.add('is-claimed');
+            claimQuestBtn.textContent = '✓ 全通已领 +' + amt + ' 紫钻';
+            if (typeof data.balance === 'number') {
+              document.querySelectorAll('.js-hero-diamond-balance').forEach(function (el) {
+                el.textContent = String(data.balance);
+              });
+            }
+            if (statusEl) {
+              statusEl.textContent = data.alreadyClaimed ? '本周全通奖励已到账' : ('已到账 +' + amt + ' 紫钻！');
+            }
+          } else {
+            claimQuestBtn.disabled = false;
+            claimQuestBtn.textContent = origText;
+            if (statusEl) {
+              statusEl.classList.add('is-err');
+              statusEl.textContent = (data && data.message) ? data.message : '领取失败，请稍后重试';
+            }
+          }
+        })
+        .catch(function () {
+          claimQuestBtn.disabled = false;
+          claimQuestBtn.textContent = origText;
+          if (statusEl) {
+            statusEl.classList.add('is-err');
+            statusEl.textContent = '网络异常，请稍后重试';
+          }
+        });
+    });
   }
 
-  // 双折线
-  if (pts.length > 1) {
-    var addedLine = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.added).toFixed(1); }).join(' ');
-    var masteredLine = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.mastered).toFixed(1); }).join(' ');
-    svg.appendChild(elSvg('polyline', {
-      points: addedLine, fill: 'none', stroke: '#c94a38', 'stroke-width': 2.4,
-      'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-    }));
-    svg.appendChild(elSvg('polyline', {
-      points: masteredLine, fill: 'none', stroke: '#1b7a4c', 'stroke-width': 2.4,
-      'stroke-linecap': 'round', 'stroke-linejoin': 'round'
-    }));
-  }
-
-  // 数据点、数值标注与 X 轴标签
-  pts.forEach(function (p, i) {
-    var x = xAt(i);
-    var yA = yAt(p.added);
-    var yM = yAt(p.mastered);
-
-    svg.appendChild(elSvg('text', {
-      x: x.toFixed(1), y: H - 9, 'text-anchor': 'middle', fill: '#526375', 'font-size': 11
-    }, p.label));
-
-    svg.appendChild(elSvg('circle', {
-      cx: x.toFixed(1), cy: yA.toFixed(1), r: 4, fill: '#ffffff', stroke: '#c94a38', 'stroke-width': 2.2
-    }));
-    svg.appendChild(elSvg('circle', {
-      cx: x.toFixed(1), cy: yM.toFixed(1), r: 4, fill: '#ffffff', stroke: '#1b7a4c', 'stroke-width': 2.2
-    }));
-
-    var same = Math.abs(yA - yM) < 13;
-    var labelYA = same ? yA - 12 : yA - 8;
-    var labelYM = same ? yM + 15 : yM - 8;
-    svg.appendChild(elSvg('text', {
-      x: x.toFixed(1), y: Math.max(12, labelYA).toFixed(1),
-      'text-anchor': 'middle', fill: '#c94a38', 'font-size': 11, 'font-weight': 700
-    }, p.added));
-    svg.appendChild(elSvg('text', {
-      x: x.toFixed(1), y: Math.min(H - 24, Math.max(12, labelYM)).toFixed(1),
-      'text-anchor': 'middle', fill: '#1b7a4c', 'font-size': 11, 'font-weight': 700
-    }, p.mastered));
-  });
-
-  host.appendChild(svg);
 })();
 </script>
 {% endblock %}

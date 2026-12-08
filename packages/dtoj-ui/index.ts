@@ -4791,12 +4791,12 @@ class DtojProblemRatingHandler extends DtojDataHandler {
 
 const nav: [string, string, string][] = [
     ['homepage', 'dtoj_home', '首页'],
+    ['dtoj_study', 'dtoj_study', '学习中心'],
     ['dtoj_problems', 'dtoj_problems', '题库'],
     ['training_main', 'dtoj_training', '训练'],
     ['homework_main', 'homework', '作业'],
     ['contest_main', 'dtoj_contest', '比赛'],
     ['record_main', 'dtoj_record', '评测记录'],
-    ['dtoj_study', 'dtoj_study', '错题本'],
     ['home_messages', 'home_messages', '站内消息'],
     ['dtoj_rank', 'dtoj_rank', '实力榜'],
     ['discussion_main', 'dtoj_discuss', '讨论'],
@@ -4922,6 +4922,13 @@ export async function apply(ctx: Context) {
             }, (handler: Handler) => (
                 handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)
                 || canViewAllDomainRecords(handler.user)
+            ));
+            continue;
+        }
+        if (name === 'homepage') {
+            // 已登录用户以「学习中心」作为首页，顶栏不再重复显示「首页」；未登录访客保留原首页入口。
+            global.Hydro.ui.inject('Nav', name, { prefix, displayName }, (handler: Handler) => (
+                !handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)
             ));
             continue;
         }

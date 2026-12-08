@@ -305,8 +305,18 @@
         {% elif cardId == 'checkin' %}
         <article class="dtoj-panel dtoj-checkin is-check dtoj-size-{{ cardSizes.checkin }}" data-card="checkin" id="dtoj-checkin-card"
           data-uid="{{ checkinUid }}"
+          data-guest="{{ '1' if diamondGuest else '0' }}"
           data-day="{{ checkinDayKey }}"
-          data-streak="{{ streak }}"
+          data-streak="{{ dailyCheckinStatus.streak if dailyCheckinStatus else streak }}"
+          data-checked-in="{{ '1' if (dailyCheckinStatus and dailyCheckinStatus.checkedInToday) else '0' }}"
+          data-base-amount="{{ dailyCheckinStatus.baseAmount if dailyCheckinStatus else 2 }}"
+          data-bonus-amount="{{ dailyCheckinStatus.bonusAmount if dailyCheckinStatus else 0 }}"
+          data-bonus-claimed="{{ '1' if (dailyCheckinStatus and dailyCheckinStatus.bonusClaimed) else '0' }}"
+          data-has-ac="{{ '1' if (dailyCheckinStatus and dailyCheckinStatus.hasAcToday) else '0' }}"
+          data-is-great="{{ '1' if (dailyCheckinStatus and dailyCheckinStatus.isGreat) else '0' }}"
+          data-is-bad="{{ '1' if (dailyCheckinStatus and dailyCheckinStatus.isBad) else '0' }}"
+          data-checkin-url="{{ dailyCheckinStatus.checkinUrl if dailyCheckinStatus else '/study/daily-checkin' }}"
+          data-bonus-url="{{ dailyCheckinStatus.bonusUrl if dailyCheckinStatus else '/study/daily-checkin/fortune-bonus' }}"
           data-footer="{{ checkinFooterTemplate }}"
           data-good="{{ checkinGoodColor }}"
           data-bad="{{ checkinBadColor }}"{% if cardLookStyle.checkin %} style="{{ cardLookStyle.checkin }}"{% endif %}>
@@ -315,7 +325,7 @@
             <h2>每日打卡</h2>
             {% if canEditHome %}<a class="dtoj-panel-edit" href="{{ url('dtoj_home_edit', section='checkin') }}">配置</a>{% endif %}
           </header>
-          <div class="dtoj-checkin-before" id="dtoj-checkin-before">
+          <div class="dtoj-checkin-before" id="dtoj-checkin-before"{% if dailyCheckinStatus and dailyCheckinStatus.checkedInToday %} hidden{% endif %}>
             <p class="dtoj-checkin-welcome">{{ checkinWelcomeText }}<span class="is-green">{{ who }}</span></p>
             <div class="dtoj-checkin-date" aria-hidden="false">
               <span class="dtoj-checkin-month">{{ checkinCalendar.monthLong }}</span>
@@ -330,16 +340,21 @@
               <li class="is-muted">{{ checkinEmptyEventsText }}</li>
               {% endif %}
             </ul>
-            <p class="dtoj-checkin-note">仅保存在当前浏览器，不计入正式签到</p>
-            <button type="button" class="dtoj-checkin-go" id="dtoj-checkin-go">点击打卡</button>
+            {% if diamondGuest %}
+            <a class="dtoj-checkin-go" href="{{ url('user_login') }}" style="display:block; text-align:center; text-decoration:none;">登录后签到领紫钻</a>
+            {% else %}
+            <button type="button" class="dtoj-checkin-go" id="dtoj-checkin-go">✨ 点击签到领紫钻</button>
+            <p class="dtoj-checkin-note" id="dtoj-checkin-err" style="color:#c94a38; display:none;"></p>
+            {% endif %}
           </div>
-          <div class="dtoj-checkin-after is-hidden" id="dtoj-checkin-after" hidden>
+          <div class="dtoj-checkin-after{% if not (dailyCheckinStatus and dailyCheckinStatus.checkedInToday) %} is-hidden{% endif %}" id="dtoj-checkin-after"{% if not (dailyCheckinStatus and dailyCheckinStatus.checkedInToday) %} hidden{% endif %}>
             <p class="dtoj-checkin-fortune-title"><span class="is-green">{{ who }}</span>{{ checkinFortuneSuffix }}</p>
             <p class="dtoj-checkin-level" id="dtoj-checkin-level"></p>
             <div class="dtoj-checkin-fortune-body">
               <p class="dtoj-checkin-advice" id="dtoj-checkin-advice"></p>
               <ul class="dtoj-checkin-taboos" id="dtoj-checkin-taboos"></ul>
             </div>
+            <p class="dtoj-checkin-note" id="dtoj-checkin-reward-tip" style="color:#6d28d9; font-weight:700; margin:6px 0 4px;"></p>
             <p class="dtoj-checkin-streak" id="dtoj-checkin-streak"></p>
           </div>
         </article>
@@ -351,10 +366,19 @@
           var before = document.getElementById('dtoj-checkin-before');
           var after = document.getElementById('dtoj-checkin-after');
           var btn = document.getElementById('dtoj-checkin-go');
-          var uid = card.getAttribute('data-uid') || '0';
-          var day = card.getAttribute('data-day') || '';
-          var streak = Number(card.getAttribute('data-streak') || '1');
-          var key = 'dtoj_checkin_' + uid + '_' + day;
+          var errEl = document.getElementById('dtoj-checkin-err');
+          var isGuest = card.getAttribute('data-guest') === '1';
+          var checkinUrl = card.getAttribute('data-checkin-url') || '/study/daily-checkin';
+          var state = {
+            checkedIn: card.getAttribute('data-checked-in') === '1',
+            streak: Number(card.getAttribute('data-streak') || '0'),
+            baseAmount: Number(card.getAttribute('data-base-amount') || '2'),
+            bonusAmount: Number(card.getAttribute('data-bonus-amount') || '0'),
+            bonusClaimed: card.getAttribute('data-bonus-claimed') === '1',
+            hasAcToday: card.getAttribute('data-has-ac') === '1',
+            isGreat: card.getAttribute('data-is-great') === '1',
+            isBad: card.getAttribute('data-is-bad') === '1'
+          };
           var f = null;
           try {
             f = fortuneNode ? JSON.parse(fortuneNode.textContent || '') : null;
@@ -365,34 +389,49 @@
             var level = document.getElementById('dtoj-checkin-level');
             var advice = document.getElementById('dtoj-checkin-advice');
             var taboos = document.getElementById('dtoj-checkin-taboos');
+            var rewardTip = document.getElementById('dtoj-checkin-reward-tip');
             var streakEl = document.getElementById('dtoj-checkin-streak');
+            var isBad = state.isBad || String(f.level || '').indexOf('凶') >= 0;
+            var isGreat = state.isGreat || String(f.level || '').indexOf('大吉') >= 0;
+            var tone = isBad ? '#6d28d9' : (isGreat ? '#b45309' : '#047857');
             if (level) {
               level.textContent = '§ ' + f.level + ' §';
-              level.className = 'dtoj-checkin-level' + (f.level.indexOf('凶') >= 0 ? ' is-bad' : ' is-good');
-              level.style.color = f.level.indexOf('凶') >= 0
-                ? (card.getAttribute('data-bad') || '')
-                : (card.getAttribute('data-good') || '');
+              level.className = 'dtoj-checkin-level' + (isBad ? ' is-bad' : ' is-good');
+              level.style.color = tone;
             }
             if (advice) {
               advice.textContent = f.advice;
-              advice.className = 'dtoj-checkin-advice' + (f.level.indexOf('凶') >= 0 ? ' is-bad' : ' is-good');
-              advice.style.color = f.level.indexOf('凶') >= 0
-                ? (card.getAttribute('data-bad') || '')
-                : (card.getAttribute('data-good') || '');
+              advice.className = 'dtoj-checkin-advice' + (isBad ? ' is-bad' : ' is-good');
+              advice.style.color = tone;
             }
             if (taboos) {
               taboos.innerHTML = '';
               (f.taboos || []).forEach(function (t) {
                 var li = document.createElement('li');
-                li.innerHTML = '<strong>' + t.title + '</strong><span>' + t.note + '</span>';
+                var strong = document.createElement('strong');
+                strong.textContent = t.title || '';
+                var span = document.createElement('span');
+                span.textContent = t.note || '';
+                li.appendChild(strong);
+                li.appendChild(span);
                 taboos.appendChild(li);
               });
             }
+            if (rewardTip) {
+              if (isGreat) {
+                rewardTip.textContent = '🎉 大吉暴击！今日签到已入账 +' + state.baseAmount + ' 紫钻';
+              } else if (isBad) {
+                if (state.bonusClaimed) {
+                  rewardTip.textContent = '✓ 逆天改命已到账（今日共 +' + (state.baseAmount + state.bonusAmount) + ' 紫钻）';
+                } else {
+                  rewardTip.textContent = '⚡ 凶签已领 +' + state.baseAmount + ' 钻 · 今日 AC 1 题可赴学习中心再领 +' + state.bonusAmount + ' 钻';
+                }
+              } else {
+                rewardTip.innerHTML = '<span style="display:inline-flex;align-items:center;gap:5px;"><svg style="display:inline-block;flex-shrink:0;" width="15" height="15" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg><span>今日签到已入账 +' + Number(state.baseAmount || 0) + ' 紫钻</span></span>';
+              }
+            }
             if (streakEl) {
-              var tpl = card.getAttribute('data-footer') || '';
-              streakEl.textContent = tpl.replace(/\{\{(\w+)\}\}/g, function (_, k) {
-                return k === 'streak' ? String(streak) : '';
-              });
+              streakEl.textContent = '已连续签到 ' + Math.max(1, state.streak) + ' 天（与学习中心实时同步）';
             }
           }
 
@@ -405,13 +444,53 @@
             renderFortune();
           }
 
-          try {
-            if (localStorage.getItem(key) === '1') showDone();
-          } catch (e) { /* ignore */ }
+          if (state.checkedIn) showDone();
 
-          if (btn) btn.addEventListener('click', function () {
-            try { localStorage.setItem(key, '1'); } catch (e) { /* ignore */ }
-            showDone();
+          if (btn && !isGuest) btn.addEventListener('click', function () {
+            if (btn.disabled) return;
+            var orig = btn.textContent;
+            btn.disabled = true;
+            btn.textContent = '签到中...';
+            if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+            fetch(checkinUrl, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: {
+                'Content-Type': 'application/json',
+                'Accept': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+              },
+              body: JSON.stringify({})
+            })
+              .then(function (r) { return r.json().catch(function () { return { ok: false, message: '签到响应异常' }; }); })
+              .then(function (data) {
+                if (data && data.ok) {
+                  state.checkedIn = true;
+                  state.streak = Number(data.streak) || Math.max(1, state.streak);
+                  state.baseAmount = Number(data.amount) || state.baseAmount;
+                  state.bonusAmount = Number(data.bonusAmount) || state.bonusAmount;
+                  state.hasAcToday = Boolean(data.hasAcToday);
+                  state.isGreat = Boolean(data.isGreat);
+                  state.isBad = Boolean(data.isBad);
+                  if (data.fortune) f = data.fortune;
+                  showDone();
+                } else {
+                  btn.disabled = false;
+                  btn.textContent = orig;
+                  if (errEl) {
+                    errEl.textContent = (data && data.message) ? data.message : '签到失败，请稍后重试';
+                    errEl.style.display = 'block';
+                  }
+                }
+              })
+              .catch(function () {
+                btn.disabled = false;
+                btn.textContent = orig;
+                if (errEl) {
+                  errEl.textContent = '网络异常，请稍后重试';
+                  errEl.style.display = 'block';
+                }
+              });
           });
         })();
         </script>

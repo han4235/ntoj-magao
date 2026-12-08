@@ -29,11 +29,13 @@ import {
     SCRATCH_DIFFICULTY_LABELS,
 } from 'hydrooj/src/lib/difficultyDisplay';
 import {
+    getUserDailyCheckinStatus,
     getUserDiamondBadgesBatch,
     getUserDiamondSummary,
     isDiamondStaffUid,
     type UserDiamondSummary,
 } from '../dtoj-diamond/store';
+import { hasUserAcOnShanghaiDay } from '../dtoj-study/store';
 import { DIAMOND_DECORATION_CSS, DIAMOND_SVG_ICON } from '../dtoj-diamond/catalog';
 
 const levelNames = [...LUOGU_DIFFICULTY_LABELS];
@@ -54,11 +56,17 @@ class DtojHomeHandler extends DtojPageHandler {
         const domainId = this.args.domainId;
         const u = this.user;
         const guest = !u || !u._id;
+        // 已登录用户直接进入学习中心（原首页仅保留给未登录访客展示登录入口）
+        if (!guest && u.hasPriv(PRIV.PRIV_USER_PROFILE)) {
+            this.response.redirect = domainId === 'system'
+                ? '/study'
+                : `/d/${encodeURIComponent(domainId)}/study`;
+            return;
+        }
         const name = guest ? '示例同学' : String(u.uname || '示例同学');
         const cfg = await loadHomeConfig(domainId);
-        const zone = this.user.timeZone || 'Asia/Shanghai';
+        const zone = 'Asia/Shanghai';
         const coin = cfg.asset.coin;
-        const streak = cfg.checkin.demoStreak;
         const cal = checkinCalendar(zone);
         const uid = guest ? 0 : Number(u._id) || 0;
         const pending = guest ? [] : await myPendingHomework(domainId, uid);
@@ -72,14 +80,41 @@ class DtojHomeHandler extends DtojPageHandler {
         const diamondBase = domainId === 'system'
             ? '/diamond'
             : `/d/${encodeURIComponent(domainId)}/diamond`;
+        const studyBase = domainId === 'system'
+            ? '/study'
+            : `/d/${encodeURIComponent(domainId)}/study`;
         let diamondSummary: UserDiamondSummary | null = null;
+        let rawCheckinStatus: Awaited<ReturnType<typeof getUserDailyCheckinStatus>> | null = null;
+        let hasAcToday = false;
         if (!guest && uid > 1) {
-            try {
-                diamondSummary = await getUserDiamondSummary(domainId, uid);
-            } catch {
-                diamondSummary = null;
-            }
+            const [ds, cs, acToday] = await Promise.all([
+                getUserDiamondSummary(domainId, uid).catch(() => null),
+                getUserDailyCheckinStatus(domainId, uid, cal.dayKey, checkinFortune.level).catch(() => null),
+                hasUserAcOnShanghaiDay(domainId, uid).catch(() => false),
+            ]);
+            diamondSummary = ds;
+            rawCheckinStatus = cs;
+            hasAcToday = acToday;
         }
+        const dailyCheckinStatus = {
+            checkedInToday: Boolean(rawCheckinStatus?.checkedInToday),
+            streak: rawCheckinStatus?.streak ?? 0,
+            hasAcToday,
+            baseAmount: rawCheckinStatus?.baseAmount ?? 2,
+            bonusAmount: rawCheckinStatus?.bonusAmount ?? 0,
+            bonusClaimed: Boolean(rawCheckinStatus?.bonusClaimed),
+            canClaimBonus: Boolean(
+                rawCheckinStatus?.checkedInToday
+                && rawCheckinStatus?.isBad
+                && !rawCheckinStatus?.bonusClaimed
+                && hasAcToday,
+            ),
+            isGreat: Boolean(rawCheckinStatus?.isGreat),
+            isBad: Boolean(rawCheckinStatus?.isBad),
+            checkinUrl: `${studyBase}/daily-checkin`,
+            bonusUrl: `${studyBase}/daily-checkin/fortune-bonus`,
+        };
+        const streak = guest ? 0 : dailyCheckinStatus.streak;
         this.view('dtoj_home', {
             brand,
             hero: cfg.hero,
@@ -100,6 +135,7 @@ class DtojHomeHandler extends DtojPageHandler {
             checkinCalendar: cal,
             checkinEvents: buildCheckinEvents(cfg.countdowns, zone),
             checkinFortuneJson: JSON.stringify(checkinFortune),
+            dailyCheckinStatus,
             checkinWelcomeText: cfg.checkin.welcomeText,
             checkinFortuneSuffix: cfg.checkin.fortuneTitleSuffix,
             checkinFooterTemplate: cfg.checkin.footerTemplate,

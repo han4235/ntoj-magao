@@ -1,0 +1,571 @@
+/**
+ * 学习中心「周节奏连胜 + 错题补签盾」纯函数计算模块
+ *
+ * 业务规则：
+ * 1. 按 Asia/Shanghai (UTC+8) 自然周（周一 00:00 ~ 周日 23:59:59）统计；
+ * 2. 每天有至少 1 次 AC 提交或 1 次错题本订正，计为当天的「活跃学习日」；
+ * 3. 一周内累计 >= 3 个活跃日即算本周达标，周连胜 +1；
+ * 4. 错题补签盾：若某周活跃日恰好为 2 天且该周累计完成 >= 2 道错题本订正，
+ *    自动点亮补签盾为该周补齐第 3 天，保住周连胜不断（每周最多触发 1 次）；
+ * 5. 周连胜紫钻阶梯奖励：
+ *    - 连续 1 周：+10 紫钻
+ *    - 连续 2~3 周：+20 紫钻
+ *    - 连续 4~7 周：+40 紫钻
+ *    - 连续 8 周及以上：+60 紫钻
+ */
+
+export const WEEKLY_STREAK_TZ_OFFSET_MS = 8 * 60 * 60 * 1000; // Asia/Shanghai (UTC+8)
+export const DAY_MS = 24 * 60 * 60 * 1000;
+export const WEEK_MS = 7 * DAY_MS;
+
+export const WEEKLY_TARGET_ACTIVE_DAYS = 3;
+export const SHIELD_ELIGIBLE_ACTIVE_DAYS = 2;
+export const SHIELD_REQUIRED_MISTAKE_FIXES = 2;
+export const WEEKLY_QUEST_HOMEWORK_TARGET_PCT = 60;
+export const WEEKLY_QUEST_SYLLABUS_GROWTH_TARGET_PCT = 2;
+
+export const WEEKDAY_SHORT_LABELS = ['一', '二', '三', '四', '五', '六', '日'] as const;
+export const WEEKDAY_FULL_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
+
+export interface MistakeFixEvent {
+    timestamp: Date | number;
+    /** 可选错题标识，用于同一周内对同一道错题的多次状态时间去重计数 */
+    mistakeId?: string;
+}
+
+export interface WeeklyStreakInput {
+    acTimestamps: Array<Date | number>;
+    mistakeFixEvents: MistakeFixEvent[];
+    now?: Date | number;
+    claimedWeekKeys?: Iterable<string>;
+}
+
+export type WeeklyDayStatus = 'active' | 'shield' | 'missed' | 'upcoming';
+
+export interface WeeklyStreakDayView {
+    dayKey: string;
+    dayIndex: number; // 0 = 周一 .. 6 = 周日
+    shortLabel: string;
+    weekdayLabel: string;
+    status: WeeklyDayStatus;
+    isToday: boolean;
+    acCount: number;
+    mistakeFixCount: number;
+}
+
+export interface WeekEvaluation {
+    weekKey: string; // 本周周一日期 YYYY-MM-DD (Asia/Shanghai)
+    weekStartMs: number;
+    activeDays: number;
+    effectiveDays: number;
+    mistakeFixCount: number;
+    qualifiedNaturally: boolean;
+    shieldTriggered: boolean;
+    qualified: boolean;
+    activeDayIndices: Set<number>;
+}
+
+export interface WeeklyStreakSummary {
+    weekKey: string;
+    todayKey: string;
+    todayDayIndex: number;
+    /** 当前连续达标周数（若本周未达标，保留截至上周的连胜周数） */
+    currentStreak: number;
+    /** 本周是否已达标（自然达标或补签盾生效） */
+    currentWeekQualified: boolean;
+    /** 本周是否通过自然 >= 3 活跃日达标 */
+    currentWeekQualifiedNaturally: boolean;
+    /** 本周是否触发了错题补签盾 */
+    shieldTriggered: boolean;
+    /** 本周实际活跃天数（0..7） */
+    activeDays: number;
+    /** 本周展示进度天数（补签盾触发时为 3，否则为 activeDays） */
+    displayDays: number;
+    /** 周达标目标天数（3） */
+    targetDays: number;
+    /** 距离自然达标还差几天（0..3） */
+    daysRemaining: number;
+    /** 本周已完成错题订正题数（按 mistakeId 去重） */
+    weekMistakeFixCount: number;
+    /** 若当前周活跃 2 天但错题订正不足 2 道，距离触发补签盾还差几道错题（否则为 0） */
+    shieldNeededMistakes: number;
+    /** 周一到周日 7 天打卡状态点 */
+    days: WeeklyStreakDayView[];
+    /** 本周达标后的实际奖励紫钻额（本周未达标时为 0） */
+    rewardAmount: number;
+    /** 本周若达标可获得的紫钻额（已达标时等于 rewardAmount；未达标时按 currentStreak + 1 计算） */
+    potentialRewardAmount: number;
+    /** 本周奖励是否已领取 */
+    rewardClaimed: boolean;
+    /** 本周是否可立即领取奖励 */
+    canClaimReward: boolean;
+}
+
+function toMs(value: Date | number | undefined): number {
+    if (value instanceof Date) return value.getTime();
+    if (typeof value === 'number') return value;
+    return NaN;
+}
+
+function pad2(n: number): string {
+    return n < 10 ? `0${n}` : String(n);
+}
+
+/** 将时间戳转为 Asia/Shanghai 的 YYYY-MM-DD */
+export function getShanghaiDayKey(ts: Date | number): string {
+    const ms = toMs(ts);
+    const shifted = new Date(ms + WEEKLY_STREAK_TZ_OFFSET_MS);
+    return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+}
+
+/** 返回 ts 所在 Asia/Shanghai 自然日 00:00:00 的 UTC 毫秒时间戳 */
+export function startOfShanghaiDayMs(ts: Date | number): number {
+    const ms = toMs(ts);
+    const shifted = ms + WEEKLY_STREAK_TZ_OFFSET_MS;
+    const dayStartShifted = Math.floor(shifted / DAY_MS) * DAY_MS;
+    return dayStartShifted - WEEKLY_STREAK_TZ_OFFSET_MS;
+}
+
+/** 返回 ts 所在 Asia/Shanghai 自然周（周一 00:00:00）的 UTC 毫秒时间戳 */
+export function startOfShanghaiWeekMs(ts: Date | number): number {
+    const dayStartUtc = startOfShanghaiDayMs(ts);
+    const shifted = new Date(dayStartUtc + WEEKLY_STREAK_TZ_OFFSET_MS);
+    const utcDay = shifted.getUTCDay(); // 0=周日, 1=周一 .. 6=周六
+    const offsetFromMonday = (utcDay + 6) % 7; // 0=周一 .. 6=周日
+    return dayStartUtc - offsetFromMonday * DAY_MS;
+}
+
+/** 返回 ts 所在 Asia/Shanghai 自然周的 weekKey（该周周一 YYYY-MM-DD） */
+export function getShanghaiWeekKey(ts: Date | number): string {
+    return getShanghaiDayKey(startOfShanghaiWeekMs(ts));
+}
+
+/** 校验 weekKey 是否为合法 YYYY-MM-DD 格式 */
+export function isValidWeekKey(weekKey: string): boolean {
+    return /^\d{4}-\d{2}-\d{2}$/.test(weekKey);
+}
+
+/**
+ * 周连胜紫钻阶梯奖励：
+ * - 1 周: +10
+ * - 2~3 周: +20
+ * - 4~7 周: +40
+ * - >= 8 周: +60
+ */
+export function getWeeklyStreakRewardAmount(streakWeeks: number): number {
+    const n = Math.floor(Number(streakWeeks) || 0);
+    if (n <= 0) return 0;
+    if (n === 1) return 10;
+    if (n <= 3) return 20;
+    if (n <= 7) return 40;
+    return 60;
+}
+
+interface WeekBucket {
+    weekStartMs: number;
+    weekKey: string;
+    activeDayIndices: Set<number>;
+    acCountByDay: number[];
+    mistakeCountByDay: number[];
+    mistakeIds: Set<string>;
+    anonymousMistakeFixes: number;
+}
+
+function getOrCreateBucket(buckets: Map<number, WeekBucket>, weekStartMs: number): WeekBucket {
+    let bucket = buckets.get(weekStartMs);
+    if (!bucket) {
+        bucket = {
+            weekStartMs,
+            weekKey: getShanghaiDayKey(weekStartMs),
+            activeDayIndices: new Set<number>(),
+            acCountByDay: [0, 0, 0, 0, 0, 0, 0],
+            mistakeCountByDay: [0, 0, 0, 0, 0, 0, 0],
+            mistakeIds: new Set<string>(),
+            anonymousMistakeFixes: 0,
+        };
+        buckets.set(weekStartMs, bucket);
+    }
+    return bucket;
+}
+
+function evaluateWeekBucket(weekStartMs: number, bucket?: WeekBucket): WeekEvaluation {
+    const weekKey = bucket ? bucket.weekKey : getShanghaiDayKey(weekStartMs);
+    const activeDayIndices = bucket ? bucket.activeDayIndices : new Set<number>();
+    const activeDays = activeDayIndices.size;
+    const mistakeFixCount = bucket ? (bucket.mistakeIds.size + bucket.anonymousMistakeFixes) : 0;
+    const qualifiedNaturally = activeDays >= WEEKLY_TARGET_ACTIVE_DAYS;
+    const shieldTriggered = !qualifiedNaturally
+        && activeDays === SHIELD_ELIGIBLE_ACTIVE_DAYS
+        && mistakeFixCount >= SHIELD_REQUIRED_MISTAKE_FIXES;
+    const qualified = qualifiedNaturally || shieldTriggered;
+    const effectiveDays = shieldTriggered ? WEEKLY_TARGET_ACTIVE_DAYS : activeDays;
+
+    return {
+        weekKey,
+        weekStartMs,
+        activeDays,
+        effectiveDays,
+        mistakeFixCount,
+        qualifiedNaturally,
+        shieldTriggered,
+        qualified,
+        activeDayIndices,
+    };
+}
+
+/** 选择补签盾在 7 天状态点中的展示位置 */
+function pickShieldDayIndex(activeDayIndices: Set<number>, todayDayIndex: number): number {
+    // 优先标在今天（若今天未活跃），否则标在最近一个过去的未活跃日，再否则标在第一个未来日
+    if (!activeDayIndices.has(todayDayIndex)) {
+        return todayDayIndex;
+    }
+    for (let i = todayDayIndex - 1; i >= 0; i -= 1) {
+        if (!activeDayIndices.has(i)) return i;
+    }
+    for (let i = todayDayIndex + 1; i < 7; i += 1) {
+        if (!activeDayIndices.has(i)) return i;
+    }
+    return -1;
+}
+
+/**
+ * 计算用户的周学习节奏、错题补签盾与周连胜紫钻奖励状态
+ */
+export function computeWeeklyStreak(input: WeeklyStreakInput): WeeklyStreakSummary {
+    const nowMs = toMs(input.now ?? Date.now());
+    const safeNowMs = Number.isFinite(nowMs) ? nowMs : Date.now();
+
+    const currentWeekStartMs = startOfShanghaiWeekMs(safeNowMs);
+    const currentWeekKey = getShanghaiDayKey(currentWeekStartMs);
+    const todayStartMs = startOfShanghaiDayMs(safeNowMs);
+    const todayKey = getShanghaiDayKey(todayStartMs);
+    const todayDayIndex = Math.max(0, Math.min(6, Math.round((todayStartMs - currentWeekStartMs) / DAY_MS)));
+
+    const buckets = new Map<number, WeekBucket>();
+    let earliestWeekStartMs = currentWeekStartMs;
+
+    for (const rawTs of input.acTimestamps || []) {
+        const ms = toMs(rawTs);
+        if (!Number.isFinite(ms) || ms > currentWeekStartMs + WEEK_MS - 1) continue;
+        const weekStartMs = startOfShanghaiWeekMs(ms);
+        const dayStartMs = startOfShanghaiDayMs(ms);
+        const dayIdx = Math.max(0, Math.min(6, Math.round((dayStartMs - weekStartMs) / DAY_MS)));
+        const bucket = getOrCreateBucket(buckets, weekStartMs);
+        bucket.activeDayIndices.add(dayIdx);
+        bucket.acCountByDay[dayIdx] += 1;
+        if (weekStartMs < earliestWeekStartMs) earliestWeekStartMs = weekStartMs;
+    }
+
+    for (const evt of input.mistakeFixEvents || []) {
+        if (!evt) continue;
+        const ms = toMs(evt.timestamp);
+        if (!Number.isFinite(ms) || ms > currentWeekStartMs + WEEK_MS - 1) continue;
+        const weekStartMs = startOfShanghaiWeekMs(ms);
+        const dayStartMs = startOfShanghaiDayMs(ms);
+        const dayIdx = Math.max(0, Math.min(6, Math.round((dayStartMs - weekStartMs) / DAY_MS)));
+        const bucket = getOrCreateBucket(buckets, weekStartMs);
+        bucket.activeDayIndices.add(dayIdx);
+        bucket.mistakeCountByDay[dayIdx] += 1;
+        const id = typeof evt.mistakeId === 'string' ? evt.mistakeId.trim() : '';
+        if (id) bucket.mistakeIds.add(id);
+        else bucket.anonymousMistakeFixes += 1;
+        if (weekStartMs < earliestWeekStartMs) earliestWeekStartMs = weekStartMs;
+    }
+
+    const currentEval = evaluateWeekBucket(currentWeekStartMs, buckets.get(currentWeekStartMs));
+
+    // 从当前周（若已达标）或上周（若本周进行中尚未达标）往前统计连续达标周数
+    let currentStreak = 0;
+    let cursorWeekStartMs = currentEval.qualified
+        ? currentWeekStartMs
+        : currentWeekStartMs - WEEK_MS;
+
+    while (cursorWeekStartMs >= earliestWeekStartMs) {
+        const ev = evaluateWeekBucket(cursorWeekStartMs, buckets.get(cursorWeekStartMs));
+        if (!ev.qualified) break;
+        currentStreak += 1;
+        cursorWeekStartMs -= WEEK_MS;
+    }
+
+    const currentBucket = buckets.get(currentWeekStartMs);
+    const shieldDayIndex = currentEval.shieldTriggered
+        ? pickShieldDayIndex(currentEval.activeDayIndices, todayDayIndex)
+        : -1;
+
+    const days: WeeklyStreakDayView[] = [];
+    for (let i = 0; i < 7; i += 1) {
+        const dayMs = currentWeekStartMs + i * DAY_MS;
+        const isActive = currentEval.activeDayIndices.has(i);
+        let status: WeeklyDayStatus;
+        if (isActive) {
+            status = 'active';
+        } else if (i === shieldDayIndex) {
+            status = 'shield';
+        } else if (i <= todayDayIndex) {
+            status = 'missed';
+        } else {
+            status = 'upcoming';
+        }
+        days.push({
+            dayKey: getShanghaiDayKey(dayMs),
+            dayIndex: i,
+            shortLabel: WEEKDAY_SHORT_LABELS[i],
+            weekdayLabel: WEEKDAY_FULL_LABELS[i],
+            status,
+            isToday: i === todayDayIndex,
+            acCount: currentBucket ? currentBucket.acCountByDay[i] : 0,
+            mistakeFixCount: currentBucket ? currentBucket.mistakeCountByDay[i] : 0,
+        });
+    }
+
+    const shieldNeededMistakes = (!currentEval.qualified && currentEval.activeDays === SHIELD_ELIGIBLE_ACTIVE_DAYS)
+        ? Math.max(0, SHIELD_REQUIRED_MISTAKE_FIXES - currentEval.mistakeFixCount)
+        : 0;
+
+    const claimedSet = new Set<string>(input.claimedWeekKeys || []);
+    const rewardClaimed = claimedSet.has(currentWeekKey);
+    const rewardAmount = currentEval.qualified ? getWeeklyStreakRewardAmount(currentStreak) : 0;
+    const potentialRewardAmount = currentEval.qualified
+        ? rewardAmount
+        : getWeeklyStreakRewardAmount(currentStreak + 1);
+    const canClaimReward = currentEval.qualified && !rewardClaimed && rewardAmount > 0;
+
+    return {
+        weekKey: currentWeekKey,
+        todayKey,
+        todayDayIndex,
+        currentStreak,
+        currentWeekQualified: currentEval.qualified,
+        currentWeekQualifiedNaturally: currentEval.qualifiedNaturally,
+        shieldTriggered: currentEval.shieldTriggered,
+        activeDays: currentEval.activeDays,
+        displayDays: currentEval.effectiveDays,
+        targetDays: WEEKLY_TARGET_ACTIVE_DAYS,
+        daysRemaining: Math.max(0, WEEKLY_TARGET_ACTIVE_DAYS - currentEval.effectiveDays),
+        weekMistakeFixCount: currentEval.mistakeFixCount,
+        shieldNeededMistakes,
+        days,
+        rewardAmount,
+        potentialRewardAmount,
+        rewardClaimed,
+        canClaimReward,
+    };
+}
+
+export interface HomeworkQuestInput {
+    totalHomeworks: number;
+    totalItems: number;
+    doneItems: number;
+}
+
+export interface HomeworkQuestEvaluation {
+    done: boolean;
+    hasActiveHomeworks: boolean;
+    totalHomeworks: number;
+    totalItems: number;
+    doneItems: number;
+    completionPct: number;
+    targetPct: number;
+}
+
+export interface WeeklyQuotaQuestInput {
+    codeDone: number;
+    codeTarget: number;
+    theoryDone: number;
+    theoryTarget: number;
+    reviewDone: number;
+    reviewTarget: number;
+    overallPct?: number;
+}
+
+export interface WeeklyQuotaQuestEvaluation {
+    done: boolean;
+    hasPlan: boolean;
+    codeDone: number;
+    codeTarget: number;
+    theoryDone: number;
+    theoryTarget: number;
+    reviewDone: number;
+    reviewTarget: number;
+    overallPct: number;
+}
+
+export interface SyllabusGrowthQuestInput {
+    hasPlan: boolean;
+    currentPct: number;
+    beforePct: number;
+}
+
+export interface SyllabusGrowthQuestEvaluation {
+    done: boolean;
+    hasPlan: boolean;
+    currentPct: number;
+    beforePct: number;
+    growthPct: number;
+    targetGrowthPct: number;
+}
+
+export interface WeeklyQuestsEvaluation {
+    homework: HomeworkQuestEvaluation;
+    streak: {
+        done: boolean;
+        activeDays: number;
+        displayDays: number;
+        targetDays: number;
+        daysRemaining: number;
+        shieldTriggered: boolean;
+        shieldNeededMistakes: number;
+        currentStreak: number;
+        rewardAmount: number;
+        rewardClaimed: boolean;
+    };
+    quota: WeeklyQuotaQuestEvaluation;
+    syllabus: SyllabusGrowthQuestEvaluation;
+    completedCount: number;
+    totalCount: number;
+    allCleared: boolean;
+}
+
+/** 第 1 关：本周进行中课后作业完成度 >= 60%（无进行中作业或无必做项默认 100% 通关） */
+export function evaluateHomeworkQuest(input: HomeworkQuestInput): HomeworkQuestEvaluation {
+    const totalHomeworks = Math.max(0, Math.floor(Number(input.totalHomeworks) || 0));
+    const totalItems = Math.max(0, Math.floor(Number(input.totalItems) || 0));
+    if (totalHomeworks <= 0 || totalItems <= 0) {
+        return {
+            done: true,
+            hasActiveHomeworks: false,
+            totalHomeworks,
+            totalItems: 0,
+            doneItems: 0,
+            completionPct: 100,
+            targetPct: WEEKLY_QUEST_HOMEWORK_TARGET_PCT,
+        };
+    }
+    const doneItems = Math.max(0, Math.min(totalItems, Math.floor(Number(input.doneItems) || 0)));
+    const completionPct = Math.round((doneItems * 100) / totalItems);
+    return {
+        done: completionPct >= WEEKLY_QUEST_HOMEWORK_TARGET_PCT,
+        hasActiveHomeworks: true,
+        totalHomeworks,
+        totalItems,
+        doneItems,
+        completionPct,
+        targetPct: WEEKLY_QUEST_HOMEWORK_TARGET_PCT,
+    };
+}
+
+/** 第 3 关：存在生效学习规划且所有已设定每周训练配额（target > 0）分项均已达成 */
+export function evaluateWeeklyQuotaQuest(
+    quota: WeeklyQuotaQuestInput | null | undefined,
+): WeeklyQuotaQuestEvaluation {
+    if (!quota) {
+        return {
+            done: false,
+            hasPlan: false,
+            codeDone: 0,
+            codeTarget: 0,
+            theoryDone: 0,
+            theoryTarget: 0,
+            reviewDone: 0,
+            reviewTarget: 0,
+            overallPct: 0,
+        };
+    }
+    const codeDone = Math.max(0, Math.floor(Number(quota.codeDone) || 0));
+    const codeTarget = Math.max(0, Math.floor(Number(quota.codeTarget) || 0));
+    const theoryDone = Math.max(0, Math.floor(Number(quota.theoryDone) || 0));
+    const theoryTarget = Math.max(0, Math.floor(Number(quota.theoryTarget) || 0));
+    const reviewDone = Math.max(0, Math.floor(Number(quota.reviewDone) || 0));
+    const reviewTarget = Math.max(0, Math.floor(Number(quota.reviewTarget) || 0));
+    const totalTarget = codeTarget + theoryTarget + reviewTarget;
+
+    const codeOk = codeTarget <= 0 || codeDone >= codeTarget;
+    const theoryOk = theoryTarget <= 0 || theoryDone >= theoryTarget;
+    const reviewOk = reviewTarget <= 0 || reviewDone >= reviewTarget;
+    const done = totalTarget > 0 && codeOk && theoryOk && reviewOk;
+
+    const cappedDone = Math.min(codeDone, codeTarget)
+        + Math.min(theoryDone, theoryTarget)
+        + Math.min(reviewDone, reviewTarget);
+    const overallPct = typeof quota.overallPct === 'number' && Number.isFinite(quota.overallPct)
+        ? Math.max(0, Math.min(100, Math.round(quota.overallPct)))
+        : (totalTarget > 0 ? Math.min(100, Math.round((cappedDone * 100) / totalTarget)) : 0);
+
+    return {
+        done,
+        hasPlan: true,
+        codeDone,
+        codeTarget,
+        theoryDone,
+        theoryTarget,
+        reviewDone,
+        reviewTarget,
+        overallPct,
+    };
+}
+
+/** 第 4 关：存在生效学习规划，且本周考纲覆盖增长 >= 2%（或当前已达 100% 满覆盖） */
+export function evaluateSyllabusGrowthQuest(input: SyllabusGrowthQuestInput): SyllabusGrowthQuestEvaluation {
+    if (!input.hasPlan) {
+        return {
+            done: false,
+            hasPlan: false,
+            currentPct: 0,
+            beforePct: 0,
+            growthPct: 0,
+            targetGrowthPct: WEEKLY_QUEST_SYLLABUS_GROWTH_TARGET_PCT,
+        };
+    }
+    const currentPct = Math.max(0, Math.min(100, Number(input.currentPct) || 0));
+    const beforePct = Math.max(0, Math.min(100, Number(input.beforePct) || 0));
+    const growthPct = Math.max(0, Number((currentPct - beforePct).toFixed(1)));
+    const done = growthPct >= WEEKLY_QUEST_SYLLABUS_GROWTH_TARGET_PCT || currentPct >= 100;
+    return {
+        done,
+        hasPlan: true,
+        currentPct,
+        beforePct,
+        growthPct,
+        targetGrowthPct: WEEKLY_QUEST_SYLLABUS_GROWTH_TARGET_PCT,
+    };
+}
+
+/** 统一汇总本周闯关主线 4 关通关状态（供总览页渲染与领奖接口强校验共用） */
+export function evaluateWeeklyQuests(input: {
+    homework: HomeworkQuestInput;
+    streak: WeeklyStreakSummary | null;
+    quota: WeeklyQuotaQuestInput | null | undefined;
+    syllabus: SyllabusGrowthQuestInput;
+}): WeeklyQuestsEvaluation {
+    const homework = evaluateHomeworkQuest(input.homework);
+    const streakDone = Boolean(input.streak?.currentWeekQualified);
+    const streak = {
+        done: streakDone,
+        activeDays: input.streak?.activeDays ?? 0,
+        displayDays: input.streak?.displayDays ?? 0,
+        targetDays: input.streak?.targetDays ?? WEEKLY_TARGET_ACTIVE_DAYS,
+        daysRemaining: input.streak?.daysRemaining ?? WEEKLY_TARGET_ACTIVE_DAYS,
+        shieldTriggered: Boolean(input.streak?.shieldTriggered),
+        shieldNeededMistakes: input.streak?.shieldNeededMistakes ?? 0,
+        currentStreak: input.streak?.currentStreak ?? 0,
+        rewardAmount: input.streak?.rewardAmount ?? 0,
+        rewardClaimed: Boolean(input.streak?.rewardClaimed),
+    };
+    const quota = evaluateWeeklyQuotaQuest(input.quota);
+    const syllabus = evaluateSyllabusGrowthQuest(input.syllabus);
+
+    const completedCount = (homework.done ? 1 : 0)
+        + (streak.done ? 1 : 0)
+        + (quota.done ? 1 : 0)
+        + (syllabus.done ? 1 : 0);
+
+    return {
+        homework,
+        streak,
+        quota,
+        syllabus,
+        completedCount,
+        totalCount: 4,
+        allCleared: completedCount === 4,
+    };
+}

@@ -1315,13 +1315,20 @@ export async function buildStudyAnalyticsView(
 
     const nowMs = Date.now();
     const thisWeekStartMs = startOfWeekUtc8(nowMs);
+    const thisWeekStartOid = ObjectId.createFromTime(Math.max(0, Math.floor(thisWeekStartMs / 1000)));
     const eightWeeksAgoMs = thisWeekStartMs - 7 * WEEK_MS;
     const eightWeeksAgoOid = ObjectId.createFromTime(Math.max(0, Math.floor((eightWeeksAgoMs - 1000) / 1000)));
 
-    const [activePlanDocs, allMistakes, rawSolvedPids, recentAcRecords] = await Promise.all([
+    const [activePlanDocs, allMistakes, rawSolvedPids, rawSolvedBeforeWeekPids, recentAcRecords] = await Promise.all([
         planColl().find({ domainId, uid, active: true }).sort({ isPrimary: -1, updatedAt: -1 }).limit(MAX_ACTIVE_PLANS).toArray(),
         mistakeColl().find({ domainId, uid }).sort({ updatedAt: -1 }).toArray(),
         RecordModel.coll.distinct('pid', { domainId, uid, status: STATUS.STATUS_ACCEPTED }) as Promise<unknown[]>,
+        RecordModel.coll.distinct('pid', {
+            domainId,
+            uid,
+            status: STATUS.STATUS_ACCEPTED,
+            _id: { $lt: thisWeekStartOid },
+        }) as Promise<unknown[]>,
         RecordModel.coll
             .find({
                 domainId,
@@ -1477,6 +1484,31 @@ export async function buildStudyAnalyticsView(
         });
         syllabusSummary = matrix.summary;
         chapters = matrix.chapters;
+
+        const solvedBeforeWeekPids = [...new Set(
+            (rawSolvedBeforeWeekPids || []).map(Number).filter((n) => Number.isSafeInteger(n) && n > 0),
+        )];
+        const solvedBeforeWeekPdocs = solvedBeforeWeekPids.map((pid) => pdictByDocId[pid]).filter(Boolean);
+        const activeMistakesBeforeWeek = activeMistakes.filter((m) => {
+            const createdMs = m.createdAt instanceof Date ? m.createdAt.getTime() : 0;
+            return createdMs < thisWeekStartMs;
+        });
+        const beforeMatrix = computeSyllabusMatrix({
+            specs,
+            solvedPdocs: solvedBeforeWeekPdocs,
+            activeMistakes: activeMistakesBeforeWeek,
+            focusChapters: activePlanDoc.focusChapters || [],
+            mistakesBaseUrl,
+            uidQuery,
+            problemUrlOf,
+            pdictByDocId,
+        });
+        const beforeWeekCoveragePct = beforeMatrix.summary.coveragePct;
+        syllabusSummary = {
+            ...matrix.summary,
+            beforeWeekCoveragePct,
+            weeklyGrowthPct: Math.max(0, Number((matrix.summary.coveragePct - beforeWeekCoveragePct).toFixed(1))),
+        };
     }
 
     const directions = computeTrainingDirections({
@@ -1590,6 +1622,8 @@ export async function getActivePlanSummary(
         plan: analytics.plan,
         quotaProgress: analytics.quotaProgress,
         syllabusCoveragePct: analytics.syllabusSummary.coveragePct,
+        syllabusCoverageBeforeWeekPct: analytics.syllabusSummary.beforeWeekCoveragePct ?? analytics.syllabusSummary.coveragePct,
+        syllabusGrowthPct: analytics.syllabusSummary.weeklyGrowthPct ?? 0,
         hotspotGapCount: analytics.syllabusSummary.hotspotGapCount,
         topDirections: analytics.directions.slice(0, 2),
     };

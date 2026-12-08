@@ -1,4 +1,5 @@
 import {
+    ContestModel,
     db,
     Logger,
     NotFoundError,
@@ -22,7 +23,33 @@ import {
 } from '../dtoj-ui/userGroups';
 import { splitObjectiveQuestions } from '../dtoj-ui/homeworkObjective';
 import { homeworkReviewEntries, type HomeworkReviewDoc } from '../dtoj-ui/homeworkGrading';
+import { homeworkRequiredPids, myHomeworkGroups } from '../dtoj-ui/homeworkScope';
+import {
+    evaluateJoycodeLevel,
+    fetchJoycodeProgress,
+    normalizeJoycodeLang,
+    parseJoycodeLevelIds,
+} from '../dtoj-ui/joycodeCourse';
+import { listLatestTurtleArtworksForHomeworks } from '../dtoj-ui/turtleArtwork';
 import { chapterGespLevel, gespLevelLabel, scratchDifficultyLabel } from '../dtoj-training/data';
+import {
+    getClaimedWeeklyQuestKeys,
+    getClaimedWeeklyStreakKeys,
+    WEEKLY_QUEST_REWARD_AMOUNT,
+} from '../dtoj-diamond/store';
+import {
+    computeWeeklyStreak,
+    DAY_MS,
+    evaluateWeeklyQuests,
+    getShanghaiWeekKey,
+    startOfShanghaiDayMs,
+    startOfShanghaiWeekMs,
+    WEEK_MS,
+    type HomeworkQuestInput,
+    type MistakeFixEvent,
+    type WeeklyQuestsEvaluation,
+    type WeeklyStreakSummary,
+} from './weeklyStreak';
 import { matchConsolidationBatch, matchConsolidationProblems } from './matcher';
 import { scheduleNotifyTeachersPendingReview } from './notify';
 import {
@@ -3241,4 +3268,304 @@ export async function getUserMistakeNavCountsLite(domainId: string, uid: number)
         else if (row._id === 'mastered') counts.mastered = row.count;
     }
     return counts;
+}
+
+const WEEKLY_STREAK_LOOKBACK_WEEKS = 52;
+
+/** 聚合用户「周节奏连胜 + 错题补签盾」汇总（Asia/Shanghai 自然周） */
+export async function getUserWeeklyStreakSummary(
+    domainId: string,
+    uid: number,
+    now: Date = new Date(),
+): Promise<WeeklyStreakSummary> {
+    const nowMs = now.getTime();
+    const currentWeekStartMs = startOfShanghaiWeekMs(nowMs);
+    const lookbackStartMs = currentWeekStartMs - WEEKLY_STREAK_LOOKBACK_WEEKS * WEEK_MS;
+    const lookbackStartDate = new Date(lookbackStartMs);
+    const lookbackStartOid = ObjectId.createFromTime(Math.max(0, Math.floor((lookbackStartMs - 1000) / 1000)));
+
+    const [acRecords, mistakeDocs, claimedWeekKeys] = await Promise.all([
+        RecordModel.coll
+            .find({
+                domainId,
+                uid,
+                status: STATUS.STATUS_ACCEPTED,
+                _id: { $gte: lookbackStartOid },
+            })
+            .project<{ _id: ObjectId; judgeAt?: Date }>({ _id: 1, judgeAt: 1 })
+            .toArray(),
+        mistakeColl()
+            .find({
+                domainId,
+                uid,
+                archived: { $ne: true },
+                $or: [
+                    { fixedAt: { $gte: lookbackStartDate } },
+                    { 'consolidation.passedAt': { $gte: lookbackStartDate } },
+                    { status: 'mastered', verifiedAt: { $gte: lookbackStartDate } },
+                    { status: 'mastered', verifiedAt: { $exists: false }, updatedAt: { $gte: lookbackStartDate } },
+                ],
+            })
+            .project<{
+                _id: ObjectId;
+                status: string;
+                fixedAt?: Date;
+                verifiedAt?: Date;
+                updatedAt?: Date;
+                consolidation?: { passedAt?: Date };
+            }>({
+                _id: 1,
+                status: 1,
+                fixedAt: 1,
+                verifiedAt: 1,
+                updatedAt: 1,
+                'consolidation.passedAt': 1,
+            })
+            .toArray(),
+        getClaimedWeeklyStreakKeys(domainId, uid).catch(() => [] as string[]),
+    ]);
+
+    const acTimestamps: number[] = [];
+    for (const rec of acRecords) {
+        const at = rec.judgeAt instanceof Date
+            ? rec.judgeAt.getTime()
+            : (rec._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN);
+        if (Number.isFinite(at) && at >= lookbackStartMs) {
+            acTimestamps.push(at);
+        }
+    }
+
+    const mistakeFixEvents: MistakeFixEvent[] = [];
+    for (const doc of mistakeDocs) {
+        const mistakeId = doc._id ? doc._id.toHexString() : undefined;
+        const candidates: Array<Date | undefined> = [
+            doc.fixedAt,
+            doc.consolidation?.passedAt,
+            doc.status === 'mastered' ? (doc.verifiedAt ?? doc.updatedAt) : undefined,
+        ];
+        for (const dt of candidates) {
+            if (dt instanceof Date && Number.isFinite(dt.getTime()) && dt.getTime() >= lookbackStartMs) {
+                mistakeFixEvents.push({ timestamp: dt, mistakeId });
+            }
+        }
+    }
+
+    return computeWeeklyStreak({
+        acTimestamps,
+        mistakeFixEvents,
+        now,
+        claimedWeekKeys,
+    });
+}
+
+/** 统计分配给该生且进行中（未截止）的课后作业的真实完成项与总必做项（与 homeworkScope 同口径） */
+export async function getUserActiveHomeworkProgress(
+    domainId: string,
+    uid: number,
+): Promise<HomeworkQuestInput> {
+    const groups = await myHomeworkGroups(domainId, uid);
+    if (!groups.length) {
+        return { totalHomeworks: 0, totalItems: 0, doneItems: 0 };
+    }
+    const list = await ContestModel.getMulti(domainId, {
+        rule: 'homework',
+        assign: { $in: groups },
+    }).toArray();
+    const activeTdocs = list.filter((tdoc) => !ContestModel.isDone(tdoc));
+    if (!activeTdocs.length) {
+        return { totalHomeworks: 0, totalItems: 0, doneItems: 0 };
+    }
+
+    const ids = activeTdocs.map((tdoc) => tdoc.docId);
+    const allJcLevels = parseJoycodeLevelIds(
+        activeTdocs.flatMap((tdoc) => parseJoycodeLevelIds((tdoc as any).joycodeLevels)),
+    );
+
+    const [rows, artworks, jcProgress] = await Promise.all([
+        ContestModel.getMultiStatus(domainId, {
+            uid,
+            docId: { $in: ids },
+            attend: { $gte: 1 },
+        }).project({ docId: 1, journal: 1 }).toArray(),
+        listLatestTurtleArtworksForHomeworks(domainId, ids, [uid]),
+        allJcLevels.length ? fetchJoycodeProgress([uid], allJcLevels).catch(() => null) : Promise.resolve(null),
+    ]);
+
+    const outcomesByTid = new Map<string, Map<number, string>>();
+    for (const artwork of artworks) {
+        const key = String(artwork.tid);
+        if (!outcomesByTid.has(key)) outcomesByTid.set(key, new Map());
+        outcomesByTid.get(key)!.set(artwork.pid, artwork.outcome);
+    }
+    const journalByTid = new Map<string, any[]>();
+    for (const row of rows as any[]) {
+        journalByTid.set(String(row.docId), row.journal || []);
+    }
+    const jcStudent = jcProgress?.students?.[String(uid)];
+
+    let totalItems = 0;
+    let doneItems = 0;
+
+    for (const tdoc of activeTdocs) {
+        const key = String(tdoc.docId);
+        const requiredPids = homeworkRequiredPids(tdoc, uid);
+        const jcLevels = parseJoycodeLevelIds((tdoc as any).joycodeLevels);
+        const itemCount = requiredPids.length + jcLevels.length;
+        if (!itemCount) continue;
+
+        totalItems += itemCount;
+        if ((tdoc as any).homeworkCompletedAt) {
+            doneItems += itemCount;
+            continue;
+        }
+
+        if (requiredPids.length) {
+            const journal = journalByTid.get(key) || [];
+            const lastStatusByPid = new Map<number, number>();
+            for (const entry of journal) {
+                if (requiredPids.includes(entry.pid)) {
+                    lastStatusByPid.set(entry.pid, entry.status);
+                }
+            }
+            const artworkMap = outcomesByTid.get(key);
+            for (const pid of requiredPids) {
+                const passed = artworkMap?.has(pid)
+                    ? artworkMap.get(pid) === 'accepted'
+                    : lastStatusByPid.get(pid) === STATUS.STATUS_ACCEPTED;
+                if (passed) doneItems += 1;
+            }
+        }
+
+        if (jcLevels.length && jcProgress) {
+            const lang = normalizeJoycodeLang((tdoc as any).joycodeLang);
+            for (const lid of jcLevels) {
+                const ev = evaluateJoycodeLevel(jcStudent, lid, lang, jcProgress.thresholds?.[lid] ?? 1);
+                if (ev.passed) doneItems += 1;
+            }
+        }
+    }
+
+    return {
+        totalHomeworks: activeTdocs.length,
+        totalItems,
+        doneItems,
+    };
+}
+
+export interface WeeklyQuestsSummary extends WeeklyQuestsEvaluation {
+    weekKey: string;
+    reward: {
+        weekKey: string;
+        amount: number;
+        allCleared: boolean;
+        claimed: boolean;
+        canClaim: boolean;
+        claimUrl: string;
+    };
+}
+
+/**
+ * 统一汇总本周闯关主线 4 关通关状态与全通紫钻奖励（供总览页渲染与 /study/weekly-quest/claim 服务端强校验共用）
+ */
+export async function getUserWeeklyQuestsSummary(
+    domainId: string,
+    uid: number,
+    options: {
+        claimUrl?: string;
+        weeklyStreak?: WeeklyStreakSummary | null;
+        planSummary?: {
+            plan?: unknown;
+            quotaProgress?: {
+                codeDone: number;
+                codeTarget: number;
+                theoryDone: number;
+                theoryTarget: number;
+                reviewDone: number;
+                reviewTarget: number;
+                overallPct?: number;
+            } | null;
+            syllabusCoveragePct?: number;
+            syllabusCoverageBeforeWeekPct?: number;
+        } | null;
+        claimedQuestKeys?: string[];
+        now?: Date;
+    } = {},
+): Promise<WeeklyQuestsSummary> {
+    const now = options.now || new Date();
+    const [homeworkProgress, streakSummary, claimedQuestKeys] = await Promise.all([
+        getUserActiveHomeworkProgress(domainId, uid).catch(() => ({
+            totalHomeworks: 0,
+            totalItems: 0,
+            doneItems: 0,
+        })),
+        options.weeklyStreak !== undefined
+            ? Promise.resolve(options.weeklyStreak)
+            : getUserWeeklyStreakSummary(domainId, uid, now).catch(() => null),
+        options.claimedQuestKeys !== undefined
+            ? Promise.resolve(options.claimedQuestKeys)
+            : getClaimedWeeklyQuestKeys(domainId, uid).catch(() => [] as string[]),
+    ]);
+
+    const planSummary = options.planSummary ?? null;
+    const hasPlan = Boolean(planSummary?.plan);
+    const evalResult = evaluateWeeklyQuests({
+        homework: homeworkProgress,
+        streak: streakSummary,
+        quota: hasPlan ? planSummary?.quotaProgress : null,
+        syllabus: {
+            hasPlan,
+            currentPct: hasPlan ? (planSummary?.syllabusCoveragePct ?? 0) : 0,
+            beforePct: hasPlan
+                ? (planSummary?.syllabusCoverageBeforeWeekPct ?? planSummary?.syllabusCoveragePct ?? 0)
+                : 0,
+        },
+    });
+
+    const weekKey = streakSummary?.weekKey || getShanghaiWeekKey(now);
+    const claimed = claimedQuestKeys.includes(weekKey);
+
+    return {
+        ...evalResult,
+        weekKey,
+        reward: {
+            weekKey,
+            amount: WEEKLY_QUEST_REWARD_AMOUNT,
+            allCleared: evalResult.allCleared,
+            claimed,
+            canClaim: evalResult.allCleared && !claimed,
+            claimUrl: options.claimUrl || '/study/weekly-quest/claim',
+        },
+    };
+}
+
+/** 校验用户在指定 Asia/Shanghai 自然日内是否存在至少 1 条 AC 提交记录 */
+export async function hasUserAcOnShanghaiDay(
+    domainId: string,
+    uid: number,
+    now: Date = new Date(),
+): Promise<boolean> {
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) return false;
+    const dayStartMs = startOfShanghaiDayMs(now);
+    const dayEndMs = dayStartMs + DAY_MS;
+    const startOid = ObjectId.createFromTime(Math.max(0, Math.floor((dayStartMs - 1000) / 1000)));
+    const endOid = ObjectId.createFromTime(Math.max(0, Math.floor((dayEndMs + 1000) / 1000)));
+    const rows = await RecordModel.coll
+        .find({
+            domainId,
+            uid,
+            status: STATUS.STATUS_ACCEPTED,
+            _id: { $gte: startOid, $lt: endOid },
+        })
+        .project<{ _id: ObjectId; judgeAt?: Date }>({ _id: 1, judgeAt: 1 })
+        .limit(20)
+        .toArray();
+    for (const rec of rows) {
+        const at = rec.judgeAt instanceof Date
+            ? rec.judgeAt.getTime()
+            : (rec._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN);
+        if (Number.isFinite(at) && at >= dayStartMs && at < dayEndMs) {
+            return true;
+        }
+    }
+    return false;
 }

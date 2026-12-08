@@ -27,6 +27,7 @@ import {
 import {
     BOX_PITY_THRESHOLD,
     classifyProblemDropBand,
+    computeConsecutiveCheckinStreak,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
     evaluateFocusLock,
@@ -46,11 +47,13 @@ import {
     normalizeDiamondConfig,
     normalizeVoucherTemplate,
     RARITY_ORDER,
+    resolveDailyCheckinReward,
     FLASHCARD_SERIES_REWARDS,
     FLASHCARD_SHOP_GOALS,
     rollFirstAcDrop,
     type CardShopLinkConfig,
     type CatalogItemKind,
+    type DailyCheckinRewardSpec,
     type DiamondBoxConfig,
     type DiamondConfig,
     type DiamondDropBand,
@@ -91,7 +94,11 @@ export type DiamondLedgerKind =
     | 'game_reward'
     | 'duplicate_refund'
     | 'teacher_adjust'
-    | 'onboarding';
+    | 'onboarding'
+    | 'weekly_streak'
+    | 'weekly_quest'
+    | 'daily_checkin'
+    | 'daily_checkin_fortune_bonus';
 
 export type UserVoucherStatus = 'owned' | 'pending' | 'fulfilled' | 'rejected';
 
@@ -109,6 +116,10 @@ export interface DiamondAccountDoc {
     quarterMedals: QuarterMedalRecord[];
     claimedMilestones: string[];
     claimedCardRewards?: string[];
+    claimedWeeklyStreaks?: string[];
+    claimedWeeklyQuests?: string[];
+    checkedInDays?: string[];
+    claimedCheckinBonusDays?: string[];
     cardDexCycle?: number;
     cardDexCompletedCount?: number;
     cardDexCycleStartedAt?: Date;
@@ -1182,6 +1193,518 @@ export async function claimMonthlyMilestone(
         totalDiamonds: milestone.diamonds + duplicateRefund,
         balance: finalBalance,
         seasonPoints: updated.seasonPoints,
+    };
+}
+
+export interface ClaimWeeklyStreakRewardInput {
+    domainId: string;
+    uid: number;
+    weekKey: string;
+    streakWeeks: number;
+    amount: number;
+    activeDays: number;
+    shieldTriggered: boolean;
+    now?: Date;
+}
+
+export interface ClaimWeeklyStreakRewardResult {
+    claimed: boolean;
+    alreadyClaimed: boolean;
+    weekKey: string;
+    streakWeeks: number;
+    amount: number;
+    balanceAfter: number;
+}
+
+/** 只读查询用户已领取过周连胜奖励的 weekKey 列表（不触发创建账户） */
+export async function getClaimedWeeklyStreakKeys(domainId: string, uid: number): Promise<string[]> {
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) return [];
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+        { _id: accountDocId(domainId, uid) },
+        { projection: { claimedWeeklyStreaks: 1 } },
+    );
+    return Array.isArray(doc?.claimedWeeklyStreaks)
+        ? doc.claimedWeeklyStreaks.map((k) => String(k)).filter(Boolean)
+        : [];
+}
+
+/**
+ * 幂等发放「学习中心周连胜」紫钻奖励：
+ * - 按 domainId + uid + weekKey 原子防重（依托账户文档唯一键 domainId:uid 与 claimedWeeklyStreaks）；
+ * - 复用标准 balance / lifetimeEarned / dtoj_diamond_ledger 账本字段。
+ */
+export async function claimWeeklyStreakReward(
+    input: ClaimWeeklyStreakRewardInput,
+): Promise<ClaimWeeklyStreakRewardResult> {
+    await ensureDiamondIndexes();
+    const domainId = String(input.domainId || '').trim();
+    const uid = Number(input.uid);
+    const weekKey = String(input.weekKey || '').trim();
+    const streakWeeks = Math.max(1, Math.floor(Number(input.streakWeeks) || 0));
+    const amount = Math.floor(Number(input.amount) || 0);
+    const activeDays = Math.max(0, Math.floor(Number(input.activeDays) || 0));
+    const shieldTriggered = Boolean(input.shieldTriggered);
+    const now = input.now || new Date();
+
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) {
+        throw new Error('invalid_user');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekKey)) {
+        throw new Error('invalid_week_key');
+    }
+    if (amount <= 0) {
+        throw new Error('invalid_reward_amount');
+    }
+
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            claimedWeeklyStreaks: { $nin: [weekKey] },
+        },
+        {
+            $addToSet: { claimedWeeklyStreaks: weekKey },
+            $inc: {
+                balance: amount,
+                lifetimeEarned: amount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+        const latest = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+            { _id: account._id },
+            { projection: { balance: 1 } },
+        );
+        return {
+            claimed: false,
+            alreadyClaimed: true,
+            weekKey,
+            streakWeeks,
+            amount,
+            balanceAfter: Number(latest?.balance ?? account.balance) || 0,
+        };
+    }
+
+    const detail = shieldTriggered
+        ? `第 ${weekKey} 周活跃 ${activeDays} 天（错题补签盾补齐第 3 天），连续 ${streakWeeks} 周达标，获得 +${amount} 紫钻`
+        : `第 ${weekKey} 周活跃 ${activeDays} 天，连续 ${streakWeeks} 周达标，获得 +${amount} 紫钻`;
+
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'weekly_streak',
+        deltaBalance: amount,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: `周学习连胜奖励 · 连续 ${streakWeeks} 周`,
+        detail,
+        refId: `weekly_streak:${domainId}:${uid}:${weekKey}`,
+        meta: {
+            weekKey,
+            streakWeeks,
+            activeDays,
+            shieldTriggered,
+        },
+        createdAt: now,
+    });
+
+    return {
+        claimed: true,
+        alreadyClaimed: false,
+        weekKey,
+        streakWeeks,
+        amount,
+        balanceAfter: updated.balance,
+    };
+}
+
+export const WEEKLY_QUEST_REWARD_AMOUNT = 50;
+
+export interface ClaimWeeklyQuestRewardInput {
+    domainId: string;
+    uid: number;
+    weekKey: string;
+    amount?: number;
+    now?: Date;
+}
+
+export interface ClaimWeeklyQuestRewardResult {
+    claimed: boolean;
+    alreadyClaimed: boolean;
+    weekKey: string;
+    amount: number;
+    balanceAfter: number;
+}
+
+/** 只读查询用户已领取过「本周闯关主线 4 关全通」奖励的 weekKey 列表 */
+export async function getClaimedWeeklyQuestKeys(domainId: string, uid: number): Promise<string[]> {
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) return [];
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+        { _id: accountDocId(domainId, uid) },
+        { projection: { claimedWeeklyQuests: 1 } },
+    );
+    return Array.isArray(doc?.claimedWeeklyQuests)
+        ? doc.claimedWeeklyQuests.map((k) => String(k)).filter(Boolean)
+        : [];
+}
+
+/**
+ * 幂等发放「本周闯关主线 4 关全通」额外紫钻奖励（默认每周 +15 紫钻）：
+ * - 按 domainId + uid + weekKey 原子防重（依托账户唯一键与 claimedWeeklyQuests）；
+ * - 复用标准 balance / lifetimeEarned / dtoj_diamond_ledger 账本字段。
+ */
+export async function claimWeeklyQuestReward(
+    input: ClaimWeeklyQuestRewardInput,
+): Promise<ClaimWeeklyQuestRewardResult> {
+    await ensureDiamondIndexes();
+    const domainId = String(input.domainId || '').trim();
+    const uid = Number(input.uid);
+    const weekKey = String(input.weekKey || '').trim();
+    const amount = Math.floor(Number(input.amount ?? WEEKLY_QUEST_REWARD_AMOUNT) || 0);
+    const now = input.now || new Date();
+
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) {
+        throw new Error('invalid_user');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekKey)) {
+        throw new Error('invalid_week_key');
+    }
+    if (amount <= 0) {
+        throw new Error('invalid_reward_amount');
+    }
+
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            claimedWeeklyQuests: { $nin: [weekKey] },
+        },
+        {
+            $addToSet: { claimedWeeklyQuests: weekKey },
+            $inc: {
+                balance: amount,
+                lifetimeEarned: amount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+        const latest = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+            { _id: account._id },
+            { projection: { balance: 1 } },
+        );
+        return {
+            claimed: false,
+            alreadyClaimed: true,
+            weekKey,
+            amount,
+            balanceAfter: Number(latest?.balance ?? account.balance) || 0,
+        };
+    }
+
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'weekly_quest',
+        deltaBalance: amount,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: '本周闯关主线 · 4 关全通奖励',
+        detail: `第 ${weekKey} 周完成全部 4 项闯关主线任务，额外获得 +${amount} 紫钻`,
+        refId: `weekly_quest:${domainId}:${uid}:${weekKey}`,
+        meta: { weekKey, amount },
+        createdAt: now,
+    });
+
+    return {
+        claimed: true,
+        alreadyClaimed: false,
+        weekKey,
+        amount,
+        balanceAfter: updated.balance,
+    };
+}
+
+export {
+    computeConsecutiveCheckinStreak,
+    resolveDailyCheckinReward,
+    type DailyCheckinRewardSpec,
+};
+
+export interface UserDailyCheckinStatus {
+    checkedInToday: boolean;
+    streak: number;
+    baseAmount: number;
+    bonusAmount: number;
+    isGreat: boolean;
+    isBad: boolean;
+    bonusClaimed: boolean;
+    balance: number;
+}
+
+/** 只读查询用户当日签到与凶签改命领奖状态（不强制创建账户） */
+export async function getUserDailyCheckinStatus(
+    domainId: string,
+    uid: number,
+    todayKey: string,
+    fortuneLevel: string,
+): Promise<UserDailyCheckinStatus> {
+    const reward = resolveDailyCheckinReward(fortuneLevel);
+    if (!domainId || !Number.isInteger(uid) || uid <= 1 || !/^\d{4}-\d{2}-\d{2}$/.test(todayKey)) {
+        return {
+            checkedInToday: false,
+            streak: 0,
+            baseAmount: reward.baseAmount,
+            bonusAmount: reward.bonusAmount,
+            isGreat: reward.isGreat,
+            isBad: reward.isBad,
+            bonusClaimed: false,
+            balance: 0,
+        };
+    }
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+        { _id: accountDocId(domainId, uid) },
+        { projection: { checkedInDays: 1, claimedCheckinBonusDays: 1, balance: 1 } },
+    );
+    const checkedInDays = Array.isArray(doc?.checkedInDays) ? doc!.checkedInDays.map(String) : [];
+    const claimedBonusDays = Array.isArray(doc?.claimedCheckinBonusDays)
+        ? doc!.claimedCheckinBonusDays.map(String)
+        : [];
+    return {
+        checkedInToday: checkedInDays.includes(todayKey),
+        streak: computeConsecutiveCheckinStreak(checkedInDays, todayKey),
+        baseAmount: reward.baseAmount,
+        bonusAmount: reward.bonusAmount,
+        isGreat: reward.isGreat,
+        isBad: reward.isBad,
+        bonusClaimed: claimedBonusDays.includes(todayKey),
+        balance: Number(doc?.balance) || 0,
+    };
+}
+
+export interface PerformDailyCheckinResult {
+    ok: boolean;
+    alreadyCheckedIn: boolean;
+    amount: number;
+    balance: number;
+    streak: number;
+    isGreat: boolean;
+    isBad: boolean;
+    bonusAmount: number;
+}
+
+/** 每日签到幂等入库发钻（按 domainId + uid + dayKey 原子防重） */
+export async function performDailyCheckin(input: {
+    domainId: string;
+    uid: number;
+    dayKey: string;
+    fortuneLevel: string;
+    now?: Date;
+}): Promise<PerformDailyCheckinResult> {
+    await ensureDiamondIndexes();
+    const domainId = String(input.domainId || '').trim();
+    const uid = Number(input.uid);
+    const dayKey = String(input.dayKey || '').trim();
+    const fortuneLevel = String(input.fortuneLevel || '').trim() || '吉';
+    const now = input.now || new Date();
+
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) {
+        throw new Error('invalid_user');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+        throw new Error('invalid_day_key');
+    }
+
+    const reward = resolveDailyCheckinReward(fortuneLevel);
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            checkedInDays: { $nin: [dayKey] },
+        },
+        {
+            $addToSet: { checkedInDays: dayKey },
+            $inc: {
+                balance: reward.baseAmount,
+                lifetimeEarned: reward.baseAmount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+        const latest = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+            { _id: account._id },
+            { projection: { balance: 1, checkedInDays: 1 } },
+        );
+        const days = Array.isArray(latest?.checkedInDays) ? latest!.checkedInDays.map(String) : [];
+        return {
+            ok: true,
+            alreadyCheckedIn: true,
+            amount: reward.baseAmount,
+            balance: Number(latest?.balance ?? account.balance) || 0,
+            streak: computeConsecutiveCheckinStreak(days, dayKey),
+            isGreat: reward.isGreat,
+            isBad: reward.isBad,
+            bonusAmount: reward.bonusAmount,
+        };
+    }
+
+    const days = Array.isArray(updated.checkedInDays) ? updated.checkedInDays.map(String) : [dayKey];
+    const streak = computeConsecutiveCheckinStreak(days, dayKey);
+    const detail = reward.isGreat
+        ? `${dayKey} 签到抽中「${fortuneLevel}」暴击，获得 +${reward.baseAmount} 紫钻`
+        : reward.isBad
+            ? `${dayKey} 签到抽中「${fortuneLevel}」，基础奖励 +${reward.baseAmount} 紫钻（当日 AC 1 题可逆天改命再返 +${reward.bonusAmount} 紫钻）`
+            : `${dayKey} 每日学习签到（${fortuneLevel}），获得 +${reward.baseAmount} 紫钻`;
+
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'daily_checkin',
+        deltaBalance: reward.baseAmount,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: `每日学习签到 · ${fortuneLevel}`,
+        detail,
+        refId: `daily_checkin:${domainId}:${uid}:${dayKey}`,
+        meta: {
+            dayKey,
+            fortuneLevel,
+            baseAmount: reward.baseAmount,
+            isGreat: reward.isGreat,
+            isBad: reward.isBad,
+            streak,
+        },
+        createdAt: now,
+    });
+
+    return {
+        ok: true,
+        alreadyCheckedIn: false,
+        amount: reward.baseAmount,
+        balance: updated.balance,
+        streak,
+        isGreat: reward.isGreat,
+        isBad: reward.isBad,
+        bonusAmount: reward.bonusAmount,
+    };
+}
+
+export interface ClaimBadFortuneBonusResult {
+    ok: boolean;
+    alreadyClaimed: boolean;
+    amount: number;
+    balance: number;
+}
+
+/** 凶签逆天改命奖励（当日已签到 + 当日有 AC 时发放 +5 紫钻，按 domainId + uid + dayKey 原子幂等防重） */
+export async function claimBadFortuneBonus(input: {
+    domainId: string;
+    uid: number;
+    dayKey: string;
+    fortuneLevel: string;
+    now?: Date;
+}): Promise<ClaimBadFortuneBonusResult> {
+    await ensureDiamondIndexes();
+    const domainId = String(input.domainId || '').trim();
+    const uid = Number(input.uid);
+    const dayKey = String(input.dayKey || '').trim();
+    const fortuneLevel = String(input.fortuneLevel || '').trim();
+    const now = input.now || new Date();
+
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) {
+        throw new Error('invalid_user');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) {
+        throw new Error('invalid_day_key');
+    }
+    const reward = resolveDailyCheckinReward(fortuneLevel);
+    if (!reward.isBad || reward.bonusAmount <= 0) {
+        throw new Error('not_bad_fortune');
+    }
+
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            checkedInDays: dayKey,
+            claimedCheckinBonusDays: { $nin: [dayKey] },
+        },
+        {
+            $addToSet: { claimedCheckinBonusDays: dayKey },
+            $inc: {
+                balance: reward.bonusAmount,
+                lifetimeEarned: reward.bonusAmount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+        const latest = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+            { _id: account._id },
+            { projection: { balance: 1, checkedInDays: 1, claimedCheckinBonusDays: 1 } },
+        );
+        const days = Array.isArray(latest?.checkedInDays) ? latest!.checkedInDays.map(String) : [];
+        const claimedDays = Array.isArray(latest?.claimedCheckinBonusDays)
+            ? latest!.claimedCheckinBonusDays.map(String)
+            : [];
+        if (!days.includes(dayKey)) {
+            throw new Error('not_checked_in');
+        }
+        if (claimedDays.includes(dayKey)) {
+            return {
+                ok: true,
+                alreadyClaimed: true,
+                amount: reward.bonusAmount,
+                balance: Number(latest?.balance ?? account.balance) || 0,
+            };
+        }
+        throw new Error('claim_failed');
+    }
+
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'daily_checkin_fortune_bonus',
+        deltaBalance: reward.bonusAmount,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title: `凶签逆天改命奖励 · ${fortuneLevel}`,
+        detail: `${dayKey} 抽中「${fortuneLevel}」后完成 AC 逆天改命，额外获得 +${reward.bonusAmount} 紫钻`,
+        refId: `daily_checkin_bonus:${domainId}:${uid}:${dayKey}`,
+        meta: {
+            dayKey,
+            fortuneLevel,
+            bonusAmount: reward.bonusAmount,
+        },
+        createdAt: now,
+    });
+
+    return {
+        ok: true,
+        alreadyClaimed: false,
+        amount: reward.bonusAmount,
+        balance: updated.balance,
     };
 }
 

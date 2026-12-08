@@ -366,7 +366,7 @@
     body .nav {
       top: 16px;
       left: 50%;
-      width: min(calc(100% - 32px), 1360px);
+      width: min(calc(100% - 30px), 1170px);
       height: 64px;
       transform: translateX(-50%);
       box-sizing: border-box;
@@ -427,26 +427,32 @@
     @media (min-width: 1300px) {
       body .nav {
         width: fit-content;
-        max-width: calc(100% - 32px);
+        min-width: min(calc(100% - 30px), 1170px);
+        max-width: calc(100% - 30px);
       }
       body .nav > .row {
-        width: fit-content;
-        max-width: 100%;
+        width: 100%;
+        max-width: none;
       }
       body .nav > .row > .columns {
         display: flex;
         align-items: center;
+        justify-content: space-between;
         gap: 16px;
-        width: max-content;
-        max-width: 100%;
+        width: 100%;
         float: none;
         padding: 0;
+      }
+      body .nav > .row > .columns::before,
+      body .nav > .row > .columns::after {
+        display: none;
+        content: none;
       }
       body .nav .nav__list--main,
       body .nav .nav__list--secondary {
         float: none;
-        flex: 0 0 max-content;
-        width: max-content;
+        flex: 0 0 auto;
+        width: auto;
         max-width: 100%;
         margin: 0;
         white-space: nowrap;
@@ -482,10 +488,10 @@
       height: 34px;
       margin: 0 2px;
       padding: 0 11px 0 9px;
-      border: 1px solid rgba(56, 189, 248, 0.32);
+      border: 1px solid rgba(139, 92, 246, 0.36);
       border-radius: 999px;
-      background: linear-gradient(135deg, #f4f8fc 0%, #e8f2fc 100%);
-      color: #0c4a6e;
+      background: linear-gradient(135deg, #faf5ff 0%, #ede9fe 100%);
+      color: #6d28d9;
       font-size: 13px;
       font-weight: 750;
       line-height: 1;
@@ -496,18 +502,18 @@
     }
     body .nav .dtoj-nav-diamond:hover,
     body .nav .dtoj-nav-diamond:focus-visible {
-      border-color: rgba(14, 165, 233, 0.55);
-      background: linear-gradient(135deg, #e8f4fd 0%, #d8ecfc 100%);
-      color: #0369a1;
-      box-shadow: 0 4px 12px rgba(14, 165, 233, 0.16);
+      border-color: rgba(124, 58, 237, 0.58);
+      background: linear-gradient(135deg, #f3e8ff 0%, #e9d5ff 100%);
+      color: #5b21b6;
+      box-shadow: 0 4px 12px rgba(124, 58, 237, 0.16);
       transform: translateY(-1px);
       outline: none;
     }
     body .nav .dtoj-nav-diamond.is-active {
-      border: 1.5px solid #38bdf8;
-      background: linear-gradient(135deg, #e6f4ff 0%, #d6ecfe 100%);
-      color: #0369a1;
-      box-shadow: 0 3px 10px rgba(14, 165, 233, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+      border: 1.5px solid #a855f7;
+      background: linear-gradient(135deg, #f3e8ff 0%, #e9d5ff 100%);
+      color: #5b21b6;
+      box-shadow: 0 3px 10px rgba(124, 58, 237, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.75);
     }
     body .nav .dtoj-nav-diamond__ico {
       width: 17px;
@@ -516,9 +522,12 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 15px;
       line-height: 1;
-      filter: drop-shadow(0 1px 2px rgba(14, 165, 233, 0.24));
+    }
+    body .nav .dtoj-nav-diamond__ico svg {
+      width: 17px;
+      height: 17px;
+      display: block;
     }
     @media (min-width: 601px) and (max-width: 1299px) {
       /* 1200px 视口留足安全余量，新增紫钻胶囊不触发主导航折叠进「更多」 */
@@ -535,7 +544,7 @@
       align-items: center;
       gap: 8px;
       padding: 10px 16px;
-      color: #0369a1;
+      color: #6d28d9;
       font-weight: 700;
       text-decoration: none;
     }
@@ -546,8 +555,12 @@
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      font-size: 16px;
       line-height: 1;
+    }
+    .dtoj-nav-diamond__ico svg {
+      width: 18px;
+      height: 18px;
+      display: block;
     }
   }
 </style>
@@ -573,7 +586,7 @@
   <div class="row"><div class="columns clearfix">
     <ol class="nav__list nav__list--main clearfix">
       <li class="nav__list-item">
-        <a href="/"><img class="nav__logo" src="{{ ctx.setting.get('ui-default.nav_logo_dark') }}"></a>
+        <a href="{{ url('dtoj_study') if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) else '/' }}"><img class="nav__logo" src="{{ ctx.setting.get('ui-default.nav_logo_dark') }}"></a>
       </li>
       {%- for item in overrideNav|default(ui.getNodes('Nav')) -%}{% if item.checker(handler) %}
         {% if item.name == 'contest_main' and overrideNav %}
@@ -616,7 +629,7 @@
     {% macro nav_diamond_pill(initialLabel, initialTitle) -%}
       <li class="nav__list-item dtoj-nav-diamond-item">
         <a href="{{ _diamondBase }}" class="dtoj-nav-diamond{% if page_name.startsWith('dtoj_diamond') %} is-active{% endif %}" id="dtoj-nav-diamond" data-api="{{ _diamondBase }}/api/nav" title="{{ initialTitle }}" aria-label="{{ initialTitle }}">
-          <span class="dtoj-nav-diamond__ico" aria-hidden="true">💎</span>
+          <span class="dtoj-nav-diamond__ico" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg></span>
           <span class="dtoj-nav-diamond__num" id="dtoj-nav-diamond-num">{{ initialLabel }}</span>
         </a>
       </li>

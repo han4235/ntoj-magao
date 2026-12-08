@@ -357,7 +357,7 @@
   }
 
   var gemTpl = document.getElementById('dm-gem-svg-tpl');
-  var GEM_SVG = (gemTpl && gemTpl.innerHTML.trim()) || '<svg class="dtoj-dm-gem-svg" viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg"><polygon points="18,10 46,10 58,24 32,56 6,24" fill="#9333ea"/><polygon points="18,10 32,10 24,24 6,24" fill="#e879f9"/><polygon points="32,10 46,10 58,24 40,24" fill="#c084fc"/><polygon points="32,10 40,24 24,24" fill="#f5d0fe"/></svg>';
+  var GEM_SVG = (gemTpl && gemTpl.innerHTML.trim()) || '<svg class="dtoj-dm-gem-svg" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg>';
 
   var URLS = INITIAL_DATA.urls || {
     summary: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/summary',

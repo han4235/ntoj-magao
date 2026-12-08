@@ -1442,3 +1442,47 @@ export function applyMinesReveal(state: MinesGameState, index: number): MinesRev
         allCleared: safeCount >= totalSafe,
     };
 }
+
+export interface DailyCheckinRewardSpec {
+    baseAmount: number;
+    bonusAmount: number;
+    isGreat: boolean;
+    isBad: boolean;
+}
+
+/** 机制 A：按当日运势决定基础签到紫钻与凶签逆天改命奖励 */
+export function resolveDailyCheckinReward(fortuneLevel: string): DailyCheckinRewardSpec {
+    const level = String(fortuneLevel || '');
+    if (level.includes('大吉')) {
+        return { baseAmount: 5, bonusAmount: 0, isGreat: true, isBad: false };
+    }
+    if (level.includes('凶')) {
+        return { baseAmount: 1, bonusAmount: 5, isGreat: false, isBad: true };
+    }
+    return { baseAmount: 2, bonusAmount: 0, isGreat: false, isBad: false };
+}
+
+function shiftDailyCheckinDayKey(dayKey: string, deltaDays: number): string {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dayKey);
+    if (!m) return '';
+    const utcMs = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])) + deltaDays * 86400 * 1000;
+    const d = new Date(utcMs);
+    const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`;
+}
+
+/** 计算截至 todayKey 的连续签到天数（今日已签从今日往前数，未签则保留截至昨日的连签） */
+export function computeConsecutiveCheckinStreak(
+    dayKeys: readonly string[],
+    todayKey: string,
+): number {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayKey)) return 0;
+    const set = new Set<string>(dayKeys || []);
+    let cursor = set.has(todayKey) ? todayKey : shiftDailyCheckinDayKey(todayKey, -1);
+    let streak = 0;
+    while (cursor && set.has(cursor)) {
+        streak += 1;
+        cursor = shiftDailyCheckinDayKey(cursor, -1);
+    }
+    return streak;
+}

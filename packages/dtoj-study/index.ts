@@ -20,7 +20,21 @@ import {
 } from 'dtoj-ui';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
 import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
-import { getUserDiamondBadgesBatch, getUserDiamondSummary } from '../dtoj-diamond/store';
+import {
+    claimBadFortuneBonus,
+    claimWeeklyQuestReward,
+    claimWeeklyStreakReward,
+    getClaimedWeeklyQuestKeys,
+    getUserDailyCheckinStatus,
+    getUserDiamondBadgesBatch,
+    getUserDiamondSummary,
+    performDailyCheckin,
+    WEEKLY_QUEST_REWARD_AMOUNT,
+} from '../dtoj-diamond/store';
+import { getShanghaiDayKey } from './weeklyStreak';
+import { buildCheckinEvents, checkinCalendar } from '../dtoj-home/checkin';
+import { checkinFortunes, fortuneIndexForDay } from '../dtoj-home/fortunes';
+import { loadHomeConfig } from '../dtoj-home/store';
 import {
     scheduleNotifyStudentBatchVerifyResult,
     scheduleNotifyStudentCustomConsolidation,
@@ -86,6 +100,9 @@ import {
     getTeacherManagedStudents,
     getUserMistakeNavCountsLite,
     getUserMistakesAndMeta,
+    getUserWeeklyQuestsSummary,
+    getUserWeeklyStreakSummary,
+    hasUserAcOnShanghaiDay,
     handleHomeworkReviewed,
     handleRecordJudged,
     listTeacherWorkspaceData,
@@ -444,13 +461,19 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
         const query = (this.request.query || {}) as Record<string, unknown>;
         const selectedPlanId = clip(query.planId, 32);
 
-        const [data, teacherPending, managed, plans, planSummary, planScopes] = await Promise.all([
+        const [data, teacherPending, managed, plans, planSummary, planScopes, weeklyStreak, homeCfg, claimedQuestKeys] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
             target.canManageAnyStudent ? getTeacherManagedStudents(target.domainId, this.user) : Promise.resolve(null),
             getUserPlans(target.domainId, target.targetUid, selectedPlanId),
             getActivePlanSummary(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId),
             getActivePlanMistakeScopes(target.domainId, target.targetUid, selectedPlanId),
+            getUserWeeklyStreakSummary(target.domainId, target.targetUid).catch((err) => {
+                logger.warn('getUserWeeklyStreakSummary failed: %o', err);
+                return null;
+            }),
+            loadHomeConfig(target.domainId).catch(() => null),
+            getClaimedWeeklyQuestKeys(target.domainId, target.targetUid).catch(() => [] as string[]),
         ]);
 
         const rawLangParam = clip(query.lang, 16).toLowerCase();
@@ -534,6 +557,58 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             url: `${overviewBase}?uid=${s.uid}`,
         }));
 
+        const checkinZone = 'Asia/Shanghai';
+        const checkinCal = checkinCalendar(checkinZone);
+        const checkinUid = Number(target.targetUid) || 0;
+        const checkinFortune = checkinFortunes[fortuneIndexForDay(checkinUid, checkinCal.dayKey)] || checkinFortunes[0];
+        const [rawCheckinStatus, hasAcToday] = await Promise.all([
+            getUserDailyCheckinStatus(target.domainId, checkinUid, checkinCal.dayKey, checkinFortune.level).catch(() => null),
+            hasUserAcOnShanghaiDay(target.domainId, checkinUid).catch(() => false),
+        ]);
+        const dailyCheckinStatus = {
+            checkedInToday: Boolean(rawCheckinStatus?.checkedInToday),
+            streak: rawCheckinStatus?.streak ?? 0,
+            hasAcToday,
+            baseAmount: rawCheckinStatus?.baseAmount ?? 2,
+            bonusAmount: rawCheckinStatus?.bonusAmount ?? 0,
+            bonusClaimed: Boolean(rawCheckinStatus?.bonusClaimed),
+            canClaimBonus: Boolean(
+                rawCheckinStatus?.checkedInToday
+                && rawCheckinStatus?.isBad
+                && !rawCheckinStatus?.bonusClaimed
+                && hasAcToday,
+            ),
+            isGreat: Boolean(rawCheckinStatus?.isGreat),
+            isBad: Boolean(rawCheckinStatus?.isBad),
+            checkinUrl: this.url('dtoj_study_daily_checkin'),
+            bonusUrl: this.url('dtoj_study_daily_checkin_bonus'),
+            ticketNo: checkinCal.dayKey.replace(/-/g, ''),
+            stampDate: checkinCal.dayKey.slice(5).replace('-', '.'),
+        };
+        const checkinData = {
+            uid: checkinUid,
+            who: target.targetName || target.targetUname || '同学',
+            dayKey: checkinCal.dayKey,
+            calendar: checkinCal,
+            events: homeCfg ? buildCheckinEvents(homeCfg.countdowns, checkinZone) : [],
+            streak: dailyCheckinStatus.streak,
+            fortune: checkinFortune,
+            fortuneJson: safeJsonForScript(checkinFortune),
+            welcomeText: homeCfg?.checkin?.welcomeText || '欢迎回到学习中心，',
+            fortuneSuffix: homeCfg?.checkin?.fortuneTitleSuffix || ' 的今日运势',
+            footerTemplate: homeCfg?.checkin?.footerTemplate || '已连续签到 {{streak}} 天',
+            emptyEventsText: homeCfg?.checkin?.emptyEventsText || '保持节奏，每天进步一点点',
+            goodColor: homeCfg?.checkin?.goodColor || '#047857',
+            badColor: homeCfg?.checkin?.badColor || '#6d28d9',
+        };
+        const hasAnalyticsFilterParam = Boolean(rawScopeParam || rawLangParam || selectedPlanId);
+        const weeklyQuests = await getUserWeeklyQuestsSummary(target.domainId, target.targetUid, {
+            claimUrl: this.url('dtoj_study_weekly_quest_claim'),
+            weeklyStreak,
+            planSummary,
+            claimedQuestKeys,
+        });
+
         const { flashOk, flashErr } = readFlashMessages(this);
         this.view('dtoj_study_overview', {
             pageName: 'dtoj_study',
@@ -553,9 +628,284 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             recentEntries,
             recentMistakes,
             teacherSwitchOptions,
+            weeklyStreak,
+            weeklyStreakClaimUrl: this.url('dtoj_study_weekly_streak_claim'),
+            weeklyQuests,
+            weeklyQuestReward: weeklyQuests.reward,
+            checkinData,
+            dailyCheckinStatus,
+            hasAnalyticsFilterParam,
             flashOk,
             flashErr,
         });
+    }
+}
+
+/** 1b. 领取本周学习连胜紫钻奖励 `/study/weekly-streak/claim`（仅本人可领，服务端强校验与幂等防重） */
+class DtojStudyWeeklyStreakClaimHandler extends DtojPageHandler {
+    async post() {
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawUid = body.uid !== undefined && body.uid !== '' ? body.uid : query.uid;
+        const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
+
+        this.response.type = 'application/json';
+        if (!Number.isInteger(this.user?._id) || this.user._id <= 1 || requestedUid !== this.user._id) {
+            this.response.status = 403;
+            this.response.body = {
+                ok: false,
+                error: 'forbidden_proxy_claim',
+                message: '仅本人可领取周连胜紫钻奖励，不支持代领',
+            };
+            return;
+        }
+
+        try {
+            const summary = await getUserWeeklyStreakSummary(domainId, this.user._id);
+            if (!summary.currentWeekQualified || summary.rewardAmount <= 0) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'not_qualified',
+                    message: '本周尚未达标，再活跃学习即可解锁本周紫钻奖励',
+                };
+                return;
+            }
+
+            const result = await claimWeeklyStreakReward({
+                domainId,
+                uid: this.user._id,
+                weekKey: summary.weekKey,
+                streakWeeks: summary.currentStreak,
+                amount: summary.rewardAmount,
+                activeDays: summary.activeDays,
+                shieldTriggered: summary.shieldTriggered,
+            });
+
+            this.response.body = {
+                ok: true,
+                claimed: result.claimed,
+                alreadyClaimed: result.alreadyClaimed,
+                weekKey: result.weekKey,
+                streakWeeks: result.streakWeeks,
+                amount: result.amount,
+                balance: result.balanceAfter,
+            };
+        } catch (err) {
+            logger.warn('DtojStudyWeeklyStreakClaimHandler failed: %o', err);
+            this.response.status = 500;
+            this.response.body = {
+                ok: false,
+                error: 'claim_failed',
+                message: '领取失败，请稍后重试',
+            };
+        }
+    }
+}
+
+/** 1c. 领取「本周闯关主线 4 关全通」额外紫钻奖励 `/study/weekly-quest/claim`（仅本人可领，服务端独立重算 4 关与幂等防重） */
+class DtojStudyWeeklyQuestClaimHandler extends DtojPageHandler {
+    async post() {
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawUid = body.uid !== undefined && body.uid !== '' ? body.uid : query.uid;
+        const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
+
+        this.response.type = 'application/json';
+        if (!Number.isInteger(this.user?._id) || this.user._id <= 1 || requestedUid !== this.user._id) {
+            this.response.status = 403;
+            this.response.body = {
+                ok: false,
+                error: 'forbidden_proxy_claim',
+                message: '仅本人可领取本周 4 关全通紫钻奖励，不支持代领',
+            };
+            return;
+        }
+
+        try {
+            const planSummary = await getActivePlanSummary(domainId, this.user._id, this, '');
+            const quests = await getUserWeeklyQuestsSummary(domainId, this.user._id, {
+                claimUrl: this.url('dtoj_study_weekly_quest_claim'),
+                planSummary,
+            });
+
+            if (!quests.allCleared) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'quests_not_cleared',
+                    message: '本周 4 关尚未全部通关，完成全部关卡后再来领取额外紫钻吧',
+                };
+                return;
+            }
+
+            const result = await claimWeeklyQuestReward({
+                domainId,
+                uid: this.user._id,
+                weekKey: quests.weekKey,
+                amount: WEEKLY_QUEST_REWARD_AMOUNT,
+            });
+
+            this.response.body = {
+                ok: true,
+                claimed: result.claimed,
+                alreadyClaimed: result.alreadyClaimed,
+                weekKey: result.weekKey,
+                amount: result.amount,
+                balance: result.balanceAfter,
+            };
+        } catch (err) {
+            logger.warn('DtojStudyWeeklyQuestClaimHandler failed: %o', err);
+            this.response.status = 500;
+            this.response.body = {
+                ok: false,
+                error: 'claim_failed',
+                message: '领取失败，请稍后重试',
+            };
+        }
+    }
+}
+
+/** 1d. 每日签到真实入库发钻 `/study/daily-checkin`（仅本人可签，按 Asia/Shanghai 运势幂等发钻） */
+class DtojStudyDailyCheckinHandler extends DtojPageHandler {
+    async post() {
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawUid = body.uid !== undefined && body.uid !== '' ? body.uid : query.uid;
+        const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
+
+        this.response.type = 'application/json';
+        if (!Number.isInteger(this.user?._id) || this.user._id <= 1 || requestedUid !== this.user._id) {
+            this.response.status = 403;
+            this.response.body = {
+                ok: false,
+                error: 'forbidden_proxy_checkin',
+                message: '仅登录用户本人可完成每日签到',
+            };
+            return;
+        }
+
+        try {
+            const now = new Date();
+            const dayKey = getShanghaiDayKey(now);
+            const fortune = checkinFortunes[fortuneIndexForDay(this.user._id, dayKey)] || checkinFortunes[0];
+            const [result, hasAcToday] = await Promise.all([
+                performDailyCheckin({
+                    domainId,
+                    uid: this.user._id,
+                    dayKey,
+                    fortuneLevel: fortune.level,
+                    now,
+                }),
+                hasUserAcOnShanghaiDay(domainId, this.user._id, now).catch(() => false),
+            ]);
+
+            this.response.body = {
+                ok: true,
+                dayKey,
+                alreadyCheckedIn: result.alreadyCheckedIn,
+                amount: result.amount,
+                balance: result.balance,
+                streak: result.streak,
+                isGreat: result.isGreat,
+                isBad: result.isBad,
+                bonusAmount: result.bonusAmount,
+                hasAcToday,
+                fortune,
+            };
+        } catch (err) {
+            logger.warn('DtojStudyDailyCheckinHandler failed: %o', err);
+            this.response.status = 500;
+            this.response.body = {
+                ok: false,
+                error: 'checkin_failed',
+                message: '签到失败，请稍后重试',
+            };
+        }
+    }
+}
+
+/** 1e. 凶签逆天改命额外紫钻 `/study/daily-checkin/fortune-bonus`（当日运势含凶 + 已签到 + 今日有 AC） */
+class DtojStudyDailyCheckinBonusHandler extends DtojPageHandler {
+    async post() {
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawUid = body.uid !== undefined && body.uid !== '' ? body.uid : query.uid;
+        const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
+
+        this.response.type = 'application/json';
+        if (!Number.isInteger(this.user?._id) || this.user._id <= 1 || requestedUid !== this.user._id) {
+            this.response.status = 403;
+            this.response.body = {
+                ok: false,
+                error: 'forbidden_proxy_claim',
+                message: '仅本人可领取凶签逆天改命奖励',
+            };
+            return;
+        }
+
+        try {
+            const now = new Date();
+            const dayKey = getShanghaiDayKey(now);
+            const fortune = checkinFortunes[fortuneIndexForDay(this.user._id, dayKey)] || checkinFortunes[0];
+            if (!String(fortune.level || '').includes('凶')) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'not_bad_fortune',
+                    message: '今日运势非凶签，无需逆天改命',
+                };
+                return;
+            }
+
+            const hasAcToday = await hasUserAcOnShanghaiDay(domainId, this.user._id, now);
+            if (!hasAcToday) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'no_ac_today',
+                    message: '今日还没有 AC 提交，快去 AC 1 题触发逆天改命吧！',
+                };
+                return;
+            }
+
+            const result = await claimBadFortuneBonus({
+                domainId,
+                uid: this.user._id,
+                dayKey,
+                fortuneLevel: fortune.level,
+                now,
+            });
+
+            this.response.body = {
+                ok: true,
+                dayKey,
+                alreadyClaimed: result.alreadyClaimed,
+                amount: result.amount,
+                balance: result.balance,
+            };
+        } catch (err: any) {
+            if (err?.message === 'not_checked_in') {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'not_checked_in',
+                    message: '请先完成今日签到，再领取逆天改命奖励',
+                };
+                return;
+            }
+            logger.warn('DtojStudyDailyCheckinBonusHandler failed: %o', err);
+            this.response.status = 500;
+            this.response.body = {
+                ok: false,
+                error: 'bonus_claim_failed',
+                message: '领取失败，请稍后重试',
+            };
+        }
     }
 }
 
@@ -1934,6 +2284,10 @@ export async function apply(ctx: Context) {
 
     // 静态子路径务必先于 :id 参数路径注册，避免 /toggle、/backfill、/save、/generate 等被误匹配
     ctx.Route('dtoj_study', '/study', DtojStudyOverviewHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_weekly_streak_claim', '/study/weekly-streak/claim', DtojStudyWeeklyStreakClaimHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_weekly_quest_claim', '/study/weekly-quest/claim', DtojStudyWeeklyQuestClaimHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_daily_checkin', '/study/daily-checkin', DtojStudyDailyCheckinHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_daily_checkin_bonus', '/study/daily-checkin/fortune-bonus', DtojStudyDailyCheckinBonusHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistakes', '/study/mistakes', DtojStudyMistakesHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_toggle', '/study/mistakes/toggle', DtojStudyMistakeToggleHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_backfill', '/study/mistakes/backfill', DtojStudyBackfillHandler, PRIV.PRIV_USER_PROFILE);

@@ -3220,3 +3220,25 @@ export async function getProblemWidgetData(
         ...(classificationLinks.length ? { classificationLinks } : {}),
     };
 }
+
+/** 轻量聚合当前用户未归档错题各状态计数（供非错题子页的侧栏角标使用，不触发历史回扫）。 */
+export async function getUserMistakeNavCountsLite(domainId: string, uid: number): Promise<StudyNavCounts> {
+    const rows = await mistakeColl().aggregate<{ _id: string; count: number }>([
+        { $match: { domainId, uid, archived: { $ne: true } } },
+        { $group: { _id: '$status', count: { $sum: 1 } } },
+    ]).toArray();
+    const counts: StudyNavCounts = {
+        unmastered: 0,
+        consolidating: 0,
+        pendingReview: 0,
+        mastered: 0,
+        teacherPending: 0,
+    };
+    for (const row of rows) {
+        if (row._id === 'unmastered') counts.unmastered = row.count;
+        else if (row._id === 'consolidating') counts.consolidating = row.count;
+        else if (row._id === 'pending_review') counts.pendingReview = row.count;
+        else if (row._id === 'mastered') counts.mastered = row.count;
+    }
+    return counts;
+}

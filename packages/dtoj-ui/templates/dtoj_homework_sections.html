@@ -471,9 +471,10 @@
     .dtoj-classroom-empty { padding: 18px; }
   }
 </style>
-{% if homeworkEmbedded %}
-{% set homeworkTrainingUrl = url(trainingRoute) %}
-{% set createHomeworkUrl = url('homework_create', query={assignmentLanguage: homeworkList.trainingLanguage}) %}
+{% set _hwOnly = homeworkOnlySection or '' %}
+{% if homeworkEmbedded or homeworkInWorkspace %}
+{% set homeworkTrainingUrl = url(trainingRoute) if homeworkEmbedded else url('homework_main') %}
+{% set createHomeworkUrl = url('homework_create', query={assignmentLanguage: homeworkList.trainingLanguage}) if homeworkEmbedded else url('homework_create') %}
 <div class="dtoj-hw-page" id="training-homework">
 {% else %}
 {% set createHomeworkUrl = url('homework_create') %}
@@ -502,7 +503,7 @@
       </form>
       {% endif %}
 
-      {% if showClassroom %}
+      {% if showClassroom and (_hwOnly != 'homework') %}
       <section class="dtoj-classroom" aria-labelledby="dtoj-classroom-title">
         <header class="dtoj-classroom-head">
           <div>
@@ -518,7 +519,8 @@
           <span class="dtoj-classroom-count">共 {{ classroomLessons.length }} 节</span>
           {% endif %}
         </header>
-        <form method="get"{% if homeworkEmbedded %} action="{{ homeworkTrainingUrl }}#training-homework"{% endif %} class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
+        <form method="get"{% if homeworkEmbedded %} action="{{ homeworkTrainingUrl }}"{% endif %} class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
+          {% if homeworkEmbedded and trainingView %}<input type="hidden" name="view" value="{{ trainingView }}">{% endif %}
           {% if homeworkEmbedded %}
             {% for filter in homeworkList.courseFilters %}<input type="hidden" name="{{ filter.name }}" value="{{ filter.value }}" data-training-filter{% if not filter.value %} disabled{% endif %}>{% endfor %}
           {% endif %}
@@ -640,6 +642,7 @@
       </section>
       {% endif %}
 
+      {% if _hwOnly != 'classroom' %}
       {% if mergeGroups|length %}
       <section class="dtoj-sheet dtoj-hw-merge" aria-labelledby="dtoj-hw-merge-title">
         <div>
@@ -669,7 +672,8 @@
           </div>
           {% endif %}
         </header>
-        <form method="get"{% if homeworkEmbedded %} action="{{ homeworkTrainingUrl }}#training-homework"{% endif %} class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
+        <form method="get"{% if homeworkEmbedded %} action="{{ homeworkTrainingUrl }}"{% endif %} class="dtoj-sheet dtoj-sheet-pad dtoj-hw-filter" name="filter-form" data-hw-filter>
+          {% if homeworkEmbedded and trainingView %}<input type="hidden" name="view" value="{{ trainingView }}">{% endif %}
           {% if homeworkEmbedded %}
             {% for filter in homeworkList.courseFilters %}<input type="hidden" name="{{ filter.name }}" value="{{ filter.value }}" data-training-filter{% if not filter.value %} disabled{% endif %}>{% endfor %}
           {% endif %}
@@ -878,7 +882,8 @@
         </form>
       </dialog>
       {%- endfor -%}
-    {% if not homeworkEmbedded %}</div></div>{% endif %}
+      {% endif %}
+    {% if not (homeworkEmbedded or homeworkInWorkspace) %}</div></div>{% endif %}
 </div>
 <script>
   // 学生如果在课堂开始前已打开本页，按所属小组下一节课的开课时间刷新，

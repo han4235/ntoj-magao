@@ -2,6 +2,7 @@
 {% extends "layout/basic.html" %}
 {% block content %}
 {% include "dtoj_style.html" %}
+{% if diamondDecorationCss %}<style>{{ diamondDecorationCss | safe }}</style>{% endif %}
 <style>
   /* 学习中心 · 错题工作台作用域样式（严格对齐 Hydro-magao 浅色学术风） */
   .study-root {
@@ -16,6 +17,11 @@
     --study-accent-deep: #214561;
     --study-accent-soft: #eaf2f8;
     --study-accent-border: #bed3e3;
+
+    /* 兼容接入工作台的训练与作业视图（沿用原 .dtoj-home 品牌色令牌） */
+    --brand: #2563eb;
+    --brand-deep: #1e40af;
+    --mint: #6fa7b3;
 
     /* 四态掌握闭环语义色 */
     --st-unmastered-fg: #c94a38;
@@ -96,7 +102,7 @@
 
   .study-container {
     width: 100%;
-    max-width: 1280px;
+    max-width: 1320px;
     margin: 0 auto;
     padding: 8px 0 36px;
     display: flex;
@@ -139,12 +145,19 @@
     flex-wrap: wrap;
   }
 
-  /* 左右分栏主体 */
+  /* 左右分栏主体（支持桌面端可收缩左侧栏） */
   .study-layout {
     display: grid;
-    grid-template-columns: 224px minmax(0, 1fr);
+    grid-template-columns: 232px minmax(0, 1fr);
     gap: 20px;
     align-items: start;
+    transition: grid-template-columns 0.18s ease;
+  }
+  .study-layout.is-collapsed {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+  .study-layout.is-no-sidebar {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .study-sidebar {
@@ -152,40 +165,159 @@
     top: 68px;
     background: var(--study-surface);
     border: 1px solid var(--study-border);
-    border-radius: 12px;
-    padding: 14px 10px 12px;
-    box-shadow: 0 1px 3px rgba(28, 40, 51, 0.04);
+    border-radius: 14px;
+    padding: 12px 10px 12px;
+    box-shadow: 0 2px 8px rgba(28, 40, 51, 0.04);
+    overflow: hidden;
   }
   .study-sidebar__head {
-    padding: 4px 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 2px 4px 12px;
     margin-bottom: 8px;
     border-bottom: 1px solid #edf2f6;
+    min-width: 0;
   }
-  .study-sidebar__title {
-    margin: 0;
-    font-size: 14px;
-    font-weight: 700;
-    color: var(--study-ink);
-    letter-spacing: -0.01em;
+  .study-sidebar__profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+    flex: 1;
+    text-decoration: none;
+    color: inherit;
   }
-  .study-sidebar__student {
-    margin-top: 8px;
+  .study-sidebar__avatar-wrap {
+    width: 40px;
+    height: 40px;
+    flex: 0 0 40px;
+    position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    max-width: 100%;
-    padding: 3px 9px;
-    border-radius: 999px;
-    background: var(--study-accent-soft);
-    border: 1px solid var(--study-accent-border);
-    color: var(--study-accent-deep);
-    font-size: 12px;
-    font-weight: 600;
+    justify-content: center;
+  }
+  .study-sidebar__avatar {
+    width: 36px;
+    height: 36px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background: #eef2f6;
+  }
+  .study-sidebar__profile-meta {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
   }
   .study-sidebar__student-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+    line-height: 1.25;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+  .study-sidebar__tier {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
+  }
+  .study-sidebar__tier .dtoj-dm-tier-badge {
+    font-size: 10px !important;
+    padding: 1px 6px !important;
+    line-height: 1.35 !important;
+    white-space: nowrap;
+  }
+  .study-sidebar__sub {
+    font-size: 11px;
+    color: var(--study-muted);
+    line-height: 1.2;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .study-sidebar__toggle {
+    flex: 0 0 28px;
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    border: 1px solid var(--study-border);
+    background: var(--study-subtle);
+    color: var(--study-muted);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.18s ease;
+  }
+  .study-sidebar__toggle:hover {
+    background: var(--study-accent-soft);
+    color: var(--study-accent-deep);
+    border-color: var(--study-accent-border);
+  }
+  .study-sidebar__toggle svg {
+    width: 15px;
+    height: 15px;
+    transition: transform 0.18s ease;
+  }
+  .study-layout.is-collapsed .study-sidebar {
+    padding: 12px 8px;
+  }
+  .study-layout.is-collapsed .study-sidebar__head {
+    flex-direction: column;
+    justify-content: center;
+    gap: 8px;
+    padding: 2px 0 10px;
+  }
+  .study-layout.is-collapsed .study-sidebar__profile {
+    justify-content: center;
+    flex: 0 0 auto;
+  }
+  .study-layout.is-collapsed .study-sidebar__profile-meta,
+  .study-layout.is-collapsed .study-nav__text,
+  .study-layout.is-collapsed .study-nav__group-title {
+    display: none;
+  }
+  .study-layout.is-collapsed .study-sidebar__toggle svg {
+    transform: rotate(180deg);
+  }
+  .study-layout.is-collapsed .study-nav__item,
+  .study-layout.is-collapsed a.study-nav__item {
+    position: relative;
+    justify-content: center;
+    padding: 9px 0;
+    border-left-width: 0;
+    border-radius: 10px;
+  }
+  .study-layout.is-collapsed a.study-nav__item.is-active {
+    box-shadow: inset 0 0 0 1.5px var(--study-accent-border);
+  }
+  .study-layout.is-collapsed .study-nav__label {
+    gap: 0;
+  }
+  .study-layout.is-collapsed .study-nav__icon {
+    width: 18px;
+    height: 18px;
+  }
+  .study-layout.is-collapsed .study-nav__pill {
+    position: absolute;
+    top: 3px;
+    right: 5px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+  }
+  .study-layout.is-collapsed .study-nav__pill--zero {
+    display: none;
+  }
+  .study-layout.is-collapsed .study-nav__divider {
+    margin: 8px 6px;
   }
 
   .study-nav {
@@ -3396,24 +3528,31 @@
     .study-syllabus-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 960px) {
-    .study-layout {
+    .study-layout,
+    .study-layout.is-collapsed {
       grid-template-columns: minmax(0, 1fr);
       gap: 14px;
     }
-    .study-sidebar {
+    .study-sidebar,
+    .study-layout.is-collapsed .study-sidebar {
       position: static;
       padding: 12px 12px 10px;
     }
-    .study-sidebar__head {
-      display: flex;
-      align-items: center;
+    .study-sidebar__head,
+    .study-layout.is-collapsed .study-sidebar__head {
+      flex-direction: row;
       justify-content: space-between;
       gap: 10px;
-      flex-wrap: wrap;
       padding: 0 2px 10px;
       margin-bottom: 10px;
     }
-    .study-sidebar__student { margin-top: 0; }
+    .study-layout.is-collapsed .study-sidebar__profile-meta,
+    .study-layout.is-collapsed .study-nav__text {
+      display: inline;
+    }
+    .study-sidebar__toggle {
+      display: none;
+    }
     .study-nav {
       flex-direction: row;
       flex-wrap: nowrap;
@@ -3423,16 +3562,23 @@
       -webkit-overflow-scrolling: touch;
     }
     .study-nav__item,
-    a.study-nav__item {
+    a.study-nav__item,
+    .study-layout.is-collapsed .study-nav__item,
+    .study-layout.is-collapsed a.study-nav__item {
       flex: 0 0 auto;
       white-space: nowrap;
       border-left: 0;
       border-bottom: 2px solid transparent;
       padding: 7px 11px;
+      position: static;
+      justify-content: space-between;
     }
+    .study-layout.is-collapsed .study-nav__label { gap: 7px; }
+    .study-layout.is-collapsed .study-nav__pill { position: static; }
     a.study-nav__item.is-active {
       border-left-color: transparent;
       border-bottom-color: var(--study-accent);
+      box-shadow: none;
     }
     .study-nav__divider,
     .study-nav__group-title {
@@ -3775,16 +3921,27 @@
   }
 </style>
 
-{% set pendingPracticeCount = (shell.counts.unmastered or 0) + (shell.counts.consolidating or 0) %}
+{% set _hasShell = shell and shell.counts %}
+{% set pendingPracticeCount = ((shell.counts.unmastered or 0) + (shell.counts.consolidating or 0)) if _hasShell else 0 %}
+{% set pendingHomeworkCount = (shell.counts.pendingHomework or 0) if _hasShell else 0 %}
+{% set _shellProfile = shell.profile if (_hasShell and shell.profile) else null %}
+{% set _shellFrame = _shellProfile.diamondBadge.frame if (_shellProfile and _shellProfile.diamondBadge and _shellProfile.diamondBadge.frame) else (_shellProfile.diamondSummary.equippedFrame if (_shellProfile and _shellProfile.diamondSummary and _shellProfile.diamondSummary.equippedFrame) else null) %}
+{% set _shellBadge = _shellProfile.diamondBadge if (_shellProfile and _shellProfile.diamondBadge) else null %}
+{% set _learnUrls = shell.learningUrls if (_hasShell and shell.learningUrls) else {
+  roadmap: url('training_main') ~ '?view=roadmap',
+  courses: url('training_main') ~ '?view=courses',
+  classroom: url('training_main') ~ '?view=classroom',
+  homework: url('training_main') ~ '?view=homework'
+} %}
 
 <div class="row">
   <div class="medium-12 columns dtoj-page study-root">
     <div class="study-container">
-      {% if not shell.isSelf %}
+      {% if _hasShell and not shell.isSelf %}
       <div class="study-context-banner" role="region" aria-label="学生视角提示">
         <div class="study-context-banner__info">
           <span class="study-context-banner__dot" aria-hidden="true"></span>
-          <span>当前正在查看学生：<strong>{{ shell.targetName }}</strong>（{{ shell.targetUname }}）的个人错题工作台</span>
+          <span>当前正在查看学生：<strong>{{ shell.targetName }}</strong>（{{ shell.targetUname }}）的学习中心工作台</span>
         </div>
         <div class="study-context-banner__actions">
           {% if shell.canManageAnyStudent %}
@@ -3795,17 +3952,49 @@
       </div>
       {% endif %}
 
-      <div class="study-layout">
+      <div class="study-layout{% if not _hasShell %} is-no-sidebar{% endif %}" id="dtoj-study-layout">
+        {% if _hasShell %}
+        <script>
+          (function () {
+            try {
+              if (window.innerWidth > 960 && localStorage.getItem('dtoj_workspace_sidebar_collapsed') === '1') {
+                var el = document.getElementById('dtoj-study-layout');
+                if (el) el.classList.add('is-collapsed');
+              }
+            } catch (e) {}
+          })();
+        </script>
         <aside class="study-sidebar" aria-label="学习中心导航">
           <div class="study-sidebar__head">
-            <h2 class="study-sidebar__title">学习中心 · 错题工作台</h2>
-            <div class="study-sidebar__student" title="{{ shell.targetName }} ({{ shell.targetUname }})">
-              <span class="study-sidebar__student-name">{{ shell.targetName }}</span>
-            </div>
+            <a class="study-sidebar__profile" href="{{ url('dtoj_study') }}{{ shell.uidQuery }}" title="{{ shell.targetName }}{% if _shellBadge %} · {{ _shellBadge.fullTierName }}{% endif %}">
+              <span class="dtoj-dm-avatar-wrap study-sidebar__avatar-wrap{% if _shellFrame %} {{ _shellFrame.cssClass }}{% endif %}">
+                <img class="study-sidebar__avatar" src="{{ avatarUrl(_shellProfile.avatar if _shellProfile else (handler.user.avatar or ''), 80) }}" width="36" height="36" alt="">
+                {% if _shellFrame %}
+                <span class="dtoj-dm-frame-overlay">{{ _shellFrame.svgMarkup | safe }}</span>
+                {% endif %}
+              </span>
+              <div class="study-sidebar__profile-meta">
+                <span class="study-sidebar__student-name">{{ shell.targetName }}</span>
+                {% if _shellBadge %}
+                <span class="study-sidebar__tier">
+                  <span class="dtoj-dm-tier-badge" style="background:{{ _shellBadge.tierBgGradient }}">{{ _shellBadge.fullTierName }}{% if _shellBadge.kingStars %} ★{{ _shellBadge.kingStars }}{% endif %}</span>
+                </span>
+                {% else %}
+                <span class="study-sidebar__sub">学习中心</span>
+                {% endif %}
+              </div>
+            </a>
+            <button type="button" class="study-sidebar__toggle" id="dtoj-sidebar-toggle" aria-label="收起或展开左侧栏" aria-expanded="true" title="收起 / 展开左侧栏">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="15 18 9 12 15 6"></polyline>
+              </svg>
+            </button>
           </div>
 
           <nav class="study-nav">
-            <a class="study-nav__item{% if shell.activeSection == 'overview' %} is-active{% endif %}" href="{{ url('dtoj_study') }}{{ shell.uidQuery }}">
+            <p class="study-nav__group-title">学习与复盘</p>
+
+            <a class="study-nav__item{% if shell.activeSection == 'overview' %} is-active{% endif %}" href="{{ url('dtoj_study') }}{{ shell.uidQuery }}" title="学习总览">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="3" y="3" width="7" height="7" rx="1.5"></rect>
@@ -3813,43 +4002,43 @@
                   <rect x="14" y="14" width="7" height="7" rx="1.5"></rect>
                   <rect x="3" y="14" width="7" height="7" rx="1.5"></rect>
                 </svg>
-                <span>学习总览</span>
+                <span class="study-nav__text">学习总览</span>
               </span>
             </a>
 
-            <a class="study-nav__item{% if shell.activeSection == 'mistakes' %} is-active{% endif %}" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}">
+            <a class="study-nav__item{% if shell.activeSection == 'mistakes' %} is-active{% endif %}" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}" title="错题本（待订正 {{ pendingPracticeCount }}）">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"></path>
                   <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"></path>
                   <path d="M9 7h6M9 11h6"></path>
                 </svg>
-                <span>错题本</span>
+                <span class="study-nav__text">错题本</span>
               </span>
-              <span class="study-nav__pill{% if pendingPracticeCount > 0 %} study-nav__pill--warn{% endif %}" title="未掌握 + 待巩固">{{ pendingPracticeCount }}</span>
+              <span class="study-nav__pill{% if pendingPracticeCount > 0 %} study-nav__pill--warn{% else %} study-nav__pill--zero{% endif %}" title="未掌握 + 待巩固">{{ pendingPracticeCount }}</span>
             </a>
 
-            <a class="study-nav__item{% if shell.activeSection == 'analytics' %} is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}">
-              <span class="study-nav__label">
-                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3 3v18h18"></path>
-                  <path d="m7 15 4-4 3 3 5-6"></path>
-                </svg>
-                <span>学情与考纲</span>
-              </span>
-            </a>
-
-            <a class="study-nav__item{% if shell.activeSection == 'plan' %} is-active{% endif %}" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
+            <a class="study-nav__item{% if shell.activeSection == 'plan' %} is-active{% endif %}" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}" title="学习规划">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <rect x="3" y="4" width="18" height="18" rx="2"></rect>
                   <path d="M16 2v4M8 2v4M3 10h18"></path>
                 </svg>
-                <span>学习规划</span>
+                <span class="study-nav__text">学习规划</span>
               </span>
             </a>
 
-            <a class="study-nav__item{% if shell.activeSection == 'reports' %} is-active{% endif %}" href="{{ url('dtoj_study_reports') }}{{ shell.uidQuery }}">
+            <a class="study-nav__item{% if shell.activeSection == 'analytics' %} is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}" title="学情与考纲">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"></path>
+                  <path d="m7 15 4-4 3 3 5-6"></path>
+                </svg>
+                <span class="study-nav__text">学情与考纲</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'reports' %} is-active{% endif %}" href="{{ url('dtoj_study_reports') }}{{ shell.uidQuery }}" title="学情报告">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
@@ -3857,14 +4046,61 @@
                   <line x1="8" y1="13" x2="16" y2="13"></line>
                   <line x1="8" y1="17" x2="13" y2="17"></line>
                 </svg>
-                <span>学情报告</span>
+                <span class="study-nav__text">学情报告</span>
               </span>
+            </a>
+
+            <div class="study-nav__divider" aria-hidden="true"></div>
+            <p class="study-nav__group-title">课程与练习</p>
+
+            <a class="study-nav__item{% if shell.activeSection == 'roadmap' %} is-active{% endif %}" href="{{ _learnUrls.roadmap }}" title="学习路线">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <circle cx="6" cy="19" r="3"></circle>
+                  <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"></path>
+                  <circle cx="18" cy="5" r="3"></circle>
+                </svg>
+                <span class="study-nav__text">学习路线</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'courses' %} is-active{% endif %}" href="{{ _learnUrls.courses }}" title="学习课程">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path>
+                  <path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path>
+                </svg>
+                <span class="study-nav__text">学习课程</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'classroom' %} is-active{% endif %}" href="{{ _learnUrls.classroom }}" title="课堂练习">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect x="2" y="3" width="20" height="14" rx="2"></rect>
+                  <path d="M8 21h8M12 17v4"></path>
+                </svg>
+                <span class="study-nav__text">课堂练习</span>
+              </span>
+            </a>
+
+            <a class="study-nav__item{% if shell.activeSection == 'homework' %} is-active{% endif %}" href="{{ _learnUrls.homework }}" title="课后作业{% if pendingHomeworkCount > 0 %}（待完成 {{ pendingHomeworkCount }}）{% endif %}">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M9 11l3 3L22 4"></path>
+                  <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+                </svg>
+                <span class="study-nav__text">课后作业</span>
+              </span>
+              {% if pendingHomeworkCount > 0 %}
+              <span class="study-nav__pill study-nav__pill--warn" title="待完成课后作业">{{ pendingHomeworkCount }}</span>
+              {% endif %}
             </a>
 
             {% if shell.canManageAnyStudent %}
             <div class="study-nav__divider" aria-hidden="true"></div>
             <p class="study-nav__group-title">教师工作台</p>
-            <a class="study-nav__item{% if shell.activeSection == 'teacher' %} is-active{% endif %}" href="{{ url('dtoj_study_teacher') }}">
+            <a class="study-nav__item{% if shell.activeSection == 'teacher' %} is-active{% endif %}" href="{{ url('dtoj_study_teacher') }}" title="班级验收与学情">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"></path>
@@ -3872,7 +4108,7 @@
                   <path d="M23 21v-2a4 4 0 0 0-3-3.87"></path>
                   <path d="M16 3.13a4 4 0 0 1 0 7.75"></path>
                 </svg>
-                <span>班级验收与学情</span>
+                <span class="study-nav__text">班级验收与学情</span>
               </span>
               {% if shell.counts.teacherPending and shell.counts.teacherPending > 0 %}
               <span class="study-nav__pill study-nav__pill--pending" title="待验收掌握错题">{{ shell.counts.teacherPending }}</span>
@@ -3881,6 +4117,7 @@
             {% endif %}
           </nav>
         </aside>
+        {% endif %}
 
         <main class="study-main">
           {% if flashOk %}
@@ -3896,7 +4133,29 @@
     </div>
   </div>
 </div>
-{% if shell.canManageAnyStudent %}
+{% if _hasShell %}
+<script>
+  (function () {
+    var layout = document.getElementById('dtoj-study-layout');
+    var btn = document.getElementById('dtoj-sidebar-toggle');
+    if (!layout || !btn) return;
+    function syncAria() {
+      var collapsed = layout.classList.contains('is-collapsed');
+      btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+      btn.setAttribute('title', collapsed ? '展开左侧栏' : '收起左侧栏');
+    }
+    syncAria();
+    btn.addEventListener('click', function () {
+      var collapsed = layout.classList.toggle('is-collapsed');
+      syncAria();
+      try {
+        localStorage.setItem('dtoj_workspace_sidebar_collapsed', collapsed ? '1' : '0');
+      } catch (e) {}
+    });
+  })();
+</script>
+{% endif %}
+{% if _hasShell and shell.canManageAnyStudent %}
 <script>
   (() => {
     const filters = document.querySelector('[data-study-teacher-filters]');

@@ -546,7 +546,9 @@ class DtojTrainingHandler extends DtojDataHandler {
             if (allowedTracks.length && !canAccessSubjectTrack(allowedTracks, 'cpp')) {
                 const targetTrack = firstAllowedSubjectTrack(allowedTracks);
                 if (targetTrack && targetTrack !== 'cpp') {
-                    this.response.redirect = this.url(subjectTrackTrainingRoute(targetTrack));
+                    const rawView = String(this.request.query?.view || '').trim();
+                    const redirectQuery = rawView ? { view: rawView } : undefined;
+                    this.response.redirect = this.url(subjectTrackTrainingRoute(targetTrack), redirectQuery ? { query: redirectQuery } : undefined);
                     return;
                 }
             }
@@ -1060,19 +1062,62 @@ class DtojTrainingHandler extends DtojDataHandler {
         const activeScratchStage = scratchStageKeys.find(
             (st) => scratchStageSpecs[st].shortTitle === direction,
         ) || '1';
+        const rawQuery = (this.request.query || {}) as Record<string, unknown>;
+        const rawView = String(rawQuery.view || '').trim().toLowerCase();
+        const hasClassQuery = Boolean(
+            rawQuery.classQ || rawQuery.classGroup || rawQuery.classTeacher || rawQuery.classFrom || rawQuery.classTo,
+        );
+        const hasHomeworkQuery = Boolean(
+            rawQuery.homeworkQ || rawQuery.homeworkStatus || rawQuery.homeworkStatusSet
+            || rawQuery.group || rawQuery.teacher || rawQuery.from || rawQuery.to,
+        );
+        const trainingView: 'roadmap' | 'courses' | 'classroom' | 'homework' = (
+            rawView === 'roadmap' || rawView === 'courses' || rawView === 'classroom' || rawView === 'homework'
+        )
+            ? rawView
+            : (hasClassQuery ? 'classroom' : (hasHomeworkQuery ? 'homework' : 'courses'));
+        const needsHomeworkData = trainingView === 'classroom' || trainingView === 'homework';
+        const trainingHomework = needsHomeworkData
+            ? await loadTrainingHomework(this, domainId, language)
+            : null;
+        const appendView = (baseUrl: string) => `${baseUrl}${baseUrl.includes('?') ? '&' : '?'}view=${trainingView}`;
+        const langLabel = language === 'python' ? 'Python' : (language === 'scratch' ? 'Scratch' : 'C++');
+        const viewHeadingMap = {
+            roadmap: {
+                title: `${langLabel} 学习路线`,
+                desc: language === 'python'
+                    ? '按 GESP 1~4 级考纲梳理核心编程章节与配套理论训练，点击直达对应课程章节。'
+                    : (language === 'scratch'
+                        ? '按 4 阶段能力成长阶梯串联图形化模块、GESP/CIE 考级与素养赛高频真题。'
+                        : '按 2026 CCF GESP 1~8 级考纲串联跨课核心章节与配套理论训练，循序渐进备考。'),
+            },
+            courses: {
+                title: `${langLabel} 学习课程`,
+                desc: language === 'python'
+                    ? '像上课一样边学边练：阅读讲义、操作可视化实验并完成对应挑战。'
+                    : (language === 'scratch'
+                        ? '按成长阶段和课程类型筛选图形化模块专题、等考与竞赛课程。'
+                        : '选择一门 C++ 课程，阅读讲义并完成对应练习，按专题稳步进阶。'),
+            },
+            classroom: {
+                title: `${langLabel} 课堂练习`,
+                desc: '查看本周及历史课堂同步练习题单，紧跟老师课堂节奏当堂消化。',
+            },
+            homework: {
+                title: `${langLabel} 课后作业`,
+                desc: '集中查看待认领与进行中的课后作业，按截止时间有序完成并提交复盘。',
+            },
+        } as const;
         this.view('dtoj_training', {
             pageName: language === 'python'
                 ? 'dtoj_training_python'
                 : (language === 'scratch' ? 'dtoj_training_scratch' : 'dtoj_training'),
             language,
-            trainingHomework: await loadTrainingHomework(this, domainId, language),
+            trainingView,
+            trainingHomework,
             loggedIn,
-            trainingTitle: language === 'python' ? 'Python训练' : (language === 'scratch' ? 'Scratch训练' : 'C++训练'),
-            trainingDescription: language === 'python'
-                ? '像上课一样边学边练：先从生活情境认识知识，再看老师示范、操作可视化实验，最后完成自己的挑战。'
-                : (language === 'scratch'
-                    ? '按 4 阶段能力成长阶梯串联图形化知识模块、GESP/CIE 考级与素养赛实战，边做作品边进阶。'
-                    : '选择一门 C++ 课程，阅读讲义并完成对应练习。'),
+            trainingTitle: viewHeadingMap[trainingView].title,
+            trainingDescription: viewHeadingMap[trainingView].desc,
             boardDescription: language === 'python'
                 ? '按学习阶段和课程主题筛选，找到适合自己的 Python 课程。'
                 : (language === 'scratch'
@@ -1086,9 +1131,9 @@ class DtojTrainingHandler extends DtojDataHandler {
             trainingRoute: language === 'python'
                 ? 'dtoj_training_python'
                 : (language === 'scratch' ? 'dtoj_scratch_training' : 'training_main'),
-            cppTrainingUrl: this.url('training_main'),
-            pythonTrainingUrl: this.url('dtoj_training_python'),
-            scratchTrainingUrl: this.url('dtoj_scratch_training'),
+            cppTrainingUrl: appendView(this.url('training_main')),
+            pythonTrainingUrl: appendView(this.url('dtoj_training_python')),
+            scratchTrainingUrl: appendView(this.url('dtoj_scratch_training')),
             allowedTracks,
             noTrackAccess: false,
             newTrainingUrl: this.url('dtoj_training_create', { query: { language } }),

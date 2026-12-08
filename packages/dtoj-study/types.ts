@@ -277,10 +277,46 @@ export interface StudyNavCounts {
     pendingReview: number;
     mastered: number;
     teacherPending: number;
+    pendingHomework?: number;
+}
+
+export interface StudyShellProfile {
+    uid: number;
+    uname: string;
+    displayName: string;
+    avatar: string;
+    nAccept: number;
+    nSubmit: number;
+    rp: number;
+    rank: number | null;
+    rpInfo: {
+        problem: number;
+        joycode: number;
+        contest: number;
+    };
+    diamondBadge: any;
+    diamondSummary: any;
+}
+
+export interface StudyShellLearningUrls {
+    roadmap: string;
+    courses: string;
+    classroom: string;
+    homework: string;
 }
 
 export interface StudyShellContext {
-    activeSection: 'overview' | 'mistakes' | 'analytics' | 'plan' | 'reports' | 'teacher';
+    activeSection:
+        | 'overview'
+        | 'mistakes'
+        | 'analytics'
+        | 'plan'
+        | 'reports'
+        | 'teacher'
+        | 'roadmap'
+        | 'courses'
+        | 'classroom'
+        | 'homework';
     targetUid: number;
     targetName: string;
     targetUname: string;
@@ -293,6 +329,10 @@ export interface StudyShellContext {
         hasScannedAll: boolean;
         recent90Backfilled: boolean;
     };
+    profile?: StudyShellProfile | null;
+    learningUrls?: StudyShellLearningUrls;
+    activeLanguage?: 'cpp' | 'python' | 'scratch';
+    allowedTracks?: Array<'cpp' | 'python' | 'scratch'>;
 }
 
 export interface HomeworkReviewSummary {

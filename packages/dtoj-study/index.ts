@@ -12,8 +12,15 @@ import {
     ValidationError,
     type Handler,
 } from 'hydrooj';
-import { DtojPageHandler, getAllowedSubjectTracks, type SubjectTrack } from 'dtoj-ui';
+import {
+    DtojPageHandler,
+    getAllowedSubjectTracks,
+    myPendingHomework,
+    type SubjectTrack,
+} from 'dtoj-ui';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
+import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
+import { getUserDiamondBadgesBatch, getUserDiamondSummary } from '../dtoj-diamond/store';
 import {
     scheduleNotifyStudentBatchVerifyResult,
     scheduleNotifyStudentCustomConsolidation,
@@ -77,6 +84,7 @@ import {
     getMistakeDocsByIds,
     getProblemWidgetData,
     getTeacherManagedStudents,
+    getUserMistakeNavCountsLite,
     getUserMistakesAndMeta,
     handleHomeworkReviewed,
     handleRecordJudged,
@@ -1779,6 +1787,128 @@ class DtojStudyReportDeleteHandler extends DtojPageHandler {
     }
 }
 
+function buildLearningUrls(
+    handler: Handler,
+    language: SubjectTrack,
+): NonNullable<StudyShellContext['learningUrls']> {
+    const route = language === 'python'
+        ? 'dtoj_training_python'
+        : (language === 'scratch' ? 'dtoj_scratch_training' : 'training_main');
+    const base = handler.url(route);
+    const sep = base.includes('?') ? '&' : '?';
+    return {
+        roadmap: `${base}${sep}view=roadmap`,
+        courses: `${base}${sep}view=courses`,
+        classroom: `${base}${sep}view=classroom`,
+        homework: `${base}${sep}view=homework`,
+    };
+}
+
+async function loadShellProfile(domainId: string, uid: number) {
+    const [udoc, diamondSummary, badgeMap] = await Promise.all([
+        UserModel.getById(domainId, uid).catch(() => null),
+        getUserDiamondSummary(domainId, uid).catch(() => null),
+        getUserDiamondBadgesBatch(domainId, [uid]).catch(() => ({} as Record<number, any>)),
+    ]);
+    if (!udoc) return null;
+    const rpInfo = (udoc.rpInfo || {}) as Record<string, unknown>;
+    return {
+        uid: udoc._id,
+        uname: udoc.uname || '',
+        displayName: udoc.displayName || udoc.uname || `#${uid}`,
+        avatar: udoc.avatar || '',
+        nAccept: Number(udoc.nAccept) || 0,
+        nSubmit: Number(udoc.nSubmit) || 0,
+        rp: Number(udoc.rp) || 0,
+        rank: typeof udoc.rank === 'number' ? udoc.rank : null,
+        rpInfo: {
+            problem: Number(rpInfo.problem) || 0,
+            joycode: Number(rpInfo.joycode) || 0,
+            contest: Number(rpInfo.contest) || 0,
+        },
+        diamondBadge: (badgeMap && typeof (badgeMap as any).get === 'function' ? (badgeMap as any).get(uid) : (badgeMap as any)?.[uid]) || null,
+        diamondSummary,
+    };
+}
+
+async function enrichLearningWorkspaceShell(
+    that: any,
+    defaultSection?: StudyShellContext['activeSection'],
+) {
+    const body = that.response?.body as Record<string, any> | undefined;
+    if (!body || !that.user?.hasPriv(PRIV.PRIV_USER_PROFILE)) return;
+    const domainId = domainIdOf(that);
+
+    let shell = body.shell as StudyShellContext | undefined;
+    if (!shell) {
+        const canManage = canManageGroups(that.user);
+        const [counts, teacherPending] = await Promise.all([
+            getUserMistakeNavCountsLite(domainId, that.user._id).catch(() => ({
+                unmastered: 0,
+                consolidating: 0,
+                pendingReview: 0,
+                mastered: 0,
+                teacherPending: 0,
+            })),
+            canManage ? countTeacherPending(domainId, that.user).catch(() => 0) : Promise.resolve(0),
+        ]);
+        const rawView = String(body.trainingView || '').trim();
+        const section: StudyShellContext['activeSection'] = (
+            rawView === 'roadmap' || rawView === 'courses' || rawView === 'classroom' || rawView === 'homework'
+        )
+            ? rawView
+            : (defaultSection || 'courses');
+        shell = {
+            activeSection: section,
+            targetUid: that.user._id,
+            targetName: that.user.displayName || that.user.uname || `#${that.user._id}`,
+            targetUname: that.user.uname || '',
+            isSelf: true,
+            isTeacherViewer: canManage,
+            canManageAnyStudent: canManage,
+            uidQuery: '',
+            counts: {
+                ...counts,
+                teacherPending,
+            },
+            backfillInfo: {
+                hasScannedAll: false,
+                recent90Backfilled: true,
+            },
+        };
+        body.shell = shell;
+    }
+
+    const [profile, pendingHw, allowedTracks] = await Promise.all([
+        loadShellProfile(domainId, shell.targetUid),
+        myPendingHomework(domainId, shell.targetUid).catch(() => []),
+        Array.isArray(body.allowedTracks)
+            ? Promise.resolve(body.allowedTracks as SubjectTrack[])
+            : getAllowedSubjectTracks(domainId, that.user).catch(() => [] as SubjectTrack[]),
+    ]);
+
+    const visibleTracks: SubjectTrack[] = allowedTracks.length ? allowedTracks : ['cpp', 'python', 'scratch'];
+    const rawPreferred = String(
+        body.language
+        || body.selectedLang
+        || body.primaryPlanLanguage
+        || '',
+    ).toLowerCase();
+    const activeLanguage: SubjectTrack = (
+        (rawPreferred === 'cpp' || rawPreferred === 'python' || rawPreferred === 'scratch')
+        && visibleTracks.includes(rawPreferred)
+    )
+        ? rawPreferred
+        : (visibleTracks[0] || 'cpp');
+
+    shell.counts.pendingHomework = Array.isArray(pendingHw) ? pendingHw.length : 0;
+    shell.profile = profile;
+    shell.allowedTracks = visibleTracks;
+    shell.activeLanguage = activeLanguage;
+    shell.learningUrls = buildLearningUrls(that, activeLanguage);
+    body.diamondDecorationCss = DIAMOND_DECORATION_CSS;
+}
+
 const titles = {
     dtoj_study: '学习中心',
     dtoj_study_mistakes: '错题本',
@@ -1893,6 +2023,33 @@ export async function apply(ctx: Context) {
     };
     ctx.on('handler/after/DtojRecordDetail#get' as any, attachRecordStudyWidget);
     ctx.on('handler/after/RecordDetail#get' as any, attachRecordStudyWidget);
+
+    // 统一学习工作台可收缩左侧栏与个人装扮名片数据注入（按渲染模板匹配，覆盖学习中心、课程路线、课堂练习、课后作业）
+    const WORKSPACE_TEMPLATES = new Set([
+        'dtoj_study_overview.html',
+        'dtoj_study_mistakes.html',
+        'dtoj_study_mistake_detail.html',
+        'dtoj_study_teacher.html',
+        'dtoj_study_analytics.html',
+        'dtoj_study_plan.html',
+        'dtoj_study_reports.html',
+        'dtoj_study_report_detail.html',
+        'dtoj_training.html',
+        'homework_main.html',
+    ]);
+    ctx.on('handler/after' as any, async (that: any) => {
+        if (String(that.request?.method || '').toUpperCase() !== 'GET') return;
+        const tpl = String(that.response?.template || '');
+        if (!WORKSPACE_TEMPLATES.has(tpl)) return;
+        const defaultSection: StudyShellContext['activeSection'] | undefined = tpl === 'homework_main.html'
+            ? 'homework'
+            : (tpl === 'dtoj_training.html' ? 'courses' : undefined);
+        try {
+            await enrichLearningWorkspaceShell(that, defaultSection);
+        } catch (err) {
+            logger.error(`enrichLearningWorkspaceShell failed on ${tpl}: %o`, err);
+        }
+    });
 
     for (const lang of ['zh', 'zh_TW', 'en', 'kr']) {
         ctx.i18n.load(lang, titles);

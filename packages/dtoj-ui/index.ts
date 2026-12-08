@@ -620,7 +620,7 @@ class DtojHomeworkMainHandler extends DtojPageHandler {
         this.response.body = { defaultTeacher, teacherSection, trainingLanguage: language || '' };
         const trainingRoutes = { cpp: 'training_main', python: 'dtoj_training_python', scratch: 'dtoj_scratch_training' };
         this.response.redirect = language
-            ? this.url(trainingRoutes[language], { anchor: 'training-homework' })
+            ? this.url(trainingRoutes[language], { query: { view: teacherSection } })
             : this.url('homework_main');
     }
 
@@ -4925,8 +4925,22 @@ export async function apply(ctx: Context) {
             ));
             continue;
         }
+        if (name === 'dtoj_problems') {
+            // 顶栏「题库」菜单仅对教师与管理员显示，学生端和访客隐藏（不影响通过课程/作业/错题本进入具体题目）。
+            global.Hydro.ui.inject('Nav', name, { prefix, displayName }, (handler: Handler) => (
+                handler.user.hasPriv(PRIV.PRIV_USER_PROFILE)
+                && handler.user.hasPerm(
+                    PERM.PERM_EDIT_DOMAIN,
+                    PERM.PERM_EDIT_PROBLEM,
+                    PERM.PERM_MANAGE_GROUP,
+                    PERM.PERM_MANAGE_GROUP_ALL,
+                    PERM.PERM_MANAGE_STUDENT,
+                )
+            ));
+            continue;
+        }
         if (name === 'home_messages' || isGuestHiddenNav(name)) {
-            // 站内消息、题库、课程与作业只给已登录用户显示。
+            // 站内消息、课程与作业只给已登录用户显示。
             global.Hydro.ui.inject('Nav', name, { prefix, displayName }, PRIV.PRIV_USER_PROFILE);
             continue;
         }

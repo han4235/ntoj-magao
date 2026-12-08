@@ -5,6 +5,270 @@
   .study-badge--lang-cpp { background: #e8f1fb; color: #1d4ed8; }
   .study-badge--lang-python { background: #e6f7ef; color: #047857; }
   .study-badge--lang-scratch { background: #fef3c7; color: #b45309; }
+
+  /* 首屏个人装扮与战绩大名片（融合「我的资料」图1 高光视觉） */
+  .study-hero-card {
+    background: #ffffff;
+    border: 1px solid var(--study-border);
+    border-radius: 16px;
+    overflow: hidden;
+    box-shadow: 0 4px 18px rgba(28, 40, 51, 0.05);
+  }
+  .study-hero-card__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 20px;
+    flex-wrap: wrap;
+    padding: 20px 24px 18px;
+    background: linear-gradient(135deg, #ffffff 0%, #f8fbff 60%, #f5f3ff 100%);
+  }
+  .study-hero-card__identity {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    min-width: 0;
+  }
+  .study-hero-card__avatar-wrap {
+    width: 92px;
+    height: 92px;
+    flex: 0 0 92px;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .study-hero-card__avatar {
+    width: 82px;
+    height: 82px;
+    border-radius: 50%;
+    object-fit: cover;
+    display: block;
+    background: #eef2f6;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+  }
+  .study-hero-card__names {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .study-hero-card__kicker {
+    margin: 0;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--study-muted);
+    letter-spacing: 0.04em;
+  }
+  .study-hero-card__title-row {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-hero-card__title {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.2;
+    letter-spacing: -0.015em;
+  }
+  .study-hero-card__subname {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: var(--study-muted);
+  }
+  .study-hero-card__badges {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    flex-wrap: wrap;
+    margin-top: 2px;
+  }
+  .study-hero-card__king {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    background: #fffbeb;
+    color: #b45309;
+    border: 1px solid #fde68a;
+  }
+  .study-hero-card__meta {
+    margin: 2px 0 0;
+    font-size: 12px;
+    color: #64748b;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .study-hero-card__actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .study-hero-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 13px;
+    border-radius: 10px;
+    border: 1px solid #d8e1ea;
+    background: #ffffff;
+    color: #1e293b !important;
+    font-size: 12.5px;
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+    transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+  }
+  .study-hero-btn:hover {
+    background: #f8fafc;
+    border-color: #94a3b8;
+    transform: translateY(-1px);
+  }
+  .study-hero-btn--spark {
+    background: linear-gradient(135deg, #f5f3ff 0%, #ede9fe 100%);
+    border-color: #c4b5fd;
+    color: #5b21b6 !important;
+  }
+  .study-hero-btn--spark:hover {
+    background: linear-gradient(135deg, #ede9fe 0%, #ddd6fe 100%);
+    border-color: #a78bfa;
+  }
+  .study-hero-card__stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin: 0;
+    border-top: 1px solid #edf2f6;
+    background: #ffffff;
+  }
+  .study-hero-stat {
+    padding: 14px 18px;
+    text-align: center;
+    border-right: 1px solid #edf2f6;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    text-decoration: none;
+    color: inherit;
+    transition: background 0.14s ease;
+  }
+  .study-hero-stat:last-child { border-right: 0; }
+  a.study-hero-stat:hover { background: #f8fafc; }
+  .study-hero-stat dt {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--study-muted);
+  }
+  .study-hero-stat dd {
+    margin: 0;
+    font-size: 24px;
+    font-weight: 800;
+    color: #0f172a;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+  .study-hero-stat__sub {
+    font-size: 11.5px;
+    color: #64748b;
+    font-weight: 500;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  /* 今日学习督促行动条 */
+  .study-todo-strip {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .study-todo-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 16px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid var(--study-border);
+    text-decoration: none;
+    color: var(--study-ink) !important;
+    transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.12s ease;
+  }
+  .study-todo-card:hover {
+    border-color: var(--study-accent-border);
+    box-shadow: 0 4px 12px rgba(47, 93, 130, 0.08);
+    transform: translateY(-1px);
+  }
+  .study-todo-card.is-warn {
+    background: linear-gradient(135deg, #fffaf9 0%, #fff4f2 100%);
+    border-color: #f6c9c2;
+  }
+  .study-todo-card.is-active-goal {
+    background: linear-gradient(135deg, #f8fbff 0%, #eef5fc 100%);
+    border-color: var(--study-accent-border);
+  }
+  .study-todo-card__body {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .study-todo-card__kicker {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--study-muted);
+  }
+  .study-todo-card.is-warn .study-todo-card__kicker { color: #b93827; }
+  .study-todo-card__title {
+    font-size: 14.5px;
+    font-weight: 800;
+    color: #0f172a;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .study-todo-card__sub {
+    font-size: 12px;
+    color: var(--study-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .study-todo-card__cta {
+    flex: 0 0 auto;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--study-accent-deep);
+    padding: 5px 10px;
+    border-radius: 8px;
+    background: rgba(47, 93, 130, 0.08);
+    white-space: nowrap;
+  }
+  .study-todo-card.is-warn .study-todo-card__cta {
+    background: #c94a38;
+    color: #ffffff;
+  }
+
+  @media (max-width: 900px) {
+    .study-hero-card__stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .study-hero-stat:nth-child(2) { border-right: 0; }
+    .study-hero-stat:nth-child(1),
+    .study-hero-stat:nth-child(2) { border-bottom: 1px solid #edf2f6; }
+    .study-todo-strip { grid-template-columns: 1fr; }
+  }
 </style>
 {% set mistakesUrl = url('dtoj_study_mistakes') %}
 {% set overviewUrl = url('dtoj_study') %}
@@ -16,7 +280,107 @@
 {% set curSelectedLang = selectedLang or '' %}
 {% set langParam = ('&lang=' ~ curSelectedLang) if curSelectedLang else '' %}
 {% set allActivePlans = activePlans or [] %}
+{% set _p = shell.profile %}
+{% set _pFrame = _p.diamondBadge.frame if (_p and _p.diamondBadge and _p.diamondBadge.frame) else (_p.diamondSummary.equippedFrame if (_p and _p.diamondSummary and _p.diamondSummary.equippedFrame) else null) %}
+{% set _pTitle = _p.diamondBadge.title if (_p and _p.diamondBadge and _p.diamondBadge.title) else (_p.diamondSummary.equippedTitle if (_p and _p.diamondSummary and _p.diamondSummary.equippedTitle) else null) %}
+{% set _pBadge = _p.diamondBadge if (_p and _p.diamondBadge) else null %}
+{% set _pKing = _p.diamondSummary.kingMarkCount if (_p and _p.diamondSummary and _p.diamondSummary.kingMarkCount) else (_pBadge.kingMarkCount if (_pBadge and _pBadge.kingMarkCount) else 0) %}
+{% set _pBalance = _p.diamondSummary.balance if (_p and _p.diamondSummary) else 0 %}
+{% set _diamondBase = ('/d/' + handler.domain._id + '/diamond') if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '/diamond' %}
+{% set _pendingMistakes = (shell.counts.unmastered or 0) + (shell.counts.consolidating or 0) %}
+{% set _pendingHw = shell.counts.pendingHomework or 0 %}
+{% set _hwUrl = (shell.learningUrls and shell.learningUrls.homework) or (url('training_main') ~ '?view=homework') %}
+{% set _masteryPct = ((stats.masteredCount or 0) * 100 / totalAct) | round(0) if totalAct > 0 else 100 %}
 
+{# 1. 个人装扮与战绩大名片卡 #}
+{% if _p %}
+<article class="study-hero-card" aria-label="个人装扮与学习战绩">
+  <div class="study-hero-card__top">
+    <div class="study-hero-card__identity">
+      <div class="dtoj-dm-avatar-wrap study-hero-card__avatar-wrap{% if _pFrame %} {{ _pFrame.cssClass }}{% endif %}">
+        <img class="study-hero-card__avatar" src="{{ avatarUrl(_p.avatar, 120) }}" width="82" height="82" alt="">
+        {% if _pFrame %}
+        <span class="dtoj-dm-frame-overlay" title="头像框：{{ _pFrame.name }}">{{ _pFrame.svgMarkup | safe }}</span>
+        {% endif %}
+      </div>
+      <div class="study-hero-card__names">
+        <p class="study-hero-card__kicker">{% if shell.isSelf %}我的学习中心{% else %}{{ shell.targetName }} 的学习中心{% endif %}</p>
+        <div class="study-hero-card__title-row">
+          <h1 class="study-hero-card__title">{{ _p.displayName or _p.uname }}</h1>
+          {% if _p.displayName and _p.uname and _p.displayName != _p.uname %}
+          <span class="study-hero-card__subname">@{{ _p.uname }}</span>
+          {% endif %}
+        </div>
+        {% if _pBadge or _pTitle or _pKing %}
+        <div class="study-hero-card__badges">
+          {% if _pBadge %}
+          <span class="dtoj-dm-tier-badge" style="background:{{ _pBadge.tierBgGradient }}" title="紫钻本月段位：{{ _pBadge.fullTierName }}（{{ _pBadge.seasonPoints }} 分）">{{ _pBadge.fullTierName }}{% if _pBadge.kingStars %} ★{{ _pBadge.kingStars }}{% endif %}</span>
+          {% endif %}
+          {% if _pTitle %}
+          <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _pTitle.rarity|lower }}" style="background:{{ _pTitle.bgStyle }};color:{{ _pTitle.textColor }};border-color:{{ _pTitle.borderColor }}" title="个性称号：{{ _pTitle.name }}">{% if _pTitle.icon %}{{ _pTitle.icon }} {% endif %}{{ _pTitle.name }}</span>
+          {% endif %}
+          {% if _pKing %}
+          <span class="study-hero-card__king" title="累计达成最强王者印记">👑 王者印记 ×{{ _pKing }}</span>
+          {% endif %}
+        </div>
+        {% endif %}
+        <p class="study-hero-card__meta">
+          <span>UID {{ _p.uid }}</span>
+          {% if _p.rank %}<span>·</span><span>实力榜第 {{ _p.rank }} 名</span>{% endif %}
+        </p>
+      </div>
+    </div>
+
+    <div class="study-hero-card__actions">
+      {% if teacherSwitchOptions and teacherSwitchOptions.length %}
+      <select class="study-select study-select--compact js-student-switch" aria-label="切换查看学生">
+        <option value="{{ url('dtoj_study') }}"{% if shell.isSelf %} selected{% endif %}>切换视角：本人工作台</option>
+        {% for opt in teacherSwitchOptions %}
+        {% set optUrl = opt.url or (url('dtoj_study') ~ '?uid=' ~ opt.uid) %}
+        <option value="{{ optUrl }}"{% if not shell.isSelf and shell.targetUid == opt.uid %} selected{% endif %}>
+          {{ opt.label or opt.name or opt.uname }}{% if opt.uname and opt.name and opt.uname != opt.name %} ({{ opt.uname }}){% endif %}
+        </option>
+        {% endfor %}
+      </select>
+      {% endif %}
+
+      {% if shell.isSelf %}
+      <a class="study-hero-btn study-hero-btn--spark" href="{{ _diamondBase }}#wardrobe">✨ 装扮衣橱</a>
+      <a class="study-hero-btn" href="{{ url('home_settings', category='account') }}">✏️ 编辑资料</a>
+      <a class="study-hero-btn" href="{{ url('user_detail', uid=_p.uid) }}?openGroup=1">加入分组</a>
+      {% endif %}
+      {% if shell.isSelf or shell.isTeacherViewer %}
+      <button type="button" class="study-hero-btn js-open-backfill-modal" title="默认已自动同步近 90 天提交记录，可按指定时间段或全部历史回溯补录错题">
+        {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重扫历史{% else %}补扫错题{% endif %}
+      </button>
+      {% endif %}
+    </div>
+  </div>
+
+  <dl class="study-hero-card__stats">
+    <a class="study-hero-stat" href="{{ url('user_detail', uid=_p.uid) }}">
+      <dt>已通过题目</dt>
+      <dd>{{ _p.nAccept }}</dd>
+      <span class="study-hero-stat__sub">累计递交 {{ _p.nSubmit }} 次</span>
+    </a>
+    <a class="study-hero-stat" href="{{ url('dtoj_rank') }}">
+      <dt>实力 RP</dt>
+      <dd>{{ (_p.rp or 0)|round(1) }}</dd>
+      <span class="study-hero-stat__sub">题目 {{ (_p.rpInfo.problem or 0)|round(1) }} · 闯关 {{ (_p.rpInfo.joycode or 0)|round(1) }} · 比赛 {{ (_p.rpInfo.contest or 0)|round(1) }}</span>
+    </a>
+    <a class="study-hero-stat" href="{{ _diamondBase }}">
+      <dt>可用紫钻</dt>
+      <dd style="color:#6d28d9;">💎 {{ _pBalance }}</dd>
+      <span class="study-hero-stat__sub">{% if _pBadge %}本月段位积分 {{ _pBadge.seasonPoints or 0 }}{% else %}前往紫钻升级之路{% endif %}</span>
+    </a>
+    <a class="study-hero-stat" href="{{ mistakesUrl }}{{ shell.uidQuery }}">
+      <dt>错题掌握率</dt>
+      <dd style="color:{% if _pendingMistakes > 0 %}#c94a38{% else %}#1b7a4c{% endif %};">{{ _masteryPct }}%</dd>
+      <span class="study-hero-stat__sub">{% if _pendingMistakes > 0 %}待订正 / 巩固 {{ _pendingMistakes }} 题{% else %}当前错题清爽无积压{% endif %}</span>
+    </a>
+  </dl>
+</article>
+{% else %}
 <header class="study-page-header">
   <div>
     <h1 class="study-page-header__title">
@@ -24,28 +388,50 @@
     </h1>
     <p class="study-page-header__sub">错题闭环追踪：原题订正 AC → 同考点迁移巩固 → 教师验收掌握，定位个人薄弱知识点。</p>
   </div>
-  <div class="study-page-header__actions">
-    {% if teacherSwitchOptions and teacherSwitchOptions.length %}
-    <select class="study-select study-select--compact js-student-switch" aria-label="切换查看学生">
-      <option value="{{ url('dtoj_study') }}"{% if shell.isSelf %} selected{% endif %}>切换视角：本人工作台</option>
-      {% for opt in teacherSwitchOptions %}
-      {% set optUrl = opt.url or (url('dtoj_study') ~ '?uid=' ~ opt.uid) %}
-      <option value="{{ optUrl }}"{% if not shell.isSelf and shell.targetUid == opt.uid %} selected{% endif %}>
-        {{ opt.label or opt.name or opt.uname }}{% if opt.uname and opt.name and opt.uname != opt.name %} ({{ opt.uname }}){% endif %}
-      </option>
-      {% endfor %}
-    </select>
-    {% endif %}
-
-    {% if shell.isSelf or shell.isTeacherViewer %}
-    <button type="button" class="study-btn js-open-backfill-modal" title="默认已自动同步近 90 天提交记录，可按指定时间段或全部历史回溯补录错题">
-      {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重新扫描历史{% else %}扫描更早历史{% endif %}
-    </button>
-    {% endif %}
-
-    <a class="study-btn study-btn--primary" href="{{ mistakesUrl }}{{ shell.uidQuery }}">进入错题本</a>
-  </div>
 </header>
+{% endif %}
+
+{# 2. 今日学习督促行动条：错题订正 / 课后作业 / 学习规划 #}
+<section class="study-todo-strip" aria-label="今日学习行动提醒">
+  <a class="study-todo-card{% if _pendingMistakes > 0 %} is-warn{% endif %}" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered">
+    <div class="study-todo-card__body">
+      <span class="study-todo-card__kicker">错题闭环督促</span>
+      <span class="study-todo-card__title">{% if _pendingMistakes > 0 %}有 {{ _pendingMistakes }} 道错题待订正{% else %}错题已清空，继续保持{% endif %}</span>
+      <span class="study-todo-card__sub">未掌握 {{ shell.counts.unmastered or 0 }} · 待巩固 {{ shell.counts.consolidating or 0 }} · 待验收 {{ shell.counts.pendingReview or 0 }}</span>
+    </div>
+    <span class="study-todo-card__cta">{% if _pendingMistakes > 0 %}去订正 →{% else %}错题本 →{% endif %}</span>
+  </a>
+
+  <a class="study-todo-card{% if _pendingHw > 0 %} is-warn{% endif %}" href="{{ _hwUrl }}">
+    <div class="study-todo-card__body">
+      <span class="study-todo-card__kicker">课后作业提醒</span>
+      <span class="study-todo-card__title">{% if _pendingHw > 0 %}有 {{ _pendingHw }} 份课后作业待完成{% else %}暂无未认领课后作业{% endif %}</span>
+      <span class="study-todo-card__sub">按时完成课堂配套作业与复习题单</span>
+    </div>
+    <span class="study-todo-card__cta">{% if _pendingHw > 0 %}去写作业 →{% else %}看作业 →{% endif %}</span>
+  </a>
+
+  {% if planSummary and planSummary.plan %}
+  {% set _qpPct = (planSummary.quotaProgress and planSummary.quotaProgress.overallPct) or 0 %}
+  <a class="study-todo-card is-active-goal" href="{{ url('dtoj_study_analytics') }}{{ uidAmp }}planId={{ planSummary.plan.id }}">
+    <div class="study-todo-card__body">
+      <span class="study-todo-card__kicker">按学习规划刷题</span>
+      <span class="study-todo-card__title">{{ planSummary.plan.badgeText }} · 本周 {{ _qpPct }}%</span>
+      <span class="study-todo-card__sub">考纲覆盖 {{ planSummary.syllabusCoveragePct or 0 }}%{% if (planSummary.hotspotGapCount or 0) > 0 %} · 高频缺口 {{ planSummary.hotspotGapCount }} 章{% endif %}</span>
+    </div>
+    <span class="study-todo-card__cta">去刷题 →</span>
+  </a>
+  {% else %}
+  <a class="study-todo-card is-active-goal" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
+    <div class="study-todo-card__body">
+      <span class="study-todo-card__kicker">按学习规划刷题</span>
+      <span class="study-todo-card__title">制定目标考级与刷题计划</span>
+      <span class="study-todo-card__sub">设定 GESP / CSP 目标，解锁考纲薄弱点追踪</span>
+    </div>
+    <span class="study-todo-card__cta">去规划 →</span>
+  </a>
+  {% endif %}
+</section>
 
 {# 当前备考规划横幅 #}
 {% if planSummary and planSummary.plan %}

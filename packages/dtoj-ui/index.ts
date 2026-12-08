@@ -36,6 +36,7 @@ import {
     buildHomeworkReviewPrompt, homeworkReviewStatement, normalizeHomeworkReviewAnswers, parseHomeworkReviewConfig,
 } from './homeworkReviewPrompt';
 import { applyInboxNotices } from './inboxNotices';
+import { applyLiveTicker } from './liveTicker';
 import { applyJoycodeRp } from './joycodeRp';
 import { applyJoycodeSso } from './joycodeSso';
 import { officialExamBadges } from '../dtoj-training/data';
@@ -4897,6 +4898,7 @@ export async function apply(ctx: Context) {
 
     // 通知类消息的正文要在后端出口翻好，见 inboxNotices.ts
     applyInboxNotices(ctx);
+    applyLiveTicker(ctx);
 
     ctx.on('handler/create/http', async (h) => {
         if (!h.user.hasPriv(PRIV.PRIV_USER_PROFILE) && isGuestLoginRequiredPath(h.request.path)) {

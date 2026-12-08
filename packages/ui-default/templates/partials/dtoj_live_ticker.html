@@ -1,0 +1,739 @@
+{%- set _tickerHidden = (
+  page_name == 'user_login'
+  or page_name == 'user_register'
+  or page_name == 'user_lostpass'
+  or page_name == 'home_messages'
+  or (page_name.startsWith('contest_') and page_name != 'contest_main')
+) -%}
+{%- if not _tickerHidden -%}
+{%- set _tickerBase = ('/d/' + handler.domain._id + '/dtoj/live-ticker') if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '/dtoj/live-ticker' -%}
+<style>
+  .dtoj-ticker-canvas {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9999;
+  }
+  /* 事件触发式悬浮副浮岛：平时零占位，有新事件时从主导航下方平滑滑出，播完自动收起 */
+  .dtoj-ticker-zone {
+    position: fixed;
+    top: 88px;
+    left: 50%;
+    transform: translate(-50%, -14px);
+    width: min(calc(100% - 30px), 1040px);
+    z-index: 45;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    opacity: 0;
+    pointer-events: none;
+    font-family: var(--font-family, "Inter", "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif);
+    transition: opacity 0.36s cubic-bezier(0.22, 1, 0.36, 1), transform 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .dtoj-ticker-zone[hidden] { display: none !important; }
+  .dtoj-ticker-zone.is-visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+  }
+  .dtoj-ticker-shell {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    height: 38px;
+    padding: 0 10px 0 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.93);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    border: 1px solid rgba(43, 79, 92, 0.13);
+    box-shadow: 0 10px 28px rgba(24, 52, 98, 0.11);
+    box-sizing: border-box;
+    transition: border-color 0.25s ease, box-shadow 0.25s ease, background 0.25s ease;
+  }
+  .dtoj-ticker-shell.is-ssr-purple {
+    border-color: rgba(168, 85, 247, 0.56);
+    box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.12), 0 10px 28px rgba(124, 58, 237, 0.18);
+    background: linear-gradient(90deg, rgba(250, 245, 255, 0.96) 0%, rgba(255, 255, 255, 0.98) 52%, rgba(255, 251, 235, 0.96) 100%);
+  }
+  .dtoj-ticker-shell.is-ssr-gold {
+    border-color: rgba(245, 158, 11, 0.6);
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.12), 0 10px 28px rgba(217, 119, 6, 0.16);
+    background: linear-gradient(90deg, rgba(255, 251, 235, 0.97) 0%, rgba(255, 255, 255, 0.98) 55%, rgba(254, 243, 199, 0.95) 100%);
+  }
+  .dtoj-ticker-shell.is-ssr-blue {
+    border-color: rgba(37, 99, 235, 0.48);
+    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12), 0 10px 28px rgba(37, 99, 235, 0.16);
+    background: linear-gradient(90deg, rgba(239, 246, 255, 0.97) 0%, rgba(255, 255, 255, 0.98) 55%, rgba(240, 249, 255, 0.96) 100%);
+  }
+  .dtoj-ticker-badge-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 0;
+    background: linear-gradient(135deg, #1d4ed8, #7c3aed);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    flex: 0 0 auto;
+    line-height: 1;
+    white-space: nowrap;
+    transition: transform 0.15s ease, opacity 0.15s ease;
+  }
+  .dtoj-ticker-badge-btn:hover { transform: translateY(-1px); opacity: 0.95; }
+  .dtoj-ticker-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #fde047;
+    box-shadow: 0 0 0 0 rgba(253, 224, 71, 0.8);
+    animation: dtoj-ticker-pulse 1.8s infinite;
+  }
+  @keyframes dtoj-ticker-pulse {
+    0% { box-shadow: 0 0 0 0 rgba(253, 224, 71, 0.75); }
+    70% { box-shadow: 0 0 0 6px rgba(253, 224, 71, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(253, 224, 71, 0); }
+  }
+  .dtoj-ticker-viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 28px;
+    overflow: hidden;
+    position: relative;
+    display: flex;
+    align-items: center;
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
+    mask-image: linear-gradient(90deg, transparent 0%, #000 18px, #000 calc(100% - 18px), transparent 100%);
+  }
+  .dtoj-ticker-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 42px;
+    white-space: nowrap;
+    font-size: 13px;
+    color: #1e293b;
+    will-change: transform;
+    padding-left: 16px;
+    animation: dtoj-ticker-marquee var(--dtoj-ticker-dur, 24s) linear infinite;
+  }
+  .dtoj-ticker-shell:hover .dtoj-ticker-track,
+  .dtoj-ticker-shell:focus-within .dtoj-ticker-track {
+    animation-play-state: paused;
+  }
+  @keyframes dtoj-ticker-marquee {
+    0% { transform: translate3d(0, 0, 0); }
+    100% { transform: translate3d(-50%, 0, 0); }
+  }
+  .dtoj-ticker-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    line-height: 1.4;
+  }
+  .dtoj-ticker-tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1.45;
+    flex-shrink: 0;
+  }
+  .dtoj-ticker-tag--purple { background: #f3ecff; color: #6d28d9; border: 1px solid #ddd6fe; }
+  .dtoj-ticker-tag--gold { background: #fff6e0; color: #b45309; border: 1px solid #fde68a; }
+  .dtoj-ticker-tag--blue { background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; }
+  .dtoj-ticker-tag--orange { background: #fff1e6; color: #c2410c; border: 1px solid #fed7aa; }
+  .dtoj-ticker-tag--green { background: #e8f8ef; color: #047857; border: 1px solid #a7f3d0; }
+  .dtoj-ticker-user {
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .dtoj-ticker-link {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 7px;
+    border-radius: 6px;
+    background: #eef4ff;
+    color: #0c4da2 !important;
+    font-weight: 600;
+    font-size: 12.5px;
+    text-decoration: none !important;
+    transition: background 0.15s ease;
+  }
+  .dtoj-ticker-link:hover { background: #dbeafe; }
+  .dtoj-ticker-reward {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #ede9fe, #fce7f3);
+    color: #6d28d9;
+    font-weight: 800;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-ticker-time {
+    font-size: 11px;
+    color: #94a3b8;
+  }
+  .dtoj-ticker-actions {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+  }
+  .dtoj-ticker-cheer {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 25px;
+    padding: 0 10px;
+    border-radius: 999px;
+    border: 1px solid #e5dafc;
+    background: #faf7ff;
+    color: #6d28d9;
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 1;
+    cursor: pointer;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+  }
+  .dtoj-ticker-cheer:hover { background: #f1e8ff; border-color: #c4b5fd; transform: translateY(-1px); }
+  .dtoj-ticker-cheer:active { transform: scale(0.95); }
+  .dtoj-ticker-cheer-pop {
+    position: absolute;
+    top: -12px;
+    left: 50%;
+    transform: translateX(-50%);
+    font-size: 11.5px;
+    font-weight: 800;
+    color: #7c3aed;
+    pointer-events: none;
+    white-space: nowrap;
+    animation: dtoj-ticker-float 0.72s ease-out forwards;
+  }
+  @keyframes dtoj-ticker-float {
+    from { opacity: 1; transform: translate(-50%, 0) scale(1); }
+    to { opacity: 0; transform: translate(-50%, -22px) scale(1.16); }
+  }
+  .dtoj-ticker-close {
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: 0;
+    background: transparent;
+    color: #94a3b8;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+    line-height: 1;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .dtoj-ticker-close:hover { background: #edf2fa; color: #1e293b; }
+  .dtoj-ticker-popover {
+    display: none;
+    position: absolute;
+    top: 44px;
+    left: 0;
+    width: min(460px, calc(100vw - 32px));
+    background: #fff;
+    border: 1px solid rgba(30, 41, 59, 0.1);
+    border-radius: 16px;
+    box-shadow: 0 16px 38px rgba(15, 35, 70, 0.15);
+    padding: 12px;
+    z-index: 60;
+    box-sizing: border-box;
+  }
+  .dtoj-ticker-popover.is-open { display: block; }
+  .dtoj-ticker-popover__head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 0 4px 8px;
+    margin-bottom: 8px;
+    border-bottom: 1px solid #f1f5f9;
+    font-size: 13px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .dtoj-ticker-popover__sub {
+    font-size: 11px;
+    font-weight: 500;
+    color: #94a3b8;
+  }
+  .dtoj-ticker-popover__list {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    max-height: 280px;
+    overflow-y: auto;
+  }
+  .dtoj-ticker-popover__row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    background: #f8fafd;
+    font-size: 12.5px;
+    color: #1e293b;
+    text-decoration: none !important;
+    transition: background 0.15s ease;
+  }
+  .dtoj-ticker-popover__row:hover { background: #eef4ff; }
+  .dtoj-ticker-popover__main {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+  @media (max-width: 600px) {
+    .dtoj-ticker-zone {
+      top: 58px;
+      width: calc(100% - 16px);
+    }
+    .dtoj-ticker-shell {
+      height: 36px;
+      gap: 6px;
+      padding: 0 6px;
+    }
+    .dtoj-ticker-badge-btn span:last-child { display: none; }
+    .dtoj-ticker-badge-btn { padding: 0 7px; }
+    .dtoj-ticker-cheer span:first-child { font-size: 11.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-ticker-dot { animation: none !important; }
+    .dtoj-ticker-track { animation-duration: 70s !important; }
+  }
+</style>
+
+<div class="dtoj-ticker-zone" id="dtoj-live-ticker" data-api="{{ _tickerBase }}" hidden>
+  <div class="dtoj-ticker-shell" id="dtoj-ticker-shell">
+    <button type="button" class="dtoj-ticker-badge-btn" id="dtoj-ticker-history-btn" aria-expanded="false" title="查看最近全站高光记录">
+      <span class="dtoj-ticker-dot" aria-hidden="true"></span>
+      <span>实时高光</span>
+    </button>
+    <div class="dtoj-ticker-viewport" id="dtoj-ticker-viewport" aria-live="polite"></div>
+    <div class="dtoj-ticker-actions">
+      <button type="button" class="dtoj-ticker-cheer" id="dtoj-ticker-cheer" title="给最新高光沾沾喜气">
+        <span>👏 沾喜气</span>
+        <span id="dtoj-ticker-cheer-num">0</span>
+      </button>
+      <button type="button" class="dtoj-ticker-close" id="dtoj-ticker-close" title="关闭本次播报" aria-label="关闭本次播报">✕</button>
+    </div>
+    <div class="dtoj-ticker-popover" id="dtoj-ticker-popover">
+      <div class="dtoj-ticker-popover__head">
+        <span>✦ 全站实时高光记录</span>
+        <span class="dtoj-ticker-popover__sub">悬停暂停 · 播完自动收起</span>
+      </div>
+      <div class="dtoj-ticker-popover__list" id="dtoj-ticker-history-list"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  (function () {
+    var root = document.getElementById('dtoj-live-ticker');
+    if (!root) return;
+    var apiBase = root.getAttribute('data-api') || '/dtoj/live-ticker';
+    var shell = document.getElementById('dtoj-ticker-shell');
+    var viewport = document.getElementById('dtoj-ticker-viewport');
+    var cheerBtn = document.getElementById('dtoj-ticker-cheer');
+    var cheerNum = document.getElementById('dtoj-ticker-cheer-num');
+    var closeBtn = document.getElementById('dtoj-ticker-close');
+    var historyBtn = document.getElementById('dtoj-ticker-history-btn');
+    var popover = document.getElementById('dtoj-ticker-popover');
+    var historyList = document.getElementById('dtoj-ticker-history-list');
+
+    var SEEN_IDS_KEY = 'dtoj_live_ticker_seen_ids_v2_' + apiBase;
+    var POLL_MS = 20000;
+    var NEW_EVENT_FRESH_MS = 10 * 60 * 1000;
+
+    var allItems = [];
+    var activeItems = [];
+    var hideTimer = null;
+    var hideRemainingMs = 0;
+    var hideStartedAt = 0;
+    var isHovering = false;
+    var isVisible = false;
+    var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    function esc(str) {
+      return String(str == null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function relTime(ts) {
+      var diff = Math.max(0, Math.floor((Date.now() - Number(ts || 0)) / 1000));
+      if (diff < 60) return '刚刚';
+      if (diff < 3600) return Math.floor(diff / 60) + '分钟前';
+      if (diff < 86400) return Math.floor(diff / 3600) + '小时前';
+      return Math.floor(diff / 86400) + '天前';
+    }
+
+    function themePalette(theme) {
+      if (theme === 'gold') return ['#f59e0b', '#facc15', '#fb7185', '#34d399'];
+      if (theme === 'blue') return ['#2563eb', '#38bdf8', '#facc15', '#818cf8'];
+      if (theme === 'orange') return ['#ea580c', '#fb923c', '#facc15', '#f43f5e'];
+      return ['#a855f7', '#ec4899', '#facc15', '#38bdf8'];
+    }
+
+    function loadSeenMap() {
+      try {
+        var raw = sessionStorage.getItem(SEEN_IDS_KEY);
+        if (raw) {
+          var parsed = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') return parsed;
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    function saveSeenIds(items) {
+      try {
+        var map = loadSeenMap() || {};
+        for (var i = 0; i < items.length; i++) {
+          if (items[i] && items[i].id) map[items[i].id] = 1;
+        }
+        var keys = Object.keys(map);
+        if (keys.length > 80) {
+          for (var j = 0; j < keys.length - 80; j++) delete map[keys[j]];
+        }
+        sessionStorage.setItem(SEEN_IDS_KEY, JSON.stringify(map));
+      } catch (e) {}
+    }
+
+    // 轻量局部散花粒子（仅在 SSR 高光弹出或点击「沾喜气」时按需创建 Canvas）
+    var canvas = null;
+    var ctx2d = null;
+    var particles = [];
+    var rafId = null;
+
+    function ensureCanvas() {
+      if (canvas) return true;
+      canvas = document.createElement('canvas');
+      canvas.className = 'dtoj-ticker-canvas';
+      document.body.appendChild(canvas);
+      ctx2d = canvas.getContext('2d');
+      var resize = function () {
+        if (!canvas || !ctx2d) return;
+        var dpr = window.devicePixelRatio || 1;
+        canvas.width = window.innerWidth * dpr;
+        canvas.height = window.innerHeight * dpr;
+        ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
+      };
+      resize();
+      window.addEventListener('resize', resize);
+      return Boolean(ctx2d);
+    }
+
+    function spawnParticles(x, y, colors, count) {
+      if (reduceMotion || !ensureCanvas()) return;
+      for (var i = 0; i < count; i++) {
+        var angle = -Math.PI / 2 + (Math.random() - 0.5) * 1.9;
+        var speed = 2.4 + Math.random() * 4.2;
+        particles.push({
+          x: x,
+          y: y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1.1,
+          w: 5 + Math.random() * 4,
+          h: 3 + Math.random() * 3,
+          rot: Math.random() * Math.PI * 2,
+          vrot: (Math.random() - 0.5) * 0.24,
+          color: colors[Math.floor(Math.random() * colors.length)],
+          life: 1,
+          decay: 0.016 + Math.random() * 0.012,
+        });
+      }
+      if (!rafId) tickParticles();
+    }
+
+    function tickParticles() {
+      if (!ctx2d || !canvas) return;
+      ctx2d.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      var next = [];
+      for (var i = 0; i < particles.length; i++) {
+        var p = particles[i];
+        p.x += p.vx;
+        p.y += p.vy;
+        p.vy += 0.14;
+        p.vx *= 0.985;
+        p.rot += p.vrot;
+        p.life -= p.decay;
+        if (p.life > 0) {
+          next.push(p);
+          ctx2d.save();
+          ctx2d.globalAlpha = Math.max(0, p.life);
+          ctx2d.translate(p.x, p.y);
+          ctx2d.rotate(p.rot);
+          ctx2d.fillStyle = p.color;
+          ctx2d.fillRect(-p.w / 2, -p.h / 2, p.w, p.h);
+          ctx2d.restore();
+        }
+      }
+      particles = next;
+      if (particles.length) {
+        rafId = requestAnimationFrame(tickParticles);
+      } else {
+        rafId = null;
+      }
+    }
+
+    function burstAroundShell(theme, count) {
+      var rect = shell.getBoundingClientRect();
+      if (!rect.width || rect.bottom < 0) return;
+      var colors = themePalette(theme);
+      var half = Math.ceil((count || 34) / 2);
+      spawnParticles(rect.left + 72, rect.top + rect.height / 2, colors, half);
+      spawnParticles(rect.right - 90, rect.top + rect.height / 2, colors, half);
+    }
+
+    function renderItemHtml(item) {
+      var safeTheme = ['purple', 'gold', 'blue', 'orange', 'green'].indexOf(item.theme) >= 0 ? item.theme : 'purple';
+      return '<span class="dtoj-ticker-item">'
+        + '<span class="dtoj-ticker-tag dtoj-ticker-tag--' + safeTheme + '">' + esc(item.tag) + '</span>'
+        + '<span class="dtoj-ticker-user">@' + esc(item.user) + '</span>'
+        + (item.textBefore ? '<span>' + esc(item.textBefore) + '</span>' : '')
+        + (item.linkText
+          ? '<a class="dtoj-ticker-link" href="' + esc(item.linkUrl || '#') + '">' + esc(item.linkText) + '</a>'
+          : '')
+        + (item.textAfter ? '<span>' + esc(item.textAfter) + '</span>' : '')
+        + (item.reward ? '<span class="dtoj-ticker-reward">' + esc(item.reward) + '</span>' : '')
+        + '<span class="dtoj-ticker-time">' + esc(relTime(item.createdAt)) + '</span>'
+        + '</span>';
+    }
+
+    function renderHistory(items) {
+      historyList.innerHTML = items.slice(0, 12).map(function (item) {
+        var safeTheme = ['purple', 'gold', 'blue', 'orange', 'green'].indexOf(item.theme) >= 0 ? item.theme : 'purple';
+        return '<a class="dtoj-ticker-popover__row" href="' + esc(item.linkUrl || '#') + '">'
+          + '<span class="dtoj-ticker-popover__main">'
+          + '<span class="dtoj-ticker-tag dtoj-ticker-tag--' + safeTheme + '">' + esc(item.tag) + '</span>'
+          + '<strong>@' + esc(item.user) + '</strong>'
+          + '<span>' + esc((item.textBefore || '') + ' ' + (item.linkText || '')) + '</span>'
+          + '</span>'
+          + '<span style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">'
+          + (item.reward ? '<span class="dtoj-ticker-reward">' + esc(item.reward) + '</span>' : '')
+          + '<span class="dtoj-ticker-time">' + esc(relTime(item.createdAt)) + '</span>'
+          + '</span>'
+          + '</a>';
+      }).join('');
+    }
+
+    function dismissTicker() {
+      clearTimeout(hideTimer);
+      hideTimer = null;
+      hideRemainingMs = 0;
+      isVisible = false;
+      popover.classList.remove('is-open');
+      historyBtn.setAttribute('aria-expanded', 'false');
+      root.classList.remove('is-visible');
+      setTimeout(function () {
+        if (!isVisible) root.hidden = true;
+      }, 380);
+    }
+
+    function scheduleAutoHide(durationMs) {
+      clearTimeout(hideTimer);
+      hideRemainingMs = durationMs;
+      if (isHovering || popover.classList.contains('is-open')) return;
+      hideStartedAt = Date.now();
+      hideTimer = setTimeout(dismissTicker, hideRemainingMs);
+    }
+
+    function pauseAutoHide() {
+      if (!hideTimer) return;
+      clearTimeout(hideTimer);
+      hideTimer = null;
+      var elapsed = Date.now() - hideStartedAt;
+      hideRemainingMs = Math.max(2500, hideRemainingMs - elapsed);
+    }
+
+    function resumeAutoHide() {
+      if (!isVisible || isHovering || popover.classList.contains('is-open') || hideRemainingMs <= 0) return;
+      hideStartedAt = Date.now();
+      hideTimer = setTimeout(dismissTicker, hideRemainingMs);
+    }
+
+    function playBroadcast(itemsToPlay, historyItems, fireConfetti) {
+      if (!Array.isArray(itemsToPlay) || !itemsToPlay.length) return;
+      activeItems = itemsToPlay;
+      allItems = historyItems || itemsToPlay;
+
+      var lead = itemsToPlay[0];
+      cheerNum.textContent = String(Number(lead.cheers) || 0);
+
+      shell.classList.remove('is-ssr-purple', 'is-ssr-gold', 'is-ssr-blue');
+      if (lead.tier === 'SSR') {
+        if (lead.theme === 'gold') shell.classList.add('is-ssr-gold');
+        else if (lead.theme === 'blue') shell.classList.add('is-ssr-blue');
+        else shell.classList.add('is-ssr-purple');
+      }
+
+      var singleHtml = itemsToPlay.map(renderItemHtml).join('');
+      viewport.innerHTML = '<div class="dtoj-ticker-track">' + singleHtml + singleHtml + '</div>';
+      renderHistory(allItems);
+
+      root.hidden = false;
+      isVisible = true;
+      var track = viewport.querySelector('.dtoj-ticker-track');
+      var cycleSec = 20;
+      if (track) {
+        var halfWidth = track.scrollWidth / 2;
+        cycleSec = Math.max(14, Math.min(42, Math.round(halfWidth / 62)));
+        track.style.setProperty('--dtoj-ticker-dur', cycleSec + 's');
+      }
+
+      requestAnimationFrame(function () {
+        root.classList.add('is-visible');
+      });
+
+      if (fireConfetti) {
+        var ssrItem = null;
+        for (var i = 0; i < itemsToPlay.length; i++) {
+          if (itemsToPlay[i].tier === 'SSR') { ssrItem = itemsToPlay[i]; break; }
+        }
+        if (ssrItem) {
+          setTimeout(function () { burstAroundShell(ssrItem.theme, 36); }, 280);
+        }
+      }
+
+      // 滚动约 1.15 遍后自动平滑收起（悬停可暂停）
+      var displayMs = Math.max(16000, Math.min(48000, Math.round(cycleSec * 1150)));
+      scheduleAutoHide(displayMs);
+    }
+
+    function handleIncoming(items, isPoll) {
+      if (!Array.isArray(items) || !items.length) return;
+      allItems = items;
+      var seenMap = loadSeenMap();
+
+      if (seenMap === null) {
+        // 本会话首次访问：展示最近高光 1 遍，播完自动收起并记住已播事件
+        saveSeenIds(items);
+        playBroadcast(items.slice(0, 6), items, true);
+        return;
+      }
+
+      // 已有会话记录：仅当出现未播过的实时新事件时才弹出播报
+      var now = Date.now();
+      var fresh = [];
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (!it || !it.id || seenMap[it.id]) continue;
+        if (!isPoll || (now - Number(it.createdAt || 0)) <= NEW_EVENT_FRESH_MS) {
+          fresh.push(it);
+        }
+      }
+      if (fresh.length) {
+        saveSeenIds(items);
+        playBroadcast(fresh, items, true);
+      }
+    }
+
+    function fetchTicker(isPoll) {
+      if (document.hidden) return;
+      fetch(apiBase, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (!data || !Array.isArray(data.items)) return;
+          handleIncoming(data.items, isPoll);
+        })
+        .catch(function () {});
+    }
+
+    shell.addEventListener('mouseenter', function () {
+      isHovering = true;
+      pauseAutoHide();
+    });
+    shell.addEventListener('mouseleave', function () {
+      isHovering = false;
+      resumeAutoHide();
+    });
+
+    cheerBtn.addEventListener('click', function () {
+      if (!activeItems.length) return;
+      var target = activeItems[0];
+      var rect = cheerBtn.getBoundingClientRect();
+      spawnParticles(rect.left + rect.width / 2, rect.top + 6, themePalette(target.theme), 14);
+      var pop = document.createElement('span');
+      pop.className = 'dtoj-ticker-cheer-pop';
+      pop.textContent = '+1 喜气';
+      cheerBtn.appendChild(pop);
+      setTimeout(function () { pop.remove(); }, 740);
+
+      fetch(apiBase + '/cheer', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({ eventId: target.id }),
+      })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (res) {
+          if (res && typeof res.count === 'number') {
+            target.cheers = res.count;
+            cheerNum.textContent = String(res.count);
+          }
+        })
+        .catch(function () {});
+    });
+
+    closeBtn.addEventListener('click', dismissTicker);
+
+    historyBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var open = !popover.classList.contains('is-open');
+      popover.classList.toggle('is-open', open);
+      historyBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (open) pauseAutoHide();
+      else resumeAutoHide();
+    });
+
+    document.addEventListener('click', function (e) {
+      if (!popover.contains(e.target) && e.target !== historyBtn && !historyBtn.contains(e.target)) {
+        if (popover.classList.contains('is-open')) {
+          popover.classList.remove('is-open');
+          historyBtn.setAttribute('aria-expanded', 'false');
+          resumeAutoHide();
+        }
+      }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && popover.classList.contains('is-open')) {
+        popover.classList.remove('is-open');
+        historyBtn.setAttribute('aria-expanded', 'false');
+        resumeAutoHide();
+      }
+    });
+
+    fetchTicker(false);
+    setInterval(function () { fetchTicker(true); }, POLL_MS);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) fetchTicker(true);
+    });
+  }());
+</script>
+{%- endif -%}
+EOF

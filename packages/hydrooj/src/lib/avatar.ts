@@ -2,13 +2,20 @@ import { Types } from '@hydrooj/framework/validator';
 
 type AvatarProvider = (src: string, size: number) => string;
 
-export const DEFAULT_AVATAR_URL = '/img/avatar.png';
+export const DEFAULT_AVATAR_BOY_URL = '/img/avatar_boy.svg';
+export const DEFAULT_AVATAR_GIRL_URL = '/img/avatar_girl.svg';
+export const DEFAULT_AVATAR_URL = DEFAULT_AVATAR_BOY_URL;
 
 export const providers: Record<string, AvatarProvider> = {
     gravatar: () => DEFAULT_AVATAR_URL,
     qq: () => DEFAULT_AVATAR_URL,
     github: () => DEFAULT_AVATAR_URL,
-    url: (url) => (url && url.startsWith('/') && !url.startsWith('//') ? url : DEFAULT_AVATAR_URL),
+    url: (url) => {
+        if (!url || !url.startsWith('/') || url.startsWith('//') || url === '/img/avatar.png') {
+            return DEFAULT_AVATAR_URL;
+        }
+        return url;
+    },
 };
 
 function avatar(src: string, size = 64, fallback = '') {

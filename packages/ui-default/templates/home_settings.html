@@ -185,8 +185,9 @@
     display: inline-flex !important;
     align-items: center !important;
     justify-content: center !important;
+    gap: 6px !important;
     height: 36px !important;
-    padding: 0 14px !important;
+    padding: 0 13px !important;
     margin: 0 !important;
     border: 1px solid #cbd5e1 !important;
     border-radius: 9px !important;
@@ -195,11 +196,30 @@
     font-size: 13px !important;
     font-weight: 600 !important;
     cursor: pointer !important;
-    transition: background 0.14s ease, border-color 0.14s ease;
+    transition: background 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
   }
   .dtoj-set-btn--ghost:hover {
     background: #f1f5f9 !important;
     border-color: #94a3b8 !important;
+  }
+  .dtoj-set-btn--preset.is-active {
+    background: #eff6ff !important;
+    border-color: #3b82f6 !important;
+    color: #1d4ed8 !important;
+    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.14);
+  }
+  .dtoj-set-btn--preset-girl.is-active {
+    background: #fdf2f8 !important;
+    border-color: #ec4899 !important;
+    color: #be185d !important;
+    box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.14);
+  }
+  .dtoj-set-preset-ico {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: block;
+    flex: 0 0 22px;
   }
   .dtoj-set-avatar-status {
     font-size: 12px;
@@ -230,9 +250,15 @@
         <h3>个人头像</h3>
         <p>支持 JPG / PNG / WebP，上传时将自动居中裁剪并压缩至 256×256，全站极速加载。</p>
         <input id="dtoj-avatar-file" type="file" accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp" style="display:none">
+        {% set _curAvatarUrl = avatarUrl(current.avatar, 128) %}
         <div class="dtoj-set-avatar-actions">
           <button type="button" id="dtoj-avatar-upload-btn" class="dtoj-set-btn" style="height:36px!important;padding:0 16px!important;font-size:13px!important;border-radius:9px!important;">上传新头像</button>
-          <button type="button" id="dtoj-avatar-reset-btn" class="dtoj-set-btn--ghost">恢复默认头像</button>
+          <button type="button" class="dtoj-set-btn--ghost dtoj-set-btn--preset js-dtoj-avatar-preset{% if _curAvatarUrl == '/img/avatar_boy.svg' %} is-active{% endif %}" data-avatar-url="/img/avatar_boy.svg">
+            <img class="dtoj-set-preset-ico" src="/img/avatar_boy.svg" alt="">男孩默认
+          </button>
+          <button type="button" class="dtoj-set-btn--ghost dtoj-set-btn--preset dtoj-set-btn--preset-girl js-dtoj-avatar-preset{% if _curAvatarUrl == '/img/avatar_girl.svg' %} is-active{% endif %}" data-avatar-url="/img/avatar_girl.svg">
+            <img class="dtoj-set-preset-ico" src="/img/avatar_girl.svg" alt="">女孩默认
+          </button>
           <span id="dtoj-avatar-status" class="dtoj-set-avatar-status"></span>
         </div>
       </div>
@@ -300,7 +326,7 @@
 (function () {
   var fileInput = document.getElementById('dtoj-avatar-file');
   var uploadBtn = document.getElementById('dtoj-avatar-upload-btn');
-  var resetBtn = document.getElementById('dtoj-avatar-reset-btn');
+  var presetBtns = document.querySelectorAll('.js-dtoj-avatar-preset');
   var statusEl = document.getElementById('dtoj-avatar-status');
   var previewEl = document.getElementById('dtoj-avatar-preview');
   if (!fileInput || !uploadBtn) return;
@@ -376,10 +402,11 @@
     }
   });
 
-  if (resetBtn) {
-    resetBtn.addEventListener('click', async function () {
-      resetBtn.disabled = true;
-      setStatus('正在恢复默认头像…');
+  presetBtns.forEach(function (btn) {
+    btn.addEventListener('click', async function () {
+      var targetUrl = btn.getAttribute('data-avatar-url') || '/img/avatar_boy.svg';
+      presetBtns.forEach(function (b) { b.disabled = true; });
+      setStatus('正在切换默认头像…');
       try {
         var res = await fetch('/home/avatar', {
           method: 'POST',
@@ -388,20 +415,21 @@
             'Accept': 'application/json',
             'X-Requested-With': 'XMLHttpRequest',
           },
-          body: JSON.stringify({ avatar: 'url:/img/avatar.png' }),
+          body: JSON.stringify({ avatar: 'url:' + targetUrl }),
           credentials: 'same-origin',
         });
         if (!res.ok) throw new Error('操作失败（HTTP ' + res.status + '）');
-        if (previewEl) previewEl.src = '/img/avatar.png';
-        setStatus('已恢复默认头像', 'is-ok');
+        if (previewEl) previewEl.src = targetUrl;
+        presetBtns.forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+        setStatus('已切换默认头像', 'is-ok');
         setTimeout(function () { window.location.reload(); }, 500);
       } catch (err) {
         setStatus(err && err.message ? err.message : '操作失败', 'is-error');
       } finally {
-        resetBtn.disabled = false;
+        presetBtns.forEach(function (b) { b.disabled = false; });
       }
     });
-  }
+  });
 })();
 </script>
 {% endblock %}

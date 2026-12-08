@@ -70,10 +70,10 @@ const CLAIM_STATUS_LABELS: Record<ShopClaimStatus, string> = {
 const FLASH_SUCCESS_MAP: Record<string, string> = {
     claimed: '领奖申请已提交，等待老师采购发放！',
     claim_cancelled: '已撤回申领并退回领奖资格，你可以重新挑选礼物！',
-    config_saved: '档位与榜单排除配置已保存。',
-    preset_applied: '已一键套用中小学生热门均衡预设。',
+    config_saved: '档位与榜单排除配置已保存。如需按新配置拉取商品，请点击下方「立即同步商品」或「清空缓存并重拉」。',
+    preset_applied: '已一键套用中小学生热门均衡预设。如需按新预设拉取商品，请点击下方「立即同步商品」或「清空缓存并重拉」。',
     preset_synced: '已套用中小学生热门预设并完成商品同步。',
-    provider_saved: '数据源配置已保存。',
+    provider_saved: '数据源配置已保存。如需立即更新商品，请点击下方「立即同步商品」或「清空缓存并重拉」。',
     synced: '商品同步已完成。',
     sync_started: '已启动后台商品同步任务，正在分批拉取中，下方会实时刷新进度。',
     sync_running: '当前已有同步任务在后台运行，请稍候查看下方进度。',
@@ -713,11 +713,6 @@ class DtojShopEditHandler extends DtojDataHandler {
                     excludeUids: parseExcludeUids(body.excludeUids),
                 };
                 await saveShopConfig(domainId, nextConfig);
-                if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
-                    const job = startShopSyncJob(domainId, nextConfig, { mode: 'config' });
-                    this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'config_sync_started'}`;
-                    return;
-                }
                 this.response.redirect = `${editUrl}?ok=config_saved`;
                 return;
             }
@@ -733,11 +728,6 @@ class DtojShopEditHandler extends DtojDataHandler {
                     },
                 };
                 await saveShopConfig(domainId, nextConfig);
-                if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
-                    const job = startShopSyncJob(domainId, nextConfig, { reset: true, mode: 'preset' });
-                    this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'preset_sync_started'}`;
-                    return;
-                }
                 this.response.redirect = `${editUrl}?ok=preset_applied`;
                 return;
             }
@@ -771,11 +761,6 @@ class DtojShopEditHandler extends DtojDataHandler {
                     },
                 };
                 await saveShopConfig(domainId, nextConfig);
-                if (nextConfig.provider.enabled && nextConfig.provider.type !== 'none' && nextConfig.provider.appKey) {
-                    const job = startShopSyncJob(domainId, nextConfig, { mode: 'sync' });
-                    this.response.redirect = `${editUrl}?ok=${job.alreadyRunning ? 'sync_running' : 'provider_sync_started'}`;
-                    return;
-                }
                 this.response.redirect = `${editUrl}?ok=provider_saved`;
                 return;
             }

@@ -1801,11 +1801,12 @@ export async function loadAvailableShopTiers(domainId: string): Promise<ShopTier
         // dtoj-shop 未加载时退回默认档位元数据
     }
     return [
-        { id: 'tier-1', name: '第 1 名专属', minPrice: 80, maxPrice: 150 },
-        { id: 'tier-2', name: '第 2-3 名', minPrice: 40, maxPrice: 80 },
-        { id: 'tier-3', name: '第 4-5 名', minPrice: 20, maxPrice: 40 },
-        { id: 'tier-card-26', name: '闪卡精选', minPrice: 15, maxPrice: 30 },
-        { id: 'tier-card-18', name: '闪卡小礼', minPrice: 5, maxPrice: 15 },
+        { id: 'tier-1', name: '第 1 名专属', minPrice: 60, maxPrice: 100 },
+        { id: 'tier-2', name: '第 2-3 名', minPrice: 35, maxPrice: 60 },
+        { id: 'tier-3', name: '第 4-5 名', minPrice: 20, maxPrice: 35 },
+        { id: 'tier-4', name: '第 6-8 名', minPrice: 15, maxPrice: 25 },
+        { id: 'tier-card-26', name: '闪卡精选', minPrice: 35, maxPrice: 55 },
+        { id: 'tier-card-18', name: '闪卡小礼', minPrice: 15, maxPrice: 25 },
     ];
 }
 
@@ -1883,7 +1884,7 @@ export function computeCardDexRewards(
         };
     });
 
-    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-card-18', name: '闪卡小礼', minPrice: 5, maxPrice: 15 };
+    const fallbackTier = shopTiers[shopTiers.length - 1] || { id: 'tier-card-18', name: '闪卡小礼', minPrice: 15, maxPrice: 25 };
     const shopGoals = FLASHCARD_SHOP_GOALS.map((g) => {
         const wantTierId = config.cardShopLink?.[g.configField] || g.defaultTierId;
         const matched = shopTiers.find((t) => t.id === wantTierId) || fallbackTier;

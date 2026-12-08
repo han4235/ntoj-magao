@@ -338,7 +338,10 @@
       <section class="shop-rule-banner" aria-label="冲榜计分说明">
         <div class="shop-rule-banner__head">
           <h2 class="shop-rule-banner__title">冲榜计分说明：每月归零重新起跑，越级挑战涨分更快</h2>
-          <a class="shop-rule-banner__link" href="{{ url('dtoj_rank') }}">查看完整双轨 RP 规则 →</a>
+          <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center;">
+            <a class="shop-rule-banner__link" href="{{ url('wiki_article', slug='rp-dual-track-design') }}">📖 RP 双轨制设计文档 →</a>
+            <a class="shop-rule-banner__link" href="{{ url('wiki_article', slug='diamond-reward-system-design') }}">💎 紫钻与闪卡兑换说明 →</a>
+          </div>
         </div>
         <p class="shop-rule-banner__intro">商城冲刺榜按<strong>「本月活跃分」</strong>排名，每月 1 日所有同学从 <code>0</code> 同场起跑，只统计本月新通过的题目、乐叮岛闯关（本月新增 100% 全额计入）与计分比赛：</p>
         <ul class="shop-rule-banner__list">

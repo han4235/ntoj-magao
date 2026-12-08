@@ -6,7 +6,8 @@ export { wikiGroups } from './data';
 
 class DtojWikiHandler extends DtojPageHandler {
     async get() {
-        this.view('dtoj_wiki', { groups: wikiGroups });
+        const totalCount = wikiGroups.reduce((sum, g) => sum + g.cells.length, 0);
+        this.view('dtoj_wiki', { groups: wikiGroups, totalCount });
     }
 }
 

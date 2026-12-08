@@ -37,6 +37,7 @@ import {
 } from '../dtoj-diamond/store';
 import { hasUserAcOnShanghaiDay } from '../dtoj-study/store';
 import { DIAMOND_DECORATION_CSS, DIAMOND_SVG_ICON } from '../dtoj-diamond/catalog';
+import { getUserRankHonor } from '../dtoj-rank/index';
 
 const levelNames = [...LUOGU_DIFFICULTY_LABELS];
 const scratchLevelNames = [...SCRATCH_DIFFICULTY_LABELS];
@@ -725,9 +726,13 @@ export async function apply(ctx: Context) {
         body.diamondSvgIcon = DIAMOND_SVG_ICON;
         body.diamondHallUrl = diamondBase;
         try {
-            const badgeMap = await getUserDiamondBadgesBatch(domainId, [uid]);
+            const [badgeMap, rankHonor] = await Promise.all([
+                getUserDiamondBadgesBatch(domainId, [uid]),
+                getUserRankHonor(domainId, uid).catch(() => null),
+            ]);
             const badge = badgeMap[uid] || null;
             body.diamondBadge = badge;
+            body.rankHonor = rankHonor;
             if (badge || (body.isSelfProfile && !(await isDiamondStaffUid(domainId, uid)))) {
                 const summary = await getUserDiamondSummary(domainId, uid);
                 body.diamondSummary = summary;

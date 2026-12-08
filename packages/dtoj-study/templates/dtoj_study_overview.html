@@ -1032,7 +1032,6 @@
         {% endif %}
       </div>
       <div class="study-hero-card__names">
-        <p class="study-hero-card__kicker">{% if shell.isSelf %}我的学习中心{% else %}{{ shell.targetName }} 的学习中心{% endif %}</p>
         <div class="study-hero-card__title-row">
           <h1 class="study-hero-card__title">{{ _p.displayName or _p.uname }}</h1>
           {% if _p.displayName and _p.uname and _p.displayName != _p.uname %}

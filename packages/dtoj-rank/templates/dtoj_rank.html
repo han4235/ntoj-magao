@@ -720,6 +720,59 @@
     .dtoj-rank__hall { padding: 16px 14px; border-radius: 16px; }
     .dtoj-rank__masters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   }
+  .dtoj-rank__guide-card.is-good {
+    border-color: #bbf7d0;
+    background: #f0fdf4;
+  }
+  .dtoj-rank__guide-card.is-good h2 { color: #166534; }
+  .dtoj-rank__guide-card.is-warn {
+    border-color: #fed7aa;
+    background: #fff7ed;
+  }
+  .dtoj-rank__guide-card.is-warn h2 { color: #9a3412; }
+  .dtoj-rank__subguide {
+    grid-column: 1 / -1;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: #f8fafc;
+    overflow: hidden;
+  }
+  .dtoj-rank__subguide-summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    color: var(--ink);
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+    list-style: none;
+    user-select: none;
+  }
+  .dtoj-rank__subguide-summary::-webkit-details-marker { display: none; }
+  .dtoj-rank__subguide-summary:hover { background: #eef4fb; }
+  .dtoj-rank__subguide-summary span {
+    color: var(--brand-deep);
+    font-size: 12px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .dtoj-rank__subguide-summary span::after {
+    content: " ▾";
+    display: inline-block;
+    transition: transform 160ms ease;
+  }
+  .dtoj-rank__subguide[open] .dtoj-rank__subguide-summary {
+    border-bottom: 1px solid var(--line);
+  }
+  .dtoj-rank__subguide[open] .dtoj-rank__subguide-summary span::after {
+    transform: rotate(180deg);
+  }
+  .dtoj-rank__subguide-body {
+    padding: 14px 16px 16px;
+    background: #fff;
+  }
   @media (prefers-reduced-motion: reduce) {
     .dtoj-rank__table tbody td,
     .dtoj-rank__podium-card,
@@ -732,173 +785,97 @@
       <header class="dtoj-page-head dtoj-rank__head">
         <div>
           <h1>实力榜</h1>
-          <p>按当前实力 RP 从高到低排列，由题目、乐叮岛 3 星闯关与计分比赛组成，实时更新。「—」表示暂无记录。</p>
         </div>
         <span class="dtoj-rank__freshness">仅显示 RP 大于 0 的用户</span>
       </header>
       <details class="dtoj-sheet dtoj-rank__guide">
         <summary class="dtoj-rank__guide-summary">
           <div class="dtoj-rank__guide-title">
-            <strong>实力 RP 计算规则说明</strong>
-            <span>包含题目难度权重、衰减规则、闯关与比赛计分、LV 徽章色系及 GESP / CSP 估分参考</span>
+            <strong>实力榜怎么涨分？</strong>
+            <span>30 秒看懂：分从哪来、怎么涨得快、考级参考对照</span>
           </div>
           <span class="dtoj-rank__guide-toggle">规则详情</span>
         </summary>
         <div class="dtoj-rank__guide-body">
           <div class="dtoj-rank__guide-card is-wide">
-            <h2>1. 双轨计分总览与实时更新</h2>
+            <h2>🎯 3 句话看懂实力 RP</h2>
             <ul>
-              <li><strong>实力 RP（本页总榜，对标 GESP 考级水平）</strong>：<code>当前实力 RP = 题目实力 RP + 乐叮岛柔和折算（≤ 12） + 计分比赛 RP</code>（若存在管理员调整项会一并计入）。</li>
-              <li><strong>月度活跃分（商城领礼专用）</strong>：在 <a href="{{ url('dtoj_shop') }}">商城冲刺榜</a> 每月 1 日从 <code>0</code> 重新起跑，只计当月新 AC 题目（四车道独立满额）+ 当月新增乐叮岛（100% 全额计入）+ 比赛增量，老生新生公平同场竞技。</li>
-              <li><strong>实时更新 &amp; 7/30 天变化</strong>：提交评测、Scratch 审核通过、闯关同步或比赛结算后实时更新；点击列头可按当前实力 RP 或近 7/30 天实力 RP 变化排序。</li>
+              <li><strong>分从哪来</strong>：<strong>实力 RP = 做题实力（主力）+ 乐叮岛 3 星闯关（热身加分，最高算 12 分）+ 计分比赛（实战加分）</strong>，做完题或打完比赛实时刷新。</li>
+              <li><strong>怎么算最公平</strong>：每道题只记历史最高分，不会因为重复交而多算；<strong>越难的新题加分越多</strong>，实力高了以后回头刷简单题几乎不加分。</li>
+              <li><strong>和商城榜的区别</strong>：实力榜记录长期真本事；如果想赢当月实物奖品，可以冲 <a href="{{ url('dtoj_shop') }}">商城冲刺榜</a>（每月 1 号大家一起从 0 重新起跑，新同学同样有机会）。</li>
             </ul>
           </div>
-          <div class="dtoj-rank__guide-card">
-            <h2>2. 题目难度与分级基础分</h2>
-            <p><strong>编程题 &amp; Scratch 作品题</strong>按难度与 GESP 级别计算基础分，每题仅取历史最高分（上限 100 分，自己创建的题目不计分）；其中「入门（数值 1）」按 GESP 级别细化为 <code>0.6 / 0.8 / 1.0 / 1.2</code>，普及− 及以上仍按 <code>+2 ~ +7</code> 计分。</p>
-            <table class="dtoj-rank__weights" aria-label="题目难度权重对照表">
-              <thead>
-                <tr>
-                  <th>C++ / Python 难度</th>
-                  <th>Scratch 难度</th>
-                  <th class="num">数值</th>
-                  <th class="num">满分基础分</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>入门（GESP 1 级 / 未标级）</td><td>启蒙</td><td class="num">1</td><td class="num">+0.6</td></tr>
-                <tr><td>入门（GESP 2 级）</td><td>—</td><td class="num">1</td><td class="num">+0.8</td></tr>
-                <tr><td>入门（GESP 3 级）</td><td>—</td><td class="num">1</td><td class="num">+1.0</td></tr>
-                <tr><td>入门（GESP 4 级及以上）</td><td>—</td><td class="num">1</td><td class="num">+1.2</td></tr>
-                <tr><td>普及−</td><td>入门</td><td class="num">2</td><td class="num">+2.0</td></tr>
-                <tr><td>普及/提高−</td><td>基础</td><td class="num">3</td><td class="num">+3.0</td></tr>
-                <tr><td>普及+/提高</td><td>进阶</td><td class="num">4</td><td class="num">+4.0</td></tr>
-                <tr><td>提高+/省选−</td><td>挑战</td><td class="num">5</td><td class="num">+5.0</td></tr>
-                <tr><td>省选/NOI−</td><td>—</td><td class="num">6</td><td class="num">+6.0</td></tr>
-                <tr><td>NOI/NOI+/CTSC</td><td>—</td><td class="num">7</td><td class="num">+7.0</td></tr>
-                <tr><td>未设置（—）</td><td>—</td><td class="num">1~10*</td><td class="num">+1~+10</td></tr>
-              </tbody>
-            </table>
-            <p style="margin-top: 6px; font-size: 12px;">* 未设置难度的题目按提交通过率估算数值（1~10），无提交记录时默认按 5 计算。</p>
-            <h2 style="margin-top: 14px;">理论试卷 / 客观题计分对照</h2>
-            <p>理论试卷按<strong>小题数量</strong>分档计算基础分，单道客观小题不计 RP，多题试卷得分率低于 60% 不计分（防乱蒙刷分）；理论卷与编程 / 作品题均按自身 GESP 级别（无级标按难度兜底）归入对应级别桶折算。</p>
-            <table class="dtoj-rank__weights" aria-label="理论试卷与客观题计分对照表">
-              <thead>
-                <tr>
-                  <th>小题数量 / 试卷类型</th>
-                  <th class="num">满分原始分</th>
-                  <th>计分条件</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>1 题（单道客观小题）</td><td class="num">0</td><td>不计 RP</td></tr>
-                <tr><td>2 ~ 10 题（小测 / 小卷）</td><td class="num">+0.5</td><td>得分率 ≥ 60% 按比例折算</td></tr>
-                <tr><td>11 ~ 20 题（中型专项卷）</td><td class="num">+1.0</td><td>得分率 ≥ 60% 按比例折算</td></tr>
-                <tr><td>21 ~ 30 题（GESP 标准 25 题卷）</td><td class="num">+1.5</td><td>得分率 ≥ 60% 按比例折算</td></tr>
-                <tr><td>31 题及以上（CIE 35 题 / CSP 初赛卷）</td><td class="num">+2.0</td><td>得分率 ≥ 60% 按比例折算</td></tr>
-              </tbody>
-            </table>
-            <p style="margin-top: 6px; font-size: 12px;">* <strong>Scratch 计分说明</strong>：Scratch 作品实操题在老师审核通过后按满分（100 分）实时计入对应档位（启蒙 +0.6、入门 +2、基础 +3、进阶 +4、挑战 +5），同一作品题多次提交通过仅计 1 次；Scratch 理论客观题按上方客观题题量规则计入。</p>
-          </div>
-          <div class="dtoj-rank__guide-card">
-            <h2>3. 题目实力 RP 折算与防刷水题机制（免疫题库扩容）</h2>
-            <p>为让总榜与 GESP 水平估分长期准确、<strong>无论题库扩到多少题都不膨胀</strong>，系统将有效题目分为<strong>中高阶题</strong>（普及− / 普及/提高− 及以上 / G3+ 理论卷）与<strong>低阶入门题</strong>（所有入门题与 G1~G2 理论卷），分别降序衰减求和：<code>题目实力 RP = H + L × e^(-H/18)</code>，其中 <code>H = Σ hᵢ × 0.98ⁱ</code>、<code>L = Σ lⱼ × 0.92ʲ</code>：</p>
+          <div class="dtoj-rank__guide-card is-good">
+            <h2>✅ 这样涨分最快</h2>
             <ul>
-              <li><strong>单刷低阶入门题严格封顶、无法跨级</strong>：纯刷 G1 入门（<code>0.6</code>）严格 <code>&lt; 7.5</code>、纯刷全部入门题严格 <code>&lt; 15</code>；中高阶题保持 <code>0.98ⁱ</code> 衰减（普及− 严格 <code>&lt; 100</code>、普及/提高− 严格 <code>&lt; 150</code>、普及+/提高 严格 <code>&lt; 200</code>）。</li>
-              <li><strong>高分段回头刷入门水题几乎不涨分</strong>：随着中高阶实力分 <code>H</code> 升高，低阶入门题会按 <code>e^(-H/18)</code> 平滑折减——例如 <code>H ≈ 90</code> 的前排同学再刷 50 道入门题仅增约 <code>+0.05</code> 分，真正比拼中高阶解题实力；而新手（<code>H = 0</code>）前 20 道入门题仍完整计分。</li>
-              <li><strong>跳级不吃亏 &amp; 严格单调递增</strong>：因低阶上限 <code>15 &lt; 18</code>，公式在数学上严格单调不降，每新 AC 任何一道题总分都绝不倒扣。</li>
-              <li><strong>商城冲刺榜走独立「月度活跃分」</strong>：每月 1 日从 <code>0</code> 起跑，按四车道满额线（G1 入门单月前 30 题 1:1，普及− / 理论卷 / d3+ 各自独立不挤占）统计当月有效刷题量，老学员绝不因历史积累多而在月榜吃亏。</li>
+              <li><strong>勇敢挑战更难的新题</strong>：普及− 及以上的中高阶题加分远高于入门题。</li>
+              <li><strong>认真做完一整套理论卷</strong>：2 题及以上的客观试卷，得分率达到 60% 以上就能加分。</li>
+              <li><strong>乐叮岛拿满 3 星</strong>：新手起步阶段 1:1 计入，商城月榜当月新增闯关分更是 100% 全额计入。</li>
+              <li><strong>参加计分比赛</strong>：打好最近 10 场计分模拟赛，实战实力直接加分。</li>
             </ul>
-            <h2 style="margin-top: 14px;">4. 乐叮岛闯关与计分比赛</h2>
-            <p><strong>乐叮岛（Joycode）3 星闯关</strong>：主线 11 章（830 关）取得已核验 3 星后按关卡难度累计原始闯关分（全通关 <strong>+199.5</strong>）。列表「闯关」列展示<strong>真实原始分</strong>；计入总<strong>实力 RP</strong> 时采用柔和封顶（<code>≤ 4</code> 1:1 计入，超出按 <code>4 + 8·(1 - e^{-(x-4)/8})</code> 渐近封顶 <strong>12</strong>），而在<strong>商城月度活跃分</strong>中当月新增闯关分 <strong>100% 全额计入</strong>。</p>
-            <table class="dtoj-rank__weights" aria-label="乐叮岛 3 星闯关计分对照表">
-              <thead>
-                <tr>
-                  <th>闯关档位</th>
-                  <th>覆盖章节 / 小节</th>
-                  <th class="num">关卡数</th>
-                  <th class="num">单关 3 星</th>
-                  <th class="num">档位满分</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr><td>L1 启蒙</td><td>第 1–2 章（基础篇、循环篇）</td><td class="num">90</td><td class="num">+0.10</td><td class="num">+9.0</td></tr>
-                <tr><td>L2 基础语法</td><td>第 3–4 章（变量篇、分支篇）</td><td class="num">170</td><td class="num">+0.15</td><td class="num">+25.5</td></tr>
-                <tr><td>L3 结构进阶</td><td>第 5–6 章（循环嵌套、数列）</td><td class="num">150</td><td class="num">+0.20</td><td class="num">+30.0</td></tr>
-                <tr><td>L4 函数与数据</td><td>第 7–9 章（函数、列表与递推、函数进阶）</td><td class="num">260</td><td class="num">+0.25</td><td class="num">+65.0</td></tr>
-                <tr><td>L5 递归与侦测</td><td>第 10 章（递归函数）、第 11.1–11.3 节</td><td class="num">130</td><td class="num">+0.40</td><td class="num">+52.0</td></tr>
-                <tr><td>L6 迷宫搜索</td><td>第 11.4–11.5 节（BFS / DFS）</td><td class="num">30</td><td class="num">+0.60</td><td class="num">+18.0</td></tr>
-              </tbody>
-            </table>
-            <p style="margin-top: 6px; font-size: 12px;">* 全主线 830 关满 3 星合计 <strong>+199.5 RP</strong>。1–2 星、防作弊待复核 / 驳回成绩、冒险模式及乐叮岛独立比赛不计入日常闯关 RP；同一关卡多语言（积木 / Python / C++）均 3 星仅计 1 次，约 3 分钟自动同步。</p>
-            <p style="margin-top: 10px;"><strong>计分比赛</strong>：取最近 10 场已结束的计分（Rated）比赛，按赛后 Elo 等级分换算 <code>max(1, rating / 4 - 375)</code>。</p>
           </div>
-          <div class="dtoj-rank__guide-card is-wide">
-            <h2>5. 等级徽章（LV 0 ~ LV 10）与站内排名对照</h2>
-            <p>用户名本身统一为蓝色，名字旁的 <code>LV</code> 徽章颜色按<strong>站内有 RP 用户的排名百分比</strong>动态划分，随榜单实时更新：</p>
-            <div class="dtoj-rank__levels" aria-label="等级徽章与排名百分比对照">
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv10">LV 10</span><span>前 1%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv9">LV 9</span><span>前 1% ~ 2%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv8">LV 8</span><span>前 2% ~ 5%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv7">LV 7</span><span>前 5% ~ 10%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv6">LV 6</span><span>前 10% ~ 20%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv5">LV 5</span><span>前 20% ~ 30%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv4">LV 4</span><span>前 30% ~ 40%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv3">LV 3</span><span>前 40% ~ 55%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv2">LV 2</span><span>前 55% ~ 70%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv1">LV 1</span><span>前 70% ~ 90%</span></div>
-              <div class="dtoj-rank__level-item"><span class="user-profile-badge badge--lv0">LV 0</span><span>后 10% / 无 RP</span></div>
-            </div>
+          <div class="dtoj-rank__guide-card is-warn">
+            <h2>⚠️ 这些几乎不涨分</h2>
+            <ul>
+              <li><strong>高分段回头狂刷入门水题</strong>：实力高了再刷简单题，几乎不会增加总分。</li>
+              <li><strong>单道小选择题</strong>：只有 1 道小题的客观题不计入实力 RP。</li>
+              <li><strong>理论卷随便乱蒙</strong>：试卷得分率低于 60% 不计分。</li>
+              <li><strong>重复提交已经满分的题</strong>：同一道题只按最高分算一次，自己出的题不计分。</li>
+            </ul>
           </div>
-          <div class="dtoj-rank__guide-card is-wide">
-            <h2>6. 题目实力 RP 与 GESP / CSP-J/S 水平参考对照</h2>
-            <p>以下按<strong>纯题目实力 RP</strong>（<code>Σ sᵢ × 0.98ⁱ</code>，不含乐叮岛闯关）结合常规有效训练量估算，仅供日常学习进度自测；高段位可叠加计分模拟赛检验实战上限：</p>
-            <div class="dtoj-rank__ref-grid">
-              <div class="dtoj-rank__ref-box">
-                <h3>GESP 1 ~ 8 级参考区间</h3>
-                <table class="dtoj-rank__weights" aria-label="GESP 等级与题目 RP 参考对照">
-                  <thead>
-                    <tr>
-                      <th>等级</th>
-                      <th>核心训练方向</th>
-                      <th class="num">纯题目实力 RP</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr><td>GESP 1 级</td><td>顺序 / 分支 / 简单循环</td><td class="num">12 ~ 25</td></tr>
-                    <tr><td>GESP 2 级</td><td>嵌套循环 / 数位 / 简单模拟</td><td class="num">30 ~ 55</td></tr>
-                    <tr><td>GESP 3 级</td><td>一维数组 / 字符串 / 进制位运算</td><td class="num">60 ~ 95</td></tr>
-                    <tr><td>GESP 4 级</td><td>二维数组 / 函数 / 排序 / 递推</td><td class="num">100 ~ 135</td></tr>
-                    <tr><td>GESP 5 级</td><td>数论 / 高精度 / 二分 / 贪心</td><td class="num">135 ~ 165</td></tr>
-                    <tr><td>GESP 6 级</td><td>基础 DP / 树 / DFS / BFS</td><td class="num">165 ~ 195</td></tr>
-                    <tr><td>GESP 7 级</td><td>复杂 DP / 图论 / 最短路 / MST</td><td class="num">195 ~ 225</td></tr>
-                    <tr><td>GESP 8 级</td><td>组合数学 / 树上算法 / 高级图论</td><td class="num">225 ~ 255+</td></tr>
-                  </tbody>
-                </table>
-              </div>
-              <div class="dtoj-rank__ref-box">
-                <h3>CSP-J / CSP-S 获奖参考区间</h3>
-                <table class="dtoj-rank__weights" aria-label="CSP-J/S 获奖与 RP 参考对照">
-                  <thead>
-                    <tr>
-                      <th>赛事与奖项</th>
-                      <th class="num">纯题目实力 RP</th>
-                      <th class="num">含计分赛估算</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr><td>CSP-J 三等奖</td><td class="num">75 ~ 115</td><td class="num">85 ~ 130</td></tr>
-                    <tr><td>CSP-J 二等奖</td><td class="num">115 ~ 150</td><td class="num">130 ~ 175</td></tr>
-                    <tr><td>CSP-J 一等奖</td><td class="num">150 ~ 190</td><td class="num">175 ~ 230</td></tr>
-                    <tr><td>CSP-S 三等奖</td><td class="num">165 ~ 200</td><td class="num">195 ~ 245</td></tr>
-                    <tr><td>CSP-S 二等奖</td><td class="num">200 ~ 235</td><td class="num">245 ~ 300</td></tr>
-                    <tr><td>CSP-S 一等奖</td><td class="num">235 ~ 275+</td><td class="num">300 ~ 380+</td></tr>
-                  </tbody>
-                </table>
-                <p style="margin-top: 8px; font-size: 12px;">注：中高阶题按 <code>0.98ⁱ</code> 降序加权（普及− &lt; 100、普及/提高− &lt; 150），低阶入门题（<code>d1</code> 及 G1~G2 客观卷）按 <code>0.92ʲ × e^(-H/18)</code> 收窄（G1 入门 &lt; 7.5、全入门 &lt; 15），无论题库如何扩容估分均不膨胀；建议高段位结合计分模拟赛检验实战上限。</p>
+          <details class="dtoj-rank__subguide">
+            <summary class="dtoj-rank__subguide-summary">
+              <strong>📊 家长 / 老师参考：GESP 1~8 级与 CSP-J/S 实力 RP 对照表</strong>
+              <span>展开对照表</span>
+            </summary>
+            <div class="dtoj-rank__subguide-body">
+              <p style="margin: 0 0 8px; color: var(--muted); font-size: 12.5px;">以下按纯题目实力 RP 结合常规有效训练量估算，仅供日常学习进度自测；高段位建议结合计分模拟赛检验实战水平。</p>
+              <div class="dtoj-rank__ref-grid">
+                <div class="dtoj-rank__ref-box">
+                  <h3>GESP 1 ~ 8 级参考区间</h3>
+                  <table class="dtoj-rank__weights" aria-label="GESP 等级与题目 RP 参考对照">
+                    <thead>
+                      <tr>
+                        <th>等级</th>
+                        <th>核心训练方向</th>
+                        <th class="num">纯题目实力 RP</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><td>GESP 1 级</td><td>顺序 / 分支 / 简单循环</td><td class="num">12 ~ 25</td></tr>
+                      <tr><td>GESP 2 级</td><td>嵌套循环 / 数位 / 简单模拟</td><td class="num">30 ~ 55</td></tr>
+                      <tr><td>GESP 3 级</td><td>一维数组 / 字符串 / 进制位运算</td><td class="num">60 ~ 95</td></tr>
+                      <tr><td>GESP 4 级</td><td>二维数组 / 函数 / 排序 / 递推</td><td class="num">100 ~ 135</td></tr>
+                      <tr><td>GESP 5 级</td><td>数论 / 高精度 / 二分 / 贪心</td><td class="num">135 ~ 165</td></tr>
+                      <tr><td>GESP 6 级</td><td>基础 DP / 树 / DFS / BFS</td><td class="num">165 ~ 195</td></tr>
+                      <tr><td>GESP 7 级</td><td>复杂 DP / 图论 / 最短路 / MST</td><td class="num">195 ~ 225</td></tr>
+                      <tr><td>GESP 8 级</td><td>组合数学 / 树上算法 / 高级图论</td><td class="num">225 ~ 255+</td></tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="dtoj-rank__ref-box">
+                  <h3>CSP-J / CSP-S 获奖参考区间</h3>
+                  <table class="dtoj-rank__weights" aria-label="CSP-J/S 获奖与 RP 参考对照">
+                    <thead>
+                      <tr>
+                        <th>赛事与奖项</th>
+                        <th class="num">纯题目实力 RP</th>
+                        <th class="num">含计分赛估算</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr><td>CSP-J 三等奖</td><td class="num">75 ~ 115</td><td class="num">85 ~ 130</td></tr>
+                      <tr><td>CSP-J 二等奖</td><td class="num">115 ~ 150</td><td class="num">130 ~ 175</td></tr>
+                      <tr><td>CSP-J 一等奖</td><td class="num">150 ~ 190</td><td class="num">175 ~ 230</td></tr>
+                      <tr><td>CSP-S 三等奖</td><td class="num">165 ~ 200</td><td class="num">195 ~ 245</td></tr>
+                      <tr><td>CSP-S 二等奖</td><td class="num">200 ~ 235</td><td class="num">245 ~ 300</td></tr>
+                      <tr><td>CSP-S 一等奖</td><td class="num">235 ~ 275+</td><td class="num">300 ~ 380+</td></tr>
+                    </tbody>
+                  </table>
+                </div>
               </div>
             </div>
-          </div>
+          </details>
         </div>
       </details>
       {% if showHallOfFame and hallPodium.length %}
@@ -923,7 +900,10 @@
               </span>
             </a>
             <div class="dtoj-rank__podium-user">
-              {{ user.render_inline(item.udoc, avatar=false, badge=true, languageBadge=item.mainLanguage) }}
+              {{ user.render_inline(item.udoc, avatar=false, badge=false) }}
+              {% if item.diamondBadge and item.diamondBadge.title %}
+              <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ item.diamondBadge.title.rarity|lower }}" style="background:{{ item.diamondBadge.title.bgStyle }};color:{{ item.diamondBadge.title.textColor }};border-color:{{ item.diamondBadge.title.borderColor }}" title="个性称号：{{ item.diamondBadge.title.name }}">{% if item.diamondBadge.title.icon %}{{ item.diamondBadge.title.icon }} {% endif %}{{ item.diamondBadge.title.name }}</span>
+              {% endif %}
             </div>
             <div class="dtoj-rank__podium-score-row">
               <span class="dtoj-rank__podium-rp">{{ item.rp }}<small>RP</small></span>
@@ -1008,7 +988,7 @@
                         </span>
                       </a>
                       <div class="dtoj-rank__user-meta">
-                        {{ user.render_inline(row.udoc, avatar=false, badge=true, languageBadge=row.mainLanguage) }}
+                        {{ user.render_inline(row.udoc, avatar=false, badge=false) }}
                         {% if row.honor %}
                         <span class="dtoj-rank__honor-tags">
                           {% if row.honor.podiumRank %}
@@ -1032,7 +1012,7 @@
                         {% endif %}
                       </div>
                       {% else %}
-                      {{ user.render_inline(row.udoc, badge=true, languageBadge=row.mainLanguage) }}
+                      {{ user.render_inline(row.udoc, badge=false) }}
                       {% endif %}
                     </div>
                   </td>

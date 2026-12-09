@@ -107,11 +107,11 @@
     color: var(--study-muted);
   }
   .study-hero-card__badges {
-    display: flex;
+    display: grid;
+    grid-template-columns: repeat(2, max-content);
     align-items: center;
-    gap: 6px;
-    flex-wrap: wrap;
-    max-width: 260px;
+    justify-items: start;
+    gap: 6px 7px;
     margin-top: 4px;
   }
   .study-hero-card__king {
@@ -1278,7 +1278,8 @@
         </div>
       </a>
       <div class="study-hero-card__names">
-        {% if _pBadge or _pTitle %}
+        {% set _hasHonor = _pHonor and (_pHonor.podiumRank or (_pHonor.visibleMasters and _pHonor.visibleMasters.length)) %}
+        {% if _pBadge or _pTitle or _pCard or _pKing or _hasHonor %}
         <div class="study-hero-card__badges">
           {% if _pBadge %}
           <span class="dtoj-dm-tier-badge" style="background:{{ _pBadge.tierBgGradient }}" title="紫钻本月段位：{{ _pBadge.fullTierName }}（{{ _pBadge.seasonPoints }} 分）">{{ _pBadge.fullTierName }}{% if _pBadge.kingStars %} ★{{ _pBadge.kingStars }}{% endif %}</span>
@@ -1286,10 +1287,6 @@
           {% if _pTitle %}
           <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _pTitle.rarity|lower }}" style="background:{{ _pTitle.bgStyle }};color:{{ _pTitle.textColor }};border-color:{{ _pTitle.borderColor }}" title="个性称号：{{ _pTitle.name }}">{% if _pTitle.icon %}{{ _pTitle.icon }} {% endif %}{{ _pTitle.name }}</span>
           {% endif %}
-        </div>
-        {% endif %}
-        {% if _pCard or _pKing %}
-        <div class="study-hero-card__badges">
           {% if _pCard %}
           <a class="dtoj-dm-featured-card dtoj-dm-featured-card--{{ _pCard.rarity|lower }}" href="{{ _diamondBase }}#cards" title="本命闪卡 · {{ _pCard.rarity }} {{ _pCard.name }}（点击前往闪卡图鉴）">
             <span class="dtoj-dm-featured-card__thumb">{% if _pCard.thumbUrl or _pCard.imageUrl %}<img src="{{ _pCard.thumbUrl or _pCard.imageUrl }}" alt="">{% else %}{{ _pCard.svgMarkup | safe }}{% endif %}</span>
@@ -1300,14 +1297,10 @@
           {% if _pKing %}
           <span class="study-hero-card__king" title="累计达成最强王者印记">👑 王者印记 ×{{ _pKing }}</span>
           {% endif %}
-        </div>
-        {% endif %}
-        {% if _pHonor and (_pHonor.podiumRank or (_pHonor.visibleMasters and _pHonor.visibleMasters.length)) %}
-        <div class="study-hero-card__badges study-hero-card__badges--honor">
-          {% if _pHonor.podiumRank %}
+          {% if _pHonor and _pHonor.podiumRank %}
           <a class="study-rank-honor is-seat-{{ _pHonor.podiumRank }}" href="{{ url('dtoj_rank') }}" title="实力榜实时流转席位：{{ _pHonor.seatTitle }} #{{ _pHonor.podiumRank }}（掉榜即交接）">{{ _pHonor.seatIcon }} {{ _pHonor.seatTitle }}</a>
           {% endif %}
-          {% if _pHonor.visibleMasters %}
+          {% if _pHonor and _pHonor.visibleMasters %}
             {% for m in _pHonor.visibleMasters %}
             <a class="study-rank-honor is-{{ m.theme }}" href="{{ url('dtoj_rank') }}" title="实力榜实时流转专项宗师：{{ m.title }}">{{ m.icon }} {{ m.title }}</a>
             {% endfor %}

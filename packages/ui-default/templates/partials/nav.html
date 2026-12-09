@@ -1152,6 +1152,231 @@
   @media (prefers-reduced-motion: reduce) {
     .dtoj-dm-spin-slow, .dtoj-dm-spin-rev, .dtoj-nav-title-chip.is-ssr { animation: none !important; }
   }
+  /* 节假日限时双倍活动全站通告条 + 首访仪式感海报弹窗 */
+  .dtoj-bonus-bar-wrap {
+    width: min(calc(100% - 30px), 1170px);
+    margin: 0 auto 14px;
+    box-sizing: border-box;
+  }
+  .dtoj-bonus-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 9px 14px 9px 16px;
+    border-radius: 14px;
+    border: 1px solid rgba(147, 51, 234, 0.24);
+    background: linear-gradient(135deg, #faf5ff 0%, #fdf2f8 52%, #fffbeb 100%);
+    box-shadow: 0 6px 18px rgba(147, 51, 234, 0.09);
+    color: #4c1d95;
+    font-size: 13px;
+    line-height: 1.4;
+    cursor: pointer;
+    transition: transform 140ms ease, box-shadow 140ms ease;
+  }
+  .dtoj-bonus-bar:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 8px 22px rgba(147, 51, 234, 0.14);
+  }
+  .dtoj-bonus-bar.is-preheat {
+    border-color: rgba(59, 130, 246, 0.26);
+    background: linear-gradient(135deg, #eff6ff 0%, #f5f3ff 60%, #faf5ff 100%);
+    color: #1e3a8a;
+  }
+  .dtoj-bonus-bar.is-urgent {
+    border-color: rgba(234, 88, 12, 0.42);
+    background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 55%, #fef3c7 100%);
+    color: #9a3412;
+    box-shadow: 0 8px 22px rgba(234, 88, 12, 0.14);
+  }
+  .dtoj-bonus-bar__left {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+  .dtoj-bonus-bar__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #9333ea, #db2777);
+    color: #fff;
+    font-size: 11.5px;
+    font-weight: 800;
+    white-space: nowrap;
+  }
+  .dtoj-bonus-bar.is-preheat .dtoj-bonus-bar__badge {
+    background: linear-gradient(135deg, #2563eb, #7c3aed);
+  }
+  .dtoj-bonus-bar.is-urgent .dtoj-bonus-bar__badge {
+    background: linear-gradient(135deg, #ea580c, #dc2626);
+  }
+  .dtoj-bonus-bar__title { font-weight: 800; }
+  .dtoj-bonus-bar__meta { opacity: 0.9; font-weight: 600; }
+  .dtoj-bonus-bar__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+  }
+  .dtoj-bonus-bar__timer {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.85);
+    border: 1px solid rgba(147, 51, 234, 0.2);
+    font-size: 12px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .dtoj-bonus-bar.is-urgent .dtoj-bonus-bar__timer {
+    border-color: rgba(234, 88, 12, 0.32);
+    color: #c2410c;
+  }
+  .dtoj-bonus-bar__close {
+    width: 24px;
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.07);
+    color: inherit;
+    font-size: 15px;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .dtoj-bonus-bar__close:hover { background: rgba(15, 23, 42, 0.14); }
+  .dtoj-bonus-modal-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 10090;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(15, 23, 42, 0.48);
+    backdrop-filter: blur(4px);
+  }
+  .dtoj-bonus-modal {
+    width: min(460px, 100%);
+    border-radius: 22px;
+    overflow: hidden;
+    background: #fff;
+    border: 1px solid rgba(147, 51, 234, 0.22);
+    box-shadow: 0 24px 60px rgba(46, 16, 101, 0.28);
+  }
+  .dtoj-bonus-modal__hero {
+    position: relative;
+    padding: 24px 24px 20px;
+    background: linear-gradient(135deg, #faf5ff 0%, #fdf2f8 52%, #fffbeb 100%);
+    border-bottom: 1px solid rgba(147, 51, 234, 0.14);
+    text-align: center;
+  }
+  .dtoj-bonus-modal__tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #9333ea, #db2777);
+    color: #fff;
+    font-size: 12px;
+    font-weight: 800;
+    margin-bottom: 10px;
+  }
+  .dtoj-bonus-modal__title {
+    margin: 0;
+    font-size: 22px;
+    font-weight: 900;
+    color: #3b0764;
+    letter-spacing: -0.02em;
+  }
+  .dtoj-bonus-modal__sub {
+    margin: 8px 0 0;
+    font-size: 13.5px;
+    color: #6b21a8;
+    line-height: 1.55;
+  }
+  .dtoj-bonus-modal__body {
+    padding: 18px 22px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .dtoj-bonus-modal__grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .dtoj-bonus-modal__stat {
+    padding: 10px 8px;
+    border-radius: 12px;
+    background: #faf8ff;
+    border: 1px solid #ede9fe;
+    text-align: center;
+  }
+  .dtoj-bonus-modal__stat strong {
+    display: block;
+    font-size: 17px;
+    font-weight: 900;
+    color: #6d28d9;
+    line-height: 1.25;
+  }
+  .dtoj-bonus-modal__stat span {
+    display: block;
+    margin-top: 3px;
+    font-size: 11.5px;
+    color: #64748b;
+    font-weight: 600;
+  }
+  .dtoj-bonus-modal__time {
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    color: #9a3412;
+    font-size: 12.5px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-bonus-modal__actions {
+    display: flex;
+    gap: 10px;
+  }
+  .dtoj-bonus-modal__cta {
+    flex: 1 1 auto;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 42px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #9333ea, #c026d3);
+    color: #fff !important;
+    font-size: 14px;
+    font-weight: 800;
+    text-decoration: none;
+    box-shadow: 0 8px 20px rgba(147, 51, 234, 0.28);
+  }
+  .dtoj-bonus-modal__cta:hover { filter: brightness(1.06); }
+  .dtoj-bonus-modal__later {
+    flex: 0 0 auto;
+    height: 42px;
+    padding: 0 16px;
+    border-radius: 12px;
+    border: 1px solid #cbd5e1;
+    background: #fff;
+    color: #475569;
+    font-size: 13.5px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .dtoj-bonus-modal__later:hover { background: #f8fafc; }
 </style>
 <script>
   (function () {
@@ -1242,7 +1467,208 @@
       });
     }
 
+    var bonusTimerId = null;
+    function formatRemain(ms) {
+      var sec = Math.max(0, Math.floor(ms / 1000));
+      var d = Math.floor(sec / 86400);
+      var h = Math.floor((sec % 86400) / 3600);
+      var m = Math.floor((sec % 3600) / 60);
+      var s = sec % 60;
+      var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+      if (d > 0) return d + '天 ' + pad(h) + ':' + pad(m) + ':' + pad(s);
+      return pad(h) + ':' + pad(m) + ':' + pad(s);
+    }
+    function openBonusModal(ev, clockOffset) {
+      var existing = document.getElementById('dtoj-bonus-modal-mask');
+      if (existing) existing.remove();
+      var mask = document.createElement('div');
+      mask.id = 'dtoj-bonus-modal-mask';
+      mask.className = 'dtoj-bonus-modal-mask';
+      var isPreheat = ev.phase === 'preheat';
+      var dropLabel = ev.basicDropMultiplier !== ev.dropMultiplier
+        ? ('入门 ×' + ev.basicDropMultiplier + ' / 中难 ×' + ev.dropMultiplier)
+        : ('全难度 ×' + ev.dropMultiplier);
+      var capLabel = ev.effectiveDailyFirstAcLimit === 0
+        ? '不限题数'
+        : (ev.effectiveDailyFirstAcLimit + ' 题 / 天');
+      var modal = document.createElement('div');
+      modal.className = 'dtoj-bonus-modal';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+      var hero = document.createElement('div');
+      hero.className = 'dtoj-bonus-modal__hero';
+      var tag = document.createElement('div');
+      tag.className = 'dtoj-bonus-modal__tag';
+      tag.textContent = isPreheat ? '⏳ 限时活动即将开启' : '🎉 限时双倍活动进行中';
+      var h3 = document.createElement('h3');
+      h3.className = 'dtoj-bonus-modal__title';
+      h3.textContent = ev.title || '节日双倍狂欢';
+      var sub = document.createElement('p');
+      sub.className = 'dtoj-bonus-modal__sub';
+      sub.textContent = ev.subtitle || '活动期间首 AC 紫钻掉落翻倍、幸运暴击率同步飙升，快来刷题冲段位！';
+      hero.appendChild(tag);
+      hero.appendChild(h3);
+      hero.appendChild(sub);
+      modal.appendChild(hero);
+
+      var body = document.createElement('div');
+      body.className = 'dtoj-bonus-modal__body';
+      var grid = document.createElement('div');
+      grid.className = 'dtoj-bonus-modal__grid';
+      [
+        { val: '×' + ev.dropMultiplier, lbl: 'AC 掉钻 (' + dropLabel + ')' },
+        { val: ev.effectiveCritPercent + '%', lbl: '暴击率 (×' + ev.critMultiplier + ')' },
+        { val: capLabel, lbl: ev.dailyLimitBoosted ? '每日上限已放宽' : '每日掉钻上限' },
+      ].forEach(function (item) {
+        var st = document.createElement('div');
+        st.className = 'dtoj-bonus-modal__stat';
+        var strong = document.createElement('strong');
+        strong.textContent = item.val;
+        var sp = document.createElement('span');
+        sp.textContent = item.lbl;
+        st.appendChild(strong);
+        st.appendChild(sp);
+        grid.appendChild(st);
+      });
+      body.appendChild(grid);
+
+      var timeBox = document.createElement('div');
+      timeBox.className = 'dtoj-bonus-modal__time';
+      var modalTick = function () {
+        var now = Date.now() + clockOffset;
+        var remain = isPreheat ? (ev.startAtMs - now) : (ev.endAtMs - now);
+        timeBox.textContent = (isPreheat ? '⏳ 距离开启还有 ' : '🔥 距离结束仅剩 ') + formatRemain(remain)
+          + '（' + (ev.startAtText || '') + ' ~ ' + (ev.endAtText || '') + '）';
+      };
+      modalTick();
+      var modalTimer = setInterval(modalTick, 1000);
+      body.appendChild(timeBox);
+
+      var actions = document.createElement('div');
+      actions.className = 'dtoj-bonus-modal__actions';
+      var cta = document.createElement('a');
+      cta.className = 'dtoj-bonus-modal__cta';
+      cta.href = ev.problemUrl || '/p';
+      cta.textContent = isPreheat ? '📚 先去挑好题目' : '🚀 马上刷题赚双倍';
+      var later = document.createElement('button');
+      later.type = 'button';
+      later.className = 'dtoj-bonus-modal__later';
+      later.textContent = '知道了';
+      function closeModal() {
+        clearInterval(modalTimer);
+        mask.remove();
+      }
+      later.addEventListener('click', closeModal);
+      mask.addEventListener('click', function (e) { if (e.target === mask) closeModal(); });
+      actions.appendChild(cta);
+      actions.appendChild(later);
+      body.appendChild(actions);
+      modal.appendChild(body);
+      mask.appendChild(modal);
+      document.body.appendChild(mask);
+    }
+    function paintBonusEvent(ev) {
+      var oldWrap = document.getElementById('dtoj-bonus-bar-wrap');
+      if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
+      if (!ev || !ev.visibleInNav || !ev.id) {
+        if (oldWrap) oldWrap.remove();
+        return;
+      }
+      var clockOffset = (typeof ev.serverNowMs === 'number' && isFinite(ev.serverNowMs)) ? (ev.serverNowMs - Date.now()) : 0;
+      var dismissed = false;
+      try { dismissed = sessionStorage.getItem('dtoj_bonus_bar_dismissed_' + ev.id) === '1'; } catch (e) {}
+      if (!dismissed) {
+        var host = document.querySelector('.slideout-panel .main') || document.querySelector('.main');
+        if (host) {
+          if (oldWrap) oldWrap.remove();
+          var wrap = document.createElement('div');
+          wrap.id = 'dtoj-bonus-bar-wrap';
+          wrap.className = 'dtoj-bonus-bar-wrap';
+          var bar = document.createElement('div');
+          var isPreheat = ev.phase === 'preheat';
+          bar.className = 'dtoj-bonus-bar' + (isPreheat ? ' is-preheat' : (ev.isLastThreeHours ? ' is-urgent' : ''));
+          var left = document.createElement('div');
+          left.className = 'dtoj-bonus-bar__left';
+          var badge = document.createElement('span');
+          badge.className = 'dtoj-bonus-bar__badge';
+          badge.textContent = isPreheat ? '⏳ 活动预告' : (ev.isLastThreeHours ? '🔥 最后冲刺' : '🎉 双倍进行中');
+          var title = document.createElement('span');
+          title.className = 'dtoj-bonus-bar__title';
+          title.textContent = ev.title || '节日双倍狂欢';
+          var meta = document.createElement('span');
+          meta.className = 'dtoj-bonus-bar__meta';
+          var metaParts = ['AC 掉钻 ×' + ev.dropMultiplier, '暴击率 ' + ev.effectiveCritPercent + '%'];
+          if (ev.dailyLimitBoosted) {
+            metaParts.push('上限 ' + (ev.effectiveDailyFirstAcLimit === 0 ? '不限' : (ev.effectiveDailyFirstAcLimit + ' 题/天')));
+          }
+          meta.textContent = '· ' + metaParts.join(' · ');
+          left.appendChild(badge);
+          left.appendChild(title);
+          left.appendChild(meta);
+
+          var right = document.createElement('div');
+          right.className = 'dtoj-bonus-bar__right';
+          var timer = document.createElement('span');
+          timer.className = 'dtoj-bonus-bar__timer';
+          var closeBtn = document.createElement('button');
+          closeBtn.type = 'button';
+          closeBtn.className = 'dtoj-bonus-bar__close';
+          closeBtn.setAttribute('aria-label', '收起通告');
+          closeBtn.textContent = '×';
+          closeBtn.addEventListener('click', function (e) {
+            e.stopPropagation();
+            try { sessionStorage.setItem('dtoj_bonus_bar_dismissed_' + ev.id, '1'); } catch (err) {}
+            if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
+            wrap.remove();
+          });
+          right.appendChild(timer);
+          right.appendChild(closeBtn);
+          bar.appendChild(left);
+          bar.appendChild(right);
+          bar.addEventListener('click', function () { openBonusModal(ev, clockOffset); });
+          wrap.appendChild(bar);
+          host.insertBefore(wrap, host.firstChild);
+
+          var tick = function () {
+            var now = Date.now() + clockOffset;
+            if (isPreheat) {
+              var rem = ev.startAtMs - now;
+              if (rem <= 0) {
+                timer.textContent = '🎉 已开启！刷新生效';
+                return;
+              }
+              timer.textContent = '距开启 ' + formatRemain(rem);
+            } else {
+              var remEnd = ev.endAtMs - now;
+              if (remEnd <= 0) {
+                if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
+                wrap.remove();
+                return;
+              }
+              if (remEnd <= 3 * 3600 * 1000 && !bar.classList.contains('is-urgent')) {
+                bar.classList.add('is-urgent');
+                badge.textContent = '🔥 最后冲刺';
+              }
+              timer.textContent = '剩 ' + formatRemain(remEnd);
+            }
+          };
+          tick();
+          bonusTimerId = setInterval(tick, 1000);
+        }
+      }
+      if (ev.phase === 'active') {
+        var seenKey = 'dtoj_bonus_modal_seen_' + ev.id;
+        var seen = false;
+        try { seen = localStorage.getItem(seenKey) === '1'; } catch (e) {}
+        if (!seen) {
+          try { localStorage.setItem(seenKey, '1'); } catch (e) {}
+          openBonusModal(ev, clockOffset);
+        }
+      }
+    }
+
     function paint(data) {
+      paintBonusEvent(data && data.bonusEvent ? data.bonusEvent : null);
       if (!data || !data.loggedIn) {
         numEl.textContent = '紫钻';
         pill.setAttribute('title', '紫钻升级之路 · 登录开启刷题掉钻');

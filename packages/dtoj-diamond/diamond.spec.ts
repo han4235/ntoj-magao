@@ -30,15 +30,18 @@ import {
 import {
     applyMemoryFlip,
     applyMinesReveal,
+    BONUS_EVENT_MAX_CRIT_RATE,
     calcMinesPotentialReward,
     classifyProblemDropBand,
     DIAMOND_GAMES,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
     emptyFocusLock,
+    evaluateBonusEvent,
     evaluateFocusLock,
     evaluateMemoryGrade,
     evaluateQuarterHonor,
+    formatDateTimeInputCN,
     getBoxRarityWeights,
     getCrossedTierPromotions,
     getDayKey,
@@ -60,11 +63,14 @@ import {
     MINES_TICKET_COST,
     MINES_TREASURE_BONUS,
     MONTHLY_MILESTONES,
+    normalizeBonusEvent,
     normalizeDiamondConfig,
     parseObjectiveConfigLite,
+    parseShanghaiDateTimeInput,
     RECORD_GENERATE_HEX,
     RECORD_PRETEST_HEX,
     resolveDailyCheckinReward,
+    resolveEffectiveAcDropConfig,
     rollFirstAcDrop,
     rollWeightedRarity,
     type MemoryGameState,
@@ -590,6 +596,7 @@ describe('dtoj-diamond: 保段契约与插件注册静态护栏', () => {
             "'/diamond/api/claim-milestone'",
             "'/diamond/api/voucher/redeem'",
             "'/diamond/manage/config'",
+            "'/diamond/manage/bonus-event'",
             "'/diamond/manage/focus'",
             "'/diamond/manage/adjust'",
             "'/diamond/manage/voucher-template'",
@@ -737,5 +744,121 @@ describe('dtoj-diamond: 二期 3 款进阶小游戏纯引擎与防作弊校验',
         assert.equal(evaluatePathfinderReward(false, 5, 5, true).rewardDiamonds, 42);
         assert.equal(evaluatePathfinderReward(false, 10, 5, true).rewardDiamonds, 30);
         assert.equal(evaluatePathfinderReward(false, 0, 5, false).rewardDiamonds, 6);
+    });
+});
+
+describe('dtoj-diamond: 节假日限时双倍活动与动态叠加 Buff 层', () => {
+    it('按北京时间（UTC+8）解析与格式化 datetime-local 时间字符串', () => {
+        const dt = parseShanghaiDateTimeInput('2026-10-01T08:00');
+        assert.ok(dt instanceof Date);
+        assert.equal(dt!.toISOString(), '2026-10-01T00:00:00.000Z');
+        assert.equal(formatDateTimeInputCN(dt), '2026-10-01T08:00');
+        assert.equal(parseShanghaiDateTimeInput(''), null);
+        assert.equal(parseShanghaiDateTimeInput('invalid-date'), null);
+    });
+
+    it('活动生命周期状态机准确区分 scheduled / preheat / active(含最后3小时冲刺) / ended / inactive', () => {
+        const startAt = parseShanghaiDateTimeInput('2026-10-01T08:00')!;
+        const endAt = parseShanghaiDateTimeInput('2026-10-03T22:00')!;
+        const cfg = normalizeDiamondConfig({
+            bonusEvent: normalizeBonusEvent({
+                enabled: true,
+                id: 'evt_national_2026',
+                title: '国庆双倍狂欢',
+                subtitle: '限时刷题双倍掉钻',
+                startAt,
+                endAt,
+                preheatHours: 24,
+                dropMultiplier: 2,
+                basicDropMultiplier: 1.5,
+                critMultiplier: 2,
+                dailyFirstAcLimitOverride: 25,
+            }),
+        });
+
+        // 距开场 30 小时：scheduled，不展示前端通告
+        const sScheduled = evaluateBonusEvent(cfg, startAt.getTime() - 30 * 3600 * 1000);
+        assert.equal(sScheduled.phase, 'scheduled');
+        assert.equal(sScheduled.visibleInNav, false);
+        assert.equal(sScheduled.active, false);
+
+        // 距开场 12 小时：preheat，展示预热横条但未叠加倍率
+        const sPreheat = evaluateBonusEvent(cfg, startAt.getTime() - 12 * 3600 * 1000);
+        assert.equal(sPreheat.phase, 'preheat');
+        assert.equal(sPreheat.visibleInNav, true);
+        assert.equal(sPreheat.active, false);
+        assert.equal(sPreheat.effectiveDailyFirstAcLimit, 25);
+
+        // 活动中段：active 且非最后 3 小时冲刺
+        const sActive = evaluateBonusEvent(cfg, startAt.getTime() + 2 * 3600 * 1000);
+        assert.equal(sActive.phase, 'active');
+        assert.equal(sActive.visibleInNav, true);
+        assert.equal(sActive.active, true);
+        assert.equal(sActive.isLastThreeHours, false);
+
+        // 结束前 2 小时：active 且 isLastThreeHours=true
+        const sUrgent = evaluateBonusEvent(cfg, endAt.getTime() - 2 * 3600 * 1000);
+        assert.equal(sUrgent.phase, 'active');
+        assert.equal(sUrgent.isLastThreeHours, true);
+
+        // 结束后 1 秒：自动过期 ended，不展示通告
+        const sEnded = evaluateBonusEvent(cfg, endAt.getTime() + 1000);
+        assert.equal(sEnded.phase, 'ended');
+        assert.equal(sEnded.visibleInNav, false);
+        assert.equal(sEnded.active, false);
+    });
+
+    it('动态叠加 Buff 不篡改基础配置，支持入门防刷分档、暴击上限 50% 与每日上限临时调高/不限', () => {
+        const startAt = parseShanghaiDateTimeInput('2026-06-01T08:00')!;
+        const endAt = parseShanghaiDateTimeInput('2026-06-01T22:00')!;
+        const baseCfg = normalizeDiamondConfig({
+            critRate: 0.3,
+            dailyFirstAcLimit: 15,
+            bonusEvent: {
+                enabled: true,
+                id: 'evt_children_2026',
+                title: '六一编程嘉年华',
+                startAt,
+                endAt,
+                preheatHours: 24,
+                dropMultiplier: 2,
+                basicDropMultiplier: 1.5,
+                critMultiplier: 2,
+                dailyFirstAcLimitOverride: 30,
+            },
+        });
+
+        // 活动期间：入门 1.5×（5~10 -> 8~15），中题 2×（7~13 -> 14~26），难题 2×（9~16 -> 18~32），暴击 30%*2 封顶 50%，上限临时调高至 30
+        const during = resolveEffectiveAcDropConfig(baseCfg, startAt.getTime() + 60_000);
+        assert.ok(during.bonusEvent !== null);
+        assert.deepEqual(during.dropRanges.basic, { min: 8, max: 15 });
+        assert.deepEqual(during.dropRanges.medium, { min: 14, max: 26 });
+        assert.deepEqual(during.dropRanges.hard, { min: 18, max: 32 });
+        assert.equal(during.critRate, BONUS_EVENT_MAX_CRIT_RATE);
+        assert.equal(during.dailyFirstAcLimit, 30);
+        // 基础配置保持原样未被篡改
+        assert.deepEqual(baseCfg.dropRanges.basic, { min: 5, max: 10 });
+        assert.equal(baseCfg.critRate, 0.3);
+        assert.equal(baseCfg.dailyFirstAcLimit, 15);
+
+        // 活动过期后自动回落基础参数
+        const after = resolveEffectiveAcDropConfig(baseCfg, endAt.getTime() + 60_000);
+        assert.equal(after.bonusEvent, null);
+        assert.deepEqual(after.dropRanges.basic, { min: 5, max: 10 });
+        assert.equal(after.critRate, 0.3);
+        assert.equal(after.dailyFirstAcLimit, 15);
+
+        // 每日上限覆写为 0 表示活动期间不限题数；留空(null)继承基础值 15
+        const unlimitedCfg = normalizeDiamondConfig({
+            ...baseCfg,
+            bonusEvent: { ...baseCfg.bonusEvent, dailyFirstAcLimitOverride: 0 },
+        });
+        assert.equal(resolveEffectiveAcDropConfig(unlimitedCfg, startAt.getTime() + 1000).dailyFirstAcLimit, 0);
+
+        const inheritCfg = normalizeDiamondConfig({
+            ...baseCfg,
+            bonusEvent: { ...baseCfg.bonusEvent, dailyFirstAcLimitOverride: null },
+        });
+        assert.equal(resolveEffectiveAcDropConfig(inheritCfg, startAt.getTime() + 1000).dailyFirstAcLimit, 15);
     });
 });

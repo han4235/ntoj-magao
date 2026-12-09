@@ -38,6 +38,7 @@ import {
     DEFAULT_STUDY_REWARDS,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
+    emptyBonusEvent,
     evaluateFocusLock,
     formatDateTimeCN,
     getBoxSsrRateForTier,
@@ -53,16 +54,20 @@ import {
     getTierByPoints,
     getTierDef,
     MONTHLY_MILESTONES,
+    normalizeBonusEvent,
     normalizeDiamondConfig,
     normalizeVoucherTemplate,
+    parseShanghaiDateTimeInput,
     RARITY_ORDER,
     resolveDailyCheckinReward,
+    resolveEffectiveAcDropConfig,
     FLASHCARD_SERIES_REWARDS,
     FLASHCARD_SHOP_GOALS,
     rollFirstAcDrop,
     type CardShopLinkConfig,
     type CatalogItemKind,
     type DailyCheckinRewardSpec,
+    type DiamondBonusEventConfig,
     type DiamondBoxConfig,
     type DiamondConfig,
     type DiamondDropBand,
@@ -166,6 +171,16 @@ export interface DiamondLedgerDoc {
     createdAt: Date;
 }
 
+export interface FirstAcBonusEventTag {
+    id: string;
+    title: string;
+    dropMultiplier: number;
+    basicDropMultiplier: number;
+    critMultiplier: number;
+    effectiveCritPercent: number;
+    effectiveDailyFirstAcLimit: number;
+}
+
 export interface DiamondFirstAcDoc {
     _id: ObjectId;
     domainId: string;
@@ -178,6 +193,7 @@ export interface DiamondFirstAcDoc {
     baseAmount: number;
     isCrit: boolean;
     amount: number;
+    bonusEvent?: FirstAcBonusEventTag | null;
     promotedTo?: {
         tierId: DiamondTierId;
         tierName: string;
@@ -255,6 +271,7 @@ export interface DiamondConfigDoc {
     boxConfig?: DiamondBoxConfig;
     cardShopLink?: CardShopLinkConfig;
     studyRewards?: StudyRewardsConfig;
+    bonusEvent?: DiamondBonusEventConfig;
     globalFocusLock: DiamondFocusLock;
     /** 使用数组存储小组专注锁，规避组名中可能包含 `.` 或 `$` 导致的 MongoDB 字段路径问题 */
     groupFocusLocksList?: StoredGroupFocusLockEntry[];
@@ -542,6 +559,7 @@ export async function saveDiamondConfig(
                 boxConfig: next.boxConfig,
                 cardShopLink: next.cardShopLink,
                 studyRewards: next.studyRewards,
+                bonusEvent: next.bonusEvent,
                 globalFocusLock: next.globalFocusLock,
                 groupFocusLocksList: groupLocksToList(next.groupFocusLocks),
                 voucherTemplates: next.voucherTemplates,
@@ -552,6 +570,85 @@ export async function saveDiamondConfig(
         { upsert: true },
     );
     return next;
+}
+
+export async function saveDiamondBonusEvent(
+    domainId: string,
+    input: {
+        action: 'save' | 'stop';
+        title?: string;
+        subtitle?: string;
+        enabled?: boolean;
+        startAt?: unknown;
+        endAt?: unknown;
+        preheatHours?: number;
+        dropMultiplier?: number;
+        basicDropMultiplier?: number;
+        critMultiplier?: number;
+        dailyFirstAcLimitOverride?: number | null | '';
+        actorUid: number;
+        actorName: string;
+    },
+): Promise<DiamondConfig> {
+    await ensureDiamondIndexes();
+    const current = await loadDiamondConfig(domainId);
+    const prev = current.bonusEvent || emptyBonusEvent();
+    const now = new Date();
+    let nextEvent: DiamondBonusEventConfig;
+
+    if (input.action === 'stop') {
+        nextEvent = {
+            ...prev,
+            enabled: false,
+            updatedBy: input.actorUid,
+            updatedByName: String(input.actorName ?? '').trim().slice(0, 60),
+            updatedAt: now,
+        };
+    } else {
+        const enabled = Boolean(input.enabled);
+        const parsedStart = parseShanghaiDateTimeInput(input.startAt);
+        const parsedEnd = parseShanghaiDateTimeInput(input.endAt);
+        if (enabled && (!parsedStart || !parsedEnd)) {
+            throw new Error('invalid_event_time');
+        }
+        if (parsedStart && parsedEnd && parsedEnd.getTime() <= parsedStart.getTime()) {
+            throw new Error('end_before_start');
+        }
+        const titleClean = String(input.title ?? '').trim().slice(0, 40) || prev.title || '节日双倍狂欢';
+        const prevStartMs = prev.startAt ? prev.startAt.getTime() : 0;
+        const nextStartMs = parsedStart ? parsedStart.getTime() : 0;
+        const needNewId = !prev.id || titleClean !== prev.title || nextStartMs !== prevStartMs;
+        const eventId = needNewId ? `evt_${Date.now().toString(36)}_${randomInt(100, 999)}` : prev.id;
+        nextEvent = normalizeBonusEvent({
+            id: eventId,
+            enabled,
+            title: titleClean,
+            subtitle: input.subtitle,
+            startAt: parsedStart,
+            endAt: parsedEnd,
+            preheatHours: input.preheatHours,
+            dropMultiplier: input.dropMultiplier,
+            basicDropMultiplier: input.basicDropMultiplier,
+            critMultiplier: input.critMultiplier,
+            dailyFirstAcLimitOverride: input.dailyFirstAcLimitOverride,
+            updatedBy: input.actorUid,
+            updatedByName: input.actorName,
+            updatedAt: now,
+        });
+    }
+
+    await db.collection(DIAMOND_CONFIG_COLL).updateOne(
+        { _id: domainId },
+        {
+            $set: {
+                domainId,
+                bonusEvent: nextEvent,
+                updatedAt: now,
+            },
+        },
+        { upsert: true },
+    );
+    return { ...current, bonusEvent: nextEvent };
 }
 
 export async function setDiamondFocusLock(
@@ -825,6 +922,7 @@ export interface FirstAcDropResult {
         baseAmount: number;
         isCrit: boolean;
         amount: number;
+        bonusEvent: FirstAcBonusEventTag | null;
         balanceAfter: number;
         seasonPointsAfter: number;
         tier: TierSnapshot;
@@ -858,7 +956,8 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
     }
 
     const now = input.now || new Date();
-    if (config.dailyFirstAcLimit > 0) {
+    const effective = resolveEffectiveAcDropConfig(config, now.getTime());
+    if (effective.dailyFirstAcLimit > 0) {
         const existingFirstAc = await db.collection(DIAMOND_FIRST_AC_COLL).findOne(
             { domainId, uid, pid },
             { projection: { _id: 1 } },
@@ -872,7 +971,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
             uid,
             createdAt: { $gte: dayStartUtc },
         });
-        if (todayDropCount >= config.dailyFirstAcLimit) {
+        if (todayDropCount >= effective.dailyFirstAcLimit) {
             return { awarded: false, reason: 'daily_first_ac_limit' };
         }
     }
@@ -884,7 +983,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         pdoc: input.pdoc,
         questionCount: input.questionCount,
     });
-    const rolled = rollFirstAcDrop(band, config);
+    const rolled = rollFirstAcDrop(band, effective);
     const ridHex = input.rid ? String(input.rid) : undefined;
     const problemTitle = String(input.pdoc?.title || `题目 #${pid}`).slice(0, 100);
 
@@ -900,6 +999,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         baseAmount: rolled.baseAmount,
         isCrit: rolled.isCrit,
         amount: rolled.amount,
+        bonusEvent: effective.bonusEvent,
         promotedTo: null,
         seasonKey,
         createdAt: now,
@@ -939,6 +1039,10 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
 
     // 写入首 AC 流水
     const sourceLabel = source === 'scratch' ? 'Scratch 作品通过' : (source === 'objective' ? '客观题满分' : '首 AC 掉落');
+    const eventSuffix = effective.bonusEvent ? ` · 🔥 ${effective.bonusEvent.title}` : '';
+    const critSuffix = rolled.isCrit
+        ? (effective.bonusEvent ? '（节日超级暴击！）' : '（双倍暴击！）')
+        : '';
     await appendLedger({
         domainId,
         uid,
@@ -948,10 +1052,17 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         balanceAfter: afterDrop.balance,
         seasonPointsAfter: newPoints,
         seasonKey,
-        title: `${sourceLabel} · ${problemTitle}${rolled.isCrit ? '（双倍暴击！）' : ''}`,
-        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}`,
+        title: `${sourceLabel} · ${problemTitle}${eventSuffix}${critSuffix}`,
+        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}${effective.bonusEvent ? ` · 活动 ×${band === 'basic' ? effective.bonusEvent.basicDropMultiplier : effective.bonusEvent.dropMultiplier}` : ''}`,
         refId: ridHex || `p:${pid}`,
-        meta: { pid, source, band: rolled.band, baseAmount: rolled.baseAmount, isCrit: rolled.isCrit },
+        meta: {
+            pid,
+            source,
+            band: rolled.band,
+            baseAmount: rolled.baseAmount,
+            isCrit: rolled.isCrit,
+            ...(effective.bonusEvent ? { bonusEvent: effective.bonusEvent } : {}),
+        },
         createdAt: now,
     });
 
@@ -1034,6 +1145,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
             baseAmount: rolled.baseAmount,
             isCrit: rolled.isCrit,
             amount: rolled.amount,
+            bonusEvent: effective.bonusEvent,
             balanceAfter: finalBalance,
             seasonPointsAfter: newPoints,
             tier: tierSnap,
@@ -1053,6 +1165,7 @@ export interface RecordDiamondDropView {
     baseAmount: number;
     isCrit: boolean;
     amount: number;
+    bonusEvent: FirstAcBonusEventTag | null;
     promotedTo: FirstAcPromotionInfo | null;
     createdAt: string;
 }
@@ -1078,6 +1191,7 @@ export async function getRecordDiamondDrop(
         baseAmount: doc.baseAmount,
         isCrit: doc.isCrit,
         amount: doc.amount,
+        bonusEvent: doc.bonusEvent || null,
         promotedTo: doc.promotedTo || null,
         createdAt: formatDateTimeCN(doc.createdAt),
     };

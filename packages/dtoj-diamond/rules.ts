@@ -446,6 +446,56 @@ export const DEFAULT_STUDY_REWARDS: StudyRewardsConfig = {
     weeklyQuestReward: 35,
 };
 
+export interface DiamondBonusEventConfig {
+    id: string;
+    enabled: boolean;
+    title: string;
+    subtitle: string;
+    startAt: Date | null;
+    endAt: Date | null;
+    /** 预热提前小时数（0=不预热，默认 24，范围 0~72） */
+    preheatHours: number;
+    /** 掉落倍率（中等/难题主倍率，默认 2，范围 1~5） */
+    dropMultiplier: number;
+    /** 入门题（难度 1~2）独立掉落倍率（防刷水题，默认 2，范围 1~5） */
+    basicDropMultiplier: number;
+    /** 暴击率倍率（默认 2，范围 1~5；有效暴击率安全封顶 50%） */
+    critMultiplier: number;
+    /** 活动期间每日首 AC 掉钻上限覆盖（null=沿用基础配置，0=不限，1~200=临时上限） */
+    dailyFirstAcLimitOverride: number | null;
+    updatedBy: number;
+    updatedByName: string;
+    updatedAt: Date | null;
+}
+
+export type BonusEventPhase = 'none' | 'scheduled' | 'preheat' | 'active' | 'ended';
+
+export interface BonusEventStatusView {
+    phase: BonusEventPhase;
+    active: boolean;
+    visibleInNav: boolean;
+    id: string;
+    title: string;
+    subtitle: string;
+    dropMultiplier: number;
+    basicDropMultiplier: number;
+    critMultiplier: number;
+    baseCritPercent: number;
+    effectiveCritPercent: number;
+    baseDailyFirstAcLimit: number;
+    effectiveDailyFirstAcLimit: number;
+    dailyLimitBoosted: boolean;
+    startAtMs: number;
+    endAtMs: number;
+    serverNowMs: number;
+    startAtText: string;
+    endAtText: string;
+    preheatHours: number;
+    isLastThreeHours: boolean;
+}
+
+export const BONUS_EVENT_MAX_CRIT_RATE = 0.5;
+
 export interface DiamondConfig {
     enabled: boolean;
     dailyGameLimit: number;
@@ -460,6 +510,7 @@ export interface DiamondConfig {
     boxConfig: DiamondBoxConfig;
     cardShopLink: CardShopLinkConfig;
     studyRewards: StudyRewardsConfig;
+    bonusEvent: DiamondBonusEventConfig;
     globalFocusLock: DiamondFocusLock;
     groupFocusLocks: Record<string, DiamondFocusLock>;
     voucherTemplates: DiamondVoucherTemplate[];
@@ -630,6 +681,37 @@ export function formatDateTimeCN(date: Date | string | number | null | undefined
     const hh = String(shifted.getUTCHours()).padStart(2, '0');
     const mm = String(shifted.getUTCMinutes()).padStart(2, '0');
     return `${y}-${m}-${day} ${hh}:${mm}`;
+}
+
+export function formatDateTimeInputCN(date: Date | string | number | null | undefined): string {
+    const cn = formatDateTimeCN(date);
+    return cn ? cn.replace(' ', 'T') : '';
+}
+
+/** 解析管理台 datetime-local 输入（无时区后缀时固定按 Asia/Shanghai UTC+8 解析） */
+export function parseShanghaiDateTimeInput(raw: unknown): Date | null {
+    if (raw === null || raw === undefined || raw === '') return null;
+    if (raw instanceof Date) return Number.isNaN(raw.getTime()) ? null : raw;
+    if (typeof raw === 'number') {
+        const d = new Date(raw);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const str = String(raw).trim();
+    if (!str) return null;
+    const localMatch = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/.exec(str);
+    if (localMatch) {
+        const y = Number(localMatch[1]);
+        const mo = Number(localMatch[2]);
+        const da = Number(localMatch[3]);
+        const hh = Number(localMatch[4]);
+        const mm = Number(localMatch[5]);
+        const ss = Number(localMatch[6] || 0);
+        const utcMs = Date.UTC(y, mo - 1, da, hh, mm, ss) - TZ_OFFSET_MS;
+        const d = new Date(utcMs);
+        return Number.isNaN(d.getTime()) ? null : d;
+    }
+    const d = new Date(str);
+    return Number.isNaN(d.getTime()) ? null : d;
 }
 
 /**
@@ -985,6 +1067,187 @@ export function emptyFocusLock(): DiamondFocusLock {
     };
 }
 
+export function emptyBonusEvent(): DiamondBonusEventConfig {
+    return {
+        id: '',
+        enabled: false,
+        title: '节日双倍狂欢',
+        subtitle: '',
+        startAt: null,
+        endAt: null,
+        preheatHours: 24,
+        dropMultiplier: 2,
+        basicDropMultiplier: 2,
+        critMultiplier: 2,
+        dailyFirstAcLimitOverride: null,
+        updatedBy: 0,
+        updatedByName: '',
+        updatedAt: null,
+    };
+}
+
+export function normalizeBonusEvent(raw: unknown): DiamondBonusEventConfig {
+    const def = emptyBonusEvent();
+    if (!raw || typeof raw !== 'object') return def;
+    const obj = raw as Record<string, unknown>;
+    const clampMult = (val: unknown, fallback: number) => {
+        const n = Number(val);
+        if (!Number.isFinite(n) || n < 1 || n > 5) return fallback;
+        return Math.round(n * 10) / 10;
+    };
+    const rawPreheat = obj.preheatHours === undefined || obj.preheatHours === null || obj.preheatHours === ''
+        ? NaN
+        : Math.floor(Number(obj.preheatHours));
+    const preheatHours = Number.isFinite(rawPreheat) && rawPreheat >= 0 && rawPreheat <= 72
+        ? rawPreheat
+        : def.preheatHours;
+    const dropMultiplier = clampMult(obj.dropMultiplier, def.dropMultiplier);
+    const basicDropMultiplier = obj.basicDropMultiplier === undefined || obj.basicDropMultiplier === null || obj.basicDropMultiplier === ''
+        ? dropMultiplier
+        : clampMult(obj.basicDropMultiplier, dropMultiplier);
+    const critMultiplier = clampMult(obj.critMultiplier, def.critMultiplier);
+    let dailyFirstAcLimitOverride: number | null = null;
+    if (obj.dailyFirstAcLimitOverride !== undefined && obj.dailyFirstAcLimitOverride !== null && obj.dailyFirstAcLimitOverride !== '') {
+        const parsed = Math.floor(Number(obj.dailyFirstAcLimitOverride));
+        if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 200) {
+            dailyFirstAcLimitOverride = parsed;
+        }
+    }
+    return {
+        id: String(obj.id ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48),
+        enabled: Boolean(obj.enabled),
+        title: String(obj.title ?? '').trim().slice(0, 40) || def.title,
+        subtitle: String(obj.subtitle ?? '').trim().slice(0, 80),
+        startAt: parseShanghaiDateTimeInput(obj.startAt),
+        endAt: parseShanghaiDateTimeInput(obj.endAt),
+        preheatHours,
+        dropMultiplier,
+        basicDropMultiplier,
+        critMultiplier,
+        dailyFirstAcLimitOverride,
+        updatedBy: Math.max(0, Math.floor(Number(obj.updatedBy) || 0)),
+        updatedByName: String(obj.updatedByName ?? '').trim().slice(0, 60),
+        updatedAt: parseShanghaiDateTimeInput(obj.updatedAt),
+    };
+}
+
+export function evaluateBonusEvent(
+    config: Pick<DiamondConfig, 'enabled' | 'critRate' | 'dailyFirstAcLimit' | 'bonusEvent'>,
+    nowMs = Date.now(),
+): BonusEventStatusView {
+    const ev = normalizeBonusEvent(config.bonusEvent);
+    const baseCritRate = Math.min(1, Math.max(0, Number(config.critRate) || 0));
+    const baseCritPercent = Math.round(baseCritRate * 100);
+    const effectiveCritRate = Math.min(BONUS_EVENT_MAX_CRIT_RATE, baseCritRate * ev.critMultiplier);
+    const effectiveCritPercent = Math.round(effectiveCritRate * 100);
+    const baseDailyFirstAcLimit = Math.max(0, Math.floor(Number(config.dailyFirstAcLimit) || 0));
+    const effectiveDailyFirstAcLimit = ev.dailyFirstAcLimitOverride !== null
+        ? ev.dailyFirstAcLimitOverride
+        : baseDailyFirstAcLimit;
+    const dailyLimitBoosted = ev.dailyFirstAcLimitOverride !== null
+        && (ev.dailyFirstAcLimitOverride === 0 || (baseDailyFirstAcLimit > 0 && ev.dailyFirstAcLimitOverride > baseDailyFirstAcLimit));
+    const startAtMs = ev.startAt ? ev.startAt.getTime() : 0;
+    const endAtMs = ev.endAt ? ev.endAt.getTime() : 0;
+
+    let phase: BonusEventPhase = 'none';
+    if (config.enabled && ev.enabled && startAtMs > 0 && endAtMs > startAtMs) {
+        if (nowMs >= endAtMs) {
+            phase = 'ended';
+        } else if (nowMs >= startAtMs) {
+            phase = 'active';
+        } else if (ev.preheatHours > 0 && nowMs >= startAtMs - ev.preheatHours * 3600 * 1000) {
+            phase = 'preheat';
+        } else {
+            phase = 'scheduled';
+        }
+    }
+    const active = phase === 'active';
+    const visibleInNav = phase === 'preheat' || phase === 'active';
+    const isLastThreeHours = active && (endAtMs - nowMs) <= 3 * 3600 * 1000;
+
+    return {
+        phase,
+        active,
+        visibleInNav,
+        id: ev.id || (startAtMs ? `evt_${startAtMs}` : ''),
+        title: ev.title,
+        subtitle: ev.subtitle,
+        dropMultiplier: ev.dropMultiplier,
+        basicDropMultiplier: ev.basicDropMultiplier,
+        critMultiplier: ev.critMultiplier,
+        baseCritPercent,
+        effectiveCritPercent,
+        baseDailyFirstAcLimit,
+        effectiveDailyFirstAcLimit,
+        dailyLimitBoosted,
+        startAtMs,
+        endAtMs,
+        serverNowMs: nowMs,
+        startAtText: ev.startAt ? formatDateTimeCN(ev.startAt) : '',
+        endAtText: ev.endAt ? formatDateTimeCN(ev.endAt) : '',
+        preheatHours: ev.preheatHours,
+        isLastThreeHours,
+    };
+}
+
+export interface EffectiveAcDropConfig {
+    dropRanges: DiamondConfig['dropRanges'];
+    critRate: number;
+    dailyFirstAcLimit: number;
+    bonusEvent: {
+        id: string;
+        title: string;
+        dropMultiplier: number;
+        basicDropMultiplier: number;
+        critMultiplier: number;
+        effectiveCritPercent: number;
+        effectiveDailyFirstAcLimit: number;
+    } | null;
+}
+
+/** 动态叠加限时活动 Buff 层，不污染基础掉落配置 */
+export function resolveEffectiveAcDropConfig(
+    config: Pick<DiamondConfig, 'enabled' | 'dropRanges' | 'critRate' | 'dailyFirstAcLimit' | 'bonusEvent'>,
+    nowMs = Date.now(),
+): EffectiveAcDropConfig {
+    const status = evaluateBonusEvent(config, nowMs);
+    if (!status.active) {
+        return {
+            dropRanges: config.dropRanges,
+            critRate: config.critRate,
+            dailyFirstAcLimit: config.dailyFirstAcLimit,
+            bonusEvent: null,
+        };
+    }
+    const scaleRange = (r: DiamondDropRange, mult: number): DiamondDropRange => {
+        const min = Math.max(1, Math.round(r.min * mult));
+        const max = Math.max(min, Math.round(r.max * mult));
+        return { min, max };
+    };
+    const effectiveCritRate = Math.min(
+        BONUS_EVENT_MAX_CRIT_RATE,
+        Math.max(0, (Number(config.critRate) || 0) * status.critMultiplier),
+    );
+    return {
+        dropRanges: {
+            basic: scaleRange(config.dropRanges.basic, status.basicDropMultiplier),
+            medium: scaleRange(config.dropRanges.medium, status.dropMultiplier),
+            hard: scaleRange(config.dropRanges.hard, status.dropMultiplier),
+        },
+        critRate: Math.round(effectiveCritRate * 1000) / 1000,
+        dailyFirstAcLimit: status.effectiveDailyFirstAcLimit,
+        bonusEvent: {
+            id: status.id,
+            title: status.title,
+            dropMultiplier: status.dropMultiplier,
+            basicDropMultiplier: status.basicDropMultiplier,
+            critMultiplier: status.critMultiplier,
+            effectiveCritPercent: status.effectiveCritPercent,
+            effectiveDailyFirstAcLimit: status.effectiveDailyFirstAcLimit,
+        },
+    };
+}
+
 export function getDefaultDiamondConfig(): DiamondConfig {
     return {
         enabled: true,
@@ -1011,6 +1274,7 @@ export function getDefaultDiamondConfig(): DiamondConfig {
             cycleCooldownDays: 150,
         },
         studyRewards: { ...DEFAULT_STUDY_REWARDS },
+        bonusEvent: emptyBonusEvent(),
         globalFocusLock: emptyFocusLock(),
         groupFocusLocks: {},
         voucherTemplates: [],
@@ -1197,6 +1461,7 @@ export function normalizeDiamondConfig(raw: unknown): DiamondConfig {
             cycleCooldownDays,
         },
         studyRewards,
+        bonusEvent: normalizeBonusEvent(obj.bonusEvent),
         globalFocusLock: normalizeFocusLock(obj.globalFocusLock),
         groupFocusLocks,
         voucherTemplates,

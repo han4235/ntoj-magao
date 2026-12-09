@@ -6,6 +6,70 @@
 <style>{{ diamondDecorationCss | safe }}</style>
 {% endif %}
 {% include "partials/dtoj_diamond_styles.html" %}
+<style>
+.dtoj-dm-lb-card { margin-bottom: 20px; }
+.dtoj-dm-lb-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:14px; }
+.dtoj-dm-lb-live { display:inline-flex; align-items:center; gap:7px; padding:4px 10px; border-radius:999px; background:#ecfdf5; border:1px solid #a7f3d0; color:#047857; font-size:12px; font-weight:700; }
+.dtoj-dm-lb-live.is-paused { background:#f1f5f9; border-color:#cbd5e1; color:#64748b; }
+.dtoj-dm-lb-dot { width:8px; height:8px; border-radius:50%; background:#10b981; box-shadow:0 0 0 0 rgba(16,185,129,0.55); animation:dmLbPulse 1.8s infinite; }
+.dtoj-dm-lb-live.is-paused .dtoj-dm-lb-dot { background:#94a3b8; animation:none; }
+@keyframes dmLbPulse { 0% { box-shadow:0 0 0 0 rgba(16,185,129,0.55); } 70% { box-shadow:0 0 0 7px rgba(16,185,129,0); } 100% { box-shadow:0 0 0 0 rgba(16,185,129,0); } }
+.dtoj-dm-lb-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.dtoj-dm-lb-eco { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px; margin-bottom:14px; }
+@media (max-width: 900px) { .dtoj-dm-lb-eco { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media (max-width: 520px) { .dtoj-dm-lb-eco { grid-template-columns:1fr; } }
+.dtoj-dm-lb-eco-item { background:#f8fafc; border:1px solid #e2e8f0; border-radius:12px; padding:11px 14px; display:flex; flex-direction:column; gap:4px; }
+.dtoj-dm-lb-eco-item--purple { background:linear-gradient(135deg,#faf5ff 0%,#f3e8ff 100%); border-color:#e9d5ff; }
+.dtoj-dm-lb-eco-item--emerald { background:linear-gradient(135deg,#ecfdf5 0%,#d1fae5 100%); border-color:#a7f3d0; }
+.dtoj-dm-lb-eco-item--amber { background:linear-gradient(135deg,#fffbeb 0%,#fef3c7 100%); border-color:#fde68a; }
+.dtoj-dm-lb-eco-label { font-size:12px; font-weight:700; color:#64748b; }
+.dtoj-dm-lb-eco-val { font-size:20px; font-weight:900; color:#0f172a; line-height:1.2; }
+.dtoj-dm-lb-eco-sub { font-size:11.5px; color:#64748b; display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.dtoj-dm-lb-eco-link { border:none; background:rgba(255,255,255,0.75); border:1px solid rgba(217,119,6,0.28); color:#b45309; border-radius:999px; padding:1px 8px; font-size:11.5px; font-weight:700; cursor:pointer; }
+.dtoj-dm-lb-eco-link:hover { background:#fef3c7; }
+.dtoj-dm-lb-bar { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; margin-bottom:12px; }
+.dtoj-dm-lb-tabs { display:inline-flex; gap:6px; flex-wrap:wrap; }
+.dtoj-dm-lb-tab { border:1px solid #e2e8f0; background:#fff; color:#475569; border-radius:999px; padding:6px 12px; font-size:12.5px; font-weight:700; cursor:pointer; display:inline-flex; align-items:center; gap:6px; transition:all 0.15s ease; }
+.dtoj-dm-lb-tab:hover { border-color:#c4b5fd; color:#6d28d9; }
+.dtoj-dm-lb-tab.is-active { background:#7c3aed; border-color:#7c3aed; color:#fff; box-shadow:0 4px 12px rgba(124,58,237,0.22); }
+.dtoj-dm-lb-tab-cnt { background:rgba(15,23,42,0.08); padding:1px 7px; border-radius:999px; font-size:11px; font-weight:800; }
+.dtoj-dm-lb-tab.is-active .dtoj-dm-lb-tab-cnt { background:rgba(255,255,255,0.22); color:#fff; }
+.dtoj-dm-lb-filters { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.dtoj-dm-lb-sorts { display:inline-flex; background:#f1f5f9; border-radius:10px; padding:3px; gap:2px; }
+.dtoj-dm-lb-sort { border:none; background:transparent; color:#475569; border-radius:8px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; }
+.dtoj-dm-lb-sort.is-active { background:#fff; color:#6d28d9; box-shadow:0 1px 4px rgba(15,23,42,0.08); }
+.dtoj-dm-lb-select, .dtoj-dm-lb-search { height:32px; border:1px solid #cbd5e1; border-radius:9px; padding:0 10px; font-size:12.5px; color:#0f172a; background:#fff; }
+.dtoj-dm-lb-search { width:170px; }
+.dtoj-dm-lb-table-wrap { overflow-x:auto; border:1px solid #e2e8f0; border-radius:12px; }
+.dtoj-dm-lb-table { width:100%; border-collapse:collapse; font-size:13px; }
+.dtoj-dm-lb-table th { text-align:left; font-size:11.5px; font-weight:800; color:#64748b; background:#f8fafc; padding:10px 12px; border-bottom:1px solid #e2e8f0; white-space:nowrap; }
+.dtoj-dm-lb-table td { padding:10px 12px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+.dtoj-dm-lb-table tbody tr:last-child td { border-bottom:none; }
+.dtoj-dm-lb-table tbody tr:hover { background:#faf5ff; }
+.dtoj-dm-lb-row-flash { animation:dmLbFlash 2.2s ease-out; }
+@keyframes dmLbFlash { 0% { background:#d1fae5; } 100% { background:transparent; } }
+.dtoj-dm-lb-rank { display:inline-flex; align-items:center; justify-content:center; min-width:26px; height:26px; border-radius:8px; font-weight:900; font-size:12.5px; color:#475569; background:#f1f5f9; }
+.dtoj-dm-lb-rank--1 { background:linear-gradient(135deg,#fef08a,#f59e0b); color:#78350f; }
+.dtoj-dm-lb-rank--2 { background:linear-gradient(135deg,#e2e8f0,#94a3b8); color:#1e293b; }
+.dtoj-dm-lb-rank--3 { background:linear-gradient(135deg,#fed7aa,#ea580c); color:#fff; }
+.dtoj-dm-lb-stu { display:flex; flex-direction:column; gap:3px; min-width:150px; }
+.dtoj-dm-lb-stu-top { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
+.dtoj-dm-lb-stu-name { font-weight:800; color:#0f172a; }
+.dtoj-dm-lb-stu-sub { font-size:11.5px; color:#64748b; display:flex; align-items:center; gap:5px; flex-wrap:wrap; }
+.dtoj-dm-lb-tag { display:inline-flex; align-items:center; padding:1px 7px; border-radius:999px; font-size:11px; font-weight:700; background:#f1f5f9; color:#475569; }
+.dtoj-dm-lb-tag--warn { background:#fef3c7; color:#b45309; }
+.dtoj-dm-lb-tag--danger { background:#fee2e2; color:#b91c1c; }
+.dtoj-dm-lb-tag--ok { background:#dcfce7; color:#15803d; }
+.dtoj-dm-lb-bal { font-size:15px; font-weight:900; color:#6d28d9; white-space:nowrap; }
+.dtoj-dm-lb-delta { display:inline-block; margin-left:5px; padding:1px 6px; border-radius:999px; background:#dcfce7; color:#15803d; font-size:11px; font-weight:800; }
+.dtoj-dm-lb-today { font-weight:800; color:#047857; white-space:nowrap; }
+.dtoj-dm-lb-today.is-zero { color:#94a3b8; font-weight:600; }
+.dtoj-dm-lb-ops { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+.dtoj-dm-lb-op { border:1px solid #e2e8f0; background:#fff; color:#334155; border-radius:8px; padding:4px 9px; font-size:12px; font-weight:700; cursor:pointer; text-decoration:none; }
+.dtoj-dm-lb-op:hover { border-color:#a78bfa; color:#6d28d9; background:#faf5ff; text-decoration:none; }
+.dtoj-dm-lb-empty { text-align:center; padding:28px 16px; color:#64748b; font-size:13px; }
+.dtoj-dm-lb-foot { display:flex; align-items:center; justify-content:space-between; gap:8px; margin-top:10px; font-size:12px; color:#64748b; flex-wrap:wrap; }
+</style>
 
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-dm-page">
@@ -63,6 +127,104 @@
           <div class="dtoj-dm-kpi dtoj-dm-kpi--rose">
             <div class="dtoj-dm-kpi__label">待核销课堂特权券</div>
             <div class="dtoj-dm-kpi__val">{{ overview.stats.pendingVouchers if overview and overview.stats else 0 }}</div>
+          </div>
+        </section>
+
+        <!-- ================= 学生紫钻实时榜 & 经济健康仪表盘（方案 4 + 3 + 5） ================= -->
+        <section class="dtoj-dm-card dtoj-dm-lb-card" id="dm-leaderboard-section" aria-label="学生紫钻实时排行榜与经济仪表盘">
+          <div class="dtoj-dm-lb-head">
+            <div>
+              <h2 class="dtoj-dm-section-title" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span>🏆 学生紫钻实时榜 &amp; 经济健康仪表盘</span>
+                <span class="dtoj-dm-lb-live" id="dm-lb-live-badge">
+                  <span class="dtoj-dm-lb-dot" aria-hidden="true"></span>
+                  <span id="dm-lb-live-text">实时同步中 · 15s</span>
+                </span>
+                <span class="dtoj-dm-lb-tag dtoj-dm-lb-tag--warn" id="dm-lb-bonus-pill" style="display:none;"></span>
+              </h2>
+              <p class="dtoj-dm-section-sub" style="margin-top:4px;">
+                实时观测学生当前紫钻余额、今日刷题产出与 7 日沉默 / 囤钻督学预警{% if not isAdmin %}（仅展示你管理的小组学生）{% endif %}。
+              </p>
+            </div>
+            <div class="dtoj-dm-lb-actions">
+              <span style="font-size:12px;color:#64748b;" id="dm-lb-updated">加载中...</span>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--ghost dtoj-dm-btn--sm" id="dm-lb-toggle-btn">⏸ 暂停轮询</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--primary dtoj-dm-btn--sm" id="dm-lb-refresh-btn">🔄 立即刷新</button>
+            </div>
+          </div>
+
+          <!-- 经济健康 4 卡 KPI（方案 3） -->
+          <div class="dtoj-dm-lb-eco">
+            <div class="dtoj-dm-lb-eco-item dtoj-dm-lb-eco-item--purple">
+              <div class="dtoj-dm-lb-eco-label">流通总余额</div>
+              <div class="dtoj-dm-lb-eco-val" id="dm-eco-balance">--</div>
+              <div class="dtoj-dm-lb-eco-sub" id="dm-eco-holders">持钻活跃 -- 人</div>
+            </div>
+            <div class="dtoj-dm-lb-eco-item dtoj-dm-lb-eco-item--emerald">
+              <div class="dtoj-dm-lb-eco-label">今日产出 / 回收比</div>
+              <div class="dtoj-dm-lb-eco-val" id="dm-eco-today">--</div>
+              <div class="dtoj-dm-lb-eco-sub" id="dm-eco-recycle">今日消耗 -- 钻 · 回收率 --%</div>
+            </div>
+            <div class="dtoj-dm-lb-eco-item">
+              <div class="dtoj-dm-lb-eco-label">今日刷题产钻人数</div>
+              <div class="dtoj-dm-lb-eco-val" id="dm-eco-earners">--</div>
+              <div class="dtoj-dm-lb-eco-sub" id="dm-eco-nearcap">近每日上限 -- 人</div>
+            </div>
+            <div class="dtoj-dm-lb-eco-item dtoj-dm-lb-eco-item--amber">
+              <div class="dtoj-dm-lb-eco-label">督学预警（一键筛查）</div>
+              <div class="dtoj-dm-lb-eco-val" id="dm-eco-alerts">--</div>
+              <div class="dtoj-dm-lb-eco-sub">
+                <button type="button" class="dtoj-dm-lb-eco-link" data-jump-tab="silent" id="dm-eco-jump-silent">沉默 -- 人</button>
+                <button type="button" class="dtoj-dm-lb-eco-link" data-jump-tab="hoard" id="dm-eco-jump-hoard">囤钻 -- 人</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 预警 Tab + 排序 + 筛选工具栏（方案 4 + 5） -->
+          <div class="dtoj-dm-lb-bar">
+            <div class="dtoj-dm-lb-tabs" role="tablist" aria-label="榜单视图切换">
+              <button type="button" class="dtoj-dm-lb-tab is-active" data-lb-tab="all">🏆 实时排行 <span class="dtoj-dm-lb-tab-cnt" id="dm-lb-cnt-all">0</span></button>
+              <button type="button" class="dtoj-dm-lb-tab" data-lb-tab="silent">⚠️ 沉默预警（7日零进账） <span class="dtoj-dm-lb-tab-cnt" id="dm-lb-cnt-silent">0</span></button>
+              <button type="button" class="dtoj-dm-lb-tab" data-lb-tab="hoard">💰 囤钻预警（≥300钻零消耗） <span class="dtoj-dm-lb-tab-cnt" id="dm-lb-cnt-hoard">0</span></button>
+            </div>
+            <div class="dtoj-dm-lb-filters">
+              <div class="dtoj-dm-lb-sorts" aria-label="排序维度">
+                <button type="button" class="dtoj-dm-lb-sort is-active" data-lb-sort="balance">当前余额</button>
+                <button type="button" class="dtoj-dm-lb-sort" data-lb-sort="todayEarned">今日新增</button>
+                <button type="button" class="dtoj-dm-lb-sort" data-lb-sort="seasonPoints">本月段位分</button>
+                <button type="button" class="dtoj-dm-lb-sort" data-lb-sort="lifetimeEarned">累计获取</button>
+              </div>
+              <select class="dtoj-dm-lb-select" id="dm-lb-group" aria-label="按小组筛选">
+                <option value="">全部小组</option>
+              </select>
+              <input type="search" class="dtoj-dm-lb-search" id="dm-lb-search" placeholder="搜索姓名 / 账号 / UID" autocomplete="off">
+            </div>
+          </div>
+
+          <!-- 实时数据表 -->
+          <div class="dtoj-dm-lb-table-wrap">
+            <table class="dtoj-dm-lb-table">
+              <thead>
+                <tr>
+                  <th style="width:56px;">排名</th>
+                  <th>学生 / 小组 / 段位</th>
+                  <th>当前余额</th>
+                  <th>今日新增 / 首 AC</th>
+                  <th>本月段位分</th>
+                  <th>闪卡图鉴</th>
+                  <th>累计获取</th>
+                  <th id="dm-lb-col-extra">最近进账</th>
+                  <th style="width:138px;">快捷操作</th>
+                </tr>
+              </thead>
+              <tbody id="dm-lb-tbody">
+                <tr><td colspan="9" class="dtoj-dm-lb-empty">正在拉取实时紫钻榜单...</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="dtoj-dm-lb-foot">
+            <span id="dm-lb-summary">共 0 名学生</span>
+            <span>页面切到后台时自动暂停轮询，切回后立即同步；学生新增紫钻将自动高亮提示。</span>
           </div>
         </section>
 
@@ -160,7 +322,7 @@
           </section>
 
           <!-- 2. 人工发/扣钻表单 -->
-          <section class="dtoj-dm-card" aria-label="人工发钻或扣钻">
+          <section class="dtoj-dm-card" id="dm-adjust-card" aria-label="人工发钻或扣钻">
             <div class="dtoj-dm-section-head">
               <div>
                 <h2 class="dtoj-dm-section-title">
@@ -753,6 +915,7 @@
 <script>
 (function () {
   var URLS = {
+    leaderboard: "{{ urls.leaderboard if urls and urls.leaderboard else url('dtoj_diamond_manage_leaderboard') }}",
     saveConfig: "{{ urls.saveConfig if urls and urls.saveConfig else url('dtoj_diamond_manage_config') }}",
     saveBonusEvent: "{{ urls.saveBonusEvent if urls and urls.saveBonusEvent else url('dtoj_diamond_manage_bonus_event') }}",
     saveFocus: "{{ urls.saveFocus if urls and urls.saveFocus else url('dtoj_diamond_manage_focus') }}",
@@ -1355,6 +1518,294 @@
       });
     }
   }
+
+  // 7. 实时学生紫钻排行榜 & 经济健康仪表盘（方案 4 + 3 + 5）
+  (function initRealtimeLeaderboard() {
+    var section = $('#dm-leaderboard-section');
+    if (!section || !URLS.leaderboard) return;
+
+    var state = {
+      tab: 'all',
+      sort: 'balance',
+      group: '',
+      q: '',
+      paused: false,
+      loading: false,
+      lastFetchAt: 0,
+      timer: null,
+      searchTimer: null,
+      prevMap: {},
+      hasLoadedOnce: false,
+      groupsLoaded: false,
+    };
+
+    var tbody = $('#dm-lb-tbody');
+    var updatedEl = $('#dm-lb-updated');
+    var summaryEl = $('#dm-lb-summary');
+    var liveBadge = $('#dm-lb-live-badge');
+    var liveText = $('#dm-lb-live-text');
+    var toggleBtn = $('#dm-lb-toggle-btn');
+    var refreshBtn = $('#dm-lb-refresh-btn');
+    var groupSelect = $('#dm-lb-group');
+    var searchInput = $('#dm-lb-search');
+    var bonusPill = $('#dm-lb-bonus-pill');
+
+    function updateLiveBadge() {
+      if (!liveBadge || !liveText || !toggleBtn) return;
+      if (state.paused) {
+        liveBadge.classList.add('is-paused');
+        liveText.textContent = '已暂停轮询';
+        toggleBtn.textContent = '▶ 恢复轮询';
+      } else {
+        liveBadge.classList.remove('is-paused');
+        liveText.textContent = '实时同步中 · 15s';
+        toggleBtn.textContent = '⏸ 暂停轮询';
+      }
+    }
+
+    function renderRows(data) {
+      var items = Array.isArray(data.items) ? data.items : [];
+      var limit = Number(data.dailyFirstAcLimit || 0);
+      var eco = data.economy || {};
+      var counts = data.counts || {};
+
+      if ($('#dm-eco-balance')) $('#dm-eco-balance').textContent = Number(eco.totalBalance || 0).toLocaleString() + ' 钻';
+      if ($('#dm-eco-holders')) $('#dm-eco-holders').textContent = '持钻 ' + Number(eco.holdersCount || 0) + ' / 共 ' + Number(eco.studentCount || 0) + ' 人';
+      if ($('#dm-eco-today')) $('#dm-eco-today').textContent = '+' + Number(eco.todayEarned || 0).toLocaleString() + ' 钻';
+      if ($('#dm-eco-recycle')) $('#dm-eco-recycle').textContent = '今日消耗 ' + Number(eco.todaySpent || 0).toLocaleString() + ' 钻 · 回收率 ' + Number(eco.recycleRate || 0) + '%';
+      if ($('#dm-eco-earners')) $('#dm-eco-earners').textContent = Number(eco.todayActiveEarners || 0) + ' 人';
+      if ($('#dm-eco-nearcap')) {
+        $('#dm-eco-nearcap').textContent = limit > 0
+          ? ('每日首 AC 上限 ' + limit + ' 题 · 近上限 ' + Number(eco.nearCapCount || 0) + ' 人')
+          : '每日首 AC 掉钻无上限';
+      }
+      var totalAlerts = Number(counts.silent || 0) + Number(counts.hoard || 0);
+      if ($('#dm-eco-alerts')) $('#dm-eco-alerts').textContent = totalAlerts + ' 人次';
+      if ($('#dm-eco-jump-silent')) $('#dm-eco-jump-silent').textContent = '沉默 ' + Number(counts.silent || 0) + ' 人';
+      if ($('#dm-eco-jump-hoard')) $('#dm-eco-jump-hoard').textContent = '囤钻 ' + Number(counts.hoard || 0) + ' 人';
+
+      if ($('#dm-lb-cnt-all')) $('#dm-lb-cnt-all').textContent = String(counts.all || 0);
+      if ($('#dm-lb-cnt-silent')) $('#dm-lb-cnt-silent').textContent = String(counts.silent || 0);
+      if ($('#dm-lb-cnt-hoard')) $('#dm-lb-cnt-hoard').textContent = String(counts.hoard || 0);
+
+      if (bonusPill) {
+        if (data.bonusActive) {
+          bonusPill.style.display = 'inline-flex';
+          bonusPill.textContent = '⚡ ' + (data.bonusTitle || '限时双倍活动') + ' 进行中';
+        } else {
+          bonusPill.style.display = 'none';
+        }
+      }
+
+      if (groupSelect && !state.groupsLoaded && Array.isArray(data.groups)) {
+        var opts = '<option value="">全部小组</option>' + data.groups.map(function (g) {
+          return '<option value="' + escapeHtml(g) + '">' + escapeHtml(g) + '</option>';
+        }).join('');
+        groupSelect.innerHTML = opts;
+        state.groupsLoaded = true;
+      }
+
+      if (updatedEl) updatedEl.textContent = '更新于 ' + (data.updatedAtText || '');
+      if (summaryEl) {
+        summaryEl.textContent = '当前展示 ' + items.length + ' / 共 ' + Number(data.totalFiltered || 0) + ' 名匹配学生';
+      }
+
+      if (!items.length) {
+        var emptyText = state.tab === 'silent'
+          ? '太棒了！当前筛选范围内没有 7 日零进账的沉默学生。'
+          : (state.tab === 'hoard' ? '当前筛选范围内没有余 ≥ 300 钻且 7 日零消耗的囤钻学生。' : '当前筛选条件下暂无学生记录。');
+        tbody.innerHTML = '<tr><td colspan="9" class="dtoj-dm-lb-empty">' + escapeHtml(emptyText) + '</td></tr>';
+        return;
+      }
+
+      var nextPrev = {};
+      var rowsHtml = items.map(function (s) {
+        var prev = state.hasLoadedOnce ? state.prevMap[s.uid] : null;
+        var balDiff = prev ? (Number(s.balance || 0) - Number(prev.balance || 0)) : 0;
+        var todayDiff = prev ? (Number(s.todayEarned || 0) - Number(prev.todayEarned || 0)) : 0;
+        nextPrev[s.uid] = { balance: Number(s.balance || 0), todayEarned: Number(s.todayEarned || 0) };
+
+        var rankCls = s.rank <= 3 ? (' dtoj-dm-lb-rank--' + s.rank) : '';
+        var rankLabel = s.rank === 1 ? '🥇' : (s.rank === 2 ? '🥈' : (s.rank === 3 ? '🥉' : String(s.rank)));
+        var nameText = s.displayName && s.displayName !== s.uname
+          ? (escapeHtml(s.displayName) + ' <span style="font-weight:600;color:#64748b;">(' + escapeHtml(s.uname) + ')</span>')
+          : escapeHtml(s.uname || ('#' + s.uid));
+        var groupTags = (Array.isArray(s.groups) && s.groups.length)
+          ? s.groups.slice(0, 2).map(function (g) { return '<span class="dtoj-dm-lb-tag">' + escapeHtml(g) + '</span>'; }).join('')
+          : '<span style="color:#94a3b8;">未分组</span>';
+        var alertBadges = '';
+        if (s.isSilent) alertBadges += '<span class="dtoj-dm-lb-tag dtoj-dm-lb-tag--danger">7日沉默</span>';
+        if (s.isHoard) alertBadges += '<span class="dtoj-dm-lb-tag dtoj-dm-lb-tag--warn">囤钻</span>';
+
+        var nearCapHtml = '';
+        if (limit > 0) {
+          var isNear = s.todayFirstAc >= Math.max(1, limit - 2);
+          nearCapHtml = '<div style="margin-top:2px;"><span class="dtoj-dm-lb-tag' + (isNear ? ' dtoj-dm-lb-tag--warn' : '') + '">首AC ' + Number(s.todayFirstAc || 0) + '/' + limit + '</span></div>';
+        } else if (s.todayFirstAc > 0) {
+          nearCapHtml = '<div style="margin-top:2px;"><span class="dtoj-dm-lb-tag dtoj-dm-lb-tag--ok">首AC ' + Number(s.todayFirstAc || 0) + ' 题</span></div>';
+        }
+
+        var rowCls = (balDiff > 0 || todayDiff > 0) ? ' class="dtoj-dm-lb-row-flash"' : '';
+        var balDeltaHtml = balDiff > 0 ? ('<span class="dtoj-dm-lb-delta">+' + balDiff + '</span>') : '';
+        var todayCls = s.todayEarned > 0 ? 'dtoj-dm-lb-today' : 'dtoj-dm-lb-today is-zero';
+        var todayText = s.todayEarned > 0 ? ('+' + Number(s.todayEarned).toLocaleString() + ' 钻') : '0 钻';
+        var userUrl = '/user/' + encodeURIComponent(String(s.uid));
+
+        return '<tr' + rowCls + '>'
+          + '<td><span class="dtoj-dm-lb-rank' + rankCls + '">' + rankLabel + '</span></td>'
+          + '<td><div class="dtoj-dm-lb-stu">'
+            + '<div class="dtoj-dm-lb-stu-top"><span class="dtoj-dm-lb-stu-name">' + nameText + '</span>'
+              + '<span class="dtoj-dm-phase2-badge">' + escapeHtml(s.tierName || '青铜') + '</span>'
+              + alertBadges
+            + '</div>'
+            + '<div class="dtoj-dm-lb-stu-sub"><span>#' + escapeHtml(s.uid) + '</span>' + groupTags + '</div>'
+          + '</div></td>'
+          + '<td><span class="dtoj-dm-lb-bal">' + Number(s.balance || 0).toLocaleString() + ' 钻</span>' + balDeltaHtml + '</td>'
+          + '<td><div class="' + todayCls + '">' + todayText + '</div>' + nearCapHtml + '</td>'
+          + '<td><strong>' + Number(s.seasonPoints || 0).toLocaleString() + '</strong> 分</td>'
+          + '<td><span class="dtoj-dm-lb-tag">' + Number(s.cardCount || 0) + ' / ' + Number(s.cardTotal || 26) + '</span></td>'
+          + '<td style="color:#475569;font-weight:700;">' + Number(s.lifetimeEarned || 0).toLocaleString() + ' 钻</td>'
+          + '<td style="font-size:12px;color:#64748b;white-space:nowrap;">' + escapeHtml(s.lastEarnedAtText || '从未进账') + '</td>'
+          + '<td><div class="dtoj-dm-lb-ops">'
+            + '<button type="button" class="dtoj-dm-lb-op js-lb-adjust" data-uid="' + escapeHtml(s.uid) + '" data-uname="' + escapeHtml(s.uname || '') + '" data-display="' + escapeHtml(s.displayName || '') + '" data-balance="' + Number(s.balance || 0) + '" data-tier="' + escapeHtml(s.tierName || '') + '">⚡ 调账</button>'
+            + '<a class="dtoj-dm-lb-op" href="' + userUrl + '" target="_blank" rel="noopener">👤 主页</a>'
+          + '</div></td>'
+          + '</tr>';
+      }).join('');
+
+      tbody.innerHTML = rowsHtml;
+      state.prevMap = nextPrev;
+      state.hasLoadedOnce = true;
+    }
+
+    function fetchLeaderboard(isManual) {
+      if (state.loading) return;
+      state.loading = true;
+      if (isManual && refreshBtn) refreshBtn.disabled = true;
+
+      var qs = [
+        'tab=' + encodeURIComponent(state.tab),
+        'sort=' + encodeURIComponent(state.sort),
+        'group=' + encodeURIComponent(state.group),
+        'q=' + encodeURIComponent(state.q),
+        'limit=80',
+      ].join('&');
+
+      fetch(URLS.leaderboard + (URLS.leaderboard.indexOf('?') === -1 ? '?' : '&') + qs, {
+        credentials: 'same-origin',
+        headers: { 'Accept': 'application/json' },
+      }).then(function (res) {
+        return res.json().then(function (data) {
+          if (!res.ok || data.ok === false) {
+            throw new Error(extractErrorMsg(data, '排行榜加载失败（HTTP ' + res.status + '）'));
+          }
+          state.lastFetchAt = Date.now();
+          renderRows(data);
+        });
+      }).catch(function (err) {
+        if (isManual) showToast(err.message || '刷新排行榜失败', 'err');
+      }).finally(function () {
+        state.loading = false;
+        if (refreshBtn) refreshBtn.disabled = false;
+      });
+    }
+
+    function setTab(tab) {
+      state.tab = tab;
+      $$('[data-lb-tab]', section).forEach(function (btn) {
+        btn.classList.toggle('is-active', btn.getAttribute('data-lb-tab') === tab);
+      });
+      fetchLeaderboard(false);
+    }
+
+    $$('[data-lb-tab]', section).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setTab(btn.getAttribute('data-lb-tab') || 'all');
+      });
+    });
+
+    $$('[data-jump-tab]', section).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        setTab(btn.getAttribute('data-jump-tab') || 'all');
+      });
+    });
+
+    $$('[data-lb-sort]', section).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        state.sort = btn.getAttribute('data-lb-sort') || 'balance';
+        $$('[data-lb-sort]', section).forEach(function (b) {
+          b.classList.toggle('is-active', b.getAttribute('data-lb-sort') === state.sort);
+        });
+        fetchLeaderboard(false);
+      });
+    });
+
+    if (groupSelect) {
+      groupSelect.addEventListener('change', function () {
+        state.group = groupSelect.value || '';
+        fetchLeaderboard(false);
+      });
+    }
+
+    if (searchInput) {
+      searchInput.addEventListener('input', function () {
+        clearTimeout(state.searchTimer);
+        state.searchTimer = setTimeout(function () {
+          state.q = (searchInput.value || '').trim();
+          fetchLeaderboard(false);
+        }, 250);
+      });
+    }
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', function () { fetchLeaderboard(true); });
+    }
+
+    if (toggleBtn) {
+      toggleBtn.addEventListener('click', function () {
+        state.paused = !state.paused;
+        updateLiveBadge();
+        if (!state.paused) fetchLeaderboard(false);
+      });
+    }
+
+    tbody.addEventListener('click', function (e) {
+      var btn = e.target.closest('.js-lb-adjust');
+      if (!btn) return;
+      var uid = Number(btn.getAttribute('data-uid') || 0);
+      if (!uid) return;
+      selectStudent({
+        uid: uid,
+        uname: btn.getAttribute('data-uname') || '',
+        displayName: btn.getAttribute('data-display') || '',
+        balance: Number(btn.getAttribute('data-balance') || 0),
+        tierName: btn.getAttribute('data-tier') || '',
+      });
+      var card = $('#dm-adjust-card');
+      if (card) {
+        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        card.style.boxShadow = '0 0 0 3px rgba(124,58,237,0.35)';
+        setTimeout(function () { card.style.boxShadow = ''; }, 1600);
+      }
+      var deltaInput = $('#dm-adjust-delta');
+      if (deltaInput) setTimeout(function () { deltaInput.focus(); }, 350);
+      showToast('已将 ' + (btn.getAttribute('data-display') || btn.getAttribute('data-uname') || ('#' + uid)) + ' 填入人工发/扣钻表单', 'ok');
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && !state.paused && (Date.now() - state.lastFetchAt > 12000)) {
+        fetchLeaderboard(false);
+      }
+    });
+
+    updateLiveBadge();
+    fetchLeaderboard(false);
+    state.timer = setInterval(function () {
+      if (!state.paused && !document.hidden) {
+        fetchLeaderboard(false);
+      }
+    }, 15000);
+  })();
 })();
 </script>
 {% endblock %}

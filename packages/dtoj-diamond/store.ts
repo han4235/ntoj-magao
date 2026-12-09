@@ -4363,4 +4363,357 @@ export async function getDiamondManageOverview(
     };
 }
 
+export type DiamondManageLeaderboardSort = 'balance' | 'todayEarned' | 'seasonPoints' | 'lifetimeEarned';
+export type DiamondManageLeaderboardTab = 'all' | 'silent' | 'hoard';
+
+export interface DiamondManageLeaderboardItem {
+    rank: number;
+    uid: number;
+    uname: string;
+    displayName: string;
+    groups: string[];
+    balance: number;
+    seasonPoints: number;
+    lifetimeEarned: number;
+    tierName: string;
+    tierColor: string;
+    tierBgGradient: string;
+    kingMarkCount: number;
+    todayEarned: number;
+    todaySpent: number;
+    todayFirstAc: number;
+    earn7d: number;
+    spend7d: number;
+    cardCount: number;
+    cardTotal: number;
+    lastEarnedAtText: string;
+    isSilent: boolean;
+    isHoard: boolean;
+}
+
+export interface DiamondManageLeaderboardResult {
+    updatedAt: number;
+    updatedAtText: string;
+    dailyFirstAcLimit: number;
+    bonusActive: boolean;
+    bonusTitle: string;
+    groups: string[];
+    economy: {
+        studentCount: number;
+        holdersCount: number;
+        totalBalance: number;
+        todayEarned: number;
+        todaySpent: number;
+        recycleRate: number;
+        todayActiveEarners: number;
+        nearCapCount: number;
+    };
+    counts: {
+        all: number;
+        silent: number;
+        hoard: number;
+    };
+    totalFiltered: number;
+    items: DiamondManageLeaderboardItem[];
+}
+
+export async function getDiamondManageLeaderboard(
+    domainId: string,
+    scope: DiamondManagerScope,
+    options: {
+        sort?: string;
+        tab?: string;
+        group?: string;
+        q?: string;
+        limit?: number;
+    } = {},
+    now: Date = new Date(),
+): Promise<DiamondManageLeaderboardResult> {
+    await ensureDiamondIndexes();
+    const seasonKey = getSeasonKey(now);
+    const prevSeasonKey = getPreviousSeasonKey(seasonKey);
+    const dayStartUtc = getShanghaiDayStartUtc(now);
+    const sevenDaysAgoUtc = new Date(dayStartUtc.getTime() - 6 * 86400 * 1000);
+    const uidFilter = scope.managedStudentUids !== null
+        ? { uid: { $in: [...scope.managedStudentUids] } }
+        : {};
+
+    const [
+        domainUsers,
+        roles,
+        allGroups,
+        accounts,
+        config,
+        todayLedgerAgg,
+        weekLedgerAgg,
+        lastEarnAgg,
+        todayFirstAcAgg,
+        cardCountAgg,
+    ] = await Promise.all([
+        db.collection('domain.user')
+            .find({ domainId, uid: { $gt: 1 }, join: true, ...uidFilter })
+            .project<{ uid: number; role?: string }>({ uid: 1, role: 1 })
+            .toArray(),
+        DomainModel.getRoles(domainId),
+        UserModel.listGroup(domainId),
+        db.collection(DIAMOND_ACCOUNT_COLL)
+            .find({ domainId, ...uidFilter })
+            .toArray(),
+        getDiamondConfig(domainId),
+        db.collection(DIAMOND_LEDGER_COLL)
+            .aggregate<{ _id: number; earned: number; spent: number }>([
+                { $match: { domainId, createdAt: { $gte: dayStartUtc }, ...uidFilter } },
+                {
+                    $group: {
+                        _id: '$uid',
+                        earned: {
+                            $sum: { $cond: [{ $gt: ['$deltaBalance', 0] }, '$deltaBalance', 0] },
+                        },
+                        spent: {
+                            $sum: { $cond: [{ $lt: ['$deltaBalance', 0] }, { $abs: '$deltaBalance' }, 0] },
+                        },
+                    },
+                },
+            ])
+            .toArray(),
+        db.collection(DIAMOND_LEDGER_COLL)
+            .aggregate<{ _id: number; earn7d: number; spend7d: number }>([
+                { $match: { domainId, createdAt: { $gte: sevenDaysAgoUtc }, ...uidFilter } },
+                {
+                    $group: {
+                        _id: '$uid',
+                        earn7d: {
+                            $sum: { $cond: [{ $gt: ['$deltaBalance', 0] }, '$deltaBalance', 0] },
+                        },
+                        spend7d: {
+                            $sum: { $cond: [{ $lt: ['$deltaBalance', 0] }, { $abs: '$deltaBalance' }, 0] },
+                        },
+                    },
+                },
+            ])
+            .toArray(),
+        db.collection(DIAMOND_LEDGER_COLL)
+            .aggregate<{ _id: number; lastAt: Date }>([
+                { $match: { domainId, deltaBalance: { $gt: 0 }, ...uidFilter } },
+                { $group: { _id: '$uid', lastAt: { $max: '$createdAt' } } },
+            ])
+            .toArray(),
+        db.collection(DIAMOND_FIRST_AC_COLL)
+            .aggregate<{ _id: number; cnt: number }>([
+                { $match: { domainId, createdAt: { $gte: dayStartUtc }, ...uidFilter } },
+                { $group: { _id: '$uid', cnt: { $sum: 1 } } },
+            ])
+            .toArray(),
+        db.collection(DIAMOND_INVENTORY_COLL)
+            .aggregate<{ _id: number; cardIds: string[] }>([
+                { $match: { domainId, kind: 'card', ...uidFilter } },
+                { $group: { _id: '$uid', cardIds: { $addToSet: '$itemId' } } },
+            ])
+            .toArray(),
+    ]);
+
+    const effective = resolveEffectiveAcDropConfig(config, now.getTime());
+    const dailyFirstAcLimit = effective.dailyFirstAcLimit;
+    const bonusActive = Boolean(effective.bonusActive);
+    const bonusTitle = bonusActive ? (config.bonusEvent.title || '限时双倍活动') : '';
+
+    const rolePermMap = new Map<string, bigint>(
+        roles.map((r: { _id: string; perm: bigint | string }) => [r._id, BigInt(r.perm)]),
+    );
+    const candidateUids = [...new Set(domainUsers.map((d) => d.uid))];
+    const udocs = candidateUids.length
+        ? await UserModel.getMulti({ _id: { $in: candidateUids } }, ['_id', 'uname', 'priv']).toArray()
+        : [];
+    const udocMap = new Map(udocs.map((u) => [u._id, u]));
+
+    const userGroupsMap = new Map<number, string[]>();
+    for (const g of allGroups) {
+        for (const u of (g.uids || [])) {
+            const arr = userGroupsMap.get(u) || [];
+            arr.push(g.name);
+            userGroupsMap.set(u, arr);
+        }
+    }
+
+    const accountMap = new Map<number, DiamondAccountDoc>(accounts.map((a) => [a.uid, a]));
+    const todayMap = new Map(todayLedgerAgg.map((r) => [r._id, r]));
+    const weekMap = new Map(weekLedgerAgg.map((r) => [r._id, r]));
+    const lastEarnMap = new Map(lastEarnAgg.map((r) => [r._id, r.lastAt]));
+    const firstAcMap = new Map(todayFirstAcAgg.map((r) => [r._id, r.cnt]));
+    const validCardSet = new Set(DIAMOND_CARDS.map((c) => c.id));
+    const cardCountMap = new Map(
+        cardCountAgg.map((r) => [
+            r._id,
+            (r.cardIds || []).filter((id) => validCardSet.has(id)).length,
+        ]),
+    );
+
+    const allStudents: Omit<DiamondManageLeaderboardItem, 'rank'>[] = [];
+    const groupSet = new Set<string>();
+
+    for (const du of domainUsers) {
+        const udoc = udocMap.get(du.uid);
+        if (!udoc) continue;
+        const priv = Number(udoc.priv) || 0;
+        if (!(priv & PRIV.PRIV_USER_PROFILE)) continue;
+        const role = du.role || 'default';
+        if (isDiamondStaffRole(role, rolePermMap.get(role) ?? 0n, priv)) continue;
+
+        const acc = accountMap.get(du.uid);
+        let effPoints = 0;
+        if (acc) {
+            if (acc.seasonKey === seasonKey) effPoints = acc.seasonPoints || 0;
+            else if (acc.seasonKey === prevSeasonKey) {
+                effPoints = getSoftInheritPoints(getTierByPoints(acc.seasonPoints || 0).tierId);
+            }
+        }
+        const tier = getTierByPoints(effPoints);
+        const groups = userGroupsMap.get(du.uid) || [];
+        for (const gn of groups) groupSet.add(gn);
+
+        const balance = acc?.balance || 0;
+        const lifetimeEarned = acc?.lifetimeEarned || 0;
+        const today = todayMap.get(du.uid);
+        const week = weekMap.get(du.uid);
+        const todayEarned = today?.earned || 0;
+        const todaySpent = today?.spent || 0;
+        const earn7d = week?.earn7d || 0;
+        const spend7d = week?.spend7d || 0;
+        const todayFirstAc = firstAcMap.get(du.uid) || 0;
+        const lastAt = lastEarnMap.get(du.uid);
+
+        allStudents.push({
+            uid: du.uid,
+            uname: udoc.uname,
+            displayName: (udoc as any).displayName || udoc.uname,
+            groups,
+            balance,
+            seasonPoints: effPoints,
+            lifetimeEarned,
+            tierName: tier.fullName,
+            tierColor: tier.color,
+            tierBgGradient: tier.bgGradient,
+            kingMarkCount: acc?.kingMarks?.length || 0,
+            todayEarned,
+            todaySpent,
+            todayFirstAc,
+            earn7d,
+            spend7d,
+            cardCount: cardCountMap.get(du.uid) || 0,
+            cardTotal: DIAMOND_CARDS.length,
+            lastEarnedAtText: lastAt ? formatDateTimeCN(lastAt) : '从未进账',
+            isSilent: earn7d <= 0,
+            isHoard: balance >= 300 && spend7d <= 0,
+        });
+    }
+
+    const groupFilter = String(options.group || '').trim();
+    const scoped = groupFilter
+        ? allStudents.filter((s) => s.groups.includes(groupFilter))
+        : allStudents;
+
+    let totalBalance = 0;
+    let holdersCount = 0;
+    let totalTodayEarned = 0;
+    let totalTodaySpent = 0;
+    let todayActiveEarners = 0;
+    let nearCapCount = 0;
+    let silentCount = 0;
+    let hoardCount = 0;
+
+    for (const s of scoped) {
+        totalBalance += s.balance;
+        if (s.balance > 0) holdersCount += 1;
+        totalTodayEarned += s.todayEarned;
+        totalTodaySpent += s.todaySpent;
+        if (s.todayEarned > 0) todayActiveEarners += 1;
+        if (dailyFirstAcLimit > 0 && s.todayFirstAc >= Math.max(1, dailyFirstAcLimit - 2)) {
+            nearCapCount += 1;
+        }
+        if (s.isSilent) silentCount += 1;
+        if (s.isHoard) hoardCount += 1;
+    }
+
+    const recycleRate = totalTodayEarned > 0
+        ? Math.round((totalTodaySpent / totalTodayEarned) * 100)
+        : (totalTodaySpent > 0 ? 100 : 0);
+
+    const rawTab = String(options.tab || 'all');
+    const tab: DiamondManageLeaderboardTab = rawTab === 'silent' || rawTab === 'hoard' ? rawTab : 'all';
+    const rawSort = String(options.sort || 'balance');
+    const sort: DiamondManageLeaderboardSort = (
+        rawSort === 'todayEarned' || rawSort === 'seasonPoints' || rawSort === 'lifetimeEarned'
+    ) ? rawSort : 'balance';
+    const kw = String(options.q || '').trim().toLowerCase();
+    const limit = Math.max(10, Math.min(200, Math.floor(Number(options.limit) || 50)));
+
+    let filtered = scoped;
+    if (tab === 'silent') filtered = filtered.filter((s) => s.isSilent);
+    else if (tab === 'hoard') filtered = filtered.filter((s) => s.isHoard);
+
+    if (kw) {
+        filtered = filtered.filter((s) => {
+            const hay = `${s.uid} ${s.uname} ${s.displayName} ${s.groups.join(' ')}`.toLowerCase();
+            return hay.includes(kw);
+        });
+    }
+
+    filtered = filtered.slice().sort((a, b) => {
+        if (sort === 'todayEarned') {
+            return b.todayEarned - a.todayEarned
+                || b.todayFirstAc - a.todayFirstAc
+                || b.balance - a.balance
+                || a.uid - b.uid;
+        }
+        if (sort === 'seasonPoints') {
+            return b.seasonPoints - a.seasonPoints
+                || b.balance - a.balance
+                || b.todayEarned - a.todayEarned
+                || a.uid - b.uid;
+        }
+        if (sort === 'lifetimeEarned') {
+            return b.lifetimeEarned - a.lifetimeEarned
+                || b.balance - a.balance
+                || a.uid - b.uid;
+        }
+        return b.balance - a.balance
+            || b.todayEarned - a.todayEarned
+            || b.seasonPoints - a.seasonPoints
+            || a.uid - b.uid;
+    });
+
+    const totalFiltered = filtered.length;
+    const items: DiamondManageLeaderboardItem[] = filtered.slice(0, limit).map((s, idx) => ({
+        ...s,
+        rank: idx + 1,
+    }));
+
+    return {
+        updatedAt: now.getTime(),
+        updatedAtText: formatDateTimeCN(now),
+        dailyFirstAcLimit,
+        bonusActive,
+        bonusTitle,
+        groups: [...groupSet].sort((a, b) => a.localeCompare(b, 'zh-CN')),
+        economy: {
+            studentCount: scoped.length,
+            holdersCount,
+            totalBalance,
+            todayEarned: totalTodayEarned,
+            todaySpent: totalTodaySpent,
+            recycleRate,
+            todayActiveEarners,
+            nearCapCount,
+        },
+        counts: {
+            all: scoped.length,
+            silent: silentCount,
+            hoard: hoardCount,
+        },
+        totalFiltered,
+        items,
+    };
+}
+
+
 export { DIAMOND_ALL_ITEMS, DIAMOND_TIERS };

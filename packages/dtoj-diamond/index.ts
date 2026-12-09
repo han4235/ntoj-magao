@@ -64,6 +64,7 @@ import {
     ensureDiamondIndexes,
     equipUserCosmetic,
     fulfillUserVoucher,
+    getDiamondManageLeaderboard,
     getDiamondManageOverview,
     getOrCreateAccount,
     getRecordDiamondDrop,
@@ -1313,6 +1314,7 @@ class DtojDiamondManageHandler extends DtojPageHandler {
         const urls = {
             hall: this.url('dtoj_diamond'),
             manage: this.url('dtoj_diamond_manage'),
+            leaderboard: this.url('dtoj_diamond_manage_leaderboard'),
             saveConfig: this.url('dtoj_diamond_manage_config'),
             saveBonusEvent: this.url('dtoj_diamond_manage_bonus_event'),
             saveFocus: this.url('dtoj_diamond_manage_focus'),
@@ -1358,6 +1360,30 @@ function respondManage(handler: DtojPageHandler, ok: boolean, code: string, data
     handler.response.redirect = ok
         ? `${manageUrl}?ok=${encodeURIComponent(code)}`
         : `${manageUrl}?err=${encodeURIComponent(code)}`;
+}
+
+/** GET /diamond/manage/leaderboard — 管理员 / 带班老师实时学生紫钻排行榜与经济仪表盘 */
+class DtojDiamondManageLeaderboardHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const scope = await resolveDiamondManagerScope(domainId, this.user);
+        if (!scope.canAccess) {
+            this.response.status = 403;
+            this.response.type = 'application/json';
+            this.response.body = { ok: false, message: '无权限访问紫钻实时排行榜' };
+            return;
+        }
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const data = await getDiamondManageLeaderboard(domainId, scope, {
+            sort: clip(query.sort, 24),
+            tab: clip(query.tab, 16),
+            group: clip(query.group, 64),
+            q: clip(query.q, 64),
+            limit: Number(query.limit) || 50,
+        });
+        this.response.type = 'application/json';
+        this.response.body = { ok: true, ...data };
+    }
 }
 
 /** POST /diamond/manage/config — 仅管理员：全局掉落区间、暴击率、每日游玩上限、总开关 */
@@ -1694,7 +1720,8 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_api_reset_card_cycle', '/diamond/api/reset-card-cycle', DtojDiamondResetCardCycleHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_voucher_redeem', '/diamond/api/voucher/redeem', DtojDiamondVoucherRedeemHandler, PRIV.PRIV_USER_PROFILE);
 
-    // 管理台写操作 API（全部使用清晰独立子路径）
+    // 管理台实时榜单 & 写操作 API（全部使用清晰独立子路径）
+    ctx.Route('dtoj_diamond_manage_leaderboard', '/diamond/manage/leaderboard', DtojDiamondManageLeaderboardHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_config', '/diamond/manage/config', DtojDiamondManageConfigHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_bonus_event', '/diamond/manage/bonus-event', DtojDiamondManageBonusEventHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_focus', '/diamond/manage/focus', DtojDiamondManageFocusHandler, PRIV.PRIV_USER_PROFILE);

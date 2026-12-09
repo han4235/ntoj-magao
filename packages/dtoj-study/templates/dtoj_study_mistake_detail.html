@@ -554,7 +554,7 @@
   <div class="study-stack">
     {# 错因归类与学生复盘笔记 #}
     {% set selectedReasonKeys = [] %}
-    {% for er in (card.errorReasons or []) %}{% set _ = selectedReasonKeys.push(er.key) %}{% endfor %}
+    {% for er in (card.errorReasons or []) %}{% set _noop = selectedReasonKeys.push(er.key) %}{% endfor %}
 
     <section id="study-classification" class="study-card" aria-label="错因归类与学生复盘笔记">
       <div class="study-card__head">

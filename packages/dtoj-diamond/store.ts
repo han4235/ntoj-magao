@@ -35,6 +35,7 @@ import {
     BOX_PITY_THRESHOLD,
     classifyProblemDropBand,
     computeConsecutiveCheckinStreak,
+    computeFirstAcSeasonPoints,
     DEFAULT_STUDY_REWARDS,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
@@ -193,6 +194,7 @@ export interface DiamondFirstAcDoc {
     baseAmount: number;
     isCrit: boolean;
     amount: number;
+    seasonPointsDelta?: number;
     bonusEvent?: FirstAcBonusEventTag | null;
     promotedTo?: {
         tierId: DiamondTierId;
@@ -922,6 +924,7 @@ export interface FirstAcDropResult {
         baseAmount: number;
         isCrit: boolean;
         amount: number;
+        seasonPointsDelta: number;
         bonusEvent: FirstAcBonusEventTag | null;
         balanceAfter: number;
         seasonPointsAfter: number;
@@ -984,6 +987,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         questionCount: input.questionCount,
     });
     const rolled = rollFirstAcDrop(band, effective);
+    const seasonPointsDelta = computeFirstAcSeasonPoints(rolled, band, config, effective);
     const ridHex = input.rid ? String(input.rid) : undefined;
     const problemTitle = String(input.pdoc?.title || `题目 #${pid}`).slice(0, 100);
 
@@ -999,6 +1003,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         baseAmount: rolled.baseAmount,
         isCrit: rolled.isCrit,
         amount: rolled.amount,
+        seasonPointsDelta,
         bonusEvent: effective.bonusEvent,
         promotedTo: null,
         seasonKey,
@@ -1019,7 +1024,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         {
             $inc: {
                 balance: rolled.amount,
-                seasonPoints: rolled.amount,
+                seasonPoints: seasonPointsDelta,
                 lifetimeEarned: rolled.amount,
             },
             $set: { updatedAt: now },
@@ -1030,10 +1035,10 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
     const afterDrop = updatedAcc || {
         ...account,
         balance: account.balance + rolled.amount,
-        seasonPoints: account.seasonPoints + rolled.amount,
+        seasonPoints: account.seasonPoints + seasonPointsDelta,
         lifetimeEarned: account.lifetimeEarned + rolled.amount,
     };
-    const prevPoints = Math.max(0, afterDrop.seasonPoints - rolled.amount);
+    const prevPoints = Math.max(0, afterDrop.seasonPoints - seasonPointsDelta);
     const newPoints = afterDrop.seasonPoints;
     const tierSnap = getTierByPoints(newPoints);
 
@@ -1048,12 +1053,12 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         uid,
         kind: 'first_ac',
         deltaBalance: rolled.amount,
-        deltaSeasonPoints: rolled.amount,
+        deltaSeasonPoints: seasonPointsDelta,
         balanceAfter: afterDrop.balance,
         seasonPointsAfter: newPoints,
         seasonKey,
         title: `${sourceLabel} · ${problemTitle}${eventSuffix}${critSuffix}`,
-        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}${effective.bonusEvent ? ` · 活动 ×${band === 'basic' ? effective.bonusEvent.basicDropMultiplier : effective.bonusEvent.dropMultiplier}` : ''}`,
+        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}${effective.bonusEvent ? ` · 活动 ×${band === 'basic' ? effective.bonusEvent.basicDropMultiplier : effective.bonusEvent.dropMultiplier}` : ''}${seasonPointsDelta !== rolled.amount ? ` · 段位分 +${seasonPointsDelta}` : ''}`,
         refId: ridHex || `p:${pid}`,
         meta: {
             pid,
@@ -1061,6 +1066,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
             band: rolled.band,
             baseAmount: rolled.baseAmount,
             isCrit: rolled.isCrit,
+            seasonPointsDelta,
             ...(effective.bonusEvent ? { bonusEvent: effective.bonusEvent } : {}),
         },
         createdAt: now,
@@ -1145,6 +1151,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
             baseAmount: rolled.baseAmount,
             isCrit: rolled.isCrit,
             amount: rolled.amount,
+            seasonPointsDelta,
             bonusEvent: effective.bonusEvent,
             balanceAfter: finalBalance,
             seasonPointsAfter: newPoints,
@@ -1165,6 +1172,7 @@ export interface RecordDiamondDropView {
     baseAmount: number;
     isCrit: boolean;
     amount: number;
+    seasonPointsDelta: number;
     bonusEvent: FirstAcBonusEventTag | null;
     promotedTo: FirstAcPromotionInfo | null;
     createdAt: string;
@@ -1191,6 +1199,7 @@ export async function getRecordDiamondDrop(
         baseAmount: doc.baseAmount,
         isCrit: doc.isCrit,
         amount: doc.amount,
+        seasonPointsDelta: typeof doc.seasonPointsDelta === 'number' ? doc.seasonPointsDelta : doc.amount,
         bonusEvent: doc.bonusEvent || null,
         promotedTo: doc.promotedTo || null,
         createdAt: formatDateTimeCN(doc.createdAt),

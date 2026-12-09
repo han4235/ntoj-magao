@@ -33,6 +33,7 @@ import {
     BONUS_EVENT_MAX_CRIT_RATE,
     calcMinesPotentialReward,
     classifyProblemDropBand,
+    computeFirstAcSeasonPoints,
     DIAMOND_GAMES,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
@@ -860,5 +861,36 @@ describe('dtoj-diamond: 节假日限时双倍活动与动态叠加 Buff 层', ()
             bonusEvent: { ...baseCfg.bonusEvent, dailyFirstAcLimitOverride: null },
         });
         assert.equal(resolveEffectiveAcDropConfig(inheritCfg, startAt.getTime() + 1000).dailyFirstAcLimit, 15);
+    });
+
+    it('活动期间段位分解耦倍率与暴击，仅按日常基础区间稳定增长，防止月度段位膨胀', () => {
+        const startAt = parseShanghaiDateTimeInput('2026-10-01T08:00')!;
+        const endAt = parseShanghaiDateTimeInput('2026-10-03T22:00')!;
+        const baseCfg = normalizeDiamondConfig({
+            bonusEvent: {
+                enabled: true,
+                id: 'evt_season_fair',
+                title: '国庆双倍狂欢',
+                startAt,
+                endAt,
+                dropMultiplier: 2,
+                basicDropMultiplier: 1.5,
+                critMultiplier: 2,
+            },
+        });
+
+        // 非活动期：段位分严格等于首 AC 实得紫钻（含日常双倍暴击）
+        const inactiveEff = resolveEffectiveAcDropConfig(baseCfg, endAt.getTime() + 60_000);
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 10, amount: 20 }, 'medium', baseCfg, inactiveEff), 20);
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 8, amount: 8 }, 'basic', baseCfg, inactiveEff), 8);
+
+        // 活动期：入门 1.5× / 中难题 2× + 暴击时，紫钻翻倍但段位分还原到日常基础区间且不叠加暴击
+        const activeEff = resolveEffectiveAcDropConfig(baseCfg, startAt.getTime() + 60_000);
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 15, amount: 30 }, 'basic', baseCfg, activeEff), 10);
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 8, amount: 8 }, 'basic', baseCfg, activeEff), 5);
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 20, amount: 40 }, 'medium', baseCfg, activeEff), 10);
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 32, amount: 64 }, 'hard', baseCfg, activeEff), 16);
+        // 极端兜底：永远不会超过本次实得紫钻
+        assert.equal(computeFirstAcSeasonPoints({ baseAmount: 3, amount: 3 }, 'basic', baseCfg, activeEff), 3);
     });
 });

@@ -1248,6 +1248,23 @@ export function resolveEffectiveAcDropConfig(
     };
 }
 
+/** 计算首 AC 计入本月赛季段位分的增量：活动期间解耦倍率与暴击，仅按日常基础区间稳定增长，防止段位膨胀 */
+export function computeFirstAcSeasonPoints(
+    rolled: { baseAmount: number; amount: number },
+    band: DiamondDropBand,
+    baseConfig: Pick<DiamondConfig, 'dropRanges'>,
+    effective: Pick<EffectiveAcDropConfig, 'bonusEvent'>,
+): number {
+    if (!effective.bonusEvent) return rolled.amount;
+    const activeMult = band === 'basic'
+        ? effective.bonusEvent.basicDropMultiplier
+        : effective.bonusEvent.dropMultiplier;
+    const baseRange = baseConfig.dropRanges[band] || getDefaultDiamondConfig().dropRanges[band];
+    const unscaled = Math.round(rolled.baseAmount / Math.max(1, activeMult));
+    const clamped = Math.max(baseRange.min, Math.min(baseRange.max, unscaled));
+    return Math.min(rolled.amount, clamped);
+}
+
 export function getDefaultDiamondConfig(): DiamondConfig {
     return {
         enabled: true,

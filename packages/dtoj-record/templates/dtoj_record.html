@@ -241,8 +241,8 @@
               {% for row in scratchSubmissionRows %}
               <tr>
                 <td>{{ row.user }}</td>
-                <td><span class="dtoj-record-title" title="{{ row.course }}">{{ row.course }}</span></td>
-                <td><span class="dtoj-record-title" title="{{ row.lesson }}">{{ row.lesson }}</span></td>
+                <td>{% if row.courseUrl %}<a class="dtoj-record-title" href="{{ row.courseUrl }}" title="{{ row.course }}">{{ row.course }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.course }}">{{ row.course }}</span>{% endif %}</td>
+                <td>{% if row.lessonUrl %}<a class="dtoj-record-title" href="{{ row.lessonUrl }}" title="{{ row.lesson }}">{{ row.lesson }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.lesson }}">{{ row.lesson }}</span>{% endif %}</td>
                 <td><span class="dtoj-turtle-state{% if row.status == '等待老师确认' %} is-waiting{% elif row.status == '老师已确认' %} is-accepted{% elif row.status == '需要修改' %} is-revise{% endif %}">{{ row.status }}</span></td>
                 <td class="dtoj-record-source"><a href="{{ row.sourceUrl }}">{{ row.source }}</a></td>
                 <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>

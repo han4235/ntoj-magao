@@ -567,7 +567,10 @@ class DtojRecordHandler extends DtojDataHandler {
                     return {
                         user: scratchUsers[row.uid]?.uname || '—',
                         course: training?.title || 'Scratch课程',
+                        courseUrl: training ? this.url('dtoj_scratch_course', { tid: row.tid }) : '',
                         lesson: lesson?.title || '课时',
+                        lessonUrl: (training && lesson)
+                            ? this.url('dtoj_scratch_lesson', { tid: row.tid, lessonId: row.lessonId }) : '',
                         status: statusText,
                         source: submissionSourceLabels.training,
                         sourceUrl: training
@@ -591,7 +594,9 @@ class DtojRecordHandler extends DtojDataHandler {
             const workRows = problemRows.map((row) => ({
                 user: users[row.uid]?.uname || '—',
                 course: '—',
+                courseUrl: '',
                 lesson: visibleWorks.get(row.pid)?.title || 'Scratch作品题',
+                lessonUrl: this.url('problem_detail', { pid: row.pid }),
                 status: row.status === 'approved' ? '老师已确认' : (row.status === 'revise' ? '需要修改' : '等待老师确认'),
                 source: submissionSourceLabels.problem,
                 sourceUrl: this.url('problem_detail', { pid: row.pid }),

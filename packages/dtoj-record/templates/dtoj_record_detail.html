@@ -319,6 +319,8 @@
               </div>
               {% if diamondDrop.promotedTo %}
               <p class="dtoj-dm-drop-banner__promo">🎉 恭喜晋级「{{ diamondDrop.promotedTo.tierName }}」！晋级礼盒 +{{ diamondDrop.promotedTo.bonus }} 紫钻 · {{ diamondDrop.promotedTo.unlockLabel }}</p>
+              {% elif diamondDrop.bonusEvent and diamondDrop.seasonPointsDelta is defined and diamondDrop.seasonPointsDelta != diamondDrop.amount %}
+              <p class="dtoj-dm-drop-banner__sub">紫钻 +{{ diamondDrop.amount }} · 本月段位分 +{{ diamondDrop.seasonPointsDelta }}（活动仅翻倍紫钻，段位分按日常速度稳定增长）</p>
               {% else %}
               <p class="dtoj-dm-drop-banner__sub">已自动入账可用紫钻与本月赛季段位分，继续刷未做过的新题冲击更高段位！</p>
               {% endif %}
@@ -743,6 +745,7 @@
     }
     body.appendChild(titleRow);
 
+    var sp = typeof drop.seasonPointsDelta === 'number' ? drop.seasonPointsDelta : (drop.amount || 0);
     var desc = document.createElement('p');
     if (drop.promotedTo && drop.promotedTo.tierName) {
       desc.className = 'dtoj-dm-drop-banner__promo';
@@ -751,7 +754,9 @@
         + (drop.promotedTo.unlockLabel ? (' · ' + drop.promotedTo.unlockLabel) : '');
     } else {
       desc.className = 'dtoj-dm-drop-banner__sub';
-      desc.textContent = '已自动入账可用紫钻与本月赛季段位分，继续刷未做过的新题冲击更高段位！';
+      desc.textContent = (drop.bonusEvent && sp !== (drop.amount || 0))
+        ? ('紫钻 +' + String(drop.amount || 0) + ' · 本月段位分 +' + String(sp) + '（活动仅翻倍紫钻，段位分按日常速度稳定增长）')
+        : '已自动入账可用紫钻与本月赛季段位分，继续刷未做过的新题冲击更高段位！';
     }
     body.appendChild(desc);
     main.appendChild(body);
@@ -830,7 +835,10 @@
     var foot = document.createElement('div');
     foot.className = 'dtoj-dm-drop-toast__foot';
     var footHint = document.createElement('span');
-    footHint.textContent = '已同步计入本月段位分';
+    var spToast = typeof drop.seasonPointsDelta === 'number' ? drop.seasonPointsDelta : (drop.amount || 0);
+    footHint.textContent = (drop.bonusEvent && spToast !== (drop.amount || 0))
+      ? ('本月段位分 +' + String(spToast) + '（按日常速度计入）')
+      : '已同步计入本月段位分';
     foot.appendChild(footHint);
     var link = document.createElement('a');
     link.className = 'dtoj-dm-drop-toast__link';

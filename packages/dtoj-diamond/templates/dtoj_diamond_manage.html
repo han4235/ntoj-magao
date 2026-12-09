@@ -425,7 +425,7 @@
                 {% endif %}
               </div>
               <p class="dtoj-dm-section-sub">
-                独立叠加 Buff 层：<strong>不改动下方任何基础参数</strong>，到点自动开启全站通告与多倍掉钻，到期自动恢复日常配置；支持临时放宽每日首 AC 题数上限。
+                独立叠加 Buff 层：<strong>不改动下方任何基础参数</strong>，到点自动开启全站通告与多倍掉钻，到期自动恢复日常配置；支持临时放宽每日首 AC 题数上限。<strong>活动仅翻倍可用紫钻，本月段位分保持日常增速不膨胀。</strong>
               </p>
             </div>
             {% if bonusEventStatus and (bonusEventStatus.phase == 'active' or bonusEventStatus.phase == 'preheat' or bonusEventStatus.phase == 'scheduled') %}
@@ -1256,7 +1256,8 @@
         + '中等题 <strong>' + sc(baseMedMin, dropMult) + '~' + sc(baseMedMax, dropMult) + '</strong> 钻（×' + dropMult + '） · '
         + '难题 <strong>' + sc(baseHardMin, dropMult) + '~' + sc(baseHardMax, dropMult) + '</strong> 钻（×' + dropMult + '）<br>'
         + '有效双倍暴击率 <strong>' + effCrit + '%</strong>（基础 ' + baseCrit + '% × ' + critMult + '，封顶 50%） · '
-        + '每日首 AC 掉钻上限：<strong>' + effCapText + '</strong>';
+        + '每日首 AC 掉钻上限：<strong>' + effCapText + '</strong>'
+        + '<br><span style="color:#7c2d12;">段位保公平：活动期间仅翻倍<strong>可用紫钻</strong>，本月赛季段位分保持日常基础区间（入门 ' + baseBasicMin + '~' + baseBasicMax + ' / 中等 ' + baseMedMin + '~' + baseMedMax + ' / 难题 ' + baseHardMin + '~' + baseHardMax + ' 分）。</span>';
     }
     ['#dm-be-drop', '#dm-be-basic', '#dm-be-crit', '#dm-be-cap'].forEach(function (sel) {
       var el = $(sel);

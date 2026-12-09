@@ -54,6 +54,8 @@ export interface DiamondCardItem {
     bgGradient: string;
     minTier?: DiamondTierId;
     svgMarkup: string;
+    imageUrl?: string;
+    thumbUrl?: string;
 }
 
 export type BannerCategory =
@@ -879,13 +881,13 @@ export const DIAMOND_CARDS: readonly DiamondCardItem[] = [
         id: 'card_dict_wizard',
         kind: 'card',
         name: '字典魔法蛙',
-        rarity: 'R',
+        rarity: 'SR',
         category: 'python',
         categoryLabel: '思维机关',
         subtitle: 'key -> value 瞬间哈希',
         lore: '念出钥匙咒语，魔法书瞬间翻到对应页码，查重计数全靠它。',
-        accentColor: '#16a34a',
-        bgGradient: 'linear-gradient(135deg,#dcfce7,#bbf7d0)',
+        accentColor: '#10b981',
+        bgGradient: 'linear-gradient(135deg,#064e3b,#059669 55%,#fbbf24)',
         svgMarkup: makeCardSvg('#15803d', '#4ade80',
             `<circle cx="48" cy="40" r="9" fill="#bbf7d0"/><circle cx="72" cy="40" r="9" fill="#bbf7d0"/><ellipse cx="60" cy="58" rx="26" ry="18" fill="#86efac"/><circle cx="48" cy="40" r="3.5" fill="#0f172a"/><circle cx="72" cy="40" r="3.5" fill="#0f172a"/><text x="60" y="64" text-anchor="middle" fill="#14532d" font-size="14" font-weight="800">{k:v}</text>`,
             'HASH DICT'),
@@ -1015,13 +1017,13 @@ export const DIAMOND_CARDS: readonly DiamondCardItem[] = [
         id: 'card_scratch_mecha',
         kind: 'card',
         name: '积木星际机甲',
-        rarity: 'SR',
+        rarity: 'SSR',
         category: 'scratch',
         categoryLabel: '创意积木',
         subtitle: '自制积木 · 模块化大师',
         lore: '把复杂动画封装成自制积木块，像搭乐高一样拼出星际级大作！',
-        accentColor: '#db2777',
-        bgGradient: 'linear-gradient(135deg,#be185d,#a855f7)',
+        accentColor: '#fbbf24',
+        bgGradient: 'linear-gradient(135deg,#3b0764,#be185d 52%,#fbbf24)',
         svgMarkup: makeCardSvg('#9d174d', '#f472b6',
             `<rect x="34" y="34" width="52" height="44" rx="10" fill="#fdf2f8"/><rect x="42" y="44" width="36" height="12" rx="6" fill="#0f172a"/><circle cx="52" cy="50" r="3.5" fill="#38bdf8"/><circle cx="68" cy="50" r="3.5" fill="#38bdf8"/><rect x="48" y="22" width="24" height="10" rx="4" fill="#fbbf24"/>`,
             'MY BLOCKS'),
@@ -2866,6 +2868,39 @@ export const DIAMOND_DECORATION_CSS = `
 @keyframes dtoj-dm-silver-shimmer { 0%, 100% { filter: brightness(1); box-shadow: 0 0 8px rgba(148, 163, 184, 0.52), 0 2px 8px rgba(100, 116, 139, 0.28); } 50% { filter: brightness(1.1); box-shadow: 0 0 14px rgba(203, 213, 225, 0.92), 0 2px 14px rgba(148, 163, 184, 0.62); } }
 @keyframes dtoj-dm-bronze-shimmer { 0%, 100% { filter: brightness(1); box-shadow: 0 0 8px rgba(251, 146, 60, 0.48), 0 2px 8px rgba(234, 88, 12, 0.26); } 50% { filter: brightness(1.1); box-shadow: 0 0 14px rgba(253, 186, 116, 0.88), 0 2px 14px rgba(249, 115, 22, 0.55); } }
 @keyframes dtoj-dm-sheen { 0% { transform: translateX(-180%); } 55%, 100% { transform: translateX(320%); } }
+.dtoj-dm-featured-card {
+  position: relative; display: inline-flex; align-items: center; gap: 6px;
+  padding: 2px 10px 2px 3px; border-radius: 999px; font-size: 11px; font-weight: 800;
+  line-height: 1.3; text-decoration: none !important; overflow: hidden; vertical-align: middle;
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+.dtoj-dm-featured-card:hover { transform: translateY(-1px); }
+.dtoj-dm-featured-card__thumb {
+  width: 22px; height: 22px; border-radius: 50%; overflow: hidden; flex-shrink: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.dtoj-dm-featured-card__thumb img, .dtoj-dm-featured-card__thumb svg { width: 100%; height: 100%; object-fit: cover; display: block; }
+.dtoj-dm-featured-card__tag {
+  font-size: 9px; font-weight: 900; padding: 1px 5px; border-radius: 999px; letter-spacing: .04em;
+}
+.dtoj-dm-featured-card--sr {
+  background: linear-gradient(135deg, #2e1065, #581c87 60%, #7e22ce);
+  color: #f3e8ff !important; border: 1px solid rgba(233, 213, 255, 0.55);
+  box-shadow: 0 2px 10px rgba(147, 51, 234, 0.35);
+}
+.dtoj-dm-featured-card--sr .dtoj-dm-featured-card__tag { background: rgba(250, 204, 21, 0.22); color: #fde68a; }
+.dtoj-dm-featured-card--ssr {
+  background: linear-gradient(125deg, #1e1038 0%, #581c87 42%, #9a3412 76%, #ca8a04 100%);
+  color: #fef9c3 !important; border: 1px solid rgba(253, 224, 71, 0.78);
+  box-shadow: 0 0 12px rgba(251, 191, 36, 0.45), 0 2px 10px rgba(168, 85, 247, 0.38);
+  animation: dtoj-dm-shimmer 2.8s ease-in-out infinite;
+}
+.dtoj-dm-featured-card--ssr::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: -40%; width: 42%;
+  background: linear-gradient(110deg, transparent 15%, rgba(254, 240, 138, 0.52) 50%, transparent 85%);
+  animation: dtoj-dm-sheen 3.2s ease-in-out infinite; pointer-events: none;
+}
+.dtoj-dm-featured-card--ssr .dtoj-dm-featured-card__tag { background: linear-gradient(135deg, #f59e0b, #fde047); color: #3b0764; }
 @media (prefers-reduced-motion: reduce) {
   .dtoj-dm-banner--cute-moon-rabbit, .dtoj-dm-banner--aurora-king, .dtoj-dm-banner--nature-aurora, .dtoj-dm-banner--gilded-nebula, .dtoj-dm-banner--sports-nba-23, .dtoj-dm-banner--sports-fb-7, .dtoj-dm-banner--series-pokemon-ssr, .dtoj-dm-banner--series-onepiece-ssr, .dtoj-dm-banner--series-nba-ssr, .dtoj-dm-banner--series-wc-ssr, .dtoj-dm-banner--series-fanren-ssr, .dtoj-dm-banner-wave, .dtoj-dm-banner-wave-2, .dtoj-dm-banner-spin, .dtoj-dm-living-star, .dtoj-dm-spin-slow, .dtoj-dm-spin-rev, .dtoj-dm-pulse, .dtoj-dm-frame-sr, .dtoj-dm-frame-ssr, .dtoj-dm-title-pill.dtoj-dm-rarity-ssr, .dtoj-dm-title-pill::after, .dtoj-rank__honor-pill.is-seat-1, .study-rank-honor.is-seat-1, .shop-honor-pill.is-seat-1, .dtoj-user-rank-honor.is-seat-1, .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-1::after, .study-rank-honor.is-seat-1::after, .shop-honor-pill.is-seat-1::after, .dtoj-user-rank-honor.is-seat-1::after, .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat::after, .dtoj-rank__honor-pill.is-seat-2, .study-rank-honor.is-seat-2, .shop-honor-pill.is-seat-2, .dtoj-user-rank-honor.is-seat-2, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-2::after, .study-rank-honor.is-seat-2::after, .shop-honor-pill.is-seat-2::after, .dtoj-user-rank-honor.is-seat-2::after, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat::after, .dtoj-rank__honor-pill.is-seat-3, .study-rank-honor.is-seat-3, .shop-honor-pill.is-seat-3, .dtoj-user-rank-honor.is-seat-3, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-3::after, .study-rank-honor.is-seat-3::after, .shop-honor-pill.is-seat-3::after, .dtoj-user-rank-honor.is-seat-3::after, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat::after { animation: none !important; }
 }

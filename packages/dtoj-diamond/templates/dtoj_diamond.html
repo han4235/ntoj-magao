@@ -298,14 +298,14 @@
             <div class="dtoj-dm-section-head">
               <div>
                 <h2 class="dtoj-dm-section-title">🃏 算法 &amp; 编程萌宠闪卡图鉴</h2>
-                <p class="dtoj-dm-section-sub">收录 26 张原创编程主题闪卡：集齐主题系列领紫钻礼盒，点亮 16 / 26 张直接解锁<strong>神秘商店真实实物挑礼资格</strong>！重复获得自动折算返钻（N+5 / R+10 / SR+20 / SSR+40）。</p>
+                <p class="dtoj-dm-section-sub">收录 26 张原创编程主题闪卡（SSR 5 / SR 6 / R 7 / N 8）：点亮 SR/SSR 可设为<strong>本命闪卡</strong>展示在学习中心与个人主页，点亮 16 / 26 张解锁<strong>神秘商店实物挑礼资格</strong>！重复折算返钻（N+5 / R+10 / SR+20 / SSR+40）。</p>
               </div>
               <div class="dtoj-dm-subtabs" style="margin-bottom:0;" id="dm-card-rarity-filters">
-                <button type="button" class="dtoj-dm-pill-btn is-active js-dm-card-filter" data-rarity="ALL">全部</button>
-                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="SSR">SSR</button>
-                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="SR">SR</button>
-                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="R">R</button>
-                <button type="button" class="dtoj-dm-pill-btn js-dm-card-filter" data-rarity="N">N</button>
+                <button type="button" class="dtoj-dm-pill-btn is-active js-dm-card-filter" data-rarity="ALL">全部 <span class="dtoj-dm-pill-count" id="dm-filter-cnt-ALL">0/26</span></button>
+                <button type="button" class="dtoj-dm-pill-btn dtoj-dm-pill-btn--ssr js-dm-card-filter" data-rarity="SSR">👑 SSR <span class="dtoj-dm-pill-count" id="dm-filter-cnt-SSR">0/5</span></button>
+                <button type="button" class="dtoj-dm-pill-btn dtoj-dm-pill-btn--sr js-dm-card-filter" data-rarity="SR">✦ SR <span class="dtoj-dm-pill-count" id="dm-filter-cnt-SR">0/6</span></button>
+                <button type="button" class="dtoj-dm-pill-btn dtoj-dm-pill-btn--r js-dm-card-filter" data-rarity="R">◆ R <span class="dtoj-dm-pill-count" id="dm-filter-cnt-R">0/7</span></button>
+                <button type="button" class="dtoj-dm-pill-btn dtoj-dm-pill-btn--n js-dm-card-filter" data-rarity="N">N <span class="dtoj-dm-pill-count" id="dm-filter-cnt-N">0/8</span></button>
               </div>
             </div>
 
@@ -316,9 +316,22 @@
               </div>
             </div>
 
+            <div id="dm-ssr-hall"></div>
+            {% if isStaff %}
+            <div class="dtoj-dm-card-staff-bar" id="dm-card-staff-bar">
+              <div><strong>🎨 教职闪卡高清卡面管理：</strong><span id="dm-card-art-count">已配置 0 / 26 张</span>（支持按文件名自动匹配 <code>card_id</code> 或中文卡名批量导入，自动 WebP 压缩）</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span id="dm-card-batch-status" style="font-size:12px;font-weight:700;color:#6d28d9;"></span>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm" id="dm-card-batch-btn">📦 批量导入卡面</button>
+                <input type="file" id="dm-card-batch-file" accept="image/webp,image/jpeg,image/png" multiple hidden>
+                <input type="file" id="dm-card-single-file" accept="image/webp,image/jpeg,image/png" hidden>
+              </div>
+            </div>
+            {% endif %}
+
             <div id="dm-card-rewards-panel" style="margin-bottom:16px;display:flex;flex-direction:column;gap:12px;"></div>
 
-            <div class="dtoj-dm-item-grid" id="dm-cards-grid"></div>
+            <div class="dtoj-dm-tcg-grid" id="dm-cards-grid"></div>
           </section>
         </div>
 
@@ -534,6 +547,8 @@
     bannerCreate: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/create',
     bannerUpdate: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/update',
     bannerDeleteImage: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/delete-image',
+    cardUpload: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/cards/upload',
+    cardDeleteImage: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/cards/delete-image',
     claimMilestone: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-milestone',
     claimCardReward: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-card-reward',
     resetCardCycle: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/reset-card-cycle',
@@ -689,6 +704,9 @@
 
   function renderItemArtHtml(item) {
     if (!item) return '<span style="font-size:32px;">✨</span>';
+    if (item.kind === 'card' && (item.thumbUrl || item.imageUrl)) {
+      return '<img class="dtoj-dm-drop-art-img" src="' + escapeHtml(item.thumbUrl || item.imageUrl) + '" alt="' + escapeHtml(item.name || '') + '">';
+    }
     if (item.svgMarkup) return item.svgMarkup;
     if (item.kind === 'title') return renderTitlePillHtml(item);
     return '<span style="font-size:32px;">✨</span>';
@@ -1241,34 +1259,112 @@
       }
     }
 
+    // 更新各稀有度筛选胶囊实时计数
+    var rCounts = { ALL: [0, total], SSR: [0, 0], SR: [0, 0], R: [0, 0], N: [0, 0] };
+    var artReady = 0;
+    cards.forEach(function (c) {
+      var r = c.rarity || 'N';
+      if (!rCounts[r]) rCounts[r] = [0, 0];
+      rCounts[r][1] += 1;
+      if (c.owned || IS_STAFF) {
+        rCounts[r][0] += 1;
+        rCounts.ALL[0] += 1;
+      }
+      if (c.imageUrl) artReady += 1;
+    });
+    ['ALL', 'SSR', 'SR', 'R', 'N'].forEach(function (rk) {
+      var el = $('#dm-filter-cnt-' + rk);
+      if (el && rCounts[rk]) el.textContent = rCounts[rk][0] + '/' + rCounts[rk][1];
+    });
+    if ($('#dm-card-art-count')) { $('#dm-card-art-count').textContent = '已配置 ' + artReady + ' / ' + total + ' 张'; }
+
+    // 顶部 SSR 殿堂展柜
+    var hallEl = $('#dm-ssr-hall');
+    if (hallEl) {
+      var ssrCards = cards.filter(function (c) { return c.rarity === 'SSR'; });
+      var ssrOwned = ssrCards.filter(function (c) { return c.owned; }).length;
+      var ssrPityTh = s && Number(s.ssrPityThreshold) > 0 ? Number(s.ssrPityThreshold) : 80;
+      hallEl.innerHTML = '<div class="dtoj-dm-ssr-hall">'
+        + '<div class="dtoj-dm-ssr-hall__head">'
+        + '<div class="dtoj-dm-ssr-hall__title">👑 SSR 殿堂展柜 · 镇馆传说闪卡</div>'
+        + '<div class="dtoj-dm-ssr-hall__sub">已收藏 ' + ssrOwned + ' / ' + ssrCards.length + ' · 点亮后可设为「本命闪卡」全站展示</div>'
+        + '</div>'
+        + '<div class="dtoj-dm-ssr-hall__grid">'
+        + ssrCards.map(function (c) {
+          var unlocked = Boolean(c.owned || IS_STAFF);
+          var mediaHtml = c.thumbUrl || c.imageUrl
+            ? ('<img src="' + escapeHtml(c.thumbUrl || c.imageUrl) + '" alt="' + escapeHtml(c.name) + '" loading="lazy">')
+            : (c.svgMarkup || '');
+          return '<div class="dtoj-dm-ssr-slot' + (unlocked ? '' : ' is-locked') + ' js-dm-ssr-jump" data-card-id="' + escapeHtml(c.id) + '" title="' + escapeHtml(unlocked ? c.name : ('SSR 传说闪卡 · ' + ssrPityTh + ' 抽必出')) + '">'
+            + '<div class="dtoj-dm-ssr-slot__media">' + mediaHtml + '</div>'
+            + '<div class="dtoj-dm-ssr-slot__cap">'
+            + '<div class="dtoj-dm-ssr-slot__name">' + (unlocked ? escapeHtml(c.name) : '??? · 传说封印') + '</div>'
+            + '<div class="dtoj-dm-ssr-slot__tag">' + (c.equipped ? '👑 本命展示中' : (unlocked ? escapeHtml(c.categoryLabel || 'SSR') : (ssrPityTh + ' 抽必出'))) + '</div>'
+            + '</div></div>';
+        }).join('')
+        + '</div></div>';
+    }
+
     var grid = $('#dm-cards-grid');
     if (!grid) return;
+    var rarityRank = { SSR: 4, SR: 3, R: 2, N: 1 };
     var filtered = cards.filter(function (c) {
       return state.cardRarity === 'ALL' || c.rarity === state.cardRarity;
+    }).slice().sort(function (a, b) {
+      return (rarityRank[b.rarity] || 0) - (rarityRank[a.rarity] || 0);
     });
     if (!filtered.length) {
       grid.innerHTML = '<div class="dtoj-dm-empty" style="grid-column:1 / -1;">当前稀有度筛选下暂无闪卡。</div>';
       return;
     }
 
+    var sealIcoMap = { N: '📄', R: '💎', SR: '🔮', SSR: '👑' };
+    var sealHintMap = { N: '盲盒 / 小游戏解锁', R: '每 10 抽必出 R+', SR: '史诗封印 · 盲盒解锁', SSR: '传说 · 80 抽必出' };
     grid.innerHTML = filtered.map(function (c) {
       var owned = Boolean(c.owned);
       var unlocked = owned || IS_STAFF;
       var count = Number(c.count || 0);
       var rarity = c.rarity || 'N';
+      var isEquipped = Boolean(c.equipped);
+      var canFeature = LOGGED_IN && (rarity === 'SR' || rarity === 'SSR') && unlocked;
       var cardStatusText = owned
-        ? (count > 1 ? ('×' + count) : '已点亮 ✓')
-        : (IS_STAFF ? '教研全览' : '未发现');
-      return '<article class="dtoj-dm-item-card' + (unlocked ? '' : ' is-locked') + '">'
-        + '<div class="dtoj-dm-item-card__head">'
-        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + ' · ' + escapeHtml(c.categoryLabel || '算法') + '</span>'
-        + '<span style="font-size:11px;font-weight:700;color:' + (unlocked ? '#7e22ce' : '#94a3b8') + ';">'
-        + cardStatusText
-        + '</span>'
+        ? (count > 1 ? ('×' + count) : '✓ 已点亮')
+        : (IS_STAFF ? '教研预览' : '未点亮');
+      var artHtml = (c.imageUrl || c.thumbUrl)
+        ? ('<img src="' + escapeHtml(c.imageUrl || c.thumbUrl) + '" alt="' + escapeHtml(c.name) + '" loading="lazy">')
+        : (c.svgMarkup || '<span style="font-size:32px;">🃏</span>');
+      var sealHtml = unlocked ? '' : (
+        '<div class="dtoj-dm-tcg__seal">'
+        + '<div class="dtoj-dm-tcg__seal-ico">' + (sealIcoMap[rarity] || '🔒') + '</div>'
+        + '<div class="dtoj-dm-tcg__seal-hint">' + (sealHintMap[rarity] || '未解锁') + '</div>'
         + '</div>'
-        + '<div class="dtoj-dm-item-card__art dtoj-dm-item-card__art--card">' + (c.svgMarkup || '<span style="font-size:32px;">🃏</span>') + '</div>'
-        + '<div class="dtoj-dm-item-card__name">' + (unlocked ? escapeHtml(c.name) : '???（神秘闪卡）') + '</div>'
-        + '<div class="dtoj-dm-item-card__desc">' + escapeHtml(unlocked ? (c.lore || c.subtitle || '') : ('「' + (c.categoryLabel || '信息学') + '」系列 · 抽盲盒或玩小游戏解锁')) + '</div>'
+      );
+      var footBtns = [];
+      if (canFeature) {
+        footBtns.push(isEquipped
+          ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-equip" data-kind="card" data-item-id="" style="flex:1;">👑 本命中 · 取消</button>'
+          : '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-equip" data-kind="card" data-item-id="' + escapeHtml(c.id) + '" style="flex:1;">⭐ 设为本命卡</button>');
+      }
+      if (IS_STAFF) {
+        footBtns.push('<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-card-upload" data-card-id="' + escapeHtml(c.id) + '" title="上传高清卡面">' + (c.imageUrl ? '🖼️ 换图' : '📤 传图') + '</button>');
+        if (c.imageUrl) {
+          footBtns.push('<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-card-delimg" data-card-id="' + escapeHtml(c.id) + '" title="恢复矢量卡面">✕</button>');
+        }
+      }
+      return '<article class="dtoj-dm-tcg dtoj-dm-tcg--' + escapeHtml(rarity) + (unlocked ? '' : ' is-locked') + '" data-card-id="' + escapeHtml(c.id) + '" data-rarity="' + escapeHtml(rarity) + '">'
+        + '<div class="dtoj-dm-tcg__top">'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + ' · ' + escapeHtml(c.categoryLabel || '算法') + '</span>'
+        + '<span class="dtoj-dm-tcg__status">' + cardStatusText + '</span>'
+        + '</div>'
+        + (isEquipped ? '<span class="dtoj-dm-tcg__equipped-ribbon">👑 本命闪卡</span>' : '')
+        + '<div class="dtoj-dm-tcg__art">' + artHtml + sealHtml + '</div>'
+        + (rarity === 'SSR' && unlocked ? '<div class="dtoj-dm-tcg__holo" aria-hidden="true"></div>' : '')
+        + '<div class="dtoj-dm-tcg__body">'
+        + '<div class="dtoj-dm-tcg__name">' + (unlocked ? escapeHtml(c.name) : ('??? · 神秘 ' + escapeHtml(rarity) + ' 卡')) + '</div>'
+        + '<div class="dtoj-dm-tcg__sub">' + (unlocked ? escapeHtml(c.subtitle || '') : ('「' + escapeHtml(c.categoryLabel || '信息学') + '」系列')) + '</div>'
+        + '<div class="dtoj-dm-tcg__desc">' + escapeHtml(unlocked ? (c.lore || c.subtitle || '') : '开启紫钻盲盒或游玩益智小游戏即可点亮此卡！') + '</div>'
+        + (footBtns.length ? ('<div class="dtoj-dm-tcg__foot">' + footBtns.join('') + '</div>') : '')
+        + '</div>'
         + '</article>';
     }).join('');
   }
@@ -1399,7 +1495,12 @@
       return;
     }
 
-    wall.innerHTML = items.map(function (r, idx) {
+    var hasSsr = items.some(function (r) { return r.rarity === 'SSR'; });
+    var hasSr = !hasSsr && items.some(function (r) { return r.rarity === 'SR'; });
+    var flashHtml = hasSsr
+      ? '<div class="dtoj-dm-box-banner-flash">👑 传说降临！本次盲盒开出 SSR 镇馆神卡！</div>'
+      : (hasSr ? '<div class="dtoj-dm-box-banner-flash" style="background:linear-gradient(120deg,#2e1065,#7e22ce,#a855f7);border-color:#d8b4fe;">✦ 紫金高光！本次盲盒开出 SR 史诗收藏！</div>' : '');
+    wall.innerHTML = flashHtml + items.map(function (r, idx) {
       var rarity = r.rarity || 'N';
       var isVoucher = r.pullType === 'voucher' && r.voucher;
       var name = isVoucher ? r.voucher.title : (r.item ? r.item.name : '神秘收藏');
@@ -1411,7 +1512,7 @@
       } else {
         tagHtml = '<span class="dtoj-dm-drop-card__tag dtoj-dm-drop-card__tag--new">✨ NEW 获得</span>';
       }
-      return '<div class="dtoj-dm-drop-card rarity-' + escapeHtml(rarity) + '" style="animation-delay:' + (idx * 75) + 'ms;">'
+      return '<div class="dtoj-dm-drop-card rarity-' + escapeHtml(rarity) + '" style="animation-delay:' + (idx * 95) + 'ms;">'
         + '<div style="display:flex;gap:4px;align-items:center;justify-content:center;flex-wrap:wrap;">'
         + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + ' · ' + escapeHtml(r.rarityLabel || '') + '</span>'
         + (r.isPityTriggered ? '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--SSR">保底</span>' : '')
@@ -1900,11 +2001,14 @@
     apiPost(URLS.equip, { kind: kind, itemId: itemId || '' }).then(function () {
       if (kind === 'frame') state.tryOnFrameId = null;
       if (kind === 'title') state.tryOnTitleId = null;
-      showToast(itemId ? '装扮穿戴成功！全站头像/称号已更新' : '已卸下装扮', 'ok');
+      var msg = kind === 'card'
+        ? (itemId ? '👑 本命闪卡已设置！学习中心与个人主页同步展示' : '已取消本命闪卡展示')
+        : (itemId ? '装扮穿戴成功！全站头像/称号已更新' : '已卸下装扮');
+      showToast(msg, 'ok');
       refreshSummary(false);
       try { window.dispatchEvent(new CustomEvent('dtoj:diamond-updated')); } catch (e) {}
     }).catch(function (err) {
-      showToast(err.message || '穿戴失败', 'err');
+      showToast(err.message || '切换失败', 'err');
       refreshSummary(false);
     });
   }
@@ -2238,6 +2342,148 @@
       renderCards(state.data.summary || null, state.data.catalog || {});
     });
   });
+
+  // SSR 殿堂点击跳转
+  if ($('#dm-ssr-hall')) {
+    $('#dm-ssr-hall').addEventListener('click', function (e) {
+      var slot = e.target.closest('.js-dm-ssr-jump');
+      if (!slot) return;
+      var cid = slot.getAttribute('data-card-id');
+      state.cardRarity = 'SSR';
+      $$('.js-dm-card-filter').forEach(function (b) { b.classList.toggle('is-active', b.getAttribute('data-rarity') === 'SSR'); });
+      renderCards(state.data.summary || null, state.data.catalog || {});
+      var target = cid && $('#dm-cards-grid .dtoj-dm-tcg[data-card-id="' + cid + '"]');
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+  }
+
+  // 闪卡 3D 全息倾角 + 本命卡设置 + 教职传图/删图
+  var cardUploadTargetId = '';
+  function prepareCardImage(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('图片读取失败')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('不支持的图片文件')); };
+        img.onload = function () {
+          try {
+            var maxW = 900;
+            var natW = img.naturalWidth || img.width;
+            var natH = img.naturalHeight || img.height;
+            var w = natW, h = natH;
+            if (w > maxW) { h = Math.max(1, Math.round(h * (maxW / w))); w = maxW; }
+            var c = document.createElement('canvas'); c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            var dataUrl = encodeBannerCanvas(c, 0.86);
+            var tw = Math.min(300, natW), th = Math.max(1, Math.round(natH * (tw / natW)));
+            var tc = document.createElement('canvas'); tc.width = tw; tc.height = th;
+            tc.getContext('2d').drawImage(img, 0, 0, tw, th);
+            var thumbDataUrl = encodeBannerCanvas(tc, 0.78);
+            resolve({ dataUrl: dataUrl, thumbDataUrl: thumbDataUrl });
+          } catch (err) { reject(err); }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+  if ($('#dm-cards-grid')) {
+    $('#dm-cards-grid').addEventListener('mousemove', function (e) {
+      var card = e.target.closest('.dtoj-dm-tcg--SSR');
+      if (!card || card.classList.contains('is-locked')) return;
+      var rect = card.getBoundingClientRect();
+      var px = (e.clientX - rect.left) / rect.width;
+      var py = (e.clientY - rect.top) / rect.height;
+      card.style.setProperty('--rx', ((0.5 - py) * 14).toFixed(2) + 'deg');
+      card.style.setProperty('--ry', ((px - 0.5) * 16).toFixed(2) + 'deg');
+      card.style.setProperty('--mx', Math.round(px * 100) + '%');
+      card.style.setProperty('--my', Math.round(py * 100) + '%');
+    });
+    $('#dm-cards-grid').addEventListener('mouseout', function (e) {
+      var card = e.target.closest('.dtoj-dm-tcg--SSR');
+      if (!card || card.contains(e.relatedTarget)) return;
+      card.style.setProperty('--rx', '0deg');
+      card.style.setProperty('--ry', '0deg');
+    });
+    $('#dm-cards-grid').addEventListener('click', function (e) {
+      var equipBtn = e.target.closest('.js-dm-equip');
+      if (equipBtn) {
+        equipBtn.disabled = true;
+        doEquip(equipBtn.getAttribute('data-kind'), equipBtn.getAttribute('data-item-id'));
+        return;
+      }
+      var upBtn = e.target.closest('.js-dm-card-upload');
+      if (upBtn && IS_STAFF) {
+        cardUploadTargetId = upBtn.getAttribute('data-card-id') || '';
+        if ($('#dm-card-single-file')) { $('#dm-card-single-file').value = ''; $('#dm-card-single-file').click(); }
+        return;
+      }
+      var delBtn = e.target.closest('.js-dm-card-delimg');
+      if (delBtn && IS_STAFF) {
+        var cid = delBtn.getAttribute('data-card-id') || '';
+        if (!cid || !window.confirm('确认清空该闪卡的高清卡面并恢复矢量图？')) return;
+        delBtn.disabled = true;
+        apiPost(URLS.cardDeleteImage, { cardId: cid }).then(function () {
+          showToast('已恢复默认矢量卡面', 'ok');
+          refreshSummary(false);
+        }).catch(function (err) {
+          delBtn.disabled = false;
+          showToast(err.message || '操作失败', 'err');
+        });
+      }
+    });
+  }
+  if ($('#dm-card-single-file')) {
+    $('#dm-card-single-file').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      if (!file || !cardUploadTargetId) return;
+      var targetId = cardUploadTargetId;
+      showToast('正在压缩并上传高清卡面…', 'purple');
+      prepareCardImage(file).then(function (res) {
+        return apiPost(URLS.cardUpload, { cardId: targetId, dataUrl: res.dataUrl, thumbDataUrl: res.thumbDataUrl });
+      }).then(function () {
+        showToast('闪卡高清卡面上传成功！', 'ok');
+        refreshSummary(false);
+      }).catch(function (err) {
+        showToast(err.message || '上传失败', 'err');
+      }).finally(function () { cardUploadTargetId = ''; });
+    });
+  }
+  if ($('#dm-card-batch-btn') && $('#dm-card-batch-file')) {
+    $('#dm-card-batch-btn').addEventListener('click', function () {
+      $('#dm-card-batch-file').value = '';
+      $('#dm-card-batch-file').click();
+    });
+    $('#dm-card-batch-file').addEventListener('change', function () {
+      var files = Array.prototype.slice.call(this.files || []);
+      if (!files.length) return;
+      var allCards = (state.data && state.data.catalog && state.data.catalog.cards) || [];
+      var statusEl = $('#dm-card-batch-status');
+      var ok = 0, skipped = 0;
+      var queue = files.reduce(function (p, f) {
+        return p.then(function () {
+          var fname = String(f.name || '').toLowerCase();
+          var matched = allCards.find(function (c) {
+            return fname.indexOf(c.id.toLowerCase()) >= 0 || fname.indexOf(String(c.name || '').toLowerCase()) >= 0;
+          });
+          if (!matched) { skipped += 1; return; }
+          if (statusEl) statusEl.textContent = '上传中 ' + (ok + 1) + '/' + files.length + '：' + matched.name;
+          return prepareCardImage(f).then(function (res) {
+            return apiPost(URLS.cardUpload, { cardId: matched.id, dataUrl: res.dataUrl, thumbDataUrl: res.thumbDataUrl });
+          }).then(function () { ok += 1; });
+        });
+      }, Promise.resolve());
+      queue.then(function () {
+        if (statusEl) statusEl.textContent = '';
+        showToast('批量导入完成：成功 ' + ok + ' 张' + (skipped ? ('，未匹配跳过 ' + skipped + ' 张') : ''), ok > 0 ? 'ok' : 'err');
+        if (ok > 0) refreshSummary(false);
+      }).catch(function (err) {
+        if (statusEl) statusEl.textContent = '';
+        showToast(err.message || '批量上传中断', 'err');
+      });
+    });
+  }
 
   // 闪卡图鉴奖励领取（系列紫钻 / 神秘商店领奖资格 / 归档轮回）
   if ($('#dm-card-rewards-panel')) {

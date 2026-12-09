@@ -95,6 +95,7 @@ export const DIAMOND_VOUCHERS_COLL = 'dtoj_diamond_vouchers';
 export const DIAMOND_GAME_SESSIONS_COLL = 'dtoj_diamond_game_sessions';
 export const DIAMOND_CONFIG_COLL = 'dtoj_diamond_config';
 export const DIAMOND_CUSTOM_BANNERS_COLL = 'dtoj_diamond_custom_banners';
+export const DIAMOND_CARD_ASSETS_COLL = 'dtoj_diamond_card_assets';
 
 const DIAMOND_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN
     | PERM.PERM_MANAGE_GROUP
@@ -147,6 +148,7 @@ export interface DiamondAccountDoc {
     equippedFrameId: string;
     equippedTitleId: string;
     equippedBannerId?: string;
+    equippedCardId?: string;
     dailyPlayDate: string;
     dailyPlayCount: number;
     seasonHistory: SeasonHistoryEntry[];
@@ -313,6 +315,22 @@ export interface DiamondCustomBannerDoc {
     updatedAt: Date;
 }
 
+export interface DiamondCardAssetDoc {
+    _id: string;
+    domainId: string;
+    cardId: string;
+    hasImage: boolean;
+    imageCleared?: boolean;
+    imageDataUrl?: string;
+    imageMime?: string;
+    imageExt?: string;
+    hasThumb?: boolean;
+    thumbDataUrl?: string;
+    thumbMime?: string;
+    thumbExt?: string;
+    updatedAt: Date;
+}
+
 declare module 'hydrooj' {
     interface Collections {
         dtoj_diamond_account: DiamondAccountDoc;
@@ -323,6 +341,7 @@ declare module 'hydrooj' {
         dtoj_diamond_game_sessions: DiamondGameSessionDoc;
         dtoj_diamond_config: DiamondConfigDoc;
         dtoj_diamond_custom_banners: DiamondCustomBannerDoc;
+        dtoj_diamond_card_assets: DiamondCardAssetDoc;
     }
 }
 
@@ -344,6 +363,7 @@ export async function ensureDiamondIndexes(): Promise<void> {
             db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ domainId: 1, uid: 1, gameId: 1, status: 1 }),
             db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
             db.collection(DIAMOND_CUSTOM_BANNERS_COLL).createIndex({ domainId: 1, updatedAt: -1 }),
+            db.collection(DIAMOND_CARD_ASSETS_COLL).createIndex({ domainId: 1, updatedAt: -1 }),
         ]).then(() => migrateLegacyDiamondConfigs()).catch((err) => {
             indexesPromise = null;
             throw err;
@@ -861,6 +881,7 @@ export async function getOrCreateAccount(
         equippedFrameId: '',
         equippedTitleId: '',
         equippedBannerId: '',
+        equippedCardId: '',
         dailyPlayDate: today,
         dailyPlayCount: 0,
         seasonHistory: [],
@@ -1290,10 +1311,17 @@ export async function listUserInventory(domainId: string, uid: number): Promise<
 export async function equipUserCosmetic(
     domainId: string,
     uid: number,
-    kind: 'frame' | 'title',
+    kind: 'frame' | 'title' | 'card',
     itemId: string,
     allowAnyOwned = false,
-): Promise<{ equippedFrameId: string; equippedTitleId: string; frame: DiamondFrameItem | null; title: DiamondTitleItem | null }> {
+): Promise<{
+    equippedFrameId: string;
+    equippedTitleId: string;
+    equippedCardId: string;
+    frame: DiamondFrameItem | null;
+    title: DiamondTitleItem | null;
+    card: DiamondCardItem | null;
+}> {
     await ensureDiamondIndexes();
     const account = await getOrCreateAccount(domainId, uid);
     const cleanId = String(itemId || '').trim();
@@ -1301,6 +1329,9 @@ export async function equipUserCosmetic(
         const item = getCatalogItemById(cleanId);
         if (!item || item.kind !== kind) {
             throw new Error('invalid_cosmetic');
+        }
+        if (kind === 'card' && item.rarity !== 'SR' && item.rarity !== 'SSR') {
+            throw new Error('card_rarity_too_low');
         }
         if (!allowAnyOwned) {
             const owned = await db.collection(DIAMOND_INVENTORY_COLL).findOne({
@@ -1312,7 +1343,7 @@ export async function equipUserCosmetic(
         }
     }
 
-    const field = kind === 'frame' ? 'equippedFrameId' : 'equippedTitleId';
+    const field = kind === 'frame' ? 'equippedFrameId' : (kind === 'title' ? 'equippedTitleId' : 'equippedCardId');
     const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
         { _id: account._id },
         { $set: { [field]: cleanId, updatedAt: new Date() } },
@@ -1320,11 +1351,16 @@ export async function equipUserCosmetic(
     );
     const equippedFrameId = updated?.equippedFrameId ?? (kind === 'frame' ? cleanId : account.equippedFrameId);
     const equippedTitleId = updated?.equippedTitleId ?? (kind === 'title' ? cleanId : account.equippedTitleId);
+    const equippedCardId = updated?.equippedCardId ?? (kind === 'card' ? cleanId : (account.equippedCardId || ''));
+    const cardRaw = getCardById(equippedCardId);
+    const cardUrlMap = cardRaw ? await listCardImageUrlsForDomain(domainId) : null;
     return {
         equippedFrameId,
         equippedTitleId,
+        equippedCardId,
         frame: getFrameById(equippedFrameId),
         title: getTitleById(equippedTitleId),
+        card: cardRaw && cardUrlMap ? resolveCardWithImages(cardRaw, cardUrlMap) : cardRaw,
     };
 }
 
@@ -1635,6 +1671,250 @@ export async function readBannerAssetBuffer(
     } catch {
         return null;
     }
+}
+
+export const CARD_ASSETS_DIR = path.join(__dirname, 'assets', 'cards');
+const cardAssetMemCache = new Map<string, { buf: Buffer; mime: string; etag: string }>();
+const CARD_ASSET_CACHE_MAX = 64;
+let cardFileCache: { expiresAt: number; map: Map<string, { file: string; mtimeMs: number }> } = {
+    expiresAt: 0,
+    map: new Map(),
+};
+
+function cardDocId(domainId: string, cardId: string): string {
+    return `${domainId}:${cardId}`;
+}
+
+function setCardAssetMemCache(key: string, entry: { buf: Buffer; mime: string; etag: string }): void {
+    if (cardAssetMemCache.has(key)) cardAssetMemCache.delete(key);
+    cardAssetMemCache.set(key, entry);
+    if (cardAssetMemCache.size > CARD_ASSET_CACHE_MAX) {
+        const oldestKey = cardAssetMemCache.keys().next().value;
+        if (oldestKey) cardAssetMemCache.delete(oldestKey);
+    }
+}
+
+export function invalidateCardAssetCache(domainId?: string, cardId?: string): void {
+    cardFileCache.expiresAt = 0;
+    if (!domainId || !cardId) {
+        cardAssetMemCache.clear();
+        return;
+    }
+    const prefix = `${domainId}:${cardId}:`;
+    for (const key of cardAssetMemCache.keys()) {
+        if (key.startsWith(prefix)) cardAssetMemCache.delete(key);
+    }
+}
+
+function getLocalCardFileMap(): Map<string, { file: string; mtimeMs: number }> {
+    const now = Date.now();
+    if (now < cardFileCache.expiresAt) return cardFileCache.map;
+    const map = new Map<string, { file: string; mtimeMs: number }>();
+    try {
+        if (fs.existsSync(CARD_ASSETS_DIR)) {
+            for (const entry of fs.readdirSync(CARD_ASSETS_DIR)) {
+                const ext = path.extname(entry).toLowerCase();
+                if (!BANNER_IMG_EXTS.includes(ext)) continue;
+                const id = entry.slice(0, -ext.length);
+                if (!id || map.has(id)) continue;
+                try {
+                    const st = fs.statSync(path.join(CARD_ASSETS_DIR, entry));
+                    if (st.isFile() && st.size > 0) map.set(id, { file: entry, mtimeMs: st.mtimeMs });
+                } catch { /* ignore */ }
+            }
+        }
+    } catch { /* ignore */ }
+    cardFileCache = { expiresAt: now + 15000, map };
+    return map;
+}
+
+function buildCardAssetUrl(domainId: string, filename: string, versionMs?: number, isThumb = false): string {
+    const prefix = domainId && domainId !== 'system' ? `/d/${encodeURIComponent(domainId)}` : '';
+    const params: string[] = [];
+    if (versionMs) params.push(`v=${Math.floor(versionMs)}`);
+    if (isThumb) params.push('thumb=1');
+    const qs = params.length ? `?${params.join('&')}` : '';
+    return `${prefix}/diamond/card-asset/${encodeURIComponent(filename)}${qs}`;
+}
+
+export async function listCardImageUrlsForDomain(
+    domainId: string,
+): Promise<Map<string, { imageUrl: string; thumbUrl: string }>> {
+    await ensureDiamondIndexes();
+    const docs = await db.collection(DIAMOND_CARD_ASSETS_COLL)
+        .find({ domainId })
+        .project<DiamondCardAssetDoc>({ imageDataUrl: 0, thumbDataUrl: 0 })
+        .toArray();
+    const docMap = new Map(docs.map((d) => [d.cardId, d]));
+    const fileMap = getLocalCardFileMap();
+    const urlMap = new Map<string, { imageUrl: string; thumbUrl: string }>();
+    for (const card of DIAMOND_CARDS) {
+        const doc = docMap.get(card.id);
+        if (doc?.hasImage && doc.imageExt) {
+            const verMs = doc.updatedAt ? new Date(doc.updatedAt).getTime() : 0;
+            const imageUrl = buildCardAssetUrl(domainId, `${card.id}${doc.imageExt}`, verMs);
+            const thumbUrl = doc.hasThumb
+                ? buildCardAssetUrl(domainId, `${card.id}${doc.imageExt}`, verMs, true)
+                : imageUrl;
+            urlMap.set(card.id, { imageUrl, thumbUrl });
+        } else if (!doc?.imageCleared) {
+            const local = fileMap.get(card.id);
+            if (local) {
+                const imageUrl = buildCardAssetUrl(domainId, local.file, local.mtimeMs);
+                urlMap.set(card.id, { imageUrl, thumbUrl: imageUrl });
+            }
+        }
+    }
+    return urlMap;
+}
+
+export function resolveCardWithImages(
+    card: DiamondCardItem,
+    urlMap: Map<string, { imageUrl: string; thumbUrl: string }>,
+): DiamondCardItem {
+    const urls = urlMap.get(card.id);
+    if (!urls) return card;
+    return { ...card, imageUrl: urls.imageUrl, thumbUrl: urls.thumbUrl };
+}
+
+export async function readCardAssetBuffer(
+    domainId: string,
+    filename: string,
+    isThumb = false,
+): Promise<{ buf: Buffer; mime: string; etag: string } | null> {
+    const clean = String(filename || '').trim();
+    const match = /^([a-z0-9_-]+)(\.(?:webp|jpg|jpeg|png))$/i.exec(clean);
+    if (!match) return null;
+    const cardId = match[1];
+    const ext = match[2].toLowerCase();
+    const cacheKey = `${domainId}:${cardId}:${isThumb ? 'thumb' : 'full'}`;
+    const cached = cardAssetMemCache.get(cacheKey);
+    if (cached) {
+        cardAssetMemCache.delete(cacheKey);
+        cardAssetMemCache.set(cacheKey, cached);
+        return cached;
+    }
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_CARD_ASSETS_COLL).findOne(
+        { _id: cardDocId(domainId, cardId) },
+        { projection: { imageDataUrl: 1, imageMime: 1, hasImage: 1, thumbDataUrl: 1, thumbMime: 1, hasThumb: 1 } },
+    );
+    if (isThumb && doc?.hasThumb && doc.thumbDataUrl) {
+        try {
+            const parsed = parseBannerDataUrl(doc.thumbDataUrl);
+            const entry = { buf: parsed.buf, mime: doc.thumbMime || parsed.mime, etag: computeBannerEtag(parsed.buf) };
+            setCardAssetMemCache(cacheKey, entry);
+            return entry;
+        } catch { /* fallback */ }
+    }
+    if (doc?.hasImage && doc.imageDataUrl) {
+        try {
+            const parsed = parseBannerDataUrl(doc.imageDataUrl);
+            const entry = { buf: parsed.buf, mime: doc.imageMime || parsed.mime, etag: computeBannerEtag(parsed.buf) };
+            setCardAssetMemCache(cacheKey, entry);
+            return entry;
+        } catch { /* fallback */ }
+    }
+    const fullPath = path.join(CARD_ASSETS_DIR, clean);
+    if (!fullPath.startsWith(CARD_ASSETS_DIR) || !fs.existsSync(fullPath)) return null;
+    try {
+        const buf = fs.readFileSync(fullPath);
+        const entry = {
+            buf,
+            mime: BANNER_MIME_BY_EXT[ext] || 'application/octet-stream',
+            etag: computeBannerEtag(buf),
+        };
+        setCardAssetMemCache(cacheKey, entry);
+        return entry;
+    } catch {
+        return null;
+    }
+}
+
+export async function saveLocalCardImage(
+    domainId: string,
+    cardId: string,
+    dataUrl: string,
+    thumbDataUrl?: string,
+): Promise<{ cardId: string; imageUrl: string; thumbUrl: string }> {
+    await ensureDiamondIndexes();
+    const card = getCardById(cardId);
+    if (!card) throw new Error('invalid_card');
+    const parsed = parseBannerDataUrl(dataUrl);
+    let parsedThumb: { mime: string; ext: string; buf: Buffer; cleanDataUrl: string } | null = null;
+    if (thumbDataUrl && typeof thumbDataUrl === 'string' && thumbDataUrl.startsWith('data:image/')) {
+        try { parsedThumb = parseBannerDataUrl(thumbDataUrl); } catch { parsedThumb = null; }
+    }
+    const now = new Date();
+    await db.collection(DIAMOND_CARD_ASSETS_COLL).updateOne(
+        { _id: cardDocId(domainId, card.id) },
+        {
+            $set: {
+                domainId,
+                cardId: card.id,
+                hasImage: true,
+                imageCleared: false,
+                imageDataUrl: parsed.cleanDataUrl,
+                imageMime: parsed.mime,
+                imageExt: parsed.ext,
+                hasThumb: Boolean(parsedThumb),
+                thumbDataUrl: parsedThumb ? parsedThumb.cleanDataUrl : '',
+                thumbMime: parsedThumb ? parsedThumb.mime : '',
+                thumbExt: parsedThumb ? parsedThumb.ext : '',
+                updatedAt: now,
+            },
+        },
+        { upsert: true },
+    );
+    try {
+        fs.mkdirSync(CARD_ASSETS_DIR, { recursive: true });
+        for (const oldExt of BANNER_IMG_EXTS) {
+            const oldPath = path.join(CARD_ASSETS_DIR, `${card.id}${oldExt}`);
+            if (oldPath.startsWith(CARD_ASSETS_DIR) && fs.existsSync(oldPath)) {
+                try { fs.unlinkSync(oldPath); } catch { /* ignore */ }
+            }
+        }
+        fs.writeFileSync(path.join(CARD_ASSETS_DIR, `${card.id}${parsed.ext}`), parsed.buf);
+    } catch { /* ignore */ }
+    invalidateCardAssetCache(domainId, card.id);
+    const verMs = now.getTime();
+    const imageUrl = buildCardAssetUrl(domainId, `${card.id}${parsed.ext}`, verMs);
+    const thumbUrl = parsedThumb ? buildCardAssetUrl(domainId, `${card.id}${parsed.ext}`, verMs, true) : imageUrl;
+    return { cardId: card.id, imageUrl, thumbUrl };
+}
+
+export async function deleteLocalCardImage(domainId: string, cardId: string): Promise<boolean> {
+    await ensureDiamondIndexes();
+    const card = getCardById(cardId);
+    if (!card) throw new Error('invalid_card');
+    await db.collection(DIAMOND_CARD_ASSETS_COLL).updateOne(
+        { _id: cardDocId(domainId, card.id) },
+        {
+            $set: {
+                domainId,
+                cardId: card.id,
+                hasImage: false,
+                imageCleared: true,
+                imageDataUrl: '',
+                imageMime: '',
+                imageExt: '',
+                hasThumb: false,
+                thumbDataUrl: '',
+                thumbMime: '',
+                thumbExt: '',
+                updatedAt: new Date(),
+            },
+        },
+        { upsert: true },
+    );
+    for (const ext of BANNER_IMG_EXTS) {
+        const filePath = path.join(CARD_ASSETS_DIR, `${card.id}${ext}`);
+        if (filePath.startsWith(CARD_ASSETS_DIR) && fs.existsSync(filePath)) {
+            try { fs.unlinkSync(filePath); } catch { /* ignore */ }
+        }
+    }
+    invalidateCardAssetCache(domainId, card.id);
+    return true;
 }
 
 export async function listAllBannersForDomain(
@@ -3637,9 +3917,11 @@ export interface UserDiamondSummary {
     equippedFrameId: string;
     equippedTitleId: string;
     equippedBannerId: string;
+    equippedCardId: string;
     equippedFrame: DiamondFrameItem | null;
     equippedTitle: DiamondTitleItem | null;
     equippedBanner: DiamondBannerItem | null;
+    equippedCard: DiamondCardItem | null;
     boxPityCounter: number;
     pityThreshold: number;
     pityRemaining: number;
@@ -3670,12 +3952,13 @@ export async function getUserDiamondSummary(
     now: Date = new Date(),
 ): Promise<UserDiamondSummary> {
     await ensureDiamondIndexes();
-    const [account, config, inventory, groups, domainBanners] = await Promise.all([
+    const [account, config, inventory, groups, domainBanners, cardUrlMap] = await Promise.all([
         getOrCreateAccount(domainId, uid, now),
         loadDiamondConfig(domainId),
         listUserInventory(domainId, uid),
         getUserGroupNames(domainId, uid).catch(() => [] as string[]),
         listAllBannersForDomain(domainId),
+        listCardImageUrlsForDomain(domainId),
     ]);
 
     const tier = getTierByPoints(account.seasonPoints);
@@ -3753,9 +4036,11 @@ export async function getUserDiamondSummary(
         equippedFrameId: account.equippedFrameId || '',
         equippedTitleId: account.equippedTitleId || '',
         equippedBannerId: account.equippedBannerId || '',
+        equippedCardId: account.equippedCardId || '',
         equippedFrame: getFrameById(account.equippedFrameId),
         equippedTitle: getTitleById(account.equippedTitleId),
         equippedBanner,
+        equippedCard: (() => { const c = getCardById(account.equippedCardId); return c ? resolveCardWithImages(c, cardUrlMap) : null; })(),
         boxPityCounter,
         pityThreshold,
         pityRemaining: Math.max(1, pityThreshold - boxPityCounter),
@@ -3798,10 +4083,11 @@ export interface UserDiamondBadge {
     frame: DiamondFrameItem | null;
     title: DiamondTitleItem | null;
     banner: DiamondBannerItem | null;
+    card: DiamondCardItem | null;
 }
 
 /**
- * 批量读取多用户紫钻段位徽章、穿戴头像框、个性称号与主页壁纸（一次 MongoDB $in 查询，杜绝 N+1）。
+ * 批量读取多用户紫钻段位徽章、穿戴头像框、个性称号、主页壁纸与本命闪卡（一次 MongoDB $in 查询，杜绝 N+1）。
  */
 export async function getUserDiamondBadgesBatch(
     domainId: string,
@@ -3812,12 +4098,12 @@ export async function getUserDiamondBadgesBatch(
     const cleanUids = [...new Set(uids.map((u) => Number(u)).filter((u) => Number.isInteger(u) && u > 0))];
     if (!cleanUids.length) return {};
 
-    const [docs, domainBanners] = await Promise.all([
+    const [docs, domainBanners, cardUrlMap] = await Promise.all([
         db.collection(DIAMOND_ACCOUNT_COLL)
             .find({ domainId, uid: { $in: cleanUids } })
             .project<Pick<
                 DiamondAccountDoc,
-                'uid' | 'seasonKey' | 'seasonPoints' | 'kingMarks' | 'equippedFrameId' | 'equippedTitleId' | 'equippedBannerId'
+                'uid' | 'seasonKey' | 'seasonPoints' | 'kingMarks' | 'equippedFrameId' | 'equippedTitleId' | 'equippedBannerId' | 'equippedCardId'
             >>({
                 uid: 1,
                 seasonKey: 1,
@@ -3826,9 +4112,11 @@ export async function getUserDiamondBadgesBatch(
                 equippedFrameId: 1,
                 equippedTitleId: 1,
                 equippedBannerId: 1,
+                equippedCardId: 1,
             })
             .toArray(),
         listAllBannersForDomain(domainId),
+        listCardImageUrlsForDomain(domainId),
     ]);
     const bannerMap = new Map(domainBanners.map((b) => [b.id, b]));
 
@@ -3848,6 +4136,7 @@ export async function getUserDiamondBadgesBatch(
         }
         const tier = getTierByPoints(effectivePoints);
         const bResolved = doc.equippedBannerId ? (bannerMap.get(doc.equippedBannerId) || null) : null;
+        const cRaw = getCardById(doc.equippedCardId);
         result[doc.uid] = {
             uid: doc.uid,
             tierId: tier.tierId,
@@ -3862,6 +4151,7 @@ export async function getUserDiamondBadgesBatch(
             frame: getFrameById(doc.equippedFrameId),
             title: getTitleById(doc.equippedTitleId),
             banner: bResolved && bResolved.imageUrl ? bResolved : null,
+            card: cRaw ? resolveCardWithImages(cRaw, cardUrlMap) : null,
         };
     }
 

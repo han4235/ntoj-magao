@@ -5,7 +5,8 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import {
-    assertSubjectTrackAccess, DtojDataHandler, DtojPageHandler, suggestArtworkReview,
+    assertSubjectTrackAccess, DtojDataHandler, DtojPageHandler,
+    notifyArtworkSubmittedToTeachers, suggestArtworkReview,
 } from 'dtoj-ui';
 import {
     AccessDeniedError, Context, db, MessageModel, NotFoundError, ObjectId, param, query,
@@ -2157,6 +2158,17 @@ class ScratchProblemSaveHandler extends DtojPageHandler {
         }
         /* eslint-enable no-await-in-loop */
         if (!submission) throw new ValidationError('file', null, '作品保存冲突过多，请重新保存。');
+        if (submission.status === 'submitted') {
+            await notifyArtworkSubmittedToTeachers(this, {
+                domainId,
+                studentUid: this.user._id,
+                kind: 'scratch',
+                pid: pdoc.docId,
+                problemTitle: pdoc.title || `P${pdoc.docId}`,
+                courseTitle: 'Scratch 作品题',
+                pagePath: this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid: submission._id }),
+            });
+        }
         this.response.body = { ok: true, id: submission._id.toHexString(), version: submission.version, status: submission.status };
     }
 }
@@ -2334,6 +2346,18 @@ class ScratchSaveHandler extends DtojPageHandler {
         if (action === 'submit') {
             await supersedeOlderSubmissions(domainId, tid, lessonId, this.user._id, submission.version);
             await saveProgress(domainId, tid, lessonId, this.user._id, false);
+            await notifyArtworkSubmittedToTeachers(this, {
+                domainId,
+                studentUid: this.user._id,
+                kind: 'scratch',
+                pid: 0,
+                refKey: lessonId.toHexString(),
+                problemTitle: lesson.title || 'Scratch 课程作品',
+                courseTitle: tdoc.title || 'Scratch 课程',
+                courseIsLesson: true,
+                pagePath: this.url('dtoj_scratch_review_item', { tid, lessonId, sid: submission._id }),
+                extraTeacherUids: tdoc.owner ? [tdoc.owner] : [],
+            });
         }
         this.response.body = {
             ok: true, id: submission._id.toHexString(), version: submission.version,

@@ -41,7 +41,8 @@ import { applyJoycodeRp } from './joycodeRp';
 import { applyJoycodeSso } from './joycodeSso';
 import { officialExamBadges } from '../dtoj-training/data';
 import { SCRATCH_PROJECT_MAX_BYTES, scratchArtworkBlocks, ScratchProjectValidationError } from '../dtoj-training/scratchProject';
-import { notifyGroupSubmission } from './groupActivity';
+import { notifyArtworkSubmittedToTeachers, notifyGroupSubmission } from './groupActivity';
+import { awardFirstAcDiamond } from '../dtoj-diamond/store';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObjective';
 import {
@@ -50,6 +51,7 @@ import {
     isPythonArtworkProblem,
 } from './turtleArtwork';
 export { suggestArtworkReview };
+export { notifyArtworkSubmittedToTeachers };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
 export {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, requestHomeworkAiFeedback, truncateUtf8,
@@ -2072,6 +2074,9 @@ class DtojClassroomArtworkHandler extends DtojDataHandler {
         const text = feedback.trim();
         if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS || (outcome === 'revise' && !text)) throw new ValidationError('feedback');
         await reviewTurtleArtwork(domainId, sid, this.user._id, outcome, text);
+        if (outcome === 'accepted') {
+            await onPythonArtworkApproved(this, domainId, uid, pid, sid);
+        }
         this.response.redirect = this.url('dtoj_classroom_grade', { id, query: { uid }, anchor: `problem-${pid}` });
     }
 }
@@ -2586,6 +2591,32 @@ class DtojTurtleArtworkSubmitHandler extends DtojDataHandler {
                     tdoc, this.user._id, pid, submission.version, pagePath,
                 );
                 notifyHomeworkTeachersWechat(this, tdoc, pid, pagePath);
+            } else if (contextType === 'classroom' && contextId) {
+                const lesson = await db.collection(LESSON_COLL).findOne({ _id: contextId, domainId }).catch(() => null as any);
+                const pagePath = `${this.url('dtoj_classroom_grade', { id: contextId })}?uid=${this.user._id}#problem-${pid}`;
+                await notifyArtworkSubmittedToTeachers(this, {
+                    domainId,
+                    studentUid: this.user._id,
+                    kind: 'python',
+                    pid,
+                    problemTitle: pdoc.title || `P${pid}`,
+                    courseTitle: lesson?.title || '课堂练习',
+                    courseIsLesson: true,
+                    pagePath,
+                    extraTeacherUids: lesson?.owner ? [lesson.owner] : [],
+                    assign: Array.isArray(lesson?.assign) ? lesson.assign : undefined,
+                });
+            } else {
+                const pagePath = this.url('turtle_artwork_record', { pid, sid: submission._id });
+                await notifyArtworkSubmittedToTeachers(this, {
+                    domainId,
+                    studentUid: this.user._id,
+                    kind: 'python',
+                    pid,
+                    problemTitle: pdoc.title || `P${pid}`,
+                    courseTitle: contextType === 'training' ? 'Python 课程作品' : 'Python 作品题',
+                    pagePath,
+                });
             }
             this.response.body = {
                 ok: true,
@@ -2640,6 +2671,62 @@ class DtojHomeworkArtworkAiHandler extends DtojDataHandler {
     }
 }
 
+async function onPythonArtworkApproved(
+    handler: Handler,
+    domainId: string,
+    uid: number,
+    pid: number,
+    sid: ObjectId,
+) {
+    if (!Number.isSafeInteger(uid) || uid <= 0 || !Number.isSafeInteger(pid) || pid <= 0) return;
+    try {
+        await handler.ctx.parallel('problem/rp-recalc' as any, domainId, uid);
+    } catch {
+        // RP 实时重算异常绝不阻塞原作品审核主流程
+    }
+    try {
+        const pdoc = await ProblemModel.get(domainId, pid);
+        if (!pdoc) return;
+        const diamondRes = await awardFirstAcDiamond({
+            domainId,
+            uid,
+            pid: pdoc.docId,
+            source: 'code',
+            rid: sid,
+            pdoc,
+        });
+        if (diamondRes.awarded && diamondRes.drop) {
+            const d = diamondRes.drop;
+            const diamondUrl = domainId === 'system'
+                ? '/diamond'
+                : `/d/${encodeURIComponent(domainId)}/diamond`;
+            const critText = d.isCrit ? '（触发双倍幸运暴击！）' : '';
+            const promoText = d.promotedTo
+                ? `，并晋级「${d.promotedTo.tierName}」（晋级礼盒 +${d.promotedTo.bonus} 紫钻，${d.promotedTo.unlockLabel}）`
+                : '';
+            const content = JSON.stringify({
+                message: '你的 Python 作品「{0}」已审核通过！首次通关掉落 +{1} 紫钻{2}{3}，当前可用紫钻 {4}，快去紫钻升级之路看看吧！',
+                params: [
+                    String(pdoc.title || `P${pdoc.docId}`),
+                    String(d.amount),
+                    critText,
+                    promoText,
+                    String(d.balanceAfter),
+                ],
+                url: diamondUrl,
+            });
+            await MessageModel.send(
+                1,
+                uid,
+                content,
+                MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+            );
+        }
+    } catch {
+        // 紫钻掉落与站内消息通知异常绝不阻塞原作品审核主流程
+    }
+}
+
 class DtojHomeworkArtworkReviewHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('sid', Types.ObjectId)
@@ -2660,6 +2747,9 @@ class DtojHomeworkArtworkReviewHandler extends DtojDataHandler {
         if (outcome === 'revise' && !text) throw new ValidationError('feedback', null, '要求订正时请填写修改意见。');
         const changed = submission.outcome !== outcome || submission.feedback !== text;
         await reviewTurtleArtwork(domainId, sid, this.user._id, outcome as 'accepted' | 'revise', text);
+        if (outcome === 'accepted') {
+            await onPythonArtworkApproved(this, domainId, uid, pid, sid);
+        }
         if (changed) {
             await notifyHomeworkReviewed(tdoc, this.user._id, uid, `${this.url('homework_detail', { tid })}#problem-${pid}`);
         }

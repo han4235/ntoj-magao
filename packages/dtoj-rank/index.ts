@@ -133,7 +133,7 @@ async function computeHistoricalProblemRp(
     const oid30End = ObjectId.createFromTime(Math.floor(cutoff30Ms / 1000) + 1);
     const cutoff7Date = new Date(cutoff7Ms);
     const cutoff30Date = new Date(cutoff30Ms);
-    const [rows, scratchRows, statusRows] = await Promise.all([
+    const [rows, scratchRows, pythonArtworkRows, statusRows] = await Promise.all([
         RecordModel.coll.aggregate<{
             _id: { uid: number; pid: number };
             score7: number;
@@ -165,6 +165,25 @@ async function computeHistoricalProblemRp(
                 _id: { uid: '$uid', pid: '$pid' },
                 has7: { $max: 1 },
                 has30: { $max: { $cond: [{ $lt: ['$reviewedAt', cutoff30Date] }, 1, 0] } },
+            } },
+        ]).toArray(),
+        db.collection('dtoj_turtle_artwork').aggregate<{
+            _id: { uid: number; pid: number };
+            has7: number;
+            has30: number;
+        }>([
+            { $match: {
+                domainId,
+                outcome: 'accepted',
+                $or: [
+                    { reviewedAt: { $lt: cutoff7Date } },
+                    { reviewedAt: { $exists: false }, updatedAt: { $lt: cutoff7Date } },
+                ],
+            } },
+            { $group: {
+                _id: { uid: '$uid', pid: '$pid' },
+                has7: { $max: 1 },
+                has30: { $max: { $cond: [{ $lt: [{ $ifNull: ['$reviewedAt', '$updatedAt'] }, cutoff30Date] }, 1, 0] } },
             } },
         ]).toArray(),
         ProblemModel.getMultiStatus(domainId, {
@@ -212,7 +231,7 @@ async function computeHistoricalProblemRp(
         if (s7 > 0) setHistScore(scores7, uid, row._id.pid, calcProblemEntryRaw(pdoc, s7), isLowTier);
         if (s30 > 0) setHistScore(scores30, uid, row._id.pid, calcProblemEntryRaw(pdoc, s30), isLowTier);
     }
-    for (const row of scratchRows) {
+    for (const row of [...scratchRows, ...pythonArtworkRows]) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid) continue;

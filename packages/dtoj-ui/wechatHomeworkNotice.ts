@@ -107,6 +107,7 @@ export function scheduleWechatHomeworkSubmitted(handler: NoticeHandler, input: {
     studentUid: number;
     teacherUid: number;
     pid: number;
+    problemTitle?: string;
     courseTitle: string;
     courseIsLesson?: boolean;
     className?: string;
@@ -123,12 +124,14 @@ export function scheduleWechatHomeworkSubmitted(handler: NoticeHandler, input: {
                 }
                 if (!className) className = classFromTitle(input.courseTitle);
             }
-            let problemTitle = '';
-            try {
-                const pdoc = await ProblemModel.get(input.domainId, input.pid);
-                problemTitle = pdoc?.title || '';
-            } catch {
-                problemTitle = '';
+            let problemTitle = (input.problemTitle || '').trim();
+            if (!problemTitle && input.pid > 0) {
+                try {
+                    const pdoc = await ProblemModel.get(input.domainId, input.pid);
+                    problemTitle = pdoc?.title || '';
+                } catch {
+                    problemTitle = '';
+                }
             }
             const users = await UserModel.getListForRender(
                 input.domainId, [input.studentUid], ['displayName'],

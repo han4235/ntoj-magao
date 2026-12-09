@@ -1053,12 +1053,6 @@
         </div>
       </a>
       <div class="study-hero-card__names">
-        <div class="study-hero-card__title-row">
-          <h1 class="study-hero-card__title"><a class="study-hero-card__title-link" href="{{ url('user_detail', uid=_p.uid) }}" title="前往个人主页">{{ _p.displayName or _p.uname }}</a></h1>
-          {% if _p.displayName and _p.uname and _p.displayName != _p.uname %}
-          <span class="study-hero-card__subname">@{{ _p.uname }}</span>
-          {% endif %}
-        </div>
         {% if _pBadge or _pTitle or _pKing %}
         <div class="study-hero-card__badges">
           {% if _pBadge %}

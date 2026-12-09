@@ -1157,6 +1157,16 @@
     width: min(calc(100% - 30px), 1170px);
     margin: 0 auto 14px;
     box-sizing: border-box;
+    max-height: 120px;
+    opacity: 1;
+    transition: opacity 0.35s ease, max-height 0.35s ease, margin-bottom 0.35s ease;
+    overflow: hidden;
+  }
+  .dtoj-bonus-bar-wrap.is-hiding {
+    opacity: 0;
+    max-height: 0;
+    margin-bottom: 0;
+    pointer-events: none;
   }
   .dtoj-bonus-bar {
     display: flex;
@@ -1468,6 +1478,7 @@
     }
 
     var bonusTimerId = null;
+    var bonusAutoHideId = null;
     function formatRemain(ms) {
       var sec = Math.max(0, Math.floor(ms / 1000));
       var d = Math.floor(sec / 86400);
@@ -1505,7 +1516,7 @@
       h3.textContent = ev.title || '节日双倍狂欢';
       var sub = document.createElement('p');
       sub.className = 'dtoj-bonus-modal__sub';
-      sub.textContent = ev.subtitle || '活动期间首 AC 紫钻掉落翻倍、幸运暴击率同步飙升，快来刷题冲段位！';
+      sub.textContent = ev.subtitle || '活动期间首 AC 紫钻掉落翻倍、幸运暴击率同步飙升（段位分按日常速度稳定增长）！';
       hero.appendChild(tag);
       hero.appendChild(h3);
       hero.appendChild(sub);
@@ -1567,10 +1578,13 @@
       mask.appendChild(modal);
       document.body.appendChild(mask);
     }
-    function paintBonusEvent(ev) {
+    function paintBonusEvent(ev, loggedIn) {
       var oldWrap = document.getElementById('dtoj-bonus-bar-wrap');
       if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
-      if (!ev || !ev.visibleInNav || !ev.id) {
+      if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
+      var pageName = (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.page) || '';
+      var onStudyPage = pageName.indexOf('dtoj_study') === 0 || /^(\/d\/[^/]+)?\/study(\/|$)/.test(location.pathname);
+      if (!loggedIn || !onStudyPage || !ev || !ev.visibleInNav || !ev.id) {
         if (oldWrap) oldWrap.remove();
         return;
       }
@@ -1606,6 +1620,14 @@
           left.appendChild(title);
           left.appendChild(meta);
 
+          var dismissBar = function () {
+            try { sessionStorage.setItem('dtoj_bonus_bar_dismissed_' + ev.id, '1'); } catch (err) {}
+            if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
+            if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
+            wrap.classList.add('is-hiding');
+            setTimeout(function () { if (wrap.parentNode) wrap.remove(); }, 360);
+          };
+
           var right = document.createElement('div');
           right.className = 'dtoj-bonus-bar__right';
           var timer = document.createElement('span');
@@ -1617,9 +1639,7 @@
           closeBtn.textContent = '×';
           closeBtn.addEventListener('click', function (e) {
             e.stopPropagation();
-            try { sessionStorage.setItem('dtoj_bonus_bar_dismissed_' + ev.id, '1'); } catch (err) {}
-            if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
-            wrap.remove();
+            dismissBar();
           });
           right.appendChild(timer);
           right.appendChild(closeBtn);
@@ -1641,8 +1661,7 @@
             } else {
               var remEnd = ev.endAtMs - now;
               if (remEnd <= 0) {
-                if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
-                wrap.remove();
+                dismissBar();
                 return;
               }
               if (remEnd <= 3 * 3600 * 1000 && !bar.classList.contains('is-urgent')) {
@@ -1654,6 +1673,7 @@
           };
           tick();
           bonusTimerId = setInterval(tick, 1000);
+          bonusAutoHideId = setTimeout(dismissBar, 15000);
         }
       }
       if (ev.phase === 'active') {
@@ -1668,7 +1688,7 @@
     }
 
     function paint(data) {
-      paintBonusEvent(data && data.bonusEvent ? data.bonusEvent : null);
+      paintBonusEvent(data && data.bonusEvent ? data.bonusEvent : null, Boolean(data && data.loggedIn));
       if (!data || !data.loggedIn) {
         numEl.textContent = '紫钻';
         pill.setAttribute('title', '紫钻升级之路 · 登录开启刷题掉钻');

@@ -267,6 +267,8 @@
   }
   .study-layout.is-collapsed .study-sidebar {
     padding: 12px 8px;
+    overflow: visible;
+    z-index: 20;
   }
   .study-layout.is-collapsed .study-sidebar__head {
     flex-direction: column;
@@ -275,8 +277,13 @@
     padding: 2px 0 10px;
   }
   .study-layout.is-collapsed .study-sidebar__profile {
+    position: relative;
+    width: 100%;
     justify-content: center;
     flex: 0 0 auto;
+  }
+  .study-layout.is-collapsed .study-sidebar__toggle {
+    position: relative;
   }
   .study-layout.is-collapsed .study-sidebar__profile-meta,
   .study-layout.is-collapsed .study-nav__text,
@@ -318,6 +325,47 @@
   }
   .study-layout.is-collapsed .study-nav__divider {
     margin: 8px 6px;
+  }
+  @media (min-width: 961px) {
+    .study-layout.is-collapsed .study-sidebar [data-tip]::before,
+    .study-layout.is-collapsed .study-sidebar [data-tip]::after {
+      position: absolute;
+      top: 50%;
+      pointer-events: none;
+      opacity: 0;
+      visibility: hidden;
+      z-index: 80;
+      transition: opacity 0.08s ease 0.03s, transform 0.08s ease 0.03s, visibility 0.08s ease 0.03s;
+    }
+    .study-layout.is-collapsed .study-sidebar [data-tip]::before {
+      content: "";
+      left: calc(100% + 5px);
+      border: 5px solid transparent;
+      border-right-color: #1e293b;
+      transform: translate(-4px, -50%);
+    }
+    .study-layout.is-collapsed .study-sidebar [data-tip]::after {
+      content: attr(data-tip);
+      left: calc(100% + 14px);
+      transform: translate(-4px, -50%);
+      padding: 5px 10px;
+      border-radius: 8px;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 12.5px;
+      font-weight: 600;
+      line-height: 1.35;
+      white-space: nowrap;
+      box-shadow: 0 6px 18px rgba(15, 23, 42, 0.2);
+    }
+    .study-layout.is-collapsed .study-sidebar [data-tip]:hover::before,
+    .study-layout.is-collapsed .study-sidebar [data-tip]:hover::after,
+    .study-layout.is-collapsed .study-sidebar [data-tip]:focus-visible::before,
+    .study-layout.is-collapsed .study-sidebar [data-tip]:focus-visible::after {
+      opacity: 1;
+      visibility: visible;
+      transform: translate(0, -50%);
+    }
   }
 
   .study-nav {
@@ -4029,14 +4077,16 @@
       </div>
       {% endif %}
 
-      <div class="study-layout{% if not _hasShell %} is-no-sidebar{% endif %}" id="dtoj-study-layout">
+      <div class="study-layout{% if _hasShell %} is-collapsed{% else %} is-no-sidebar{% endif %}" id="dtoj-study-layout">
         {% if _hasShell %}
         <script>
           (function () {
             try {
-              if (window.innerWidth > 960 && localStorage.getItem('dtoj_workspace_sidebar_collapsed') === '1') {
-                var el = document.getElementById('dtoj-study-layout');
-                if (el) el.classList.add('is-collapsed');
+              var el = document.getElementById('dtoj-study-layout');
+              if (!el) return;
+              var saved = localStorage.getItem('dtoj_workspace_sidebar_collapsed');
+              if (window.innerWidth <= 960 || saved === '0') {
+                el.classList.remove('is-collapsed');
               }
             } catch (e) {}
           })();
@@ -4216,10 +4266,38 @@
     var layout = document.getElementById('dtoj-study-layout');
     var btn = document.getElementById('dtoj-sidebar-toggle');
     if (!layout || !btn) return;
+    var tipTargets = layout.querySelectorAll('.study-sidebar__profile[title], #dtoj-sidebar-toggle, .study-nav__item[title]');
+    var pillTargets = layout.querySelectorAll('.study-sidebar .study-nav__pill[title]');
+    tipTargets.forEach(function (el) {
+      var tip = el.getAttribute('title');
+      if (tip) el.setAttribute('data-tip', tip);
+    });
+    pillTargets.forEach(function (el) {
+      var tip = el.getAttribute('title');
+      if (tip) el.setAttribute('data-native-title', tip);
+    });
     function syncAria() {
       var collapsed = layout.classList.contains('is-collapsed');
+      var useCustomTip = collapsed && window.innerWidth > 960;
+      var toggleTip = collapsed ? '展开左侧栏' : '收起左侧栏';
       btn.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-      btn.setAttribute('title', collapsed ? '展开左侧栏' : '收起左侧栏');
+      btn.setAttribute('data-tip', toggleTip);
+      tipTargets.forEach(function (el) {
+        if (useCustomTip) {
+          el.removeAttribute('title');
+        } else {
+          var tip = el.getAttribute('data-tip');
+          if (tip) el.setAttribute('title', tip);
+        }
+      });
+      pillTargets.forEach(function (el) {
+        if (useCustomTip) {
+          el.removeAttribute('title');
+        } else {
+          var tip = el.getAttribute('data-native-title');
+          if (tip) el.setAttribute('title', tip);
+        }
+      });
     }
     syncAria();
     btn.addEventListener('click', function () {
@@ -4229,6 +4307,11 @@
         localStorage.setItem('dtoj_workspace_sidebar_collapsed', collapsed ? '1' : '0');
       } catch (e) {}
     });
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(max-width: 960px)');
+      if (mq.addEventListener) mq.addEventListener('change', syncAria);
+      else if (mq.addListener) mq.addListener(syncAria);
+    }
   })();
 </script>
 {% endif %}

@@ -1325,6 +1325,7 @@ function customDocToBannerItem(
         description: doc.description || '管理员上传的自定义主页壁纸。',
         unlockType,
         price: unlockType === 'free' ? 0 : Math.max(0, Math.floor(Number(doc.price) || 0)),
+        ...(cat.seriesMinTier ? { seriesMinTier: cat.seriesMinTier, seriesMinTierLabel: cat.seriesMinTierLabel || getTierDef(cat.seriesMinTier).name } : {}),
         ...(minTier ? { minTier, minTierLabel } : {}),
         accentColor: doc.accentColor || '#7c3aed',
         animated: Boolean(doc.animated),
@@ -1352,6 +1353,11 @@ function applyBannerMeta(
         if (local) imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
     }
     const cat = meta?.category ? (BANNER_CATEGORIES.find((c) => c.id === meta.category) || null) : null;
+    const effectiveCat = cat || BANNER_CATEGORIES.find((c) => c.id === raw.category) || null;
+    const seriesMinTier = effectiveCat?.seriesMinTier || (!cat ? raw.seriesMinTier : undefined);
+    const seriesMinTierLabel = seriesMinTier
+        ? (effectiveCat?.seriesMinTierLabel || (!cat ? raw.seriesMinTierLabel : undefined) || getTierDef(seriesMinTier).name)
+        : undefined;
     const rarity: ItemRarity = (meta?.rarity === 'N' || meta?.rarity === 'R' || meta?.rarity === 'SR' || meta?.rarity === 'SSR')
         ? meta.rarity
         : raw.rarity;
@@ -1382,12 +1388,20 @@ function applyBannerMeta(
         isCustom: false,
         hidden: Boolean(meta?.hidden),
     };
+    if (seriesMinTier) {
+        merged.seriesMinTier = seriesMinTier;
+        merged.seriesMinTierLabel = seriesMinTierLabel;
+    } else {
+        delete merged.seriesMinTier;
+        delete merged.seriesMinTierLabel;
+    }
     if (minTier) {
         merged.minTier = minTier;
         merged.minTierLabel = minTierLabel;
     } else {
         delete merged.minTier;
         delete merged.minTierLabel;
+        delete merged.minKingStars;
     }
     return merged;
 }
@@ -1793,6 +1807,7 @@ export async function deleteLocalBannerImage(
 }
 
 export interface UserBannerView extends DiamondBannerItem {
+    seriesUnlocked: boolean;
     owned: boolean;
     unlockedByTier: boolean;
     equipped: boolean;
@@ -1800,6 +1815,37 @@ export interface UserBannerView extends DiamondBannerItem {
     hasImage: boolean;
     isCustom: boolean;
     hidden: boolean;
+}
+
+function getUserMaxKingStars(account: DiamondAccountDoc, tier: TierSnapshot): number {
+    let maxStars = tier.tierId === 'king' ? Math.max(0, Number(tier.kingStars || 0)) : 0;
+    if (Array.isArray(account.seasonHistory)) {
+        for (const h of account.seasonHistory) {
+            const s = Number(h?.kingStars || 0);
+            if (s > maxStars) maxStars = s;
+        }
+    }
+    return maxStars;
+}
+
+function evaluateBannerTierAccess(
+    banner: DiamondBannerItem,
+    highestOrder: number,
+    maxKingStars: number,
+    isStaff: boolean,
+): { seriesUnlocked: boolean; unlockedByTier: boolean } {
+    const seriesReqOrder = banner.seriesMinTier ? getTierDef(banner.seriesMinTier).order : -1;
+    const seriesUnlocked = isStaff || seriesReqOrder < 0 || highestOrder >= seriesReqOrder;
+    if (!seriesUnlocked) {
+        return { seriesUnlocked: false, unlockedByTier: false };
+    }
+    if (banner.unlockType !== 'tier') {
+        return { seriesUnlocked: true, unlockedByTier: false };
+    }
+    const reqOrder = banner.minTier ? getTierDef(banner.minTier).order : 99;
+    const minStars = Math.max(0, Math.floor(Number(banner.minKingStars || 0)));
+    const tierReached = highestOrder >= reqOrder && (minStars <= 0 || maxKingStars >= minStars);
+    return { seriesUnlocked: true, unlockedByTier: tierReached };
 }
 
 export async function listUserBannersState(
@@ -1824,21 +1870,22 @@ export async function listUserBannersState(
     ]);
     const tier = getTierByPoints(account.seasonPoints || 0);
     const highestOrder = Math.max(tier.order, Number(account.highestTierOrder || 0));
+    const maxKingStars = getUserMaxKingStars(account, tier);
     const ownedIds = new Set(inventory.filter((d) => d.kind === 'banner').map((d) => d.itemId));
     const equippedBannerId = account.equippedBannerId || '';
     const balance = Number(account.balance || 0);
 
     const allBanners: UserBannerView[] = domainBanners.map((b) => {
-        const reqOrder = b.minTier ? getTierDef(b.minTier).order : 99;
-        const unlockedByTier = b.unlockType === 'tier' && highestOrder >= reqOrder;
-        const owned = b.unlockType === 'free' || ownedIds.has(b.id) || unlockedByTier || isStaff;
+        const { seriesUnlocked, unlockedByTier } = evaluateBannerTierAccess(b, highestOrder, maxKingStars, isStaff);
+        const owned = (seriesUnlocked && (b.unlockType === 'free' || ownedIds.has(b.id) || unlockedByTier)) || isStaff;
         const hasImage = Boolean(b.imageUrl);
         return {
             ...b,
+            seriesUnlocked,
             owned,
             unlockedByTier,
             equipped: equippedBannerId === b.id && hasImage,
-            canAfford: owned || balance >= b.price,
+            canAfford: owned || (seriesUnlocked && balance >= b.price),
             hasImage,
         };
     });
@@ -1892,8 +1939,11 @@ export async function unlockOrEquipUserBanner(
 
     const tier = getTierByPoints(account.seasonPoints || 0);
     const highestOrder = Math.max(tier.order, Number(account.highestTierOrder || 0));
-    const reqOrder = banner.minTier ? getTierDef(banner.minTier).order : 99;
-    const unlockedByTier = banner.unlockType === 'tier' && highestOrder >= reqOrder;
+    const maxKingStars = getUserMaxKingStars(account, tier);
+    const { seriesUnlocked, unlockedByTier } = evaluateBannerTierAccess(banner, highestOrder, maxKingStars, allowAnyOwned);
+    if (!seriesUnlocked && !allowAnyOwned) {
+        throw new Error('series_tier_locked');
+    }
     const invId = inventoryDocId(domainId, uid, banner.id);
     const invDoc = (banner.unlockType === 'free' || unlockedByTier || allowAnyOwned)
         ? null
@@ -3390,11 +3440,11 @@ export async function getUserDiamondSummary(
         else if (doc.kind === 'banner') ownedBannerIds.add(doc.itemId);
     }
     const highestOrder = Math.max(tier.order, Number(account.highestTierOrder || 0));
-    const bannersOwned = domainBanners.filter((b) => (
-        b.unlockType === 'free'
-        || ownedBannerIds.has(b.id)
-        || (b.unlockType === 'tier' && b.minTier && highestOrder >= getTierDef(b.minTier).order)
-    )).length;
+    const maxKingStars = getUserMaxKingStars(account, tier);
+    const bannersOwned = domainBanners.filter((b) => {
+        const { seriesUnlocked, unlockedByTier } = evaluateBannerTierAccess(b, highestOrder, maxKingStars, false);
+        return seriesUnlocked && (b.unlockType === 'free' || ownedBannerIds.has(b.id) || unlockedByTier);
+    }).length;
     const equippedBannerRaw = account.equippedBannerId
         ? (domainBanners.find((b) => b.id === account.equippedBannerId) || null)
         : null;

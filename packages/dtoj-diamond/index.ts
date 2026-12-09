@@ -12,6 +12,7 @@ import {
 } from 'hydrooj';
 import { DtojPageHandler } from 'dtoj-ui';
 import {
+    BANNER_CATEGORIES,
     DIAMOND_BANNERS,
     DIAMOND_CARDS,
     DIAMOND_DECORATION_CSS,
@@ -326,7 +327,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
             const guestCatalog = {
                 frames: DIAMOND_FRAMES.map((f) => ({ ...f, owned: false, count: 0, equipped: false })),
                 titles: DIAMOND_TITLES.map((t) => ({ ...t, owned: false, count: 0, equipped: false })),
-                banners: DIAMOND_BANNERS.map((b) => ({ ...b, owned: b.unlockType === 'free', unlockedByTier: false, equipped: false, canAfford: b.unlockType === 'free' })),
+                banners: DIAMOND_BANNERS.map((b) => ({ ...b, seriesUnlocked: !b.seriesMinTier, owned: !b.seriesMinTier && b.unlockType === 'free', unlockedByTier: false, equipped: false, canAfford: !b.seriesMinTier && b.unlockType === 'free' })),
                 cards: DIAMOND_CARDS.map((c) => ({ ...c, owned: false, count: 0 })),
             };
             const initialData = {
@@ -337,6 +338,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
                 summary: null,
                 tiers: DIAMOND_TIERS,
                 games: DIAMOND_GAMES,
+                bannerCategories: BANNER_CATEGORIES,
                 minesMultipliers: MINES_MULTIPLIERS,
                 duplicateRefund: DUPLICATE_REFUND,
                 catalog: guestCatalog,
@@ -377,6 +379,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
             summary: payload.summary,
             tiers: DIAMOND_TIERS,
             games: DIAMOND_GAMES,
+            bannerCategories: BANNER_CATEGORIES,
             minesMultipliers: MINES_MULTIPLIERS,
             duplicateRefund: DUPLICATE_REFUND,
             catalog: payload.catalog,
@@ -554,6 +557,7 @@ class DtojDiamondSummaryHandler extends DtojPageHandler {
             summary: payload.summary,
             tiers: DIAMOND_TIERS,
             games: DIAMOND_GAMES,
+            bannerCategories: BANNER_CATEGORIES,
             minesMultipliers: MINES_MULTIPLIERS,
             duplicateRefund: DUPLICATE_REFUND,
             catalog: payload.catalog,
@@ -831,7 +835,7 @@ class DtojDiamondBannersListHandler extends DtojPageHandler {
         try {
             const isStaff = isUserActorStaff(this.user);
             const state = await listUserBannersState(domainId, Number(this.user._id), isStaff, false);
-            sendJson(this, { ok: true, isStaff, ...state });
+            sendJson(this, { ok: true, isStaff, bannerCategories: BANNER_CATEGORIES, ...state });
         } catch (err) {
             logger.warn('diamond banners list api failed: %o', err);
             sendJson(this, { ok: false, error: 'load_failed', message: '壁纸列表加载失败，请稍后重试' }, 500);
@@ -853,6 +857,7 @@ class DtojDiamondBannerEquipHandler extends DtojPageHandler {
             const code = err instanceof Error ? err.message : 'equip_failed';
             const msgMap: Record<string, string> = {
                 invalid_banner: '无效的壁纸主题',
+                series_tier_locked: '尚未达到该限定系列的段位开启门槛，继续刷题冲段位解锁吧！',
                 insufficient_balance: '可用紫钻不足，去 AC 新题或完成签到攒钻吧！',
                 not_owned: '暂未解锁这款壁纸',
             };
@@ -997,6 +1002,7 @@ class DtojDiamondEquipHandler extends DtojPageHandler {
                 const code = err instanceof Error ? err.message : 'equip_failed';
                 const msgMap: Record<string, string> = {
                     invalid_banner: '无效的壁纸主题',
+                    series_tier_locked: '尚未达到该限定系列的段位开启门槛，继续刷题冲段位解锁吧！',
                     insufficient_balance: '可用紫钻不足，去 AC 新题或完成签到攒钻吧！',
                     not_owned: '暂未解锁这款壁纸',
                 };

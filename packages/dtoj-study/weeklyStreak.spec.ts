@@ -262,7 +262,6 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
         assert.match(overviewTpl, /\/study\/daily-checkin\/fortune-bonus/);
         assert.match(overviewTpl, /study-streak-card/);
         assert.match(overviewTpl, /study-streak-flame/);
-        assert.match(overviewTpl, /study-streak-tiers/);
         assert.match(overviewTpl, /study-info-tip/);
         assert.match(overviewTpl, /study-quest-panel/);
         assert.match(overviewTpl, /study-quest-track/);

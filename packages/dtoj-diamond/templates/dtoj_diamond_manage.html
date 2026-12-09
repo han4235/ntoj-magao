@@ -1703,7 +1703,11 @@
           renderRows(data);
         });
       }).catch(function (err) {
-        if (isManual) showToast(err.message || '刷新排行榜失败', 'err');
+        var msg = (err && err.message) ? err.message : '刷新排行榜失败';
+        if (!state.hasLoadedOnce && tbody) {
+          tbody.innerHTML = '<tr><td colspan="9" class="dtoj-dm-lb-empty" style="color:#b91c1c;">' + escapeHtml(msg) + '（点击右上角「立即刷新」重试）</td></tr>';
+        }
+        if (isManual) showToast(msg, 'err');
       }).finally(function () {
         state.loading = false;
         if (refreshBtn) refreshBtn.disabled = false;

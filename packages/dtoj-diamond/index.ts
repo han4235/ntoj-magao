@@ -1367,22 +1367,24 @@ class DtojDiamondManageLeaderboardHandler extends DtojPageHandler {
     async get() {
         const domainId = String(this.args.domainId || 'system');
         const scope = await resolveDiamondManagerScope(domainId, this.user);
-        if (!scope.canAccess) {
-            this.response.status = 403;
-            this.response.type = 'application/json';
-            this.response.body = { ok: false, message: '无权限访问紫钻实时排行榜' };
+        if (!scope.canManage) {
+            sendJson(this, { ok: false, message: '无权限访问紫钻实时排行榜' }, 403);
             return;
         }
-        const query = (this.request.query || {}) as Record<string, unknown>;
-        const data = await getDiamondManageLeaderboard(domainId, scope, {
-            sort: clip(query.sort, 24),
-            tab: clip(query.tab, 16),
-            group: clip(query.group, 64),
-            q: clip(query.q, 64),
-            limit: Number(query.limit) || 50,
-        });
-        this.response.type = 'application/json';
-        this.response.body = { ok: true, ...data };
+        try {
+            const query = (this.request.query || {}) as Record<string, unknown>;
+            const data = await getDiamondManageLeaderboard(domainId, scope, {
+                sort: clip(query.sort, 24),
+                tab: clip(query.tab, 16),
+                group: clip(query.group, 64),
+                q: clip(query.q, 64),
+                limit: Number(query.limit) || 50,
+            });
+            sendJson(this, { ok: true, ...data });
+        } catch (err) {
+            logger.warn('diamond manage leaderboard api failed: %o', err);
+            sendJson(this, { ok: false, message: '实时排行榜加载失败，请稍后重试' }, 500);
+        }
     }
 }
 

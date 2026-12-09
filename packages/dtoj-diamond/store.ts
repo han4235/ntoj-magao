@@ -4459,7 +4459,7 @@ export async function getDiamondManageLeaderboard(
         db.collection(DIAMOND_ACCOUNT_COLL)
             .find({ domainId, ...uidFilter })
             .toArray(),
-        getDiamondConfig(domainId),
+        loadDiamondConfig(domainId),
         db.collection(DIAMOND_LEDGER_COLL)
             .aggregate<{ _id: number; earned: number; spent: number }>([
                 { $match: { domainId, createdAt: { $gte: dayStartUtc }, ...uidFilter } },
@@ -4514,8 +4514,8 @@ export async function getDiamondManageLeaderboard(
 
     const effective = resolveEffectiveAcDropConfig(config, now.getTime());
     const dailyFirstAcLimit = effective.dailyFirstAcLimit;
-    const bonusActive = Boolean(effective.bonusActive);
-    const bonusTitle = bonusActive ? (config.bonusEvent.title || '限时双倍活动') : '';
+    const bonusActive = Boolean(effective.bonusEvent);
+    const bonusTitle = bonusActive ? (effective.bonusEvent?.title || config.bonusEvent.title || '限时双倍活动') : '';
 
     const rolePermMap = new Map<string, bigint>(
         roles.map((r: { _id: string; perm: bigint | string }) => [r._id, BigInt(r.perm)]),

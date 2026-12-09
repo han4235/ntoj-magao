@@ -454,7 +454,7 @@ class DtojDiamondNavHandler extends DtojPageHandler {
         const loggedIn = Boolean(this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user?._id);
         const buildNavBonusEvent = (cfg: Awaited<ReturnType<typeof loadDiamondConfig>>) => {
             const st = evaluateBonusEvent(cfg);
-            return st.visibleInNav ? { ...st, problemUrl: this.url('problem_main') } : null;
+            return st.visibleInNav ? { ...st, problemUrl: `${this.url('training_main')}?view=homework` } : null;
         };
         if (!loggedIn) {
             const config = await loadDiamondConfig(domainId).catch(() => null);

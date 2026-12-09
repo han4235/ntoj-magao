@@ -325,6 +325,11 @@
         <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="nature">🌿 自然风</button>
         <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="anime">✨ 二次元</button>
         <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="sports">🏀 运动风</button>
+        <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="pokemon" title="荣耀黄金开启">⚡ 宝可梦</button>
+        <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="onepiece" title="尊贵铂金开启">🏴‍☠️ 海贼王</button>
+        <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="nba2026" title="永恒钻石开启">🏀 2026 NBA</button>
+        <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="worldcup" title="至尊星耀开启">⚽ 世界杯</button>
+        <button type="button" class="dtoj-bp-pill js-dtoj-bp-filter" data-filter="fanren" title="最强王者开启">⚔️ 凡人修仙传</button>
       </div>
       <button type="button" class="dtoj-bp-reset" id="dtoj-bp-reset-btn">恢复默认纯白</button>
     </div>
@@ -359,7 +364,22 @@
     'dtoj-dm-banner--sports-nba-24',
     'dtoj-dm-banner--sports-nba-23',
     'dtoj-dm-banner--sports-fb-10',
-    'dtoj-dm-banner--sports-fb-7'
+    'dtoj-dm-banner--sports-fb-7',
+    'dtoj-dm-banner--series-pokemon-r',
+    'dtoj-dm-banner--series-pokemon-sr',
+    'dtoj-dm-banner--series-pokemon-ssr',
+    'dtoj-dm-banner--series-onepiece-r',
+    'dtoj-dm-banner--series-onepiece-sr',
+    'dtoj-dm-banner--series-onepiece-ssr',
+    'dtoj-dm-banner--series-nba-r',
+    'dtoj-dm-banner--series-nba-sr',
+    'dtoj-dm-banner--series-nba-ssr',
+    'dtoj-dm-banner--series-wc-r',
+    'dtoj-dm-banner--series-wc-sr',
+    'dtoj-dm-banner--series-wc-ssr',
+    'dtoj-dm-banner--series-fanren-r',
+    'dtoj-dm-banner--series-fanren-sr',
+    'dtoj-dm-banner--series-fanren-ssr'
   ];
 
   // 1. 数据驱动活壁纸：根据 AC 题量生成星光颗粒，根据今日大吉点亮鎏金祥云光环
@@ -514,26 +534,31 @@
       var hasImg = Boolean(b.imageUrl);
       var isEq = state.equippedId === b.id && hasImg;
       var isPrev = state.previewId === b.id;
+      var seriesLocked = b.seriesUnlocked === false && !state.isStaff;
       var owned = Boolean(b.owned);
       var statusBadge = !hasImg
         ? '<span class="dtoj-bp-status is-pending">待上传</span>'
-        : (isEq
-          ? '<span class="dtoj-bp-status is-eq">使用中 ✓</span>'
-          : (b.unlockType === 'free'
-            ? '<span class="dtoj-bp-status is-free">免费</span>'
-            : (owned
-              ? '<span class="dtoj-bp-status">已拥有</span>'
-              : '<span class="dtoj-bp-status">🔒 未解锁</span>')));
+        : (seriesLocked
+          ? ('<span class="dtoj-bp-status">🔒 需达' + esc(b.seriesMinTierLabel || '高段位') + '</span>')
+          : (isEq
+            ? '<span class="dtoj-bp-status is-eq">使用中 ✓</span>'
+            : (b.unlockType === 'free'
+              ? '<span class="dtoj-bp-status is-free">免费</span>'
+              : (owned
+                ? '<span class="dtoj-bp-status">已拥有</span>'
+                : '<span class="dtoj-bp-status">🔒 未解锁</span>'))));
 
       var metaText = '';
       if (!hasImg) {
         metaText = '请点击下方「上传图片」添加 21:9 高清壁纸';
+      } else if (seriesLocked) {
+        metaText = '🔒 需达到「' + esc(b.seriesMinTierLabel || '指定段位') + '」段位开启此系列';
       } else if (b.unlockType === 'free') {
         metaText = '所有人免费直装';
       } else if (b.unlockedByTier) {
         metaText = '👑 已达「' + esc(b.minTierLabel || '高段位') + '」免费解锁';
       } else if (state.isStaff) {
-        metaText = '✓ 已上传 · 教职账号全开放';
+        metaText = (b.seriesMinTierLabel ? ('🏅 ' + esc(b.seriesMinTierLabel) + '开启系列 · ') : '') + '教职账号全开放';
       } else if (owned) {
         metaText = '已永久解锁 · 随时切换';
       } else if (b.unlockType === 'tier' && b.minTierLabel) {
@@ -545,6 +570,8 @@
       var primaryBtn = '';
       if (!hasImg) {
         primaryBtn = '<button type="button" class="dtoj-bp-btn" disabled>等待上传</button>';
+      } else if (seriesLocked) {
+        primaryBtn = '<button type="button" class="dtoj-bp-btn" disabled title="需先达到对应段位开启该限定系列">🔒 ' + esc(b.seriesMinTierLabel || '高段位') + '开启</button>';
       } else if (isEq) {
         primaryBtn = '<button type="button" class="dtoj-bp-btn dtoj-bp-btn--done" disabled>已应用</button>';
       } else if (owned) {
@@ -620,6 +647,10 @@
     var target = bannerId ? findBanner(bannerId) : null;
     if (target && !target.imageUrl) {
       showMsg('请先为「' + target.name + '」上传图片后再应用', true);
+      return;
+    }
+    if (target && target.seriesUnlocked === false && !state.isStaff) {
+      showMsg('需先达到「' + (target.seriesMinTierLabel || '指定段位') + '」段位才能开启该限定系列！', true);
       return;
     }
     if (target && !target.owned && !state.isStaff && state.balance < target.price) {

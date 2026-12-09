@@ -275,6 +275,19 @@
               <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm" id="dm-banner-open-create-btn">＋ 上传新壁纸</button>
             </div>
             {% endif %}
+            <div id="dm-banner-cat-bar" hidden style="display:none;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:14px;">
+              <button type="button" class="dtoj-dm-pill-btn is-active js-dm-banner-cat" data-cat="ALL">全部系列</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="cute">🐾 可爱风</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="scifi">🚀 科幻风</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="nature">🌿 自然风</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="anime">✨ 二次元</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="sports">🏀 运动风</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="pokemon" title="荣耀黄金开启">⚡ 宝可梦·黄金</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="onepiece" title="尊贵铂金开启">🏴‍☠️ 海贼王·铂金</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="nba2026" title="永恒钻石开启">🏀 2026 NBA·钻石</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="worldcup" title="至尊星耀开启">⚽ 世界杯·星耀</button>
+              <button type="button" class="dtoj-dm-pill-btn js-dm-banner-cat" data-cat="fanren" title="最强王者开启">⚔️ 凡人修仙传·王者</button>
+            </div>
             <div class="dtoj-dm-item-grid" id="dm-wardrobe-grid"></div>
           </section>
         </div>
@@ -411,6 +424,11 @@
             <option value="nature">🌿 自然风</option>
             <option value="anime">✨ 二次元</option>
             <option value="sports">🏀 运动风</option>
+            <option value="pokemon">⚡ 宝可梦（黄金开启）</option>
+            <option value="onepiece">🏴‍☠️ 海贼王（铂金开启）</option>
+            <option value="nba2026">🏀 2026 NBA（钻石开启）</option>
+            <option value="worldcup">⚽ 世界杯（星耀开启）</option>
+            <option value="fanren">⚔️ 凡人修仙传（王者开启）</option>
           </select>
         </label>
       </div>
@@ -553,6 +571,7 @@
     activeGameTab: 'box',
     wardrobeSub: 'frame',
     wardrobeRarity: 'ALL',
+    wardrobeBannerCat: 'ALL',
     tryOnFrameId: null,
     tryOnTitleId: null,
     cardRarity: 'ALL',
@@ -991,10 +1010,19 @@
       }
     }
 
+    var catBar = $('#dm-banner-cat-bar');
+    if (catBar) {
+      var showCatBar = state.wardrobeSub === 'banner';
+      catBar.hidden = !showCatBar;
+      catBar.style.display = showCatBar ? 'flex' : 'none';
+    }
+
     var RARITY_ORDER_MAP = { SSR: 4, SR: 3, R: 2, N: 1 };
     var rawList = state.wardrobeSub === 'title' ? titles : (state.wardrobeSub === 'banner' ? banners : frames);
     var list = rawList.filter(function (it) {
-      return state.wardrobeRarity === 'ALL' || it.rarity === state.wardrobeRarity;
+      if (state.wardrobeRarity !== 'ALL' && it.rarity !== state.wardrobeRarity) return false;
+      if (state.wardrobeSub === 'banner' && state.wardrobeBannerCat !== 'ALL' && it.category !== state.wardrobeBannerCat) return false;
+      return true;
     }).slice().sort(function (a, b) {
       if (state.wardrobeSub === 'banner' && Boolean(a.isCustom) !== Boolean(b.isCustom)) {
         return a.isCustom ? -1 : 1;
@@ -1036,9 +1064,12 @@
       if (!LOGGED_IN) {
         actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">登录后解锁穿戴</button>';
       } else if (state.wardrobeSub === 'banner') {
+        var seriesLocked = item.seriesUnlocked === false && !IS_STAFF;
         var equipBannerBtn = '';
         if (!item.imageUrl) {
           equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">暂未上传图片</button>';
+        } else if (seriesLocked) {
+          equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">🔒 需达「' + escapeHtml(item.seriesMinTierLabel || '指定段位') + '」开启系列</button>';
         } else if (equipped) {
           equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-equip" data-kind="banner" data-item-id="" style="width:100%;">使用中 · 点击卸下</button>';
         } else if (canEquip) {
@@ -1087,8 +1118,10 @@
             : (owned
               ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#6ee7b7' : '#059669') + ';">已拥有</span>'
               : (IS_STAFF
-                ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#7c3aed') + ';">教研全开放</span>'
-                : '<span style="font-size:11px;color:' + (rarity === 'SSR' ? 'rgba(255,255,255,0.68)' : '#94a3b8') + ';">未解锁</span>'))));
+                ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#7c3aed') + ';">' + (item.seriesMinTierLabel ? (escapeHtml(item.seriesMinTierLabel) + '系列 · 教研') : '教研全开放') + '</span>'
+                : (item.seriesUnlocked === false
+                  ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#d97706') + ';">🔒 ' + escapeHtml(item.seriesMinTierLabel || '高段位') + '开启</span>'
+                  : '<span style="font-size:11px;color:' + (rarity === 'SSR' ? 'rgba(255,255,255,0.68)' : '#94a3b8') + ';">未解锁</span>')))));
 
       var pillLabel = state.wardrobeSub === 'banner'
         ? ((item.isCustom ? '自定义 · ' : '') + (item.categoryLabel ? (item.categoryLabel + ' · ') : '') + rarity)
@@ -1850,6 +1883,13 @@
     btn.addEventListener('click', function () {
       state.wardrobeRarity = btn.getAttribute('data-rarity') || 'ALL';
       $$('.js-dm-wardrobe-rarity').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
+      rerenderWardrobeOnly();
+    });
+  });
+  $$('.js-dm-banner-cat').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      state.wardrobeBannerCat = btn.getAttribute('data-cat') || 'ALL';
+      $$('.js-dm-banner-cat').forEach(function (b) { b.classList.toggle('is-active', b === btn); });
       rerenderWardrobeOnly();
     });
   });

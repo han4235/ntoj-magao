@@ -1,32 +1,136 @@
+<style>
+  .dtoj-aw-field-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13px; font-weight: 700; color: var(--ink, #1c2833); }
+  .dtoj-aw-emoji-control { position: relative; display: inline-flex; align-items: center; }
+  .dtoj-aw-emoji-toggle { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; padding: 0 9px; border: 1px solid #cbd5e1; border-radius: 8px; background: #fff; color: var(--ink, #1c2833); font-size: 12.5px; font-weight: 600; cursor: pointer; }
+  .dtoj-aw-emoji-toggle:hover { border-color: #9db5d8; background: #f4f7fb; }
+  .dtoj-aw-emoji-picker[hidden] { display: none !important; }
+  .dtoj-aw-emoji-picker { position: absolute; z-index: 260; top: calc(100% + 6px); right: 0; width: min(300px, calc(100vw - 48px)); padding: 10px; border: 1px solid #d5e0ee; border-radius: 12px; background: #fff; box-shadow: 0 12px 28px rgba(15, 23, 42, 0.16); }
+  .dtoj-aw-emoji-picker-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; font-size: 13px; color: var(--ink, #1c2833); }
+  .dtoj-aw-emoji-picker-head button { width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent; color: var(--muted, #52606d); font-size: 18px; line-height: 1; cursor: pointer; }
+  .dtoj-aw-emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 3px; }
+  .dtoj-aw-emoji-grid button { width: 32px; height: 32px; border: 0; border-radius: 6px; background: transparent; font-size: 20px; line-height: 1; cursor: pointer; }
+  .dtoj-aw-emoji-grid button:hover { background: #edf3ff; }
+  .dtoj-aw-quick-row { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-aw-quick-chip { border: 1px solid #d7e3f1; border-radius: 999px; padding: 3px 10px; background: #f8fbff; color: #334e68; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .dtoj-aw-quick-chip:hover { border-color: #9db5d8; background: #edf4ff; color: #1d4ed8; }
+  .dtoj-aw-tool-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dtoj-aw-tool-btn { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; padding: 0 12px; border: 1px solid #c7daf5; border-radius: 8px; background: #eef5ff; color: #1d4ed8; font-size: 12.5px; font-weight: 700; cursor: pointer; }
+  .dtoj-aw-tool-btn:hover { background: #e0edff; border-color: #93c5fd; }
+  .dtoj-aw-tool-btn:disabled { opacity: 0.6; cursor: wait; }
+  .dtoj-aw-state { font-size: 12.5px; color: #52606d; }
+</style>
 <script>
-  document.addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-artwork-ai]');
-    if (!button || button.disabled) return;
-    const form = button.closest('form');
-    const feedback = form.elements.namedItem('feedback');
-    const state = form.querySelector('[data-artwork-ai-state]');
-    const previous = feedback.value;
-    if (previous.trim() && !window.confirm('用 AI 建议替换当前批改意见？')) return;
-    button.disabled = true;
-    state.textContent = '正在生成建议…';
-    try {
-      const response = await fetch(button.dataset.artworkAi, {
-        method: 'POST',
-        body: new URLSearchParams({ operation: 'suggest' }),
-        credentials: 'same-origin',
+  if (!window.__dtojArtworkReviewBound) {
+    window.__dtojArtworkReviewBound = true;
+    var AW_EMOJIS = [
+      '👍', '👏', '🎉', '🌟', '💡', '🔥', '✅', '💪',
+      '😊', '😄', '🤔', '👀', '📌', '📝', '✨', '🚀',
+      '⚠️', '❗', '❓', '🔍', '🛠️', '🧩', '📚', '🎯',
+    ];
+    function insertAtCursor(ta, text) {
+      if (!ta) return;
+      var start = typeof ta.selectionStart === 'number' ? ta.selectionStart : ta.value.length;
+      var end = typeof ta.selectionEnd === 'number' ? ta.selectionEnd : start;
+      ta.value = ta.value.slice(0, start) + text + ta.value.slice(end);
+      ta.focus();
+      var pos = start + text.length;
+      if (typeof ta.setSelectionRange === 'function') ta.setSelectionRange(pos, pos);
+    }
+    function ensureEmojiGrid(picker) {
+      var grid = picker && picker.querySelector('[data-artwork-emoji-grid]');
+      if (!grid || grid.dataset.ready === '1') return;
+      grid.dataset.ready = '1';
+      AW_EMOJIS.forEach(function (ch) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = ch;
+        b.dataset.artworkEmojiChar = ch;
+        grid.appendChild(b);
       });
-      const result = await response.json();
-      if (!response.ok || !result.feedback) throw new Error(result.error || 'AI 批注暂时不可用。');
-      if (feedback.value !== previous) {
-        state.textContent = '批改意见已修改，保留了你的编辑。';
+    }
+    function closeAllArtworkEmojis(exceptPicker) {
+      document.querySelectorAll('[data-artwork-emoji-picker]').forEach(function (p) {
+        if (p !== exceptPicker) {
+          p.hidden = true;
+          var ctrl = p.closest('.dtoj-aw-emoji-control');
+          var t = ctrl && ctrl.querySelector('[data-artwork-emoji-toggle]');
+          if (t) t.setAttribute('aria-expanded', 'false');
+        }
+      });
+    }
+    document.addEventListener('click', async function (event) {
+      var emojiCharBtn = event.target.closest('[data-artwork-emoji-char]');
+      if (emojiCharBtn) {
+        var formE = emojiCharBtn.closest('form');
+        var taE = formE && formE.elements.namedItem('feedback');
+        insertAtCursor(taE, emojiCharBtn.dataset.artworkEmojiChar || '');
+        closeAllArtworkEmojis(null);
         return;
       }
-      feedback.value = result.feedback;
-      state.textContent = '建议已填入，请核对后保存。';
-    } catch (error) {
-      state.textContent = error.message || '生成失败，请重试。';
-    } finally {
-      button.disabled = false;
-    }
-  });
+      var emojiClose = event.target.closest('[data-artwork-emoji-close]');
+      if (emojiClose) {
+        closeAllArtworkEmojis(null);
+        return;
+      }
+      var emojiToggle = event.target.closest('[data-artwork-emoji-toggle]');
+      if (emojiToggle) {
+        event.stopPropagation();
+        var ctrl = emojiToggle.closest('.dtoj-aw-emoji-control');
+        var picker = ctrl && ctrl.querySelector('[data-artwork-emoji-picker]');
+        if (!picker) return;
+        ensureEmojiGrid(picker);
+        var opening = picker.hidden;
+        closeAllArtworkEmojis(picker);
+        picker.hidden = !opening;
+        emojiToggle.setAttribute('aria-expanded', opening ? 'true' : 'false');
+        return;
+      }
+      if (!event.target.closest('[data-artwork-emoji-picker]')) {
+        closeAllArtworkEmojis(null);
+      }
+      var quickBtn = event.target.closest('[data-artwork-quick-phrase]');
+      if (quickBtn) {
+        var formQ = quickBtn.closest('form');
+        var taQ = formQ && formQ.elements.namedItem('feedback');
+        var phrase = quickBtn.dataset.artworkQuickPhrase || '';
+        if (taQ && phrase) {
+          var sep = taQ.value.trim() && !/\s$/.test(taQ.value) ? '\n' : '';
+          insertAtCursor(taQ, sep + phrase);
+        }
+        return;
+      }
+      var button = event.target.closest('[data-artwork-ai]');
+      if (!button || button.disabled) return;
+      var form = button.closest('form');
+      var feedback = form && form.elements.namedItem('feedback');
+      var state = form && form.querySelector('[data-artwork-ai-state]');
+      if (!feedback) return;
+      var previous = feedback.value;
+      if (previous.trim() && !window.confirm('用 AI 批注草稿替换当前批改意见？')) return;
+      var origLabel = button.textContent;
+      button.disabled = true;
+      button.textContent = '正在生成 AI 批注…';
+      if (state) state.textContent = '正在分析作品并生成批注草稿…';
+      try {
+        var response = await fetch(button.dataset.artworkAi, {
+          method: 'POST',
+          body: new URLSearchParams({ operation: 'suggest' }),
+          credentials: 'same-origin',
+        });
+        var result = await response.json();
+        if (!response.ok || !result.feedback) throw new Error(result.error || 'AI 批注暂时不可用。');
+        if (feedback.value !== previous) {
+          if (state) state.textContent = '批改意见已修改，保留了你的编辑。';
+          return;
+        }
+        feedback.value = result.feedback;
+        if (state) state.textContent = '草稿已填入输入框，核对修改后再点击「确认通过」或「需要修改」。';
+      } catch (error) {
+        if (state) state.textContent = (error && error.message) || 'AI 批注暂时不可用，请稍后再试。';
+      } finally {
+        button.disabled = false;
+        button.textContent = origLabel;
+      }
+    });
+  }
 </script>

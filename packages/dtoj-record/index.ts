@@ -25,7 +25,7 @@ import {
     isPythonArtworkProblem, listTurtleArtworksForProblem, listTurtleArtworksForRecordList,
     managesAllGroups, normalizeHomeworkReviewAnswers, onPythonArtworkApproved, parseHomeworkReviewConfig,
     queryString, requestHomeworkAiFeedback, reviewTurtleArtwork, sanitizeHomeworkAttachmentFilename,
-    studentNotesForUsers, truncateUtf8,
+    studentNotesForUsers, suggestArtworkReview, truncateUtf8,
 } from 'dtoj-ui';
 import type { HomeworkReviewAttachment } from 'dtoj-ui';
 import {
@@ -747,9 +747,44 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
 
     @param('pid', Types.PositiveInt)
     @param('sid', Types.ObjectId)
+    async postSuggest(domainId: string, pid: number, sid: ObjectId) {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const [pdoc, submission] = await Promise.all([
+            ProblemModel.get(domainId, pid),
+            getTurtleArtwork(domainId, sid),
+        ]);
+        if (!pdoc || !submission || submission.pid !== pdoc.docId || !isPythonArtworkProblem(pdoc)) {
+            throw new NotFoundError('Turtle artwork');
+        }
+        const canReview = this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
+            || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK)
+            || this.user.hasPerm(PERM.PERM_EDIT_PROBLEM)
+            || this.user.own(pdoc);
+        if (!canReview) throw new ForbiddenError(PERM.PERM_EDIT_TRAINING);
+        await this.limitRate('suggest_artwork_review', 60, 8, '{{user}}');
+        this.response.type = 'application/json';
+        try {
+            if (!submission.code?.trim()) throw new ValidationError('sid');
+            this.response.body = {
+                feedback: await suggestArtworkReview({
+                    title: pdoc.title,
+                    requirements: homeworkReviewStatement(pdoc.content),
+                    language: 'Python',
+                    material: submission.code,
+                    runtime: [submission.runStatus, submission.runOutput, submission.runError].filter(Boolean).join('\n'),
+                }),
+            };
+        } catch {
+            this.response.status = 502;
+            this.response.body = { error: '暂时无法生成 AI 批注草稿，请稍后重试。' };
+        }
+    }
+
+    @param('pid', Types.PositiveInt)
+    @param('sid', Types.ObjectId)
     @param('outcome', Types.String)
     @param('feedback', Types.String, true)
-    async post(domainId: string, pid: number, sid: ObjectId, outcome: string, feedback = '') {
+    async postReview(domainId: string, pid: number, sid: ObjectId, outcome: string, feedback = '') {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
         const [pdoc, submission] = await Promise.all([
             ProblemModel.get(domainId, pid),

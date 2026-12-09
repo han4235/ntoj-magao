@@ -11,15 +11,34 @@
   {% if artworkReviewUrl %}
   <form method="post" action="{{ artworkReviewUrl }}" style="display:flex;flex-direction:column;gap:10px;">
     <input type="hidden" name="operation" value="review">
-    <label style="font-size:13px;color:#334155;font-weight:600;">批改意见（点「通过」可留空，点「需修改」必填）
-      <textarea name="feedback" class="textbox" rows="4" maxlength="12000" style="width:100%;margin-top:6px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;box-sizing:border-box;">{{ artworkFeedback }}</textarea>
-    </label>
-    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+    <div class="dtoj-aw-field-head">
+      <span>批改意见（通过可留空，需修改必填）</span>
+      <span class="dtoj-aw-emoji-control">
+        <button class="dtoj-aw-emoji-toggle" type="button" data-artwork-emoji-toggle aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false" title="插入表情">😊 表情</button>
+        <div class="dtoj-aw-emoji-picker" data-artwork-emoji-picker role="dialog" aria-label="选择表情" hidden>
+          <div class="dtoj-aw-emoji-picker-head">
+            <strong>选择表情</strong>
+            <button type="button" data-artwork-emoji-close aria-label="关闭表情选择器">×</button>
+          </div>
+          <div class="dtoj-aw-emoji-grid" data-artwork-emoji-grid></div>
+        </div>
+      </span>
+    </div>
+    <div class="dtoj-aw-quick-row">
+      <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="👍 积木逻辑清晰，作品运行流畅，非常棒！">👍 逻辑清晰</button>
+      <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="🎉 创意满分，角色互动很有趣，继续加油！">🎉 创意满分</button>
+      <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="💡 基本功能已实现，可以再完善一下细节效果哦！">💡 完善细节</button>
+      <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="🛠️ 请按课堂要求补全核心积木后再重新提交哦！">🛠️ 补全积木</button>
+    </div>
+    <textarea name="feedback" class="textbox" rows="4" maxlength="12000" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13.5px;line-height:1.55;box-sizing:border-box;" placeholder="输入批注意见，或点击下方「生成 AI 批注草稿」…">{{ artworkFeedback }}</textarea>
+    <div class="dtoj-aw-tool-row">
+      <button type="button" class="dtoj-aw-tool-btn" data-artwork-ai="{{ artworkReviewUrl }}">✨ 生成 AI 批注草稿</button>
+      <span class="dtoj-aw-state" role="status" data-artwork-ai-state></span>
+    </div>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:2px;">
       <button type="submit" name="outcome" value="approved" style="border:0;border-radius:8px;padding:7px 14px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">✓ 审核通过（计 RP+紫钻）</button>
       <button type="submit" name="outcome" value="revise" style="border:0;border-radius:8px;padding:7px 14px;background:#d97706;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">需要修改</button>
-      <button type="button" data-artwork-ai="{{ artworkReviewUrl }}" style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;background:#f8fafc;color:#334155;font-size:12.5px;font-weight:600;cursor:pointer;">AI 建议</button>
     </div>
-    <span role="status" data-artwork-ai-state style="font-size:12px;color:#64748b;"></span>
   </form>
   {% include "partials/artwork_ai_review.html" %}
   {% else %}

@@ -2930,15 +2930,328 @@
     gap: 8px;
   }
 
+  /* ==================== 闪卡图鉴：4阶尊贵感 + SSR殿堂 + 3D全息 + 抽卡高光 ==================== */
+  #dm-card-rarity-filters { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .dtoj-dm-pill-btn--ssr {
+    background: linear-gradient(135deg, #1e1038, #4c1d95 55%, #92400e);
+    color: #fef08a; border: 1.5px solid rgba(251, 191, 36, 0.72);
+    box-shadow: 0 2px 10px rgba(245, 158, 11, 0.22);
+  }
+  .dtoj-dm-pill-btn--ssr:hover, .dtoj-dm-pill-btn--ssr.is-active {
+    background: linear-gradient(135deg, #f59e0b, #ec4899 58%, #7e22ce);
+    color: #ffffff; border-color: #fde047;
+    box-shadow: 0 4px 16px rgba(245, 158, 11, 0.48);
+  }
+  .dtoj-dm-pill-btn--sr {
+    background: linear-gradient(135deg, #f5f3ff, #ede9fe);
+    color: #6d28d9; border: 1.5px solid #c4b5fd;
+  }
+  .dtoj-dm-pill-btn--sr:hover, .dtoj-dm-pill-btn--sr.is-active {
+    background: linear-gradient(135deg, #6d28d9, #9333ea 65%, #c084fc);
+    color: #ffffff; border-color: #a855f7;
+    box-shadow: 0 4px 14px rgba(147, 51, 234, 0.36);
+  }
+  .dtoj-dm-pill-btn--r {
+    background: linear-gradient(135deg, #eff6ff, #dbeafe);
+    color: #1d4ed8; border: 1.5px solid #93c5fd;
+  }
+  .dtoj-dm-pill-btn--r:hover, .dtoj-dm-pill-btn--r.is-active {
+    background: linear-gradient(135deg, #2563eb, #0284c7);
+    color: #ffffff; border-color: #3b82f6;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.32);
+  }
+  .dtoj-dm-pill-btn--n {
+    background: #f8fafc; color: #475569; border: 1.5px solid #cbd5e1;
+  }
+  .dtoj-dm-pill-btn--n:hover, .dtoj-dm-pill-btn--n.is-active {
+    background: #334155; color: #ffffff; border-color: #334155;
+  }
+  .dtoj-dm-pill-count {
+    display: inline-block; margin-left: 4px; padding: 0 5px; border-radius: 999px;
+    font-size: 10.5px; font-weight: 800; background: rgba(15, 23, 42, 0.14);
+  }
+  .dtoj-dm-pill-btn.is-active .dtoj-dm-pill-count { background: rgba(255, 255, 255, 0.24); }
+
+  /* SSR 殿堂展柜 */
+  .dtoj-dm-ssr-hall {
+    position: relative; margin-bottom: 18px; padding: 16px 18px; border-radius: 18px;
+    background: radial-gradient(circle at 18% 0%, rgba(168, 85, 247, 0.34), transparent 52%),
+                radial-gradient(circle at 86% 100%, rgba(251, 191, 36, 0.24), transparent 50%),
+                linear-gradient(135deg, #130924 0%, #1e1038 52%, #180c2e 100%);
+    border: 1.5px solid rgba(251, 191, 36, 0.48);
+    box-shadow: 0 12px 32px rgba(24, 12, 46, 0.28), inset 0 1px 0 rgba(254, 240, 138, 0.24);
+    overflow: hidden;
+  }
+  .dtoj-dm-ssr-hall__head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    margin-bottom: 12px;
+  }
+  .dtoj-dm-ssr-hall__title {
+    display: flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 900;
+    color: #fef08a; letter-spacing: 0.02em;
+  }
+  .dtoj-dm-ssr-hall__sub { font-size: 12px; color: #d8b4fe; }
+  .dtoj-dm-ssr-hall__grid {
+    display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
+  }
+  .dtoj-dm-ssr-slot {
+    position: relative; border-radius: 12px; overflow: hidden; cursor: pointer;
+    aspect-ratio: 3 / 4; border: 1.5px solid rgba(251, 191, 36, 0.55);
+    background: linear-gradient(160deg, #1f113b, #2e1065);
+    transition: transform 0.22s ease, box-shadow 0.22s ease;
+    display: flex; flex-direction: column; justify-content: flex-end;
+  }
+  .dtoj-dm-ssr-slot:hover {
+    transform: translateY(-3px) scale(1.02);
+    box-shadow: 0 10px 24px rgba(251, 191, 36, 0.34);
+  }
+  .dtoj-dm-ssr-slot__media {
+    position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  }
+  .dtoj-dm-ssr-slot__media img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .dtoj-dm-ssr-slot__media svg { width: 78%; height: 78%; }
+  .dtoj-dm-ssr-slot.is-locked {
+    border-style: dashed; border-color: rgba(251, 191, 36, 0.36);
+  }
+  .dtoj-dm-ssr-slot.is-locked .dtoj-dm-ssr-slot__media {
+    filter: brightness(0.24) saturate(0.25) blur(1px); opacity: 0.72;
+  }
+  .dtoj-dm-ssr-slot__cap {
+    position: relative; z-index: 2; padding: 18px 8px 7px;
+    background: linear-gradient(180deg, transparent, rgba(15, 7, 32, 0.92) 55%);
+    text-align: center;
+  }
+  .dtoj-dm-ssr-slot__name {
+    font-size: 11.5px; font-weight: 800; color: #fef9c3; white-space: nowrap;
+    overflow: hidden; text-overflow: ellipsis;
+  }
+  .dtoj-dm-ssr-slot__tag {
+    font-size: 10px; font-weight: 700; color: #fcd34d; margin-top: 2px;
+  }
+
+  /* 教职批量上传卡面工具栏 */
+  .dtoj-dm-card-staff-bar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+    padding: 10px 14px; margin-bottom: 14px; border-radius: 12px;
+    background: linear-gradient(135deg, #f5f3ff, #eef2ff); border: 1px dashed #a78bfa;
+    font-size: 12.5px; color: #4c1d95;
+  }
+
+  /* 4阶尊贵闪卡网格 */
+  .dtoj-dm-tcg-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(208px, 1fr)); gap: 16px;
+    perspective: 1100px;
+  }
+  .dtoj-dm-tcg {
+    position: relative; display: flex; flex-direction: column; border-radius: 16px;
+    overflow: hidden; transition: transform 0.22s ease, box-shadow 0.22s ease;
+    transform-style: preserve-3d;
+  }
+  .dtoj-dm-tcg__art {
+    position: relative; width: 100%; aspect-ratio: 3 / 4; overflow: hidden;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .dtoj-dm-tcg__art img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s ease; }
+  .dtoj-dm-tcg:hover .dtoj-dm-tcg__art img { transform: scale(1.04); }
+  .dtoj-dm-tcg__art svg { width: 78%; height: 78%; }
+  .dtoj-dm-tcg__top {
+    position: absolute; top: 8px; left: 8px; right: 8px; z-index: 4;
+    display: flex; align-items: center; justify-content: space-between; gap: 4px;
+    pointer-events: none;
+  }
+  .dtoj-dm-tcg__status {
+    font-size: 10.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.65); color: #f8fafc; backdrop-filter: blur(4px);
+  }
+  .dtoj-dm-tcg__body {
+    position: relative; z-index: 3; display: flex; flex-direction: column; gap: 5px;
+    padding: 10px 12px 12px; flex: 1;
+  }
+  .dtoj-dm-tcg__name { font-size: 14px; font-weight: 900; line-height: 1.25; }
+  .dtoj-dm-tcg__sub { font-size: 11.5px; font-weight: 700; opacity: 0.82; }
+  .dtoj-dm-tcg__desc {
+    font-size: 11.5px; line-height: 1.48; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .dtoj-dm-tcg__foot {
+    margin-top: auto; padding-top: 7px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .dtoj-dm-tcg__equipped-ribbon {
+    position: absolute; top: 34px; left: 8px; z-index: 5;
+    padding: 2px 8px; border-radius: 999px; font-size: 10px; font-weight: 900;
+    background: linear-gradient(135deg, #f59e0b, #fde047); color: #3b0764;
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.45);
+  }
+
+  /* N 级：素雅手绘纸感 */
+  .dtoj-dm-tcg--N {
+    background: #fafaf9; border: 1px solid #e2e8f0;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+  }
+  .dtoj-dm-tcg--N .dtoj-dm-tcg__art {
+    background: #f5f5f4; border-bottom: 1px solid #e7e5e4;
+  }
+  .dtoj-dm-tcg--N .dtoj-dm-tcg__name { color: #334155; }
+  .dtoj-dm-tcg--N .dtoj-dm-tcg__sub { color: #64748b; }
+  .dtoj-dm-tcg--N .dtoj-dm-tcg__desc { color: #64748b; }
+
+  /* R 级：钴蓝银边亮泽 */
+  .dtoj-dm-tcg--R {
+    background: linear-gradient(160deg, #ffffff 0%, #eff6ff 100%);
+    border: 1.5px solid #60a5fa;
+    box-shadow: 0 6px 18px rgba(37, 99, 235, 0.12), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  }
+  .dtoj-dm-tcg--R:hover { transform: translateY(-3px); box-shadow: 0 12px 24px rgba(37, 99, 235, 0.2); }
+  .dtoj-dm-tcg--R .dtoj-dm-tcg__art { background: linear-gradient(135deg, #dbeafe, #eff6ff); border-bottom: 1.5px solid #93c5fd; }
+  .dtoj-dm-tcg--R .dtoj-dm-tcg__name { color: #1e3a8a; }
+  .dtoj-dm-tcg--R .dtoj-dm-tcg__sub { color: #2563eb; }
+  .dtoj-dm-tcg--R .dtoj-dm-tcg__desc { color: #475569; }
+
+  /* SR 级：暗夜紫金浮雕 + 扫光 */
+  .dtoj-dm-tcg--SR {
+    background: linear-gradient(160deg, #1e1038 0%, #311263 58%, #1e1b4b 100%);
+    border: 2px solid rgba(192, 132, 252, 0.8);
+    box-shadow: 0 10px 26px rgba(109, 40, 217, 0.28), inset 0 0 0 1px rgba(253, 224, 71, 0.25);
+  }
+  .dtoj-dm-tcg--SR:hover { transform: translateY(-4px); box-shadow: 0 16px 32px rgba(126, 34, 206, 0.42); }
+  .dtoj-dm-tcg--SR::after {
+    content: ''; position: absolute; inset: 0; pointer-events: none; z-index: 4;
+    background: linear-gradient(115deg, transparent 28%, rgba(233, 213, 255, 0.24) 48%, rgba(254, 240, 138, 0.22) 54%, transparent 72%);
+    transform: translateX(-140%); transition: transform 0.65s ease;
+  }
+  .dtoj-dm-tcg--SR:hover::after { transform: translateX(140%); }
+  .dtoj-dm-tcg--SR .dtoj-dm-tcg__art { background: linear-gradient(135deg, #2e1065, #581c87); border-bottom: 1.5px solid rgba(253, 224, 71, 0.35); }
+  .dtoj-dm-tcg--SR .dtoj-dm-tcg__name { color: #faf5ff; }
+  .dtoj-dm-tcg--SR .dtoj-dm-tcg__sub { color: #fde68a; }
+  .dtoj-dm-tcg--SR .dtoj-dm-tcg__desc { color: #ddd6fe; }
+
+  /* SSR 级：Full-Art 满画幅 + 3D 鼠标倾角 + 彩虹全息光晕 */
+  .dtoj-dm-tcg--SSR {
+    min-height: 356px;
+    background: linear-gradient(145deg, #140826, #3b0764 55%, #451a03);
+    border: 2px solid #fbbf24;
+    box-shadow: 0 12px 32px rgba(245, 158, 11, 0.34), 0 0 22px rgba(168, 85, 247, 0.32), inset 0 0 0 1px rgba(254, 240, 138, 0.55);
+    transform: rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg));
+    will-change: transform;
+    animation: dmSsrAura 3.4s ease-in-out infinite;
+  }
+  @keyframes dmSsrAura {
+    0%, 100% { box-shadow: 0 12px 30px rgba(245, 158, 11, 0.32), 0 0 18px rgba(168, 85, 247, 0.28), inset 0 0 0 1px rgba(254, 240, 138, 0.5); }
+    50% { box-shadow: 0 16px 38px rgba(251, 191, 36, 0.52), 0 0 28px rgba(236, 72, 153, 0.42), inset 0 0 0 1px rgba(254, 240, 138, 0.85); }
+  }
+  .dtoj-dm-tcg--SSR .dtoj-dm-tcg__art {
+    position: absolute; inset: 0; aspect-ratio: auto; height: 100%;
+    background: linear-gradient(135deg, #3b0764, #9a3412);
+  }
+  .dtoj-dm-tcg--SSR .dtoj-dm-tcg__holo {
+    position: absolute; inset: 0; z-index: 2; pointer-events: none; mix-blend-mode: color-dodge;
+    opacity: 0.42; transition: opacity 0.2s ease;
+    background:
+      radial-gradient(circle at var(--mx, 50%) var(--my, 35%), rgba(254, 240, 138, 0.72), transparent 46%),
+      linear-gradient(125deg, transparent 10%, rgba(251, 191, 36, 0.28) 32%, rgba(236, 72, 153, 0.28) 50%, rgba(56, 189, 248, 0.28) 68%, transparent 90%);
+  }
+  .dtoj-dm-tcg--SSR:hover .dtoj-dm-tcg__holo { opacity: 0.76; }
+  .dtoj-dm-tcg--SSR .dtoj-dm-tcg__body {
+    margin-top: auto; padding-top: 44px;
+    background: linear-gradient(180deg, transparent 0%, rgba(16, 7, 34, 0.82) 32%, rgba(16, 7, 34, 0.96) 100%);
+  }
+  .dtoj-dm-tcg--SSR .dtoj-dm-tcg__name {
+    font-size: 15px;
+    background: linear-gradient(90deg, #fef9c3, #fbbf24 55%, #f472b6);
+    -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+  }
+  .dtoj-dm-tcg--SSR .dtoj-dm-tcg__sub { color: #fde047; }
+  .dtoj-dm-tcg--SSR .dtoj-dm-tcg__desc { color: #f3e8ff; }
+
+  /* 4阶未点亮空槽差异化 */
+  .dtoj-dm-tcg.is-locked .dtoj-dm-tcg__art img,
+  .dtoj-dm-tcg.is-locked .dtoj-dm-tcg__art svg {
+    filter: grayscale(0.85) brightness(0.28) blur(2px); opacity: 0.55;
+  }
+  .dtoj-dm-tcg__seal {
+    position: absolute; inset: 0; z-index: 3; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 6px; padding: 12px; text-align: center;
+  }
+  .dtoj-dm-tcg__seal-ico {
+    width: 48px; height: 48px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    font-size: 22px;
+  }
+  .dtoj-dm-tcg--N.is-locked { border-style: dashed; background: #f8fafc; }
+  .dtoj-dm-tcg--N.is-locked .dtoj-dm-tcg__seal-ico { background: #e2e8f0; color: #64748b; }
+  .dtoj-dm-tcg--R.is-locked { border-style: dashed; border-color: #93c5fd; }
+  .dtoj-dm-tcg--R.is-locked .dtoj-dm-tcg__seal-ico { background: rgba(59, 130, 246, 0.16); color: #1d4ed8; border: 1px solid #93c5fd; }
+  .dtoj-dm-tcg--SR.is-locked .dtoj-dm-tcg__seal-ico {
+    background: rgba(168, 85, 247, 0.22); color: #e9d5ff; border: 1.5px solid rgba(192, 132, 252, 0.65);
+    box-shadow: 0 0 18px rgba(168, 85, 247, 0.45);
+  }
+  .dtoj-dm-tcg--SSR.is-locked .dtoj-dm-tcg__seal-ico {
+    background: radial-gradient(circle, rgba(251, 191, 36, 0.35), rgba(88, 28, 135, 0.45));
+    color: #fef08a; border: 1.5px solid rgba(251, 191, 36, 0.8);
+    box-shadow: 0 0 24px rgba(251, 191, 36, 0.55);
+  }
+  .dtoj-dm-tcg__seal-hint {
+    font-size: 11px; font-weight: 800; padding: 2px 9px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.72); color: #fef08a; border: 1px solid rgba(251, 191, 36, 0.45);
+  }
+
+  /* 盲盒抽卡 SR/SSR 翻牌高光 & 高清图适配 */
+  .dtoj-dm-drop-art-img {
+    width: 100%; height: 100%; object-fit: cover; border-radius: 10px; display: block;
+  }
+  .dtoj-dm-drop-card.rarity-SR {
+    border-color: #a855f7;
+    background: linear-gradient(160deg, #2e1065 0%, #4c1d95 100%);
+    color: #faf5ff;
+    box-shadow: 0 10px 28px rgba(147, 51, 234, 0.38);
+    animation: dmCardFlipSR 0.58s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .dtoj-dm-drop-card.rarity-SR .dtoj-dm-drop-card__name { color: #ffffff; }
+  .dtoj-dm-drop-card.rarity-SR .dtoj-dm-drop-card__sub { color: #e9d5ff; }
+  .dtoj-dm-drop-card.rarity-SSR {
+    border-color: #fbbf24;
+    background: radial-gradient(circle at 50% 0%, rgba(251, 191, 36, 0.35), transparent 60%),
+                linear-gradient(155deg, #1e1038 0%, #581c87 55%, #92400e 100%);
+    color: #fef9c3;
+    box-shadow: 0 0 30px rgba(251, 191, 36, 0.55), 0 12px 32px rgba(168, 85, 247, 0.42);
+    animation: dmCardFlipSSR 0.72s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  }
+  .dtoj-dm-drop-card.rarity-SSR .dtoj-dm-drop-card__name { color: #fef08a; }
+  .dtoj-dm-drop-card.rarity-SSR .dtoj-dm-drop-card__sub { color: #fde68a; }
+  .dtoj-dm-drop-card.rarity-SSR .dtoj-dm-drop-card__art,
+  .dtoj-dm-drop-card.rarity-SR .dtoj-dm-drop-card__art {
+    width: 96px; height: 124px; border-radius: 10px; overflow: hidden;
+  }
+  @keyframes dmCardFlipSR {
+    0% { opacity: 0; transform: perspective(700px) rotateY(90deg) scale(0.86); }
+    60% { opacity: 1; transform: perspective(700px) rotateY(-8deg) scale(1.04); }
+    100% { opacity: 1; transform: perspective(700px) rotateY(0) scale(1); }
+  }
+  @keyframes dmCardFlipSSR {
+    0% { opacity: 0; transform: perspective(800px) rotateY(180deg) scale(0.76); filter: brightness(1.9); }
+    55% { opacity: 1; transform: perspective(800px) rotateY(-10deg) scale(1.08); filter: brightness(1.35); }
+    100% { opacity: 1; transform: perspective(800px) rotateY(0) scale(1); filter: brightness(1); }
+  }
+  .dtoj-dm-box-banner-flash {
+    grid-column: 1 / -1; padding: 10px 14px; border-radius: 12px; text-align: center;
+    font-size: 13.5px; font-weight: 900; letter-spacing: 0.03em;
+    background: linear-gradient(120deg, #1e1038, #7e22ce 45%, #d97706 85%, #fbbf24);
+    color: #fef9c3; border: 1.5px solid #fde047;
+    box-shadow: 0 6px 22px rgba(245, 158, 11, 0.35);
+    animation: dmCardPop 0.38s ease backwards;
+  }
+
   @media (max-width: 900px) {
     .dtoj-dm-p2-layout,
     .dtoj-dm-pf-layout { grid-template-columns: 1fr; }
+    .dtoj-dm-ssr-hall__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dtoj-dm-tcg-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 11px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
     .dtoj-dm-hero__gem-wrap,
     .dtoj-dm-chest.is-claimable,
     .dtoj-dm-box-cube.is-shaking,
-    .dtoj-dm-mine-cell.is-treasure { animation: none !important; }
+    .dtoj-dm-mine-cell.is-treasure,
+    .dtoj-dm-tcg--SSR { animation: none !important; }
   }
 </style>

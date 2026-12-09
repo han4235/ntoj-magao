@@ -1247,6 +1247,7 @@
 {% set _pFrame = _p.diamondBadge.frame if (_p and _p.diamondBadge and _p.diamondBadge.frame) else (_p.diamondSummary.equippedFrame if (_p and _p.diamondSummary and _p.diamondSummary.equippedFrame) else null) %}
 {% set _pTitle = _p.diamondBadge.title if (_p and _p.diamondBadge and _p.diamondBadge.title) else (_p.diamondSummary.equippedTitle if (_p and _p.diamondSummary and _p.diamondSummary.equippedTitle) else null) %}
 {% set _pBanner = _p.diamondBadge.banner if (_p and _p.diamondBadge and _p.diamondBadge.banner) else (_p.diamondSummary.equippedBanner if (_p and _p.diamondSummary and _p.diamondSummary.equippedBanner) else null) %}
+{% set _pCard = _p.diamondBadge.card if (_p and _p.diamondBadge and _p.diamondBadge.card) else (_p.diamondSummary.equippedCard if (_p and _p.diamondSummary and _p.diamondSummary.equippedCard) else null) %}
 {% set _pBadge = _p.diamondBadge if (_p and _p.diamondBadge) else null %}
 {% set _pHonor = _p.rankHonor if (_p and _p.rankHonor) else null %}
 {% set _pKing = _p.diamondSummary.kingMarkCount if (_p and _p.diamondSummary and _p.diamondSummary.kingMarkCount) else (_pBadge.kingMarkCount if (_pBadge and _pBadge.kingMarkCount) else 0) %}
@@ -1276,13 +1277,20 @@
         </div>
       </a>
       <div class="study-hero-card__names">
-        {% if _pBadge or _pTitle or _pKing %}
+        {% if _pBadge or _pTitle or _pKing or _pCard %}
         <div class="study-hero-card__badges">
           {% if _pBadge %}
           <span class="dtoj-dm-tier-badge" style="background:{{ _pBadge.tierBgGradient }}" title="紫钻本月段位：{{ _pBadge.fullTierName }}（{{ _pBadge.seasonPoints }} 分）">{{ _pBadge.fullTierName }}{% if _pBadge.kingStars %} ★{{ _pBadge.kingStars }}{% endif %}</span>
           {% endif %}
           {% if _pTitle %}
           <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _pTitle.rarity|lower }}" style="background:{{ _pTitle.bgStyle }};color:{{ _pTitle.textColor }};border-color:{{ _pTitle.borderColor }}" title="个性称号：{{ _pTitle.name }}">{% if _pTitle.icon %}{{ _pTitle.icon }} {% endif %}{{ _pTitle.name }}</span>
+          {% endif %}
+          {% if _pCard %}
+          <a class="dtoj-dm-featured-card dtoj-dm-featured-card--{{ _pCard.rarity|lower }}" href="{{ _diamondBase }}#cards" title="本命闪卡 · {{ _pCard.rarity }} {{ _pCard.name }}（点击前往闪卡图鉴）">
+            <span class="dtoj-dm-featured-card__thumb">{% if _pCard.thumbUrl or _pCard.imageUrl %}<img src="{{ _pCard.thumbUrl or _pCard.imageUrl }}" alt="">{% else %}{{ _pCard.svgMarkup | safe }}{% endif %}</span>
+            <span class="dtoj-dm-featured-card__tag">{{ _pCard.rarity }}</span>
+            <span>{{ _pCard.name }}</span>
+          </a>
           {% endif %}
           {% if _pKing %}
           <span class="study-hero-card__king" title="累计达成最强王者印记">👑 王者印记 ×{{ _pKing }}</span>

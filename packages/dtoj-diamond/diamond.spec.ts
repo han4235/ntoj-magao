@@ -409,6 +409,7 @@ describe('dtoj-diamond: 装扮与闪卡目录完整性', () => {
         assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-avatar-wrap'));
         assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-tier-badge'));
         assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-title-pill'));
+        assert.ok(DIAMOND_DECORATION_CSS.includes('.dtoj-dm-featured-card'));
 
         for (const frame of DIAMOND_FRAMES) {
             assert.ok(frame.svgMarkup.startsWith('<svg'));
@@ -421,11 +422,16 @@ describe('dtoj-diamond: 装扮与闪卡目录完整性', () => {
         for (const title of DIAMOND_TITLES) {
             assert.equal(getTitleById(title.id)?.id, title.id);
         }
+        const cardRarityCount = { N: 0, R: 0, SR: 0, SSR: 0 };
         for (const card of DIAMOND_CARDS) {
             assert.ok(card.svgMarkup.startsWith('<svg'));
             assert.equal(getCardById(card.id)?.id, card.id);
             assert.equal(card.minTier, undefined, `闪卡 ${card.id} 不应设 minTier 避免星耀段位抽卡倒挂`);
+            cardRarityCount[card.rarity] += 1;
         }
+        assert.deepEqual(cardRarityCount, { N: 8, R: 7, SR: 6, SSR: 5 });
+        assert.equal(getCardById('card_dict_wizard')?.rarity, 'SR');
+        assert.equal(getCardById('card_scratch_mecha')?.rarity, 'SSR');
         assert.deepEqual(DUPLICATE_REFUND, { N: 5, R: 10, SR: 20, SSR: 40 });
     });
 });

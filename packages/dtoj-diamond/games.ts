@@ -74,6 +74,7 @@ import {
     getUserGroupNames,
     grantCatalogItem,
     issueUserVoucher,
+    listCardImageUrlsForDomain,
     listUserInventory,
     loadDiamondConfig,
     tryClaimVoucherTemplateStock,
@@ -366,7 +367,10 @@ function pickWeightedVoucherTemplate(templates: readonly DiamondVoucherTemplate[
     return eligible[0];
 }
 
-function serializeCatalogItemReward(item: DiamondCatalogItem) {
+function serializeCatalogItemReward(
+    item: DiamondCatalogItem,
+    cardUrlMap?: Map<string, { imageUrl: string; thumbUrl: string }>,
+) {
     if (item.kind === 'frame') {
         return {
             itemId: item.id,
@@ -394,6 +398,7 @@ function serializeCatalogItemReward(item: DiamondCatalogItem) {
             icon: item.icon,
         };
     }
+    const cardImg = cardUrlMap?.get(item.id);
     return {
         itemId: item.id,
         kind: item.kind,
@@ -406,6 +411,8 @@ function serializeCatalogItemReward(item: DiamondCatalogItem) {
         accentColor: item.accentColor,
         bgGradient: item.bgGradient,
         svgMarkup: item.svgMarkup,
+        imageUrl: cardImg?.imageUrl,
+        thumbUrl: cardImg?.thumbUrl,
     };
 }
 
@@ -457,7 +464,10 @@ export async function playBlindBox(input: {
     const effectiveTierId: DiamondTierId = charged.preview ? 'king' : charged.tier.tierId;
     const effectiveTierOrder = DIAMOND_TIER_MAP[effectiveTierId].order;
 
-    const inv = charged.preview ? [] : await listUserInventory(input.domainId, input.uid);
+    const [inv, cardUrlMap] = await Promise.all([
+        charged.preview ? Promise.resolve([]) : listUserInventory(input.domainId, input.uid),
+        listCardImageUrlsForDomain(input.domainId),
+    ]);
     const ownedIds = new Set(inv.map((d) => d.itemId));
 
     const rPityThreshold = charged.config.boxConfig?.rPityThreshold || BOX_PITY_THRESHOLD;
@@ -554,7 +564,7 @@ export async function playBlindBox(input: {
                 isPityTriggered,
                 isDuplicate: false,
                 refundDiamonds: 0,
-                item: serializeCatalogItemReward(chosen),
+                item: serializeCatalogItemReward(chosen, cardUrlMap),
             });
         } else {
             // eslint-disable-next-line no-await-in-loop
@@ -568,7 +578,7 @@ export async function playBlindBox(input: {
                 isPityTriggered,
                 isDuplicate: granted.isDuplicate,
                 refundDiamonds: granted.refundDiamonds,
-                item: serializeCatalogItemReward(chosen),
+                item: serializeCatalogItemReward(chosen, cardUrlMap),
             });
         }
     }

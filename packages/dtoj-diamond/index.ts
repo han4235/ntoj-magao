@@ -60,6 +60,7 @@ import {
     computeCardDexRewards,
     createCustomBanner,
     deleteLocalBannerImage,
+    deleteLocalCardImage,
     ensureDiamondIndexes,
     equipUserCosmetic,
     fulfillUserVoucher,
@@ -69,6 +70,7 @@ import {
     getUserDiamondBadgesBatch,
     getUserDiamondSummary,
     isUserActorStaff,
+    listCardImageUrlsForDomain,
     listUserBannersState,
     listUserInventory,
     listUserLedger,
@@ -76,12 +78,14 @@ import {
     loadAvailableShopTiers,
     loadDiamondConfig,
     readBannerAssetBuffer,
+    readCardAssetBuffer,
     requestVoucherRedeem,
     resetCardDexCycle,
     resolveDiamondManagerScope,
     saveDiamondBonusEvent,
     saveDiamondConfig,
     saveLocalBannerImage,
+    saveLocalCardImage,
     saveVoucherTemplate,
     setDiamondFocusLock,
     unlockOrEquipUserBanner,
@@ -205,6 +209,8 @@ function buildHallUrls(handler: DtojPageHandler) {
         bannerCreate: handler.url('dtoj_diamond_api_banners_create'),
         bannerUpdate: handler.url('dtoj_diamond_api_banners_update'),
         bannerDeleteImage: handler.url('dtoj_diamond_api_banners_delete_image'),
+        cardUpload: handler.url('dtoj_diamond_api_cards_upload'),
+        cardDeleteImage: handler.url('dtoj_diamond_api_cards_delete_image'),
         claimMilestone: handler.url('dtoj_diamond_api_claim_milestone'),
         claimCardReward: handler.url('dtoj_diamond_api_claim_card_reward'),
         resetCardCycle: handler.url('dtoj_diamond_api_reset_card_cycle'),
@@ -214,7 +220,7 @@ function buildHallUrls(handler: DtojPageHandler) {
 }
 
 async function buildStudentHallPayload(domainId: string, uid: number, isStaff = false) {
-    const [config, account, summary, inventory, userVouchers, ledgerDocs, shopTiers, bannerState] = await Promise.all([
+    const [config, account, summary, inventory, userVouchers, ledgerDocs, shopTiers, bannerState, cardUrlMap] = await Promise.all([
         loadDiamondConfig(domainId),
         getOrCreateAccount(domainId, uid),
         getUserDiamondSummary(domainId, uid),
@@ -223,6 +229,7 @@ async function buildStudentHallPayload(domainId: string, uid: number, isStaff = 
         listUserLedger(domainId, uid, 50),
         loadAvailableShopTiers(domainId),
         listUserBannersState(domainId, uid, isStaff),
+        listCardImageUrlsForDomain(domainId),
     ]);
 
     const invMap = new Map(inventory.map((d) => [d.itemId, d]));
@@ -248,10 +255,15 @@ async function buildStudentHallPayload(domainId: string, uid: number, isStaff = 
         banners: bannerState.banners,
         cards: DIAMOND_CARDS.map((c) => {
             const ownedDoc = invMap.get(c.id);
+            const urls = cardUrlMap.get(c.id);
             return {
                 ...c,
+                imageUrl: urls?.imageUrl,
+                thumbUrl: urls?.thumbUrl,
+                hasImage: Boolean(urls?.imageUrl),
                 owned: Boolean(ownedDoc),
                 count: ownedDoc?.count || 0,
+                equipped: summary.equippedCardId === c.id,
             };
         }),
     };
@@ -330,12 +342,26 @@ class DtojDiamondHallHandler extends DtojPageHandler {
         const urls = buildHallUrls(this);
 
         if (!loggedIn) {
-            const config = await loadDiamondConfig(domainId);
+            const [config, cardUrlMap] = await Promise.all([
+                loadDiamondConfig(domainId),
+                listCardImageUrlsForDomain(domainId),
+            ]);
             const guestCatalog = {
                 frames: DIAMOND_FRAMES.map((f) => ({ ...f, owned: false, count: 0, equipped: false })),
                 titles: DIAMOND_TITLES.map((t) => ({ ...t, owned: false, count: 0, equipped: false })),
                 banners: DIAMOND_BANNERS.map((b) => ({ ...b, seriesUnlocked: !b.seriesMinTier, owned: !b.seriesMinTier && b.unlockType === 'free', unlockedByTier: false, equipped: false, canAfford: !b.seriesMinTier && b.unlockType === 'free' })),
-                cards: DIAMOND_CARDS.map((c) => ({ ...c, owned: false, count: 0 })),
+                cards: DIAMOND_CARDS.map((c) => {
+                    const urls = cardUrlMap.get(c.id);
+                    return {
+                        ...c,
+                        imageUrl: urls?.imageUrl,
+                        thumbUrl: urls?.thumbUrl,
+                        hasImage: Boolean(urls?.imageUrl),
+                        owned: false,
+                        count: 0,
+                        equipped: false,
+                    };
+                }),
             };
             const initialData = {
                 loggedIn: false,
@@ -1015,6 +1041,82 @@ class DtojDiamondBannerDeleteImageHandler extends DtojPageHandler {
     }
 }
 
+/** GET /diamond/card-asset/:filename — 闪卡高清卡面服务（MongoDB + 本地磁盘 + 内存 LRU + ETag） */
+class DtojDiamondCardAssetHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const raw = String(this.args.filename || '').trim();
+        const isThumb = String(this.request.query?.thumb || '') === '1';
+        const asset = await readCardAssetBuffer(domainId, raw, isThumb);
+        if (!asset) {
+            this.response.status = 404;
+            this.response.body = 'Not Found';
+            return;
+        }
+        const hasVersion = Boolean(this.request.query?.v);
+        const cacheControl = hasVersion
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=3600';
+        this.response.addHeader('ETag', asset.etag);
+        this.response.addHeader('Cache-Control', cacheControl);
+        const inm = String(this.request.headers?.['if-none-match'] || '').trim();
+        if (inm && (inm === asset.etag || inm === `W/${asset.etag}`)) {
+            this.response.status = 304;
+            this.response.body = '';
+            return;
+        }
+        this.response.type = asset.mime;
+        this.response.body = asset.buf;
+    }
+}
+
+/** POST /diamond/api/cards/upload — 管理员上传单张闪卡高清卡面 */
+class DtojDiamondCardUploadHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!isUserActorStaff(this.user)) {
+            sendJson(this, { ok: false, error: 'forbidden', message: '仅管理员或老师可上传闪卡卡面' }, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const cardId = clip(body.cardId, 64);
+        const dataUrl = String(body.dataUrl || '');
+        const thumbDataUrl = typeof body.thumbDataUrl === 'string' ? body.thumbDataUrl : '';
+        try {
+            const saved = await saveLocalCardImage(domainId, cardId, dataUrl, thumbDataUrl);
+            sendJson(this, { ok: true, ...saved });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'upload_failed';
+            const msgMap: Record<string, string> = {
+                invalid_card: '无效的闪卡 ID',
+                invalid_image_format: '请选择有效的 WebP / JPG / PNG 图片',
+                image_too_large: '图片体积过大（请控制在 6MB 以内）',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '上传失败，请稍后重试' }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/cards/delete-image — 管理员清空闪卡高清卡面（回退矢量图） */
+class DtojDiamondCardDeleteImageHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!isUserActorStaff(this.user)) {
+            sendJson(this, { ok: false, error: 'forbidden', message: '仅管理员或老师可删除闪卡卡面' }, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const cardId = clip(body.cardId, 64);
+        try {
+            await deleteLocalCardImage(domainId, cardId);
+            sendJson(this, { ok: true, cardId });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'delete_failed';
+            sendJson(this, { ok: false, error: code, message: '删除失败，请稍后重试' }, 400);
+        }
+    }
+}
+
 /** POST /diamond/api/equip */
 class DtojDiamondEquipHandler extends DtojPageHandler {
     async post() {
@@ -1039,7 +1141,7 @@ class DtojDiamondEquipHandler extends DtojPageHandler {
             }
             return;
         }
-        if (kind !== 'frame' && kind !== 'title') {
+        if (kind !== 'frame' && kind !== 'title' && kind !== 'card') {
             sendJson(this, { ok: false, error: 'invalid_kind', message: '装扮类型无效' }, 400);
             return;
         }
@@ -1049,8 +1151,11 @@ class DtojDiamondEquipHandler extends DtojPageHandler {
             sendJson(this, { ok: true, ...result });
         } catch (err) {
             const msg = err instanceof Error ? err.message : 'equip_failed';
-            const friendly = msg === 'not_owned' ? '你还没有获得这件装扮哦' : '装扮切换失败';
-            sendJson(this, { ok: false, error: msg, message: friendly }, 400);
+            const msgMap: Record<string, string> = {
+                not_owned: kind === 'card' ? '你还没有点亮这张闪卡哦' : '你还没有获得这件装扮哦',
+                card_rarity_too_low: '仅 SR 或 SSR 稀有度闪卡可设为本命展示卡',
+            };
+            sendJson(this, { ok: false, error: msg, message: msgMap[msg] || '切换失败，请稍后重试' }, 400);
         }
     }
 }
@@ -1580,6 +1685,9 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_api_banners_create', '/diamond/api/banners/create', DtojDiamondBannerCreateHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_banners_update', '/diamond/api/banners/update', DtojDiamondBannerUpdateHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_banners_delete_image', '/diamond/api/banners/delete-image', DtojDiamondBannerDeleteImageHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_card_asset', '/diamond/card-asset/:filename', DtojDiamondCardAssetHandler);
+    ctx.Route('dtoj_diamond_api_cards_upload', '/diamond/api/cards/upload', DtojDiamondCardUploadHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_cards_delete_image', '/diamond/api/cards/delete-image', DtojDiamondCardDeleteImageHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_equip', '/diamond/api/equip', DtojDiamondEquipHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_milestone', '/diamond/api/claim-milestone', DtojDiamondClaimMilestoneHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_card_reward', '/diamond/api/claim-card-reward', DtojDiamondClaimCardRewardHandler, PRIV.PRIV_USER_PROFILE);

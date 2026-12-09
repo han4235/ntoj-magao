@@ -448,6 +448,7 @@
 {% set _dmFrame = diamondBadge.frame if (diamondBadge and diamondBadge.frame) else (diamondSummary.equippedFrame if (diamondSummary and diamondSummary.equippedFrame) else null) %}
 {% set _dmTitle = diamondBadge.title if (diamondBadge and diamondBadge.title) else (diamondSummary.equippedTitle if (diamondSummary and diamondSummary.equippedTitle) else null) %}
 {% set _dmBanner = diamondBadge.banner if (diamondBadge and diamondBadge.banner) else (diamondSummary.equippedBanner if (diamondSummary and diamondSummary.equippedBanner) else null) %}
+{% set _dmCard = diamondBadge.card if (diamondBadge and diamondBadge.card) else (diamondSummary.equippedCard if (diamondSummary and diamondSummary.equippedCard) else null) %}
 {% set _dmKingCount = diamondSummary.kingMarkCount if diamondSummary else (diamondBadge.kingMarkCount if diamondBadge else 0) %}
 {% set _heroDisplayName = udoc.displayName if (udoc.displayName and (isSelfProfile or handler.user.hasPerm(perm.PERM_VIEW_USER_PRIVATE_INFO))) else udoc.uname %}
 <div class="row">
@@ -477,13 +478,20 @@
             </div>
             <div class="dtoj-user-names">
               <h1 class="dtoj-user-title">{{ _heroDisplayName }}</h1>
-              {% if diamondBadge or _dmTitle or _dmKingCount %}
+              {% if diamondBadge or _dmTitle or _dmKingCount or _dmCard %}
               <div class="dtoj-user-diamond-badges">
                 {% if diamondBadge %}
                 <span class="dtoj-dm-tier-badge" style="background:{{ diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ diamondBadge.fullTierName }}（{{ diamondBadge.seasonPoints }} 分）">{{ diamondBadge.fullTierName }}{% if diamondBadge.kingStars %} ★{{ diamondBadge.kingStars }}{% endif %}</span>
                 {% endif %}
                 {% if _dmTitle %}
                 <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _dmTitle.rarity|lower }}" style="background:{{ _dmTitle.bgStyle }};color:{{ _dmTitle.textColor }};border-color:{{ _dmTitle.borderColor }}" title="个性称号：{{ _dmTitle.name }}">{% if _dmTitle.icon %}{{ _dmTitle.icon }} {% endif %}{{ _dmTitle.name }}</span>
+                {% endif %}
+                {% if _dmCard %}
+                <a class="dtoj-dm-featured-card dtoj-dm-featured-card--{{ _dmCard.rarity|lower }}" href="{{ url('dtoj_diamond') }}#cards" title="本命闪卡 · {{ _dmCard.rarity }} {{ _dmCard.name }}">
+                  <span class="dtoj-dm-featured-card__thumb">{% if _dmCard.thumbUrl or _dmCard.imageUrl %}<img src="{{ _dmCard.thumbUrl or _dmCard.imageUrl }}" alt="">{% else %}{{ _dmCard.svgMarkup | safe }}{% endif %}</span>
+                  <span class="dtoj-dm-featured-card__tag">{{ _dmCard.rarity }}</span>
+                  <span>{{ _dmCard.name }}</span>
+                </a>
                 {% endif %}
                 {% if _dmKingCount %}
                 <span class="dtoj-user-diamond-mark" title="累计达成最强王者印记">👑 王者印记 ×{{ _dmKingCount }}</span>

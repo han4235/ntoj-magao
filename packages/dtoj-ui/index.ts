@@ -52,7 +52,8 @@ import {
 } from './turtleArtwork';
 export { suggestArtworkReview };
 export { notifyArtworkSubmittedToTeachers };
-export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem };
+export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem, reviewTurtleArtwork };
+export { onPythonArtworkApproved };
 export {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, requestHomeworkAiFeedback, truncateUtf8,
 } from './homeworkGrading';

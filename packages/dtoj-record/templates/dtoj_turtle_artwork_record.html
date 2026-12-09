@@ -20,7 +20,21 @@
         <div><span>作品状态</span><strong>{% if submission.outcome == 'accepted' %}老师已确认{% elif submission.outcome == 'revise' %}需要修改{% elif submission.outcome == 'pending' %}等待老师确认{% else %}已保存{% endif %}</strong></div>
         <div><span>运行状态</span><strong>{% if submission.runStatus == 'not_run' %}尚未运行{% elif submission.runStatus == 'accepted' %}通过{% elif submission.runStatus == 'completed' %}绘图完成{% elif submission.runStatus == 'timeout' %}运行超时{% elif submission.runStatus == 'stopped' %}已停止{% else %}运行失败{% endif %}</strong></div>
       </section>
-      {% if submission.feedback %}
+      {% if canReviewArtwork and reviewUrl %}
+      <section class="dtoj-sheet dtoj-turtle-artwork-review">
+        <h2>老师审核确认</h2>
+        <form method="post" action="{{ reviewUrl }}" style="display:flex;flex-direction:column;gap:12px;">
+          <label style="font-size:13.5px;font-weight:600;color:var(--ink);">
+            批改意见（点「确认通过」可留空，点「需要修改」必填）
+            <textarea name="feedback" rows="3" maxlength="12000" style="width:100%;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;box-sizing:border-box;" placeholder="写下表扬或修改建议…">{{ submission.feedback|default('') }}</textarea>
+          </label>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
+            <button type="submit" name="outcome" value="accepted" style="border:0;border-radius:9px;padding:9px 18px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">✓ 确认通过（自动计入 RP 与首 AC 紫钻）</button>
+            <button type="submit" name="outcome" value="revise" style="border:0;border-radius:9px;padding:9px 18px;background:#d97706;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">需要修改</button>
+          </div>
+        </form>
+      </section>
+      {% elif submission.feedback %}
       <section class="dtoj-sheet dtoj-turtle-artwork-feedback">
         <h2>老师点评</h2><p>{{ submission.feedback }}</p>
       </section>

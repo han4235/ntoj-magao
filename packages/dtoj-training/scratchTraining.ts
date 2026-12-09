@@ -1959,7 +1959,7 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
         this.checkPriv(PRIV.PRIV_USER_PROFILE);
         const pdoc = await getScratchProblem(domainId, pid, this.user);
         const submission = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({
-            domainId, pid: pdoc.docId, _id: sid, status: 'submitted',
+            domainId, pid: pdoc.docId, _id: sid, status: { $in: ['submitted', 'approved', 'revise'] },
         });
         if (!pdoc.tag.includes('Scratch作品题') || !submission?.projectPath
             || !canReadScratchSubmission(this.user._id, submission.uid, this.user.hasPerm(PERM.PERM_EDIT_TRAINING))) {
@@ -1974,12 +1974,13 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
         }
         this.view('dtoj_scratch_editor', {
             artworkFeedback: submission.feedback || '',
+            artworkStatus: submission.status,
             artworkReviewUrl: this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
                 ? this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid }) : '',
             pageName: 'dtoj_training_scratch',
             lesson: { title: `${pdoc.title} · 第 ${submission.version} 版` },
             loadUrl: this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid, query: { project: true } }),
-            backUrl: this.url('record_main', { query: { pid: pdoc.docId, uidOrName: submission.uid } }),
+            backUrl: this.url('record_main', { query: { tab: 'scratch', pid: pdoc.docId, uidOrName: submission.uid } }),
             backLabel: '返回评测记录',
             saveUrl: '', assetBaseUrl: '', startingProjectVersion: 0,
             demo: false, canSaveStart: false, previewOnly: true,
@@ -1989,7 +1990,7 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const pdoc = await getScratchProblem(domainId, pid, this.user);
         const submission = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({
-            domainId, pid: pdoc.docId, _id: sid, status: 'submitted',
+            domainId, pid: pdoc.docId, _id: sid, status: { $in: ['submitted', 'approved', 'revise'] },
         });
         if (!pdoc.tag.includes('Scratch作品题') || !submission?.projectPath) throw new AccessDeniedError();
         return { pdoc, submission };
@@ -2004,21 +2005,28 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
 
     @param('pid', Types.ProblemId)
     @param('sid', Types.ObjectId)
-    @param('feedback', Types.Content)
+    @param('feedback', Types.Content, true)
     @param('outcome', Types.Name, true)
-    async postReview(domainId: string, pid: string | number, sid: ObjectId, feedback: string, outcome = '') {
+    async postReview(domainId: string, pid: string | number, sid: ObjectId, feedback = '', outcome = '') {
         const { pdoc, submission } = await this.reviewableWork(domainId, pid, sid);
         const text = feedback.trim();
-        if (!text || text.length > MAX_FEEDBACK_LENGTH) throw new ValidationError('feedback');
         const normOutcome = outcome === 'approved'
             ? 'approved'
             : (outcome === 'revise' || outcome === 'rejected' ? 'rejected' : '');
-        const $set: Record<string, any> = { feedback: text, reviewer: this.user._id, reviewedAt: new Date() };
+        if (text.length > MAX_FEEDBACK_LENGTH) throw new ValidationError('feedback');
+        if (!text && normOutcome !== 'approved') throw new ValidationError('feedback', null, '要求修改或仅保存批注时请填写评语。');
+        const $set: Record<string, any> = {
+            feedback: text || submission.feedback || '',
+            reviewer: this.user._id,
+            reviewedAt: new Date(),
+            updatedAt: new Date(),
+        };
         if (normOutcome === 'approved') $set.status = 'approved';
         else if (normOutcome === 'rejected') $set.status = 'revise';
-        await db.collection(PROBLEM_SUBMISSION_COLL).updateOne({ domainId, _id: sid, status: 'submitted' }, {
-            $set,
-        });
+        await db.collection(PROBLEM_SUBMISSION_COLL).updateOne(
+            { domainId, _id: sid, status: { $in: ['submitted', 'approved', 'revise'] } },
+            { $set },
+        );
         if (normOutcome && Number.isSafeInteger(submission?.uid) && submission.uid > 0 && Number.isSafeInteger(pdoc?.docId)) {
             try {
                 await recordScratchReviewOutcome({

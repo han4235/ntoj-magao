@@ -120,16 +120,16 @@
     font-size: 13px;
     color: #1e293b;
     will-change: transform;
-    padding-left: 16px;
-    animation: dtoj-ticker-marquee var(--dtoj-ticker-dur, 24s) linear infinite;
+    padding-left: 0;
+    animation: dtoj-ticker-once var(--dtoj-ticker-dur, 14s) linear 1 forwards;
   }
   .dtoj-ticker-shell:hover .dtoj-ticker-track,
   .dtoj-ticker-shell:focus-within .dtoj-ticker-track {
     animation-play-state: paused;
   }
-  @keyframes dtoj-ticker-marquee {
-    0% { transform: translate3d(0, 0, 0); }
-    100% { transform: translate3d(-50%, 0, 0); }
+  @keyframes dtoj-ticker-once {
+    0% { transform: translate3d(var(--dtoj-ticker-start, 100%), 0, 0); }
+    100% { transform: translate3d(var(--dtoj-ticker-end, -100%), 0, 0); }
   }
   .dtoj-ticker-item {
     display: inline-flex;
@@ -595,17 +595,31 @@
       }
 
       var singleHtml = itemsToPlay.map(renderItemHtml).join('');
-      viewport.innerHTML = '<div class="dtoj-ticker-track">' + singleHtml + singleHtml + '</div>';
+      viewport.innerHTML = '<div class="dtoj-ticker-track">' + singleHtml + '</div>';
       renderHistory(allItems);
 
       root.hidden = false;
       isVisible = true;
       var track = viewport.querySelector('.dtoj-ticker-track');
-      var cycleSec = 20;
+      var cycleSec = 14;
       if (track) {
-        var halfWidth = track.scrollWidth / 2;
-        cycleSec = Math.max(14, Math.min(42, Math.round(halfWidth / 62)));
+        var viewW = viewport.clientWidth || 680;
+        var trackW = track.scrollWidth || 320;
+        var startX = Math.round(viewW);
+        var endX = -Math.round(trackW + 24);
+        var totalDist = startX + trackW + 24;
+        cycleSec = Math.max(8, Math.min(36, Number((totalDist / 85).toFixed(2))));
+        track.style.setProperty('--dtoj-ticker-start', startX + 'px');
+        track.style.setProperty('--dtoj-ticker-end', endX + 'px');
         track.style.setProperty('--dtoj-ticker-dur', cycleSec + 's');
+        track.addEventListener('animationend', function () {
+          if (!isVisible) return;
+          if (popover.classList.contains('is-open')) {
+            hideRemainingMs = 600;
+            return;
+          }
+          dismissTicker();
+        }, { once: true });
       }
 
       requestAnimationFrame(function () {
@@ -622,9 +636,8 @@
         }
       }
 
-      // 滚动约 1.15 遍后自动平滑收起（悬停可暂停）
-      var displayMs = Math.max(16000, Math.min(48000, Math.round(cycleSec * 1150)));
-      scheduleAutoHide(displayMs);
+      // 仅滚动 1 遍，播完由 animationend 自动收起（此处仅作兜底计时，悬停可暂停）
+      scheduleAutoHide(Math.round(cycleSec * 1000) + 1200);
     }
 
     function handleIncoming(items, isPoll) {

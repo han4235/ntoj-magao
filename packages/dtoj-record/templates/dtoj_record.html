@@ -82,7 +82,15 @@
     font-weight: 700;
   }
   .dtoj-turtle-record-count strong { color: var(--brand-deep); font-size: 15px; }
-  .dtoj-turtle-record-table-wrap { overflow-x: auto; }
+  .dtoj-turtle-record-table-wrap,
+  .dtoj-record-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  .dtoj-record-list-table { overflow: hidden; }
+  .dtoj-record-list-table th { white-space: nowrap; }
+  .dtoj-record-user-cell,
+  .dtoj-record-num-cell,
+  .dtoj-record-lang-cell,
+  .dtoj-record-time-cell { white-space: nowrap; }
+  .dtoj-record-num-cell { font-variant-numeric: tabular-nums; }
   .dtoj-turtle-record-list table { min-width: 680px; table-layout: fixed; }
   .dtoj-turtle-record-list--all table { min-width: 1000px; }
   .dtoj-turtle-record-list th, .dtoj-turtle-record-list td { padding: 15px 18px; }
@@ -134,27 +142,65 @@
   .dtoj-scratch-record-list th:nth-child(6) { width: 16%; white-space: nowrap; }
   .dtoj-scratch-record-list th:nth-child(7) { width: 12%; }
   .dtoj-scratch-record-actions { display: flex; flex-wrap: wrap; gap: 7px; }
-  @media (max-width: 640px) {
-    .dtoj-turtle-record-head { align-items: flex-start; padding: 17px 16px; }
-    .dtoj-turtle-record-head h2 { font-size: 19px; }
-    .dtoj-turtle-record-list th, .dtoj-turtle-record-list td { padding: 12px; }
-    .dtoj-record-title { max-width: 140px; }
+  .dtoj-record-list-page .dtoj-record-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+    padding: 2px 0;
+    border-bottom: 0;
+    overflow: visible;
   }
-  .dtoj-record-tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-  .dtoj-record-tabs a {
+  .dtoj-record-list-page .dtoj-record-tabs a {
     display: inline-flex;
     align-items: center;
-    min-height: 34px;
-    padding: 0 12px;
+    min-height: 36px;
+    padding: 6px 14px;
     border-radius: 999px;
     background: #fff;
     color: var(--ink);
     font-size: 15px;
+    line-height: 1.25;
+    white-space: nowrap;
     text-decoration: none;
+    box-sizing: border-box;
   }
-  .dtoj-record-tabs a:hover { background: #e7eefb; }
-  .dtoj-record-tabs a[aria-current="page"] { background: var(--brand); color: #fff; }
-  .dtoj-record-tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  .dtoj-record-list-page .dtoj-record-tabs a:hover { background: #e7eefb; }
+  .dtoj-record-list-page .dtoj-record-tabs a[aria-current="page"] { background: var(--brand); color: #fff; }
+  .dtoj-record-list-page .dtoj-record-tabs a:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
+  @media (max-width: 768px) {
+    .dtoj-record-list-page {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+    }
+    .dtoj-record-list-page .dtoj-shell {
+      margin-top: 0;
+      padding-top: 16px;
+      padding-bottom: 24px;
+      gap: 16px;
+      overflow: visible;
+    }
+    .dtoj-record-list-page .dtoj-page-head { margin: 0; padding: 0; overflow: visible; }
+    .dtoj-record-list-page .dtoj-page-head h1 { font-size: 26px; line-height: 1.25; }
+    .dtoj-record-list-page .dtoj-record-tabs { padding: 4px 0; gap: 8px; }
+    .dtoj-record-list-page .dtoj-record-tabs a { font-size: 14px; padding: 6px 13px; }
+  }
+  @media (max-width: 640px) {
+    .dtoj-record-list-page .dtoj-sheet-pad { padding: 12px 14px; }
+    .dtoj-record-filter .dtoj-fields { flex-wrap: wrap; align-items: stretch; gap: 10px; }
+    .dtoj-record-filter .dtoj-fields > label { flex: 1 1 140px; }
+    .dtoj-home form.dtoj-record-filter .dtoj-fields > .dtoj-actions { width: 100%; }
+    .dtoj-record-list-page .dtoj-record-filter .dtoj-actions .dtoj-go { width: 100%; }
+    .dtoj-turtle-record-head { align-items: flex-start; padding: 17px 16px; }
+    .dtoj-turtle-record-head h2 { font-size: 19px; }
+    .dtoj-record-list-table th, .dtoj-record-list-table td { padding: 10px 10px; font-size: 13px; }
+    .dtoj-record-list-table th { font-size: 12px; letter-spacing: 0.02em; white-space: nowrap; }
+    .dtoj-record-list-table table.dtoj-record-programming-table { width: max-content; min-width: 100%; }
+    .dtoj-record-user-cell { max-width: 128px; overflow: hidden; text-overflow: ellipsis; }
+    .dtoj-record-title { max-width: 140px; }
+  }
 </style>
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-record-list-page">
@@ -258,53 +304,55 @@
       {% endif %}
       {% if activeTab == 'programming' %}
       <section class="dtoj-sheet dtoj-record-list-table">
-        <table>
-          <thead>
-            <tr>
-              <th>提交者</th>
-              <th>状态</th>
-              <th>分数</th>
-              <th>用时</th>
-              <th>内存</th>
-              <th>语言</th>
-              <th class="dtoj-record-source">来源</th>
-              {% if not problemRecordList %}<th>题目</th>{% endif %}
-              <th>时间</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in records %}
-            <tr>
-              <td>{{ row.user }}{% if row.userNote %}<span class="dtoj-record-user-note">（{{ row.userNote }}）</span>{% endif %}</td>
-              <td class="dtoj-record-status-cell">
-                <span class="dtoj-status" data-status="{{ row.code }}">
-                  <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>
-                  {% if row.progress is number %} {{ row.progress }}%{% endif %}
-                </span>
-                {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}
-                {% if row.noteCount %}<a class="dtoj-record-note-badge" href="{{ url('record_detail', rid=row.id) }}#record-notes" title="查看 {{ row.noteCount }} 条老师批注">已批注{% if row.noteCount > 1 %} {{ row.noteCount }}{% endif %}</a>{% endif %}
-              </td>
-              <td>{{ row.score }}</td>
-              <td>{{ row.time }}</td>
-              <td>{{ row.memory }}</td>
-              <td>{{ row.lang }}</td>
-              <td class="dtoj-record-source">{% if row.sourceUrl %}<a href="{{ row.sourceUrl }}">{{ row.source }}</a>{% else %}{{ row.source }}{% endif %}</td>
-              {% if not problemRecordList %}
-              <td>
-                {% if row.problemLink %}
-                <a class="dtoj-record-title" href="{{ url('problem_detail', pid=row.problemLink) }}" title="{{ row.problem }}">{{ row.problem }}</a>
-                {% else %}
-                <span class="dtoj-record-title" title="{{ row.problem }}">{{ row.problem }}</span>
+        <div class="dtoj-record-table-wrap">
+          <table class="dtoj-record-programming-table">
+            <thead>
+              <tr>
+                <th>提交者</th>
+                <th>状态</th>
+                <th>分数</th>
+                <th>用时</th>
+                <th>内存</th>
+                <th>语言</th>
+                <th class="dtoj-record-source">来源</th>
+                {% if not problemRecordList %}<th>题目</th>{% endif %}
+                <th>时间</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in records %}
+              <tr>
+                <td class="dtoj-record-user-cell">{{ row.user }}{% if row.userNote %}<span class="dtoj-record-user-note">（{{ row.userNote }}）</span>{% endif %}</td>
+                <td class="dtoj-record-status-cell">
+                  <span class="dtoj-status" data-status="{{ row.code }}">
+                    <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>
+                    {% if row.progress is number %} {{ row.progress }}%{% endif %}
+                  </span>
+                  {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}
+                  {% if row.noteCount %}<a class="dtoj-record-note-badge" href="{{ url('record_detail', rid=row.id) }}#record-notes" title="查看 {{ row.noteCount }} 条老师批注">已批注{% if row.noteCount > 1 %} {{ row.noteCount }}{% endif %}</a>{% endif %}
+                </td>
+                <td class="dtoj-record-num-cell">{{ row.score }}</td>
+                <td class="dtoj-record-num-cell">{{ row.time }}</td>
+                <td class="dtoj-record-num-cell">{{ row.memory }}</td>
+                <td class="dtoj-record-lang-cell">{{ row.lang }}</td>
+                <td class="dtoj-record-source">{% if row.sourceUrl %}<a href="{{ row.sourceUrl }}">{{ row.source }}</a>{% else %}{{ row.source }}{% endif %}</td>
+                {% if not problemRecordList %}
+                <td>
+                  {% if row.problemLink %}
+                  <a class="dtoj-record-title" href="{{ url('problem_detail', pid=row.problemLink) }}" title="{{ row.problem }}">{{ row.problem }}</a>
+                  {% else %}
+                  <span class="dtoj-record-title" title="{{ row.problem }}">{{ row.problem }}</span>
+                  {% endif %}
+                </td>
                 {% endif %}
-              </td>
-              {% endif %}
-              <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>
-            </tr>
-            {% else %}
-            <tr><td colspan="{% if problemRecordList %}8{% else %}9{% endif %}">暂无记录</td></tr>
-            {% endfor %}
-          </tbody>
-        </table>
+                <td class="dtoj-record-time-cell">{{ datetimeSpan(row.submittedAt, false)|safe }}</td>
+              </tr>
+              {% else %}
+              <tr><td colspan="{% if problemRecordList %}8{% else %}9{% endif %}">暂无记录</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
         {% if not tabbed %}{{ paginator.render(page, pages, add_qs=qs) }}{% endif %}
       </section>
       {% endif %}

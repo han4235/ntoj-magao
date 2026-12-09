@@ -23,6 +23,21 @@ body, #panel
   z-index: 99999
 
 +mobile()
+  html
+    max-width: 100%
+    overflow-x: clip
+
+  body
+    max-width: 100%
+    overflow-x: hidden
+    overflow-x: clip
+
+  .slideout-panel
+    width: 100%
+    max-width: 100%
+    overflow-x: hidden
+    overflow-x: clip
+
   .nav.slideout-menu
     position: fixed
     top: 0

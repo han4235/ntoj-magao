@@ -208,6 +208,20 @@
   @media (prefers-reduced-motion: reduce) {
     .dtoj-dm-drop-banner, .dtoj-dm-drop-toast { animation: none; }
   }
+  @media (max-width: 768px) {
+    .dtoj-dm-drop-banner {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 12px 14px;
+      gap: 10px;
+    }
+    .dtoj-dm-drop-banner__cta {
+      width: 100%;
+      justify-content: center;
+      box-sizing: border-box;
+    }
+  }
 </style>
 {% if recordNoteSection and recordNoteSection.isScratch %}
 <script defer src="/static/scratchblocks/scratchblocks.min.js"></script>
@@ -281,6 +295,17 @@
   .dtoj-rn-side-jump:hover { background: #e0edff; border-color: #93b8ee; }
   .dtoj-rn-side-jump.is-empty { background: #fff; color: #2f5d82 !important; border-color: #cbd5e1; }
   .dtoj-rn-side-jump.is-empty:hover { background: #f8fafc; }
+  @media (max-width: 768px) {
+    .dtoj-record-notes {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 14px 12px;
+    }
+    .dtoj-record-notes .dtoj-rn-model-select { width: 100%; }
+    .dtoj-record-notes .dtoj-rn-model-select select { flex: 1 1 auto; min-width: 0; width: 100%; }
+    .dtoj-rn-content pre { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
+  }
 </style>
 {% endif %}
 <div class="row">

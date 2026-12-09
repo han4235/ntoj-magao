@@ -5131,9 +5131,9 @@ export async function apply(ctx: Context) {
     ctx.i18n.load('zh', { dtoj_lesson_prep: '备课' });
     ctx.i18n.load('zh_TW', { dtoj_lesson_prep: '備課' });
     ctx.i18n.load('en', { dtoj_lesson_prep: 'Lesson prep' });
-    ctx.i18n.load('zh', { dtoj_classroom_lesson: '课堂练习' });
-    ctx.i18n.load('zh_TW', { dtoj_classroom_lesson: '課堂練習' });
-    ctx.i18n.load('en', { dtoj_classroom_lesson: 'Classroom practice' });
+    ctx.i18n.load('zh', { dtoj_classroom_lesson: '课堂练习', homework_grade: '作业批改', dtoj_classroom_grade: '课堂批改' });
+    ctx.i18n.load('zh_TW', { dtoj_classroom_lesson: '課堂練習', homework_grade: '作業批改', dtoj_classroom_grade: '課堂批改' });
+    ctx.i18n.load('en', { dtoj_classroom_lesson: 'Classroom practice', homework_grade: 'Grade Homework', dtoj_classroom_grade: 'Grade Classroom Practice' });
     ctx.i18n.load('zh', { 'Student note': '学生备注', 'Search UID, username, or note': '搜索 UID、用户名或备注' });
     ctx.i18n.load('zh_TW', { 'Student note': '學生備註', 'Search UID, username, or note': '搜尋 UID、使用者名稱或備註' });
     ctx.i18n.load('en', { 'Student note': 'Student note', 'Search UID, username, or note': 'Search UID, username, or note' });

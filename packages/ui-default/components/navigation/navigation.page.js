@@ -158,17 +158,21 @@ const navigationPage = new AutoloadPage('navigationPage', () => {
     $slideoutOverlay.show();
   }
 
-  // Touch swipe support
+  // Touch swipe support: only allow right-swipe to close when the drawer is already open.
+  // Never intercept horizontal swipes while closed, so narrow-screen tables and code blocks
+  // can scroll horizontally without accidentally dragging out the navigation drawer.
   let touchStartX = 0;
   let touchStartY = 0;
   let touchCurrentX = 0;
   let isSwiping = false;
   let isScrolling = false;
+  let trackingCloseGesture = false;
 
   function close() {
     isOpen = false;
     isSwiping = false;
     isScrolling = false;
+    trackingCloseGesture = false;
     panel.style.transition = '';
     setTranslateX(0);
     $hamburger.removeClass('is-active');
@@ -177,16 +181,19 @@ const navigationPage = new AutoloadPage('navigationPage', () => {
   }
 
   panel.addEventListener('touchstart', (e) => {
-    if (!isMobileLayout() || e.target.closest('[data-slideout-ignore]')) return;
+    trackingCloseGesture = false;
+    isSwiping = false;
+    isScrolling = false;
+    if (!isOpen || !isMobileLayout() || !$html.hasClass('slideout-open')) return;
+    if (e.touches.length !== 1 || e.target.closest('[data-slideout-ignore]')) return;
     touchStartX = e.touches[0].clientX;
     touchStartY = e.touches[0].clientY;
     touchCurrentX = touchStartX;
-    isSwiping = false;
-    isScrolling = false;
+    trackingCloseGesture = true;
   }, { passive: true });
 
   panel.addEventListener('touchmove', (e) => {
-    if (!isMobileLayout()) return;
+    if (!trackingCloseGesture || !isOpen || !isMobileLayout() || !$html.hasClass('slideout-open')) return;
     touchCurrentX = e.touches[0].clientX;
     const dx = touchStartX - touchCurrentX;
     if (!isSwiping) {
@@ -195,34 +202,33 @@ const navigationPage = new AutoloadPage('navigationPage', () => {
       const absDx = Math.abs(dx);
       const absDy = Math.abs(dy);
       if (absDx < 10 && absDy < 10) return;
-      // Lock to scroll if vertical movement dominates
-      if (absDy > absDx) {
+      // Lock to scroll if vertical movement dominates or user swipes left instead of closing right
+      if (absDy > absDx || dx >= 0) {
         isScrolling = true;
         return;
       }
       isSwiping = true;
-      if (!isOpen) $slideoutOverlay.show();
-      $('html').addClass('slideout-open');
       panel.style.transition = 'none';
     }
-    setTranslateX(isOpen
-      ? Math.max(-PADDING, Math.min(0, -PADDING - dx))
-      : Math.max(-PADDING, Math.min(0, -dx)));
+    setTranslateX(Math.max(-PADDING, Math.min(0, -PADDING - dx)));
   }, { passive: true });
 
-  panel.addEventListener('touchend', () => {
-    if (!isMobileLayout() || !isSwiping) return;
+  function finishCloseGesture() {
+    if (!trackingCloseGesture) return;
+    trackingCloseGesture = false;
+    if (!isOpen || !isMobileLayout() || !isSwiping) {
+      isSwiping = false;
+      return;
+    }
     panel.style.transition = '';
     const dx = touchStartX - touchCurrentX;
-    if (isOpen) {
-      if (-dx > TOLERANCE) close();
-      else open();
-    } else {
-      if (dx > TOLERANCE) open();
-      else close();
-    }
+    if (-dx > TOLERANCE) close();
+    else open();
     isSwiping = false;
-  });
+  }
+
+  panel.addEventListener('touchend', finishCloseGesture);
+  panel.addEventListener('touchcancel', finishCloseGesture);
 
   $slideoutOverlay.on('click', close);
   $('.header__hamburger').on('click', () => (isOpen ? close() : open()));

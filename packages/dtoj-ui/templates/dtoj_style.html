@@ -1920,6 +1920,42 @@
   @media (max-width: 900px) {
     .dtoj-scroll-top { left: 8px; width: 40px; height: 48px; }
   }
+  @media (max-width: 768px) {
+    html {
+      max-width: 100%;
+      overflow-x: clip;
+    }
+    body,
+    .slideout-panel {
+      max-width: 100%;
+      overflow-x: hidden;
+      overflow-x: clip;
+    }
+    .dtoj-table-scroll,
+    .dtoj-record-table-wrap,
+    .dtoj-turtle-record-table-wrap,
+    .dtoj-record-code-wrap,
+    .dtoj-record-compiler {
+      -webkit-overflow-scrolling: touch;
+    }
+    .dtoj-scroll-top {
+      left: auto;
+      top: auto;
+      right: 20px;
+      bottom: 86px;
+      bottom: calc(86px + env(safe-area-inset-bottom, 0px));
+      transform: none;
+      width: 40px;
+      height: 40px;
+      border-radius: 999px;
+      gap: 0;
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      box-shadow: 0 6px 18px rgba(28, 39, 64, 0.16);
+    }
+    .dtoj-scroll-top span { display: none; }
+  }
   .dtoj-record-detail-page .dtoj-shell { display: flex; flex-direction: column; gap: var(--s5); }
   .dtoj-ac-celebration {
     position: fixed;
@@ -2115,14 +2151,20 @@
     .dtoj-ac-celebration__message span { font-size: clamp(20px, 5.2vw, 29px); }
     .dtoj-ac-celebration__message strong { font-size: clamp(27px, 7vw, 38px); }
   }
-  .dtoj-record-head { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: var(--s4) var(--s5); }
+  .dtoj-record-head { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: var(--s4) var(--s5); width: 100%; max-width: 100%; box-sizing: border-box; }
   .dtoj-record-head h1 { margin: 0 0 var(--s4); font-size: 1.35rem; font-weight: 700; }
   .dtoj-record-rid { color: var(--accent); margin-right: var(--s2); }
   .dtoj-record-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); }
   .dtoj-record-stats span { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
   .dtoj-record-stats strong { font-size: 15px; font-weight: 700; }
-  .dtoj-record-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--s4); align-items: start; }
-  @media (max-width: 900px) { .dtoj-record-layout { grid-template-columns: 1fr; } .dtoj-record-stats { grid-template-columns: repeat(2, 1fr); } }
+  .dtoj-record-layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: var(--s4); align-items: start; width: 100%; max-width: 100%; box-sizing: border-box; }
+  .dtoj-record-main { min-width: 0; max-width: 100%; box-sizing: border-box; }
+  .dtoj-record-status { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+  @media (max-width: 900px) {
+    .dtoj-record-layout { grid-template-columns: minmax(0, 1fr); }
+    .dtoj-record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .dtoj-record-side { position: static; }
+  }
   .dtoj-record-tabs { display: flex; gap: var(--s4); border-bottom: 1px solid var(--line); margin-bottom: var(--s3); position: relative; z-index: 1; }
   .dtoj-record-tab {
     border: 0; background: transparent; padding: 10px 2px; margin: 0;
@@ -2311,7 +2353,7 @@
   .dtoj-record-list-table table { width: 100%; }
   .dtoj-record-compiler {
     background: #1e2430; color: #e8edf2; border-radius: 8px; padding: var(--s3);
-    font-size: 12px; overflow: auto; margin-bottom: var(--s3);
+    font-size: 12px; max-width: 100%; overflow-x: auto; overflow-y: auto; -webkit-overflow-scrolling: touch; box-sizing: border-box; margin-bottom: var(--s3);
   }
   .dtoj-record-downloads { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--line); }
   .dtoj-record-downloads h3 { margin: 0 0 var(--s3); font-size: 14px; font-weight: 700; }
@@ -2341,8 +2383,11 @@
   .dtoj-record-code-actions { display: flex; gap: 8px; flex-wrap: wrap; }
   .dtoj-record-code-wrap {
     width: 100%;
+    max-width: 100%;
     max-height: 70vh;
     overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    box-sizing: border-box;
     border-radius: 8px;
     border: 1px solid var(--line);
     background: #f8fafb;
@@ -2387,6 +2432,53 @@
   .dtoj-record-admin .dtoj-go { color: #fff; background: #2f5d82; border: 0; box-shadow: none; }
   .dtoj-record-admin .dtoj-alt { color: #1c2833; background: #fff; border: 1px solid var(--line); box-shadow: none; }
   .dtoj-record-wait { color: var(--muted); margin: 0; }
+  @media (max-width: 768px) {
+    .dtoj-record-detail-page,
+    .dtoj-record-detail-page .dtoj-shell {
+      width: 100%;
+      max-width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+    }
+    .dtoj-record-detail-page .dtoj-shell {
+      padding-top: 14px;
+      padding-bottom: 24px;
+      gap: 16px;
+    }
+    .dtoj-record-head { padding: 14px; }
+    .dtoj-record-head h1 { font-size: 1.15rem; margin-bottom: 12px; line-height: 1.35; overflow-wrap: anywhere; }
+    .dtoj-record-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+    .dtoj-record-stats > div {
+      min-width: 0;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: var(--wash, #f4f7f8);
+    }
+    .dtoj-record-stats strong { display: block; font-size: 14px; overflow-wrap: anywhere; }
+    .dtoj-record-layout { grid-template-columns: minmax(0, 1fr); gap: 16px; }
+    .dtoj-record-main,
+    .dtoj-record-side { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+    .dtoj-record-side { position: static; padding: 14px; }
+    .dtoj-record-detail-page .dtoj-sheet.dtoj-record-panel {
+      width: 100%;
+      max-width: 100%;
+      box-sizing: border-box;
+      padding: 14px 12px;
+      overflow: hidden;
+    }
+    .dtoj-case-grid {
+      grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+      gap: 8px;
+      width: 100%;
+      min-width: 0;
+    }
+    .dtoj-case { min-width: 0; padding: 7px 6px 6px; }
+    .dtoj-case-verdict { font-size: 19px; }
+    .dtoj-record-detail-page pre.dtoj-record-code {
+      font-size: 12.5px;
+      padding: 12px 12px 12px 3.2em;
+    }
+  }
 
   .dtoj-rule {
     width: 72px;

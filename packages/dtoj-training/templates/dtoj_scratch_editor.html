@@ -3,21 +3,43 @@
 {% block content %}
 {% include "dtoj_scratch_editor_workspace.html" %}
 {% if artworkReviewUrl or artworkFeedback %}
-<section class="section">
-  <div class="section__header"><h2 class="section__title">作品批注</h2></div>
-  <div class="section__body">
-    {% if artworkReviewUrl %}
-    <form method="post" action="{{ artworkReviewUrl }}">
-      <label>批改意见<textarea name="feedback" class="textbox" rows="5" maxlength="12000" required>{{ artworkFeedback }}</textarea></label>
-      <button type="button" class="rounded button" data-artwork-ai="{{ artworkReviewUrl }}">生成 AI 批改建议</button>
-      <button class="rounded primary button" name="operation" value="review">保存批注</button>
-      <span role="status" data-artwork-ai-state></span>
-    </form>
-    {% include "partials/artwork_ai_review.html" %}
-    {% else %}
-    <p style="white-space:pre-wrap">{{ artworkFeedback }}</p>
-    {% endif %}
+<aside id="scratch-review-drawer" style="position:fixed;top:56px;right:14px;z-index:220;width:min(420px,calc(100vw - 28px));background:#fff;border:1px solid #cbd5e1;border-radius:14px;box-shadow:0 18px 42px rgba(15,23,42,.22);padding:16px 18px;{% if artworkReviewUrl %}display:none;{% endif %}">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
+    <strong style="font-size:15px;color:#0f172a;">Scratch 作品审核与批注</strong>
+    <button type="button" id="scratch-review-close" style="border:0;background:transparent;font-size:18px;line-height:1;color:#64748b;cursor:pointer;" aria-label="关闭">×</button>
   </div>
-</section>
+  {% if artworkReviewUrl %}
+  <form method="post" action="{{ artworkReviewUrl }}" style="display:flex;flex-direction:column;gap:10px;">
+    <input type="hidden" name="operation" value="review">
+    <label style="font-size:13px;color:#334155;font-weight:600;">批改意见（点「通过」可留空，点「需修改」必填）
+      <textarea name="feedback" class="textbox" rows="4" maxlength="12000" style="width:100%;margin-top:6px;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;box-sizing:border-box;">{{ artworkFeedback }}</textarea>
+    </label>
+    <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+      <button type="submit" name="outcome" value="approved" style="border:0;border-radius:8px;padding:7px 14px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">✓ 审核通过（计 RP+紫钻）</button>
+      <button type="submit" name="outcome" value="revise" style="border:0;border-radius:8px;padding:7px 14px;background:#d97706;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">需要修改</button>
+      <button type="button" data-artwork-ai="{{ artworkReviewUrl }}" style="border:1px solid #cbd5e1;border-radius:8px;padding:6px 12px;background:#f8fafc;color:#334155;font-size:12.5px;font-weight:600;cursor:pointer;">AI 建议</button>
+    </div>
+    <span role="status" data-artwork-ai-state style="font-size:12px;color:#64748b;"></span>
+  </form>
+  {% include "partials/artwork_ai_review.html" %}
+  {% else %}
+  <p style="margin:0;white-space:pre-wrap;font-size:13.5px;color:#334155;">{{ artworkFeedback }}</p>
+  {% endif %}
+</aside>
+<script>
+  (function () {
+    var drawer = document.getElementById('scratch-review-drawer');
+    var toggle = document.getElementById('scratch-review-toggle');
+    var closeBtn = document.getElementById('scratch-review-close');
+    if (toggle && drawer) {
+      toggle.addEventListener('click', function () {
+        drawer.style.display = drawer.style.display === 'none' ? 'block' : 'none';
+      });
+    }
+    if (closeBtn && drawer) {
+      closeBtn.addEventListener('click', function () { drawer.style.display = 'none'; });
+    }
+  }());
+</script>
 {% endif %}
 {% endblock %}

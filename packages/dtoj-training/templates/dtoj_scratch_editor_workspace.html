@@ -65,6 +65,20 @@
     {% elif canSaveStart and not previewOnly %}
     <button id="scratch-save" class="is-primary" type="button">保存起始项目</button>
     {% endif %}
+    {% if artworkStatus %}
+    <span style="padding:3px 10px;border-radius:999px;font-size:12px;font-weight:700;background:{% if artworkStatus == 'approved' %}#16a34a{% elif artworkStatus == 'revise' %}#d97706{% else %}rgba(255,255,255,.22){% endif %};color:#fff;white-space:nowrap;">
+      {% if artworkStatus == 'approved' %}已通过{% elif artworkStatus == 'revise' %}需修改{% else %}待审核{% endif %}
+    </span>
+    {% endif %}
+    {% if artworkReviewUrl %}
+    <form method="post" action="{{ artworkReviewUrl }}" style="display:inline-flex;margin:0;">
+      <input type="hidden" name="operation" value="review">
+      <input type="hidden" name="outcome" value="approved">
+      <input type="hidden" name="feedback" value="{{ artworkFeedback|default('') }}">
+      <button type="submit" class="is-submit" title="确认通过并自动计入 RP 与首 AC 紫钻">✓ 审核通过</button>
+    </form>
+    <button id="scratch-review-toggle" class="is-primary" type="button">写评语 / 需修改</button>
+    {% endif %}
     <span id="scratch-status" class="scratch-status" role="status" aria-live="polite">正在载入 Scratch 编辑器…</span>
   </header>
   <div id="scratch-editor-root" aria-label="Scratch 图形化编程编辑器"></div>

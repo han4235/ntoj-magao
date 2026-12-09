@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { ObjectId } from 'mongodb';
 import {
-    Context, ContestModel, db, ForbiddenError, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
+    Context, ContestModel, db, ForbiddenError, MessageModel, NotFoundError, PERM, PRIV, ProblemModel, RecordModel,
     STATUS, STATUS_SHORT_TEXTS, STATUS_TEXTS, SettingModel, StorageModel, TrainingModel,
     Types, UserModel, ValidationError, canViewAllDomainRecords, param,
 } from 'hydrooj';
@@ -23,8 +23,8 @@ import {
     HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES, HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS,
     homeworkAiSubmission, homeworkReviewAttachmentLimitError, homeworkReviewStatement,
     isPythonArtworkProblem, listTurtleArtworksForProblem, listTurtleArtworksForRecordList,
-    managesAllGroups, normalizeHomeworkReviewAnswers, parseHomeworkReviewConfig,
-    queryString, requestHomeworkAiFeedback, sanitizeHomeworkAttachmentFilename,
+    managesAllGroups, normalizeHomeworkReviewAnswers, onPythonArtworkApproved, parseHomeworkReviewConfig,
+    queryString, requestHomeworkAiFeedback, reviewTurtleArtwork, sanitizeHomeworkAttachmentFilename,
     studentNotesForUsers, truncateUtf8,
 } from 'dtoj-ui';
 import type { HomeworkReviewAttachment } from 'dtoj-ui';
@@ -518,7 +518,7 @@ class DtojRecordHandler extends DtojDataHandler {
             && (!doc.hidden || this.user.hasPerm(PERM.PERM_VIEW_PROBLEM_HIDDEN))
             && ProblemModel.canViewBy(doc, this.user)).map((doc) => [doc.docId, doc]));
         const problemFilter = visibleWorks.size
-            ? { ...scratchScope, pid: { $in: [...visibleWorks.keys()] }, status: 'submitted' as const }
+            ? { ...scratchScope, pid: { $in: [...visibleWorks.keys()] }, status: { $in: ['submitted', 'approved', 'revise'] } }
             : null;
         showScratchSubmissionList = activeTab === 'scratch' || !!problemFilter;
         if (lessonFilter || problemFilter) {
@@ -592,7 +592,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 user: users[row.uid]?.uname || '—',
                 course: '—',
                 lesson: visibleWorks.get(row.pid)?.title || 'Scratch作品题',
-                status: '已提交',
+                status: row.status === 'approved' ? '老师已确认' : (row.status === 'revise' ? '需要修改' : '等待老师确认'),
                 source: submissionSourceLabels.problem,
                 sourceUrl: this.url('problem_detail', { pid: row.pid }),
                 submittedAt: row.submittedAt,
@@ -718,6 +718,13 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             );
         }
         const contextId = submission.contextId || submission.tid;
+        const canReviewArtwork = this.user.hasPriv(PRIV.PRIV_USER_PROFILE) && (
+            this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
+            || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK)
+            || this.user.hasPerm(PERM.PERM_EDIT_PROBLEM)
+            || this.user.own(pdoc)
+            || canManageContext
+        );
         this.view('dtoj_turtle_artwork_record', {
             pdoc,
             submission: { ...submission, runStatus },
@@ -725,14 +732,65 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             previewUrl,
             contextType,
             contextTitle: context?.title || '',
+            canReviewArtwork,
+            reviewUrl: canReviewArtwork ? this.url('turtle_artwork_record', { pid: pdoc.docId, sid }) : '',
             returnUrl: this.url('record_main', {
                 query: {
+                    tab: 'python',
                     pid: pdoc.pid || pdoc.docId,
                     ...(contextType === 'homework' && contextId ? { tid: contextId } : {}),
                     ...(contextType === 'training' && submission.contextId ? { trid: submission.contextId } : {}),
                 },
             }),
         });
+    }
+
+    @param('pid', Types.PositiveInt)
+    @param('sid', Types.ObjectId)
+    @param('outcome', Types.String)
+    @param('feedback', Types.String, true)
+    async post(domainId: string, pid: number, sid: ObjectId, outcome: string, feedback = '') {
+        this.checkPriv(PRIV.PRIV_USER_PROFILE);
+        const [pdoc, submission] = await Promise.all([
+            ProblemModel.get(domainId, pid),
+            getTurtleArtwork(domainId, sid),
+        ]);
+        if (!pdoc || !submission || submission.pid !== pdoc.docId || !isPythonArtworkProblem(pdoc)) {
+            throw new NotFoundError('Turtle artwork');
+        }
+        const canReview = this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
+            || this.user.hasPerm(PERM.PERM_EDIT_HOMEWORK)
+            || this.user.hasPerm(PERM.PERM_EDIT_PROBLEM)
+            || this.user.own(pdoc);
+        if (!canReview) throw new ForbiddenError(PERM.PERM_EDIT_TRAINING);
+        if (outcome !== 'accepted' && outcome !== 'revise') throw new ValidationError('outcome');
+        const text = feedback.trim();
+        if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
+            throw new ValidationError('feedback', null, `批改意见不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
+        }
+        if (outcome === 'revise' && !text) {
+            throw new ValidationError('feedback', null, '要求修改时请填写修改意见。');
+        }
+        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome, text);
+        if (outcome === 'accepted') {
+            await onPythonArtworkApproved(this, domainId, submission.uid, pdoc.docId, sid);
+        } else if (submission.uid && submission.uid !== this.user._id) {
+            try {
+                await MessageModel.send(
+                    this.user._id,
+                    submission.uid,
+                    JSON.stringify({
+                        message: '你的 Python 作品「{0}」需要修改：{1}',
+                        params: [String(pdoc.title || `P${pdoc.docId}`), text.slice(0, 120)],
+                        url: this.url('turtle_artwork_record', { pid: pdoc.docId, sid }),
+                    }),
+                    MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+                );
+            } catch {
+                // 站内消息失败不阻塞批改主流程
+            }
+        }
+        this.response.redirect = this.url('turtle_artwork_record', { pid: pdoc.docId, sid });
     }
 }
 

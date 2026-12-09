@@ -1378,7 +1378,8 @@ class DtojDiamondManageLeaderboardHandler extends DtojPageHandler {
                 tab: clip(query.tab, 16),
                 group: clip(query.group, 64),
                 q: clip(query.q, 64),
-                limit: Number(query.limit) || 50,
+                page: Number(query.page) || 1,
+                limit: Number(query.limit) || 20,
             });
             sendJson(this, { ok: true, ...data });
         } catch (err) {

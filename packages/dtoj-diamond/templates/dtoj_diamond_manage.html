@@ -224,7 +224,12 @@
           </div>
           <div class="dtoj-dm-lb-foot">
             <span id="dm-lb-summary">共 0 名学生</span>
-            <span>页面切到后台时自动暂停轮询，切回后立即同步；学生新增紫钻将自动高亮提示。</span>
+            <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;" id="dm-lb-pager">
+              <button type="button" class="dtoj-dm-lb-op" id="dm-lb-prev" disabled>上一页</button>
+              <span id="dm-lb-page-info" style="font-weight:700;color:#334155;">第 1 / 1 页</span>
+              <button type="button" class="dtoj-dm-lb-op" id="dm-lb-next" disabled>下一页</button>
+            </div>
+            <span>切到后台自动暂停轮询，切回立即同步；新增紫钻自动高亮。</span>
           </div>
         </section>
 
@@ -1529,6 +1534,9 @@
       sort: 'balance',
       group: '',
       q: '',
+      page: 1,
+      totalPages: 1,
+      pageSize: 20,
       paused: false,
       loading: false,
       lastFetchAt: 0,
@@ -1549,6 +1557,9 @@
     var groupSelect = $('#dm-lb-group');
     var searchInput = $('#dm-lb-search');
     var bonusPill = $('#dm-lb-bonus-pill');
+    var prevBtn = $('#dm-lb-prev');
+    var nextBtn = $('#dm-lb-next');
+    var pageInfoEl = $('#dm-lb-page-info');
 
     function updateLiveBadge() {
       if (!liveBadge || !liveText || !toggleBtn) return;
@@ -1605,9 +1616,21 @@
         state.groupsLoaded = true;
       }
 
+      state.page = Number(data.page || 1);
+      state.totalPages = Math.max(1, Number(data.totalPages || 1));
+      if (pageInfoEl) pageInfoEl.textContent = '第 ' + state.page + ' / ' + state.totalPages + ' 页';
+      if (prevBtn) prevBtn.disabled = state.page <= 1;
+      if (nextBtn) nextBtn.disabled = state.page >= state.totalPages;
       if (updatedEl) updatedEl.textContent = '更新于 ' + (data.updatedAtText || '');
       if (summaryEl) {
-        summaryEl.textContent = '当前展示 ' + items.length + ' / 共 ' + Number(data.totalFiltered || 0) + ' 名匹配学生';
+        var totalF = Number(data.totalFiltered || 0);
+        if (totalF > 0 && items.length > 0) {
+          var fromIdx = (state.page - 1) * state.pageSize + 1;
+          var toIdx = fromIdx + items.length - 1;
+          summaryEl.textContent = '第 ' + fromIdx + '–' + toIdx + ' 名 / 共 ' + totalF + ' 名匹配学生（每页 ' + state.pageSize + ' 条）';
+        } else {
+          summaryEl.textContent = '共 0 名匹配学生';
+        }
       }
 
       if (!items.length) {
@@ -1688,7 +1711,8 @@
         'sort=' + encodeURIComponent(state.sort),
         'group=' + encodeURIComponent(state.group),
         'q=' + encodeURIComponent(state.q),
-        'limit=80',
+        'page=' + encodeURIComponent(String(state.page)),
+        'limit=' + encodeURIComponent(String(state.pageSize)),
       ].join('&');
 
       fetch(URLS.leaderboard + (URLS.leaderboard.indexOf('?') === -1 ? '?' : '&') + qs, {
@@ -1716,6 +1740,7 @@
 
     function setTab(tab) {
       state.tab = tab;
+      state.page = 1;
       $$('[data-lb-tab]', section).forEach(function (btn) {
         btn.classList.toggle('is-active', btn.getAttribute('data-lb-tab') === tab);
       });
@@ -1737,6 +1762,7 @@
     $$('[data-lb-sort]', section).forEach(function (btn) {
       btn.addEventListener('click', function () {
         state.sort = btn.getAttribute('data-lb-sort') || 'balance';
+        state.page = 1;
         $$('[data-lb-sort]', section).forEach(function (b) {
           b.classList.toggle('is-active', b.getAttribute('data-lb-sort') === state.sort);
         });
@@ -1747,6 +1773,7 @@
     if (groupSelect) {
       groupSelect.addEventListener('change', function () {
         state.group = groupSelect.value || '';
+        state.page = 1;
         fetchLeaderboard(false);
       });
     }
@@ -1756,8 +1783,27 @@
         clearTimeout(state.searchTimer);
         state.searchTimer = setTimeout(function () {
           state.q = (searchInput.value || '').trim();
+          state.page = 1;
           fetchLeaderboard(false);
         }, 250);
+      });
+    }
+
+    if (prevBtn) {
+      prevBtn.addEventListener('click', function () {
+        if (state.page > 1) {
+          state.page -= 1;
+          fetchLeaderboard(false);
+        }
+      });
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener('click', function () {
+        if (state.page < state.totalPages) {
+          state.page += 1;
+          fetchLeaderboard(false);
+        }
       });
     }
 

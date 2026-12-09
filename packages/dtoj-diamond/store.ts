@@ -4413,6 +4413,9 @@ export interface DiamondManageLeaderboardResult {
         silent: number;
         hoard: number;
     };
+    page: number;
+    pageSize: number;
+    totalPages: number;
     totalFiltered: number;
     items: DiamondManageLeaderboardItem[];
 }
@@ -4425,6 +4428,7 @@ export async function getDiamondManageLeaderboard(
         tab?: string;
         group?: string;
         q?: string;
+        page?: number;
         limit?: number;
     } = {},
     now: Date = new Date(),
@@ -4645,7 +4649,7 @@ export async function getDiamondManageLeaderboard(
         rawSort === 'todayEarned' || rawSort === 'seasonPoints' || rawSort === 'lifetimeEarned'
     ) ? rawSort : 'balance';
     const kw = String(options.q || '').trim().toLowerCase();
-    const limit = Math.max(10, Math.min(200, Math.floor(Number(options.limit) || 50)));
+    const pageSize = Math.max(10, Math.min(200, Math.floor(Number(options.limit) || 20)));
 
     let filtered = scoped;
     if (tab === 'silent') filtered = filtered.filter((s) => s.isSilent);
@@ -4683,9 +4687,12 @@ export async function getDiamondManageLeaderboard(
     });
 
     const totalFiltered = filtered.length;
-    const items: DiamondManageLeaderboardItem[] = filtered.slice(0, limit).map((s, idx) => ({
+    const totalPages = Math.max(1, Math.ceil(totalFiltered / pageSize));
+    const page = Math.max(1, Math.min(totalPages, Math.floor(Number(options.page) || 1)));
+    const startIdx = (page - 1) * pageSize;
+    const items: DiamondManageLeaderboardItem[] = filtered.slice(startIdx, startIdx + pageSize).map((s, idx) => ({
         ...s,
-        rank: idx + 1,
+        rank: startIdx + idx + 1,
     }));
 
     return {
@@ -4710,6 +4717,9 @@ export async function getDiamondManageLeaderboard(
             silent: silentCount,
             hoard: hoardCount,
         },
+        page,
+        pageSize,
+        totalPages,
         totalFiltered,
         items,
     };

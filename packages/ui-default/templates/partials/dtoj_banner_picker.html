@@ -295,6 +295,127 @@
     border-top-color: #fecaca;
   }
   .dtoj-bp-msg[hidden] { display: none; }
+
+  /* 方案 4：空白背景轻提示（仅未装备壁纸且本人视角触发） */
+  @keyframes dtojBpNudgeGlow {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.36), 0 4px 12px rgba(124, 58, 237, 0.14); }
+    50% { box-shadow: 0 0 0 6px rgba(124, 58, 237, 0), 0 4px 16px rgba(124, 58, 237, 0.24); }
+  }
+  @keyframes dtojBpBubbleFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+  }
+  .dtoj-bp-nudge-anchor {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+  }
+  .dtoj-dm-banner-host:not(.is-banner-active) .js-dtoj-open-banner-picker {
+    border-color: #c4b5fd !important;
+    background: linear-gradient(135deg, #ffffff 0%, #faf5ff 100%) !important;
+    color: #5b21b6 !important;
+    animation: dtojBpNudgeGlow 2.4s ease-in-out infinite;
+  }
+  .dtoj-bp-nudge-bubble {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 0;
+    z-index: 12;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 10px 6px 11px;
+    border-radius: 999px;
+    background: linear-gradient(135deg, #6d28d9 0%, #9333ea 100%);
+    color: #ffffff;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    box-shadow: 0 8px 20px rgba(109, 40, 217, 0.28);
+    cursor: pointer;
+    animation: dtojBpBubbleFloat 2.6s ease-in-out infinite;
+  }
+  .dtoj-bp-nudge-bubble::after {
+    content: '';
+    position: absolute;
+    top: 100%;
+    left: 22px;
+    border: 5px solid transparent;
+    border-top-color: #7c3aed;
+  }
+  .dtoj-bp-nudge-bubble[hidden],
+  .dtoj-dm-banner-host.is-banner-active .dtoj-bp-nudge-bubble {
+    display: none !important;
+  }
+  .dtoj-bp-nudge-close {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    height: 16px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.22);
+    color: #ffffff;
+    font-size: 12px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0;
+  }
+  .dtoj-bp-nudge-close:hover {
+    background: rgba(255, 255, 255, 0.36);
+  }
+  .dtoj-bp-canvas-nudge {
+    position: absolute;
+    right: 22px;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 11px 15px;
+    border-radius: 14px;
+    border: 1.5px dashed rgba(139, 92, 246, 0.38);
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(6px);
+    color: #4c1d95;
+    cursor: pointer;
+    text-align: left;
+    transition: transform 0.16s ease, border-color 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+  }
+  .dtoj-bp-canvas-nudge:hover {
+    transform: translateY(calc(-50% - 1px));
+    border-color: rgba(124, 58, 237, 0.65);
+    background: rgba(250, 245, 255, 0.94);
+    box-shadow: 0 8px 20px rgba(124, 58, 237, 0.14);
+  }
+  .dtoj-bp-canvas-nudge__ico {
+    font-size: 20px;
+    line-height: 1;
+  }
+  .dtoj-bp-canvas-nudge__title {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #4c1d95;
+    line-height: 1.3;
+  }
+  .dtoj-bp-canvas-nudge__sub {
+    display: block;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #7c3aed;
+    margin-top: 2px;
+  }
+  .dtoj-dm-banner-host.is-banner-active .dtoj-bp-canvas-nudge,
+  .dtoj-bp-canvas-nudge[hidden] {
+    display: none !important;
+  }
+  @media (max-width: 720px) {
+    .dtoj-bp-canvas-nudge { display: none !important; }
+  }
 </style>
 
 {% set _bpDomainPrefix = ('/d/' + handler.domain._id) if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '' %}
@@ -475,9 +596,80 @@
     renderLivingLayer(host);
   }
 
+  var NUDGE_DISMISS_KEY = 'dtoj_banner_nudge_dismissed_until';
+  function isNudgeBubbleDismissed() {
+    try {
+      var until = Number(localStorage.getItem(NUDGE_DISMISS_KEY) || 0);
+      return until > Date.now();
+    } catch (e) {
+      return false;
+    }
+  }
+  function dismissNudgeBubble() {
+    try {
+      localStorage.setItem(NUDGE_DISMISS_KEY, String(Date.now() + 7 * 86400 * 1000));
+    } catch (e) {}
+    document.querySelectorAll('.dtoj-bp-nudge-bubble').forEach(function (el) {
+      el.hidden = true;
+    });
+  }
+  function syncBannerNudge(host) {
+    if (!host) return;
+    var btn = host.querySelector('.js-dtoj-open-banner-picker');
+    if (!btn) return;
+    var hasBanner = host.classList.contains('is-banner-active');
+
+    var anchor = btn.parentElement;
+    if (!anchor || !anchor.classList.contains('dtoj-bp-nudge-anchor')) {
+      anchor = document.createElement('span');
+      anchor.className = 'dtoj-bp-nudge-anchor';
+      btn.parentNode.insertBefore(anchor, btn);
+      anchor.appendChild(btn);
+    }
+
+    var bubble = anchor.querySelector('.dtoj-bp-nudge-bubble');
+    if (!bubble) {
+      bubble = document.createElement('div');
+      bubble.className = 'dtoj-bp-nudge-bubble';
+      bubble.setAttribute('role', 'button');
+      bubble.setAttribute('tabindex', '0');
+      bubble.innerHTML = '<span>✨ 点这里免费换张酷炫壁纸吧</span><button type="button" class="dtoj-bp-nudge-close" aria-label="7天内不再提示">&times;</button>';
+      bubble.addEventListener('click', function (ev) {
+        if (ev.target.closest('.dtoj-bp-nudge-close')) {
+          ev.stopPropagation();
+          dismissNudgeBubble();
+          return;
+        }
+        openModal();
+      });
+      bubble.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          openModal();
+        }
+      });
+      anchor.appendChild(bubble);
+    }
+    bubble.hidden = hasBanner || isNudgeBubbleDismissed();
+
+    if (host.classList.contains('study-hero-card')) {
+      var canvasNudge = host.querySelector('.dtoj-bp-canvas-nudge');
+      if (!canvasNudge) {
+        canvasNudge = document.createElement('button');
+        canvasNudge.type = 'button';
+        canvasNudge.className = 'dtoj-bp-canvas-nudge';
+        canvasNudge.innerHTML = '<span class="dtoj-bp-canvas-nudge__ico" aria-hidden="true">🖼️</span><span><span class="dtoj-bp-canvas-nudge__title">你的主页背景还空着</span><span class="dtoj-bp-canvas-nudge__sub">免费壁纸可直装，点此挑选 →</span></span>';
+        canvasNudge.addEventListener('click', function () { openModal(); });
+        host.appendChild(canvasNudge);
+      }
+      canvasNudge.hidden = hasBanner;
+    }
+  }
+
   function applyBannerToPage(banner) {
     document.querySelectorAll('.dtoj-dm-banner-host').forEach(function (h) {
       applyBannerToHost(h, banner);
+      syncBannerNudge(h);
     });
   }
 
@@ -744,6 +936,9 @@
   });
   document.addEventListener('keydown', function (e) {
     if (e.key === 'Escape' && !modal.hidden) closeModal();
+  });
+  document.querySelectorAll('.dtoj-dm-banner-host').forEach(function (h) {
+    syncBannerNudge(h);
   });
 })();
 </script>

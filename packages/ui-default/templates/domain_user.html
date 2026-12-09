@@ -64,18 +64,40 @@
     table-layout: auto;
     width: 100%;
   }
-  .page--domain_user .domain-users th,
-  .page--domain_user .domain-users td {
+  .page--domain_user .domain-users table.data-table th,
+  .page--domain_user .domain-users table.data-table td {
+    padding: 11px 10px !important;
     vertical-align: middle !important;
   }
+  .page--domain_user .domain-users table.data-table th.col--checkbox,
+  .page--domain_user .domain-users table.data-table td.col--checkbox {
+    width: 36px;
+    padding-left: 14px !important;
+    padding-right: 4px !important;
+  }
+  .page--domain_user .domain-users table.data-table th.col--uid,
+  .page--domain_user .domain-users table.data-table td.col--uid {
+    width: 58px;
+    white-space: nowrap;
+  }
+  .page--domain_user .domain-users table.data-table th.col--user,
+  .page--domain_user .domain-users table.data-table td.col--user {
+    min-width: 120px;
+  }
+  .page--domain_user .domain-users table.data-table th.col--role,
+  .page--domain_user .domain-users table.data-table td.col--role {
+    width: 64px;
+    white-space: nowrap;
+  }
   .page--domain_user .domain-users col.col--actions {
-    width: 220px;
+    width: 162px;
   }
   .page--domain_user .domain-users th.col--actions,
   .page--domain_user .domain-users td.col--actions {
-    width: 220px !important;
-    min-width: 210px !important;
-    max-width: none !important;
+    width: 162px !important;
+    min-width: 156px !important;
+    max-width: 176px !important;
+    padding-right: 14px !important;
     box-sizing: border-box;
     vertical-align: middle;
   }
@@ -85,7 +107,7 @@
     flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-start;
-    gap: 8px;
+    gap: 6px;
     width: max-content;
   }
   .page--domain_user .domain-user-actions .button.rounded.compact,
@@ -99,13 +121,13 @@
     max-width: none !important;
     margin: 0 !important;
     white-space: nowrap !important;
-    min-height: 30px !important;
-    height: 30px !important;
+    min-height: 28px !important;
+    height: 28px !important;
     line-height: 1 !important;
-    padding: 0 11px !important;
-    font-size: 12.5px !important;
+    padding: 0 9px !important;
+    font-size: 12px !important;
     font-weight: 600 !important;
-    border-radius: 8px !important;
+    border-radius: 7px !important;
     transform: none !important;
   }
   .page--domain_user .domain-user-actions .button.rounded.compact:hover,
@@ -113,25 +135,29 @@
     transform: none !important;
   }
   .page--domain_user .col--groups {
-    min-width: 140px;
-    max-width: 240px;
+    width: 185px;
+    max-width: 200px;
   }
   .page--domain_user .domain-user-groups {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 5px;
+    gap: 4px;
   }
   .page--domain_user .domain-user-group-badge {
-    display: inline-flex;
-    align-items: center;
+    display: inline-block;
+    max-width: 175px;
     height: 24px;
-    padding: 0 9px;
+    padding: 0 8px;
     border-radius: 999px;
     font-size: 12px;
     font-weight: 600;
-    line-height: 1;
+    line-height: 22px;
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    box-sizing: border-box;
+    vertical-align: middle;
   }
   .page--domain_user .domain-user-group-badge.is-grouped {
     background: #eff6ff;
@@ -146,32 +172,45 @@
   .page--domain_user .domain-user-empty-dash {
     color: #94a3b8;
   }
-  .page--domain_user .col--student-note { min-width: 170px; }
+  .page--domain_user .col--student-note {
+    width: 146px;
+    min-width: 136px;
+    max-width: 164px;
+  }
   .page--domain_user .domain-student-note__inline { margin-left: 5px; color: var(--muted, #6b7280); font-size: 12px; }
   .page--domain_user .domain-student-note__view {
-    display: inline-flex;
+    display: flex;
     flex-wrap: nowrap;
     align-items: center;
+    justify-content: space-between;
     gap: 8px;
+    width: 100%;
   }
   .page--domain_user .domain-student-note__editor {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+    width: 100%;
   }
-  .page--domain_user .domain-student-note__value { min-width: 0; overflow-wrap: anywhere; }
+  .page--domain_user .domain-student-note__value {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .page--domain_user .domain-student-note__view[hidden],
   .page--domain_user .domain-student-note__editor[hidden] { display: none !important; }
   .page--domain_user .domain-student-note__input {
     box-sizing: border-box;
-    flex: 1 1 140px;
-    min-width: 100px;
-    height: 30px !important;
-    min-height: 30px !important;
-    padding: 0 9px !important;
-    font-size: 13px;
-    border-radius: 8px !important;
+    flex: 1 1 110px;
+    min-width: 90px;
+    height: 28px !important;
+    min-height: 28px !important;
+    padding: 0 8px !important;
+    font-size: 12.5px;
+    border-radius: 7px !important;
     margin: 0 !important;
   }
   .page--domain_user .domain-student-note__status { display: block; min-height: 0; color: var(--muted, #6b7280); font-size: 12px; }
@@ -196,13 +235,13 @@
   <div class="section__body no-padding domain-users">
     <table class="data-table" data-student-note-url="{{ url('dtoj_student_note') }}">
       <colgroup>
-        <col class="col--checkbox">
-        <col class="col--uid">
+        <col class="col--checkbox" style="width:36px">
+        <col class="col--uid" style="width:58px">
         <col class="col--user">
-        <col class="col--groups" style="width:180px">
-        <col class="col--student-note" style="width:190px">
-        <col class="col--role">
-        <col class="col--actions" style="width:220px">
+        <col class="col--groups" style="width:185px">
+        <col class="col--student-note" style="width:146px">
+        <col class="col--role" style="width:64px">
+        <col class="col--actions" style="width:162px">
       </colgroup>
       <thead>
         <tr>
@@ -244,7 +283,7 @@
             <div class="domain-user-groups">
               {% if rudoc.groups and rudoc.groups.length %}
                 {%- for g in rudoc.groups -%}
-                <span class="domain-user-group-badge is-grouped">{{ g }}</span>
+                <span class="domain-user-group-badge is-grouped" title="{{ g }}">{{ g }}</span>
                 {%- endfor -%}
               {% else %}
                 <span class="domain-user-group-badge is-ungrouped">未分组</span>
@@ -257,7 +296,7 @@
           <td class="col--student-note" data-student-note-cell>
             {% if rudoc.role == studentRole %}
             <div class="domain-student-note__view">
-              <span class="domain-student-note__value{% if not rudoc.studentNote %} domain-user-empty-dash{% endif %}" data-note-value>{{ rudoc.studentNote or '—' }}</span>
+              <span class="domain-student-note__value{% if not rudoc.studentNote %} domain-user-empty-dash{% endif %}" data-note-value title="{{ rudoc.studentNote or '' }}">{{ rudoc.studentNote or '—' }}</span>
               <button type="button" class="rounded compact button" data-note-action="edit">{{ _('Edit') }}</button>
             </div>
             <div class="domain-student-note__editor" hidden>

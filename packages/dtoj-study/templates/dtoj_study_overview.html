@@ -236,8 +236,8 @@
     display: flex;
     align-items: center;
     gap: 12px;
-    min-width: 210px;
-    flex: 1 1 230px;
+    min-width: 0;
+    flex: 0 0 auto;
   }
   .study-streak-flame {
     flex: 0 0 auto;
@@ -355,26 +355,45 @@
     transform: translateX(-50%) translateY(0);
   }
   .study-streak-days {
+    position: relative;
+    flex: 1 1 320px;
+    max-width: 440px;
+    margin: 0 auto;
     display: flex;
     align-items: center;
-    gap: 8px;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 0 4px;
     flex-wrap: nowrap;
   }
+  .study-streak-days::before {
+    content: '';
+    position: absolute;
+    left: 22px;
+    right: 22px;
+    top: 17px;
+    height: 2px;
+    background: #e2e8f0;
+    border-radius: 999px;
+    z-index: 0;
+  }
   .study-streak-day {
+    position: relative;
+    z-index: 1;
     display: flex;
     flex-direction: column;
     align-items: center;
     gap: 4px;
-    min-width: 32px;
+    min-width: 36px;
   }
   .study-streak-day__dot {
-    width: 30px;
-    height: 30px;
+    width: 34px;
+    height: 34px;
     border-radius: 50%;
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    font-size: 12px;
+    font-size: 12.5px;
     font-weight: 800;
     border: 1.5px solid #d5e0ec;
     background: #f8fafc;
@@ -476,6 +495,76 @@
   }
   .study-streak-reward__status.is-err {
     color: #c94a38;
+  }
+  .study-streak-tiers {
+    display: flex;
+    align-items: center;
+    gap: 0;
+    padding: 7px 12px;
+    border-radius: 10px;
+    background: #f8fafc;
+    border: 1px solid #e8eef6;
+  }
+  .study-streak-tiers__lbl {
+    flex: 0 0 auto;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #64748b;
+    margin-right: 10px;
+    white-space: nowrap;
+  }
+  .study-streak-tier {
+    flex: 0 0 auto;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    color: #64748b;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    white-space: nowrap;
+  }
+  .study-streak-tier__amt {
+    color: #7c3aed;
+    font-weight: 800;
+  }
+  .study-streak-tier.is-reached {
+    background: #fff7ed;
+    border-color: #fed7aa;
+    color: #c2410c;
+  }
+  .study-streak-tier.is-reached .study-streak-tier__amt {
+    color: #ea580c;
+  }
+  .study-streak-tier.is-current {
+    background: linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%);
+    border-color: #fb923c;
+    color: #9a3412;
+    font-weight: 800;
+    box-shadow: 0 1px 6px rgba(249, 115, 22, 0.16);
+  }
+  .study-streak-tier.is-current .study-streak-tier__amt {
+    color: #ea580c;
+  }
+  .study-streak-tier.is-next {
+    background: #faf5ff;
+    border-color: #d8b4fe;
+    color: #6d28d9;
+  }
+  .study-streak-tier__line {
+    flex: 1 1 auto;
+    height: 3px;
+    min-width: 12px;
+    margin: 0 6px;
+    border-radius: 999px;
+    background: #e2e8f0;
+  }
+  .study-streak-tier__line.is-lit {
+    background: linear-gradient(90deg, #fb923c 0%, #f97316 100%);
   }
   .study-streak-shield-tip {
     display: flex;
@@ -1131,8 +1220,10 @@
     .study-hero-stat:nth-child(1),
     .study-hero-stat:nth-child(2) { border-bottom: 1px solid #edf2f6; }
     .study-streak-card__main { flex-direction: column; align-items: stretch; }
-    .study-streak-days { justify-content: space-between; }
+    .study-streak-days { max-width: none; width: 100%; justify-content: space-between; }
     .study-streak-reward { align-items: flex-start; min-width: 0; }
+    .study-streak-tiers { flex-wrap: wrap; gap: 6px; }
+    .study-streak-tier__line { display: none; }
     .study-streak-reward__hint { text-align: left; }
   }
   @media (max-width: 600px) {
@@ -1394,6 +1485,26 @@
         </span>
       {% endif %}
     </div>
+  </div>
+
+  {% set _s = weeklyStreak.currentStreak or 0 %}
+  <div class="study-streak-tiers" aria-label="连胜阶梯奖励">
+    <span class="study-streak-tiers__lbl">🏆 阶梯</span>
+    <span class="study-streak-tier{% if _s == 1 %} is-current{% elif _s > 1 %} is-reached{% else %} is-next{% endif %}">
+      {% if _s > 1 %}✓ {% elif _s == 1 %}🔥 {% endif %}1周 <span class="study-streak-tier__amt">+{{ _srt.week1 }}</span>
+    </span>
+    <span class="study-streak-tier__line{% if _s >= 2 %} is-lit{% endif %}" aria-hidden="true"></span>
+    <span class="study-streak-tier{% if _s >= 2 and _s <= 3 %} is-current{% elif _s > 3 %} is-reached{% elif _s == 1 %} is-next{% endif %}">
+      {% if _s > 3 %}✓ {% elif _s >= 2 and _s <= 3 %}🔥 {% endif %}2~3周 <span class="study-streak-tier__amt">+{{ _srt.week2to3 }}</span>
+    </span>
+    <span class="study-streak-tier__line{% if _s >= 4 %} is-lit{% endif %}" aria-hidden="true"></span>
+    <span class="study-streak-tier{% if _s >= 4 and _s <= 7 %} is-current{% elif _s > 7 %} is-reached{% elif _s >= 2 and _s <= 3 %} is-next{% endif %}">
+      {% if _s > 7 %}✓ {% elif _s >= 4 and _s <= 7 %}🔥 {% endif %}4~7周 <span class="study-streak-tier__amt">+{{ _srt.week4to7 }}</span>
+    </span>
+    <span class="study-streak-tier__line{% if _s >= 8 %} is-lit{% endif %}" aria-hidden="true"></span>
+    <span class="study-streak-tier{% if _s >= 8 %} is-current{% elif _s >= 4 and _s <= 7 %} is-next{% endif %}">
+      {% if _s >= 8 %}🔥 {% endif %}8周+ <span class="study-streak-tier__amt">+{{ _srt.week8Plus }}</span>{{ dm_ico(12) }}
+    </span>
   </div>
 
   {% if weeklyStreak.shieldNeededMistakes > 0 %}

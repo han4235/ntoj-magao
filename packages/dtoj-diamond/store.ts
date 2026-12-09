@@ -1842,7 +1842,7 @@ export async function saveLocalCardImage(
     const card = getCardById(cardId);
     if (!card) throw new Error('invalid_card');
     const parsed = parseBannerDataUrl(dataUrl);
-    let parsedThumb: { mime: string; ext: string; buf: Buffer; cleanDataUrl: string } | null = null;
+    let parsedThumb: { mime: string; ext: string; buf: Buffer; normalizedDataUrl: string } | null = null;
     if (thumbDataUrl && typeof thumbDataUrl === 'string' && thumbDataUrl.startsWith('data:image/')) {
         try { parsedThumb = parseBannerDataUrl(thumbDataUrl); } catch { parsedThumb = null; }
     }
@@ -1855,11 +1855,11 @@ export async function saveLocalCardImage(
                 cardId: card.id,
                 hasImage: true,
                 imageCleared: false,
-                imageDataUrl: parsed.cleanDataUrl,
+                imageDataUrl: parsed.normalizedDataUrl,
                 imageMime: parsed.mime,
                 imageExt: parsed.ext,
                 hasThumb: Boolean(parsedThumb),
-                thumbDataUrl: parsedThumb ? parsedThumb.cleanDataUrl : '',
+                thumbDataUrl: parsedThumb ? parsedThumb.normalizedDataUrl : '',
                 thumbMime: parsedThumb ? parsedThumb.mime : '',
                 thumbExt: parsedThumb ? parsedThumb.ext : '',
                 updatedAt: now,

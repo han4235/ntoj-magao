@@ -3874,11 +3874,41 @@ class DtojGroupTrackHandler extends DtojDataHandler {
     }
 }
 
+/**
+ * 解析表单/JSON 传入的 uid 列表。
+ * 兼容数组、逗号分隔字符串、单个数字/字符串，以及 qs 超过默认 arrayLimit(20) 时
+ * 将同名 checkbox 折叠成的类数组对象（{ '0': '101', ... }）。
+ */
+function parseLooseNumericUids(raw: unknown): number[] {
+    if (raw === undefined || raw === null || raw === '') return [];
+    let items: unknown[];
+    if (Array.isArray(raw)) {
+        items = raw;
+    } else if (typeof raw === 'string') {
+        items = raw.split(',').map((s) => s.trim()).filter(Boolean);
+    } else if (typeof raw === 'number') {
+        items = [raw];
+    } else if (typeof raw === 'object') {
+        items = Object.values(raw as Record<string, unknown>);
+    } else {
+        throw new ValidationError('uids');
+    }
+    const result: number[] = [];
+    for (const item of items) {
+        if (item === undefined || item === null || item === '') continue;
+        const n = Number(item);
+        if (!Number.isSafeInteger(n) || n <= 0) throw new ValidationError('uids');
+        result.push(n);
+    }
+    return [...new Set(result)];
+}
+
 /** 保存组员。逐个人按名单核过才写得进去，不靠前端那个勾选框。 */
 class DtojGroupMembersHandler extends DtojDataHandler {
     @param('name', Types.Name)
-    @param('uids', Types.NumericArray, true)
-    async post(domainId: string, name: string, uids: number[] = []) {
+    @param('uids', Types.Any, true)
+    async post(domainId: string, name: string, rawUids?: unknown) {
+        const uids = parseLooseNumericUids(rawUids);
         const gdoc = await requireMyGroup(this, domainId, name);
         const allowed = new Set((await addableGroupMembers(domainId)).map((m) => m.uid));
         const current = new Set(gdoc.uids || []);
@@ -3972,15 +4002,17 @@ class DtojDomainUserHandler extends DtojDataHandler {
         await this.renderPage(domainId, { page: 1, result });
     }
 
-    @param('uids', Types.NumericArray, true)
-    async postInitPassword(domainId: string, uids: number[] = []) {
+    @param('uids', Types.Any, true)
+    async postInitPassword(domainId: string, rawUids?: unknown) {
+        const uids = parseLooseNumericUids(rawUids);
         const done = await initStudentPasswords(domainId, uids);
         await OplogModel.log(this, 'dtoj.domain.initStudentPassword', { domainId, uids: done });
         await this.renderPage(domainId, { page: 1, initDone: done.length });
     }
 
-    @param('uids', Types.NumericArray, true)
-    async postSetTracks(domainId: string, uids: number[] = []) {
+    @param('uids', Types.Any, true)
+    async postSetTracks(domainId: string, rawUids?: unknown) {
+        const uids = parseLooseNumericUids(rawUids);
         const students = await listStudents(domainId);
         const studentSet = new Set(students.map((s) => s.uid));
         const targets = uids.filter((uid) => studentSet.has(uid));
@@ -4096,10 +4128,11 @@ class DtojDomainTracksHandler extends DtojDataHandler {
         this.response.body = { ok: true, tracks: saved };
     }
 
-    @param('uids', Types.NumericArray, true)
-    async postBatch(domainId: string, uids: number[] = []) {
+    @param('uids', Types.Any, true)
+    async postBatch(domainId: string, rawUids?: unknown) {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         const body = (this.request.body || {}) as Record<string, any>;
+        const uids = parseLooseNumericUids(rawUids);
         const rawMode = String(body.mode || 'replace');
         const mode: 'replace' | 'add' | 'remove' = rawMode === 'add' || rawMode === 'remove' ? rawMode : 'replace';
         const tracks = normalizeSubjectTracks(body.tracks);

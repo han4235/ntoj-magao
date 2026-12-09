@@ -268,9 +268,10 @@
       <h2 id="dtoj-group-edit-title">编辑组员</h2>
       <button type="button" class="dtoj-group-dialog__close" data-dialog-close aria-label="{{ _('Close') }}">&times;</button>
     </div>
-    <form method="post" action="{{ url('dtoj_group_members') }}">
+    <form method="post" action="{{ url('dtoj_group_members') }}" id="dtoj-group-edit-form">
       <p class="dtoj-group-dialog__hint" id="dtoj-group-edit-hint">勾上的人进这个组，取消勾选就移出去，保存后立刻生效。</p>
       <input type="hidden" name="name" id="dtoj-group-edit-name">
+      <input type="hidden" name="uids" id="dtoj-group-edit-uids">
       <input type="search" class="dtoj-group-dialog__search" id="dtoj-group-edit-search" placeholder="搜姓名或账号">
       <p class="dtoj-group-dialog__count">
         <span>已选 <b id="dtoj-group-edit-picked">0</b> 人</span>
@@ -319,7 +320,9 @@
   }
 
   var editDialog = document.getElementById('dtoj-group-edit');
+  var editForm = document.getElementById('dtoj-group-edit-form');
   var editName = document.getElementById('dtoj-group-edit-name');
+  var editUids = document.getElementById('dtoj-group-edit-uids');
   var editHint = document.getElementById('dtoj-group-edit-hint');
   var editList = document.getElementById('dtoj-group-edit-list');
   var editSearch = document.getElementById('dtoj-group-edit-search');
@@ -332,7 +335,7 @@
     label.setAttribute('data-key', (item.name + ' ' + item.uname + ' ' + item.uid).toLowerCase());
     var box = document.createElement('input');
     box.type = 'checkbox';
-    box.name = 'uids';
+    box.setAttribute('data-group-uid', '1');
     box.value = item.uid;
     box.checked = checked;
     var name = document.createElement('span');
@@ -351,11 +354,24 @@
   var editPicked = document.getElementById('dtoj-group-edit-picked');
   var editTotal = document.getElementById('dtoj-group-edit-total');
 
+  function syncPickedUids() {
+    var checkedBoxes = editList.querySelectorAll('input[data-group-uid]:checked');
+    var vals = [];
+    Array.prototype.forEach.call(checkedBoxes, function (box) {
+      if (box.value) vals.push(box.value);
+    });
+    if (editUids) {
+      editUids.value = vals.join(',');
+      editUids.disabled = vals.length === 0;
+    }
+    return vals.length;
+  }
+
   // 计数行：勾了几个、名单里共几个；搜索筛过之后右半边改成「筛出 x / y」，
   // 否则用户看到 61 个人的总数、眼前却只有 6 行，会以为名单丢了。
   function countPicked() {
-    var boxes = editList.querySelectorAll('input[name=uids]');
-    var picked = editList.querySelectorAll('input[name=uids]:checked').length;
+    var boxes = editList.querySelectorAll('input[data-group-uid]');
+    var picked = syncPickedUids();
     var shown = 0;
     Array.prototype.forEach.call(boxes, function (box) {
       var row = box.parentNode;
@@ -390,6 +406,7 @@
   }
 
   editList.addEventListener('change', countPicked);
+  if (editForm) editForm.addEventListener('submit', syncPickedUids);
   editSearch.addEventListener('input', function () {
     var q = editSearch.value.trim().toLowerCase();
     Array.prototype.forEach.call(editList.querySelectorAll('[data-key]'), function (label) {

@@ -16,7 +16,8 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
-    margin-top: 8px;
+    max-width: 300px;
+    margin-top: 6px;
   }
   .dtoj-user-diamond-mark {
     display: inline-flex;
@@ -478,7 +479,7 @@
             </div>
             <div class="dtoj-user-names">
               <h1 class="dtoj-user-title">{{ _heroDisplayName }}</h1>
-              {% if diamondBadge or _dmTitle or _dmKingCount or _dmCard %}
+              {% if diamondBadge or _dmTitle %}
               <div class="dtoj-user-diamond-badges">
                 {% if diamondBadge %}
                 <span class="dtoj-dm-tier-badge" style="background:{{ diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ diamondBadge.fullTierName }}（{{ diamondBadge.seasonPoints }} 分）">{{ diamondBadge.fullTierName }}{% if diamondBadge.kingStars %} ★{{ diamondBadge.kingStars }}{% endif %}</span>
@@ -486,6 +487,10 @@
                 {% if _dmTitle %}
                 <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _dmTitle.rarity|lower }}" style="background:{{ _dmTitle.bgStyle }};color:{{ _dmTitle.textColor }};border-color:{{ _dmTitle.borderColor }}" title="个性称号：{{ _dmTitle.name }}">{% if _dmTitle.icon %}{{ _dmTitle.icon }} {% endif %}{{ _dmTitle.name }}</span>
                 {% endif %}
+              </div>
+              {% endif %}
+              {% if _dmCard or _dmKingCount %}
+              <div class="dtoj-user-diamond-badges">
                 {% if _dmCard %}
                 <a class="dtoj-dm-featured-card dtoj-dm-featured-card--{{ _dmCard.rarity|lower }}" href="{{ url('dtoj_diamond') }}#cards" title="本命闪卡 · {{ _dmCard.rarity }} {{ _dmCard.name }}">
                   <span class="dtoj-dm-featured-card__thumb">{% if _dmCard.thumbUrl or _dmCard.imageUrl %}<img src="{{ _dmCard.thumbUrl or _dmCard.imageUrl }}" alt="">{% else %}{{ _dmCard.svgMarkup | safe }}{% endif %}</span>

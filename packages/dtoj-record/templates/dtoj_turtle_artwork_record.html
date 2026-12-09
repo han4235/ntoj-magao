@@ -22,18 +22,43 @@
       </section>
       {% if canReviewArtwork and reviewUrl %}
       <section class="dtoj-sheet dtoj-turtle-artwork-review">
-        <h2>老师审核确认</h2>
-        <form method="post" action="{{ reviewUrl }}" style="display:flex;flex-direction:column;gap:12px;">
-          <label style="font-size:13.5px;font-weight:600;color:var(--ink);">
-            批改意见（点「确认通过」可留空，点「需要修改」必填）
-            <textarea name="feedback" rows="3" maxlength="12000" style="width:100%;margin-top:8px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;box-sizing:border-box;" placeholder="写下表扬或修改建议…">{{ submission.feedback|default('') }}</textarea>
-          </label>
-          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;">
-            <button type="submit" name="outcome" value="accepted" style="border:0;border-radius:9px;padding:9px 18px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">✓ 确认通过（自动计入 RP 与首 AC 紫钻）</button>
+        <div style="display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:12px;">
+          <h2 style="margin:0;">老师批注与审核</h2>
+          <span style="font-size:12.5px;color:var(--muted);">点「确认通过」评语可留空，自动计入实力 RP 与首 AC 紫钻；点「需要修改」需填写建议。</span>
+        </div>
+        <form method="post" action="{{ reviewUrl }}" style="display:flex;flex-direction:column;gap:10px;">
+          <input type="hidden" name="operation" value="review">
+          <div class="dtoj-aw-field-head">
+            <span>批改意见（支持表情与 AI 批注草稿）</span>
+            <span class="dtoj-aw-emoji-control">
+              <button class="dtoj-aw-emoji-toggle" type="button" data-artwork-emoji-toggle aria-label="选择表情" aria-haspopup="dialog" aria-expanded="false" title="插入表情">😊 表情</button>
+              <div class="dtoj-aw-emoji-picker" data-artwork-emoji-picker role="dialog" aria-label="选择表情" hidden>
+                <div class="dtoj-aw-emoji-picker-head">
+                  <strong>选择表情</strong>
+                  <button type="button" data-artwork-emoji-close aria-label="关闭表情选择器">×</button>
+                </div>
+                <div class="dtoj-aw-emoji-grid" data-artwork-emoji-grid></div>
+              </div>
+            </span>
+          </div>
+          <div class="dtoj-aw-quick-row">
+            <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="👍 作品完成得很棒，画面和代码都很清晰！">👍 做得真棒</button>
+            <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="✨ 创意十足，细节处理到位，继续加油！">✨ 创意十足</button>
+            <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="💡 思路不错，再检查一下运行效果并微调细节哦！">💡 微调细节</button>
+            <button type="button" class="dtoj-aw-quick-chip" data-artwork-quick-phrase="🛠️ 作品还没运行成功，请运行检查后再重新提交哦！">🛠️ 请运行检查</button>
+          </div>
+          <textarea name="feedback" rows="4" maxlength="12000" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;font-size:14px;line-height:1.6;box-sizing:border-box;" placeholder="输入批注意见，或点击下方「生成 AI 批注草稿」…">{{ submission.feedback|default('') }}</textarea>
+          <div class="dtoj-aw-tool-row">
+            <button type="button" class="dtoj-aw-tool-btn" data-artwork-ai="{{ reviewUrl }}">✨ 生成 AI 批注草稿</button>
+            <span class="dtoj-aw-state" role="status" data-artwork-ai-state></span>
+          </div>
+          <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:4px;">
+            <button type="submit" name="outcome" value="accepted" style="border:0;border-radius:9px;padding:9px 18px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">✓ 确认通过（计入 RP 与首 AC 紫钻）</button>
             <button type="submit" name="outcome" value="revise" style="border:0;border-radius:9px;padding:9px 18px;background:#d97706;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">需要修改</button>
           </div>
         </form>
       </section>
+      {% include "partials/artwork_ai_review.html" %}
       {% elif submission.feedback %}
       <section class="dtoj-sheet dtoj-turtle-artwork-feedback">
         <h2>老师点评</h2><p>{{ submission.feedback }}</p>

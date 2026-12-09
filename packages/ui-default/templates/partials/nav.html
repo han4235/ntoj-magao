@@ -1578,19 +1578,40 @@
       mask.appendChild(modal);
       document.body.appendChild(mask);
     }
+    function clearBonusBarDismissed() {
+      try {
+        for (var i = sessionStorage.length - 1; i >= 0; i--) {
+          var k = sessionStorage.key(i);
+          if (k && k.indexOf('dtoj_bonus_bar_dismissed_') === 0) {
+            sessionStorage.removeItem(k);
+          }
+        }
+      } catch (e) {}
+    }
+    document.addEventListener('click', function (e) {
+      var logoutEl = e.target && e.target.closest && e.target.closest('[name="nav_logout"], [name="nav_switch_account"]');
+      if (logoutEl) clearBonusBarDismissed();
+    }, true);
+
     function paintBonusEvent(ev, loggedIn) {
       var oldWrap = document.getElementById('dtoj-bonus-bar-wrap');
       if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
       if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
+      if (!loggedIn) {
+        clearBonusBarDismissed();
+        if (oldWrap) oldWrap.remove();
+        return;
+      }
       var pageName = (document.documentElement && document.documentElement.dataset && document.documentElement.dataset.page) || '';
       var onStudyPage = pageName.indexOf('dtoj_study') === 0 || /^(\/d\/[^/]+)?\/study(\/|$)/.test(location.pathname);
-      if (!loggedIn || !onStudyPage || !ev || !ev.visibleInNav || !ev.id) {
+      if (!onStudyPage || !ev || !ev.visibleInNav || !ev.id) {
         if (oldWrap) oldWrap.remove();
         return;
       }
       var clockOffset = (typeof ev.serverNowMs === 'number' && isFinite(ev.serverNowMs)) ? (ev.serverNowMs - Date.now()) : 0;
+      var dismissedKey = 'dtoj_bonus_bar_dismissed_' + uid + '_' + ev.id;
       var dismissed = false;
-      try { dismissed = sessionStorage.getItem('dtoj_bonus_bar_dismissed_' + ev.id) === '1'; } catch (e) {}
+      try { dismissed = sessionStorage.getItem(dismissedKey) === '1'; } catch (e) {}
       if (!dismissed) {
         var host = document.querySelector('.slideout-panel .main') || document.querySelector('.main');
         if (host) {
@@ -1621,7 +1642,7 @@
           left.appendChild(meta);
 
           var dismissBar = function () {
-            try { sessionStorage.setItem('dtoj_bonus_bar_dismissed_' + ev.id, '1'); } catch (err) {}
+            try { sessionStorage.setItem(dismissedKey, '1'); } catch (err) {}
             if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
             if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
             wrap.classList.add('is-hiding');

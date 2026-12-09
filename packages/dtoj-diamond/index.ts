@@ -816,14 +816,26 @@ class DtojDiamondBannerAssetHandler extends DtojPageHandler {
     async get() {
         const domainId = String(this.args.domainId || 'system');
         const raw = String(this.args.filename || '').trim();
-        const asset = await readBannerAssetBuffer(domainId, raw);
+        const isThumb = String(this.request.query?.thumb || '') === '1';
+        const asset = await readBannerAssetBuffer(domainId, raw, isThumb);
         if (!asset) {
             this.response.status = 404;
             this.response.body = 'Not Found';
             return;
         }
+        const hasVersion = Boolean(this.request.query?.v);
+        const cacheControl = hasVersion
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=3600';
+        this.response.addHeader('ETag', asset.etag);
+        this.response.addHeader('Cache-Control', cacheControl);
+        const inm = String(this.request.headers?.['if-none-match'] || '').trim();
+        if (inm && (inm === asset.etag || inm === `W/${asset.etag}`)) {
+            this.response.status = 304;
+            this.response.body = '';
+            return;
+        }
         this.response.type = asset.mime;
-        this.response.addHeader('Cache-Control', 'public, max-age=60');
         this.response.body = asset.buf;
     }
 }
@@ -877,9 +889,10 @@ class DtojDiamondBannerUploadHandler extends DtojPageHandler {
         const body = (this.request.body || {}) as Record<string, unknown>;
         const bannerId = clip(body.bannerId, 64);
         const dataUrl = String(body.dataUrl || '');
+        const thumbDataUrl = typeof body.thumbDataUrl === 'string' ? body.thumbDataUrl : '';
         try {
-            const banner = await saveLocalBannerImage(domainId, bannerId, dataUrl);
-            sendJson(this, { ok: true, bannerId: banner.id, imageUrl: banner.imageUrl || '', banner });
+            const banner = await saveLocalBannerImage(domainId, bannerId, dataUrl, thumbDataUrl);
+            sendJson(this, { ok: true, bannerId: banner.id, imageUrl: banner.imageUrl || '', thumbUrl: banner.thumbUrl || '', banner });
         } catch (err) {
             const code = err instanceof Error ? err.message : 'upload_failed';
             const msgMap: Record<string, string> = {
@@ -912,6 +925,7 @@ class DtojDiamondBannerCreateHandler extends DtojPageHandler {
                 tone: clip(body.tone, 12),
                 description: clip(body.description, 80),
                 dataUrl: String(body.dataUrl || ''),
+                thumbDataUrl: typeof body.thumbDataUrl === 'string' ? body.thumbDataUrl : '',
             });
             sendJson(this, { ok: true, banner });
         } catch (err) {
@@ -948,6 +962,7 @@ class DtojDiamondBannerUpdateHandler extends DtojPageHandler {
                 description: clip(body.description, 80),
                 hidden: parseBool(body.hidden),
                 dataUrl: typeof body.dataUrl === 'string' ? body.dataUrl : '',
+                thumbDataUrl: typeof body.thumbDataUrl === 'string' ? body.thumbDataUrl : '',
                 resetDefault: parseBool(body.resetDefault),
             });
             sendJson(this, { ok: true, banner });

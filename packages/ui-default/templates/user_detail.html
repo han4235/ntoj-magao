@@ -464,7 +464,7 @@
         data-ac-count="{{ udoc.nAccept or 0 }}"
         data-fortune-great="{{ '1' if userDailyFortuneGreat else '0' }}"
       >
-        <div class="dtoj-dm-banner-bg js-dtoj-banner-bg{% if _dmBanner and _dmBanner.cssClass %} {{ _dmBanner.cssClass }}{% endif %}" aria-hidden="true">{% if _dmBanner and _dmBanner.imageUrl %}<img class="dtoj-dm-banner-img" src="{{ _dmBanner.imageUrl }}" alt="">{% elif _dmBanner and _dmBanner.svgMarkup %}{{ _dmBanner.svgMarkup | safe }}{% endif %}</div>
+        <div class="dtoj-dm-banner-bg js-dtoj-banner-bg{% if _dmBanner and _dmBanner.cssClass %} {{ _dmBanner.cssClass }}{% endif %}" aria-hidden="true">{% if _dmBanner and _dmBanner.imageUrl %}<img class="dtoj-dm-banner-img" src="{{ _dmBanner.imageUrl }}" alt="" fetchpriority="high" decoding="async">{% elif _dmBanner and _dmBanner.svgMarkup %}{{ _dmBanner.svgMarkup | safe }}{% endif %}</div>
         <div class="dtoj-dm-banner-living js-dtoj-banner-living" aria-hidden="true"></div>
         <div class="dtoj-dm-banner-veil" aria-hidden="true"></div>
         <div class="dtoj-user-hero-inner">

@@ -1039,7 +1039,7 @@
 <section class="study-bento-top" aria-label="个人名片与每日打卡">
 {% if _p %}
 <article class="study-hero-card dtoj-dm-banner-host{% if _pBanner %} is-banner-active is-banner-{{ _pBanner.tone or 'light' }}{% endif %}" data-banner-id="{{ _pBanner.id if _pBanner else '' }}" data-ac-count="{{ _p.nAccept or 0 }}" data-fortune-great="{{ '1' if _pFortuneGreat else '0' }}" aria-label="个人装扮与学习战绩">
-  <div class="dtoj-dm-banner-bg js-dtoj-banner-bg{% if _pBanner and _pBanner.cssClass %} {{ _pBanner.cssClass }}{% endif %}" aria-hidden="true">{% if _pBanner and _pBanner.imageUrl %}<img class="dtoj-dm-banner-img" src="{{ _pBanner.imageUrl }}" alt="">{% elif _pBanner and _pBanner.svgMarkup %}{{ _pBanner.svgMarkup | safe }}{% endif %}</div>
+  <div class="dtoj-dm-banner-bg js-dtoj-banner-bg{% if _pBanner and _pBanner.cssClass %} {{ _pBanner.cssClass }}{% endif %}" aria-hidden="true">{% if _pBanner and _pBanner.imageUrl %}<img class="dtoj-dm-banner-img" src="{{ _pBanner.imageUrl }}" alt="" fetchpriority="high" decoding="async">{% elif _pBanner and _pBanner.svgMarkup %}{{ _pBanner.svgMarkup | safe }}{% endif %}</div>
   <div class="dtoj-dm-banner-living js-dtoj-banner-living" aria-hidden="true"></div>
   <div class="dtoj-dm-banner-veil" aria-hidden="true"></div>
   <div class="study-hero-card__top">

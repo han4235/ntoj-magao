@@ -581,8 +581,9 @@
         primaryBtn = '<button type="button" class="dtoj-bp-btn dtoj-bp-btn--unlock js-dtoj-bp-apply" data-id="' + esc(b.id) + '"' + (afford ? '' : ' title="可用紫钻不足"') + '>💎 ' + b.price + ' 钻解锁</button>';
       }
 
+      var thumbSrc = b.thumbUrl || b.imageUrl || '';
       var thumbVisual = hasImg
-        ? ('<img class="dtoj-dm-banner-img" src="' + esc(b.imageUrl) + '" alt="" loading="lazy">')
+        ? ('<img class="dtoj-dm-banner-img" src="' + esc(thumbSrc) + '" alt="" loading="lazy" decoding="async">')
         : '<span class="dtoj-bp-empty-hint">🖼️ 暂未上传壁纸图</span>';
 
       return '<article class="dtoj-bp-card' + (isEq ? ' is-equipped' : '') + '">'

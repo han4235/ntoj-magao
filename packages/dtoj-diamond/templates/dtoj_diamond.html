@@ -1052,8 +1052,9 @@
           + '</div>';
       } else if (state.wardrobeSub === 'banner') {
         var bHasImg = Boolean(item.imageUrl);
+        var bThumbSrc = item.thumbUrl || item.imageUrl || '';
         var bVis = bHasImg
-          ? ('<img class="dtoj-dm-banner-img" src="' + escapeHtml(item.imageUrl) + '" alt="" loading="lazy">')
+          ? ('<img class="dtoj-dm-banner-img" src="' + escapeHtml(bThumbSrc) + '" alt="" loading="lazy" decoding="async">')
           : '<span style="font-size:12px;font-weight:700;color:#94a3b8;">🖼️ 暂未上传壁纸图</span>';
         artHtml = '<div style="width:100%;height:76px;border-radius:10px;overflow:hidden;border:1px solid rgba(15,23,42,0.08);position:relative;display:flex;align-items:center;justify-content:center;background:#f8fafc;">' + bVis + '</div>';
       } else {
@@ -1916,6 +1917,15 @@
 
   var bannerUploadTargetId = '';
   var pendingCustomBannerDataUrl = '';
+  var pendingCustomBannerThumbDataUrl = '';
+
+  function encodeBannerCanvas(canvas, quality) {
+    var out = canvas.toDataURL('image/webp', quality);
+    if (!out || out.indexOf('data:image/webp') !== 0) {
+      out = canvas.toDataURL('image/jpeg', quality);
+    }
+    return out;
+  }
 
   function prepareBannerImage(file) {
     return new Promise(function (resolve, reject) {
@@ -1926,11 +1936,13 @@
         img.onerror = function () { reject(new Error('不支持的图片文件')); };
         img.onload = function () {
           try {
-            var maxW = 1600;
-            var w = img.naturalWidth || img.width;
-            var h = img.naturalHeight || img.height;
+            var maxW = 1280;
+            var natW = img.naturalWidth || img.width;
+            var natH = img.naturalHeight || img.height;
+            var w = natW;
+            var h = natH;
             if (w > maxW) {
-              h = Math.round(h * (maxW / w));
+              h = Math.max(1, Math.round(h * (maxW / w)));
               w = maxW;
             }
             var canvas = document.createElement('canvas');
@@ -1950,13 +1962,25 @@
               }
               if (cnt > 0 && (sum / cnt) < 148) suggestedTone = 'dark';
             } catch (e) {}
-            var out = canvas.toDataURL('image/webp', 0.88);
-            if (!out || out.indexOf('data:image/webp') !== 0) {
-              out = canvas.toDataURL('image/jpeg', 0.88);
+            var out = encodeBannerCanvas(canvas, 0.80);
+
+            var thumbMaxW = 480;
+            var tw = natW;
+            var th = natH;
+            if (tw > thumbMaxW) {
+              th = Math.max(1, Math.round(th * (thumbMaxW / tw)));
+              tw = thumbMaxW;
             }
-            resolve({ dataUrl: out, suggestedTone: suggestedTone });
+            var tCanvas = document.createElement('canvas');
+            tCanvas.width = tw;
+            tCanvas.height = th;
+            var tCtx = tCanvas.getContext('2d');
+            tCtx.drawImage(img, 0, 0, tw, th);
+            var thumbOut = encodeBannerCanvas(tCanvas, 0.75);
+
+            resolve({ dataUrl: out, thumbDataUrl: thumbOut, suggestedTone: suggestedTone });
           } catch (e) {
-            resolve({ dataUrl: String(reader.result || ''), suggestedTone: 'light' });
+            resolve({ dataUrl: String(reader.result || ''), thumbDataUrl: '', suggestedTone: 'light' });
           }
         };
         img.src = String(reader.result || '');
@@ -1974,7 +1998,7 @@
       showToast('正在压缩并上传壁纸图片...', 'purple');
       prepareBannerImage(file)
         .then(function (res) {
-          return apiPost(URLS.bannerUpload, { bannerId: targetId, dataUrl: res.dataUrl });
+          return apiPost(URLS.bannerUpload, { bannerId: targetId, dataUrl: res.dataUrl, thumbDataUrl: res.thumbDataUrl || '' });
         })
         .then(function () {
           showToast('🎉 壁纸图片已上传并持久化到数据库！', 'ok');
@@ -2015,6 +2039,7 @@
   function openBannerModal(banner) {
     if (!bcModal) return;
     pendingCustomBannerDataUrl = '';
+    pendingCustomBannerThumbDataUrl = '';
     if (bcFile) bcFile.value = '';
     if (bcToneHint) bcToneHint.textContent = '';
     if (banner) {
@@ -2069,6 +2094,7 @@
       if (!file) return;
       prepareBannerImage(file).then(function (res) {
         pendingCustomBannerDataUrl = res.dataUrl;
+        pendingCustomBannerThumbDataUrl = res.thumbDataUrl || '';
         if (bcPreview) {
           bcPreview.innerHTML = '<img src="' + escapeHtml(res.dataUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;object-position:82% center;">';
         }
@@ -2121,6 +2147,7 @@
         minTier: $('#dm-bc-tier') ? $('#dm-bc-tier').value : 'diamond',
         description: ($('#dm-bc-desc') ? $('#dm-bc-desc').value : '').trim(),
         dataUrl: pendingCustomBannerDataUrl,
+        thumbDataUrl: pendingCustomBannerThumbDataUrl,
       };
       if (isEdit) {
         payload.bannerId = editingBannerId;

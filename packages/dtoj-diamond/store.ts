@@ -1,4 +1,4 @@
-import { randomInt } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
@@ -286,6 +286,10 @@ export interface DiamondCustomBannerDoc {
     imageDataUrl?: string;
     imageMime?: string;
     imageExt?: string;
+    hasThumb?: boolean;
+    thumbDataUrl?: string;
+    thumbMime?: string;
+    thumbExt?: string;
     createdAt?: Date;
     updatedAt: Date;
 }
@@ -1278,17 +1282,47 @@ function parseBannerDataUrl(dataUrl: string): { ext: string; mime: string; buf: 
     return { ext, mime, buf, normalizedDataUrl: `data:${mime};base64,${cleanB64}` };
 }
 
-function buildBannerAssetUrl(domainId: string, filename: string, versionMs?: number): string {
+const BANNER_ASSET_CACHE_MAX = 160;
+const bannerAssetMemCache = new Map<string, { buf: Buffer; mime: string; etag: string }>();
+
+function computeBannerEtag(buf: Buffer): string {
+    return `"${createHash('sha1').update(buf).digest('base64url').slice(0, 20)}"`;
+}
+
+function setBannerAssetMemCache(key: string, entry: { buf: Buffer; mime: string; etag: string }): void {
+    if (bannerAssetMemCache.has(key)) bannerAssetMemCache.delete(key);
+    bannerAssetMemCache.set(key, entry);
+    if (bannerAssetMemCache.size > BANNER_ASSET_CACHE_MAX) {
+        const oldestKey = bannerAssetMemCache.keys().next().value;
+        if (oldestKey) bannerAssetMemCache.delete(oldestKey);
+    }
+}
+
+export function invalidateBannerAssetCache(domainId?: string, bannerId?: string): void {
+    if (!domainId || !bannerId) {
+        bannerAssetMemCache.clear();
+        return;
+    }
+    const prefix = `${domainId}:${bannerId}:`;
+    for (const key of bannerAssetMemCache.keys()) {
+        if (key.startsWith(prefix)) bannerAssetMemCache.delete(key);
+    }
+}
+
+function buildBannerAssetUrl(domainId: string, filename: string, versionMs?: number, isThumb = false): string {
     const prefix = domainId && domainId !== 'system' ? `/d/${encodeURIComponent(domainId)}` : '';
-    const ver = versionMs ? `?v=${Math.floor(versionMs)}` : '';
-    return `${prefix}/diamond/banner-asset/${encodeURIComponent(filename)}${ver}`;
+    const params: string[] = [];
+    if (versionMs) params.push(`v=${Math.floor(versionMs)}`);
+    if (isThumb) params.push('thumb=1');
+    const qs = params.length ? `?${params.join('&')}` : '';
+    return `${prefix}/diamond/banner-asset/${encodeURIComponent(filename)}${qs}`;
 }
 
 async function loadDomainBannerMetaDocs(domainId: string): Promise<Map<string, DiamondCustomBannerDoc>> {
     await ensureDiamondIndexes();
     const docs = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL)
         .find({ domainId })
-        .project<DiamondCustomBannerDoc>({ imageDataUrl: 0 })
+        .project<DiamondCustomBannerDoc>({ imageDataUrl: 0, thumbDataUrl: 0 })
         .toArray();
     return new Map(docs.map((d) => [d.bannerId, d]));
 }
@@ -1309,11 +1343,18 @@ function customDocToBannerItem(
     const minTierLabel = minTier ? (doc.minTierLabel || getTierDef(minTier).name) : undefined;
     const verMs = doc.updatedAt ? new Date(doc.updatedAt).getTime() : 0;
     let imageUrl = '';
+    let thumbUrl = '';
     if (doc.hasImage && doc.imageExt) {
         imageUrl = buildBannerAssetUrl(domainId, `${doc.bannerId}${doc.imageExt}`, verMs);
+        thumbUrl = doc.hasThumb
+            ? buildBannerAssetUrl(domainId, `${doc.bannerId}${doc.imageExt}`, verMs, true)
+            : imageUrl;
     } else if (!doc.imageCleared) {
         const local = fileMap.get(doc.bannerId);
-        if (local) imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
+        if (local) {
+            imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
+            thumbUrl = imageUrl;
+        }
     }
     return {
         id: doc.bannerId,
@@ -1332,6 +1373,7 @@ function customDocToBannerItem(
         tone: doc.tone === 'dark' ? 'dark' : 'light',
         cssClass: '',
         imageUrl: imageUrl || undefined,
+        thumbUrl: thumbUrl || undefined,
         svgMarkup: '',
         isCustom: true,
         hidden: Boolean(doc.hidden),
@@ -1345,12 +1387,19 @@ function applyBannerMeta(
     fileMap: Map<string, { file: string; mtimeMs: number }>,
 ): DiamondBannerItem & { isCustom: boolean; hidden: boolean } {
     let imageUrl = '';
+    let thumbUrl = '';
     if (meta?.hasImage && meta.imageExt) {
         const verMs = meta.updatedAt ? new Date(meta.updatedAt).getTime() : 0;
         imageUrl = buildBannerAssetUrl(domainId, `${raw.id}${meta.imageExt}`, verMs);
+        thumbUrl = meta.hasThumb
+            ? buildBannerAssetUrl(domainId, `${raw.id}${meta.imageExt}`, verMs, true)
+            : imageUrl;
     } else if (!meta?.imageCleared) {
         const local = fileMap.get(raw.id);
-        if (local) imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
+        if (local) {
+            imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
+            thumbUrl = imageUrl;
+        }
     }
     const cat = meta?.category ? (BANNER_CATEGORIES.find((c) => c.id === meta.category) || null) : null;
     const effectiveCat = cat || BANNER_CATEGORIES.find((c) => c.id === raw.category) || null;
@@ -1385,6 +1434,7 @@ function applyBannerMeta(
         animated: typeof meta?.animated === 'boolean' ? meta.animated : raw.animated,
         tone: (meta?.tone === 'light' || meta?.tone === 'dark') ? meta.tone : raw.tone,
         imageUrl: imageUrl || undefined,
+        thumbUrl: thumbUrl || undefined,
         isCustom: false,
         hidden: Boolean(meta?.hidden),
     };
@@ -1409,21 +1459,41 @@ function applyBannerMeta(
 export async function readBannerAssetBuffer(
     domainId: string,
     filename: string,
-): Promise<{ buf: Buffer; mime: string } | null> {
+    isThumb = false,
+): Promise<{ buf: Buffer; mime: string; etag: string } | null> {
     const clean = String(filename || '').trim();
     const match = /^([a-z0-9_-]+)(\.(?:webp|jpg|jpeg|png))$/i.exec(clean);
     if (!match) return null;
     const bannerId = match[1];
     const ext = match[2].toLowerCase();
+    const cacheKey = `${domainId}:${bannerId}:${isThumb ? 'thumb' : 'full'}`;
+    const cached = bannerAssetMemCache.get(cacheKey);
+    if (cached) {
+        bannerAssetMemCache.delete(cacheKey);
+        bannerAssetMemCache.set(cacheKey, cached);
+        return cached;
+    }
     await ensureDiamondIndexes();
     const doc = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
         { _id: bannerDocId(domainId, bannerId) },
-        { projection: { imageDataUrl: 1, imageMime: 1, hasImage: 1 } },
+        { projection: { imageDataUrl: 1, imageMime: 1, hasImage: 1, thumbDataUrl: 1, thumbMime: 1, hasThumb: 1 } },
     );
+    if (isThumb && doc?.hasThumb && doc.thumbDataUrl) {
+        try {
+            const parsed = parseBannerDataUrl(doc.thumbDataUrl);
+            const entry = { buf: parsed.buf, mime: doc.thumbMime || parsed.mime, etag: computeBannerEtag(parsed.buf) };
+            setBannerAssetMemCache(cacheKey, entry);
+            return entry;
+        } catch {
+            // 缩略图数据异常时回退主图
+        }
+    }
     if (doc?.hasImage && doc.imageDataUrl) {
         try {
             const parsed = parseBannerDataUrl(doc.imageDataUrl);
-            return { buf: parsed.buf, mime: doc.imageMime || parsed.mime };
+            const entry = { buf: parsed.buf, mime: doc.imageMime || parsed.mime, etag: computeBannerEtag(parsed.buf) };
+            setBannerAssetMemCache(cacheKey, entry);
+            return entry;
         } catch {
             // 数据损坏时回退磁盘
         }
@@ -1431,10 +1501,14 @@ export async function readBannerAssetBuffer(
     const filePath = resolveBannerAssetFilePath(clean);
     if (!filePath) return null;
     try {
-        return {
-            buf: fs.readFileSync(filePath),
+        const buf = fs.readFileSync(filePath);
+        const entry = {
+            buf,
             mime: BANNER_MIME_BY_EXT[ext] || 'application/octet-stream',
+            etag: computeBannerEtag(buf),
         };
+        setBannerAssetMemCache(cacheKey, entry);
+        return entry;
     } catch {
         return null;
     }
@@ -1522,6 +1596,7 @@ export async function saveLocalBannerImage(
     domainId: string,
     bannerId: string,
     dataUrl: string,
+    thumbDataUrl?: string,
 ): Promise<DiamondBannerItem & { isCustom: boolean }> {
     await ensureDiamondIndexes();
     const builtIn = getBannerById(bannerId);
@@ -1534,28 +1609,47 @@ export async function saveLocalBannerImage(
         if (!existingCustom) throw new Error('invalid_banner');
     }
     const parsed = parseBannerDataUrl(dataUrl);
+    let parsedThumb: ReturnType<typeof parseBannerDataUrl> | null = null;
+    if (thumbDataUrl && String(thumbDataUrl).trim()) {
+        try {
+            parsedThumb = parseBannerDataUrl(thumbDataUrl);
+        } catch {
+            parsedThumb = null;
+        }
+    }
     const now = new Date();
+    const $set: Record<string, unknown> = {
+        domainId,
+        bannerId: targetId,
+        hasImage: true,
+        imageCleared: false,
+        imageDataUrl: parsed.normalizedDataUrl,
+        imageMime: parsed.mime,
+        imageExt: parsed.ext,
+        hasThumb: Boolean(parsedThumb),
+        updatedAt: now,
+    };
+    const updateOp: Record<string, unknown> = {
+        $set,
+        $setOnInsert: {
+            isCustom: false,
+            createdAt: now,
+        },
+    };
+    if (parsedThumb) {
+        $set.thumbDataUrl = parsedThumb.normalizedDataUrl;
+        $set.thumbMime = parsedThumb.mime;
+        $set.thumbExt = parsedThumb.ext;
+    } else {
+        updateOp.$unset = { thumbDataUrl: '', thumbMime: '', thumbExt: '' };
+    }
     await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
         { _id: bannerDocId(domainId, targetId) },
-        {
-            $set: {
-                domainId,
-                bannerId: targetId,
-                hasImage: true,
-                imageCleared: false,
-                imageDataUrl: parsed.normalizedDataUrl,
-                imageMime: parsed.mime,
-                imageExt: parsed.ext,
-                updatedAt: now,
-            },
-            $setOnInsert: {
-                isCustom: false,
-                createdAt: now,
-            },
-        },
+        updateOp as any,
         { upsert: true },
     );
     writeLocalBannerDiskCopy(targetId, parsed.ext, parsed.buf);
+    invalidateBannerAssetCache(domainId, targetId);
     const resolved = await getBannerByIdForDomain(domainId, targetId, false);
     if (!resolved) throw new Error('invalid_banner');
     return resolved;
@@ -1571,6 +1665,7 @@ export interface CreateCustomBannerInput {
     tone?: string;
     description?: string;
     dataUrl: string;
+    thumbDataUrl?: string;
 }
 
 export async function createCustomBanner(
@@ -1581,6 +1676,14 @@ export async function createCustomBanner(
     const name = String(input.name || '').trim().slice(0, 28);
     if (!name) throw new Error('name_required');
     const parsed = parseBannerDataUrl(input.dataUrl);
+    let parsedThumb: ReturnType<typeof parseBannerDataUrl> | null = null;
+    if (input.thumbDataUrl && String(input.thumbDataUrl).trim()) {
+        try {
+            parsedThumb = parseBannerDataUrl(input.thumbDataUrl);
+        } catch {
+            parsedThumb = null;
+        }
+    }
     const cat = BANNER_CATEGORIES.find((c) => c.id === input.category) || BANNER_CATEGORIES[0];
     const rarity: ItemRarity = (input.rarity === 'N' || input.rarity === 'R' || input.rarity === 'SR' || input.rarity === 'SSR')
         ? input.rarity
@@ -1618,11 +1721,18 @@ export async function createCustomBanner(
         imageDataUrl: parsed.normalizedDataUrl,
         imageMime: parsed.mime,
         imageExt: parsed.ext,
+        ...(parsedThumb ? {
+            hasThumb: true,
+            thumbDataUrl: parsedThumb.normalizedDataUrl,
+            thumbMime: parsedThumb.mime,
+            thumbExt: parsedThumb.ext,
+        } : { hasThumb: false }),
         createdAt: now,
         updatedAt: now,
     };
     await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).insertOne(doc);
     writeLocalBannerDiskCopy(bannerId, parsed.ext, parsed.buf);
+    invalidateBannerAssetCache(domainId, bannerId);
     return customDocToBannerItem(domainId, doc, getLocalBannerFileMap());
 }
 
@@ -1637,6 +1747,7 @@ export interface UpdateBannerConfigInput {
     description?: string;
     hidden?: boolean;
     dataUrl?: string;
+    thumbDataUrl?: string;
     resetDefault?: boolean;
 }
 
@@ -1733,6 +1844,25 @@ export async function updateBannerConfig(
         $set.imageDataUrl = parsed.normalizedDataUrl;
         $set.imageMime = parsed.mime;
         $set.imageExt = parsed.ext;
+        let parsedThumb: ReturnType<typeof parseBannerDataUrl> | null = null;
+        if (input.thumbDataUrl && String(input.thumbDataUrl).trim()) {
+            try {
+                parsedThumb = parseBannerDataUrl(input.thumbDataUrl);
+            } catch {
+                parsedThumb = null;
+            }
+        }
+        if (parsedThumb) {
+            $set.hasThumb = true;
+            $set.thumbDataUrl = parsedThumb.normalizedDataUrl;
+            $set.thumbMime = parsedThumb.mime;
+            $set.thumbExt = parsedThumb.ext;
+        } else {
+            $set.hasThumb = false;
+            $unset.thumbDataUrl = '';
+            $unset.thumbMime = '';
+            $unset.thumbExt = '';
+        }
         diskWrite = { ext: parsed.ext, buf: parsed.buf };
     }
 
@@ -1752,6 +1882,7 @@ export async function updateBannerConfig(
     );
     if (diskWrite) {
         writeLocalBannerDiskCopy(targetId, diskWrite.ext, diskWrite.buf);
+        invalidateBannerAssetCache(domainId, targetId);
     }
     const resolved = await getBannerByIdForDomain(domainId, targetId, false);
     if (!resolved) throw new Error('invalid_banner');
@@ -1771,8 +1902,9 @@ export async function deleteLocalBannerImage(
         }
         await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateMany(
             { domainId, isCustom: false },
-            { $set: { hasImage: false, imageCleared: true, updatedAt: new Date() }, $unset: { imageDataUrl: '' } },
+            { $set: { hasImage: false, hasThumb: false, imageCleared: true, updatedAt: new Date() }, $unset: { imageDataUrl: '', thumbDataUrl: '', thumbMime: '', thumbExt: '' } },
         );
+        invalidateBannerAssetCache();
         return deleted;
     }
     const builtIn = getBannerById(bannerId);
@@ -1782,11 +1914,12 @@ export async function deleteLocalBannerImage(
         await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
             { _id: bannerDocId(domainId, targetId) },
             {
-                $set: { domainId, bannerId: targetId, isCustom: false, hasImage: false, imageCleared: true, updatedAt: new Date() },
-                $unset: { imageDataUrl: '' },
+                $set: { domainId, bannerId: targetId, isCustom: false, hasImage: false, hasThumb: false, imageCleared: true, updatedAt: new Date() },
+                $unset: { imageDataUrl: '', thumbDataUrl: '', thumbMime: '', thumbExt: '' },
             },
             { upsert: true },
         );
+        invalidateBannerAssetCache(domainId, targetId);
         return Math.max(1, deleted);
     }
     const customDoc = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
@@ -1800,9 +1933,10 @@ export async function deleteLocalBannerImage(
     } else {
         await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
             { _id: customDoc._id },
-            { $set: { hasImage: false, imageCleared: true, updatedAt: new Date() }, $unset: { imageDataUrl: '' } },
+            { $set: { hasImage: false, hasThumb: false, imageCleared: true, updatedAt: new Date() }, $unset: { imageDataUrl: '', thumbDataUrl: '', thumbMime: '', thumbExt: '' } },
         );
     }
+    invalidateBannerAssetCache(domainId, targetId);
     return Math.max(1, deleted);
 }
 

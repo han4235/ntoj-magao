@@ -109,6 +109,7 @@ export interface DiamondBannerItem {
     tone: 'light' | 'dark';
     cssClass: string;
     imageUrl?: string;
+    thumbUrl?: string;
     svgMarkup: string;
 }
 

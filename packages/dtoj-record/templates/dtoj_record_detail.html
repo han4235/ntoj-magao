@@ -66,6 +66,10 @@
     background: linear-gradient(135deg, #f59e0b, #ec4899);
     box-shadow: 0 3px 10px rgba(236, 72, 153, 0.35);
   }
+  .dtoj-dm-drop-banner__pill.is-event {
+    background: linear-gradient(135deg, #ea580c, #f59e0b);
+    box-shadow: 0 3px 10px rgba(234, 88, 12, 0.28);
+  }
   .dtoj-dm-drop-banner__promo {
     margin: 0;
     font-size: 13px;
@@ -304,9 +308,12 @@
             <div class="dtoj-dm-drop-banner__body">
               <div class="dtoj-dm-drop-banner__title">
                 <span>首次 AC 紫钻掉落 +{{ diamondDrop.amount }} 钻</span>
+                {% if diamondDrop.bonusEvent %}
+                <span class="dtoj-dm-drop-banner__pill is-event">🔥 {{ diamondDrop.bonusEvent.title }}（×{{ diamondDrop.bonusEvent.dropMultiplier }}）</span>
+                {% endif %}
                 {% if diamondDrop.isCrit %}
-                <span class="dtoj-dm-drop-banner__pill is-crit">💥 双倍幸运暴击（{{ diamondDrop.baseAmount }} × 2）</span>
-                {% else %}
+                <span class="dtoj-dm-drop-banner__pill is-crit">💥 {{ '节日超级暴击' if diamondDrop.bonusEvent else '双倍幸运暴击' }}（{{ diamondDrop.baseAmount }} × 2）</span>
+                {% elif not diamondDrop.bonusEvent %}
                 <span class="dtoj-dm-drop-banner__pill">首通奖励</span>
                 {% endif %}
               </div>
@@ -720,12 +727,20 @@
     var titleSpan = document.createElement('span');
     titleSpan.textContent = '首次 AC 紫钻掉落 +' + String(drop.amount || 0) + ' 钻';
     titleRow.appendChild(titleSpan);
-    var pill = document.createElement('span');
-    pill.className = 'dtoj-dm-drop-banner__pill' + (drop.isCrit ? ' is-crit' : '');
-    pill.textContent = drop.isCrit
-      ? ('💥 双倍幸运暴击（' + String(drop.baseAmount || 0) + ' × 2）')
-      : '首通奖励';
-    titleRow.appendChild(pill);
+    if (drop.bonusEvent && drop.bonusEvent.title) {
+      var evPill = document.createElement('span');
+      evPill.className = 'dtoj-dm-drop-banner__pill is-event';
+      evPill.textContent = '🔥 ' + drop.bonusEvent.title + '（×' + String(drop.bonusEvent.dropMultiplier || 2) + '）';
+      titleRow.appendChild(evPill);
+    }
+    if (drop.isCrit || !drop.bonusEvent) {
+      var pill = document.createElement('span');
+      pill.className = 'dtoj-dm-drop-banner__pill' + (drop.isCrit ? ' is-crit' : '');
+      pill.textContent = drop.isCrit
+        ? ('💥 ' + (drop.bonusEvent ? '节日超级暴击' : '双倍幸运暴击') + '（' + String(drop.baseAmount || 0) + ' × 2）')
+        : '首通奖励';
+      titleRow.appendChild(pill);
+    }
     body.appendChild(titleRow);
 
     var desc = document.createElement('p');
@@ -778,7 +793,9 @@
     brand.className = 'dtoj-dm-drop-toast__brand';
     brand.innerHTML = diamondSvgHtml;
     var brandText = document.createElement('span');
-    brandText.textContent = drop.isCrit ? '紫钻双倍暴击掉落！' : '首次 AC 紫钻掉落！';
+    brandText.textContent = drop.bonusEvent
+      ? (drop.isCrit ? ('🔥 ' + drop.bonusEvent.title + ' · 超级暴击！') : ('🔥 ' + drop.bonusEvent.title + '掉落！'))
+      : (drop.isCrit ? '紫钻双倍暴击掉落！' : '首次 AC 紫钻掉落！');
     brand.appendChild(brandText);
     head.appendChild(brand);
 
@@ -796,7 +813,7 @@
     amt.appendChild(document.createTextNode('+' + String(drop.amount || 0) + ' 紫钻'));
     if (drop.isCrit) {
       var em = document.createElement('em');
-      em.textContent = '💥 2× 暴击';
+      em.textContent = drop.bonusEvent ? '💥 节日暴击' : '💥 2× 暴击';
       amt.appendChild(em);
     }
     toast.appendChild(amt);

@@ -406,6 +406,128 @@
           {% endif %}
         </section>
 
+        <!-- ================= 节假日限时双倍活动配置卡（仅管理员） ================= -->
+        <section class="dtoj-dm-card" aria-label="节假日限时双倍活动配置" id="dm-bonus-event-card" style="border:1.5px solid #e9d5ff;background:linear-gradient(180deg,#fdfaff 0%,#ffffff 100%);">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <div class="dtoj-dm-quick-row" style="margin-bottom:6px;">
+                <h2 class="dtoj-dm-section-title" style="margin:0;">🎉 节假日 / 特殊日子限时双倍活动</h2>
+                {% if bonusEventStatus and bonusEventStatus.phase == 'active' %}
+                <span class="dtoj-dm-status dtoj-dm-status--fulfilled" style="background:#fef3c7;color:#b45309;border:1px solid #fcd34d;">🔥 活动进行中</span>
+                {% elif bonusEventStatus and bonusEventStatus.phase == 'preheat' %}
+                <span class="dtoj-dm-status dtoj-dm-status--pending">⏳ 预热倒计时中</span>
+                {% elif bonusEventStatus and bonusEventStatus.phase == 'scheduled' %}
+                <span class="dtoj-dm-status dtoj-dm-status--owned">📅 已预约待预热</span>
+                {% elif bonusEventStatus and bonusEventStatus.phase == 'ended' %}
+                <span class="dtoj-dm-status dtoj-dm-status--rejected">已自然结束</span>
+                {% else %}
+                <span class="dtoj-dm-status dtoj-dm-status--rejected">未开启</span>
+                {% endif %}
+              </div>
+              <p class="dtoj-dm-section-sub">
+                独立叠加 Buff 层：<strong>不改动下方任何基础参数</strong>，到点自动开启全站通告与多倍掉钻，到期自动恢复日常配置；支持临时放宽每日首 AC 题数上限。
+              </p>
+            </div>
+            {% if bonusEventStatus and (bonusEventStatus.phase == 'active' or bonusEventStatus.phase == 'preheat' or bonusEventStatus.phase == 'scheduled') %}
+            <button type="button" class="dtoj-dm-btn dtoj-dm-btn--danger dtoj-dm-btn--sm" id="dm-bonus-stop-btn">⏹ 立即结束活动</button>
+            {% endif %}
+          </div>
+
+          <form id="dm-bonus-event-form" style="display:flex;flex-direction:column;gap:14px;">
+            <label class="dtoj-dm-check">
+              <input type="checkbox" name="enabled" id="dm-be-enabled" value="1"{% if bonusEventForm and bonusEventForm.enabled %} checked{% endif %}>
+              <span>启用本次限时双倍活动（按下方开始 / 结束时间自动生效与过期）</span>
+            </label>
+
+            <div class="dtoj-dm-form-grid dtoj-dm-form-grid--2">
+              <label class="dtoj-dm-field">
+                活动名称（展示在全站通告条、首访海报与 AC 掉钻记录）
+                <input type="text" name="title" id="dm-be-title" class="dtoj-dm-input" maxlength="40" value="{{ bonusEventForm.title if bonusEventForm and bonusEventForm.title else '节日双倍狂欢' }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                活动副标题 / 寄语（选填，展示在首访弹窗中）
+                <input type="text" name="subtitle" id="dm-be-subtitle" class="dtoj-dm-input" maxlength="80" value="{{ bonusEventForm.subtitle if bonusEventForm else '' }}" placeholder="例如：趁着假期多刷几道新题，冲刺更高段位！">
+              </label>
+            </div>
+
+            <div class="dtoj-dm-quick-row" style="margin-top:-6px;">
+              <span style="font-size:12px;color:var(--dm-muted);font-weight:700;">快捷主题：</span>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-title" data-title="节日双倍狂欢" data-sub="节日限定双倍掉钻 + 暴击翻倍，快来挑战新题！">🎉 节日双倍狂欢</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-title" data-title="1024 程序员节双倍" data-sub="致敬小小程序员！今日刷题双倍紫钻、暴击率翻倍！">💻 1024 程序员节</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-title" data-title="GESP 考前冲刺双倍" data-sub="考前黄金冲刺！中难题双倍掉钻，全力备战考级！">🚀 GESP 考前冲刺</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-title" data-title="周末刷题嘉年华" data-sub="周末 08:00~22:00 限时双倍，早睡早起高效刷题！">🌟 周末刷题嘉年华</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-title" data-title="新春刷题纳福" data-sub="新春大吉！AC 紫钻翻倍，祝同学们新岁题题一遍过！">🧧 新春刷题纳福</button>
+            </div>
+
+            <div class="dtoj-dm-form-grid dtoj-dm-form-grid--2">
+              <label class="dtoj-dm-field">
+                开始时间（北京时间 UTC+8）
+                <input type="datetime-local" name="startAt" id="dm-be-start" class="dtoj-dm-input" value="{{ bonusEventForm.startAtInput if bonusEventForm else '' }}">
+              </label>
+              <label class="dtoj-dm-field">
+                结束时间（建议 22:00 截止，避免学生熬夜）
+                <input type="datetime-local" name="endAt" id="dm-be-end" class="dtoj-dm-input" value="{{ bonusEventForm.endAtInput if bonusEventForm else '' }}">
+              </label>
+            </div>
+
+            <div class="dtoj-dm-quick-row" style="margin-top:-6px;">
+              <span style="font-size:12px;color:var(--dm-muted);font-weight:700;">快捷时段（自动对齐 08:00~22:00）：</span>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-time" data-preset="now_22">⚡ 立即开启至今晚 22:00</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-time" data-preset="today">📅 今日 08:00~22:00</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-time" data-preset="weekend">🌟 本周末 2 天（周六 08:00 ~ 周日 22:00）</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-time" data-preset="holiday3">🎊 小长假 3 天（明早 08:00 ~ 第 3 天 22:00）</button>
+            </div>
+
+            <div class="dtoj-dm-form-grid dtoj-dm-form-grid--4">
+              <label class="dtoj-dm-field">
+                主掉落倍率（中等 / 难题）
+                <input type="number" name="dropMultiplier" id="dm-be-drop" class="dtoj-dm-input" min="1" max="5" step="0.5" value="{{ bonusEventForm.dropMultiplier if bonusEventForm else 2 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                入门题倍率（难度 1~2 · 防刷水题）
+                <input type="number" name="basicDropMultiplier" id="dm-be-basic" class="dtoj-dm-input" min="1" max="5" step="0.5" value="{{ bonusEventForm.basicDropMultiplier if bonusEventForm else 2 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                暴击率倍率（有效暴击上限 50%）
+                <input type="number" name="critMultiplier" id="dm-be-crit" class="dtoj-dm-input" min="1" max="5" step="0.5" value="{{ bonusEventForm.critMultiplier if bonusEventForm else 2 }}" required>
+              </label>
+              <label class="dtoj-dm-field">
+                提前预热小时数（0=不预热，默认 24h）
+                <input type="number" name="preheatHours" id="dm-be-preheat" class="dtoj-dm-input" min="0" max="72" step="1" value="{{ bonusEventForm.preheatHours if bonusEventForm and bonusEventForm.preheatHours is defined else 24 }}" required>
+              </label>
+            </div>
+
+            <div class="dtoj-dm-quick-row" style="margin-top:-6px;">
+              <span style="font-size:12px;color:var(--dm-muted);font-weight:700;">防刷策略预设：</span>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-antifarm" data-drop="2" data-basic="2">全难度同倍 (2×)</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-antifarm" data-drop="2" data-basic="1.5">入门 1.5× 防刷 / 中难题 2×</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-antifarm" data-drop="2" data-basic="1">仅中难题 2×（入门保持 1×）</button>
+            </div>
+
+            <div class="dtoj-dm-form-grid dtoj-dm-form-grid--2" style="align-items:end;">
+              <label class="dtoj-dm-field">
+                活动期间每日首 AC 掉钻上限覆盖（留空=沿用基础 {{ config.dailyFirstAcLimit if config and config.dailyFirstAcLimit is defined else 15 }} 题，0=不限）
+                <input type="number" name="dailyFirstAcLimitOverride" id="dm-be-cap" class="dtoj-dm-input" min="0" max="200" step="1" value="{{ bonusEventForm.dailyFirstAcLimitOverrideStr if bonusEventForm else '' }}" placeholder="留空则沿用基础上限（{{ config.dailyFirstAcLimit if config and config.dailyFirstAcLimit is defined else 15 }} 题/天）">
+              </label>
+              <div class="dtoj-dm-field">
+                <span>快捷上限</span>
+                <div class="dtoj-dm-quick-row" style="min-height:38px;">
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-cap" data-cap="">沿用基础 ({{ config.dailyFirstAcLimit if config and config.dailyFirstAcLimit is defined else 15 }} 题)</button>
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-cap" data-cap="25">25 题 / 天</button>
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-cap" data-cap="30">30 题 / 天</button>
+                  <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-be-cap" data-cap="0">活动期不限</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="dm-be-preview" style="padding:12px 15px;border-radius:12px;background:#fff7ed;border:1px solid #fed7aa;font-size:13px;color:#9a3412;line-height:1.65;"></div>
+
+            <div class="dtoj-dm-quick-row">
+              <button type="submit" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-bonus-submit">保存限时活动配置</button>
+            </div>
+          </form>
+        </section>
+
         <!-- ================= 第四排（仅管理员）：全局参数配置卡 ================= -->
         <section class="dtoj-dm-card" aria-label="全局参数配置">
           <div class="dtoj-dm-section-head">
@@ -632,6 +754,7 @@
 (function () {
   var URLS = {
     saveConfig: "{{ urls.saveConfig if urls and urls.saveConfig else url('dtoj_diamond_manage_config') }}",
+    saveBonusEvent: "{{ urls.saveBonusEvent if urls and urls.saveBonusEvent else url('dtoj_diamond_manage_bonus_event') }}",
     saveFocus: "{{ urls.saveFocus if urls and urls.saveFocus else url('dtoj_diamond_manage_focus') }}",
     adjust: "{{ urls.adjust if urls and urls.adjust else url('dtoj_diamond_manage_adjust') }}",
     voucherTemplate: "{{ urls.voucherTemplate if urls and urls.voucherTemplate else url('dtoj_diamond_manage_voucher_template') }}",
@@ -1089,6 +1212,147 @@
         btn.disabled = false;
       });
     });
+  }
+
+  // 6. 管理员：节假日限时双倍活动配置
+  var bonusForm = $('#dm-bonus-event-form');
+  if (bonusForm) {
+    function toShanghaiInput(ms) {
+      var d = new Date(ms + 8 * 3600 * 1000);
+      var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+      return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate())
+        + 'T' + pad(d.getUTCHours()) + ':' + pad(d.getUTCMinutes());
+    }
+    function shanghaiDateStr(dayOffset, hhmm) {
+      var nowSh = new Date(Date.now() + 8 * 3600 * 1000);
+      var target = new Date(Date.UTC(nowSh.getUTCFullYear(), nowSh.getUTCMonth(), nowSh.getUTCDate() + dayOffset));
+      var pad = function (n) { return n < 10 ? '0' + n : String(n); };
+      return target.getUTCFullYear() + '-' + pad(target.getUTCMonth() + 1) + '-' + pad(target.getUTCDate()) + 'T' + hhmm;
+    }
+    function updateBonusPreview() {
+      var box = $('#dm-be-preview');
+      if (!box) return;
+      var cf = $('#dm-config-form');
+      var baseBasicMin = cf ? Number(cf.querySelector('[name="basicMin"]').value || 5) : 5;
+      var baseBasicMax = cf ? Number(cf.querySelector('[name="basicMax"]').value || 10) : 10;
+      var baseMedMin = cf ? Number(cf.querySelector('[name="mediumMin"]').value || 7) : 7;
+      var baseMedMax = cf ? Number(cf.querySelector('[name="mediumMax"]').value || 13) : 13;
+      var baseHardMin = cf ? Number(cf.querySelector('[name="hardMin"]').value || 9) : 9;
+      var baseHardMax = cf ? Number(cf.querySelector('[name="hardMax"]').value || 16) : 16;
+      var baseCrit = cf ? Number(cf.querySelector('[name="critPercent"]').value || 10) : 10;
+      var baseCap = cf ? Number(cf.querySelector('[name="dailyFirstAcLimit"]').value || 15) : 15;
+
+      var dropMult = Math.max(1, Math.min(5, Number($('#dm-be-drop').value || 2)));
+      var basicMult = Math.max(1, Math.min(5, Number($('#dm-be-basic').value || dropMult)));
+      var critMult = Math.max(1, Math.min(5, Number($('#dm-be-crit').value || 2)));
+      var effCrit = Math.min(50, Math.round(baseCrit * critMult));
+      var rawCap = ($('#dm-be-cap').value || '').trim();
+      var effCapText = rawCap === ''
+        ? (baseCap === 0 ? '不限' : (baseCap + ' 题/天（沿用基础）'))
+        : (Number(rawCap) === 0 ? '不限（活动期放开）' : (Number(rawCap) + ' 题/天（临时提升）'));
+      var sc = function (v, m) { return Math.max(1, Math.round(v * m)); };
+      box.innerHTML = '<strong>⚡ 活动生效后实时掉落预览：</strong>'
+        + '入门题 <strong>' + sc(baseBasicMin, basicMult) + '~' + sc(baseBasicMax, basicMult) + '</strong> 钻（×' + basicMult + '） · '
+        + '中等题 <strong>' + sc(baseMedMin, dropMult) + '~' + sc(baseMedMax, dropMult) + '</strong> 钻（×' + dropMult + '） · '
+        + '难题 <strong>' + sc(baseHardMin, dropMult) + '~' + sc(baseHardMax, dropMult) + '</strong> 钻（×' + dropMult + '）<br>'
+        + '有效双倍暴击率 <strong>' + effCrit + '%</strong>（基础 ' + baseCrit + '% × ' + critMult + '，封顶 50%） · '
+        + '每日首 AC 掉钻上限：<strong>' + effCapText + '</strong>';
+    }
+    ['#dm-be-drop', '#dm-be-basic', '#dm-be-crit', '#dm-be-cap'].forEach(function (sel) {
+      var el = $(sel);
+      if (el) el.addEventListener('input', updateBonusPreview);
+    });
+    $$('.js-dm-be-title').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        $('#dm-be-title').value = btn.getAttribute('data-title') || '';
+        $('#dm-be-subtitle').value = btn.getAttribute('data-sub') || '';
+      });
+    });
+    $$('.js-dm-be-time').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var preset = btn.getAttribute('data-preset');
+        var nowSh = new Date(Date.now() + 8 * 3600 * 1000);
+        var dow = nowSh.getUTCDay();
+        if (preset === 'now_22') {
+          $('#dm-be-start').value = toShanghaiInput(Date.now());
+          var endToday = shanghaiDateStr(0, '22:00');
+          if (nowSh.getUTCHours() >= 22) endToday = shanghaiDateStr(1, '22:00');
+          $('#dm-be-end').value = endToday;
+        } else if (preset === 'today') {
+          $('#dm-be-start').value = shanghaiDateStr(0, '08:00');
+          $('#dm-be-end').value = shanghaiDateStr(0, '22:00');
+        } else if (preset === 'weekend') {
+          var satOffset = dow === 6 ? 0 : (dow === 0 ? -1 : (6 - dow));
+          $('#dm-be-start').value = shanghaiDateStr(satOffset, '08:00');
+          $('#dm-be-end').value = shanghaiDateStr(satOffset + 1, '22:00');
+        } else if (preset === 'holiday3') {
+          $('#dm-be-start').value = shanghaiDateStr(1, '08:00');
+          $('#dm-be-end').value = shanghaiDateStr(3, '22:00');
+        }
+        $('#dm-be-enabled').checked = true;
+      });
+    });
+    $$('.js-dm-be-antifarm').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        $('#dm-be-drop').value = btn.getAttribute('data-drop') || '2';
+        $('#dm-be-basic').value = btn.getAttribute('data-basic') || '2';
+        updateBonusPreview();
+      });
+    });
+    $$('.js-dm-be-cap').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        $('#dm-be-cap').value = btn.getAttribute('data-cap') || '';
+        updateBonusPreview();
+      });
+    });
+    updateBonusPreview();
+
+    bonusForm.addEventListener('submit', function (e) {
+      e.preventDefault();
+      var enabled = Boolean($('#dm-be-enabled').checked);
+      var startAt = ($('#dm-be-start').value || '').trim();
+      var endAt = ($('#dm-be-end').value || '').trim();
+      if (enabled && (!startAt || !endAt)) {
+        showToast('开启活动时请填写完整的开始与结束时间', 'err');
+        return;
+      }
+      var btn = $('#dm-bonus-submit');
+      btn.disabled = true;
+      apiPost(URLS.saveBonusEvent, {
+        action: 'save',
+        enabled: enabled,
+        title: ($('#dm-be-title').value || '').trim(),
+        subtitle: ($('#dm-be-subtitle').value || '').trim(),
+        startAt: startAt,
+        endAt: endAt,
+        dropMultiplier: Number($('#dm-be-drop').value || 2),
+        basicDropMultiplier: Number($('#dm-be-basic').value || 2),
+        critMultiplier: Number($('#dm-be-crit').value || 2),
+        preheatHours: Math.floor(Number($('#dm-be-preheat').value || 24)),
+        dailyFirstAcLimitOverride: ($('#dm-be-cap').value || '').trim(),
+      }).then(function () {
+        showToast('限时双倍活动配置已保存！', 'ok');
+        setTimeout(function () { window.location.reload(); }, 600);
+      }).catch(function (err) {
+        showToast(err.message || '活动配置保存失败', 'err');
+        btn.disabled = false;
+      });
+    });
+
+    var stopBtn = $('#dm-bonus-stop-btn');
+    if (stopBtn) {
+      stopBtn.addEventListener('click', function () {
+        if (!window.confirm('确认立即结束当前限时双倍活动并恢复基础掉落配置？')) return;
+        stopBtn.disabled = true;
+        apiPost(URLS.saveBonusEvent, { action: 'stop' }).then(function () {
+          showToast('限时双倍活动已立即结束！', 'ok');
+          setTimeout(function () { window.location.reload(); }, 600);
+        }).catch(function (err) {
+          showToast(err.message || '操作失败', 'err');
+          stopBtn.disabled = false;
+        });
+      });
+    }
   }
 })();
 </script>

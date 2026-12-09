@@ -39,7 +39,9 @@ import {
     DIAMOND_GAMES,
     DIAMOND_TIERS,
     DUPLICATE_REFUND,
+    evaluateBonusEvent,
     formatDateTimeCN,
+    formatDateTimeInputCN,
     getSeasonKey,
     getSeasonLabel,
     isFocusLockActive,
@@ -77,6 +79,7 @@ import {
     requestVoucherRedeem,
     resetCardDexCycle,
     resolveDiamondManagerScope,
+    saveDiamondBonusEvent,
     saveDiamondConfig,
     saveLocalBannerImage,
     saveVoucherTemplate,
@@ -107,6 +110,8 @@ const VOUCHER_STATUS_LABELS: Record<string, string> = {
 
 const MANAGE_FLASH_OK: Record<string, string> = {
     config_saved: '全局紫钻参数配置已保存。',
+    bonus_event_saved: '限时双倍活动配置已保存。',
+    bonus_event_stopped: '限时双倍活动已立即结束，掉落已恢复为基础配置。',
     focus_saved: '上课专注锁状态已更新。',
     adjusted: '学生紫钻余额已调整并已发送站内信通知。',
     template_saved: '课堂特权券模板已保存。',
@@ -121,6 +126,8 @@ const MANAGE_FLASH_ERR: Record<string, string> = {
     forbidden_group: '只能管理自己名下小组的专注锁。',
     forbidden_student_scope: '只能调整或核销本组内学生的紫钻与特权券。',
     invalid_params: '提交参数无效，请检查后重试。',
+    invalid_event_time: '请填写完整的活动开始与结束时间。',
+    end_before_start: '活动结束时间必须晚于开始时间。',
     reason_required: '请填写调整原因（将写入流水并通知学生）。',
     insufficient_balance: '该学生当前可用紫钻为 0，无法继续扣减。',
     cannot_adjust_staff: '教职或管理员账号不参与学生紫钻账本调整。',
@@ -419,10 +426,15 @@ class DtojDiamondNavHandler extends DtojPageHandler {
     async get() {
         const domainId = String(this.args.domainId || 'system');
         const loggedIn = Boolean(this.user?.hasPriv(PRIV.PRIV_USER_PROFILE) && this.user?._id);
+        const buildNavBonusEvent = (cfg: Awaited<ReturnType<typeof loadDiamondConfig>>) => {
+            const st = evaluateBonusEvent(cfg);
+            return st.visibleInNav ? { ...st, problemUrl: this.url('problem_main') } : null;
+        };
         if (!loggedIn) {
+            const config = await loadDiamondConfig(domainId).catch(() => null);
             sendJson(this, {
                 loggedIn: false,
-                enabled: true,
+                enabled: config ? config.enabled : true,
                 balance: 0,
                 tierId: 'bronze',
                 tierName: '倔强青铜',
@@ -435,6 +447,7 @@ class DtojDiamondNavHandler extends DtojPageHandler {
                 focusLocked: false,
                 focusLockReason: '',
                 isStaff: false,
+                bonusEvent: config ? buildNavBonusEvent(config) : null,
             });
             return;
         }
@@ -481,6 +494,7 @@ class DtojDiamondNavHandler extends DtojPageHandler {
                 focusLocked: summary.focusLock.locked,
                 focusLockReason: summary.focusLock.reason,
                 isStaff: isUserActorStaff(this.user),
+                bonusEvent: buildNavBonusEvent(config),
             });
         } catch (err) {
             logger.warn('diamond nav api failed: %o', err);
@@ -1181,10 +1195,21 @@ class DtojDiamondManageHandler extends DtojPageHandler {
         const errKey = clip(query.err, 40);
         const seasonKey = getSeasonKey(now);
 
+        const bonusEventStatus = evaluateBonusEvent(config, nowMs);
+        const bonusEventForm = {
+            ...config.bonusEvent,
+            startAtInput: formatDateTimeInputCN(config.bonusEvent.startAt),
+            endAtInput: formatDateTimeInputCN(config.bonusEvent.endAt),
+            dailyFirstAcLimitOverrideStr: config.bonusEvent.dailyFirstAcLimitOverride !== null
+                ? String(config.bonusEvent.dailyFirstAcLimitOverride)
+                : '',
+        };
+
         const urls = {
             hall: this.url('dtoj_diamond'),
             manage: this.url('dtoj_diamond_manage'),
             saveConfig: this.url('dtoj_diamond_manage_config'),
+            saveBonusEvent: this.url('dtoj_diamond_manage_bonus_event'),
             saveFocus: this.url('dtoj_diamond_manage_focus'),
             adjust: this.url('dtoj_diamond_manage_adjust'),
             voucherTemplate: this.url('dtoj_diamond_manage_voucher_template'),
@@ -1207,6 +1232,8 @@ class DtojDiamondManageHandler extends DtojPageHandler {
                     ? (config.globalFocusLock.until ? formatDateTimeCN(config.globalFocusLock.until) : '手动解锁')
                     : '',
             },
+            bonusEventStatus,
+            bonusEventForm,
             managedGroups,
             shopTiers,
             overview,
@@ -1284,6 +1311,50 @@ class DtojDiamondManageConfigHandler extends DtojPageHandler {
         } catch (err) {
             logger.warn('manage config save failed: %o', err);
             respondManage(this, false, 'invalid_params', {}, 400);
+        }
+    }
+}
+
+/** POST /diamond/manage/bonus-event — 仅管理员：节假日限时双倍活动配置与一键停止 */
+class DtojDiamondManageBonusEventHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const action = clip(body.action, 16) === 'stop' ? 'stop' : 'save';
+        try {
+            const rawCapOverride = body.dailyFirstAcLimitOverride;
+            const capOverride = (rawCapOverride === undefined || rawCapOverride === null || String(rawCapOverride).trim() === '')
+                ? null
+                : Math.floor(Number(rawCapOverride));
+            const updated = await saveDiamondBonusEvent(domainId, {
+                action,
+                title: clip(body.title, 40),
+                subtitle: clip(body.subtitle, 80),
+                enabled: body.enabled === undefined ? true : parseBool(body.enabled),
+                startAt: body.startAt,
+                endAt: body.endAt,
+                preheatHours: body.preheatHours !== undefined && body.preheatHours !== '' ? Math.floor(Number(body.preheatHours)) : 24,
+                dropMultiplier: body.dropMultiplier !== undefined && body.dropMultiplier !== '' ? Number(body.dropMultiplier) : 2,
+                basicDropMultiplier: body.basicDropMultiplier !== undefined && body.basicDropMultiplier !== '' ? Number(body.basicDropMultiplier) : undefined,
+                critMultiplier: body.critMultiplier !== undefined && body.critMultiplier !== '' ? Number(body.critMultiplier) : 2,
+                dailyFirstAcLimitOverride: capOverride,
+                actorUid: Number(this.user._id),
+                actorName: String(this.user.uname || `User#${this.user._id}`),
+            });
+            respondManage(
+                this,
+                true,
+                action === 'stop' ? 'bonus_event_stopped' : 'bonus_event_saved',
+                { bonusEvent: updated.bonusEvent, status: evaluateBonusEvent(updated) },
+            );
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'invalid_params';
+            logger.warn('manage bonus event save failed: %o', err);
+            respondManage(this, false, code, {}, 400);
         }
     }
 }
@@ -1517,6 +1588,7 @@ export async function apply(ctx: Context) {
 
     // 管理台写操作 API（全部使用清晰独立子路径）
     ctx.Route('dtoj_diamond_manage_config', '/diamond/manage/config', DtojDiamondManageConfigHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_manage_bonus_event', '/diamond/manage/bonus-event', DtojDiamondManageBonusEventHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_focus', '/diamond/manage/focus', DtojDiamondManageFocusHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_adjust', '/diamond/manage/adjust', DtojDiamondManageAdjustHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_voucher_template', '/diamond/manage/voucher-template', DtojDiamondManageVoucherTemplateHandler, PRIV.PRIV_USER_PROFILE);

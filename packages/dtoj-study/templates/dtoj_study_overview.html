@@ -892,6 +892,78 @@
     gap: 8px;
     flex-wrap: wrap;
   }
+  .study-quest-ticker {
+    flex: 1 1 220px;
+    min-width: 160px;
+    max-width: 440px;
+    height: 30px;
+    padding: 0 5px 0 10px;
+    border-radius: 999px;
+    background: #fffbeb;
+    border: 1px solid #fde68a;
+    color: #92400e;
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    line-height: 1;
+    overflow: hidden;
+    transition: border-color 0.16s ease, box-shadow 0.16s ease;
+  }
+  .study-quest-ticker:hover {
+    border-color: #f59e0b;
+    box-shadow: 0 2px 8px rgba(245, 158, 11, 0.15);
+    color: #78350f;
+    text-decoration: none;
+  }
+  .study-quest-ticker__viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 10px, #000 calc(100% - 10px), transparent);
+  }
+  .study-quest-ticker__track {
+    display: inline-flex;
+    align-items: center;
+    white-space: nowrap;
+    will-change: transform;
+    animation: studyQuestTicker 14s linear infinite;
+  }
+  .study-quest-ticker:hover .study-quest-ticker__track,
+  .study-quest-ticker:focus-visible .study-quest-ticker__track {
+    animation-play-state: paused;
+  }
+  .study-quest-ticker__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    padding-right: 36px;
+  }
+  .study-quest-ticker__item strong {
+    font-weight: 800;
+    color: #b45309;
+  }
+  .study-quest-ticker__cta {
+    flex: 0 0 auto;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #2563eb;
+    color: #ffffff;
+    font-size: 11px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  @keyframes studyQuestTicker {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .study-quest-ticker__track {
+      animation: none;
+    }
+  }
   /* 宝箱里程碑轨道 */
   .study-quest-track {
     display: flex;
@@ -1414,13 +1486,6 @@
       {% endif %}
     </div>
   </div>
-
-  {% if weeklyStreak.shieldNeededMistakes > 0 %}
-  <div class="study-streak-shield-tip" role="status">
-    <span>🛡️ <strong>再订正 {{ weeklyStreak.shieldNeededMistakes }} 道错题即可触发补签盾保住连胜</strong>（{{ weeklyStreak.weekMistakeFixCount }}/2）</span>
-    <a class="study-streak-shield-tip__link" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered">去订正 →</a>
-  </div>
-  {% endif %}
 </section>
 {% endif %}
 
@@ -1443,6 +1508,17 @@
       <h2 class="study-quest-panel__title">🗺️ 本周闯关</h2>
       <span class="study-quest-panel__progress{% if _questDoneCount == 4 %} is-all-done{% endif %}">{{ _questDoneCount }}/4</span>
     </div>
+    {% if weeklyStreak and weeklyStreak.shieldNeededMistakes > 0 %}
+    <a class="study-quest-ticker" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered" role="status" title="再订正 {{ weeklyStreak.shieldNeededMistakes }} 道错题即可触发补签盾保住连胜（{{ weeklyStreak.weekMistakeFixCount }}/2），点击去订正">
+      <span class="study-quest-ticker__viewport">
+        <span class="study-quest-ticker__track">
+          <span class="study-quest-ticker__item">🛡️ 再订正 <strong>{{ weeklyStreak.shieldNeededMistakes }}</strong> 道错题即可触发补签盾保住连胜（{{ weeklyStreak.weekMistakeFixCount }}/2）</span>
+          <span class="study-quest-ticker__item" aria-hidden="true">🛡️ 再订正 <strong>{{ weeklyStreak.shieldNeededMistakes }}</strong> 道错题即可触发补签盾保住连胜（{{ weeklyStreak.weekMistakeFixCount }}/2）</span>
+        </span>
+      </span>
+      <span class="study-quest-ticker__cta">去订正 →</span>
+    </a>
+    {% endif %}
     <div class="study-quest-panel__right">
       {% if planSummary and planSummary.plan %}
       <span class="study-badge study-badge--accent">{{ planSummary.plan.badgeText }}</span>

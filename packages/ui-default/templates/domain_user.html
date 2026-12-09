@@ -6,17 +6,75 @@
 {{ set(UiContext, 'studentNoteUrl', url('dtoj_student_note')) }}
 {% set _rolesSelect = roles.filter(eval("(i) => i._id !== 'guest'")).map(eval('(role) => [role._id, role._id]')) %}
 <style>
+  .page--domain_user .domain-users__toolbar {
+    display: flex !important;
+    flex-wrap: wrap;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    gap: 10px 12px;
+    padding: 14px 20px;
+  }
+  .page--domain_user .domain-users__toolbar form.domain-users__search-form {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    align-items: center !important;
+    gap: 8px !important;
+    flex: 0 1 400px;
+    min-width: 240px;
+    margin: 0 !important;
+  }
+  .page--domain_user .domain-users__toolbar .domain-users__search {
+    flex: 1 1 auto !important;
+    min-width: 180px !important;
+    max-width: none !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    margin: 0 !important;
+    padding: 0 12px !important;
+    font-size: 13.5px;
+    border-radius: 10px !important;
+    box-sizing: border-box;
+  }
+  .page--domain_user .domain-users__toolbar form.domain-users__search-form > .button.rounded,
+  .page--domain_user .domain-users__toolbar form.domain-users__search-form > button.rounded,
+  .page--domain_user .domain-users__toolbar [name="add_user"] {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    align-self: center !important;
+    flex: 0 0 auto !important;
+    height: 36px !important;
+    min-height: 36px !important;
+    line-height: 1 !important;
+    margin: 0 !important;
+    padding: 0 15px !important;
+    font-size: 13.5px !important;
+    font-weight: 600 !important;
+    border-radius: 10px !important;
+    white-space: nowrap !important;
+  }
+  .page--domain_user .domain-users__toolbar .domain-users__page-meta {
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--muted, #5f6b7a);
+    white-space: nowrap;
+  }
   .page--domain_user .domain-users table.data-table {
     table-layout: auto;
     width: 100%;
   }
+  .page--domain_user .domain-users th,
+  .page--domain_user .domain-users td {
+    vertical-align: middle !important;
+  }
   .page--domain_user .domain-users col.col--actions {
-    width: 300px;
+    width: 220px;
   }
   .page--domain_user .domain-users th.col--actions,
   .page--domain_user .domain-users td.col--actions {
-    width: 280px !important;
-    min-width: 280px !important;
+    width: 220px !important;
+    min-width: 210px !important;
     max-width: none !important;
     box-sizing: border-box;
     vertical-align: middle;
@@ -27,52 +85,106 @@
     flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-start;
-    gap: 10px;
-    width: 100%;
+    gap: 8px;
+    width: max-content;
   }
-  .page--domain_user .domain-user-actions .button.rounded.compact {
+  .page--domain_user .domain-user-actions .button.rounded.compact,
+  .page--domain_user .col--student-note .button.rounded.compact {
+    display: inline-flex !important;
+    align-items: center !important;
+    justify-content: center !important;
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-width: 0 !important;
+    max-width: none !important;
+    margin: 0 !important;
+    white-space: nowrap !important;
+    min-height: 30px !important;
+    height: 30px !important;
+    line-height: 1 !important;
+    padding: 0 11px !important;
+    font-size: 12.5px !important;
+    font-weight: 600 !important;
+    border-radius: 8px !important;
+    transform: none !important;
+  }
+  .page--domain_user .domain-user-actions .button.rounded.compact:hover,
+  .page--domain_user .col--student-note .button.rounded.compact:hover {
+    transform: none !important;
+  }
+  .page--domain_user .col--groups {
+    min-width: 140px;
+    max-width: 240px;
+  }
+  .page--domain_user .domain-user-groups {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 5px;
+  }
+  .page--domain_user .domain-user-group-badge {
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    flex: 0 0 auto;
-    width: auto;
-    min-width: 0;
-    max-width: none;
-    margin: 0;
-    white-space: nowrap;
-    min-height: 32px;
-    height: 32px;
-    line-height: 1;
-    padding: 0 11px;
-    font-size: 13px;
+    height: 24px;
+    padding: 0 9px;
+    border-radius: 999px;
+    font-size: 12px;
     font-weight: 600;
-    transform: none;
+    line-height: 1;
+    white-space: nowrap;
   }
-  .page--domain_user .domain-user-actions .domain-user-init-pwd {
-    padding: 0 10px;
+  .page--domain_user .domain-user-group-badge.is-grouped {
+    background: #eff6ff;
+    color: #1d4ed8;
+    border: 1px solid #bfdbfe;
   }
-  .page--domain_user .domain-user-actions .button.rounded.compact:hover {
-    transform: none;
+  .page--domain_user .domain-user-group-badge.is-ungrouped {
+    background: #fff7ed;
+    color: #c2410c;
+    border: 1px solid #fed7aa;
   }
-  .page--domain_user .col--student-note { min-width: 220px; }
+  .page--domain_user .domain-user-empty-dash {
+    color: #94a3b8;
+  }
+  .page--domain_user .col--student-note { min-width: 170px; }
   .page--domain_user .domain-student-note__inline { margin-left: 5px; color: var(--muted, #6b7280); font-size: 12px; }
-  .page--domain_user .domain-student-note__view,
-  .page--domain_user .domain-student-note__editor { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .page--domain_user .domain-student-note__view {
+    display: inline-flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .page--domain_user .domain-student-note__editor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
   .page--domain_user .domain-student-note__value { min-width: 0; overflow-wrap: anywhere; }
   .page--domain_user .domain-student-note__view[hidden],
-  .page--domain_user .domain-student-note__editor[hidden] { display: none; }
-  .page--domain_user .domain-student-note__input { box-sizing: border-box; flex: 1 1 100%; min-width: 90px; width: 100%; min-height: 32px; }
-  .page--domain_user .domain-student-note__status { display: block; min-height: 1em; color: var(--muted, #6b7280); font-size: 12px; }
+  .page--domain_user .domain-student-note__editor[hidden] { display: none !important; }
+  .page--domain_user .domain-student-note__input {
+    box-sizing: border-box;
+    flex: 1 1 140px;
+    min-width: 100px;
+    height: 30px !important;
+    min-height: 30px !important;
+    padding: 0 9px !important;
+    font-size: 13px;
+    border-radius: 8px !important;
+    margin: 0 !important;
+  }
+  .page--domain_user .domain-student-note__status { display: block; min-height: 0; color: var(--muted, #6b7280); font-size: 12px; }
 </style>
 <div class="section">
   <div class="section__header">
     <h1 class="section__title">{{ _('{0}: Users').format(domain.name) }}</h1>
   </div>
   <div class="domain-users__toolbar">
-    <form method="get" class="domain-users__search-form" style="display:flex;align-items:center;gap:8px;flex:1 1 320px;max-width:460px;">
+    <form method="get" class="domain-users__search-form">
       {% if sortRole %}<input type="hidden" name="sortRole" value="{{ sortRole }}">{% endif %}
-      <input type="search" class="textbox rounded domain-users__search" name="q" value="{{ q or '' }}" placeholder="{{ _('Search UID, username, or note') }}" autocomplete="off" style="flex:1 1 auto;min-width:180px;">
-      <button type="submit" class="rounded button" style="height:36px;padding:0 14px;white-space:nowrap;">{{ _('Search') }}</button>
+      <input type="search" class="textbox rounded domain-users__search" name="q" value="{{ q or '' }}" placeholder="搜索 UID、用户名、备注或分组" autocomplete="off">
+      <button type="submit" class="rounded button">{{ _('Search') }}</button>
     </form>
     <button type="button" class="primary rounded button" name="add_user">{{ _('Add User') }}</button>
     <span class="domain-users__page-meta">{{ _('{0} users total').format(ucount) }}</span>
@@ -87,9 +199,10 @@
         <col class="col--checkbox">
         <col class="col--uid">
         <col class="col--user">
-        <col class="col--student-note" style="width:220px">
+        <col class="col--groups" style="width:180px">
+        <col class="col--student-note" style="width:190px">
         <col class="col--role">
-        <col class="col--actions" style="width:280px">
+        <col class="col--actions" style="width:220px">
       </colgroup>
       <thead>
         <tr>
@@ -100,12 +213,13 @@
           </th>
           <th class="col--uid">{{ _('User ID') }}</th>
           <th class="col--user">{{ _('Username') }}</th>
+          <th class="col--groups">所属分组</th>
           <th class="col--student-note">{{ _('Student note') }}</th>
           <th class="col--role domain-users__sort-role" tabindex="0" title="{{ _('Sort by role') }}">
             {{ _('Role') }}
             <span class="domain-users__sort-indicator" aria-hidden="true">{% if sortRole == 'asc' %} ↑{% elif sortRole == 'desc' %} ↓{% endif %}</span>
           </th>
-          <th class="col--actions" style="width:280px;min-width:280px;">{{ _('Actions') }}</th>
+          <th class="col--actions">{{ _('Actions') }}</th>
         </tr>
       </thead>
       <tbody>
@@ -125,10 +239,25 @@
             {% if rudoc.role == studentRole and rudoc.studentNote %}<span class="domain-student-note__inline" data-student-note-inline>（{{ rudoc.studentNote }}）</span>{% endif %}
             {% if not rudoc.join %}<span class="text-orange">({{ _('Not joined yet') }})</span>{% endif %}
           </td>
+          <td class="col--groups">
+            {% if rudoc.role == studentRole %}
+            <div class="domain-user-groups">
+              {% if rudoc.groups and rudoc.groups.length %}
+                {%- for g in rudoc.groups -%}
+                <span class="domain-user-group-badge is-grouped">{{ g }}</span>
+                {%- endfor -%}
+              {% else %}
+                <span class="domain-user-group-badge is-ungrouped">未分组</span>
+              {% endif %}
+            </div>
+            {% else %}
+            <span class="domain-user-empty-dash">—</span>
+            {% endif %}
+          </td>
           <td class="col--student-note" data-student-note-cell>
             {% if rudoc.role == studentRole %}
             <div class="domain-student-note__view">
-              <span class="domain-student-note__value" data-note-value>{{ rudoc.studentNote or '—' }}</span>
+              <span class="domain-student-note__value{% if not rudoc.studentNote %} domain-user-empty-dash{% endif %}" data-note-value>{{ rudoc.studentNote or '—' }}</span>
               <button type="button" class="rounded compact button" data-note-action="edit">{{ _('Edit') }}</button>
             </div>
             <div class="domain-student-note__editor" hidden>
@@ -137,7 +266,7 @@
               <button type="button" class="rounded compact button" data-note-action="cancel">{{ _('Cancel') }}</button>
             </div>
             <span class="domain-student-note__status" data-note-status aria-live="polite"></span>
-            {% else %}—{% endif %}
+            {% else %}<span class="domain-user-empty-dash">—</span>{% endif %}
           </td>
           <td class="col--role">
             <span class="domain-user-role__text">{{ rudoc.role }}</span>
@@ -153,12 +282,12 @@
             </div>
             {% endif %}
           </td>
-          <td class="col--actions" style="width:280px;min-width:280px;max-width:none;white-space:nowrap;vertical-align:middle;">
+          <td class="col--actions">
             {% if not is_disabled %}
-            <div class="domain-user-actions" style="display:flex;flex-direction:row;flex-wrap:nowrap;align-items:center;gap:8px;width:max-content;">
-              <button type="button" class="rounded compact button domain-user-role__btn-edit" style="display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;margin:0;white-space:nowrap;height:32px;min-height:32px;line-height:1;padding:0 12px;font-size:13px;">{{ _('Modify') }}</button>
-              <button type="button" class="rounded compact button domain-user-init-pwd" style="display:inline-flex;align-items:center;justify-content:center;width:auto;flex:0 0 auto;margin:0;white-space:nowrap;height:32px;min-height:32px;line-height:1;padding:0 12px;font-size:13px;">{{ _('Initialize password') }}</button>
-              <button type="button" class="rounded compact button domain-user-role__btn-cancel" style="display:none;align-items:center;justify-content:center;width:auto;flex:0 0 auto;margin:0;white-space:nowrap;height:32px;min-height:32px;line-height:1;padding:0 12px;font-size:13px;">{{ _('Cancel') }}</button>
+            <div class="domain-user-actions">
+              <button type="button" class="rounded compact button domain-user-role__btn-edit">{{ _('Modify') }}</button>
+              <button type="button" class="rounded compact button domain-user-init-pwd">{{ _('Initialize password') }}</button>
+              <button type="button" class="rounded compact button domain-user-role__btn-cancel" style="display:none;">{{ _('Cancel') }}</button>
             </div>
             {% endif %}
           </td>

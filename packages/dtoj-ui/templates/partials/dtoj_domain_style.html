@@ -178,17 +178,28 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    justify-content: flex-start;
+    gap: 10px 12px;
     padding: 14px 20px;
     border-bottom: 1px solid var(--line);
     background: #fafbfd;
   }
 
+  .dtoj-domain-main .domain-users__toolbar form.domain-users__search-form {
+    display: flex;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 8px;
+    margin: 0;
+  }
+
   .dtoj-domain-main .domain-users__toolbar .domain-users__search {
     flex: 1 1 220px;
-    max-width: 360px;
-    min-width: 0;
+    min-width: 180px;
+    min-height: 36px;
+    height: 36px;
+    margin: 0;
   }
 
   .dtoj-domain-main .domain-users__toolbar [name="add_user"] {
@@ -198,6 +209,7 @@
 
   .dtoj-domain-main .domain-users__page-meta {
     flex: 0 0 auto;
+    margin-left: auto;
     font-size: 13px;
     color: var(--muted);
   }

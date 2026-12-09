@@ -136,7 +136,8 @@ class DomainUserHandler extends ManageHandler {
     @query('q', Types.Content, true)
     async get({ domainId }, format = 'default', page = 1, sortRole?: 'asc' | 'desc', find?: number, q = '') {
         const showDefault = system.get('server.showDefaultRole') || domainId !== 'system';
-        const [dudocs, roles] = await Promise.all([
+        const studentRole = system.get('default.userRole') || '学生';
+        const [dudocs, roles, groups] = await Promise.all([
             domain.collUser.aggregate([
                 {
                     $match: {
@@ -181,11 +182,26 @@ class DomainUserHandler extends ManageHandler {
                 },
             ]).toArray(),
             domain.getRoles(domainId),
+            user.listGroup(domainId),
         ]);
+        const userGroupsMap = new Map<number, string[]>();
+        for (const group of groups || []) {
+            const label = String((group as any).displayName || group.name || '').trim();
+            if (!label) continue;
+            for (const uid of (group.uids || [])) {
+                const list = userGroupsMap.get(uid);
+                if (list) {
+                    if (!list.includes(label)) list.push(label);
+                } else {
+                    userGroupsMap.set(uid, [label]);
+                }
+            }
+        }
         const users = dudocs.map((dudoc) => {
             const u = {
                 ...dudoc,
                 ...dudoc.user,
+                groups: userGroupsMap.get(dudoc.user._id) || [],
             };
             delete u.user;
             return u;
@@ -218,6 +234,8 @@ class DomainUserHandler extends ManageHandler {
                 || String(udoc.uname || '').toLowerCase().includes(needle)
                 || String(udoc.studentNote || '').toLowerCase().includes(needle)
                 || String(udoc.displayName || '').toLowerCase().includes(needle)
+                || (udoc.groups || []).some((g: string) => g.toLowerCase().includes(needle))
+                || (udoc.role === studentRole && (!udoc.groups || udoc.groups.length === 0) && '未分组'.includes(needle))
             ));
         }
         if (find) {
@@ -230,7 +248,7 @@ class DomainUserHandler extends ManageHandler {
         const udocs = visibleUsers.slice((page - 1) * DOMAIN_USER_PAGE_SIZE, page * DOMAIN_USER_PAGE_SIZE);
         this.response.body = {
             roles, rudocs, domain: this.domain, udocs, page, upcount, ucount, sortRole, q: searchQuery,
-            studentRole: system.get('default.userRole') || '学生',
+            studentRole,
         };
     }
 

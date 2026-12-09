@@ -726,13 +726,18 @@ export async function apply(ctx: Context) {
         body.diamondSvgIcon = DIAMOND_SVG_ICON;
         body.diamondHallUrl = diamondBase;
         try {
-            const [badgeMap, rankHonor] = await Promise.all([
+            const cal = checkinCalendar('Asia/Shanghai');
+            const fIdx = fortuneIndexForDay(uid, cal.dayKey);
+            const fLevel = (checkinFortunes[fIdx] || checkinFortunes[0])?.level || '吉';
+            const [badgeMap, rankHonor, checkinStatus] = await Promise.all([
                 getUserDiamondBadgesBatch(domainId, [uid]),
                 getUserRankHonor(domainId, uid).catch(() => null),
+                getUserDailyCheckinStatus(domainId, uid, cal.dayKey, fLevel).catch(() => null),
             ]);
             const badge = badgeMap[uid] || null;
             body.diamondBadge = badge;
             body.rankHonor = rankHonor;
+            body.userDailyFortuneGreat = Boolean(checkinStatus?.checkedInToday && checkinStatus?.isGreat);
             if (badge || (body.isSelfProfile && !(await isDiamondStaffUid(domainId, uid)))) {
                 const summary = await getUserDiamondSummary(domainId, uid);
                 body.diamondSummary = summary;
@@ -750,6 +755,7 @@ export async function apply(ctx: Context) {
                         kingMarkCount: summary.kingMarkCount,
                         frame: summary.equippedFrame,
                         title: summary.equippedTitle,
+                        banner: summary.equippedBanner,
                     };
                 }
             }

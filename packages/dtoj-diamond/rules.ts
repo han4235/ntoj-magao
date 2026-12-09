@@ -1,7 +1,7 @@
 export type DiamondTierId = 'bronze' | 'silver' | 'gold' | 'platinum' | 'diamond' | 'star' | 'king';
 export type DiamondDropBand = 'basic' | 'medium' | 'hard';
 export type ItemRarity = 'N' | 'R' | 'SR' | 'SSR';
-export type CatalogItemKind = 'frame' | 'title' | 'card';
+export type CatalogItemKind = 'frame' | 'title' | 'card' | 'banner';
 export type DiamondProblemSource = 'code' | 'objective' | 'scratch';
 export type DiamondGameId = 'box' | 'memory' | 'mines' | 'game2048' | 'snake' | 'pathfinder';
 export type QuarterMedalTier = 'gold' | 'diamond' | 'star' | 'king' | 'legendary';

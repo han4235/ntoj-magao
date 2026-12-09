@@ -7,8 +7,8 @@
 <style>
   {% if diamondDecorationCss %}{{ diamondDecorationCss | safe }}{% endif %}
   .dtoj-user-avatar-wrap {
-    width: 96px;
-    height: 96px;
+    width: 104px;
+    height: 104px;
     flex: none;
   }
   .dtoj-user-diamond-badges {
@@ -131,9 +131,6 @@
     font-size: 11px;
     font-weight: 700;
   }
-  .dtoj-user-layout--single {
-    grid-template-columns: minmax(0, 1fr) !important;
-  }
   .dtoj-user-rank-honor,
   a.dtoj-user-rank-honor,
   a.dtoj-user-rank-honor:visited {
@@ -159,25 +156,327 @@
   .dtoj-user-rank-honor.is-amber, a.dtoj-user-rank-honor.is-amber, a.dtoj-user-rank-honor.is-amber:visited { background: #fef3c7; color: #b45309 !important; }
   .dtoj-user-rank-honor.is-orange, a.dtoj-user-rank-honor.is-orange, a.dtoj-user-rank-honor.is-orange:visited { background: #ffedd5; color: #c2410c !important; }
   .dtoj-user-rank-honor.is-more, a.dtoj-user-rank-honor.is-more, a.dtoj-user-rank-honor.is-more:visited { background: #f1f5f9; color: var(--muted) !important; }
+
+  /* ==================== 个人主页一体式画布（对标学习中心质感）+ 右下侧栏战绩与操作 ==================== */
+  .dtoj-user .dtoj-user-hero {
+    position: relative;
+    padding: 0;
+    overflow: hidden;
+    min-height: 210px;
+    background: linear-gradient(135deg, #ffffff 0%, #f8fafc 58%, #eff6ff 100%);
+  }
+  .dtoj-user .dtoj-user-hero.is-banner-active {
+    min-height: clamp(340px, 29vw, 400px);
+    cursor: zoom-in;
+  }
+  .dtoj-user-hero .dtoj-dm-banner-img {
+    object-position: 82% center;
+  }
+  .dtoj-user-hero.is-banner-active.is-banner-light .dtoj-dm-banner-veil {
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.56) 0%, rgba(255, 255, 255, 0.18) 32%, rgba(255, 255, 255, 0) 58%);
+  }
+  .dtoj-user-hero.is-banner-active.is-banner-dark .dtoj-dm-banner-veil {
+    background: linear-gradient(90deg, rgba(15, 23, 42, 0.6) 0%, rgba(15, 23, 42, 0.22) 34%, rgba(15, 23, 42, 0) 60%);
+  }
+  .dtoj-user-hero-inner {
+    position: relative;
+    z-index: 3;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    align-items: flex-start;
+    min-height: inherit;
+    padding: 30px 34px 26px;
+    gap: 18px;
+  }
+  .dtoj-user-hero-identity {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    max-width: 420px;
+  }
+  .dtoj-user-hero .dtoj-user-avatar {
+    width: 104px;
+    height: 104px;
+    border: 3px solid rgba(255, 255, 255, 0.92);
+    box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+  }
+  .dtoj-user-hero .dtoj-user-names {
+    min-width: 0;
+  }
+  .dtoj-user-hero .dtoj-user-title {
+    margin: 2px 0 0;
+    font-size: clamp(24px, 2.6vw, 30px);
+    font-weight: 800;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  .dtoj-user-hero.is-banner-active.is-banner-light .dtoj-user-title {
+    text-shadow: 0 1px 8px rgba(255, 255, 255, 0.85);
+  }
+  .dtoj-user-cover__actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+  }
+  .dtoj-user-cover__btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 34px;
+    padding: 0 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.82);
+    background: rgba(255, 255, 255, 0.86);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #1e293b;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    box-shadow: 0 4px 14px rgba(15, 23, 42, 0.1);
+    transition: background 0.15s ease, transform 0.14s ease, box-shadow 0.15s ease;
+  }
+  .dtoj-user-cover__btn:hover {
+    background: rgba(255, 255, 255, 0.98);
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(15, 23, 42, 0.16);
+  }
+  .dtoj-user-cover__btn[hidden] { display: none; }
+
+  /* 统一极简右侧栏：导航 + 无框 3 列战绩 + 同款单列快捷操作 */
+  .dtoj-user-side-divider {
+    height: 1px;
+    margin: 4px 16px;
+    background: var(--line);
+  }
+  .dtoj-user-side-label {
+    margin: 0;
+    padding: 12px 20px 4px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+  .dtoj-user-side-metrics {
+    padding: 14px 12px 14px;
+  }
+  .dtoj-user-side-metrics__row {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    margin: 0;
+  }
+  .dtoj-user-side-metrics__cell {
+    padding: 2px 6px;
+    text-align: center;
+    border-right: 1px solid var(--line);
+  }
+  .dtoj-user-side-metrics__cell:last-child {
+    border-right: 0;
+  }
+  .dtoj-user-side-metrics__cell dt {
+    margin: 0 0 4px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .dtoj-user-side-metrics__cell dd {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 800;
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    font-variant-numeric: tabular-nums;
+    color: var(--ink);
+  }
+  .dtoj-user-side-metrics__cell.is-accent dd {
+    color: var(--brand);
+  }
+  .dtoj-user-side-metrics__meta {
+    margin: 10px 4px 0;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--muted);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-user-side-menu {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 4px 8px 10px;
+    justify-content: flex-start;
+  }
+  .dtoj-user-side-menu .dtoj-user-btn {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    min-height: 40px;
+    padding: 8px 12px;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    text-align: left;
+    text-decoration: none;
+    box-shadow: none;
+    box-sizing: border-box;
+  }
+  .dtoj-user-side-menu .dtoj-user-btn:hover {
+    border: 0;
+    background: #f4f7fb;
+    color: var(--brand-deep);
+  }
+  .dtoj-user-side-menu .dtoj-user-btn .icon,
+  .dtoj-user-side-menu .dtoj-user-btn__ico {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+  }
+  .dtoj-user-side-menu .dtoj-user-btn:hover .icon,
+  .dtoj-user-side-menu .dtoj-user-btn:hover .dtoj-user-btn__ico {
+    color: var(--brand);
+  }
+  .dtoj-user-side-menu #wechat-bind-open::before {
+    content: "";
+    flex: none;
+    width: 16px;
+    height: 16px;
+    background: currentColor;
+    opacity: 0.72;
+    -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71'/%3E%3Cpath d='M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'/%3E%3C/svg%3E") center/contain no-repeat;
+  }
+
+  /* 赏图灯箱 */
+  .dtoj-banner-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 1350;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 24px;
+    background: rgba(15, 23, 42, 0.88);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .dtoj-banner-lightbox[hidden] { display: none; }
+  .dtoj-banner-lightbox__stage {
+    position: relative;
+    max-width: min(1240px, 94vw);
+    max-height: 82vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .dtoj-banner-lightbox__img {
+    display: block;
+    max-width: 100%;
+    max-height: 82vh;
+    border-radius: 16px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    object-fit: contain;
+    background: #0f172a;
+  }
+  .dtoj-banner-lightbox__bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+    width: min(680px, 92vw);
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: #f8fafc;
+    font-size: 13px;
+  }
+  .dtoj-banner-lightbox__meta {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    font-weight: 700;
+  }
+  .dtoj-banner-lightbox__badge {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.2);
+    font-size: 11px;
+    font-weight: 800;
+    flex: none;
+  }
+  .dtoj-banner-lightbox__close {
+    padding: 4px 12px;
+    border: 1px solid rgba(255, 255, 255, 0.28);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.14);
+    color: #ffffff;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 700;
+    cursor: pointer;
+    flex: none;
+  }
+  .dtoj-banner-lightbox__close:hover {
+    background: rgba(255, 255, 255, 0.26);
+  }
+  @media (max-width: 560px) {
+    .dtoj-user .dtoj-user-hero.is-banner-active { min-height: 260px; }
+    .dtoj-user-hero-inner { padding: 20px 18px 18px; }
+    .dtoj-user-avatar-wrap { width: 84px; height: 84px; }
+    .dtoj-user-hero .dtoj-user-avatar { width: 84px; height: 84px; }
+  }
 </style>
 {% set _dmFrame = diamondBadge.frame if (diamondBadge and diamondBadge.frame) else (diamondSummary.equippedFrame if (diamondSummary and diamondSummary.equippedFrame) else null) %}
 {% set _dmTitle = diamondBadge.title if (diamondBadge and diamondBadge.title) else (diamondSummary.equippedTitle if (diamondSummary and diamondSummary.equippedTitle) else null) %}
+{% set _dmBanner = diamondBadge.banner if (diamondBadge and diamondBadge.banner) else (diamondSummary.equippedBanner if (diamondSummary and diamondSummary.equippedBanner) else null) %}
 {% set _dmKingCount = diamondSummary.kingMarkCount if diamondSummary else (diamondBadge.kingMarkCount if diamondBadge else 0) %}
+{% set _heroDisplayName = udoc.displayName if (udoc.displayName and (isSelfProfile or handler.user.hasPerm(perm.PERM_VIEW_USER_PRIVATE_INFO))) else udoc.uname %}
 <div class="row">
   <div class="medium-12 columns dtoj-page dtoj-home dtoj-user">
     <div class="dtoj-shell">
-      <article class="dtoj-panel dtoj-user-hero">
-        <div class="dtoj-user-hero-top">
-          <div class="dtoj-user-identity">
+      <article
+        class="dtoj-panel dtoj-user-hero dtoj-dm-banner-host{% if _dmBanner and _dmBanner.imageUrl %} is-banner-active is-banner-{{ _dmBanner.tone or 'light' }}{% endif %}"
+        id="dtoj-user-cover"
+        data-banner-id="{{ _dmBanner.id if _dmBanner else '' }}"
+        data-banner-name="{{ _dmBanner.name if _dmBanner else '' }}"
+        data-banner-rarity="{{ _dmBanner.rarity if _dmBanner else '' }}"
+        data-banner-category="{{ _dmBanner.categoryLabel if _dmBanner else '' }}"
+        data-banner-img="{{ _dmBanner.imageUrl if (_dmBanner and _dmBanner.imageUrl) else '' }}"
+        data-ac-count="{{ udoc.nAccept or 0 }}"
+        data-fortune-great="{{ '1' if userDailyFortuneGreat else '0' }}"
+      >
+        <div class="dtoj-dm-banner-bg js-dtoj-banner-bg{% if _dmBanner and _dmBanner.cssClass %} {{ _dmBanner.cssClass }}{% endif %}" aria-hidden="true">{% if _dmBanner and _dmBanner.imageUrl %}<img class="dtoj-dm-banner-img" src="{{ _dmBanner.imageUrl }}" alt="">{% elif _dmBanner and _dmBanner.svgMarkup %}{{ _dmBanner.svgMarkup | safe }}{% endif %}</div>
+        <div class="dtoj-dm-banner-living js-dtoj-banner-living" aria-hidden="true"></div>
+        <div class="dtoj-dm-banner-veil" aria-hidden="true"></div>
+        <div class="dtoj-user-hero-inner">
+          <div class="dtoj-user-hero-identity">
             <div class="dtoj-dm-avatar-wrap dtoj-user-avatar-wrap{% if _dmFrame %} {{ _dmFrame.cssClass }}{% endif %}">
-              <img src="{{ avatarUrl(udoc.avatar, 120) }}" width="96" height="96" alt="" class="dtoj-user-avatar user-profile-avatar">
+              <img src="{{ avatarUrl(udoc.avatar, 120) }}" width="104" height="104" alt="" class="dtoj-user-avatar user-profile-avatar">
               {% if _dmFrame %}
               <span class="dtoj-dm-frame-overlay" title="头像框：{{ _dmFrame.name }}">{{ _dmFrame.svgMarkup | safe }}</span>
               {% endif %}
             </div>
             <div class="dtoj-user-names">
-              <p class="dtoj-user-kicker">{% if isSelfProfile %}我的主页{% else %}个人主页{% endif %}</p>
-              <h1 class="dtoj-user-title">{{ udoc['uname'] }}</h1>
+              <h1 class="dtoj-user-title">{{ _heroDisplayName }}</h1>
               {% if diamondBadge or _dmTitle or _dmKingCount %}
               <div class="dtoj-user-diamond-badges">
                 {% if diamondBadge %}
@@ -206,91 +505,21 @@
                 {% endif %}
               </div>
               {% endif %}
-              {% if handler.user.hasPerm(perm.PERM_VIEW_USER_PRIVATE_INFO) and udoc.displayName and udoc.displayName != udoc.uname %}
-              <p class="dtoj-user-subtitle">{{ udoc.displayName }}</p>
-              {% elif udoc.displayName and udoc.displayName != udoc.uname and isSelfProfile %}
-              <p class="dtoj-user-subtitle">{{ udoc.displayName }}</p>
-              {% endif %}
-              <p class="dtoj-user-meta">
-                <span>{{ _('UID') }} {{ udoc['_id'] }}</span>
-                <span class="dtoj-user-dot" aria-hidden="true"></span>
-                {% if sdoc and sdoc.updateAt %}
-                  <span class="dtoj-user-online{% if Date.now() - sdoc.updateAt.getTime() <= 300000 %} is-on{% endif %}">
-                    {% if Date.now() - sdoc.updateAt.getTime() <= 300000 %}{{ _('just now') }}{% else %}{{ datetimeSpan(sdoc['updateAt'])|safe }}{% endif %}
-                  </span>
-                {% else %}
-                  <span class="dtoj-user-online">{{ _('currently offline') }}</span>
-                {% endif %}
-              </p>
               {% if udoc._id != 1 and not udoc.hasPriv(PRIV.PRIV_USER_PROFILE) %}
               <p class="dtoj-user-warn">{{ _('This user was banned.') }}</p>
               {% endif %}
             </div>
           </div>
-          <div class="dtoj-user-actions">
+          <div class="dtoj-user-cover__actions">
             {% if isSelfProfile %}
-            <a class="dtoj-user-btn" href="{{ url('home_settings', category='account') }}">
-              <span class="icon icon-edit"></span>{{ _('Edit Profile') }}
-            </a>
-            {% if joinableGroups.length %}
-            <button type="button" class="dtoj-user-btn" id="dtoj-group-open">加入分组</button>
+            <button type="button" class="dtoj-user-cover__btn js-dtoj-open-banner-picker" title="切换个人主页与学习中心联动壁纸">🎨 换背景</button>
             {% endif %}
-            {% endif %}
-            <a class="dtoj-user-btn" href="{{ url('home_messages', query={target:udoc._id}) }}" target="_blank">
-              <span class="icon icon-comment--multiple"></span>{{ _('Send Message') }}
-            </a>
-            {% if udoc['mail'] %}
-            <a class="dtoj-user-btn" href="javascript:;" data-copy="{{ udoc['mail'] | base64_encode }}">
-              <span class="icon icon-mail"></span>{{ _('Email') }}
-            </a>
-            {% endif %}
-            {% if udoc['qq'] %}
-            <a class="dtoj-user-btn" href="javascript:;" data-copy="{{ udoc['qq'] | base64_encode }}" data-tooltip="{{ _('Copy QQ Number') }}">
-              <span class="icon icon-qq"></span>QQ
-            </a>
-            {% endif %}
-            {% if udoc['wechat'] %}
-            <a class="dtoj-user-btn" href="javascript:;" data-copy="{{ udoc['wechat'] | base64_encode }}" data-tooltip="{{ _('Copy WeChat Account') }}">
-              <span class="icon icon-wechat"></span>{{ _('WeChat') }}
-            </a>
-            {% endif %}
-            {% if udoc.gender and udoc.gender != model.builtin.USER_GENDER_OTHER %}
-            <span class="dtoj-user-btn dtoj-user-btn--static" data-tooltip="{{ model.builtin.USER_GENDER_RANGE[udoc.gender] }}">
-              {{ model.builtin.USER_GENDER_ICONS[udoc.gender] }}
-            </span>
-            {% endif %}
+            <button type="button" class="dtoj-user-cover__btn js-dtoj-user-banner-view" id="dtoj-user-banner-view"{% if not (_dmBanner and _dmBanner.imageUrl) %} hidden{% endif %} title="全屏欣赏高清壁纸原图">🔍 赏图</button>
           </div>
         </div>
-        <dl class="dtoj-user-stats">
-          <div>
-            <dt>{{ _('Accepted') }}</dt>
-            <dd>{{ udoc.nAccept or 0 }}</dd>
-          </div>
-          <div>
-            <dt>{{ _('Submitted') }}</dt>
-            <dd>{{ udoc.nSubmit or 0 }}</dd>
-          </div>
-          <div>
-            <dt>实力 RP</dt>
-            <dd>{{ udoc['rp']|default(0.0)|round(0) }}</dd>
-          </div>
-          <div>
-            <dt>RP</dt>
-            <dd class="dtoj-user-rp">
-              {{ udoc['rp']|default(0.0)|round(1) }}
-              <span class="dtoj-user-rank">排名 {{ udoc['rank']|default('?') }}</span>
-              {% set rpInfo = udoc.rpInfo or {} %}
-              <span class="dtoj-user-rp-breakdown">
-                <span>题目 {{ (rpInfo.problem|default(0))|round(1) }}</span>
-                <span>闯关 {{ (rpInfo.joycode|default(0))|round(1) }}</span>
-                <span>比赛 {{ (rpInfo.contest|default(0))|round(1) }}</span>
-              </span>
-            </dd>
-          </div>
-        </dl>
       </article>
 
-      <div class="dtoj-user-layout{% if not isSelfProfile %} dtoj-user-layout--single{% endif %}">
+      <div class="dtoj-user-layout">
         <div class="dtoj-user-main">
           <article class="dtoj-panel dtoj-user-tabs-panel">
             <div class="section__tab-container memo dtoj-user-tab-root">
@@ -438,13 +667,54 @@
             </div>
           </article>
         </div>
-        {% if isSelfProfile %}
         <aside class="dtoj-user-aside">
           <div class="dtoj-panel dtoj-user-side-card">
+            {% if isSelfProfile %}
             {{ home.render_sidebar() }}
+            <div class="dtoj-user-side-divider" aria-hidden="true"></div>
+            {% endif %}
+            <div class="dtoj-user-side-metrics">
+              <dl class="dtoj-user-side-metrics__row">
+                <div class="dtoj-user-side-metrics__cell is-accent">
+                  <dt>{{ _('Accepted') }}</dt>
+                  <dd>{{ udoc.nAccept or 0 }}</dd>
+                </div>
+                <div class="dtoj-user-side-metrics__cell">
+                  <dt>{{ _('Submitted') }}</dt>
+                  <dd>{{ udoc.nSubmit or 0 }}</dd>
+                </div>
+                <div class="dtoj-user-side-metrics__cell">
+                  <dt>RP</dt>
+                  <dd>{{ udoc['rp']|default(0.0)|round(1) }}</dd>
+                </div>
+              </dl>
+              {% set rpInfo = udoc.rpInfo or {} %}
+              <p class="dtoj-user-side-metrics__meta">排名 {{ udoc['rank']|default('?') }} · 题目 {{ (rpInfo.problem|default(0))|round(1) }} · 闯关 {{ (rpInfo.joycode|default(0))|round(1) }} · 比赛 {{ (rpInfo.contest|default(0))|round(1) }}</p>
+            </div>
+            {% if isSelfProfile or udoc['qq'] or udoc['wechat'] %}
+            <div class="dtoj-user-side-divider" aria-hidden="true"></div>
+            <p class="dtoj-user-side-label">快捷操作</p>
+            <div class="dtoj-user-actions dtoj-user-side-menu">
+              {% if isSelfProfile and joinableGroups.length %}
+              <button type="button" class="dtoj-user-btn" id="dtoj-group-open">
+                <span class="dtoj-user-btn__ico" aria-hidden="true"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></span>
+                <span>加入分组</span>
+              </button>
+              {% endif %}
+              {% if udoc['qq'] %}
+              <a class="dtoj-user-btn" href="javascript:;" data-copy="{{ udoc['qq'] | base64_encode }}" data-tooltip="{{ _('Copy QQ Number') }}">
+                <span class="icon icon-qq"></span><span>QQ</span>
+              </a>
+              {% endif %}
+              {% if udoc['wechat'] %}
+              <a class="dtoj-user-btn" href="javascript:;" data-copy="{{ udoc['wechat'] | base64_encode }}" data-tooltip="{{ _('Copy WeChat Account') }}">
+                <span class="icon icon-wechat"></span><span>{{ _('WeChat') }}</span>
+              </a>
+              {% endif %}
+            </div>
+            {% endif %}
           </div>
         </aside>
-        {% endif %}
       </div>
     </div>
   </div>
@@ -533,4 +803,79 @@
 })();
 </script>
 {% endif %}
+<div class="dtoj-banner-lightbox" id="dtoj-banner-lightbox" hidden role="dialog" aria-modal="true" aria-label="壁纸全屏预览">
+  <div class="dtoj-banner-lightbox__stage">
+    <img class="dtoj-banner-lightbox__img" id="dtoj-banner-lightbox-img" src="" alt="">
+  </div>
+  <div class="dtoj-banner-lightbox__bar">
+    <div class="dtoj-banner-lightbox__meta">
+      <span class="dtoj-banner-lightbox__badge" id="dtoj-banner-lightbox-badge" hidden></span>
+      <span id="dtoj-banner-lightbox-name">主页壁纸</span>
+    </div>
+    <button type="button" class="dtoj-banner-lightbox__close" id="dtoj-banner-lightbox-close">✕ 关闭</button>
+  </div>
+</div>
+<script>
+(function () {
+  if (window.WechatBindProfile && typeof window.WechatBindProfile.mount === 'function') {
+    window.WechatBindProfile.mount(document);
+  }
+  var cover = document.getElementById('dtoj-user-cover');
+  var viewBtn = document.getElementById('dtoj-user-banner-view');
+  var lightbox = document.getElementById('dtoj-banner-lightbox');
+  var lbImg = document.getElementById('dtoj-banner-lightbox-img');
+  var lbName = document.getElementById('dtoj-banner-lightbox-name');
+  var lbBadge = document.getElementById('dtoj-banner-lightbox-badge');
+  var lbClose = document.getElementById('dtoj-banner-lightbox-close');
+
+  function openLightbox() {
+    if (!cover || !lightbox || !lbImg) return;
+    var imgEl = cover.querySelector('.dtoj-dm-banner-img');
+    var src = (imgEl && imgEl.getAttribute('src')) || cover.getAttribute('data-banner-img') || '';
+    if (!src) return;
+    lbImg.setAttribute('src', src);
+    var name = cover.getAttribute('data-banner-name') || '主页壁纸';
+    var cat = cover.getAttribute('data-banner-category') || '';
+    var rarity = cover.getAttribute('data-banner-rarity') || '';
+    lbImg.setAttribute('alt', name);
+    if (lbName) lbName.textContent = name;
+    if (lbBadge) {
+      var badgeText = [cat, rarity].filter(Boolean).join(' · ');
+      lbBadge.textContent = badgeText;
+      lbBadge.hidden = !badgeText;
+    }
+    lightbox.hidden = false;
+    document.body.classList.add('dtoj-group-dialog-open');
+  }
+
+  function closeLightbox() {
+    if (!lightbox || lightbox.hidden) return;
+    lightbox.hidden = true;
+    document.body.classList.remove('dtoj-group-dialog-open');
+  }
+
+  if (viewBtn) {
+    viewBtn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      openLightbox();
+    });
+  }
+  if (cover) {
+    cover.addEventListener('click', function (e) {
+      if (e.target.closest('button, a')) return;
+      if (cover.classList.contains('is-banner-active')) openLightbox();
+    });
+  }
+  if (lbClose) lbClose.addEventListener('click', closeLightbox);
+  if (lightbox) {
+    lightbox.addEventListener('click', function (e) {
+      if (e.target === lightbox) closeLightbox();
+    });
+  }
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && lightbox && !lightbox.hidden) closeLightbox();
+  });
+})();
+</script>
+{% include "partials/dtoj_banner_picker.html" %}
 {% endblock %}

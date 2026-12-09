@@ -27,32 +27,41 @@
   }
   .study-hero-card__top {
     display: flex;
-    align-items: center;
+    flex-direction: column;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 14px 18px;
-    flex-wrap: wrap;
-    padding: 20px 22px 18px;
+    gap: 16px;
+    padding: 44px 26px 20px;
     background: linear-gradient(135deg, #ffffff 0%, #f5f9ff 58%, #eef4ff 100%);
     flex: 1 1 auto;
+    min-height: 248px;
   }
   .study-hero-card__identity {
     display: flex;
-    align-items: center;
-    gap: 18px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 26px;
     min-width: 0;
   }
+  .study-hero-card__avatar-link {
+    display: inline-flex;
+    text-decoration: none !important;
+    border-radius: 50%;
+    transition: transform 0.16s ease;
+  }
+  .study-hero-card__avatar-link:hover { transform: scale(1.03); }
   .study-hero-card__avatar-wrap {
-    width: 92px;
-    height: 92px;
-    flex: 0 0 92px;
+    width: 100px;
+    height: 100px;
+    flex: 0 0 100px;
     position: relative;
     display: inline-flex;
     align-items: center;
     justify-content: center;
   }
   .study-hero-card__avatar {
-    width: 82px;
-    height: 82px;
+    width: 90px;
+    height: 90px;
     border-radius: 50%;
     object-fit: cover;
     display: block;
@@ -63,7 +72,7 @@
     min-width: 0;
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 5px;
   }
   .study-hero-card__kicker {
     margin: 0;
@@ -80,12 +89,17 @@
   }
   .study-hero-card__title {
     margin: 0;
-    font-size: 24px;
+    font-size: 26px;
     font-weight: 800;
     color: #0f172a;
     line-height: 1.2;
     letter-spacing: -0.015em;
   }
+  .study-hero-card__title-link {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+  .study-hero-card__title-link:hover { opacity: 0.86; }
   .study-hero-card__subname {
     font-size: 13.5px;
     font-weight: 600;
@@ -1009,10 +1023,12 @@
 {% set _p = shell.profile %}
 {% set _pFrame = _p.diamondBadge.frame if (_p and _p.diamondBadge and _p.diamondBadge.frame) else (_p.diamondSummary.equippedFrame if (_p and _p.diamondSummary and _p.diamondSummary.equippedFrame) else null) %}
 {% set _pTitle = _p.diamondBadge.title if (_p and _p.diamondBadge and _p.diamondBadge.title) else (_p.diamondSummary.equippedTitle if (_p and _p.diamondSummary and _p.diamondSummary.equippedTitle) else null) %}
+{% set _pBanner = _p.diamondBadge.banner if (_p and _p.diamondBadge and _p.diamondBadge.banner) else (_p.diamondSummary.equippedBanner if (_p and _p.diamondSummary and _p.diamondSummary.equippedBanner) else null) %}
 {% set _pBadge = _p.diamondBadge if (_p and _p.diamondBadge) else null %}
 {% set _pHonor = _p.rankHonor if (_p and _p.rankHonor) else null %}
 {% set _pKing = _p.diamondSummary.kingMarkCount if (_p and _p.diamondSummary and _p.diamondSummary.kingMarkCount) else (_pBadge.kingMarkCount if (_pBadge and _pBadge.kingMarkCount) else 0) %}
 {% set _pBalance = _p.diamondSummary.balance if (_p and _p.diamondSummary) else 0 %}
+{% set _pFortuneGreat = true if (dailyCheckinStatus and dailyCheckinStatus.checkedInToday and dailyCheckinStatus.isGreat) else false %}
 {% set _diamondBase = ('/d/' + handler.domain._id + '/diamond') if (handler.domain and handler.domain._id and handler.domain._id != 'system') else '/diamond' %}
 {% set _pendingMistakes = (shell.counts.unmastered or 0) + (shell.counts.consolidating or 0) %}
 {% set _pendingHw = shell.counts.pendingHomework or 0 %}
@@ -1022,18 +1038,23 @@
 {# 1. 首屏顶部：2:1 非对称 Bento 并排网格（左：装扮大名片，右：每日打卡） #}
 <section class="study-bento-top" aria-label="个人名片与每日打卡">
 {% if _p %}
-<article class="study-hero-card" aria-label="个人装扮与学习战绩">
+<article class="study-hero-card dtoj-dm-banner-host{% if _pBanner %} is-banner-active is-banner-{{ _pBanner.tone or 'light' }}{% endif %}" data-banner-id="{{ _pBanner.id if _pBanner else '' }}" data-ac-count="{{ _p.nAccept or 0 }}" data-fortune-great="{{ '1' if _pFortuneGreat else '0' }}" aria-label="个人装扮与学习战绩">
+  <div class="dtoj-dm-banner-bg js-dtoj-banner-bg{% if _pBanner and _pBanner.cssClass %} {{ _pBanner.cssClass }}{% endif %}" aria-hidden="true">{% if _pBanner and _pBanner.imageUrl %}<img class="dtoj-dm-banner-img" src="{{ _pBanner.imageUrl }}" alt="">{% elif _pBanner and _pBanner.svgMarkup %}{{ _pBanner.svgMarkup | safe }}{% endif %}</div>
+  <div class="dtoj-dm-banner-living js-dtoj-banner-living" aria-hidden="true"></div>
+  <div class="dtoj-dm-banner-veil" aria-hidden="true"></div>
   <div class="study-hero-card__top">
     <div class="study-hero-card__identity">
-      <div class="dtoj-dm-avatar-wrap study-hero-card__avatar-wrap{% if _pFrame %} {{ _pFrame.cssClass }}{% endif %}">
-        <img class="study-hero-card__avatar" src="{{ avatarUrl(_p.avatar, 120) }}" width="82" height="82" alt="">
-        {% if _pFrame %}
-        <span class="dtoj-dm-frame-overlay" title="头像框：{{ _pFrame.name }}">{{ _pFrame.svgMarkup | safe }}</span>
-        {% endif %}
-      </div>
+      <a class="study-hero-card__avatar-link" href="{{ url('user_detail', uid=_p.uid) }}" title="前往个人主页">
+        <div class="dtoj-dm-avatar-wrap study-hero-card__avatar-wrap{% if _pFrame %} {{ _pFrame.cssClass }}{% endif %}">
+          <img class="study-hero-card__avatar" src="{{ avatarUrl(_p.avatar, 120) }}" width="90" height="90" alt="">
+          {% if _pFrame %}
+          <span class="dtoj-dm-frame-overlay" title="头像框：{{ _pFrame.name }}">{{ _pFrame.svgMarkup | safe }}</span>
+          {% endif %}
+        </div>
+      </a>
       <div class="study-hero-card__names">
         <div class="study-hero-card__title-row">
-          <h1 class="study-hero-card__title">{{ _p.displayName or _p.uname }}</h1>
+          <h1 class="study-hero-card__title"><a class="study-hero-card__title-link" href="{{ url('user_detail', uid=_p.uid) }}" title="前往个人主页">{{ _p.displayName or _p.uname }}</a></h1>
           {% if _p.displayName and _p.uname and _p.displayName != _p.uname %}
           <span class="study-hero-card__subname">@{{ _p.uname }}</span>
           {% endif %}
@@ -1070,6 +1091,9 @@
     </div>
 
     <div class="study-hero-card__actions">
+      {% if shell.isSelf %}
+      <button type="button" class="study-hero-btn js-dtoj-open-banner-picker" title="切换学习中心与个人主页联动壁纸">🎨 换背景</button>
+      {% endif %}
       {% if teacherSwitchOptions and teacherSwitchOptions.length %}
       <select class="study-select study-select--compact js-student-switch" aria-label="切换查看学生">
         <option value="{{ url('dtoj_study') }}"{% if shell.isSelf %} selected{% endif %}>切换视角：本人工作台</option>
@@ -1081,42 +1105,8 @@
         {% endfor %}
       </select>
       {% endif %}
-
-      {% if shell.isSelf %}
-      <a class="study-hero-btn study-hero-btn--spark" href="{{ _diamondBase }}#wardrobe">✨ 装扮衣橱</a>
-      <a class="study-hero-btn" href="{{ url('home_settings', category='account') }}">✏️ 编辑资料</a>
-      <a class="study-hero-btn" href="{{ url('user_detail', uid=_p.uid) }}?openGroup=1">加入分组</a>
-      {% endif %}
-      {% if shell.isSelf or shell.isTeacherViewer %}
-      <button type="button" class="study-hero-btn js-open-backfill-modal" title="默认已自动同步近 90 天提交记录，可按指定时间段或全部历史回溯补录错题">
-        {% if shell.backfillInfo and shell.backfillInfo.hasScannedAll %}重扫历史{% else %}补扫错题{% endif %}
-      </button>
-      {% endif %}
     </div>
   </div>
-
-  <dl class="study-hero-card__stats">
-    <a class="study-hero-stat" href="{{ url('user_detail', uid=_p.uid) }}">
-      <dt>已通过题目</dt>
-      <dd>{{ _p.nAccept }}</dd>
-      <span class="study-hero-stat__sub">累计递交 {{ _p.nSubmit }} 次</span>
-    </a>
-    <a class="study-hero-stat" href="{{ url('dtoj_rank') }}">
-      <dt>实力 RP</dt>
-      <dd>{{ (_p.rp or 0)|round(1) }}</dd>
-      <span class="study-hero-stat__sub">题目 {{ (_p.rpInfo.problem or 0)|round(1) }} · 闯关 {{ (_p.rpInfo.joycode or 0)|round(1) }} · 比赛 {{ (_p.rpInfo.contest or 0)|round(1) }}</span>
-    </a>
-    <a class="study-hero-stat" href="{{ _diamondBase }}">
-      <dt>可用紫钻</dt>
-      <dd style="color:#6d28d9;display:inline-flex;align-items:center;justify-content:center;gap:5px;">{{ dm_ico(22) }}<span class="js-hero-diamond-balance">{{ _pBalance }}</span></dd>
-      <span class="study-hero-stat__sub">{% if _pBadge %}本月段位积分 {{ _pBadge.seasonPoints or 0 }}{% else %}前往紫钻升级之路{% endif %}</span>
-    </a>
-    <a class="study-hero-stat" href="{{ mistakesUrl }}{{ shell.uidQuery }}">
-      <dt>错题掌握率</dt>
-      <dd style="color:{% if _pendingMistakes > 0 %}#c94a38{% else %}#1b7a4c{% endif %};">{{ _masteryPct }}%</dd>
-      <span class="study-hero-stat__sub">{% if _pendingMistakes > 0 %}待订正 / 巩固 {{ _pendingMistakes }} 题{% else %}当前错题清爽无积压{% endif %}</span>
-    </a>
-  </dl>
 </article>
 {% else %}
 <header class="study-page-header">
@@ -1453,6 +1443,7 @@
 
 {% set backfillRedirect = overviewUrl ~ shell.uidQuery %}
 {% include "partials/study_backfill_modal.html" %}
+{% include "partials/dtoj_banner_picker.html" %}
 {% endblock %}
 
 {% block study_scripts %}
@@ -1671,6 +1662,9 @@
               if (data.fortune) fortune = data.fortune;
               syncHeroBalance(data.balance);
               showCheckinDone(true);
+              if (cState.isGreat) {
+                try { window.dispatchEvent(new CustomEvent('dtoj:fortune-great')); } catch (e) {}
+              }
             } else {
               checkinBtn.disabled = false;
               checkinBtn.textContent = origText;

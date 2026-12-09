@@ -56,6 +56,36 @@ export interface DiamondCardItem {
     svgMarkup: string;
 }
 
+export type BannerCategory = 'cute' | 'scifi' | 'nature' | 'anime' | 'sports';
+
+export const BANNER_CATEGORIES: readonly { id: BannerCategory; label: string; icon: string }[] = [
+    { id: 'cute', label: '可爱风', icon: '🐾' },
+    { id: 'scifi', label: '科幻风', icon: '🚀' },
+    { id: 'nature', label: '自然风', icon: '🌿' },
+    { id: 'anime', label: '二次元', icon: '✨' },
+    { id: 'sports', label: '运动风', icon: '🏀' },
+];
+
+export interface DiamondBannerItem {
+    id: string;
+    kind: 'banner';
+    category: BannerCategory;
+    categoryLabel: string;
+    name: string;
+    rarity: ItemRarity;
+    description: string;
+    unlockType: 'free' | 'diamond' | 'tier';
+    price: number;
+    minTier?: DiamondTierId;
+    minTierLabel?: string;
+    accentColor: string;
+    animated: boolean;
+    tone: 'light' | 'dark';
+    cssClass: string;
+    imageUrl?: string;
+    svgMarkup: string;
+}
+
 export type DiamondCatalogItem = DiamondFrameItem | DiamondTitleItem | DiamondCardItem;
 
 export const DIAMOND_FRAMES: readonly DiamondFrameItem[] = [
@@ -1032,6 +1062,298 @@ export const DIAMOND_CARDS: readonly DiamondCardItem[] = [
     },
 ];
 
+export const DIAMOND_BANNERS: readonly DiamondBannerItem[] = [
+    // ==================== 🐾 可爱风 (3) ====================
+    {
+        id: 'banner_cute_cloud_paw',
+        kind: 'banner',
+        category: 'cute',
+        categoryLabel: '可爱风',
+        name: '软萌猫爪云朵',
+        rarity: 'N',
+        description: '奶油柔雾云海搭配软萌橘猫爪与粉蓝泡泡，轻松治愈每一天。',
+        unlockType: 'free',
+        price: 0,
+        accentColor: '#f59e0b',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--cute-cloud-paw',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_cute_shiba_tea',
+        kind: 'banner',
+        category: 'cute',
+        categoryLabel: '可爱风',
+        name: '草莓柴犬下午茶',
+        rarity: 'SR',
+        description: '粉嫩草莓奶昔暖底，元气微笑小柴犬陪你刷完今天的题单！',
+        unlockType: 'diamond',
+        price: 45,
+        accentColor: '#ec4899',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--cute-shiba-tea',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_cute_moon_rabbit',
+        kind: 'banner',
+        category: 'cute',
+        categoryLabel: '可爱风',
+        name: '星月兔兔梦境',
+        rarity: 'SSR',
+        description: '梦幻薰衣草星空与弯月玉兔，伴随柔和流动星云光晕。',
+        unlockType: 'tier',
+        price: 120,
+        minTier: 'diamond',
+        minTierLabel: '永恒钻石',
+        accentColor: '#c084fc',
+        animated: true,
+        tone: 'dark',
+        cssClass: 'dtoj-dm-banner--cute-moon-rabbit',
+        svgMarkup: '',
+    },
+    // ==================== 🚀 科幻风 (3) ====================
+    {
+        id: 'banner_scifi_blueprint',
+        kind: 'banner',
+        category: 'scifi',
+        categoryLabel: '科幻风',
+        name: '工程蓝图星轨',
+        rarity: 'R',
+        description: '信息学极客风浅钴蓝工程图纸，带算法流程图与轨道圆规刻度。',
+        unlockType: 'free',
+        price: 0,
+        accentColor: '#1d4ed8',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--blueprint',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_scifi_mecha_hud',
+        kind: 'banner',
+        category: 'scifi',
+        categoryLabel: '科幻风',
+        name: '赛博机甲驾驶舱',
+        rarity: 'SR',
+        description: '青黑赛博全息 HUD 雷达准星 + 霓虹翠绿二进制矩阵光柱。',
+        unlockType: 'diamond',
+        price: 55,
+        accentColor: '#10b981',
+        animated: false,
+        tone: 'dark',
+        cssClass: 'dtoj-dm-banner--terminal-matrix',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_scifi_wormhole',
+        kind: 'banner',
+        category: 'scifi',
+        categoryLabel: '科幻风',
+        name: '深空跃迁星门',
+        rarity: 'SSR',
+        description: '深空星环虫洞与动态流光能量波，永恒钻石段位免费解锁。',
+        unlockType: 'tier',
+        price: 120,
+        minTier: 'diamond',
+        minTierLabel: '永恒钻石',
+        accentColor: '#38bdf8',
+        animated: true,
+        tone: 'dark',
+        cssClass: 'dtoj-dm-banner--aurora-king',
+        svgMarkup: '',
+    },
+    // ==================== 🌿 自然风 (3) ====================
+    {
+        id: 'banner_nature_mint_valley',
+        kind: 'banner',
+        category: 'nature',
+        categoryLabel: '自然风',
+        name: '青岚薄荷山谷',
+        rarity: 'R',
+        description: '清新薄荷青与天水蓝晨雾，层叠远山波纹清爽护眼。',
+        unlockType: 'free',
+        price: 0,
+        accentColor: '#0d9488',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--mint-breeze',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_nature_shanhe',
+        kind: 'banner',
+        category: 'nature',
+        categoryLabel: '自然风',
+        name: '东方水墨山海',
+        rarity: 'SR',
+        description: '东方青绿水墨层峦叠嶂，点缀鎏金旭日与悠远山岚。',
+        unlockType: 'diamond',
+        price: 55,
+        accentColor: '#0f766e',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--algo-shanhe',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_nature_aurora_snow',
+        kind: 'banner',
+        category: 'nature',
+        categoryLabel: '自然风',
+        name: '极光雪原星夜',
+        rarity: 'SSR',
+        description: '静谧极地雪山剪影映照流动翡翠极光幕，最强王者免费解锁。',
+        unlockType: 'tier',
+        price: 160,
+        minTier: 'king',
+        minTierLabel: '最强王者',
+        accentColor: '#34d399',
+        animated: true,
+        tone: 'dark',
+        cssClass: 'dtoj-dm-banner--nature-aurora',
+        svgMarkup: '',
+    },
+    // ==================== ✨ 二次元 (3) ====================
+    {
+        id: 'banner_anime_sea_train',
+        kind: 'banner',
+        category: 'anime',
+        categoryLabel: '二次元',
+        name: '晴空海滨电车',
+        rarity: 'R',
+        description: '新海诚风通透蓝天积雨云与蔚蓝海岸线，清新动漫治愈感。',
+        unlockType: 'free',
+        price: 0,
+        accentColor: '#0284c7',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--anime-sea-train',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_anime_sakura_dusk',
+        kind: 'banner',
+        category: 'anime',
+        categoryLabel: '二次元',
+        name: '樱落学院黄昏',
+        rarity: 'SR',
+        description: '晚霞粉橘渐层天空 + 飘舞樱花瓣，放学后的动漫悸动时刻。',
+        unlockType: 'diamond',
+        price: 60,
+        accentColor: '#f43f5e',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--anime-sakura-dusk',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_anime_star_magic',
+        kind: 'banner',
+        category: 'anime',
+        categoryLabel: '二次元',
+        name: '星穹魔法星阵',
+        rarity: 'SSR',
+        description: '幻想深紫夜空 + 缓慢旋转鎏金六芒星阵，最强王者免费解锁。',
+        unlockType: 'tier',
+        price: 160,
+        minTier: 'king',
+        minTierLabel: '最强王者',
+        accentColor: '#fbbf24',
+        animated: true,
+        tone: 'dark',
+        cssClass: 'dtoj-dm-banner--gilded-nebula',
+        svgMarkup: '',
+    },
+    // ==================== 🏀 运动风 · NBA & 足球致敬 (5) ====================
+    {
+        id: 'banner_sports_street_court',
+        kind: 'banner',
+        category: 'sports',
+        categoryLabel: '运动风',
+        name: '街头球场日落',
+        rarity: 'N',
+        description: '暖橘晚霞下的露天篮球场与三分线几何弧，热血青春百搭款。',
+        unlockType: 'free',
+        price: 0,
+        accentColor: '#ea580c',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--sports-street',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_sports_nba_24',
+        kind: 'banner',
+        category: 'sports',
+        categoryLabel: '运动风',
+        name: '紫金传奇 · #24',
+        rarity: 'SR',
+        description: '致敬曼巴精神：紫金王朝暖光球场 + 经典后仰跳投剪影与鎏金 24 荣耀。',
+        unlockType: 'diamond',
+        price: 65,
+        accentColor: '#9333ea',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--sports-nba-24',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_sports_nba_23',
+        kind: 'banner',
+        category: 'sports',
+        categoryLabel: '运动风',
+        name: '红黑飞人 · #23',
+        rarity: 'SSR',
+        description: '致敬篮球之神：晴空炽红笔触 + 空中暴扣飞人剪影，最强王者免费解锁。',
+        unlockType: 'tier',
+        price: 160,
+        minTier: 'king',
+        minTierLabel: '最强王者',
+        accentColor: '#ef4444',
+        animated: true,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--sports-nba-23',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_sports_fb_10',
+        kind: 'banner',
+        category: 'sports',
+        categoryLabel: '运动风',
+        name: '蓝白球王 · #10',
+        rarity: 'SR',
+        description: '致敬潘帕斯传奇：晴空蓝白日光球场 + 三星绿茵盘带与 10 号荣耀。',
+        unlockType: 'diamond',
+        price: 65,
+        accentColor: '#0284c7',
+        animated: false,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--sports-fb-10',
+        svgMarkup: '',
+    },
+    {
+        id: 'banner_sports_fb_7',
+        kind: 'banner',
+        category: 'sports',
+        categoryLabel: '运动风',
+        name: '传奇绝杀 · #7',
+        rarity: 'SSR',
+        description: '致敬绿茵传奇：金色晴空球场 + 凌空倒钩绝杀，最强王者免费解锁。',
+        unlockType: 'tier',
+        price: 160,
+        minTier: 'king',
+        minTierLabel: '最强王者',
+        accentColor: '#d97706',
+        animated: true,
+        tone: 'light',
+        cssClass: 'dtoj-dm-banner--sports-fb-7',
+        svgMarkup: '',
+    },
+];
+
 export const DIAMOND_ALL_ITEMS: readonly DiamondCatalogItem[] = [
     ...DIAMOND_FRAMES,
     ...DIAMOND_TITLES,
@@ -1042,6 +1364,19 @@ const ITEM_MAP = new Map<string, DiamondCatalogItem>(DIAMOND_ALL_ITEMS.map((item
 const FRAME_MAP = new Map<string, DiamondFrameItem>(DIAMOND_FRAMES.map((item) => [item.id, item]));
 const TITLE_MAP = new Map<string, DiamondTitleItem>(DIAMOND_TITLES.map((item) => [item.id, item]));
 const CARD_MAP = new Map<string, DiamondCardItem>(DIAMOND_CARDS.map((item) => [item.id, item]));
+const BANNER_MAP = new Map<string, DiamondBannerItem>(DIAMOND_BANNERS.map((item) => [item.id, item]));
+
+const LEGACY_BANNER_ALIAS: Record<string, string> = {
+    banner_morning_grid: 'banner_cute_cloud_paw',
+    banner_blueprint: 'banner_scifi_blueprint',
+    banner_mint_breeze: 'banner_nature_mint_valley',
+    banner_code_galaxy: 'banner_scifi_wormhole',
+    banner_terminal_matrix: 'banner_scifi_mecha_hud',
+    banner_algo_shanhe: 'banner_nature_shanhe',
+    banner_pixel_night: 'banner_anime_sakura_dusk',
+    banner_aurora_king: 'banner_nature_aurora_snow',
+    banner_gilded_nebula: 'banner_anime_star_magic',
+};
 
 export function getCatalogItemById(id: string | null | undefined): DiamondCatalogItem | null {
     if (!id) return null;
@@ -1063,9 +1398,15 @@ export function getCardById(id: string | null | undefined): DiamondCardItem | nu
     return CARD_MAP.get(String(id)) || null;
 }
 
+export function getBannerById(id: string | null | undefined): DiamondBannerItem | null {
+    if (!id) return null;
+    const raw = String(id);
+    return BANNER_MAP.get(raw) || BANNER_MAP.get(LEGACY_BANNER_ALIAS[raw] || '') || null;
+}
+
 /**
- * 全站通用紫钻装扮 CSS（头像框、个性称号、段位徽章、SR/SSR 微动效），
- * 供 dtoj_diamond.html / dtoj_rank.html / user_detail.html / dtoj_home.html 共享注入。
+ * 全站通用紫钻装扮 CSS（头像框、个性称号、段位徽章、五大风格主页壁纸与数据活壁纸、SR/SSR 微动效），
+ * 供 dtoj_diamond.html / dtoj_rank.html / user_detail.html / dtoj_home.html / dtoj_study_overview.html 共享注入。
  */
 export const DIAMOND_DECORATION_CSS = `
 .dtoj-dm-gem-svg { display: inline-block; vertical-align: -0.15em; width: 1.15em; height: 1.15em; flex-shrink: 0; }
@@ -1092,6 +1433,209 @@ export const DIAMOND_DECORATION_CSS = `
 .dtoj-rank__honor-pill.is-seat-2::after, .study-rank-honor.is-seat-2::after, .shop-honor-pill.is-seat-2::after, .dtoj-user-rank-honor.is-seat-2::after, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat::after { content: ''; position: absolute; inset: 0; width: 52%; background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.88) 48%, rgba(226,232,240,0.65) 58%, transparent 100%); transform: translateX(-160%); animation: dtoj-dm-sheen 2.8s ease-in-out infinite; pointer-events: none; }
 .dtoj-rank__honor-pill.is-seat-3, .study-rank-honor.is-seat-3, .shop-honor-pill.is-seat-3, .dtoj-user-rank-honor.is-seat-3, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat { position: relative; overflow: hidden; border: 1.5px solid #fdba74; box-shadow: 0 0 10px rgba(251, 146, 60, 0.58), 0 2px 10px rgba(234, 88, 12, 0.3), inset 0 1px 0 rgba(255,255,255,0.6); animation: dtoj-dm-bronze-shimmer 3.1s ease-in-out infinite; }
 .dtoj-rank__honor-pill.is-seat-3::after, .study-rank-honor.is-seat-3::after, .shop-honor-pill.is-seat-3::after, .dtoj-user-rank-honor.is-seat-3::after, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat::after { content: ''; position: absolute; inset: 0; width: 50%; background: linear-gradient(105deg, transparent 0%, rgba(255,255,255,0.78) 48%, rgba(254,215,170,0.62) 58%, transparent 100%); transform: translateX(-160%); animation: dtoj-dm-sheen 3.1s ease-in-out infinite; pointer-events: none; }
+
+/* ==================== 个人主页 & 学习中心双页联动五大风格壁纸系统（1+4 透明悬浮整卡） ==================== */
+.dtoj-dm-banner-host { position: relative; overflow: hidden; transition: background 0.25s ease; }
+.dtoj-dm-banner-host > .dtoj-user-hero-top,
+.dtoj-dm-banner-host > .dtoj-user-stats,
+.dtoj-dm-banner-host > .study-hero-card__top,
+.dtoj-dm-banner-host > .study-hero-card__stats,
+.dtoj-dm-banner-host > .dtoj-user-identity,
+.dtoj-dm-banner-host > .dtoj-user-actions,
+.dtoj-dm-banner-host > .study-hero-card__identity,
+.dtoj-dm-banner-host > .study-hero-card__actions { position: relative; z-index: 3; }
+.dtoj-dm-banner-host.is-banner-active > .dtoj-user-hero-top,
+.dtoj-dm-banner-host.is-banner-active > .study-hero-card__top { background: transparent !important; }
+.dtoj-dm-banner-bg { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity 0.28s ease; }
+.dtoj-dm-banner-host.is-banner-active .dtoj-dm-banner-bg { opacity: 1; }
+.dtoj-dm-banner-bg svg { width: 100%; height: 100%; display: block; }
+.dtoj-dm-banner-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 82% center; display: block; }
+.dtoj-dm-banner-living { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden; }
+.dtoj-dm-banner-veil { position: absolute; inset: 0; z-index: 2; pointer-events: none; opacity: 0; transition: opacity 0.25s ease; }
+.dtoj-dm-banner-host.is-banner-active.is-banner-light .dtoj-dm-banner-veil {
+  opacity: 1;
+  background: linear-gradient(90deg, rgba(255,255,255,0.62) 0%, rgba(255,255,255,0.24) 44%, rgba(255,255,255,0) 76%),
+              linear-gradient(180deg, rgba(255,255,255,0) 56%, rgba(255,255,255,0.44) 100%);
+}
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark .dtoj-dm-banner-veil {
+  opacity: 1;
+  background: linear-gradient(90deg, rgba(15,23,42,0.62) 0%, rgba(15,23,42,0.28) 46%, rgba(15,23,42,0.04) 80%),
+              linear-gradient(180deg, rgba(15,23,42,0) 52%, rgba(15,23,42,0.56) 100%);
+}
+/* 底部 4 列战绩完全去边框、去底条，直接透明悬浮在完整画布上 */
+.dtoj-dm-banner-host.is-banner-active > .study-hero-card__stats,
+.dtoj-dm-banner-host.is-banner-active > .dtoj-user-stats {
+  background: transparent !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-top: 0 !important;
+  padding: 2px 10px 10px !important;
+  gap: 6px;
+}
+.dtoj-dm-banner-host.is-banner-active > .study-hero-card__stats .study-hero-stat,
+.dtoj-dm-banner-host.is-banner-active > .dtoj-user-stats > div {
+  border-right: 0 !important;
+  border-bottom: 0 !important;
+  border-radius: 12px;
+  padding: 10px 12px;
+  background: transparent !important;
+  transition: background 0.16s ease, transform 0.14s ease;
+}
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .study-hero-card__stats a.study-hero-stat:hover {
+  background: rgba(255, 255, 255, 0.56) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .study-hero-card__stats a.study-hero-stat:hover {
+  background: rgba(15, 23, 42, 0.42) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .study-hero-card__stats dt,
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .dtoj-user-stats dt,
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .study-hero-card__stats dd,
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .dtoj-user-stats dd,
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .study-hero-card__stats .study-hero-stat__sub,
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .dtoj-user-stats .dtoj-user-rank,
+.dtoj-dm-banner-host.is-banner-active.is-banner-light > .dtoj-user-stats .dtoj-user-rp-breakdown {
+  text-shadow: 0 1px 6px rgba(255, 255, 255, 0.92), 0 0 2px rgba(255, 255, 255, 0.85);
+}
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .study-hero-card__stats dt,
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .dtoj-user-stats dt,
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .study-hero-card__stats .study-hero-stat__sub,
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .dtoj-user-stats .dtoj-user-rank,
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .dtoj-user-stats .dtoj-user-rp-breakdown {
+  color: rgba(241, 245, 249, 0.9) !important;
+  text-shadow: 0 1px 5px rgba(15, 23, 42, 0.72);
+}
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .study-hero-card__stats dd,
+.dtoj-dm-banner-host.is-banner-active.is-banner-dark > .dtoj-user-stats dd {
+  color: #ffffff !important;
+  text-shadow: 0 1px 6px rgba(15, 23, 42, 0.78);
+}
+/* 右上角轻玻璃悬浮小胶囊按钮，静默不抢画面 */
+.dtoj-dm-banner-host.is-banner-active .study-hero-btn {
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  background: rgba(255, 255, 255, 0.64);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-color: rgba(255, 255, 255, 0.76);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+.dtoj-dm-banner-host.is-banner-active .study-hero-btn:hover {
+  background: rgba(255, 255, 255, 0.94);
+}
+.dtoj-dm-banner-host.is-banner-active .study-hero-btn--spark {
+  background: rgba(239, 246, 255, 0.76);
+  border-color: rgba(147, 197, 253, 0.85);
+}
+/* 17 款壁纸底色渐变（可爱 / 科幻 / 自然 / 二次元 / 运动） */
+.dtoj-dm-banner--cute-cloud-paw { background: linear-gradient(135deg, #fffdf8 0%, #eff6ff 52%, #fce7f3 100%); }
+.dtoj-dm-banner--cute-shiba-tea { background: linear-gradient(135deg, #fff8f8 0%, #ffe4ec 52%, #fef3c7 100%); }
+.dtoj-dm-banner--cute-moon-rabbit {
+  background: linear-gradient(125deg, #1e1b4b 0%, #3b1d6c 48%, #6d28d9 100%);
+  background-size: 200% 200%;
+  animation: dtoj-dm-banner-drift 15s ease-in-out infinite;
+}
+.dtoj-dm-banner--blueprint { background: linear-gradient(135deg, #f0f6ff 0%, #dceaff 56%, #cfe2ff 100%); }
+.dtoj-dm-banner--terminal-matrix { background: linear-gradient(135deg, #041516 0%, #072826 52%, #0c3b36 100%); }
+.dtoj-dm-banner--aurora-king {
+  background: linear-gradient(125deg, #0b1120 0%, #1e1b4b 36%, #312e81 66%, #4c1d95 100%);
+  background-size: 200% 200%;
+  animation: dtoj-dm-banner-drift 14s ease-in-out infinite;
+}
+.dtoj-dm-banner--mint-breeze { background: linear-gradient(135deg, #f2fdfa 0%, #dcfaf2 52%, #e0f2fe 100%); }
+.dtoj-dm-banner--algo-shanhe { background: linear-gradient(135deg, #f3faf8 0%, #dff3ec 54%, #fef7e6 100%); }
+.dtoj-dm-banner--nature-aurora {
+  background: linear-gradient(125deg, #04101c 0%, #0b2538 42%, #134e4a 74%, #1e1b4b 100%);
+  background-size: 200% 200%;
+  animation: dtoj-dm-banner-drift 16s ease-in-out infinite;
+}
+.dtoj-dm-banner--anime-sea-train { background: linear-gradient(135deg, #f0f9ff 0%, #bae6fd 52%, #7dd3fc 100%); }
+.dtoj-dm-banner--anime-sakura-dusk { background: linear-gradient(135deg, #fff5f5 0%, #fed7e2 48%, #fde68a 100%); }
+.dtoj-dm-banner--gilded-nebula {
+  background: linear-gradient(125deg, #140a24 0%, #2e1065 40%, #581c87 72%, #78350f 100%);
+  background-size: 200% 200%;
+  animation: dtoj-dm-banner-drift 16s ease-in-out infinite;
+}
+.dtoj-dm-banner--sports-street { background: linear-gradient(135deg, #fffaf5 0%, #ffedd5 52%, #fed7aa 100%); }
+.dtoj-dm-banner--sports-nba-24 { background: linear-gradient(135deg, #1e0b36 0%, #4c1d95 56%, #854d0e 100%); }
+.dtoj-dm-banner--sports-nba-23 {
+  background: linear-gradient(125deg, #0b0b0f 0%, #3b0a12 48%, #991b1b 82%, #18181b 100%);
+  background-size: 200% 200%;
+  animation: dtoj-dm-banner-drift 14s ease-in-out infinite;
+}
+.dtoj-dm-banner--sports-fb-10 { background: linear-gradient(135deg, #082032 0%, #0c4a6e 52%, #0369a1 100%); }
+.dtoj-dm-banner--sports-fb-7 {
+  background: linear-gradient(125deg, #090d1a 0%, #172554 46%, #312e81 78%, #064e3b 100%);
+  background-size: 200% 200%;
+  animation: dtoj-dm-banner-drift 15s ease-in-out infinite;
+}
+.dtoj-dm-banner-wave { transform-origin: center; animation: dtoj-dm-banner-float 9s ease-in-out infinite; }
+.dtoj-dm-banner-wave-2 { transform-origin: center; animation: dtoj-dm-banner-float 12s ease-in-out infinite reverse; }
+.dtoj-dm-banner-spin { transform-box: fill-box; transform-origin: center; animation: dtoj-dm-orbit 28s linear infinite; }
+/* 深色壁纸高对比度护眼文字与毛玻璃按钮 */
+.dtoj-dm-banner-host.is-banner-dark .dtoj-user-kicker,
+.dtoj-dm-banner-host.is-banner-dark .study-hero-card__kicker { color: rgba(226, 232, 240, 0.84) !important; }
+.dtoj-dm-banner-host.is-banner-dark .dtoj-user-title,
+.dtoj-dm-banner-host.is-banner-dark .study-hero-card__title { color: #ffffff !important; text-shadow: 0 1px 4px rgba(15, 23, 42, 0.45); }
+.dtoj-dm-banner-host.is-banner-dark .dtoj-user-subtitle,
+.dtoj-dm-banner-host.is-banner-dark .dtoj-user-meta,
+.dtoj-dm-banner-host.is-banner-dark .study-hero-card__subname,
+.dtoj-dm-banner-host.is-banner-dark .study-hero-card__meta { color: rgba(226, 232, 240, 0.88) !important; }
+.dtoj-dm-banner-host.is-banner-dark .dtoj-user-dot { background: rgba(226, 232, 240, 0.55); }
+.dtoj-dm-banner-host.is-banner-active .dtoj-user-btn,
+.dtoj-dm-banner-host.is-banner-active .study-hero-btn,
+.dtoj-dm-banner-host.is-banner-active .study-select--compact {
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-color: rgba(255, 255, 255, 0.72);
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+}
+.dtoj-dm-banner-host.is-banner-active .dtoj-user-btn:hover,
+.dtoj-dm-banner-host.is-banner-active .study-hero-btn:hover {
+  background: rgba(255, 255, 255, 0.96);
+}
+.dtoj-dm-banner-host.is-banner-active .study-hero-btn--spark {
+  background: rgba(239, 246, 255, 0.9);
+  border-color: rgba(147, 197, 253, 0.85);
+}
+/* 数据活壁纸：星光颗粒与「今日大吉」鎏金祥云光环 */
+.dtoj-dm-living-star { position: absolute; border-radius: 50%; background: #ffffff; pointer-events: none; animation: dtoj-dm-star-twinkle 3.6s ease-in-out infinite; }
+.dtoj-dm-banner-host.is-banner-light .dtoj-dm-living-star,
+.dtoj-dm-banner-host:not(.is-banner-active) .dtoj-dm-living-star { background: #3b82f6; }
+.dtoj-dm-fortune-aura {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse 46% 78% at 96% 8%, rgba(251, 191, 36, 0.28) 0%, rgba(254, 240, 138, 0.08) 48%, transparent 76%);
+}
+.dtoj-dm-fortune-tag {
+  position: absolute;
+  right: 12px;
+  bottom: 10px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(255, 251, 235, 0.88);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #b45309;
+  font-size: 11px;
+  font-weight: 800;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(245, 158, 11, 0.16);
+}
+@keyframes dtoj-dm-banner-drift { 0%, 100% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } }
+@keyframes dtoj-dm-banner-float { 0%, 100% { transform: translateY(0px) scale(1); } 50% { transform: translateY(-6px) scale(1.02); } }
+@keyframes dtoj-dm-star-twinkle { 0%, 100% { opacity: 0.25; transform: scale(0.85); } 50% { opacity: 0.9; transform: scale(1.2); } }
 @keyframes dtoj-dm-orbit { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
 @keyframes dtoj-dm-pulse-kf { 0%, 100% { opacity: 0.85; transform: scale(0.94); } 50% { opacity: 1; transform: scale(1.1); } }
 @keyframes dtoj-dm-glow-sr { 0%, 100% { filter: drop-shadow(0 0 6px rgba(168, 85, 247, 0.55)); } 50% { filter: drop-shadow(0 0 12px rgba(232, 121, 249, 0.85)); } }
@@ -1102,6 +1646,6 @@ export const DIAMOND_DECORATION_CSS = `
 @keyframes dtoj-dm-bronze-shimmer { 0%, 100% { filter: brightness(1); box-shadow: 0 0 8px rgba(251, 146, 60, 0.48), 0 2px 8px rgba(234, 88, 12, 0.26); } 50% { filter: brightness(1.1); box-shadow: 0 0 14px rgba(253, 186, 116, 0.88), 0 2px 14px rgba(249, 115, 22, 0.55); } }
 @keyframes dtoj-dm-sheen { 0% { transform: translateX(-180%); } 55%, 100% { transform: translateX(320%); } }
 @media (prefers-reduced-motion: reduce) {
-  .dtoj-dm-spin-slow, .dtoj-dm-spin-rev, .dtoj-dm-pulse, .dtoj-dm-frame-sr, .dtoj-dm-frame-ssr, .dtoj-dm-title-pill.dtoj-dm-rarity-ssr, .dtoj-dm-title-pill::after, .dtoj-rank__honor-pill.is-seat-1, .study-rank-honor.is-seat-1, .shop-honor-pill.is-seat-1, .dtoj-user-rank-honor.is-seat-1, .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-1::after, .study-rank-honor.is-seat-1::after, .shop-honor-pill.is-seat-1::after, .dtoj-user-rank-honor.is-seat-1::after, .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat::after, .dtoj-rank__honor-pill.is-seat-2, .study-rank-honor.is-seat-2, .shop-honor-pill.is-seat-2, .dtoj-user-rank-honor.is-seat-2, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-2::after, .study-rank-honor.is-seat-2::after, .shop-honor-pill.is-seat-2::after, .dtoj-user-rank-honor.is-seat-2::after, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat::after, .dtoj-rank__honor-pill.is-seat-3, .study-rank-honor.is-seat-3, .shop-honor-pill.is-seat-3, .dtoj-user-rank-honor.is-seat-3, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-3::after, .study-rank-honor.is-seat-3::after, .shop-honor-pill.is-seat-3::after, .dtoj-user-rank-honor.is-seat-3::after, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat::after { animation: none !important; }
+  .dtoj-dm-banner--cute-moon-rabbit, .dtoj-dm-banner--aurora-king, .dtoj-dm-banner--nature-aurora, .dtoj-dm-banner--gilded-nebula, .dtoj-dm-banner--sports-nba-23, .dtoj-dm-banner--sports-fb-7, .dtoj-dm-banner-wave, .dtoj-dm-banner-wave-2, .dtoj-dm-banner-spin, .dtoj-dm-living-star, .dtoj-dm-spin-slow, .dtoj-dm-spin-rev, .dtoj-dm-pulse, .dtoj-dm-frame-sr, .dtoj-dm-frame-ssr, .dtoj-dm-title-pill.dtoj-dm-rarity-ssr, .dtoj-dm-title-pill::after, .dtoj-rank__honor-pill.is-seat-1, .study-rank-honor.is-seat-1, .shop-honor-pill.is-seat-1, .dtoj-user-rank-honor.is-seat-1, .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-1::after, .study-rank-honor.is-seat-1::after, .shop-honor-pill.is-seat-1::after, .dtoj-user-rank-honor.is-seat-1::after, .dtoj-rank__podium-card.is-rank-1 .dtoj-rank__podium-seat::after, .dtoj-rank__honor-pill.is-seat-2, .study-rank-honor.is-seat-2, .shop-honor-pill.is-seat-2, .dtoj-user-rank-honor.is-seat-2, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-2::after, .study-rank-honor.is-seat-2::after, .shop-honor-pill.is-seat-2::after, .dtoj-user-rank-honor.is-seat-2::after, .dtoj-rank__podium-card.is-rank-2 .dtoj-rank__podium-seat::after, .dtoj-rank__honor-pill.is-seat-3, .study-rank-honor.is-seat-3, .shop-honor-pill.is-seat-3, .dtoj-user-rank-honor.is-seat-3, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat, .dtoj-rank__honor-pill.is-seat-3::after, .study-rank-honor.is-seat-3::after, .shop-honor-pill.is-seat-3::after, .dtoj-user-rank-honor.is-seat-3::after, .dtoj-rank__podium-card.is-rank-3 .dtoj-rank__podium-seat::after { animation: none !important; }
 }
 `.trim();

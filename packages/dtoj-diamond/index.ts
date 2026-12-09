@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import {
     Context,
     ForbiddenError,
@@ -10,6 +12,7 @@ import {
 } from 'hydrooj';
 import { DtojPageHandler } from 'dtoj-ui';
 import {
+    DIAMOND_BANNERS,
     DIAMOND_CARDS,
     DIAMOND_DECORATION_CSS,
     DIAMOND_FRAMES,
@@ -52,6 +55,8 @@ import {
     claimCardDexReward,
     claimMonthlyMilestone,
     computeCardDexRewards,
+    createCustomBanner,
+    deleteLocalBannerImage,
     ensureDiamondIndexes,
     equipUserCosmetic,
     fulfillUserVoucher,
@@ -61,17 +66,22 @@ import {
     getUserDiamondBadgesBatch,
     getUserDiamondSummary,
     isUserActorStaff,
+    listUserBannersState,
     listUserInventory,
     listUserLedger,
     listUserVouchers,
     loadAvailableShopTiers,
     loadDiamondConfig,
+    readBannerAssetBuffer,
     requestVoucherRedeem,
     resetCardDexCycle,
     resolveDiamondManagerScope,
     saveDiamondConfig,
+    saveLocalBannerImage,
     saveVoucherTemplate,
     setDiamondFocusLock,
+    unlockOrEquipUserBanner,
+    updateBannerConfig,
 } from './store';
 
 export {
@@ -183,6 +193,10 @@ function buildHallUrls(handler: DtojPageHandler) {
         pathfinderStart: handler.url('dtoj_diamond_api_pathfinder_start'),
         pathfinderFinish: handler.url('dtoj_diamond_api_pathfinder_finish'),
         equip: handler.url('dtoj_diamond_api_equip'),
+        bannerUpload: handler.url('dtoj_diamond_api_banners_upload'),
+        bannerCreate: handler.url('dtoj_diamond_api_banners_create'),
+        bannerUpdate: handler.url('dtoj_diamond_api_banners_update'),
+        bannerDeleteImage: handler.url('dtoj_diamond_api_banners_delete_image'),
         claimMilestone: handler.url('dtoj_diamond_api_claim_milestone'),
         claimCardReward: handler.url('dtoj_diamond_api_claim_card_reward'),
         resetCardCycle: handler.url('dtoj_diamond_api_reset_card_cycle'),
@@ -191,8 +205,8 @@ function buildHallUrls(handler: DtojPageHandler) {
     };
 }
 
-async function buildStudentHallPayload(domainId: string, uid: number) {
-    const [config, account, summary, inventory, userVouchers, ledgerDocs, shopTiers] = await Promise.all([
+async function buildStudentHallPayload(domainId: string, uid: number, isStaff = false) {
+    const [config, account, summary, inventory, userVouchers, ledgerDocs, shopTiers, bannerState] = await Promise.all([
         loadDiamondConfig(domainId),
         getOrCreateAccount(domainId, uid),
         getUserDiamondSummary(domainId, uid),
@@ -200,6 +214,7 @@ async function buildStudentHallPayload(domainId: string, uid: number) {
         listUserVouchers(domainId, uid, 50),
         listUserLedger(domainId, uid, 50),
         loadAvailableShopTiers(domainId),
+        listUserBannersState(domainId, uid, isStaff),
     ]);
 
     const invMap = new Map(inventory.map((d) => [d.itemId, d]));
@@ -222,6 +237,7 @@ async function buildStudentHallPayload(domainId: string, uid: number) {
                 equipped: summary.equippedTitleId === t.id,
             };
         }),
+        banners: bannerState.banners,
         cards: DIAMOND_CARDS.map((c) => {
             const ownedDoc = invMap.get(c.id);
             return {
@@ -310,6 +326,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
             const guestCatalog = {
                 frames: DIAMOND_FRAMES.map((f) => ({ ...f, owned: false, count: 0, equipped: false })),
                 titles: DIAMOND_TITLES.map((t) => ({ ...t, owned: false, count: 0, equipped: false })),
+                banners: DIAMOND_BANNERS.map((b) => ({ ...b, owned: b.unlockType === 'free', unlockedByTier: false, equipped: false, canAfford: b.unlockType === 'free' })),
                 cards: DIAMOND_CARDS.map((c) => ({ ...c, owned: false, count: 0 })),
             };
             const initialData = {
@@ -351,7 +368,7 @@ class DtojDiamondHallHandler extends DtojPageHandler {
             return;
         }
 
-        const payload = await buildStudentHallPayload(domainId, uid);
+        const payload = await buildStudentHallPayload(domainId, uid, isStaff);
         const initialData = {
             loggedIn: true,
             isStaff,
@@ -524,8 +541,9 @@ class DtojDiamondSummaryHandler extends DtojPageHandler {
             return;
         }
         const uid = Number(this.user._id);
+        const isStaff = isUserActorStaff(this.user);
         const [payload, scope] = await Promise.all([
-            buildStudentHallPayload(domainId, uid),
+            buildStudentHallPayload(domainId, uid, isStaff),
             resolveDiamondManagerScope(domainId, this.user),
         ]);
         sendJson(this, {
@@ -782,6 +800,187 @@ class DtojDiamondPathfinderFinishHandler extends DtojPageHandler {
     }
 }
 
+const BANNER_ASSET_MIME: Record<string, string> = {
+    '.webp': 'image/webp',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+};
+
+/** GET /diamond/banner-asset/:filename — 纯离线本地 + MongoDB 持久化壁纸插画服务 */
+class DtojDiamondBannerAssetHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        const raw = String(this.args.filename || '').trim();
+        const asset = await readBannerAssetBuffer(domainId, raw);
+        if (!asset) {
+            this.response.status = 404;
+            this.response.body = 'Not Found';
+            return;
+        }
+        this.response.type = asset.mime;
+        this.response.addHeader('Cache-Control', 'public, max-age=60');
+        this.response.body = asset.buf;
+    }
+}
+
+/** GET /diamond/api/banners — 获取主页「换背景」弹窗壁纸列表（仅展示已上传图片） */
+class DtojDiamondBannersListHandler extends DtojPageHandler {
+    async get() {
+        const domainId = String(this.args.domainId || 'system');
+        try {
+            const isStaff = isUserActorStaff(this.user);
+            const state = await listUserBannersState(domainId, Number(this.user._id), isStaff, false);
+            sendJson(this, { ok: true, isStaff, ...state });
+        } catch (err) {
+            logger.warn('diamond banners list api failed: %o', err);
+            sendJson(this, { ok: false, error: 'load_failed', message: '壁纸列表加载失败，请稍后重试' }, 500);
+        }
+    }
+}
+
+/** POST /diamond/api/banners/equip — 免费直装、段位免解锁、或消耗紫钻永久解锁并穿戴壁纸 */
+class DtojDiamondBannerEquipHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const bannerId = clip(body.bannerId ?? body.itemId, 64);
+        try {
+            const allowAnyOwned = isUserActorStaff(this.user);
+            const result = await unlockOrEquipUserBanner(domainId, Number(this.user._id), bannerId, allowAnyOwned);
+            sendJson(this, { ok: true, ...result });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'equip_failed';
+            const msgMap: Record<string, string> = {
+                invalid_banner: '无效的壁纸主题',
+                insufficient_balance: '可用紫钻不足，去 AC 新题或完成签到攒钻吧！',
+                not_owned: '暂未解锁这款壁纸',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '壁纸切换失败，请稍后重试' }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/banners/upload — 管理员一键上传/替换壁纸插画（MongoDB 持久化） */
+class DtojDiamondBannerUploadHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!isUserActorStaff(this.user)) {
+            sendJson(this, { ok: false, error: 'forbidden', message: '仅管理员或老师可上传壁纸图片' }, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const bannerId = clip(body.bannerId, 64);
+        const dataUrl = String(body.dataUrl || '');
+        try {
+            const banner = await saveLocalBannerImage(domainId, bannerId, dataUrl);
+            sendJson(this, { ok: true, bannerId: banner.id, imageUrl: banner.imageUrl || '', banner });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'upload_failed';
+            const msgMap: Record<string, string> = {
+                invalid_banner: '无效的壁纸 ID',
+                invalid_image_format: '仅支持 WebP / JPG / PNG 图片格式',
+                image_too_large: '图片体积过大（请控制在 6MB 以内）',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '上传失败，请稍后重试' }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/banners/create — 管理员动态新增自定义壁纸 */
+class DtojDiamondBannerCreateHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!isUserActorStaff(this.user)) {
+            sendJson(this, { ok: false, error: 'forbidden', message: '仅管理员或老师可新增壁纸' }, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        try {
+            const banner = await createCustomBanner(domainId, {
+                name: clip(body.name, 28),
+                category: clip(body.category, 16),
+                rarity: clip(body.rarity, 8),
+                unlockType: clip(body.unlockType, 16),
+                price: Number(body.price || 0),
+                minTier: clip(body.minTier, 16),
+                tone: clip(body.tone, 12),
+                description: clip(body.description, 80),
+                dataUrl: String(body.dataUrl || ''),
+            });
+            sendJson(this, { ok: true, banner });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'create_failed';
+            const msgMap: Record<string, string> = {
+                name_required: '请填写壁纸名称',
+                invalid_image_format: '请选择有效的 WebP / JPG / PNG 图片',
+                image_too_large: '图片体积过大（请控制在 6MB 以内）',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '新增壁纸失败，请稍后重试' }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/banners/update — 管理员编辑任意壁纸配置（内置/自定义均支持，含隐藏与恢复默认） */
+class DtojDiamondBannerUpdateHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!isUserActorStaff(this.user)) {
+            sendJson(this, { ok: false, error: 'forbidden', message: '仅管理员或老师可编辑壁纸配置' }, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const bannerId = clip(body.bannerId, 64);
+        try {
+            const banner = await updateBannerConfig(domainId, bannerId, {
+                name: clip(body.name, 28),
+                category: clip(body.category, 16),
+                rarity: clip(body.rarity, 8),
+                unlockType: clip(body.unlockType, 16),
+                price: Number(body.price || 0),
+                minTier: clip(body.minTier, 16),
+                tone: clip(body.tone, 12),
+                description: clip(body.description, 80),
+                hidden: parseBool(body.hidden),
+                dataUrl: typeof body.dataUrl === 'string' ? body.dataUrl : '',
+                resetDefault: parseBool(body.resetDefault),
+            });
+            sendJson(this, { ok: true, banner });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'update_failed';
+            const msgMap: Record<string, string> = {
+                invalid_banner: '无效的壁纸 ID',
+                name_required: '请填写壁纸名称',
+                cannot_reset_custom: '仅内置壁纸支持恢复默认配置',
+                invalid_image_format: '请选择有效的 WebP / JPG / PNG 图片',
+                image_too_large: '图片体积过大（请控制在 6MB 以内）',
+            };
+            sendJson(this, { ok: false, error: code, message: msgMap[code] || '保存配置失败，请稍后重试' }, 400);
+        }
+    }
+}
+
+/** POST /diamond/api/banners/delete-image — 管理员清空内置壁纸图片或删除自定义壁纸 */
+class DtojDiamondBannerDeleteImageHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        if (!isUserActorStaff(this.user)) {
+            sendJson(this, { ok: false, error: 'forbidden', message: '仅管理员或老师可删除壁纸图片' }, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const bannerId = clip(body.bannerId, 64);
+        const deleteBanner = parseBool(body.deleteBanner);
+        try {
+            const deleted = await deleteLocalBannerImage(domainId, bannerId, deleteBanner);
+            sendJson(this, { ok: true, bannerId, deleted, deleteBanner });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'delete_failed';
+            sendJson(this, { ok: false, error: code, message: '删除失败，请稍后重试' }, 400);
+        }
+    }
+}
+
 /** POST /diamond/api/equip */
 class DtojDiamondEquipHandler extends DtojPageHandler {
     async post() {
@@ -789,6 +988,22 @@ class DtojDiamondEquipHandler extends DtojPageHandler {
         const body = (this.request.body || {}) as Record<string, unknown>;
         const kind = clip(body.kind, 16);
         const itemId = clip(body.itemId, 64);
+        if (kind === 'banner') {
+            try {
+                const allowAnyOwned = isUserActorStaff(this.user);
+                const result = await unlockOrEquipUserBanner(domainId, Number(this.user._id), itemId, allowAnyOwned);
+                sendJson(this, { ok: true, ...result });
+            } catch (err) {
+                const code = err instanceof Error ? err.message : 'equip_failed';
+                const msgMap: Record<string, string> = {
+                    invalid_banner: '无效的壁纸主题',
+                    insufficient_balance: '可用紫钻不足，去 AC 新题或完成签到攒钻吧！',
+                    not_owned: '暂未解锁这款壁纸',
+                };
+                sendJson(this, { ok: false, error: code, message: msgMap[code] || '壁纸切换失败' }, 400);
+            }
+            return;
+        }
         if (kind !== 'frame' && kind !== 'title') {
             sendJson(this, { ok: false, error: 'invalid_kind', message: '装扮类型无效' }, 400);
             return;
@@ -1266,6 +1481,13 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_api_snake_finish', '/diamond/api/snake/finish', DtojDiamondSnakeFinishHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_pathfinder_start', '/diamond/api/pathfinder/start', DtojDiamondPathfinderStartHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_pathfinder_finish', '/diamond/api/pathfinder/finish', DtojDiamondPathfinderFinishHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_banner_asset', '/diamond/banner-asset/:filename', DtojDiamondBannerAssetHandler);
+    ctx.Route('dtoj_diamond_api_banners', '/diamond/api/banners', DtojDiamondBannersListHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_banners_equip', '/diamond/api/banners/equip', DtojDiamondBannerEquipHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_banners_upload', '/diamond/api/banners/upload', DtojDiamondBannerUploadHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_banners_create', '/diamond/api/banners/create', DtojDiamondBannerCreateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_banners_update', '/diamond/api/banners/update', DtojDiamondBannerUpdateHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_api_banners_delete_image', '/diamond/api/banners/delete-image', DtojDiamondBannerDeleteImageHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_equip', '/diamond/api/equip', DtojDiamondEquipHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_milestone', '/diamond/api/claim-milestone', DtojDiamondClaimMilestoneHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_api_claim_card_reward', '/diamond/api/claim-card-reward', DtojDiamondClaimCardRewardHandler, PRIV.PRIV_USER_PROFILE);

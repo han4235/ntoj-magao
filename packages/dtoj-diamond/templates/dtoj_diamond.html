@@ -242,6 +242,7 @@
                 <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm" id="dm-exit-tryon-btn" hidden>退出试戴</button>
                 <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-unequip-frame-btn">卸下头像框</button>
                 <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-unequip-title-btn">卸下称号</button>
+                <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-unequip-banner-btn">卸下壁纸</button>
               </div>
             </div>
           </section>
@@ -250,11 +251,12 @@
             <div class="dtoj-dm-section-head">
               <div>
                 <h2 class="dtoj-dm-section-title">✨ 我的炫彩装扮衣橱</h2>
-                <p class="dtoj-dm-section-sub">通过紫钻盲盒与小游戏收集，点击一键穿戴或卸下。</p>
+                <p class="dtoj-dm-section-sub">头像框、个性称号与主页联动壁纸一键切换，个人主页与学习中心实时同步展示。</p>
               </div>
               <div class="dtoj-dm-subtabs" style="margin-bottom:0;gap:8px;flex-wrap:wrap;">
                 <button type="button" class="dtoj-dm-pill-btn is-active js-dm-wardrobe-sub" data-sub="frame">🖼️ 头像框</button>
                 <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-sub" data-sub="title">🏷️ 个性称号</button>
+                <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-sub" data-sub="banner">🎨 主页壁纸</button>
                 <span style="width:1px;height:20px;background:#e2e8f0;align-self:center;margin:0 2px;" aria-hidden="true"></span>
                 <button type="button" class="dtoj-dm-pill-btn is-active js-dm-wardrobe-rarity" data-rarity="ALL">全部</button>
                 <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="SSR">👑 SSR传说</button>
@@ -263,6 +265,16 @@
                 <button type="button" class="dtoj-dm-pill-btn js-dm-wardrobe-rarity" data-rarity="N">N普通</button>
               </div>
             </div>
+            {% if isStaff %}
+            <input type="file" id="dm-banner-file-input" accept="image/webp,image/jpeg,image/png" hidden>
+            <div id="dm-banner-admin-bar" hidden style="display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:11px 14px;margin-bottom:14px;border-radius:12px;background:#f5f3ff;border:1px solid #ddd6fe;">
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;color:#4c1d95;">
+                <span id="dm-banner-admin-count" style="font-weight:800;padding:3px 10px;border-radius:999px;background:#7e22ce;color:#ffffff;">已上传 0 / 17</span>
+                <span>管理员壁纸管理：支持编辑原有/自定义壁纸配置、上传替换图片或隐藏槽位（自动持久化到数据库）</span>
+              </div>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm" id="dm-banner-open-create-btn">＋ 上传新壁纸</button>
+            </div>
+            {% endif %}
             <div class="dtoj-dm-item-grid" id="dm-wardrobe-grid"></div>
           </section>
         </div>
@@ -370,6 +382,102 @@
   </div>
 </div>
 
+{% if isStaff %}
+<!-- 管理员新增 / 编辑壁纸配置弹窗 -->
+<div class="dtoj-dm-modal-backdrop" id="dm-banner-create-modal" role="dialog" aria-modal="true" aria-labelledby="dm-banner-create-title">
+  <div class="dtoj-dm-modal" style="max-width:520px;">
+    <h3 class="dtoj-dm-modal__title" id="dm-banner-create-title">🎨 上传新主页壁纸</h3>
+    <div class="dtoj-dm-modal__body" style="display:flex;flex-direction:column;gap:12px;">
+      <div>
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;">
+          <span id="dm-bc-file-label" style="font-size:12.5px;font-weight:700;color:#334155;">壁纸图片（建议 21:9 宽屏，自动压缩优化）</span>
+          <span id="dm-bc-tone-hint" style="font-size:11.5px;font-weight:700;color:#6d28d9;"></span>
+        </div>
+        <input type="file" id="dm-bc-file" accept="image/webp,image/jpeg,image/png" style="width:100%;font-size:12.5px;">
+        <div id="dm-bc-preview" style="margin-top:8px;height:110px;border-radius:12px;border:1.5px dashed #cbd5e1;background:#f8fafc;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;color:#94a3b8;font-size:12.5px;font-weight:700;">
+          选择图片后在此预览
+        </div>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <label class="dtoj-dm-field">
+          壁纸名称 *
+          <input type="text" id="dm-bc-name" maxlength="28" placeholder="如：落日海风球场" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;">
+        </label>
+        <label class="dtoj-dm-field">
+          风格分类
+          <select id="dm-bc-category" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;background:#fff;">
+            <option value="cute">🐾 可爱风</option>
+            <option value="scifi">🚀 科幻风</option>
+            <option value="nature">🌿 自然风</option>
+            <option value="anime">✨ 二次元</option>
+            <option value="sports">🏀 运动风</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <label class="dtoj-dm-field">
+          稀有度
+          <select id="dm-bc-rarity" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;background:#fff;">
+            <option value="N">N · 普通</option>
+            <option value="R">R · 稀有</option>
+            <option value="SR" selected>SR · 史诗</option>
+            <option value="SSR">SSR · 传说</option>
+          </select>
+        </label>
+        <label class="dtoj-dm-field">
+          文字对比模式
+          <select id="dm-bc-tone" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;background:#fff;">
+            <option value="light">☀️ 浅色底深字</option>
+            <option value="dark">🌙 深色底白字</option>
+          </select>
+        </label>
+      </div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;">
+        <label class="dtoj-dm-field">
+          解锁方式
+          <select id="dm-bc-unlock" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;background:#fff;">
+            <option value="free">所有人免费直装</option>
+            <option value="diamond">紫钻永久解锁</option>
+            <option value="tier">段位免费 / 紫钻提前解锁</option>
+          </select>
+        </label>
+        <label class="dtoj-dm-field" id="dm-bc-price-wrap" style="display:none;">
+          紫钻价格
+          <input type="number" id="dm-bc-price" min="0" max="9999" value="50" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;">
+        </label>
+      </div>
+      <label class="dtoj-dm-field" id="dm-bc-tier-wrap" style="display:none;">
+        免费解锁段位
+        <select id="dm-bc-tier" style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;background:#fff;">
+          <option value="gold">荣耀黄金</option>
+          <option value="platinum">尊贵铂金</option>
+          <option value="diamond" selected>永恒钻石</option>
+          <option value="star">至尊星耀</option>
+          <option value="king">最强王者</option>
+        </select>
+      </label>
+      <label class="dtoj-dm-field">
+        简介（选填）
+        <input type="text" id="dm-bc-desc" maxlength="80" placeholder="一句话介绍这张壁纸的氛围..." style="width:100%;padding:8px 10px;border-radius:9px;border:1px solid #cbd5e1;font-size:13px;">
+      </label>
+      <label id="dm-bc-hidden-wrap" style="display:none;align-items:center;gap:8px;padding:8px 10px;border-radius:9px;background:#f8fafc;border:1px solid #e2e8f0;font-size:12.5px;font-weight:700;color:#475569;cursor:pointer;">
+        <input type="checkbox" id="dm-bc-hidden">
+        <span>隐藏此壁纸（仅管理员可见，学生端与换背景弹窗不展示）</span>
+      </label>
+    </div>
+    <div class="dtoj-dm-modal__actions" style="justify-content:space-between;">
+      <div>
+        <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-bc-reset-default" style="display:none;color:#64748b;">↺ 恢复默认配置</button>
+      </div>
+      <div style="display:flex;gap:8px;">
+        <button type="button" class="dtoj-dm-btn" id="dm-bc-cancel">取消</button>
+        <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple" id="dm-bc-submit">确认上传并发布</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
 <!-- Toast 容器 -->
 <div class="dtoj-dm-toast-wrap" id="dm-toast-wrap" aria-live="polite"></div>
 
@@ -404,6 +512,10 @@
     pathfinderStart: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/pathfinder/start',
     pathfinderFinish: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/pathfinder/finish',
     equip: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/equip',
+    bannerUpload: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/upload',
+    bannerCreate: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/create',
+    bannerUpdate: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/update',
+    bannerDeleteImage: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/banners/delete-image',
     claimMilestone: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-milestone',
     claimCardReward: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/claim-card-reward',
     resetCardCycle: "{{ url('dtoj_diamond') }}".replace(/\/+$/, '') + '/api/reset-card-cycle',
@@ -825,12 +937,14 @@
   function renderWardrobe(s, catalog, tier) {
     var frames = Array.isArray(catalog.frames) ? catalog.frames : [];
     var titles = Array.isArray(catalog.titles) ? catalog.titles : [];
+    var banners = Array.isArray(catalog.banners) ? catalog.banners : [];
     var ownedFrames = frames.filter(function (x) { return x.owned; }).length;
     var ownedTitles = titles.filter(function (x) { return x.owned; }).length;
+    var ownedBanners = banners.filter(function (x) { return x.owned; }).length;
     if ($('#dm-tab-count-collection')) {
       $('#dm-tab-count-collection').textContent = IS_STAFF
-        ? String(frames.length + titles.length)
-        : String(ownedFrames + ownedTitles);
+        ? String(frames.length + titles.length + banners.length)
+        : String(ownedFrames + ownedTitles + ownedBanners);
     }
 
     // 实时穿戴/试戴预览（复用全站 DIAMOND_DECORATION_CSS 类名）
@@ -861,18 +975,33 @@
     if ($('#dm-exit-tryon-btn')) $('#dm-exit-tryon-btn').hidden = !isTrying;
     if ($('#dm-preview-hint')) {
       $('#dm-preview-hint').innerHTML = IS_STAFF
-        ? '教职账号已免解锁全部装扮：可先点击<strong>试戴</strong>预览效果，或直接<strong>保存穿戴</strong>同步展示到首页、个人主页与实力榜！'
-        : '穿戴的炫彩头像框、个性称号与当前段位徽章会在<strong>首页、个人主页与实力榜</strong>实时同步展示！未解锁装扮也支持本页试戴预览。';
+        ? '教职账号已免解锁全部装扮与壁纸：可先点击<strong>试戴</strong>预览效果，或直接<strong>保存穿戴</strong>同步展示到学习中心、个人主页与实力榜！'
+        : '穿戴的炫彩头像框、个性称号与主页联动壁纸会在<strong>学习中心、个人主页与实力榜</strong>实时同步展示！';
+    }
+
+    var adminBar = $('#dm-banner-admin-bar');
+    if (adminBar) {
+      var showAdminBar = Boolean(IS_STAFF && state.wardrobeSub === 'banner');
+      adminBar.hidden = !showAdminBar;
+      adminBar.style.display = showAdminBar ? 'flex' : 'none';
+      if (showAdminBar && $('#dm-banner-admin-count')) {
+        var uploadedBanners = banners.filter(function (b) { return Boolean(b.imageUrl); }).length;
+        var customBanners = banners.filter(function (b) { return Boolean(b.isCustom); }).length;
+        $('#dm-banner-admin-count').textContent = '已上传 ' + uploadedBanners + ' / ' + banners.length + (customBanners > 0 ? ('（含自定义 ' + customBanners + ' 张）') : '');
+      }
     }
 
     var RARITY_ORDER_MAP = { SSR: 4, SR: 3, R: 2, N: 1 };
-    var rawList = state.wardrobeSub === 'title' ? titles : frames;
+    var rawList = state.wardrobeSub === 'title' ? titles : (state.wardrobeSub === 'banner' ? banners : frames);
     var list = rawList.filter(function (it) {
       return state.wardrobeRarity === 'ALL' || it.rarity === state.wardrobeRarity;
     }).slice().sort(function (a, b) {
+      if (state.wardrobeSub === 'banner' && Boolean(a.isCustom) !== Boolean(b.isCustom)) {
+        return a.isCustom ? -1 : 1;
+      }
       return (RARITY_ORDER_MAP[b.rarity] || 0) - (RARITY_ORDER_MAP[a.rarity] || 0);
     });
-    var activeTryId = state.wardrobeSub === 'title' ? state.tryOnTitleId : state.tryOnFrameId;
+    var activeTryId = state.wardrobeSub === 'title' ? state.tryOnTitleId : (state.wardrobeSub === 'frame' ? state.tryOnFrameId : null);
     var grid = $('#dm-wardrobe-grid');
     if (!grid) return;
     if (!list.length) {
@@ -887,16 +1016,51 @@
       var tryingThis = activeTryId === item.id;
       var rarity = item.rarity || 'N';
       var rarityLower = String(rarity).toLowerCase();
-      var artHtml = state.wardrobeSub === 'frame'
-        ? ('<div class="' + escapeHtml(item.cssClass || '') + '" style="width:94px;height:94px;display:flex;align-items:center;justify-content:center;position:relative;">'
+      var artHtml = '';
+      if (state.wardrobeSub === 'frame') {
+        artHtml = '<div class="' + escapeHtml(item.cssClass || '') + '" style="width:94px;height:94px;display:flex;align-items:center;justify-content:center;position:relative;">'
           + '<span style="position:absolute;width:62px;height:62px;border-radius:50%;background:' + (rarity === 'SSR' ? 'radial-gradient(circle,#312e81,#0f172a)' : (rarity === 'SR' ? 'radial-gradient(circle,#f5f3ff,#ddd6fe)' : '#f1f5f9')) + ';border:1px solid rgba(255,255,255,0.22);"></span>'
           + '<span style="position:relative;z-index:2;width:88px;height:88px;display:flex;align-items:center;justify-content:center;">' + (item.svgMarkup || '') + '</span>'
-          + '</div>')
-        : ('<div style="transform:scale(1.16);transform-origin:center;">' + renderTitlePillHtml(item) + '</div>');
+          + '</div>';
+      } else if (state.wardrobeSub === 'banner') {
+        var bHasImg = Boolean(item.imageUrl);
+        var bVis = bHasImg
+          ? ('<img class="dtoj-dm-banner-img" src="' + escapeHtml(item.imageUrl) + '" alt="" loading="lazy">')
+          : '<span style="font-size:12px;font-weight:700;color:#94a3b8;">🖼️ 暂未上传壁纸图</span>';
+        artHtml = '<div style="width:100%;height:76px;border-radius:10px;overflow:hidden;border:1px solid rgba(15,23,42,0.08);position:relative;display:flex;align-items:center;justify-content:center;background:#f8fafc;">' + bVis + '</div>';
+      } else {
+        artHtml = '<div style="transform:scale(1.16);transform-origin:center;">' + renderTitlePillHtml(item) + '</div>';
+      }
 
       var actHtml = '';
       if (!LOGGED_IN) {
         actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">登录后解锁穿戴</button>';
+      } else if (state.wardrobeSub === 'banner') {
+        var equipBannerBtn = '';
+        if (!item.imageUrl) {
+          equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" disabled style="width:100%;">暂未上传图片</button>';
+        } else if (equipped) {
+          equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-equip" data-kind="banner" data-item-id="" style="width:100%;">使用中 · 点击卸下</button>';
+        } else if (canEquip) {
+          equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-equip" data-kind="banner" data-item-id="' + escapeHtml(item.id) + '" style="width:100%;">🎨 立即应用</button>';
+        } else {
+          equipBannerBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-equip" data-kind="banner" data-item-id="' + escapeHtml(item.id) + '" style="width:100%;">💎 ' + (item.price || 0) + ' 钻解锁并应用</button>';
+        }
+        var adminBannerRow = '';
+        if (IS_STAFF) {
+          adminBannerRow = '<div style="display:flex;gap:5px;width:100%;margin-top:6px;">'
+            + '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-banner-edit" data-banner-id="' + escapeHtml(item.id) + '" style="padding:0 9px;background:#f5f3ff;border-color:#c4b5fd;color:#6d28d9;" title="编辑壁纸名称、分类、解锁条件等配置">✏️ 编辑</button>'
+            + '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-banner-upload" data-banner-id="' + escapeHtml(item.id) + '" style="flex:1;background:#eff6ff;border-color:#93c5fd;color:#1d4ed8;">'
+            + (item.imageUrl ? '🔄 换图' : '📤 传图')
+            + '</button>'
+            + (item.isCustom
+              ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-banner-del" data-banner-id="' + escapeHtml(item.id) + '" data-is-custom="1" style="padding:0 9px;background:#fff1f2;border-color:#fecdd3;color:#be123c;" title="删除此自定义壁纸">🗑</button>'
+              : (item.imageUrl
+                ? '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-banner-del" data-banner-id="' + escapeHtml(item.id) + '" data-is-custom="0" style="padding:0 9px;background:#fff1f2;border-color:#fecdd3;color:#be123c;" title="清空已上传图片">🗑</button>'
+                : ''))
+            + '</div>';
+        }
+        actHtml = '<div style="display:flex;flex-direction:column;width:100%;">' + equipBannerBtn + adminBannerRow + '</div>';
       } else if (IS_STAFF) {
         var tryBtn = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-dm-tryon" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="flex:1;">' + (tryingThis ? '取消试戴' : '👀 试戴') + '</button>';
         var equipBtn = equipped
@@ -914,19 +1078,25 @@
         actHtml = '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm js-dm-equip" data-kind="' + state.wardrobeSub + '" data-item-id="' + escapeHtml(item.id) + '" style="width:100%;">✨ 立即穿戴</button>';
       }
 
-      var statusTag = equipped
-        ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#fde047' : 'var(--dm-purple)') + ';">穿戴中</span>'
-        : (tryingThis
-          ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#f5d0fe' : '#7e22ce') + ';">试戴中</span>'
-          : (owned
-            ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#6ee7b7' : '#059669') + ';">已拥有</span>'
-            : (IS_STAFF
-              ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#7c3aed') + ';">教研全开放</span>'
-              : '<span style="font-size:11px;color:' + (rarity === 'SSR' ? 'rgba(255,255,255,0.68)' : '#94a3b8') + ';">未解锁</span>')));
+      var statusTag = item.hidden
+        ? '<span style="font-size:11px;font-weight:800;padding:1px 6px;border-radius:999px;background:rgba(15,23,42,0.55);color:#cbd5e1;">已隐藏</span>'
+        : (equipped
+          ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#fde047' : 'var(--dm-purple)') + ';">穿戴中</span>'
+          : (tryingThis
+            ? '<span style="font-size:11px;font-weight:800;color:' + (rarity === 'SSR' ? '#f5d0fe' : '#7e22ce') + ';">试戴中</span>'
+            : (owned
+              ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#6ee7b7' : '#059669') + ';">已拥有</span>'
+              : (IS_STAFF
+                ? '<span style="font-size:11px;font-weight:700;color:' + (rarity === 'SSR' ? '#fde047' : '#7c3aed') + ';">教研全开放</span>'
+                : '<span style="font-size:11px;color:' + (rarity === 'SSR' ? 'rgba(255,255,255,0.68)' : '#94a3b8') + ';">未解锁</span>'))));
 
-      return '<article class="dtoj-dm-item-card dtoj-dm-item-card--' + escapeHtml(rarityLower) + ((equipped || tryingThis) ? ' is-equipped' : '') + (canEquip ? '' : ' is-locked') + '">'
+      var pillLabel = state.wardrobeSub === 'banner'
+        ? ((item.isCustom ? '自定义 · ' : '') + (item.categoryLabel ? (item.categoryLabel + ' · ') : '') + rarity)
+        : (rarity + (rarity === 'SSR' ? ' · 传说动态' : (item.animated ? ' · 史诗动态' : '')));
+
+      return '<article class="dtoj-dm-item-card dtoj-dm-item-card--' + escapeHtml(rarityLower) + ((equipped || tryingThis) ? ' is-equipped' : '') + (canEquip ? '' : ' is-locked') + '"' + (item.hidden ? ' style="opacity:0.68;"' : '') + '>'
         + '<div class="dtoj-dm-item-card__head">'
-        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(rarity) + (rarity === 'SSR' ? ' · 传说动态' : (item.animated ? ' · 史诗动态' : '')) + '</span>'
+        + '<span class="dtoj-dm-rarity-pill dtoj-dm-rarity-pill--' + escapeHtml(rarity) + '">' + escapeHtml(pillLabel) + '</span>'
         + statusTag
         + '</div>'
         + '<div class="dtoj-dm-item-card__art">' + artHtml + '</div>'
@@ -1704,7 +1874,264 @@
     renderWardrobe(s, state.data.catalog || {}, tier);
   }
 
+  var bannerUploadTargetId = '';
+  var pendingCustomBannerDataUrl = '';
+
+  function prepareBannerImage(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onerror = function () { reject(new Error('图片读取失败')); };
+      reader.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('不支持的图片文件')); };
+        img.onload = function () {
+          try {
+            var maxW = 1600;
+            var w = img.naturalWidth || img.width;
+            var h = img.naturalHeight || img.height;
+            if (w > maxW) {
+              h = Math.round(h * (maxW / w));
+              w = maxW;
+            }
+            var canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            var ctx = canvas.getContext('2d');
+            ctx.drawImage(img, 0, 0, w, h);
+            var suggestedTone = 'light';
+            try {
+              var sampleW = Math.max(1, Math.floor(w * 0.35));
+              var pixels = ctx.getImageData(0, 0, sampleW, h).data;
+              var sum = 0;
+              var cnt = 0;
+              for (var i = 0; i < pixels.length; i += 16) {
+                sum += 0.299 * pixels[i] + 0.587 * pixels[i + 1] + 0.114 * pixels[i + 2];
+                cnt += 1;
+              }
+              if (cnt > 0 && (sum / cnt) < 148) suggestedTone = 'dark';
+            } catch (e) {}
+            var out = canvas.toDataURL('image/webp', 0.88);
+            if (!out || out.indexOf('data:image/webp') !== 0) {
+              out = canvas.toDataURL('image/jpeg', 0.88);
+            }
+            resolve({ dataUrl: out, suggestedTone: suggestedTone });
+          } catch (e) {
+            resolve({ dataUrl: String(reader.result || ''), suggestedTone: 'light' });
+          }
+        };
+        img.src = String(reader.result || '');
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  var bannerFileInput = $('#dm-banner-file-input');
+  if (bannerFileInput) {
+    bannerFileInput.addEventListener('change', function () {
+      var file = bannerFileInput.files && bannerFileInput.files[0];
+      if (!file || !bannerUploadTargetId) return;
+      var targetId = bannerUploadTargetId;
+      showToast('正在压缩并上传壁纸图片...', 'purple');
+      prepareBannerImage(file)
+        .then(function (res) {
+          return apiPost(URLS.bannerUpload, { bannerId: targetId, dataUrl: res.dataUrl });
+        })
+        .then(function () {
+          showToast('🎉 壁纸图片已上传并持久化到数据库！', 'ok');
+          refreshSummary(false);
+        })
+        .catch(function (err) {
+          showToast(err.message || '上传失败，请稍后重试', 'err');
+        })
+        .finally(function () {
+          bannerFileInput.value = '';
+          bannerUploadTargetId = '';
+        });
+    });
+  }
+
+  var bcModal = $('#dm-banner-create-modal');
+  var bcOpenBtn = $('#dm-banner-open-create-btn');
+  var bcFile = $('#dm-bc-file');
+  var bcFileLabel = $('#dm-bc-file-label');
+  var bcPreview = $('#dm-bc-preview');
+  var bcToneHint = $('#dm-bc-tone-hint');
+  var bcUnlock = $('#dm-bc-unlock');
+  var bcPriceWrap = $('#dm-bc-price-wrap');
+  var bcTierWrap = $('#dm-bc-tier-wrap');
+  var bcHiddenWrap = $('#dm-bc-hidden-wrap');
+  var bcHidden = $('#dm-bc-hidden');
+  var bcResetBtn = $('#dm-bc-reset-default');
+  var editingBannerId = '';
+
+  function syncCreateBannerUnlockFields() {
+    if (!bcUnlock) return;
+    var v = bcUnlock.value;
+    if (bcPriceWrap) bcPriceWrap.style.display = v === 'free' ? 'none' : '';
+    if (bcTierWrap) bcTierWrap.style.display = v === 'tier' ? '' : 'none';
+  }
+  if (bcUnlock) bcUnlock.addEventListener('change', syncCreateBannerUnlockFields);
+
+  function openBannerModal(banner) {
+    if (!bcModal) return;
+    pendingCustomBannerDataUrl = '';
+    if (bcFile) bcFile.value = '';
+    if (bcToneHint) bcToneHint.textContent = '';
+    if (banner) {
+      editingBannerId = banner.id;
+      if ($('#dm-banner-create-title')) $('#dm-banner-create-title').textContent = '✏️ 编辑壁纸配置（' + (banner.isCustom ? '自定义' : '内置槽位') + '）';
+      if (bcFileLabel) bcFileLabel.textContent = '替换壁纸图片（选填，留空则保留当前图片）';
+      if (bcPreview) {
+        bcPreview.innerHTML = banner.imageUrl
+          ? '<img src="' + escapeHtml(banner.imageUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;object-position:82% center;">'
+          : '当前暂未上传图片（可在此选择上传）';
+      }
+      if ($('#dm-bc-name')) $('#dm-bc-name').value = banner.name || '';
+      if ($('#dm-bc-category')) $('#dm-bc-category').value = banner.category || 'cute';
+      if ($('#dm-bc-rarity')) $('#dm-bc-rarity').value = banner.rarity || 'SR';
+      if ($('#dm-bc-tone')) $('#dm-bc-tone').value = banner.tone || 'light';
+      if (bcUnlock) bcUnlock.value = banner.unlockType || 'free';
+      if ($('#dm-bc-price')) $('#dm-bc-price').value = String(banner.price || 0);
+      if ($('#dm-bc-tier')) $('#dm-bc-tier').value = banner.minTier || 'diamond';
+      if ($('#dm-bc-desc')) $('#dm-bc-desc').value = banner.description || '';
+      if (bcHiddenWrap) bcHiddenWrap.style.display = 'flex';
+      if (bcHidden) bcHidden.checked = Boolean(banner.hidden);
+      if (bcResetBtn) bcResetBtn.style.display = banner.isCustom ? 'none' : '';
+      if ($('#dm-bc-submit')) $('#dm-bc-submit').textContent = '保存配置修改';
+    } else {
+      editingBannerId = '';
+      if ($('#dm-banner-create-title')) $('#dm-banner-create-title').textContent = '🎨 上传新主页壁纸';
+      if (bcFileLabel) bcFileLabel.textContent = '壁纸图片（建议 21:9 宽屏，自动压缩优化）';
+      if (bcPreview) bcPreview.innerHTML = '选择图片后在此预览';
+      if ($('#dm-bc-name')) $('#dm-bc-name').value = '';
+      if ($('#dm-bc-category')) $('#dm-bc-category').value = 'cute';
+      if ($('#dm-bc-rarity')) $('#dm-bc-rarity').value = 'SR';
+      if ($('#dm-bc-tone')) $('#dm-bc-tone').value = 'light';
+      if (bcUnlock) bcUnlock.value = 'free';
+      if ($('#dm-bc-price')) $('#dm-bc-price').value = '50';
+      if ($('#dm-bc-tier')) $('#dm-bc-tier').value = 'diamond';
+      if ($('#dm-bc-desc')) $('#dm-bc-desc').value = '';
+      if (bcHiddenWrap) bcHiddenWrap.style.display = 'none';
+      if (bcHidden) bcHidden.checked = false;
+      if (bcResetBtn) bcResetBtn.style.display = 'none';
+      if ($('#dm-bc-submit')) $('#dm-bc-submit').textContent = '确认上传并发布';
+    }
+    syncCreateBannerUnlockFields();
+    bcModal.classList.add('is-open');
+  }
+
+  if (bcOpenBtn && bcModal) {
+    bcOpenBtn.addEventListener('click', function () { openBannerModal(null); });
+  }
+  if (bcFile) {
+    bcFile.addEventListener('change', function () {
+      var file = bcFile.files && bcFile.files[0];
+      if (!file) return;
+      prepareBannerImage(file).then(function (res) {
+        pendingCustomBannerDataUrl = res.dataUrl;
+        if (bcPreview) {
+          bcPreview.innerHTML = '<img src="' + escapeHtml(res.dataUrl) + '" alt="" style="width:100%;height:100%;object-fit:cover;object-position:82% center;">';
+        }
+        if ($('#dm-bc-tone')) $('#dm-bc-tone').value = res.suggestedTone;
+        if (bcToneHint) {
+          bcToneHint.textContent = res.suggestedTone === 'dark' ? '✨ 自动识别：深色底白字' : '✨ 自动识别：浅色底深字';
+        }
+      }).catch(function (err) {
+        showToast(err.message || '图片预览失败', 'err');
+      });
+    });
+  }
+  if ($('#dm-bc-cancel') && bcModal) {
+    $('#dm-bc-cancel').addEventListener('click', function () { bcModal.classList.remove('is-open'); });
+  }
+  if (bcModal) {
+    bcModal.addEventListener('click', function (e) { if (e.target === bcModal) bcModal.classList.remove('is-open'); });
+  }
+  if (bcResetBtn && bcModal) {
+    bcResetBtn.addEventListener('click', function () {
+      if (!editingBannerId) return;
+      if (!window.confirm('确认将此内置壁纸的名称、分类、稀有度与解锁条件恢复为系统默认配置？（已上传的图片会保留）')) return;
+      bcResetBtn.disabled = true;
+      apiPost(URLS.bannerUpdate, { bannerId: editingBannerId, resetDefault: true }).then(function () {
+        bcModal.classList.remove('is-open');
+        showToast('✓ 已恢复系统默认配置', 'ok');
+        refreshSummary(false);
+      }).catch(function (err) {
+        showToast(err.message || '恢复默认失败', 'err');
+      }).finally(function () {
+        bcResetBtn.disabled = false;
+      });
+    });
+  }
+  if ($('#dm-bc-submit') && bcModal) {
+    $('#dm-bc-submit').addEventListener('click', function () {
+      var name = ($('#dm-bc-name') ? $('#dm-bc-name').value : '').trim();
+      var isEdit = Boolean(editingBannerId);
+      if (!isEdit && !pendingCustomBannerDataUrl) { showToast('请先选择一张壁纸图片', 'err'); return; }
+      if (!name) { showToast('请填写壁纸名称', 'err'); return; }
+      var submitBtn = $('#dm-bc-submit');
+      submitBtn.disabled = true;
+      var payload = {
+        name: name,
+        category: $('#dm-bc-category') ? $('#dm-bc-category').value : 'cute',
+        rarity: $('#dm-bc-rarity') ? $('#dm-bc-rarity').value : 'SR',
+        tone: $('#dm-bc-tone') ? $('#dm-bc-tone').value : 'light',
+        unlockType: bcUnlock ? bcUnlock.value : 'free',
+        price: Number($('#dm-bc-price') ? $('#dm-bc-price').value : 0),
+        minTier: $('#dm-bc-tier') ? $('#dm-bc-tier').value : 'diamond',
+        description: ($('#dm-bc-desc') ? $('#dm-bc-desc').value : '').trim(),
+        dataUrl: pendingCustomBannerDataUrl,
+      };
+      if (isEdit) {
+        payload.bannerId = editingBannerId;
+        payload.hidden = Boolean(bcHidden && bcHidden.checked);
+      }
+      apiPost(isEdit ? URLS.bannerUpdate : URLS.bannerCreate, payload).then(function () {
+        bcModal.classList.remove('is-open');
+        showToast(isEdit ? ('🎉 壁纸「' + name + '」配置已保存！') : ('🎉 新壁纸「' + name + '」已上传发布并持久化！'), 'ok');
+        refreshSummary(false);
+      }).catch(function (err) {
+        showToast(err.message || '保存失败，请稍后重试', 'err');
+      }).finally(function () {
+        submitBtn.disabled = false;
+      });
+    });
+  }
+
   $('#dm-wardrobe-grid').addEventListener('click', function (e) {
+    var editBannerBtn = e.target.closest('.js-dm-banner-edit');
+    if (editBannerBtn) {
+      var editId = editBannerBtn.getAttribute('data-banner-id') || '';
+      var allB = (state.data && state.data.catalog && state.data.catalog.banners) || [];
+      var found = allB.find(function (b) { return b.id === editId; });
+      if (found) openBannerModal(found);
+      return;
+    }
+    var uploadBannerBtn = e.target.closest('.js-dm-banner-upload');
+    if (uploadBannerBtn && bannerFileInput) {
+      bannerUploadTargetId = uploadBannerBtn.getAttribute('data-banner-id') || '';
+      bannerFileInput.value = '';
+      bannerFileInput.click();
+      return;
+    }
+    var delBannerBtn = e.target.closest('.js-dm-banner-del');
+    if (delBannerBtn) {
+      var bid = delBannerBtn.getAttribute('data-banner-id') || '';
+      var isCustom = delBannerBtn.getAttribute('data-is-custom') === '1';
+      var tip = isCustom ? '确认永久删除这张自定义壁纸？' : '确认清空这张内置壁纸的图片？（清空后可随时重新上传）';
+      if (!window.confirm(tip)) return;
+      delBannerBtn.disabled = true;
+      apiPost(URLS.bannerDeleteImage, { bannerId: bid, deleteBanner: isCustom })
+        .then(function () {
+          showToast(isCustom ? '✓ 已删除自定义壁纸' : '✓ 已清空壁纸图片', 'ok');
+          refreshSummary(false);
+        })
+        .catch(function (err) {
+          showToast(err.message || '操作失败', 'err');
+          delBannerBtn.disabled = false;
+        });
+      return;
+    }
     var tryBtn = e.target.closest('.js-dm-tryon');
     if (tryBtn) {
       var kind = tryBtn.getAttribute('data-kind');
@@ -1734,6 +2161,7 @@
   }
   if ($('#dm-unequip-frame-btn')) $('#dm-unequip-frame-btn').addEventListener('click', function () { doEquip('frame', ''); });
   if ($('#dm-unequip-title-btn')) $('#dm-unequip-title-btn').addEventListener('click', function () { doEquip('title', ''); });
+  if ($('#dm-unequip-banner-btn')) $('#dm-unequip-banner-btn').addEventListener('click', function () { doEquip('banner', ''); });
 
   // 闪卡筛选
   $$('.js-dm-card-filter').forEach(function (btn) {

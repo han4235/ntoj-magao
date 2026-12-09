@@ -1,4 +1,6 @@
 import { randomInt } from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import {
     db,
     DomainModel,
@@ -12,13 +14,18 @@ import {
 import { defaultTeacherDomainRole } from 'hydrooj/src/model/user';
 import { canManageGroups, manageableGroups, managesAllGroups } from 'dtoj-ui';
 import {
+    BANNER_CATEGORIES,
     DIAMOND_ALL_ITEMS,
+    DIAMOND_BANNERS,
     DIAMOND_CARDS,
     DIAMOND_FRAMES,
     DIAMOND_TITLES,
+    getBannerById,
     getCatalogItemById,
     getFrameById,
     getTitleById,
+    type BannerCategory,
+    type DiamondBannerItem,
     type DiamondCardItem,
     type DiamondCatalogItem,
     type DiamondFrameItem,
@@ -81,6 +88,7 @@ export const DIAMOND_INVENTORY_COLL = 'dtoj_diamond_inventory';
 export const DIAMOND_VOUCHERS_COLL = 'dtoj_diamond_vouchers';
 export const DIAMOND_GAME_SESSIONS_COLL = 'dtoj_diamond_game_sessions';
 export const DIAMOND_CONFIG_COLL = 'dtoj_diamond_config';
+export const DIAMOND_CUSTOM_BANNERS_COLL = 'dtoj_diamond_custom_banners';
 
 const DIAMOND_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN
     | PERM.PERM_MANAGE_GROUP
@@ -101,7 +109,8 @@ export type DiamondLedgerKind =
     | 'weekly_streak'
     | 'weekly_quest'
     | 'daily_checkin'
-    | 'daily_checkin_fortune_bonus';
+    | 'daily_checkin_fortune_bonus'
+    | 'banner_unlock';
 
 export type UserVoucherStatus = 'owned' | 'pending' | 'fulfilled' | 'rejected';
 
@@ -131,6 +140,7 @@ export interface DiamondAccountDoc {
     boxSsrPityCounter?: number;
     equippedFrameId: string;
     equippedTitleId: string;
+    equippedBannerId?: string;
     dailyPlayDate: string;
     dailyPlayCount: number;
     seasonHistory: SeasonHistoryEntry[];
@@ -253,6 +263,33 @@ export interface DiamondConfigDoc {
     updatedAt: Date;
 }
 
+export interface DiamondCustomBannerDoc {
+    _id: string;
+    domainId: string;
+    bannerId: string;
+    isCustom: boolean;
+    name?: string;
+    category?: BannerCategory;
+    categoryLabel?: string;
+    rarity?: ItemRarity;
+    description?: string;
+    unlockType?: 'free' | 'diamond' | 'tier';
+    price?: number;
+    minTier?: DiamondTierId;
+    minTierLabel?: string;
+    accentColor?: string;
+    animated?: boolean;
+    tone?: 'light' | 'dark';
+    hidden?: boolean;
+    hasImage?: boolean;
+    imageCleared?: boolean;
+    imageDataUrl?: string;
+    imageMime?: string;
+    imageExt?: string;
+    createdAt?: Date;
+    updatedAt: Date;
+}
+
 declare module 'hydrooj' {
     interface Collections {
         dtoj_diamond_account: DiamondAccountDoc;
@@ -262,6 +299,7 @@ declare module 'hydrooj' {
         dtoj_diamond_vouchers: DiamondUserVoucherDoc;
         dtoj_diamond_game_sessions: DiamondGameSessionDoc;
         dtoj_diamond_config: DiamondConfigDoc;
+        dtoj_diamond_custom_banners: DiamondCustomBannerDoc;
     }
 }
 
@@ -282,6 +320,7 @@ export async function ensureDiamondIndexes(): Promise<void> {
             db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, status: 1, createdAt: -1 }),
             db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ domainId: 1, uid: 1, gameId: 1, status: 1 }),
             db.collection(DIAMOND_GAME_SESSIONS_COLL).createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+            db.collection(DIAMOND_CUSTOM_BANNERS_COLL).createIndex({ domainId: 1, updatedAt: -1 }),
         ]).then(() => migrateLegacyDiamondConfigs()).catch((err) => {
             indexesPromise = null;
             throw err;
@@ -718,6 +757,7 @@ export async function getOrCreateAccount(
         boxPityCounter: 0,
         equippedFrameId: '',
         equippedTitleId: '',
+        equippedBannerId: '',
         dailyPlayDate: today,
         dailyPlayCount: 0,
         seasonHistory: [],
@@ -1158,6 +1198,773 @@ export async function equipUserCosmetic(
         equippedTitleId,
         frame: getFrameById(equippedFrameId),
         title: getTitleById(equippedTitleId),
+    };
+}
+
+export const BANNER_ASSETS_DIRS = [
+    path.resolve(__dirname, '..', 'dtoj-home', 'assets', 'banners'),
+    path.join(__dirname, 'assets', 'banners'),
+];
+export const BANNER_ASSETS_DIR = BANNER_ASSETS_DIRS[0];
+const BANNER_IMG_EXTS = ['.webp', '.jpg', '.jpeg', '.png'];
+const BANNER_MIME_BY_EXT: Record<string, string> = {
+    '.webp': 'image/webp',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+};
+const BANNER_MAX_BYTES = 6 * 1024 * 1024;
+let bannerFileCache: { expiresAt: number; map: Map<string, { file: string; mtimeMs: number }> } = {
+    expiresAt: 0,
+    map: new Map(),
+};
+
+export function invalidateBannerFileCache(): void {
+    bannerFileCache = { expiresAt: 0, map: new Map() };
+}
+
+function bannerDocId(domainId: string, bannerId: string): string {
+    return `${domainId}:${bannerId}`;
+}
+
+function getLocalBannerFileMap(): Map<string, { file: string; mtimeMs: number }> {
+    const now = Date.now();
+    if (bannerFileCache.expiresAt > now) return bannerFileCache.map;
+    const map = new Map<string, { file: string; mtimeMs: number }>();
+    for (const dir of BANNER_ASSETS_DIRS) {
+        try {
+            if (!fs.existsSync(dir)) continue;
+            const files = fs.readdirSync(dir);
+            for (const ext of BANNER_IMG_EXTS) {
+                for (const file of files) {
+                    if (!file.toLowerCase().endsWith(ext)) continue;
+                    const base = file.slice(0, -ext.length);
+                    if (map.has(base)) continue;
+                    let mtimeMs = 0;
+                    try { mtimeMs = fs.statSync(path.join(dir, file)).mtimeMs; } catch { /* ignore */ }
+                    map.set(base, { file, mtimeMs });
+                }
+            }
+        } catch {
+            // 本地插画目录读取失败时优雅回退
+        }
+    }
+    bannerFileCache = { expiresAt: now + 3_000, map };
+    return map;
+}
+
+export function resolveBannerAssetFilePath(filename: string): string | null {
+    const clean = String(filename || '').trim();
+    if (!/^[a-z0-9_-]+\.(?:webp|jpg|jpeg|png)$/i.test(clean)) return null;
+    for (const dir of BANNER_ASSETS_DIRS) {
+        const fullPath = path.join(dir, clean);
+        if (fullPath.startsWith(dir) && fs.existsSync(fullPath)) {
+            return fullPath;
+        }
+    }
+    return null;
+}
+
+function parseBannerDataUrl(dataUrl: string): { ext: string; mime: string; buf: Buffer; normalizedDataUrl: string } {
+    const trimmed = String(dataUrl || '').trim();
+    const match = /^data:image\/(webp|jpeg|jpg|png);base64,([A-Za-z0-9+/=\s]+)$/i.exec(trimmed);
+    if (!match) throw new Error('invalid_image_format');
+    const rawType = match[1].toLowerCase();
+    const ext = rawType === 'jpeg' || rawType === 'jpg' ? '.jpg' : (rawType === 'png' ? '.png' : '.webp');
+    const mime = BANNER_MIME_BY_EXT[ext] || 'image/webp';
+    const cleanB64 = match[2].replace(/\s+/g, '');
+    const buf = Buffer.from(cleanB64, 'base64');
+    if (!buf.length || buf.length > BANNER_MAX_BYTES) throw new Error('image_too_large');
+    return { ext, mime, buf, normalizedDataUrl: `data:${mime};base64,${cleanB64}` };
+}
+
+function buildBannerAssetUrl(domainId: string, filename: string, versionMs?: number): string {
+    const prefix = domainId && domainId !== 'system' ? `/d/${encodeURIComponent(domainId)}` : '';
+    const ver = versionMs ? `?v=${Math.floor(versionMs)}` : '';
+    return `${prefix}/diamond/banner-asset/${encodeURIComponent(filename)}${ver}`;
+}
+
+async function loadDomainBannerMetaDocs(domainId: string): Promise<Map<string, DiamondCustomBannerDoc>> {
+    await ensureDiamondIndexes();
+    const docs = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL)
+        .find({ domainId })
+        .project<DiamondCustomBannerDoc>({ imageDataUrl: 0 })
+        .toArray();
+    return new Map(docs.map((d) => [d.bannerId, d]));
+}
+
+function customDocToBannerItem(
+    domainId: string,
+    doc: DiamondCustomBannerDoc,
+    fileMap: Map<string, { file: string; mtimeMs: number }>,
+): DiamondBannerItem & { isCustom: boolean; hidden: boolean } {
+    const cat = BANNER_CATEGORIES.find((c) => c.id === doc.category) || BANNER_CATEGORIES[0];
+    const rarity: ItemRarity = (doc.rarity === 'N' || doc.rarity === 'R' || doc.rarity === 'SR' || doc.rarity === 'SSR')
+        ? doc.rarity
+        : 'SR';
+    const unlockType: 'free' | 'diamond' | 'tier' = (doc.unlockType === 'diamond' || doc.unlockType === 'tier')
+        ? doc.unlockType
+        : 'free';
+    const minTier = unlockType === 'tier' && doc.minTier ? doc.minTier : undefined;
+    const minTierLabel = minTier ? (doc.minTierLabel || getTierDef(minTier).name) : undefined;
+    const verMs = doc.updatedAt ? new Date(doc.updatedAt).getTime() : 0;
+    let imageUrl = '';
+    if (doc.hasImage && doc.imageExt) {
+        imageUrl = buildBannerAssetUrl(domainId, `${doc.bannerId}${doc.imageExt}`, verMs);
+    } else if (!doc.imageCleared) {
+        const local = fileMap.get(doc.bannerId);
+        if (local) imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
+    }
+    return {
+        id: doc.bannerId,
+        kind: 'banner',
+        category: cat.id,
+        categoryLabel: doc.categoryLabel || cat.label,
+        name: doc.name || '自定义壁纸',
+        rarity,
+        description: doc.description || '管理员上传的自定义主页壁纸。',
+        unlockType,
+        price: unlockType === 'free' ? 0 : Math.max(0, Math.floor(Number(doc.price) || 0)),
+        ...(minTier ? { minTier, minTierLabel } : {}),
+        accentColor: doc.accentColor || '#7c3aed',
+        animated: Boolean(doc.animated),
+        tone: doc.tone === 'dark' ? 'dark' : 'light',
+        cssClass: '',
+        imageUrl: imageUrl || undefined,
+        svgMarkup: '',
+        isCustom: true,
+        hidden: Boolean(doc.hidden),
+    };
+}
+
+function applyBannerMeta(
+    domainId: string,
+    raw: DiamondBannerItem,
+    meta: DiamondCustomBannerDoc | undefined,
+    fileMap: Map<string, { file: string; mtimeMs: number }>,
+): DiamondBannerItem & { isCustom: boolean; hidden: boolean } {
+    let imageUrl = '';
+    if (meta?.hasImage && meta.imageExt) {
+        const verMs = meta.updatedAt ? new Date(meta.updatedAt).getTime() : 0;
+        imageUrl = buildBannerAssetUrl(domainId, `${raw.id}${meta.imageExt}`, verMs);
+    } else if (!meta?.imageCleared) {
+        const local = fileMap.get(raw.id);
+        if (local) imageUrl = buildBannerAssetUrl(domainId, local.file, local.mtimeMs);
+    }
+    const cat = meta?.category ? (BANNER_CATEGORIES.find((c) => c.id === meta.category) || null) : null;
+    const rarity: ItemRarity = (meta?.rarity === 'N' || meta?.rarity === 'R' || meta?.rarity === 'SR' || meta?.rarity === 'SSR')
+        ? meta.rarity
+        : raw.rarity;
+    const unlockType: 'free' | 'diamond' | 'tier' = (meta?.unlockType === 'free' || meta?.unlockType === 'diamond' || meta?.unlockType === 'tier')
+        ? meta.unlockType
+        : raw.unlockType;
+    const price = unlockType === 'free'
+        ? 0
+        : (typeof meta?.price === 'number' ? Math.max(0, Math.floor(meta.price)) : raw.price);
+    const minTier = unlockType === 'tier'
+        ? (meta?.minTier || raw.minTier || 'diamond')
+        : undefined;
+    const minTierLabel = minTier
+        ? (meta?.minTier ? (meta.minTierLabel || getTierDef(minTier).name) : (raw.minTierLabel || getTierDef(minTier).name))
+        : undefined;
+    const merged: DiamondBannerItem & { isCustom: boolean; hidden: boolean } = {
+        ...raw,
+        name: meta?.name || raw.name,
+        category: cat ? cat.id : raw.category,
+        categoryLabel: cat ? (meta?.categoryLabel || cat.label) : raw.categoryLabel,
+        rarity,
+        description: typeof meta?.description === 'string' ? meta.description : raw.description,
+        unlockType,
+        price,
+        animated: typeof meta?.animated === 'boolean' ? meta.animated : raw.animated,
+        tone: (meta?.tone === 'light' || meta?.tone === 'dark') ? meta.tone : raw.tone,
+        imageUrl: imageUrl || undefined,
+        isCustom: false,
+        hidden: Boolean(meta?.hidden),
+    };
+    if (minTier) {
+        merged.minTier = minTier;
+        merged.minTierLabel = minTierLabel;
+    } else {
+        delete merged.minTier;
+        delete merged.minTierLabel;
+    }
+    return merged;
+}
+
+export async function readBannerAssetBuffer(
+    domainId: string,
+    filename: string,
+): Promise<{ buf: Buffer; mime: string } | null> {
+    const clean = String(filename || '').trim();
+    const match = /^([a-z0-9_-]+)(\.(?:webp|jpg|jpeg|png))$/i.exec(clean);
+    if (!match) return null;
+    const bannerId = match[1];
+    const ext = match[2].toLowerCase();
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
+        { _id: bannerDocId(domainId, bannerId) },
+        { projection: { imageDataUrl: 1, imageMime: 1, hasImage: 1 } },
+    );
+    if (doc?.hasImage && doc.imageDataUrl) {
+        try {
+            const parsed = parseBannerDataUrl(doc.imageDataUrl);
+            return { buf: parsed.buf, mime: doc.imageMime || parsed.mime };
+        } catch {
+            // 数据损坏时回退磁盘
+        }
+    }
+    const filePath = resolveBannerAssetFilePath(clean);
+    if (!filePath) return null;
+    try {
+        return {
+            buf: fs.readFileSync(filePath),
+            mime: BANNER_MIME_BY_EXT[ext] || 'application/octet-stream',
+        };
+    } catch {
+        return null;
+    }
+}
+
+export async function listAllBannersForDomain(
+    domainId: string,
+    includeHidden = false,
+): Promise<Array<DiamondBannerItem & { isCustom: boolean; hidden: boolean }>> {
+    const metaMap = await loadDomainBannerMetaDocs(domainId);
+    const fileMap = getLocalBannerFileMap();
+    const builtIns = DIAMOND_BANNERS.map((raw) => applyBannerMeta(domainId, raw, metaMap.get(raw.id), fileMap));
+    const customs = [...metaMap.values()]
+        .filter((d) => d.isCustom)
+        .sort((a, b) => new Date(b.createdAt || b.updatedAt).getTime() - new Date(a.createdAt || a.updatedAt).getTime())
+        .map((d) => customDocToBannerItem(domainId, d, fileMap));
+    const all = [...customs, ...builtIns];
+    return includeHidden ? all : all.filter((b) => !b.hidden);
+}
+
+export async function getBannerByIdForDomain(
+    domainId: string,
+    bannerId: string | null | undefined,
+    requireImage = false,
+): Promise<(DiamondBannerItem & { isCustom: boolean }) | null> {
+    const clean = String(bannerId || '').trim();
+    if (!clean) return null;
+    const fileMap = getLocalBannerFileMap();
+    const builtIn = getBannerById(clean);
+    if (builtIn) {
+        await ensureDiamondIndexes();
+        const meta = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
+            { _id: bannerDocId(domainId, builtIn.id) },
+            { projection: { imageDataUrl: 0 } },
+        );
+        const resolved = applyBannerMeta(domainId, builtIn, meta || undefined, fileMap);
+        return requireImage && !resolved.imageUrl ? null : resolved;
+    }
+    await ensureDiamondIndexes();
+    const customDoc = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
+        { _id: bannerDocId(domainId, clean), isCustom: true },
+        { projection: { imageDataUrl: 0 } },
+    );
+    if (!customDoc) return null;
+    const resolved = customDocToBannerItem(domainId, customDoc, fileMap);
+    return requireImage && !resolved.imageUrl ? null : resolved;
+}
+
+function writeLocalBannerDiskCopy(bannerId: string, ext: string, buf: Buffer): void {
+    try {
+        fs.mkdirSync(BANNER_ASSETS_DIR, { recursive: true });
+        for (const dir of BANNER_ASSETS_DIRS) {
+            for (const oldExt of BANNER_IMG_EXTS) {
+                const oldPath = path.join(dir, `${bannerId}${oldExt}`);
+                if (oldPath.startsWith(dir) && fs.existsSync(oldPath)) {
+                    try { fs.unlinkSync(oldPath); } catch { /* ignore */ }
+                }
+            }
+        }
+        fs.writeFileSync(path.join(BANNER_ASSETS_DIR, `${bannerId}${ext}`), buf);
+    } catch {
+        // 容器文件系统只读时以 MongoDB 持久化为准
+    }
+    invalidateBannerFileCache();
+}
+
+function unlinkLocalBannerDiskCopy(bannerId: string): number {
+    let deleted = 0;
+    for (const dir of BANNER_ASSETS_DIRS) {
+        for (const ext of BANNER_IMG_EXTS) {
+            const filePath = path.join(dir, `${bannerId}${ext}`);
+            if (filePath.startsWith(dir) && fs.existsSync(filePath)) {
+                try {
+                    fs.unlinkSync(filePath);
+                    deleted += 1;
+                } catch { /* ignore */ }
+            }
+        }
+    }
+    invalidateBannerFileCache();
+    return deleted;
+}
+
+export async function saveLocalBannerImage(
+    domainId: string,
+    bannerId: string,
+    dataUrl: string,
+): Promise<DiamondBannerItem & { isCustom: boolean }> {
+    await ensureDiamondIndexes();
+    const builtIn = getBannerById(bannerId);
+    const targetId = builtIn ? builtIn.id : String(bannerId || '').trim();
+    if (!builtIn) {
+        const existingCustom = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
+            { _id: bannerDocId(domainId, targetId), isCustom: true },
+            { projection: { _id: 1 } },
+        );
+        if (!existingCustom) throw new Error('invalid_banner');
+    }
+    const parsed = parseBannerDataUrl(dataUrl);
+    const now = new Date();
+    await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
+        { _id: bannerDocId(domainId, targetId) },
+        {
+            $set: {
+                domainId,
+                bannerId: targetId,
+                hasImage: true,
+                imageCleared: false,
+                imageDataUrl: parsed.normalizedDataUrl,
+                imageMime: parsed.mime,
+                imageExt: parsed.ext,
+                updatedAt: now,
+            },
+            $setOnInsert: {
+                isCustom: false,
+                createdAt: now,
+            },
+        },
+        { upsert: true },
+    );
+    writeLocalBannerDiskCopy(targetId, parsed.ext, parsed.buf);
+    const resolved = await getBannerByIdForDomain(domainId, targetId, false);
+    if (!resolved) throw new Error('invalid_banner');
+    return resolved;
+}
+
+export interface CreateCustomBannerInput {
+    name: string;
+    category?: string;
+    rarity?: string;
+    unlockType?: string;
+    price?: number;
+    minTier?: string;
+    tone?: string;
+    description?: string;
+    dataUrl: string;
+}
+
+export async function createCustomBanner(
+    domainId: string,
+    input: CreateCustomBannerInput,
+): Promise<DiamondBannerItem & { isCustom: boolean }> {
+    await ensureDiamondIndexes();
+    const name = String(input.name || '').trim().slice(0, 28);
+    if (!name) throw new Error('name_required');
+    const parsed = parseBannerDataUrl(input.dataUrl);
+    const cat = BANNER_CATEGORIES.find((c) => c.id === input.category) || BANNER_CATEGORIES[0];
+    const rarity: ItemRarity = (input.rarity === 'N' || input.rarity === 'R' || input.rarity === 'SR' || input.rarity === 'SSR')
+        ? input.rarity
+        : 'SR';
+    const unlockType: 'free' | 'diamond' | 'tier' = (input.unlockType === 'diamond' || input.unlockType === 'tier')
+        ? input.unlockType
+        : 'free';
+    const price = unlockType === 'free' ? 0 : Math.min(9999, Math.max(0, Math.floor(Number(input.price) || 0)));
+    const tierDef = unlockType === 'tier'
+        ? (DIAMOND_TIERS.find((t) => t.id === input.minTier) || DIAMOND_TIERS.find((t) => t.id === 'diamond'))
+        : undefined;
+    const tone: 'light' | 'dark' = input.tone === 'dark' ? 'dark' : 'light';
+    const description = String(input.description || '').trim().slice(0, 80) || `${cat.label}精选自定义主页壁纸`;
+    const bannerId = `banner_custom_${Date.now().toString(36)}_${randomInt(1000, 9999)}`;
+    const now = new Date();
+
+    const doc: DiamondCustomBannerDoc = {
+        _id: bannerDocId(domainId, bannerId),
+        domainId,
+        bannerId,
+        isCustom: true,
+        name,
+        category: cat.id,
+        categoryLabel: cat.label,
+        rarity,
+        description,
+        unlockType,
+        price,
+        ...(tierDef ? { minTier: tierDef.id, minTierLabel: tierDef.name } : {}),
+        accentColor: '#7c3aed',
+        animated: rarity === 'SSR',
+        tone,
+        hasImage: true,
+        imageCleared: false,
+        imageDataUrl: parsed.normalizedDataUrl,
+        imageMime: parsed.mime,
+        imageExt: parsed.ext,
+        createdAt: now,
+        updatedAt: now,
+    };
+    await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).insertOne(doc);
+    writeLocalBannerDiskCopy(bannerId, parsed.ext, parsed.buf);
+    return customDocToBannerItem(domainId, doc, getLocalBannerFileMap());
+}
+
+export interface UpdateBannerConfigInput {
+    name?: string;
+    category?: string;
+    rarity?: string;
+    unlockType?: string;
+    price?: number;
+    minTier?: string;
+    tone?: string;
+    description?: string;
+    hidden?: boolean;
+    dataUrl?: string;
+    resetDefault?: boolean;
+}
+
+export async function updateBannerConfig(
+    domainId: string,
+    bannerId: string,
+    input: UpdateBannerConfigInput,
+): Promise<DiamondBannerItem & { isCustom: boolean; hidden: boolean }> {
+    await ensureDiamondIndexes();
+    const builtIn = getBannerById(bannerId);
+    const targetId = builtIn ? builtIn.id : String(bannerId || '').trim();
+    if (!targetId) throw new Error('invalid_banner');
+    if (!builtIn) {
+        const existingCustom = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
+            { _id: bannerDocId(domainId, targetId), isCustom: true },
+            { projection: { _id: 1 } },
+        );
+        if (!existingCustom) throw new Error('invalid_banner');
+    }
+
+    const now = new Date();
+    if (input.resetDefault) {
+        if (!builtIn) throw new Error('cannot_reset_custom');
+        await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
+            { _id: bannerDocId(domainId, targetId) },
+            {
+                $unset: {
+                    name: '',
+                    category: '',
+                    categoryLabel: '',
+                    rarity: '',
+                    description: '',
+                    unlockType: '',
+                    price: '',
+                    minTier: '',
+                    minTierLabel: '',
+                    tone: '',
+                    animated: '',
+                    hidden: '',
+                },
+                $set: { updatedAt: now },
+            },
+        );
+        const restored = await getBannerByIdForDomain(domainId, targetId, false);
+        if (!restored) throw new Error('invalid_banner');
+        return restored;
+    }
+
+    const name = String(input.name || '').trim().slice(0, 28);
+    if (!name) throw new Error('name_required');
+    const cat = BANNER_CATEGORIES.find((c) => c.id === input.category) || BANNER_CATEGORIES[0];
+    const rarity: ItemRarity = (input.rarity === 'N' || input.rarity === 'R' || input.rarity === 'SR' || input.rarity === 'SSR')
+        ? input.rarity
+        : 'SR';
+    const unlockType: 'free' | 'diamond' | 'tier' = (input.unlockType === 'diamond' || input.unlockType === 'tier')
+        ? input.unlockType
+        : 'free';
+    const price = unlockType === 'free' ? 0 : Math.min(9999, Math.max(0, Math.floor(Number(input.price) || 0)));
+    const tierDef = unlockType === 'tier'
+        ? (DIAMOND_TIERS.find((t) => t.id === input.minTier) || DIAMOND_TIERS.find((t) => t.id === 'diamond'))
+        : undefined;
+    const tone: 'light' | 'dark' = input.tone === 'dark' ? 'dark' : 'light';
+    const description = String(input.description || '').trim().slice(0, 80);
+
+    const $set: Record<string, unknown> = {
+        domainId,
+        bannerId: targetId,
+        name,
+        category: cat.id,
+        categoryLabel: cat.label,
+        rarity,
+        description,
+        unlockType,
+        price,
+        animated: rarity === 'SSR',
+        tone,
+        hidden: Boolean(input.hidden),
+        updatedAt: now,
+    };
+    const $unset: Record<string, string> = {};
+    if (tierDef) {
+        $set.minTier = tierDef.id;
+        $set.minTierLabel = tierDef.name;
+    } else {
+        $unset.minTier = '';
+        $unset.minTierLabel = '';
+    }
+
+    let diskWrite: { ext: string; buf: Buffer } | null = null;
+    if (input.dataUrl && String(input.dataUrl).trim()) {
+        const parsed = parseBannerDataUrl(input.dataUrl);
+        $set.hasImage = true;
+        $set.imageCleared = false;
+        $set.imageDataUrl = parsed.normalizedDataUrl;
+        $set.imageMime = parsed.mime;
+        $set.imageExt = parsed.ext;
+        diskWrite = { ext: parsed.ext, buf: parsed.buf };
+    }
+
+    const updateOp: Record<string, unknown> = {
+        $set,
+        $setOnInsert: {
+            isCustom: !builtIn,
+            createdAt: now,
+        },
+    };
+    if (Object.keys($unset).length) updateOp.$unset = $unset;
+
+    await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
+        { _id: bannerDocId(domainId, targetId) },
+        updateOp as any,
+        { upsert: true },
+    );
+    if (diskWrite) {
+        writeLocalBannerDiskCopy(targetId, diskWrite.ext, diskWrite.buf);
+    }
+    const resolved = await getBannerByIdForDomain(domainId, targetId, false);
+    if (!resolved) throw new Error('invalid_banner');
+    return resolved;
+}
+
+export async function deleteLocalBannerImage(
+    domainId: string,
+    bannerId: string,
+    deleteBanner = false,
+): Promise<number> {
+    await ensureDiamondIndexes();
+    let deleted = 0;
+    if (bannerId === '__all__') {
+        for (const b of DIAMOND_BANNERS) {
+            deleted += unlinkLocalBannerDiskCopy(b.id);
+        }
+        await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateMany(
+            { domainId, isCustom: false },
+            { $set: { hasImage: false, imageCleared: true, updatedAt: new Date() }, $unset: { imageDataUrl: '' } },
+        );
+        return deleted;
+    }
+    const builtIn = getBannerById(bannerId);
+    const targetId = builtIn ? builtIn.id : String(bannerId || '').trim();
+    if (builtIn) {
+        deleted += unlinkLocalBannerDiskCopy(targetId);
+        await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
+            { _id: bannerDocId(domainId, targetId) },
+            {
+                $set: { domainId, bannerId: targetId, isCustom: false, hasImage: false, imageCleared: true, updatedAt: new Date() },
+                $unset: { imageDataUrl: '' },
+            },
+            { upsert: true },
+        );
+        return Math.max(1, deleted);
+    }
+    const customDoc = await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).findOne(
+        { _id: bannerDocId(domainId, targetId), isCustom: true },
+        { projection: { _id: 1 } },
+    );
+    if (!customDoc) throw new Error('invalid_banner');
+    deleted += unlinkLocalBannerDiskCopy(targetId);
+    if (deleteBanner) {
+        await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).deleteOne({ _id: customDoc._id });
+    } else {
+        await db.collection(DIAMOND_CUSTOM_BANNERS_COLL).updateOne(
+            { _id: customDoc._id },
+            { $set: { hasImage: false, imageCleared: true, updatedAt: new Date() }, $unset: { imageDataUrl: '' } },
+        );
+    }
+    return Math.max(1, deleted);
+}
+
+export interface UserBannerView extends DiamondBannerItem {
+    owned: boolean;
+    unlockedByTier: boolean;
+    equipped: boolean;
+    canAfford: boolean;
+    hasImage: boolean;
+    isCustom: boolean;
+    hidden: boolean;
+}
+
+export async function listUserBannersState(
+    domainId: string,
+    uid: number,
+    isStaff = false,
+    includeEmpty = isStaff,
+    now: Date = new Date(),
+): Promise<{
+    balance: number;
+    tier: TierSnapshot;
+    highestTierOrder: number;
+    equippedBannerId: string;
+    banners: UserBannerView[];
+}> {
+    await ensureDiamondIndexes();
+    const includeHidden = Boolean(isStaff && includeEmpty);
+    const [account, inventory, domainBanners] = await Promise.all([
+        getOrCreateAccount(domainId, uid, now),
+        listUserInventory(domainId, uid),
+        listAllBannersForDomain(domainId, includeHidden),
+    ]);
+    const tier = getTierByPoints(account.seasonPoints || 0);
+    const highestOrder = Math.max(tier.order, Number(account.highestTierOrder || 0));
+    const ownedIds = new Set(inventory.filter((d) => d.kind === 'banner').map((d) => d.itemId));
+    const equippedBannerId = account.equippedBannerId || '';
+    const balance = Number(account.balance || 0);
+
+    const allBanners: UserBannerView[] = domainBanners.map((b) => {
+        const reqOrder = b.minTier ? getTierDef(b.minTier).order : 99;
+        const unlockedByTier = b.unlockType === 'tier' && highestOrder >= reqOrder;
+        const owned = b.unlockType === 'free' || ownedIds.has(b.id) || unlockedByTier || isStaff;
+        const hasImage = Boolean(b.imageUrl);
+        return {
+            ...b,
+            owned,
+            unlockedByTier,
+            equipped: equippedBannerId === b.id && hasImage,
+            canAfford: owned || balance >= b.price,
+            hasImage,
+        };
+    });
+
+    const banners = includeEmpty ? allBanners : allBanners.filter((b) => b.hasImage);
+
+    return {
+        balance,
+        tier,
+        highestTierOrder: highestOrder,
+        equippedBannerId: banners.some((b) => b.id === equippedBannerId && b.hasImage) ? equippedBannerId : '',
+        banners,
+    };
+}
+
+export async function unlockOrEquipUserBanner(
+    domainId: string,
+    uid: number,
+    bannerId: string,
+    allowAnyOwned = false,
+    now: Date = new Date(),
+): Promise<{
+    equippedBannerId: string;
+    banner: DiamondBannerItem | null;
+    unlockedNow: boolean;
+    spentDiamonds: number;
+    balance: number;
+}> {
+    await ensureDiamondIndexes();
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const cleanId = String(bannerId || '').trim();
+    if (!cleanId) {
+        const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id },
+            { $set: { equippedBannerId: '', updatedAt: now } },
+            { returnDocument: 'after' },
+        );
+        return {
+            equippedBannerId: '',
+            banner: null,
+            unlockedNow: false,
+            spentDiamonds: 0,
+            balance: Number(updated?.balance ?? account.balance ?? 0),
+        };
+    }
+
+    const banner = await getBannerByIdForDomain(domainId, cleanId, false);
+    if (!banner) {
+        throw new Error('invalid_banner');
+    }
+
+    const tier = getTierByPoints(account.seasonPoints || 0);
+    const highestOrder = Math.max(tier.order, Number(account.highestTierOrder || 0));
+    const reqOrder = banner.minTier ? getTierDef(banner.minTier).order : 99;
+    const unlockedByTier = banner.unlockType === 'tier' && highestOrder >= reqOrder;
+    const invId = inventoryDocId(domainId, uid, banner.id);
+    const invDoc = (banner.unlockType === 'free' || unlockedByTier || allowAnyOwned)
+        ? null
+        : await db.collection(DIAMOND_INVENTORY_COLL).findOne({ _id: invId });
+    const alreadyOwned = banner.unlockType === 'free' || unlockedByTier || allowAnyOwned || Boolean(invDoc);
+
+    if (!alreadyOwned) {
+        const cost = Math.max(0, Math.floor(Number(banner.price) || 0));
+        if (cost <= 0) throw new Error('not_owned');
+        const deducted = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id, balance: { $gte: cost } },
+            {
+                $inc: { balance: -cost },
+                $set: { equippedBannerId: banner.id, updatedAt: now },
+            },
+            { returnDocument: 'after' },
+        );
+        if (!deducted) {
+            throw new Error('insufficient_balance');
+        }
+        await db.collection(DIAMOND_INVENTORY_COLL).updateOne(
+            { _id: invId },
+            {
+                $inc: { count: 1 },
+                $set: { lastObtainedAt: now },
+                $setOnInsert: {
+                    domainId,
+                    uid,
+                    itemId: banner.id,
+                    kind: 'banner',
+                    rarity: banner.rarity,
+                    firstObtainedAt: now,
+                },
+            },
+            { upsert: true },
+        );
+        await appendLedger({
+            domainId,
+            uid,
+            kind: 'banner_unlock',
+            deltaBalance: -cost,
+            deltaSeasonPoints: 0,
+            balanceAfter: deducted.balance,
+            seasonPointsAfter: deducted.seasonPoints,
+            seasonKey: deducted.seasonKey,
+            title: `解锁主页壁纸 · ${banner.name}`,
+            detail: `消耗 ${cost} 紫钻永久解锁 ${banner.rarity} 壁纸「${banner.name}」（花钻不掉段）`,
+            refId: banner.id,
+            meta: { itemId: banner.id, kind: 'banner', rarity: banner.rarity, cost },
+            createdAt: now,
+        });
+        return {
+            equippedBannerId: banner.id,
+            banner,
+            unlockedNow: true,
+            spentDiamonds: cost,
+            balance: deducted.balance,
+        };
+    }
+
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id },
+        { $set: { equippedBannerId: banner.id, updatedAt: now } },
+        { returnDocument: 'after' },
+    );
+    return {
+        equippedBannerId: banner.id,
+        banner,
+        unlockedNow: false,
+        spentDiamonds: 0,
+        balance: Number(updated?.balance ?? account.balance ?? 0),
     };
 }
 
@@ -2522,8 +3329,10 @@ export interface UserDiamondSummary {
     }>;
     equippedFrameId: string;
     equippedTitleId: string;
+    equippedBannerId: string;
     equippedFrame: DiamondFrameItem | null;
     equippedTitle: DiamondTitleItem | null;
+    equippedBanner: DiamondBannerItem | null;
     boxPityCounter: number;
     pityThreshold: number;
     pityRemaining: number;
@@ -2542,6 +3351,8 @@ export interface UserDiamondSummary {
         titlesTotal: number;
         cardsOwned: number;
         cardsTotal: number;
+        bannersOwned: number;
+        bannersTotal: number;
     };
     seasonHistory: Array<SeasonHistoryEntry & { settledAtText: string }>;
 }
@@ -2552,11 +3363,12 @@ export async function getUserDiamondSummary(
     now: Date = new Date(),
 ): Promise<UserDiamondSummary> {
     await ensureDiamondIndexes();
-    const [account, config, inventory, groups] = await Promise.all([
+    const [account, config, inventory, groups, domainBanners] = await Promise.all([
         getOrCreateAccount(domainId, uid, now),
         loadDiamondConfig(domainId),
         listUserInventory(domainId, uid),
         getUserGroupNames(domainId, uid).catch(() => [] as string[]),
+        listAllBannersForDomain(domainId),
     ]);
 
     const tier = getTierByPoints(account.seasonPoints);
@@ -2570,11 +3382,23 @@ export async function getUserDiamondSummary(
     let framesOwned = 0;
     let titlesOwned = 0;
     let cardsOwned = 0;
+    const ownedBannerIds = new Set<string>();
     for (const doc of inventory) {
         if (doc.kind === 'frame') framesOwned += 1;
         else if (doc.kind === 'title') titlesOwned += 1;
         else if (doc.kind === 'card') cardsOwned += 1;
+        else if (doc.kind === 'banner') ownedBannerIds.add(doc.itemId);
     }
+    const highestOrder = Math.max(tier.order, Number(account.highestTierOrder || 0));
+    const bannersOwned = domainBanners.filter((b) => (
+        b.unlockType === 'free'
+        || ownedBannerIds.has(b.id)
+        || (b.unlockType === 'tier' && b.minTier && highestOrder >= getTierDef(b.minTier).order)
+    )).length;
+    const equippedBannerRaw = account.equippedBannerId
+        ? (domainBanners.find((b) => b.id === account.equippedBannerId) || null)
+        : null;
+    const equippedBanner = equippedBannerRaw && equippedBannerRaw.imageUrl ? equippedBannerRaw : null;
 
     const pityThreshold = config.boxConfig?.rPityThreshold || BOX_PITY_THRESHOLD;
     const ssrPityThreshold = config.boxConfig?.ssrPityThreshold || 0;
@@ -2621,8 +3445,10 @@ export async function getUserDiamondSummary(
         }),
         equippedFrameId: account.equippedFrameId || '',
         equippedTitleId: account.equippedTitleId || '',
+        equippedBannerId: account.equippedBannerId || '',
         equippedFrame: getFrameById(account.equippedFrameId),
         equippedTitle: getTitleById(account.equippedTitleId),
+        equippedBanner,
         boxPityCounter,
         pityThreshold,
         pityRemaining: Math.max(1, pityThreshold - boxPityCounter),
@@ -2641,6 +3467,8 @@ export async function getUserDiamondSummary(
             titlesTotal: DIAMOND_TITLES.length,
             cardsOwned,
             cardsTotal: DIAMOND_CARDS.length,
+            bannersOwned,
+            bannersTotal: domainBanners.length,
         },
         seasonHistory: (account.seasonHistory || []).slice().reverse().map((h) => ({
             ...h,
@@ -2662,10 +3490,11 @@ export interface UserDiamondBadge {
     kingMarkCount: number;
     frame: DiamondFrameItem | null;
     title: DiamondTitleItem | null;
+    banner: DiamondBannerItem | null;
 }
 
 /**
- * 批量读取多用户紫钻段位徽章、穿戴头像框与个性称号（一次 MongoDB $in 查询，杜绝 N+1）。
+ * 批量读取多用户紫钻段位徽章、穿戴头像框、个性称号与主页壁纸（一次 MongoDB $in 查询，杜绝 N+1）。
  */
 export async function getUserDiamondBadgesBatch(
     domainId: string,
@@ -2676,20 +3505,25 @@ export async function getUserDiamondBadgesBatch(
     const cleanUids = [...new Set(uids.map((u) => Number(u)).filter((u) => Number.isInteger(u) && u > 0))];
     if (!cleanUids.length) return {};
 
-    const docs = await db.collection(DIAMOND_ACCOUNT_COLL)
-        .find({ domainId, uid: { $in: cleanUids } })
-        .project<Pick<
-            DiamondAccountDoc,
-            'uid' | 'seasonKey' | 'seasonPoints' | 'kingMarks' | 'equippedFrameId' | 'equippedTitleId'
-        >>({
-            uid: 1,
-            seasonKey: 1,
-            seasonPoints: 1,
-            kingMarks: 1,
-            equippedFrameId: 1,
-            equippedTitleId: 1,
-        })
-        .toArray();
+    const [docs, domainBanners] = await Promise.all([
+        db.collection(DIAMOND_ACCOUNT_COLL)
+            .find({ domainId, uid: { $in: cleanUids } })
+            .project<Pick<
+                DiamondAccountDoc,
+                'uid' | 'seasonKey' | 'seasonPoints' | 'kingMarks' | 'equippedFrameId' | 'equippedTitleId' | 'equippedBannerId'
+            >>({
+                uid: 1,
+                seasonKey: 1,
+                seasonPoints: 1,
+                kingMarks: 1,
+                equippedFrameId: 1,
+                equippedTitleId: 1,
+                equippedBannerId: 1,
+            })
+            .toArray(),
+        listAllBannersForDomain(domainId),
+    ]);
+    const bannerMap = new Map(domainBanners.map((b) => [b.id, b]));
 
     const currentSeasonKey = getSeasonKey(now);
     const prevSeasonKey = getPreviousSeasonKey(currentSeasonKey);
@@ -2706,6 +3540,7 @@ export async function getUserDiamondBadgesBatch(
             }
         }
         const tier = getTierByPoints(effectivePoints);
+        const bResolved = doc.equippedBannerId ? (bannerMap.get(doc.equippedBannerId) || null) : null;
         result[doc.uid] = {
             uid: doc.uid,
             tierId: tier.tierId,
@@ -2719,6 +3554,7 @@ export async function getUserDiamondBadgesBatch(
             kingMarkCount: Array.isArray(doc.kingMarks) ? doc.kingMarks.length : 0,
             frame: getFrameById(doc.equippedFrameId),
             title: getTitleById(doc.equippedTitleId),
+            banner: bResolved && bResolved.imageUrl ? bResolved : null,
         };
     }
 

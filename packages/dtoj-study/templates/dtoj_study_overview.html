@@ -109,9 +109,10 @@
   .study-hero-card__badges {
     display: flex;
     align-items: center;
-    gap: 7px;
+    gap: 6px;
     flex-wrap: wrap;
-    margin-top: 2px;
+    max-width: 260px;
+    margin-top: 4px;
   }
   .study-hero-card__king {
     display: inline-flex;
@@ -1277,7 +1278,7 @@
         </div>
       </a>
       <div class="study-hero-card__names">
-        {% if _pBadge or _pTitle or _pKing or _pCard %}
+        {% if _pBadge or _pTitle %}
         <div class="study-hero-card__badges">
           {% if _pBadge %}
           <span class="dtoj-dm-tier-badge" style="background:{{ _pBadge.tierBgGradient }}" title="紫钻本月段位：{{ _pBadge.fullTierName }}（{{ _pBadge.seasonPoints }} 分）">{{ _pBadge.fullTierName }}{% if _pBadge.kingStars %} ★{{ _pBadge.kingStars }}{% endif %}</span>
@@ -1285,6 +1286,10 @@
           {% if _pTitle %}
           <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _pTitle.rarity|lower }}" style="background:{{ _pTitle.bgStyle }};color:{{ _pTitle.textColor }};border-color:{{ _pTitle.borderColor }}" title="个性称号：{{ _pTitle.name }}">{% if _pTitle.icon %}{{ _pTitle.icon }} {% endif %}{{ _pTitle.name }}</span>
           {% endif %}
+        </div>
+        {% endif %}
+        {% if _pCard or _pKing %}
+        <div class="study-hero-card__badges">
           {% if _pCard %}
           <a class="dtoj-dm-featured-card dtoj-dm-featured-card--{{ _pCard.rarity|lower }}" href="{{ _diamondBase }}#cards" title="本命闪卡 · {{ _pCard.rarity }} {{ _pCard.name }}（点击前往闪卡图鉴）">
             <span class="dtoj-dm-featured-card__thumb">{% if _pCard.thumbUrl or _pCard.imageUrl %}<img src="{{ _pCard.thumbUrl or _pCard.imageUrl }}" alt="">{% else %}{{ _pCard.svgMarkup | safe }}{% endif %}</span>

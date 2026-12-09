@@ -1578,11 +1578,13 @@
       mask.appendChild(modal);
       document.body.appendChild(mask);
     }
-    function clearBonusBarDismissed() {
+    var pendingBonusRender = null;
+    var bonusDomBound = false;
+    function clearBonusBarDismissed(clearNavCache) {
       try {
         for (var i = sessionStorage.length - 1; i >= 0; i--) {
           var k = sessionStorage.key(i);
-          if (k && k.indexOf('dtoj_bonus_bar_dismissed_') === 0) {
+          if (k && (k.indexOf('dtoj_bonus_bar_dismissed_') === 0 || (clearNavCache && k.indexOf('dtoj_diamond_nav_v2_') === 0))) {
             sessionStorage.removeItem(k);
           }
         }
@@ -1590,7 +1592,7 @@
     }
     document.addEventListener('click', function (e) {
       var logoutEl = e.target && e.target.closest && e.target.closest('[name="nav_logout"], [name="nav_switch_account"]');
-      if (logoutEl) clearBonusBarDismissed();
+      if (logoutEl) clearBonusBarDismissed(true);
     }, true);
 
     function paintBonusEvent(ev, loggedIn) {
@@ -1598,7 +1600,7 @@
       if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
       if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
       if (!loggedIn) {
-        clearBonusBarDismissed();
+        clearBonusBarDismissed(false);
         if (oldWrap) oldWrap.remove();
         return;
       }
@@ -1608,12 +1610,24 @@
         if (oldWrap) oldWrap.remove();
         return;
       }
+      var host = document.querySelector('.slideout-panel .main') || document.querySelector('.main');
+      if (!host && document.readyState === 'loading') {
+        pendingBonusRender = { ev: ev, loggedIn: loggedIn };
+        if (!bonusDomBound) {
+          bonusDomBound = true;
+          document.addEventListener('DOMContentLoaded', function () {
+            var next = pendingBonusRender;
+            pendingBonusRender = null;
+            if (next) paintBonusEvent(next.ev, next.loggedIn);
+          }, { once: true });
+        }
+        return;
+      }
       var clockOffset = (typeof ev.serverNowMs === 'number' && isFinite(ev.serverNowMs)) ? (ev.serverNowMs - Date.now()) : 0;
       var dismissedKey = 'dtoj_bonus_bar_dismissed_' + uid + '_' + ev.id;
       var dismissed = false;
       try { dismissed = sessionStorage.getItem(dismissedKey) === '1'; } catch (e) {}
       if (!dismissed) {
-        var host = document.querySelector('.slideout-panel .main') || document.querySelector('.main');
         if (host) {
           if (oldWrap) oldWrap.remove();
           var wrap = document.createElement('div');

@@ -77,10 +77,9 @@
     <button type="button" class="primary rounded button" name="add_user">{{ _('Add User') }}</button>
     <span class="domain-users__page-meta">{{ _('{0} users total').format(ucount) }}</span>
   </div>
-  {% set _qsParts = [] %}
-  {% if sortRole %}{% set _ = _qsParts.push('sortRole=' + sortRole) %}{% endif %}
-  {% if q %}{% set _ = _qsParts.push('q=' + (q | urlencode)) %}{% endif %}
-  {% set _userListQs = _qsParts.join('&') %}
+  {% set _userListQs = '' %}
+  {% if sortRole %}{% set _userListQs = 'sortRole=' + sortRole %}{% endif %}
+  {% if q %}{% set _userListQs = (_userListQs + '&' if _userListQs else '') + 'q=' + (q | urlencode) %}{% endif %}
   {{ noscript_note.render() }}
   <div class="section__body no-padding domain-users">
     <table class="data-table" data-student-note-url="{{ url('dtoj_student_note') }}">

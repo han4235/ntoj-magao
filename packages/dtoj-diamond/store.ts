@@ -21,6 +21,7 @@ import {
     DIAMOND_FRAMES,
     DIAMOND_TITLES,
     getBannerById,
+    getCardById,
     getCatalogItemById,
     getFrameById,
     getTitleById,

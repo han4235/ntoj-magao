@@ -12,13 +12,19 @@
     flex: none;
   }
   .dtoj-user-diamond-badges {
-    display: grid;
-    grid-template-columns: repeat(2, max-content);
+    display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    justify-items: start;
-    gap: 6px 7px;
+    gap: 6px;
     margin-top: 6px;
   }
+  .dtoj-user-diamond-badges .dtoj-badge-br {
+    flex-basis: 100%;
+    height: 0;
+    margin-top: -6px;
+    pointer-events: none;
+  }
+  .dtoj-user-diamond-badges .dtoj-badge-br:last-child { display: none; }
   .dtoj-user-diamond-mark {
     display: inline-flex;
     align-items: center;
@@ -482,11 +488,14 @@
               {% set _hasUserHonor = rankHonor and (rankHonor.podiumRank or (rankHonor.visibleMasters and rankHonor.visibleMasters.length)) %}
               {% if diamondBadge or _dmTitle or _dmCard or _dmKingCount or _hasUserHonor %}
               <div class="dtoj-user-diamond-badges">
+                {% set _ubi = 0 %}
                 {% if diamondBadge %}
                 <span class="dtoj-dm-tier-badge" style="background:{{ diamondBadge.tierBgGradient }}" title="紫钻本月段位：{{ diamondBadge.fullTierName }}（{{ diamondBadge.seasonPoints }} 分）">{{ diamondBadge.fullTierName }}{% if diamondBadge.kingStars %} ★{{ diamondBadge.kingStars }}{% endif %}</span>
+                {% set _ubi = _ubi + 1 %}
                 {% endif %}
                 {% if _dmTitle %}
                 <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ _dmTitle.rarity|lower }}" style="background:{{ _dmTitle.bgStyle }};color:{{ _dmTitle.textColor }};border-color:{{ _dmTitle.borderColor }}" title="个性称号：{{ _dmTitle.name }}">{% if _dmTitle.icon %}{{ _dmTitle.icon }} {% endif %}{{ _dmTitle.name }}</span>
+                {% set _ubi = _ubi + 1 %}{% if _ubi % 2 == 0 %}<span class="dtoj-badge-br" aria-hidden="true"></span>{% endif %}
                 {% endif %}
                 {% if _dmCard %}
                 <a class="dtoj-dm-featured-card dtoj-dm-featured-card--{{ _dmCard.rarity|lower }}" href="{{ url('dtoj_diamond') }}#cards" title="本命闪卡 · {{ _dmCard.rarity }} {{ _dmCard.name }}">
@@ -494,16 +503,20 @@
                   <span class="dtoj-dm-featured-card__tag">{{ _dmCard.rarity }}</span>
                   <span>{{ _dmCard.name }}</span>
                 </a>
+                {% set _ubi = _ubi + 1 %}{% if _ubi % 2 == 0 %}<span class="dtoj-badge-br" aria-hidden="true"></span>{% endif %}
                 {% endif %}
                 {% if _dmKingCount %}
                 <span class="dtoj-user-diamond-mark" title="累计达成最强王者印记">👑 王者印记 ×{{ _dmKingCount }}</span>
+                {% set _ubi = _ubi + 1 %}{% if _ubi % 2 == 0 %}<span class="dtoj-badge-br" aria-hidden="true"></span>{% endif %}
                 {% endif %}
                 {% if rankHonor and rankHonor.podiumRank %}
                 <a class="dtoj-user-rank-honor is-seat-{{ rankHonor.podiumRank }}" href="{{ url('dtoj_rank') }}" title="实力榜实时流转席位：{{ rankHonor.seatTitle }} #{{ rankHonor.podiumRank }}（掉榜即交接）">{{ rankHonor.seatIcon }} {{ rankHonor.seatTitle }}</a>
+                {% set _ubi = _ubi + 1 %}{% if _ubi % 2 == 0 %}<span class="dtoj-badge-br" aria-hidden="true"></span>{% endif %}
                 {% endif %}
                 {% if rankHonor and rankHonor.visibleMasters %}
                   {% for m in rankHonor.visibleMasters %}
                   <a class="dtoj-user-rank-honor is-{{ m.theme }}" href="{{ url('dtoj_rank') }}" title="实力榜实时流转专项宗师：{{ m.title }}">{{ m.icon }} {{ m.title }}</a>
+                  {% set _ubi = _ubi + 1 %}{% if _ubi % 2 == 0 %}<span class="dtoj-badge-br" aria-hidden="true"></span>{% endif %}
                   {% endfor %}
                   {% if rankHonor.extraMasterCount > 0 %}
                   <a class="dtoj-user-rank-honor is-more" href="{{ url('dtoj_rank') }}" title="{{ rankHonor.extraMasterTooltip }}">+{{ rankHonor.extraMasterCount }}</a>

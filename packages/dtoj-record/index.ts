@@ -377,6 +377,23 @@ class DtojRecordHandler extends DtojDataHandler {
             showTurtleArtworkList = true;
             const teachRows = isTeachArtworkProblem(pdocForView) ? submissions : [];
             const pretestStatus = await teachPretestStatus(domainId, teachRows);
+            const acceptedUids = [...new Set(submissions
+                .filter((row) => row.outcome === 'accepted' && !pdocForView.hidden && row.uid !== pdocForView.owner)
+                .map((row) => row.uid))];
+            const firstApprovedPythonByUid = new Map<number, string>();
+            if (acceptedUids.length) {
+                const firstApproved = await db.collection('dtoj_turtle_artwork').aggregate<{
+                    _id: number;
+                    firstId: ObjectId;
+                }>([
+                    { $match: { domainId, pid: pdocForView.docId, outcome: 'accepted', uid: { $in: acceptedUids } } },
+                    { $group: { _id: '$uid', firstId: { $min: '$_id' } } },
+                ]).toArray();
+                for (const item of firstApproved) {
+                    firstApprovedPythonByUid.set(item._id, item.firstId.toHexString());
+                }
+            }
+            const problemBaseRp = roundRpChange(calcProblemEntryRaw(pdocForView, 100));
             artworkRows = submissions.map((row) => {
                 const origin = row.contextType || (row.tid ? 'homework' : 'problem');
                 const contextId = row.contextId || row.tid;
@@ -385,11 +402,16 @@ class DtojRecordHandler extends DtojDataHandler {
                     : contextId
                         ? this.url(origin === 'homework' ? 'homework_detail' : 'dtoj_training_detail', { tid: contextId })
                         : this.url(submissionSourceLists[origin]);
+                const isFirstApproved = row.outcome === 'accepted'
+                    && !pdocForView.hidden && row.uid !== pdocForView.owner
+                    && firstApprovedPythonByUid.get(row.uid) === row._id.toHexString();
+                const rpGain = isFirstApproved && problemBaseRp > 0 ? problemBaseRp : null;
                 return {
                     id: row._id,
                     uid: row.uid,
                     user: artworkUsers[row.uid]?.uname || '—',
                     outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
+                    rpGain,
                     runStatus: pretestStatus.has(String(row._id))
                         ? teachRunLabel(pretestStatus.get(String(row._id)))
                         : turtleArtworkRunLabel(row.runStatus),
@@ -434,7 +456,7 @@ class DtojRecordHandler extends DtojDataHandler {
                     const [artworkUsers, artworkProblems, homeworks, trainings] = await Promise.all([
                         UserModel.getList(domainId, submissions.map((row) => row.uid)),
                         this.user.hasPerm(PERM.PERM_VIEW_PROBLEM)
-                            ? ProblemModel.getList(domainId, pids, canViewHidden, false, ProblemModel.PROJECTION_LIST)
+                            ? ProblemModel.getList(domainId, pids, canViewHidden, false, [...ProblemModel.PROJECTION_LIST, 'config'])
                             : {},
                         homeworkIds.length
                             ? ContestModel.getMulti(domainId, { docId: { $in: homeworkIds } }).toArray()
@@ -448,9 +470,30 @@ class DtojRecordHandler extends DtojDataHandler {
                     const teachPids = new Set(Object.values(artworkProblems as Record<number, any>)
                         .filter((pdoc: any) => isTeachArtworkProblem(pdoc))
                         .map((pdoc: any) => pdoc.docId));
-                    const pretestStatus = await teachPretestStatus(
-                        domainId, submissions.filter((row) => teachPids.has(row.pid)),
-                    );
+                    const pythonAcPairMap = new Map<string, { uid: number; pid: number }>();
+                    for (const row of submissions) {
+                        if (row.outcome !== 'accepted') continue;
+                        const pdoc = (artworkProblems as Record<number, any>)[row.pid];
+                        if (!pdoc || !pdoc.title || pdoc.title === '*' || pdoc.hidden || row.uid === pdoc.owner) continue;
+                        const key = `${row.uid}:${row.pid}`;
+                        if (!pythonAcPairMap.has(key)) pythonAcPairMap.set(key, { uid: row.uid, pid: row.pid });
+                    }
+                    const [pretestStatus, firstPythonApproved] = await Promise.all([
+                        teachPretestStatus(domainId, submissions.filter((row) => teachPids.has(row.pid))),
+                        pythonAcPairMap.size
+                            ? db.collection('dtoj_turtle_artwork').aggregate<{
+                                _id: { uid: number; pid: number };
+                                firstId: ObjectId;
+                            }>([
+                                { $match: { domainId, outcome: 'accepted', $or: [...pythonAcPairMap.values()] } },
+                                { $group: { _id: { uid: '$uid', pid: '$pid' }, firstId: { $min: '$_id' } } },
+                            ]).toArray()
+                            : Promise.resolve([]),
+                    ]);
+                    const firstPythonByPair = new Map(firstPythonApproved.map((item) => [
+                        `${item._id.uid}:${item._id.pid}`,
+                        item.firstId.toHexString(),
+                    ]));
                     artworkRows = submissions.map((row) => {
                         const pdoc = (artworkProblems as Record<number, any>)[row.pid];
                         const contextType = row.contextType || (row.tid ? 'homework' : 'problem');
@@ -471,6 +514,11 @@ class DtojRecordHandler extends DtojDataHandler {
                             || canManageContext
                             || (!!pdoc && canReadTurtleArtworkCodes(this.user, pdoc));
                         const visible = pdoc?.title && pdoc.title !== '*';
+                        const isFirstApproved = row.outcome === 'accepted'
+                            && visible && !pdoc.hidden && row.uid !== pdoc.owner
+                            && firstPythonByPair.get(`${row.uid}:${row.pid}`) === row._id.toHexString();
+                        const rawGain = isFirstApproved ? roundRpChange(calcProblemEntryRaw(pdoc, 100)) : 0;
+                        const rpGain = rawGain > 0 ? rawGain : null;
                         let sourceUrl = this.url(submissionSourceLists[contextType]);
                         if (contextType === 'problem' && visible) {
                             sourceUrl = this.url('problem_detail', { pid: pdoc.pid || pdoc.docId });
@@ -484,6 +532,7 @@ class DtojRecordHandler extends DtojDataHandler {
                             uid: row.uid,
                             user: artworkUsers[row.uid]?.uname || '—',
                             outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
+                            rpGain,
                             runStatus: pretestStatus.has(String(row._id))
                                 ? teachRunLabel(pretestStatus.get(String(row._id)))
                                 : turtleArtworkRunLabel(row.runStatus),
@@ -589,20 +638,52 @@ class DtojRecordHandler extends DtojDataHandler {
                 });
             }
             const problemRows = rows.filter((row) => !row.lessonSubmission);
-            const users = await UserModel.getList(domainId, [...new Set(problemRows.map((row) => row.uid))]);
+            const scratchAcPairMap = new Map<string, { uid: number; pid: number }>();
+            for (const row of problemRows) {
+                if (row.status !== 'approved') continue;
+                const pdoc = visibleWorks.get(row.pid);
+                if (!pdoc || pdoc.hidden || row.uid === pdoc.owner) continue;
+                const key = `${row.uid}:${row.pid}`;
+                if (!scratchAcPairMap.has(key)) scratchAcPairMap.set(key, { uid: row.uid, pid: row.pid });
+            }
+            const [users, firstScratchApproved] = await Promise.all([
+                UserModel.getList(domainId, [...new Set(problemRows.map((row) => row.uid))]),
+                scratchAcPairMap.size
+                    ? problemSubmissions.aggregate<{
+                        _id: { uid: number; pid: number };
+                        firstId: ObjectId;
+                    }>([
+                        { $match: { domainId, status: 'approved', $or: [...scratchAcPairMap.values()] } },
+                        { $group: { _id: { uid: '$uid', pid: '$pid' }, firstId: { $min: '$_id' } } },
+                    ]).toArray()
+                    : Promise.resolve([]),
+            ]);
+            const firstScratchByPair = new Map(firstScratchApproved.map((item) => [
+                `${item._id.uid}:${item._id.pid}`,
+                item.firstId.toHexString(),
+            ]));
             const lessonRows = scratchSubmissionRows[Symbol.iterator]();
-            const workRows = problemRows.map((row) => ({
-                user: users[row.uid]?.uname || '—',
-                course: '—',
-                courseUrl: '',
-                lesson: visibleWorks.get(row.pid)?.title || 'Scratch作品题',
-                lessonUrl: this.url('problem_detail', { pid: row.pid }),
-                status: row.status === 'approved' ? '老师已确认' : (row.status === 'revise' ? '需要修改' : '等待老师确认'),
-                source: submissionSourceLabels.problem,
-                sourceUrl: this.url('problem_detail', { pid: row.pid }),
-                submittedAt: row.submittedAt,
-                codeUrl: this.url('dtoj_scratch_problem_submission', { pid: row.pid, sid: row._id }),
-            }))[Symbol.iterator]();
+            const workRows = problemRows.map((row) => {
+                const pdoc = visibleWorks.get(row.pid);
+                const isFirstApproved = row.status === 'approved'
+                    && !!pdoc && !pdoc.hidden && row.uid !== pdoc.owner
+                    && firstScratchByPair.get(`${row.uid}:${row.pid}`) === row._id.toHexString();
+                const rawGain = isFirstApproved && pdoc ? roundRpChange(calcProblemEntryRaw(pdoc, 100)) : 0;
+                const rpGain = rawGain > 0 ? rawGain : null;
+                return {
+                    user: users[row.uid]?.uname || '—',
+                    course: '—',
+                    courseUrl: '',
+                    lesson: pdoc?.title || 'Scratch作品题',
+                    lessonUrl: this.url('problem_detail', { pid: row.pid }),
+                    status: row.status === 'approved' ? '老师已确认' : (row.status === 'revise' ? '需要修改' : '等待老师确认'),
+                    rpGain,
+                    source: submissionSourceLabels.problem,
+                    sourceUrl: this.url('problem_detail', { pid: row.pid }),
+                    submittedAt: row.submittedAt,
+                    codeUrl: this.url('dtoj_scratch_problem_submission', { pid: row.pid, sid: row._id }),
+                };
+            })[Symbol.iterator]();
             scratchSubmissionRows = rows.map((row) => (row.lessonSubmission ? lessonRows : workRows).next().value);
         }
         if (fullStatus) {

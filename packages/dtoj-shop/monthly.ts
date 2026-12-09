@@ -155,7 +155,7 @@ async function computeProblemRpAtBounds(
     const startDate = new Date(startMs);
     const endDate = new Date(endMs);
 
-    const [rows, scratchRows] = await Promise.all([
+    const [rows, scratchRows, pythonArtworkRows] = await Promise.all([
         RecordModel.coll.aggregate<{
             _id: { uid: number; pid: number };
             scoreStart: number;
@@ -188,6 +188,27 @@ async function computeProblemRpAtBounds(
                     _id: { uid: '$uid', pid: '$pid' },
                     hasEnd: { $max: 1 },
                     hasStart: { $max: { $cond: [{ $lt: ['$reviewedAt', startDate] }, 1, 0] } },
+                } },
+            ]).toArray()
+            : Promise.resolve([]),
+        useBucketedRp
+            ? db.collection('dtoj_turtle_artwork').aggregate<{
+                _id: { uid: number; pid: number };
+                hasEnd: number;
+                hasStart: number;
+            }>([
+                { $match: {
+                    domainId,
+                    outcome: 'accepted',
+                    $or: [
+                        { reviewedAt: { $lt: endDate } },
+                        { reviewedAt: { $exists: false }, updatedAt: { $lt: endDate } },
+                    ],
+                } },
+                { $group: {
+                    _id: { uid: '$uid', pid: '$pid' },
+                    hasEnd: { $max: 1 },
+                    hasStart: { $max: { $cond: [{ $lt: [{ $ifNull: ['$reviewedAt', '$updatedAt'] }, startDate] }, 1, 0] } },
                 } },
             ]).toArray()
             : Promise.resolve([]),
@@ -236,7 +257,7 @@ async function computeProblemRpAtBounds(
             row.scoreEnd > 0 ? Math.min(row.scoreEnd, 100) : 0,
         );
     }
-    for (const row of scratchRows) {
+    for (const row of [...scratchRows, ...pythonArtworkRows]) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid) continue;

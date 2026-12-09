@@ -3,6 +3,7 @@ import {
     MessageModel, STATUS_TEXTS, UserModel, db,
 } from 'hydrooj';
 import { Logger } from 'hydrooj/src/logger';
+import { scheduleWechatHomeworkSubmitted } from './wechatHomeworkNotice';
 
 /**
  * 组员动态：老师名下小组里的学生一交题，老师收到站内消息。
@@ -124,5 +125,77 @@ export async function notifyGroupSubmission(
     } catch (e: any) {
         // 通知发不出去不能连累判题结果回写
         logger.error('group activity notify failed: %s', e?.stack || e);
+    }
+}
+
+export interface ArtworkSubmitTeacherNoticeInput {
+    domainId: string;
+    studentUid: number;
+    kind: 'scratch' | 'python';
+    pid?: number;
+    refKey?: string;
+    problemTitle: string;
+    courseTitle: string;
+    courseIsLesson?: boolean;
+    pagePath: string;
+    extraTeacherUids?: number[];
+    assign?: string[];
+}
+
+/**
+ * 学生正式提交 Scratch / Python 作品后，给所属小组带班老师（及指定的课程/课堂老师）
+ * 发送站内消息与微信模板消息提醒，附直达审核/查看链接。
+ *
+ * 按「老师 × 学生 × 作品键 × 自然日」限发一条，避免同一学生连点提交刷屏。
+ */
+export async function notifyArtworkSubmittedToTeachers(
+    handler: any,
+    input: ArtworkSubmitTeacherNoticeInput,
+) {
+    const { domainId, studentUid, kind, problemTitle, courseTitle, pagePath } = input;
+    if (!domainId || !Number.isInteger(studentUid) || studentUid <= 0) return;
+
+    try {
+        const teachers = await groupOwnerUids(domainId, studentUid);
+        for (const extra of input.extraTeacherUids || []) {
+            if (Number.isInteger(extra) && extra > 0 && extra !== studentUid) {
+                teachers.add(extra);
+            }
+        }
+        if (!teachers.size) return;
+
+        const day = dayKey(new Date());
+        const pid = Number.isInteger(input.pid) && (input.pid || 0) > 0 ? Number(input.pid) : 0;
+        const refKey = String(input.refKey || pid || problemTitle || 'work').slice(0, 48);
+        const action = `artwork:${kind}:${refKey}`;
+        const label = kind === 'scratch' ? 'Scratch 作品' : 'Python 作品';
+        const notice = JSON.stringify({
+            message: '提交了{0}《{1}》，请及时审核。',
+            params: [label, problemTitle || (pid ? `#${pid}` : '未命名作品')],
+            url: pagePath,
+        });
+
+        await Promise.all([...teachers].map(async (teacherUid) => {
+            if (!(await claimToday(domainId, teacherUid, studentUid, action, day))) return;
+            await MessageModel.send(
+                studentUid,
+                teacherUid,
+                notice,
+                MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+            );
+            scheduleWechatHomeworkSubmitted(handler, {
+                domainId,
+                studentUid,
+                teacherUid,
+                pid,
+                problemTitle: problemTitle || (pid ? `#${pid}` : label),
+                courseTitle: courseTitle || label,
+                courseIsLesson: input.courseIsLesson,
+                assign: input.assign,
+                pagePath,
+            });
+        }));
+    } catch (e: any) {
+        logger.error('artwork submit teacher notify failed: %s', e?.stack || e);
     }
 }

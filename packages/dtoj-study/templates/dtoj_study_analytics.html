@@ -405,15 +405,26 @@
   .sa-status-badge__hover {
     display: none;
   }
-  .sa-status-badge--weak {
+  .sa-status-badge--weak,
+  a.sa-status-badge--weak {
     background: linear-gradient(90deg, #fecaca var(--pct, 0%), #fff5f5 var(--pct, 0%));
     border-color: #f4a9a0;
+    color: #b91c1c;
   }
-  .sa-status-badge--unstarted {
+  .sa-status-badge--progressing,
+  a.sa-status-badge--progressing {
+    background: linear-gradient(90deg, #fde68a var(--pct, 0%), #fffbeb var(--pct, 0%));
+    border-color: #f5c969;
+    color: #9a5508;
+  }
+  .sa-status-badge--unstarted,
+  a.sa-status-badge--unstarted {
     border-style: dashed;
     background: #f8fafc;
+    color: #475569;
   }
   .sa-status-badge--weak::before,
+  .sa-status-badge--progressing::before,
   .sa-status-badge--unstarted::before {
     content: "";
     position: absolute;
@@ -425,8 +436,12 @@
     pointer-events: none;
     animation: saShimmer 3.8s ease-in-out infinite;
   }
-  .sa-status-badge--weak::before {
+  .sa-status-badge--weak::before,
+  .sa-status-badge--progressing::before {
     background: linear-gradient(110deg, transparent 0%, rgba(255, 255, 255, 0.65) 50%, transparent 100%);
+  }
+  .sa-status-badge--progressing::before {
+    animation-delay: 0.5s;
   }
   .sa-status-badge--unstarted::before {
     background: linear-gradient(110deg, transparent 0%, rgba(147, 197, 253, 0.55) 50%, transparent 100%);
@@ -438,6 +453,13 @@
     border-color: #dc2626;
     color: #ffffff;
     box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
+  }
+  a.sa-status-badge--progressing:hover {
+    transform: translateY(-1.5px);
+    background: #d97706;
+    border-color: #d97706;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(217, 119, 6, 0.26);
   }
   a.sa-status-badge--unstarted:hover {
     transform: translateY(-1.5px);
@@ -463,6 +485,7 @@
   }
   @media (prefers-reduced-motion: reduce) {
     .sa-status-badge--weak::before,
+    .sa-status-badge--progressing::before,
     .sa-status-badge--unstarted::before { animation: none; }
   }
   .sa-track-wrap {
@@ -1155,14 +1178,13 @@
                 {% endif %}
               </div>
             </div>
-            {% if chStatus == 'weak' or chStatus == 'unstarted' %}
+            {% if chStatus != 'solid' %}
+              {% set hoverActionLabel = '去冲刺 →' if chStatus == 'weak' else ('冲通关 →' if chStatus == 'progressing' else '开第1题 →') %}
               {% if ch.practiceUrl %}
-              <a class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" style="--pct: {{ chBarW }}%;" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}"><span class="sa-status-badge__default">{{ kidStatusLabel }}</span><span class="sa-status-badge__hover">{{ '去冲刺 →' if chStatus == 'weak' else '开第1题 →' }}</span></a>
+              <a class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" style="--pct: {{ chBarW }}%;" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}"><span class="sa-status-badge__default">{{ kidStatusLabel }}</span><span class="sa-status-badge__hover">{{ hoverActionLabel }}</span></a>
               {% else %}
               <span class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" style="--pct: {{ chBarW }}%;">{{ kidStatusLabel }}</span>
               {% endif %}
-            {% elif chStatus != 'solid' %}
-            <span class="study-badge study-badge--{{ ch.statusTone or chStatus }}">{{ kidStatusLabel }}</span>
             {% endif %}
           </div>
 

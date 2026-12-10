@@ -686,6 +686,8 @@ export function evaluateAnalyticsMissionChain(input: {
     const doneHwItems = Math.max(0, Math.min(totalHwItems, Math.floor(Number(input.homework.doneItems) || 0)));
     const hasActiveHw = totalHomeworks > 0 && totalHwItems > 0;
     const hwPct = hasActiveHw ? Math.round((doneHwItems / totalHwItems) * 100) : 0;
+    // Match the existing half-completion threshold, which uses the rounded percentage.
+    const halfHwTarget = Math.ceil((totalHwItems * 99) / 200);
 
     const unmastered = Math.max(0, Math.floor(Number(input.totalUnmasteredMistakes) || 0));
     const weekReviewed = Math.max(0, Math.floor(Number(input.weekReviewedMistakes) || 0));
@@ -717,7 +719,7 @@ export function evaluateAnalyticsMissionChain(input: {
             claimed: isClaimed('hw_half'),
             canClaim: step1Done && !isClaimed('hw_half'),
             progressText: hasActiveHw
-                ? `${doneHwItems}/${totalHwItems} 题 · ${hwPct}%`
+                ? `已完成 ${doneHwItems} 题（目标 ${halfHwTarget} 题）`
                 : formatCountProgress(weekSolved, 2, '无作业 · 本周做题', '无作业 · 已做'),
             targetDesc: hasActiveHw ? '课后作业达 50%' : '本周完成 2 题替代',
             usingFallback: !hasActiveHw,
@@ -751,7 +753,7 @@ export function evaluateAnalyticsMissionChain(input: {
             claimed: isClaimed('hw_full'),
             canClaim: step3Done && !isClaimed('hw_full'),
             progressText: hasActiveHw
-                ? `${doneHwItems}/${totalHwItems} 题 · ${hwPct}%`
+                ? `已完成 ${doneHwItems} 题（目标 ${totalHwItems} 题）`
                 : formatCountProgress(weekSolved, 4, '无作业 · 本周做题', '无作业 · 已做'),
             targetDesc: hasActiveHw ? '课后作业 100% 全清' : '本周完成 4 题替代',
             usingFallback: !hasActiveHw,

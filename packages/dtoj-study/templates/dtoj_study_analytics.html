@@ -395,6 +395,56 @@
     transform: rotate(9deg);
     pointer-events: none;
   }
+  /* 考纲状态徽章：柔和外圈呼吸光晕 + 可点击悬停直达 */
+  .sa-status-badge {
+    text-decoration: none;
+    transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+  }
+  .sa-status-badge__hover {
+    display: none;
+  }
+  .sa-status-badge--weak {
+    animation: saHaloWeak 2.6s ease-in-out infinite;
+  }
+  .sa-status-badge--unstarted {
+    border-style: dashed;
+    animation: saHaloUn 3.2s ease-in-out infinite;
+  }
+  a.sa-status-badge--weak:hover {
+    transform: translateY(-1.5px);
+    background: #dc2626;
+    border-color: #dc2626;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
+    animation: none;
+  }
+  a.sa-status-badge--unstarted:hover {
+    transform: translateY(-1.5px);
+    background: #2563eb;
+    border-color: #2563eb;
+    border-style: solid;
+    color: #ffffff;
+    box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+    animation: none;
+  }
+  a.sa-status-badge:hover .sa-status-badge__default {
+    display: none;
+  }
+  a.sa-status-badge:hover .sa-status-badge__hover {
+    display: inline;
+  }
+  @keyframes saHaloWeak {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.24); }
+    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
+  }
+  @keyframes saHaloUn {
+    0%, 100% { border-color: #cbd5e1; background: #f1f5f9; }
+    50% { border-color: #93c5fd; background: #eff6ff; color: #2563eb; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .sa-status-badge--weak,
+    .sa-status-badge--unstarted { animation: none; }
+  }
   .sa-track-wrap {
     position: relative;
     height: 9px;
@@ -1085,7 +1135,13 @@
                 {% endif %}
               </div>
             </div>
-            {% if chStatus != 'solid' %}
+            {% if chStatus == 'weak' or chStatus == 'unstarted' %}
+              {% if ch.practiceUrl %}
+              <a class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}"><span class="sa-status-badge__default">{{ kidStatusLabel }}</span><span class="sa-status-badge__hover">{{ '去冲刺 →' if chStatus == 'weak' else '开第1题 →' }}</span></a>
+              {% else %}
+              <span class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}">{{ kidStatusLabel }}</span>
+              {% endif %}
+            {% elif chStatus != 'solid' %}
             <span class="study-badge study-badge--{{ ch.statusTone or chStatus }}">{{ kidStatusLabel }}</span>
             {% endif %}
           </div>

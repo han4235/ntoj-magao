@@ -1610,8 +1610,9 @@
       </div>
     </a>
 
-    {# 第 3 关：周训练量 #}
-    <a class="study-quest-card {% if _q3Done %}is-done{% elif _q3Locked %}is-locked{% else %}is-active{% endif %}" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
+    {# 第 2 关：周训练量（已有规划跳学情与考纲，未规划跳规划配置页） #}
+    {% set _q3Href = (url('dtoj_study_analytics') ~ uidAmp ~ 'planId=' ~ planSummary.plan.id) if (_q3.hasPlan and planSummary and planSummary.plan) else (url('dtoj_study_analytics') ~ shell.uidQuery if _q3.hasPlan else (url('dtoj_study_plan') ~ shell.uidQuery)) %}
+    <a class="study-quest-card {% if _q3Done %}is-done{% elif _q3Locked %}is-locked{% else %}is-active{% endif %}" href="{{ _q3Href }}">
       <div class="study-quest-card__top">
         <span class="study-quest-card__title"><span class="study-quest-card__ico" aria-hidden="true">🎯</span>周训练量</span>
         <span class="study-quest-card__state {% if _q3Done %}is-done{% elif _q3Locked %}is-locked{% else %}is-doing{% endif %}">{% if _q3Done %}✓ 通关{% elif _q3Locked %}🔒 待规划{% else %}🔥 进行中{% endif %}</span>

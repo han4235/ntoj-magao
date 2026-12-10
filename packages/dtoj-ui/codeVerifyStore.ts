@@ -49,13 +49,15 @@ export async function setCodeVerifyEnabled(
     enabled: boolean,
     operatorUid: number,
 ): Promise<boolean> {
+    const cleanDomainId = typeof domainId === 'string' ? domainId.trim() : '';
+    if (!cleanDomainId) throw new Error('invalid domainId');
     const normalized = Boolean(enabled);
     const now = new Date();
     await db.collection(CODE_VERIFY_CONFIG_COLL).updateOne(
-        { _id: domainId },
+        { _id: cleanDomainId },
         {
             $set: {
-                domainId,
+                domainId: cleanDomainId,
                 enabled: normalized,
                 updatedBy: operatorUid,
                 updatedAt: now,

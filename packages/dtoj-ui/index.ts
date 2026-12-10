@@ -6199,7 +6199,8 @@ class DtojCodeVerifyTeacherOverrideHandler extends DtojDataHandler {
 }
 
 class DtojCodeVerifyConfigHandler extends DtojDataHandler {
-    async post(domainId: string) {
+    async post() {
+        const domainId = String(this.args?.domainId || 'system');
         const canManage = this.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM) || this.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
         if (!canManage) throw new ForbiddenError();
         const body = (this.request.body || {}) as Record<string, unknown>;

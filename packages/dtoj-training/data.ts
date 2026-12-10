@@ -5,6 +5,13 @@ import {
     type GespLevelKey,
 } from '../hydrooj/src/lib/gespChapterLevel';
 
+export function sortChapterSidebar<T extends { title: string }>(chapters: readonly T[]): T[] {
+    return chapters.map((chapter) => {
+        const date = /(?:^|[^\d])(\d{4})\s*年\s*(0?[1-9]|1[0-2])\s*月/.exec(chapter.title);
+        return { chapter, month: date ? Number(date[1]) * 12 + Number(date[2]) : 0 };
+    }).sort((a, b) => b.month - a.month).map(({ chapter }) => chapter);
+}
+
 export {
     chapterGespLevel,
     chapterGespLevelMap,

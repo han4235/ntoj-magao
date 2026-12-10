@@ -21,6 +21,7 @@ import {
     readScratchStepResult, removeScratchStepTask, scratchAiAssetResultPath, scratchAiImageResultPath, scratchAiImageTaskIndexes, scratchAiMarks, scratchAiResultPath, scratchStepTaskPending, writeScratchAiTask, writeScratchStepTask,
     type ScratchAiAssetItem,
 } from './scratchAiLocal';
+import { sortChapterSidebar } from './data';
 import { scratchCourses, type ScratchCourseSeed } from './scratchCatalog';
 import { registerScratchPlan } from './scratchPlan';
 import {
@@ -1236,6 +1237,7 @@ class ScratchCourseHandler extends DtojDataHandler {
                 lessons: count,
             },
             stages,
+            sidebarStages: sortChapterSidebar(stages),
             loggedIn,
             enrolled: !!status?.enroll,
             progress: count ? Math.round(100 * completed / count) : 0,

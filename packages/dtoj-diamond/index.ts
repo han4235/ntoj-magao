@@ -42,6 +42,7 @@ import {
     evaluateBonusEvent,
     formatDateTimeCN,
     formatDateTimeInputCN,
+    getActiveSiteNotices,
     getSeasonKey,
     getSeasonLabel,
     isFocusLockActive,
@@ -79,6 +80,7 @@ import {
     listUserVouchers,
     loadAvailableShopTiers,
     loadDiamondConfig,
+    loadSiteNotices,
     readBannerAssetBuffer,
     readCardAssetBuffer,
     requestVoucherRedeem,
@@ -88,6 +90,7 @@ import {
     saveDiamondConfig,
     saveLocalBannerImage,
     saveLocalCardImage,
+    saveSiteNotices,
     saveVoucherTemplate,
     setDiamondFocusLock,
     unlockOrEquipUserBanner,
@@ -118,6 +121,7 @@ const MANAGE_FLASH_OK: Record<string, string> = {
     config_saved: '全局紫钻参数配置已保存。',
     bonus_event_saved: '限时双倍活动配置已保存。',
     bonus_event_stopped: '限时双倍活动已立即结束，掉落已恢复为基础配置。',
+    site_notices_saved: '全站顶部通告已保存并生效。',
     focus_saved: '上课专注锁状态已更新。',
     adjusted: '学生紫钻余额已调整并已发送站内信通知。',
     template_saved: '课堂特权券模板已保存。',
@@ -459,7 +463,10 @@ class DtojDiamondNavHandler extends DtojPageHandler {
             return st.visibleInNav ? { ...st, problemUrl: `${this.url('training_main')}?view=homework` } : null;
         };
         if (!loggedIn) {
-            const config = await loadDiamondConfig(domainId).catch(() => null);
+            const [config, rawNotices] = await Promise.all([
+                loadDiamondConfig(domainId).catch(() => null),
+                loadSiteNotices(domainId).catch(() => []),
+            ]);
             sendJson(this, {
                 loggedIn: false,
                 enabled: config ? config.enabled : true,
@@ -476,14 +483,16 @@ class DtojDiamondNavHandler extends DtojPageHandler {
                 focusLockReason: '',
                 isStaff: false,
                 bonusEvent: config ? buildNavBonusEvent(config) : null,
+                siteNotices: getActiveSiteNotices(rawNotices),
             });
             return;
         }
         try {
             const uid = Number(this.user._id);
-            const [config, summary] = await Promise.all([
+            const [config, summary, rawNotices] = await Promise.all([
                 loadDiamondConfig(domainId),
                 getUserDiamondSummary(domainId, uid),
+                loadSiteNotices(domainId).catch(() => []),
             ]);
             sendJson(this, {
                 loggedIn: true,
@@ -523,6 +532,7 @@ class DtojDiamondNavHandler extends DtojPageHandler {
                 focusLockReason: summary.focusLock.reason,
                 isStaff: isUserActorStaff(this.user),
                 bonusEvent: buildNavBonusEvent(config),
+                siteNotices: getActiveSiteNotices(rawNotices),
             });
         } catch (err) {
             logger.warn('diamond nav api failed: %o', err);
@@ -1312,12 +1322,19 @@ class DtojDiamondManageHandler extends DtojPageHandler {
                 : '',
         };
 
+        const siteNotices = (await loadSiteNotices(domainId).catch(() => [])).map((n) => ({
+            ...n,
+            startAtInput: n.startAt ? formatDateTimeInputCN(n.startAt) : '',
+            endAtInput: n.endAt ? formatDateTimeInputCN(n.endAt) : '',
+        }));
+
         const urls = {
             hall: this.url('dtoj_diamond'),
             manage: this.url('dtoj_diamond_manage'),
             leaderboard: this.url('dtoj_diamond_manage_leaderboard'),
             saveConfig: this.url('dtoj_diamond_manage_config'),
             saveBonusEvent: this.url('dtoj_diamond_manage_bonus_event'),
+            saveSiteNotices: this.url('dtoj_diamond_manage_notices'),
             saveFocus: this.url('dtoj_diamond_manage_focus'),
             adjust: this.url('dtoj_diamond_manage_adjust'),
             voucherTemplate: this.url('dtoj_diamond_manage_voucher_template'),
@@ -1342,6 +1359,8 @@ class DtojDiamondManageHandler extends DtojPageHandler {
             },
             bonusEventStatus,
             bonusEventForm,
+            siteNotices,
+            siteNoticesJson: JSON.stringify(siteNotices).replace(/</g, '\\u003c'),
             managedGroups,
             shopTiers,
             overview,
@@ -1489,6 +1508,38 @@ class DtojDiamondManageBonusEventHandler extends DtojPageHandler {
         } catch (err) {
             const code = err instanceof Error ? err.message : 'invalid_params';
             logger.warn('manage bonus event save failed: %o', err);
+            respondManage(this, false, code, {}, 400);
+        }
+    }
+}
+
+/** POST /diamond/manage/notices — 管理员配置全站顶部滚动通告 */
+class DtojDiamondManageNoticesHandler extends DtojPageHandler {
+    async post() {
+        const domainId = String(this.args.domainId || 'system');
+        const scope = await resolveDiamondManagerScope(domainId, this.user);
+        if (!scope.isAdmin) {
+            respondManage(this, false, 'forbidden', {}, 403);
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        let rawNotices: unknown = body.notices;
+        if (typeof rawNotices === 'string') {
+            try {
+                rawNotices = JSON.parse(rawNotices);
+            } catch {
+                rawNotices = [];
+            }
+        }
+        try {
+            const saved = await saveSiteNotices(domainId, rawNotices);
+            respondManage(this, true, 'site_notices_saved', {
+                siteNotices: saved,
+                activeCount: getActiveSiteNotices(saved).length,
+            });
+        } catch (err) {
+            const code = err instanceof Error ? err.message : 'invalid_params';
+            logger.warn('manage site notices save failed: %o', err);
             respondManage(this, false, code, {}, 400);
         }
     }
@@ -1728,6 +1779,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_manage_leaderboard', '/diamond/manage/leaderboard', DtojDiamondManageLeaderboardHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_config', '/diamond/manage/config', DtojDiamondManageConfigHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_bonus_event', '/diamond/manage/bonus-event', DtojDiamondManageBonusEventHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_diamond_manage_notices', '/diamond/manage/notices', DtojDiamondManageNoticesHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_focus', '/diamond/manage/focus', DtojDiamondManageFocusHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_adjust', '/diamond/manage/adjust', DtojDiamondManageAdjustHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_voucher_template', '/diamond/manage/voucher-template', DtojDiamondManageVoucherTemplateHandler, PRIV.PRIV_USER_PROFILE);

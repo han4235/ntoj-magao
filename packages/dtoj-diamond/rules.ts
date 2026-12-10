@@ -1864,3 +1864,128 @@ export function computeConsecutiveCheckinStreak(
     }
     return streak;
 }
+
+export type SiteNoticeTone = 'info' | 'event' | 'urgent';
+
+export interface SiteNoticeItem {
+    id: string;
+    title: string;
+    content: string;
+    tone: SiteNoticeTone;
+    linkText: string;
+    linkUrl: string;
+    startAt: string | null;
+    endAt: string | null;
+    enabled: boolean;
+    updatedAt: string;
+}
+
+export interface SiteNoticeNavItem {
+    id: string;
+    title: string;
+    content: string;
+    tone: SiteNoticeTone;
+    badgeLabel: string;
+    linkText: string;
+    linkUrl: string;
+    timeRangeText: string;
+}
+
+function parseSafeNoticeIso(raw: unknown): string | null {
+    if (!raw) return null;
+    const str = String(raw).trim();
+    if (!str) return null;
+    // 支持 datetime-local（YYYY-MM-DDTHH:mm）按北京时间 +08:00 解析
+    const normalized = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/.test(str)
+        ? `${str.length === 16 ? `${str}:00` : str}+08:00`
+        : str;
+    const ms = Date.parse(normalized);
+    if (!Number.isFinite(ms)) return null;
+    return new Date(ms).toISOString();
+}
+
+function sanitizeNoticeLinkUrl(raw: unknown): string {
+    const str = String(raw || '').trim().slice(0, 300);
+    if (!str) return '';
+    if (str.startsWith('/') || /^https?:\/\//i.test(str)) return str;
+    return '';
+}
+
+export function normalizeSiteNotices(raw: unknown, nowIso = new Date().toISOString()): SiteNoticeItem[] {
+    if (!Array.isArray(raw)) return [];
+    const seen = new Set<string>();
+    const out: SiteNoticeItem[] = [];
+    for (let i = 0; i < raw.length && out.length < 20; i++) {
+        const row = raw[i];
+        if (!row || typeof row !== 'object') continue;
+        const obj = row as Record<string, unknown>;
+        const title = String(obj.title || '').trim().slice(0, 80);
+        const content = String(obj.content || '').replace(/\r\n?/g, '\n').trim().slice(0, 2000);
+        if (!title) continue;
+        const rawId = String(obj.id || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40);
+        const id = rawId && !seen.has(rawId) ? rawId : `notice_${Date.now().toString(36)}_${i}`;
+        seen.add(id);
+        const tone: SiteNoticeTone = obj.tone === 'event' || obj.tone === 'urgent' ? obj.tone : 'info';
+        const linkUrl = sanitizeNoticeLinkUrl(obj.linkUrl);
+        const linkText = linkUrl ? (String(obj.linkText || '').trim().slice(0, 24) || '查看详情') : '';
+        const startAt = parseSafeNoticeIso(obj.startAt);
+        const endAt = parseSafeNoticeIso(obj.endAt);
+        const enabled = obj.enabled !== false && obj.enabled !== 'false' && obj.enabled !== '0' && obj.enabled !== 0;
+        out.push({
+            id,
+            title,
+            content: content || title,
+            tone,
+            linkText,
+            linkUrl,
+            startAt,
+            endAt,
+            enabled,
+            updatedAt: parseSafeNoticeIso(obj.updatedAt) || nowIso,
+        });
+    }
+    return out;
+}
+
+function formatNoticeTimeCN(iso: string | null): string {
+    if (!iso) return '';
+    const ms = Date.parse(iso);
+    if (!Number.isFinite(ms)) return '';
+    const d = new Date(ms + 8 * 3600 * 1000);
+    const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+    return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
+}
+
+export function getActiveSiteNotices(
+    notices: readonly SiteNoticeItem[] | null | undefined,
+    nowMs = Date.now(),
+): SiteNoticeNavItem[] {
+    if (!Array.isArray(notices) || !notices.length) return [];
+    const active: SiteNoticeNavItem[] = [];
+    for (const item of notices) {
+        if (!item || !item.enabled || !item.title) continue;
+        const startMs = item.startAt ? Date.parse(item.startAt) : NaN;
+        const endMs = item.endAt ? Date.parse(item.endAt) : NaN;
+        if (Number.isFinite(startMs) && nowMs < startMs) continue;
+        if (Number.isFinite(endMs) && nowMs > endMs) continue;
+        const badgeLabel = item.tone === 'urgent'
+            ? '⚠️ 重要通告'
+            : (item.tone === 'event' ? '🎉 活动通告' : '📢 站内通告');
+        const startText = formatNoticeTimeCN(item.startAt);
+        const endText = formatNoticeTimeCN(item.endAt);
+        const timeRangeText = startText && endText
+            ? `${startText} ~ ${endText}`
+            : (endText ? `截止至 ${endText}` : (startText ? `${startText} 起生效` : ''));
+        active.push({
+            id: item.id,
+            title: item.title,
+            content: item.content || item.title,
+            tone: item.tone,
+            badgeLabel,
+            linkText: item.linkText || '',
+            linkUrl: item.linkUrl || '',
+            timeRangeText,
+        });
+    }
+    return active;
+}

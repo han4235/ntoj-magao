@@ -1392,6 +1392,88 @@
     cursor: pointer;
   }
   .dtoj-bonus-modal__later:hover { background: #f8fafc; }
+
+  /* 管理员自定义通告栏 + 多条横向跑马灯 + 详情对话框 */
+  .dtoj-bonus-bar.is-notice-info {
+    background: linear-gradient(90deg, #eff6ff 0%, #dbeafe 100%);
+    border-color: #93c5fd;
+    color: #1e3a8a;
+  }
+  .dtoj-bonus-bar.is-notice-event {
+    background: linear-gradient(90deg, #f5f3ff 0%, #ede9fe 100%);
+    border-color: #c4b5fd;
+    color: #4c1d95;
+  }
+  .dtoj-bonus-bar.is-notice-urgent {
+    background: linear-gradient(90deg, #fef2f2 0%, #fee2e2 100%);
+    border-color: #fca5a5;
+    color: #991b1b;
+  }
+  .dtoj-notice-marquee-viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    position: relative;
+  }
+  .dtoj-notice-marquee-track {
+    display: inline-flex;
+    align-items: center;
+    gap: 28px;
+    white-space: nowrap;
+    will-change: transform;
+    animation: dtojSiteNoticeMarquee var(--dtoj-notice-dur, 20s) linear 1 forwards;
+  }
+  .dtoj-bonus-bar:hover .dtoj-notice-marquee-track {
+    animation-play-state: paused;
+  }
+  @keyframes dtojSiteNoticeMarquee {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(calc(-100% + 120px)); }
+  }
+  .dtoj-notice-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 8px;
+    transition: background 120ms ease;
+  }
+  .dtoj-notice-item:hover {
+    background: rgba(15, 23, 42, 0.08);
+  }
+  .dtoj-notice-item__badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 800;
+    background: rgba(37, 99, 235, 0.14);
+    color: #1d4ed8;
+  }
+  .dtoj-notice-item__badge.is-event { background: rgba(124, 58, 237, 0.14); color: #6d28d9; }
+  .dtoj-notice-item__badge.is-urgent { background: rgba(220, 38, 38, 0.14); color: #b91c1c; }
+  .dtoj-notice-item__badge.is-bonus { background: rgba(217, 119, 6, 0.18); color: #b45309; }
+  .dtoj-notice-item__title { font-weight: 800; font-size: 13.5px; }
+  .dtoj-notice-item__hint { font-size: 12px; opacity: 0.78; font-weight: 600; }
+  .dtoj-notice-modal__hero { padding: 20px 24px 16px; color: #fff; background: linear-gradient(135deg, #2563eb 0%, #4f46e5 100%); }
+  .dtoj-notice-modal__hero.is-event { background: linear-gradient(135deg, #7c3aed 0%, #db2777 100%); }
+  .dtoj-notice-modal__hero.is-urgent { background: linear-gradient(135deg, #dc2626 0%, #ea580c 100%); }
+  .dtoj-notice-modal__content {
+    white-space: pre-wrap;
+    word-break: break-word;
+    font-size: 14.5px;
+    line-height: 1.75;
+    color: #1e293b;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+    border-radius: 12px;
+    padding: 14px 16px;
+    max-height: 46vh;
+    overflow-y: auto;
+    margin-bottom: 14px;
+  }
 </style>
 <script>
   (function () {
@@ -1400,7 +1482,7 @@
     if (!pill || !numEl) return;
     var apiUrl = pill.getAttribute('data-api') || '/diamond/api/nav';
     var uid = (window.UserContext && window.UserContext._id) ? String(window.UserContext._id) : '0';
-    var CACHE_KEY = 'dtoj_diamond_nav_v2_' + uid;
+    var CACHE_KEY = 'dtoj_diamond_nav_v3_' + uid;
     var TTL_MS = 45000;
     var lastDiamondData = null;
 
@@ -1727,8 +1809,233 @@
       }
     }
 
+    function openSiteNoticeModal(notice) {
+      var existing = document.getElementById('dtoj-bonus-modal-mask');
+      if (existing) existing.remove();
+      var mask = document.createElement('div');
+      mask.id = 'dtoj-bonus-modal-mask';
+      mask.className = 'dtoj-bonus-modal-mask';
+      var modal = document.createElement('div');
+      modal.className = 'dtoj-bonus-modal';
+      modal.setAttribute('role', 'dialog');
+      modal.setAttribute('aria-modal', 'true');
+
+      var hero = document.createElement('div');
+      hero.className = 'dtoj-notice-modal__hero' + (notice.tone === 'event' ? ' is-event' : (notice.tone === 'urgent' ? ' is-urgent' : ''));
+      var tag = document.createElement('div');
+      tag.className = 'dtoj-bonus-modal__tag';
+      tag.textContent = notice.badgeLabel || '📢 站内通告';
+      var h3 = document.createElement('h3');
+      h3.className = 'dtoj-bonus-modal__title';
+      h3.textContent = notice.title || '站内通告';
+      hero.appendChild(tag);
+      hero.appendChild(h3);
+      modal.appendChild(hero);
+
+      var body = document.createElement('div');
+      body.className = 'dtoj-bonus-modal__body';
+      var contentEl = document.createElement('div');
+      contentEl.className = 'dtoj-notice-modal__content';
+      contentEl.textContent = notice.content || notice.title || '';
+      body.appendChild(contentEl);
+
+      if (notice.timeRangeText) {
+        var timeBox = document.createElement('div');
+        timeBox.className = 'dtoj-bonus-modal__time';
+        timeBox.textContent = '🕒 有效期：' + notice.timeRangeText;
+        body.appendChild(timeBox);
+      }
+
+      var actions = document.createElement('div');
+      actions.className = 'dtoj-bonus-modal__actions';
+      var closeModal = function () {
+        document.removeEventListener('keydown', onEsc);
+        if (mask.parentNode) mask.remove();
+      };
+      var onEsc = function (e) { if (e.key === 'Escape') closeModal(); };
+      document.addEventListener('keydown', onEsc);
+      if (notice.linkUrl) {
+        var cta = document.createElement('a');
+        cta.className = 'dtoj-bonus-modal__cta';
+        cta.href = notice.linkUrl;
+        if (/^https?:\/\//i.test(notice.linkUrl)) {
+          cta.target = '_blank';
+          cta.rel = 'noopener noreferrer';
+        }
+        cta.textContent = (notice.linkText || '查看详情') + ' →';
+        actions.appendChild(cta);
+      }
+      var later = document.createElement('button');
+      later.type = 'button';
+      later.className = notice.linkUrl ? 'dtoj-bonus-modal__later' : 'dtoj-bonus-modal__cta';
+      later.textContent = '我知道了';
+      later.addEventListener('click', closeModal);
+      actions.appendChild(later);
+      body.appendChild(actions);
+      modal.appendChild(body);
+      mask.appendChild(modal);
+      mask.addEventListener('click', function (e) { if (e.target === mask) closeModal(); });
+      document.body.appendChild(mask);
+    }
+
+    var pendingNoticeRender = null;
+    var noticeDomBound = false;
+    function paintTopNotices(ev, siteNotices, loggedIn) {
+      var list = Array.isArray(siteNotices) ? siteNotices.filter(function (n) { return n && n.title; }) : [];
+      var hasBonus = Boolean(ev && ev.visibleInNav && (ev.phase === 'preheat' || ev.phase === 'active'));
+      if (!list.length) {
+        paintBonusEvent(hasBonus ? ev : null, loggedIn);
+        return;
+      }
+      if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
+      if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
+      var oldWrap = document.getElementById('dtoj-bonus-bar-wrap');
+      var host = document.querySelector('.slideout-panel .main') || document.querySelector('.main');
+      if (!host && document.readyState === 'loading') {
+        pendingNoticeRender = { ev: ev, siteNotices: list, loggedIn: loggedIn };
+        if (!noticeDomBound) {
+          noticeDomBound = true;
+          document.addEventListener('DOMContentLoaded', function () {
+            var next = pendingNoticeRender;
+            pendingNoticeRender = null;
+            if (next) paintTopNotices(next.ev, next.siteNotices, next.loggedIn);
+          }, { once: true });
+        }
+        return;
+      }
+      var clockOffset = (hasBonus && typeof ev.serverNowMs === 'number' && isFinite(ev.serverNowMs)) ? (ev.serverNowMs - Date.now()) : 0;
+      var combined = [];
+      if (hasBonus) {
+        combined.push({ kind: 'bonus', id: 'bonus_' + (ev.id || 'ev'), ev: ev });
+      }
+      list.forEach(function (n) { combined.push({ kind: 'notice', id: n.id, notice: n }); });
+
+      var fingerprint = combined.map(function (x) { return x.id + ':' + (x.kind === 'notice' ? x.notice.title : (x.ev.title || '')); }).join('|');
+      var dismissedKey = 'dtoj_site_notice_dismissed_' + uid + '_' + fingerprint;
+      var dismissed = false;
+      try { dismissed = sessionStorage.getItem(dismissedKey) === '1'; } catch (e) {}
+
+      if (!dismissed && host) {
+        if (oldWrap) oldWrap.remove();
+        var wrap = document.createElement('div');
+        wrap.id = 'dtoj-bonus-bar-wrap';
+        wrap.className = 'dtoj-bonus-bar-wrap';
+
+        var bar = document.createElement('div');
+        var primaryTone = combined.some(function (x) { return x.kind === 'notice' && x.notice.tone === 'urgent'; })
+          ? 'is-notice-urgent'
+          : (hasBonus ? '' : (combined[0].notice.tone === 'event' ? 'is-notice-event' : 'is-notice-info'));
+        bar.className = 'dtoj-bonus-bar' + (primaryTone ? (' ' + primaryTone) : '');
+
+        var dismissBar = function () {
+          try { sessionStorage.setItem(dismissedKey, '1'); } catch (err) {}
+          if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
+          wrap.classList.add('is-hiding');
+          setTimeout(function () { if (wrap.parentNode) wrap.remove(); }, 360);
+        };
+
+        var buildItemEl = function (entry) {
+          var itemEl = document.createElement('span');
+          itemEl.className = 'dtoj-notice-item';
+          var b = document.createElement('span');
+          var t = document.createElement('span');
+          t.className = 'dtoj-notice-item__title';
+          var h = document.createElement('span');
+          h.className = 'dtoj-notice-item__hint';
+          if (entry.kind === 'bonus') {
+            b.className = 'dtoj-notice-item__badge is-bonus';
+            b.textContent = entry.ev.phase === 'preheat' ? '⏳ 活动预告' : '🎉 双倍活动';
+            t.textContent = entry.ev.title || '节日双倍狂欢';
+            h.textContent = '· 点击看详情';
+            itemEl.addEventListener('click', function (e) {
+              e.stopPropagation();
+              openBonusModal(entry.ev, clockOffset);
+            });
+          } else {
+            b.className = 'dtoj-notice-item__badge' + (entry.notice.tone === 'event' ? ' is-event' : (entry.notice.tone === 'urgent' ? ' is-urgent' : ''));
+            b.textContent = entry.notice.badgeLabel || '📢 站内通告';
+            t.textContent = entry.notice.title;
+            h.textContent = '· 点击查看详情';
+            itemEl.addEventListener('click', function (e) {
+              e.stopPropagation();
+              openSiteNoticeModal(entry.notice);
+            });
+          }
+          itemEl.appendChild(b);
+          itemEl.appendChild(t);
+          itemEl.appendChild(h);
+          return itemEl;
+        };
+
+        if (combined.length === 1) {
+          var singleLeft = document.createElement('div');
+          singleLeft.className = 'dtoj-bonus-bar__left';
+          singleLeft.appendChild(buildItemEl(combined[0]));
+          bar.appendChild(singleLeft);
+          bar.addEventListener('click', function () {
+            if (combined[0].kind === 'bonus') openBonusModal(combined[0].ev, clockOffset);
+            else openSiteNoticeModal(combined[0].notice);
+          });
+          bonusAutoHideId = setTimeout(dismissBar, 15000);
+        } else {
+          var viewport = document.createElement('div');
+          viewport.className = 'dtoj-notice-marquee-viewport';
+          var track = document.createElement('div');
+          track.className = 'dtoj-notice-marquee-track';
+          combined.forEach(function (entry) {
+            track.appendChild(buildItemEl(entry));
+          });
+          viewport.appendChild(track);
+          bar.appendChild(viewport);
+          track.addEventListener('animationend', function () {
+            dismissBar();
+          }, { once: true });
+          requestAnimationFrame(function () {
+            var durSec = Math.max(14, Math.min(48, Math.round(track.scrollWidth / 52)));
+            track.style.setProperty('--dtoj-notice-dur', durSec + 's');
+          });
+        }
+
+        var right = document.createElement('div');
+        right.className = 'dtoj-bonus-bar__right';
+        if (combined.length > 1) {
+          var cnt = document.createElement('span');
+          cnt.className = 'dtoj-bonus-bar__timer';
+          cnt.textContent = '共 ' + combined.length + ' 条通告';
+          right.appendChild(cnt);
+        }
+        var closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'dtoj-bonus-bar__close';
+        closeBtn.setAttribute('aria-label', '收起通告');
+        closeBtn.textContent = '×';
+        closeBtn.addEventListener('click', function (e) {
+          e.stopPropagation();
+          dismissBar();
+        });
+        right.appendChild(closeBtn);
+        bar.appendChild(right);
+        wrap.appendChild(bar);
+        host.insertBefore(wrap, host.firstChild);
+      }
+
+      if (hasBonus && ev.phase === 'active') {
+        var seenKey2 = 'dtoj_bonus_modal_seen_' + ev.id;
+        var seen2 = false;
+        try { seen2 = localStorage.getItem(seenKey2) === '1'; } catch (e) {}
+        if (!seen2) {
+          try { localStorage.setItem(seenKey2, '1'); } catch (e) {}
+          openBonusModal(ev, clockOffset);
+        }
+      }
+    }
+
     function paint(data) {
-      paintBonusEvent(data && data.bonusEvent ? data.bonusEvent : null, Boolean(data && data.loggedIn));
+      paintTopNotices(
+        data && data.bonusEvent ? data.bonusEvent : null,
+        data && Array.isArray(data.siteNotices) ? data.siteNotices : [],
+        Boolean(data && data.loggedIn),
+      );
       if (!data || !data.loggedIn) {
         numEl.textContent = '紫钻';
         pill.setAttribute('title', '紫钻升级之路 · 登录开启刷题掉钻');

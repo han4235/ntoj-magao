@@ -28,6 +28,8 @@ import {
     getTitleById,
 } from './catalog';
 import {
+    getActiveSiteNotices,
+    normalizeSiteNotices,
     applyMemoryFlip,
     applyMinesReveal,
     BONUS_EVENT_MAX_CRIT_RATE,
@@ -898,5 +900,53 @@ describe('dtoj-diamond: 节假日限时双倍活动与动态叠加 Buff 层', ()
         assert.equal(computeFirstAcSeasonPoints({ baseAmount: 32, amount: 64 }, 'hard', baseCfg, activeEff), 16);
         // 极端兜底：永远不会超过本次实得紫钻
         assert.equal(computeFirstAcSeasonPoints({ baseAmount: 3, amount: 3 }, 'basic', baseCfg, activeEff), 3);
+    });
+});
+
+describe('全站顶部滚动通告配置规范化与时间窗过滤', () => {
+    it('规范化标题/链接安全校验，并按启停状态与生效时间窗精准过滤', () => {
+        const nowMs = Date.parse('2026-12-10T10:00:00+08:00');
+        const normalized = normalizeSiteNotices([
+            {
+                id: 'n1',
+                title: '周六 GESP 考前模考通知',
+                content: '第一行说明\n第二行注意事项',
+                tone: 'urgent',
+                linkText: '去报名',
+                linkUrl: '/contest',
+                enabled: true,
+            },
+            {
+                id: 'n2',
+                title: '寒假冲刺营开启',
+                content: '详情见通知',
+                tone: 'event',
+                linkUrl: 'javascript:alert(1)', // 非法协议应被清空
+                startAt: '2026-12-09T00:00',
+                endAt: '2026-12-12T23:59',
+                enabled: true,
+            },
+            {
+                id: 'n3',
+                title: '尚未开始的通告',
+                startAt: '2026-12-11T00:00',
+                enabled: true,
+            },
+            {
+                id: 'n4',
+                title: '已停用的通告',
+                enabled: false,
+            },
+        ]);
+        assert.equal(normalized.length, 4);
+        assert.equal(normalized[0].linkUrl, '/contest');
+        assert.equal(normalized[1].linkUrl, '');
+
+        const active = getActiveSiteNotices(normalized, nowMs);
+        assert.equal(active.length, 2);
+        assert.equal(active[0].id, 'n1');
+        assert.equal(active[0].badgeLabel, '⚠️ 重要通告');
+        assert.equal(active[1].id, 'n2');
+        assert.equal(active[1].badgeLabel, '🎉 活动通告');
     });
 });

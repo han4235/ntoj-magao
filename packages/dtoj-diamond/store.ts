@@ -63,6 +63,7 @@ import {
     MONTHLY_MILESTONES,
     normalizeBonusEvent,
     normalizeDiamondConfig,
+    normalizeSiteNotices,
     normalizeVoucherTemplate,
     parseShanghaiDateTimeInput,
     RARITY_ORDER,
@@ -86,6 +87,7 @@ import {
     type ItemRarity,
     type QuarterMedalRecord,
     type SeasonHistoryEntry,
+    type SiteNoticeItem,
     type StudyRewardsConfig,
     type TierSnapshot,
 } from './rules';
@@ -286,6 +288,7 @@ export interface DiamondConfigDoc {
     cardShopLink?: CardShopLinkConfig;
     studyRewards?: StudyRewardsConfig;
     bonusEvent?: DiamondBonusEventConfig;
+    siteNotices?: SiteNoticeItem[];
     globalFocusLock: DiamondFocusLock;
     /** 使用数组存储小组专注锁，规避组名中可能包含 `.` 或 `$` 导致的 MongoDB 字段路径问题 */
     groupFocusLocksList?: StoredGroupFocusLockEntry[];
@@ -700,6 +703,36 @@ export async function saveDiamondBonusEvent(
         { upsert: true },
     );
     return { ...current, bonusEvent: nextEvent };
+}
+
+export async function loadSiteNotices(domainId: string): Promise<SiteNoticeItem[]> {
+    await ensureDiamondIndexes();
+    const doc = await db.collection(DIAMOND_CONFIG_COLL).findOne(
+        { _id: domainId },
+        { projection: { siteNotices: 1 } },
+    );
+    return normalizeSiteNotices(doc?.siteNotices);
+}
+
+export async function saveSiteNotices(
+    domainId: string,
+    rawNotices: unknown,
+): Promise<SiteNoticeItem[]> {
+    await ensureDiamondIndexes();
+    const now = new Date();
+    const normalized = normalizeSiteNotices(rawNotices, now.toISOString());
+    await db.collection(DIAMOND_CONFIG_COLL).updateOne(
+        { _id: domainId },
+        {
+            $set: {
+                domainId,
+                siteNotices: normalized,
+                updatedAt: now,
+            },
+        },
+        { upsert: true },
+    );
+    return normalized;
 }
 
 export async function setDiamondFocusLock(

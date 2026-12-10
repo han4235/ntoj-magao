@@ -695,6 +695,24 @@
           </form>
         </section>
 
+        <!-- ================= 全站顶部滚动通告管理（仅管理员） ================= -->
+        <section class="dtoj-dm-card" aria-label="全站顶部滚动通告管理" id="dm-notices-section">
+          <div class="dtoj-dm-section-head">
+            <div>
+              <h2 class="dtoj-dm-section-title">📢 全站顶部滚动通告管理（仅管理员）</h2>
+              <p class="dtoj-dm-section-sub">展示在全站顶部导航栏下方（与限时活动通告合流）：<strong>1 条静置展示，≥2 条自动横向跑马灯滚动</strong>，点击任意通告弹出详情对话框，播完一轮自动收起。</p>
+            </div>
+            <div class="dtoj-dm-quick-row">
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm" id="dm-notice-add">+ 添加一条通告</button>
+              <button type="button" class="dtoj-dm-btn dtoj-dm-btn--purple dtoj-dm-btn--sm" id="dm-notice-save">保存全部通告</button>
+            </div>
+          </div>
+          <div id="dm-notices-list" style="display:flex;flex-direction:column;gap:12px;"></div>
+          <div id="dm-notices-empty" style="display:none;padding:18px;border:1px dashed #cbd5e1;border-radius:12px;text-align:center;color:#64748b;font-size:13.5px;">
+            暂无自定义全站通告。点击右上角「+ 添加一条通告」即可发布。
+          </div>
+        </section>
+
         <!-- ================= 第四排（仅管理员）：全局参数配置卡 ================= -->
         <section class="dtoj-dm-card" aria-label="全局参数配置">
           <div class="dtoj-dm-section-head">
@@ -923,6 +941,7 @@
     leaderboard: "{{ urls.leaderboard if urls and urls.leaderboard else url('dtoj_diamond_manage_leaderboard') }}",
     saveConfig: "{{ urls.saveConfig if urls and urls.saveConfig else url('dtoj_diamond_manage_config') }}",
     saveBonusEvent: "{{ urls.saveBonusEvent if urls and urls.saveBonusEvent else url('dtoj_diamond_manage_bonus_event') }}",
+    saveSiteNotices: "{{ urls.saveSiteNotices if urls and urls.saveSiteNotices else url('dtoj_diamond_manage_notices') }}",
     saveFocus: "{{ urls.saveFocus if urls and urls.saveFocus else url('dtoj_diamond_manage_focus') }}",
     adjust: "{{ urls.adjust if urls and urls.adjust else url('dtoj_diamond_manage_adjust') }}",
     voucherTemplate: "{{ urls.voucherTemplate if urls and urls.voucherTemplate else url('dtoj_diamond_manage_voucher_template') }}",
@@ -1855,6 +1874,178 @@
         fetchLeaderboard(false);
       }
     }, 15000);
+  })();
+
+  /* ================= 全站顶部滚动通告管理 ================= */
+  (function () {
+    var listEl = $('#dm-notices-list');
+    var emptyEl = $('#dm-notices-empty');
+    var addBtn = $('#dm-notice-add');
+    var saveBtn = $('#dm-notice-save');
+    if (!listEl || !addBtn || !saveBtn) return;
+
+    var notices = [];
+    try {
+      notices = {{ siteNoticesJson | safe if siteNoticesJson else '[]' }};
+      if (!Array.isArray(notices)) notices = [];
+    } catch (e) { notices = []; }
+
+    function escAttr(v) {
+      return String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function readDomToArray() {
+      var rows = $$('.js-dm-notice-row', listEl);
+      return rows.map(function (row, idx) {
+        return {
+          id: row.getAttribute('data-id') || ('notice_' + Date.now().toString(36) + '_' + idx),
+          enabled: !!($('.js-n-enabled', row) && $('.js-n-enabled', row).checked),
+          tone: ($('.js-n-tone', row) && $('.js-n-tone', row).value) || 'info',
+          title: ($('.js-n-title', row) && $('.js-n-title', row).value) || '',
+          content: ($('.js-n-content', row) && $('.js-n-content', row).value) || '',
+          linkText: ($('.js-n-link-text', row) && $('.js-n-link-text', row).value) || '',
+          linkUrl: ($('.js-n-link-url', row) && $('.js-n-link-url', row).value) || '',
+          startAt: ($('.js-n-start', row) && $('.js-n-start', row).value) || '',
+          endAt: ($('.js-n-end', row) && $('.js-n-end', row).value) || '',
+          startAtInput: ($('.js-n-start', row) && $('.js-n-start', row).value) || '',
+          endAtInput: ($('.js-n-end', row) && $('.js-n-end', row).value) || '',
+        };
+      });
+    }
+
+    function renderNotices() {
+      listEl.innerHTML = '';
+      if (!notices.length) {
+        if (emptyEl) emptyEl.style.display = 'block';
+        return;
+      }
+      if (emptyEl) emptyEl.style.display = 'none';
+      notices.forEach(function (item, idx) {
+        var card = document.createElement('div');
+        card.className = 'js-dm-notice-row';
+        card.setAttribute('data-id', item.id || ('notice_' + Date.now().toString(36) + '_' + idx));
+        card.style.cssText = 'border:1px solid #dbe4f0;border-radius:12px;padding:14px 16px;background:#f8fafc;display:flex;flex-direction:column;gap:10px;';
+        card.innerHTML =
+          '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">' +
+            '<div style="display:flex;align-items:center;gap:10px;">' +
+              '<strong style="font-size:13.5px;color:#0f172a;">通告 #' + (idx + 1) + '</strong>' +
+              '<label style="display:inline-flex;align-items:center;gap:5px;font-size:12.5px;color:#334155;cursor:pointer;">' +
+                '<input type="checkbox" class="js-n-enabled"' + (item.enabled !== false ? ' checked' : '') + '> 启用展示' +
+              '</label>' +
+            '</div>' +
+            '<div style="display:flex;align-items:center;gap:6px;">' +
+              '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-n-up"' + (idx === 0 ? ' disabled' : '') + '>上移</button>' +
+              '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-n-down"' + (idx === notices.length - 1 ? ' disabled' : '') + '>下移</button>' +
+              '<button type="button" class="dtoj-dm-btn dtoj-dm-btn--sm js-n-del" style="color:#dc2626;">删除</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="dtoj-dm-form-grid" style="grid-template-columns:160px minmax(0,1fr);gap:10px;">' +
+            '<label class="dtoj-dm-field">徽标风格' +
+              '<select class="dtoj-dm-input js-n-tone">' +
+                '<option value="info"' + (item.tone === 'info' || !item.tone ? ' selected' : '') + '>📢 站内通知（蓝）</option>' +
+                '<option value="event"' + (item.tone === 'event' ? ' selected' : '') + '>🎉 活动通告（紫）</option>' +
+                '<option value="urgent"' + (item.tone === 'urgent' ? ' selected' : '') + '>⚠️ 重要提醒（红）</option>' +
+              '</select>' +
+            '</label>' +
+            '<label class="dtoj-dm-field">通告标题（展示在顶部滚动条上，必填）' +
+              '<input type="text" class="dtoj-dm-input js-n-title" maxlength="80" placeholder="例如：本周六上午 9:00 GESP 考前模考，请准时参加" value="' + escAttr(item.title) + '">' +
+            '</label>' +
+          '</div>' +
+          '<label class="dtoj-dm-field">详细内容（点击通告条后在对话框中完整展示，支持换行）' +
+            '<textarea class="dtoj-dm-input js-n-content" rows="3" maxlength="2000" placeholder="输入通告的完整说明、时间安排或注意事项…">' + escAttr(item.content) + '</textarea>' +
+          '</label>' +
+          '<div class="dtoj-dm-form-grid dtoj-dm-form-grid--4" style="gap:10px;">' +
+            '<label class="dtoj-dm-field">跳转按钮文字（可选）' +
+              '<input type="text" class="dtoj-dm-input js-n-link-text" maxlength="24" placeholder="如：查看比赛详情" value="' + escAttr(item.linkText) + '">' +
+            '</label>' +
+            '<label class="dtoj-dm-field">跳转链接（可选，支持 /站内 或 https://）' +
+              '<input type="text" class="dtoj-dm-input js-n-link-url" maxlength="300" placeholder="如：/contest" value="' + escAttr(item.linkUrl) + '">' +
+            '</label>' +
+            '<label class="dtoj-dm-field">生效开始时间（留空=立即）' +
+              '<input type="datetime-local" class="dtoj-dm-input js-n-start" value="' + escAttr(item.startAtInput || '') + '">' +
+            '</label>' +
+            '<label class="dtoj-dm-field">自动下线时间（留空=永久）' +
+              '<input type="datetime-local" class="dtoj-dm-input js-n-end" value="' + escAttr(item.endAtInput || '') + '">' +
+            '</label>' +
+          '</div>';
+        listEl.appendChild(card);
+      });
+    }
+
+    listEl.addEventListener('click', function (ev) {
+      var btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+      if (!btn) return;
+      var row = btn.closest('.js-dm-notice-row');
+      if (!row) return;
+      var rows = $$('.js-dm-notice-row', listEl);
+      var idx = rows.indexOf(row);
+      if (idx < 0) return;
+      notices = readDomToArray();
+      if (btn.classList.contains('js-n-del')) {
+        notices.splice(idx, 1);
+        renderNotices();
+      } else if (btn.classList.contains('js-n-up') && idx > 0) {
+        var tmpUp = notices[idx - 1];
+        notices[idx - 1] = notices[idx];
+        notices[idx] = tmpUp;
+        renderNotices();
+      } else if (btn.classList.contains('js-n-down') && idx < notices.length - 1) {
+        var tmpDown = notices[idx + 1];
+        notices[idx + 1] = notices[idx];
+        notices[idx] = tmpDown;
+        renderNotices();
+      }
+    });
+
+    addBtn.addEventListener('click', function () {
+      notices = readDomToArray();
+      notices.push({
+        id: 'notice_' + Date.now().toString(36),
+        enabled: true,
+        tone: 'info',
+        title: '',
+        content: '',
+        linkText: '',
+        linkUrl: '',
+        startAtInput: '',
+        endAtInput: '',
+      });
+      renderNotices();
+      var inputs = $$('.js-n-title', listEl);
+      if (inputs.length) inputs[inputs.length - 1].focus();
+    });
+
+    saveBtn.addEventListener('click', function () {
+      notices = readDomToArray();
+      var payload = notices.filter(function (n) { return String(n.title || '').trim().length > 0; });
+      saveBtn.disabled = true;
+      var oldText = saveBtn.textContent;
+      saveBtn.textContent = '保存中…';
+      fetch(URLS.saveSiteNotices, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        credentials: 'same-origin',
+        body: JSON.stringify({ notices: payload }),
+      }).then(function (r) {
+        return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+      }).then(function (res) {
+        saveBtn.disabled = false;
+        saveBtn.textContent = oldText;
+        if (!res.ok || !res.data || !res.data.ok) {
+          showToast((res.data && res.data.message) || '保存失败，请检查输入', 'err');
+          return;
+        }
+        notices = payload;
+        renderNotices();
+        showToast('全站通告已保存（当前生效 ' + (res.data.activeCount || 0) + ' 条）', 'ok');
+      }).catch(function () {
+        saveBtn.disabled = false;
+        saveBtn.textContent = oldText;
+        showToast('网络异常，请稍后重试', 'err');
+      });
+    });
+
+    renderNotices();
   })();
 })();
 </script>

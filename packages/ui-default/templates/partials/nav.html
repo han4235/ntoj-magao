@@ -1839,14 +1839,6 @@
       contentEl.textContent = notice.content || notice.title || '';
       body.appendChild(contentEl);
 
-      if (notice.timeRangeText) {
-        var timeBox = document.createElement('div');
-        timeBox.className = 'dtoj-bonus-modal__time';
-        timeBox.style.cssText = 'background:#f8fafc;border-color:#e2e8f0;color:#64748b;font-weight:600;';
-        timeBox.textContent = '📢 通告展示期：' + notice.timeRangeText;
-        body.appendChild(timeBox);
-      }
-
       var actions = document.createElement('div');
       actions.className = 'dtoj-bonus-modal__actions';
       var closeModal = function () {

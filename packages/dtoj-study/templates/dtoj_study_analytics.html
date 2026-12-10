@@ -1254,7 +1254,8 @@
           <span class="sa-syl-progress-pill">已领 <strong id="sa-syl-claimed-sum">{{ syllabusRewards.earnedDiamonds }}</strong> / {{ syllabusRewards.totalPossibleDiamonds }} {{ dm_ico(13) }}</span>
         </div>
         <div class="sa-syl-banner__sub">
-          <span>每通关 1 章即可终身领 1 次紫钻；全部 {{ syllabusRewards.totalChapters }} 章 100% 通关再领 <strong>+{{ syllabusRewards.fullClear.amount }} {{ dm_ico(13) }}</strong> 与限定称号「{{ syllabusRewards.fullClear.titleIcon }} {{ syllabusRewards.fullClear.titleName }}」</span>
+          <span>每通关 1 章即可终身领 1 次紫钻；全部 {{ syllabusRewards.totalChapters }} 章 100% 通关再领 <strong>+{{ syllabusRewards.fullClear.amount }} {{ dm_ico(13) }}</strong> 与限定称号</span>
+          <span class="dtoj-dm-title-pill dtoj-dm-rarity-{{ syllabusRewards.fullClear.titleRarity | lower }}" style="background:{{ syllabusRewards.fullClear.titleBgStyle }};color:{{ syllabusRewards.fullClear.titleTextColor }};border-color:{{ syllabusRewards.fullClear.titleBorderColor }};" title="全考纲 100% 通关专属限定称号，领取后可在神秘商店佩戴">{{ syllabusRewards.fullClear.titleIcon }} {{ syllabusRewards.fullClear.titleName }}</span>
         </div>
       </div>
       <div class="sa-syl-banner__right">

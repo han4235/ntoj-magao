@@ -153,6 +153,9 @@ export interface FullClearRewardView {
     titleName: string;
     titleIcon: string;
     titleRarity: string;
+    titleBgStyle: string;
+    titleTextColor: string;
+    titleBorderColor: string;
     eligible: boolean;
     claimed: boolean;
     claimable: boolean;
@@ -258,6 +261,9 @@ export function evaluateSyllabusRewards(input: {
             titleName: titleMeta?.name || '考纲全通大师',
             titleIcon: titleMeta?.icon || '💎',
             titleRarity: titleMeta?.rarity || 'SR',
+            titleBgStyle: titleMeta?.bgStyle || 'linear-gradient(135deg,#6d28d9,#9333ea 60%,#c084fc)',
+            titleTextColor: titleMeta?.textColor || '#faf5ff',
+            titleBorderColor: titleMeta?.borderColor || '#e9d5ff',
             eligible: fullEligible,
             claimed: fullClaimed,
             claimable: fullClaimable,

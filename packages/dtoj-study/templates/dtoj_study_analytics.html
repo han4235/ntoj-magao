@@ -1018,11 +1018,11 @@
         <div class="sa-rule-grid">
           <div class="sa-rule-item">
             <span class="study-badge study-badge--solid">已通关</span>
-            <p>做满目标题数（或掌握度 ≥ 85%），并且<strong>没有任何未攻克或巩固中错题</strong>。</p>
+            <p>掌握度 ≥ 85%（或做满目标题数），并且<strong>没有任何未攻克或巩固中错题</strong>。</p>
           </div>
           <div class="sa-rule-item">
             <span class="study-badge study-badge--progressing">快达标</span>
-            <p>已经开始刷题，离通关只差少许题数，或者还有错题处于「巩固期」。</p>
+            <p>掌握度 ≥ 45%，离 85% 通关线只差少许题数，或仍有错题处于「巩固期」。</p>
           </div>
           <div class="sa-rule-item">
             <span class="study-badge study-badge--weak">需加油</span>
@@ -1034,7 +1034,7 @@
           </div>
         </div>
         <div class="sa-rule-cap">
-          🔒 <strong>封顶小秘密：</strong>只要有 1 道<strong>未攻克错题</strong>，这一章的掌握度最高只能到 <strong>75%</strong>；只要有 1 道<strong>巩固中错题</strong>，最高只能到 <strong>84%</strong>。进度条上的绿色竖线就是 <strong>85% 通关线</strong>，把错题清零才能冲过去变绿通关哦！
+          🔒 <strong>扣分与封顶规则：</strong>未攻克或巩固中的错题不仅会<strong>按比例拉低当前掌握度</strong>，还会触发通关封顶——有<strong>未攻克错题</strong>最高只能到 <strong>75%</strong>，有<strong>巩固中错题</strong>最高只能到 <strong>84%</strong>。进度条上的绿色竖线就是 <strong>85% 通关线</strong>，把错题清零并达线即可变绿通关！
         </div>
       </div>
     </div>
@@ -1048,7 +1048,10 @@
       {% set chTarget = ch.targetCount or 3 %}
       {% set chUnm = ch.unmasteredCount or 0 %}
       {% set chCons = ch.consolidatingCount or 0 %}
-      {% set chNeed = (chTarget - chSolved) if (chTarget > chSolved) else 0 %}
+      {% set chMistakes = ch.mistakeCount or 0 %}
+      {% set rawPassTarget = (chTarget * 0.845) | round(0, 'ceil') %}
+      {% set chPassTarget = chTarget if rawPassTarget > chTarget else rawPassTarget %}
+      {% set chNeed = (chPassTarget - chSolved) if (chPassTarget > chSolved) else 0 %}
       {% set kidStatusLabel = '已通关' if chStatus == 'solid' else ('快达标' if chStatus == 'progressing' else ('需加油' if chStatus == 'weak' else '还没学')) %}
       <article
         class="study-chapter-card study-chapter-card--{{ chStatus }} sa-chapter-card js-chapter-card"
@@ -1076,9 +1079,9 @@
                 <span class="study-badge study-badge--focus" style="padding:1px 7px; font-size:11px;">★ 重点</span>
                 {% endif %}
                 {% if chUnm > 0 %}
-                <span class="study-badge study-badge--weak" style="padding:1px 7px; font-size:11px;" title="有未攻克错题，掌握度最高封顶 75%">🔒 75%锁</span>
+                <span class="study-badge study-badge--weak" style="padding:1px 7px; font-size:11px;" title="有未攻克错题，会拉低掌握度且最高封顶 75%">{{ '🔒 封顶75%' if chPct >= 75 else ('待攻克 ' ~ chUnm) }}</span>
                 {% elif chCons > 0 %}
-                <span class="study-badge study-badge--progressing" style="padding:1px 7px; font-size:11px;" title="有巩固中错题，掌握度最高封顶 84%">🔒 84%巩固</span>
+                <span class="study-badge study-badge--progressing" style="padding:1px 7px; font-size:11px;" title="有巩固中错题，会拉低掌握度且最高封顶 84%">{{ '🔒 封顶84%' if chPct >= 84 else ('巩固中 ' ~ chCons) }}</span>
                 {% endif %}
               </div>
             </div>
@@ -1090,9 +1093,10 @@
           <div>
             <div class="study-chapter-card__stats">
               <span>
-                已过 <strong>{{ chSolved }}</strong> / 目标 {{ chTarget }} · 错题 {{ ch.mistakeCount or 0 }}
+                已过 <strong>{{ chSolved }}</strong> / 目标 {{ chTarget }} · 错题 {{ chMistakes }}
                 {% if chUnm > 0 %}<span style="color:var(--st-unmastered-fg);">(未攻克 {{ chUnm }})</span>{% endif %}
                 {% if chCons > 0 %}<span style="color:var(--st-consolidating-fg);">(巩固中 {{ chCons }})</span>{% endif %}
+                {% if chMistakes > 0 and chUnm == 0 and chCons == 0 %}<span style="color:var(--st-mastered-fg);">(已全掌握)</span>{% endif %}
               </span>
               <strong style="color:var(--study-ink);">{{ chPct }}%</strong>
             </div>
@@ -1106,17 +1110,19 @@
             {% if chStatus == 'solid' %}
               🎉 已通关！考前抽空复习保持手感就行
             {% elif chStatus == 'unstarted' %}
-              还没开始学，先做第 1 道入门题试试水（满 {{ chTarget }} 题且无错题即通关）
+              还没开始学，先做第 1 道入门题试试水（无未清错题且过 {{ chPassTarget }} 题达 85% 线即通关）
             {% elif chUnm > 0 and chNeed == 0 %}
-              🔒 题数已够，但有 {{ chUnm }} 道未攻克错题把分数锁在 75%！攻克它马上通关
+              🔒 题数已达 85% 通关线，但有 {{ chUnm }} 道未攻克错题把掌握度封顶在 75%，攻克后即可通关
             {% elif chUnm > 0 %}
-              🔒 还有 {{ chUnm }} 道未攻克错题（封顶 75%），先攻克错题 + 再刷 {{ chNeed }} 题即可通关
+              🔒 还有 {{ chUnm }} 道未攻克错题（会扣分且封顶 75%），先攻克错题 + 再做对 {{ chNeed }} 题即可通关
             {% elif chCons > 0 and chNeed == 0 %}
-              ✨ 只差一步！还有 {{ chCons }} 道错题在巩固期（锁在 84%），再复盘通过就通关
+              ✨ 只差一步！题数已达 85% 通关线，把 {{ chCons }} 道巩固中错题复盘通过就能通关
             {% elif chCons > 0 %}
-              再做对 {{ chNeed }} 题，并把 {{ chCons }} 道巩固中错题复盘通过就能通关
+              再做对 {{ chNeed }} 题，并把 {{ chCons }} 道巩固中错题复盘通过即可通关
+            {% elif chMistakes > 0 %}
+              历史错题已全部掌握，再做对 {{ chNeed }} 题（达 85% 通关线）就能通关啦！
             {% else %}
-              没有错题拖后腿，再做对 {{ chNeed }} 题就能通关啦！
+              没有未清错题，再做对 {{ chNeed }} 题（达 85% 通关线）就能通关啦！
             {% endif %}
           </div>
 
@@ -1361,7 +1367,7 @@
     },
     mastery: {
       title: '单章「通关 / 掌握度」怎么算？',
-      body: '<p>不是光看刷了多少题，系统还会检查你有没有<strong>没清掉的错题</strong>：</p><p>1. 有<strong>未攻克错题</strong>时，掌握度最高锁在 <strong>75%</strong>（无法通关）。<br>2. 有<strong>巩固中错题</strong>时，最高锁在 <strong>84%</strong>。<br>3. 错题全部清零 + 做够目标题数（或 ≥ 85%）→ <strong>🟢 已通关</strong>！</p>'
+      body: '<p>系统会结合刷题进度与<strong>未清掉的错题</strong>综合计算：</p><p>1. 有<strong>未攻克错题</strong>时，会按比例扣减掌握度，且最高封顶 <strong>75%</strong>（无法通关）。<br>2. 有<strong>巩固中错题</strong>时，会轻微扣减掌握度，且最高封顶 <strong>84%</strong>。<br>3. 未清错题归零 + 掌握度达到 <strong>85% 通关线</strong>（或做满目标题数）→ <strong>🟢 已通关</strong>！</p>'
     }
   };
 

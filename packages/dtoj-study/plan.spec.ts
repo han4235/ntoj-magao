@@ -1043,22 +1043,13 @@ describe('computeTrainingDirections', () => {
         assert.ok(directions[0].reasonSummary.includes('距考试仅剩 18 天'));
         assert.ok(directions[0].errorPitfallHint.includes('边界特判 / 数据溢出'));
 
-        // 验证三级梯度顺序：迁移巩固(504) -> 待订正错题(502) -> 考纲强化(503)
+        // 每项推荐最多给出 1 道最高优先级题目：优先迁移巩固(504)
         const dpProblems = directions[0].problems;
-        assert.equal(dpProblems.length, 3);
+        assert.equal(dpProblems.length, 1);
         assert.equal(dpProblems[0].docId, 504);
         assert.equal(dpProblems[0].badgeTone, 'consolidating');
         assert.equal(dpProblems[0].badgeLabel, '迁移巩固');
         assert.equal(dpProblems[0].mistakeDetailUrl, '/study/mistakes/m_cons');
-
-        assert.equal(dpProblems[1].docId, 502);
-        assert.equal(dpProblems[1].badgeTone, 'unmastered');
-        assert.equal(dpProblems[1].badgeLabel, '待订正错题');
-        assert.equal(dpProblems[1].mistakeDetailUrl, '/study/mistakes/m_unm');
-
-        assert.equal(dpProblems[2].docId, 503);
-        assert.equal(dpProblems[2].badgeTone, 'fresh');
-        assert.equal(dpProblems[2].badgeLabel, '考纲强化');
         assert.ok(!dpProblems.some((p) => p.docId === 501)); // 已 AC 原题不重复推荐为考纲强化
     });
 
@@ -1090,9 +1081,8 @@ describe('computeTrainingDirections', () => {
         assert.equal(directions.length, 1);
         assert.equal(directions[0].focusChapter, '图论');
         assert.equal(directions[0].mistakeFilterUrl, '/study/mistakes?family=graph&uid=7');
-        assert.equal(directions[0].problems.length, 3);
+        assert.equal(directions[0].problems.length, 1);
         assert.equal(directions[0].problems[0].badgeTone, 'unmastered');
-        assert.equal(directions[0].problems[2].badgeTone, 'fresh');
         assert.ok(directions[0].errorPitfallHint.includes('复杂度超限'));
 
         // 无规划且无错题时返回空数组
@@ -1189,7 +1179,7 @@ describe('computeTrainingDirections', () => {
         assert.equal(recPids.includes(805), false);
         assert.equal(recPids.includes(806), false);
         assert.equal(recPids.includes(807), false);
-        // 宁缺毋滥：只推严格对齐且难度合适的题（803, 801, 802）
-        assert.deepEqual(recPids, [803, 801, 802]);
+        // 宁缺毋滥：每项只推 1 道最优先且严格对齐、难度合适的题（803）
+        assert.deepEqual(recPids, [803]);
     });
 });

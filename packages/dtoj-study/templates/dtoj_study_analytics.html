@@ -1142,6 +1142,9 @@
       {% set rawPassTarget = (chTarget * 0.845) | round(0, 'ceil') %}
       {% set chPassTarget = chTarget if rawPassTarget > chTarget else rawPassTarget %}
       {% set chNeed = (chPassTarget - chSolved) if (chPassTarget > chSolved) else 0 %}
+      {% set chIsTheory = (ch.kind == 'theory') %}
+      {% set chUnit = '套' if chIsTheory else '题' %}
+      {% set chCountLabel = '套数' if chIsTheory else '题数' %}
       {% set kidStatusLabel = '已通关' if chStatus == 'solid' else ('快达标' if chStatus == 'progressing' else ('需加油' if chStatus == 'weak' else '还没学')) %}
       <article
         class="study-chapter-card study-chapter-card--{{ chStatus }} sa-chapter-card js-chapter-card"
@@ -1176,7 +1179,7 @@
               </div>
             </div>
             {% if chStatus != 'solid' %}
-              {% set hoverActionLabel = '去冲刺 →' if chStatus == 'weak' else ('冲通关 →' if chStatus == 'progressing' else '开第1题 →') %}
+              {% set hoverActionLabel = '去冲刺 →' if chStatus == 'weak' else ('冲通关 →' if chStatus == 'progressing' else ('开第1套 →' if chIsTheory else '开第1题 →')) %}
               {% if ch.practiceUrl %}
               <a class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" style="--pct: {{ chBarW }}%;" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}"><span class="sa-status-badge__default">{{ kidStatusLabel }}</span><span class="sa-status-badge__hover">{{ hoverActionLabel }}</span></a>
               {% else %}
@@ -1188,7 +1191,7 @@
           <div>
             <div class="study-chapter-card__stats">
               <span>
-                已过 <strong>{{ chSolved }}</strong> / 目标 {{ chTarget }} · 错题 {{ chMistakes }}
+                已过 <strong>{{ chSolved }}</strong> / 目标 {{ chTarget }} {{ chUnit }} · 错题 {{ chMistakes }}
                 {% if chUnm > 0 %}<span style="color:var(--st-unmastered-fg);">(未攻克 {{ chUnm }})</span>{% endif %}
                 {% if chCons > 0 %}<span style="color:var(--st-consolidating-fg);">(巩固中 {{ chCons }})</span>{% endif %}
                 {% if chMistakes > 0 and chUnm == 0 and chCons == 0 %}<span style="color:var(--st-mastered-fg);">(已全掌握)</span>{% endif %}
@@ -1205,19 +1208,23 @@
             {% if chStatus == 'solid' %}
               🎉 已通关！考前抽空复习保持手感就行
             {% elif chStatus == 'unstarted' %}
+              {% if chIsTheory %}
+              还没开始学，先做第 1 套卷试试水（无未清错题且过 {{ chPassTarget }} 套达 85% 线即通关）
+              {% else %}
               还没开始学，先做第 1 道入门题试试水（无未清错题且过 {{ chPassTarget }} 题达 85% 线即通关）
+              {% endif %}
             {% elif chUnm > 0 and chNeed == 0 %}
-              🔒 题数已达 85% 通关线，但有 {{ chUnm }} 道未攻克错题把掌握度封顶在 75%，攻克后即可通关
+              🔒 {{ chCountLabel }}已达 85% 通关线，但有 {{ chUnm }} 道未攻克错题把掌握度封顶在 75%，攻克后即可通关
             {% elif chUnm > 0 %}
-              🔒 还有 {{ chUnm }} 道未攻克错题（会扣分且封顶 75%），先攻克错题 + 再做对 {{ chNeed }} 题即可通关
+              🔒 还有 {{ chUnm }} 道未攻克错题（会扣分且封顶 75%），先攻克错题 + 再做对 {{ chNeed }} {{ chUnit }}即可通关
             {% elif chCons > 0 and chNeed == 0 %}
-              ✨ 只差一步！题数已达 85% 通关线，把 {{ chCons }} 道巩固中错题复盘通过就能通关
+              ✨ 只差一步！{{ chCountLabel }}已达 85% 通关线，把 {{ chCons }} 道巩固中错题复盘通过就能通关
             {% elif chCons > 0 %}
-              再做对 {{ chNeed }} 题，并把 {{ chCons }} 道巩固中错题复盘通过即可通关
+              再做对 {{ chNeed }} {{ chUnit }}，并把 {{ chCons }} 道巩固中错题复盘通过即可通关
             {% elif chMistakes > 0 %}
-              历史错题已全部掌握，再做对 {{ chNeed }} 题（达 85% 通关线）就能通关啦！
+              历史错题已全部掌握，再做对 {{ chNeed }} {{ chUnit }}（达 85% 通关线）就能通关啦！
             {% else %}
-              没有未清错题，再做对 {{ chNeed }} 题（达 85% 通关线）就能通关啦！
+              没有未清错题，再做对 {{ chNeed }} {{ chUnit }}（达 85% 通关线）就能通关啦！
             {% endif %}
           </div>
 

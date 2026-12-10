@@ -1947,15 +1947,21 @@ function buildReasonSummary(
     daysRemaining: number | null,
     isUrgentExam: boolean,
 ): string {
+    const isTheory = ch.kind === 'theory';
+    const unit = isTheory ? '套' : '题';
     const parts: string[] = [];
     if (ch.isHotspot) parts.push('考纲高频考点');
     if (ch.isFocused) parts.push('已列为当前重点');
     if (ch.unmasteredCount > 0) parts.push(`仍有 ${ch.unmasteredCount} 道未掌握错题`);
     if (ch.consolidatingCount > 0) parts.push(`${ch.consolidatingCount} 道待迁移巩固`);
     if (ch.status === 'unstarted') {
-        parts.push(`尚未开始刷题（建议先完成 ${ch.targetCount} 道达标练习）`);
+        parts.push(
+            isTheory
+                ? `尚未开始刷卷（建议先完成 ${ch.targetCount} 套达标训练）`
+                : `尚未开始刷题（建议先完成 ${ch.targetCount} 道达标练习）`,
+        );
     } else if (ch.solvedCount < ch.targetCount) {
-        parts.push(`当前已刷 ${ch.solvedCount}/${ch.targetCount} 题，掌握度 ${ch.masteryPct}%`);
+        parts.push(`当前已刷 ${ch.solvedCount}/${ch.targetCount} ${unit}，掌握度 ${ch.masteryPct}%`);
     } else {
         parts.push(`当前掌握度 ${ch.masteryPct}%`);
     }

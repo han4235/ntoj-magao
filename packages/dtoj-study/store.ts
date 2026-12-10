@@ -1761,6 +1761,33 @@ export async function toggleManualMistake(
     return { action: 'added', mistake: newDoc };
 }
 
+/** 批量移出（归档）或恢复指定学生的多条错题（常用于理论试卷一键全部移出/恢复）。 */
+export async function batchToggleMistakeArchive(
+    domainId: string,
+    uid: number,
+    mistakeIds: ObjectId[],
+    action: 'archive' | 'restore',
+): Promise<{ modifiedCount: number; matchedCount: number }> {
+    if (!mistakeIds.length) return { modifiedCount: 0, matchedCount: 0 };
+    await ensureStudyIndexes();
+    const now = new Date();
+    const nextArchived = action === 'archive';
+    const res = await mistakeColl().updateMany(
+        {
+            domainId,
+            uid,
+            _id: { $in: mistakeIds },
+        },
+        {
+            $set: { archived: nextArchived, updatedAt: now },
+        },
+    );
+    return {
+        modifiedCount: res.modifiedCount,
+        matchedCount: res.matchedCount,
+    };
+}
+
 /** 学生保存自己的错因标签、自定义文件夹与复盘笔记。 */
 async function queueClassifiedMistakeForReview(domainId: string, mistakeId: ObjectId, uid: number) {
     const doc = await mistakeColl().findOneAndUpdate(

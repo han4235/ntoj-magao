@@ -223,6 +223,23 @@
     <div class="study-mistake-item__actions">
       <a class="study-btn study-btn--primary study-btn--sm" href="{{ paper.primaryDetailUrl }}">进入首道错题</a>
       <a class="study-btn study-btn--sm" href="{{ paper.problemUrl }}">去原卷重测</a>
+      {% if shell.isSelf or shell.isTeacherViewer %}
+        {% if paper.activeCount > 0 %}
+        <form method="post" action="{{ url('dtoj_study_mistake_toggle_batch') }}" class="study-inline-form js-confirm-form" data-confirm="确定将本卷 {{ paper.activeCount }} 道错题全部移出错题本吗？移出后仍可在「显示已移出」中随时恢复。">
+          <input type="hidden" name="ids" value="{{ paper.activeIdsCsv }}">
+          <input type="hidden" name="action" value="archive">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          <button type="submit" class="study-btn study-btn--ghost study-btn--sm">一键全部移出</button>
+        </form>
+        {% elif paper.archivedCount > 0 %}
+        <form method="post" action="{{ url('dtoj_study_mistake_toggle_batch') }}" class="study-inline-form">
+          <input type="hidden" name="ids" value="{{ paper.archivedIdsCsv }}">
+          <input type="hidden" name="action" value="restore">
+          {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
+          <button type="submit" class="study-btn study-btn--ghost study-btn--sm">一键全部恢复</button>
+        </form>
+        {% endif %}
+      {% endif %}
     </div>
   </div>
 </article>
@@ -542,6 +559,15 @@
       form.submit();
     });
   }
+
+  document.addEventListener('submit', function (e) {
+    var targetForm = e.target;
+    if (!targetForm || !targetForm.classList || !targetForm.classList.contains('js-confirm-form')) return;
+    var msg = targetForm.getAttribute('data-confirm');
+    if (msg && !window.confirm(msg)) {
+      e.preventDefault();
+    }
+  });
 })();
 </script>
 {% endblock %}

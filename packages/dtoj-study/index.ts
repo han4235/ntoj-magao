@@ -93,6 +93,7 @@ import {
 } from './syllabus';
 import {
     addTeacherNote,
+    batchToggleMistakeArchive,
     countTeacherPending,
     ensureStudyIndexes,
     ensureUserBackfill,
@@ -151,6 +152,8 @@ const FLASH_OK_MAP: Record<string, string> = {
     added: '已加入错题本。',
     restored: '已从归档恢复到错题本。',
     archived: '已将该错题移出活跃列表（可在「显示已移出」中随时恢复）。',
+    archived_batch: '已将本卷错题全部移出活跃列表（可在「显示已移出」中随时恢复）。',
+    restored_batch: '已将本卷错题全部恢复到错题本。',
     annotated: '错因标签、文件夹与复盘笔记已保存。',
     classification_saved: '错因标签和分类文件夹已保存。',
     teacher_note: '教师批注已添加。',
@@ -287,6 +290,10 @@ function readFlashMessages(handler: Handler): { flashOk: string; flashErr: strin
     let flashOk = FLASH_OK_MAP[okKey] || '';
     if (okKey === 'backfill_done' && Number.isFinite(nVal)) {
         flashOk = `历史错题扫描已完成，新增收录 ${Math.max(0, Math.floor(nVal))} 条错题。`;
+    } else if (okKey === 'archived_batch' && Number.isFinite(nVal)) {
+        flashOk = `已将本卷 ${Math.max(0, Math.floor(nVal))} 道错题全部移出错题本（可在「显示已移出」中随时恢复）。`;
+    } else if (okKey === 'restored_batch' && Number.isFinite(nVal)) {
+        flashOk = `已将本卷 ${Math.max(0, Math.floor(nVal))} 道错题全部恢复到错题本。`;
     } else if (okKey === 'template_applied' && Number.isFinite(nVal)) {
         const applied = Math.max(0, Math.floor(nVal));
         const skipped = Number.isFinite(skipVal) ? Math.max(0, Math.floor(skipVal)) : 0;
@@ -1152,6 +1159,68 @@ class DtojStudyMistakeToggleHandler extends DtojPageHandler {
             this.response.redirect = withQueryParams(backPath, { ok: result.action });
         } catch (err) {
             logger.warn('toggleManualMistake failed: %o', err);
+            if (wantsJsonResponse(this)) {
+                this.response.type = 'application/json';
+                this.response.body = { ok: false, error: 'action_failed' };
+                return;
+            }
+            this.response.redirect = withQueryParams(backPath, { err: 'action_failed' });
+        }
+    }
+}
+
+/** 4b. 批量移出 / 恢复多条错题（理论试卷一键全部移出/恢复） `/study/mistakes/toggle-batch` */
+class DtojStudyMistakeToggleBatchHandler extends DtojPageHandler {
+    async post() {
+        const target = await resolveStudentTarget(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const rawIds = Array.isArray(body.ids)
+            ? body.ids.map((x) => String(x || ''))
+            : String(body.ids ?? '').split(/[,，\s]+/);
+        const seen = new Set<string>();
+        const objectIds: ObjectId[] = [];
+        for (const raw of rawIds) {
+            const hex = raw.trim();
+            if (!hex || seen.has(hex) || !ObjectId.isValid(hex)) continue;
+            seen.add(hex);
+            objectIds.push(new ObjectId(hex));
+            if (objectIds.length >= 200) break;
+        }
+
+        const rawAction = clip(body.action, 20);
+        const action: 'archive' | 'restore' = rawAction === 'restore' ? 'restore' : 'archive';
+        const fallbackUrl = `${this.url('dtoj_study_mistakes')}${target.uidQuery}`;
+        const backPath = resolveSafeBackPath(this, fallbackUrl, clip(body.redirect || body.returnUrl, 400));
+
+        if (!objectIds.length) {
+            if (wantsJsonResponse(this)) {
+                this.response.type = 'application/json';
+                this.response.body = { ok: false, error: 'invalid_params' };
+                return;
+            }
+            this.response.redirect = withQueryParams(backPath, { err: 'invalid_params' });
+            return;
+        }
+
+        try {
+            const res = await batchToggleMistakeArchive(target.domainId, target.targetUid, objectIds, action);
+            const count = res.matchedCount;
+            if (wantsJsonResponse(this)) {
+                this.response.type = 'application/json';
+                this.response.body = {
+                    ok: true,
+                    action,
+                    count,
+                    modifiedCount: res.modifiedCount,
+                };
+                return;
+            }
+            this.response.redirect = withQueryParams(backPath, {
+                ok: action === 'archive' ? 'archived_batch' : 'restored_batch',
+                n: count,
+            });
+        } catch (err) {
+            logger.warn('batchToggleMistakeArchive failed: %o', err);
             if (wantsJsonResponse(this)) {
                 this.response.type = 'application/json';
                 this.response.body = { ok: false, error: 'action_failed' };
@@ -2427,6 +2496,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_daily_checkin_bonus', '/study/daily-checkin/fortune-bonus', DtojStudyDailyCheckinBonusHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistakes', '/study/mistakes', DtojStudyMistakesHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_toggle', '/study/mistakes/toggle', DtojStudyMistakeToggleHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_mistake_toggle_batch', '/study/mistakes/toggle-batch', DtojStudyMistakeToggleBatchHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_backfill', '/study/mistakes/backfill', DtojStudyBackfillHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_verify_batch', '/study/mistakes/verify-batch', DtojStudyMistakeVerifyBatchHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_mistake_annotate', '/study/mistakes/:id/annotate', DtojStudyMistakeAnnotateHandler, PRIV.PRIV_USER_PROFILE);

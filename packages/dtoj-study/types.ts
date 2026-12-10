@@ -439,6 +439,10 @@ export interface MistakePaperGroupView {
     folders: string[];
     updatedAtText: string;
     primaryDetailUrl: string;
+    activeCount: number;
+    activeIdsCsv: string;
+    archivedCount: number;
+    archivedIdsCsv: string;
     subItems: MistakeCardView[];
 }
 

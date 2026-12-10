@@ -808,6 +808,19 @@ describe('overview stats, grouping, and failed case summary', () => {
         assert.equal(entries[0].paper?.totalWrongCount, 3);
         assert.deepEqual(entries[0].paper?.subItems.map((s) => s.questionNumber), [6, 11]);
         assert.equal(entries[0].paper?.primaryDetailUrl, '/study/mistakes/obj-6');
+        assert.equal(entries[0].paper?.activeCount, 2);
+        assert.equal(entries[0].paper?.activeIdsCsv, 'obj-6,obj-11');
+        assert.equal(entries[0].paper?.archivedCount, 0);
+        assert.equal(entries[0].paper?.archivedIdsCsv, '');
+
+        const archivedEntries = collapseObjectivePapers([
+            makeCard({ id: 'a1', kind: 'objective', pid: 502, subKey: '1', questionNumber: 1, archived: true }),
+            makeCard({ id: 'a2', kind: 'objective', pid: 502, subKey: '2', questionNumber: 2, archived: true }),
+        ]);
+        assert.equal(archivedEntries[0].paper?.activeCount, 0);
+        assert.equal(archivedEntries[0].paper?.activeIdsCsv, '');
+        assert.equal(archivedEntries[0].paper?.archivedCount, 2);
+        assert.equal(archivedEntries[0].paper?.archivedIdsCsv, 'a1,a2');
 
         assert.equal(entries[1].entryType, 'single');
         assert.equal(entries[1].single?.id, 'code-1');

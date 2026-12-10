@@ -1304,6 +1304,9 @@ export function collapseObjectivePapers(cards: MistakeCardView[]): MistakeDispla
         const statusMeta = MISTAKE_STATUS_META[dominantStatus];
         const firstUnfinished = subItems.find((s) => s.status !== 'mastered') || subItems[0];
 
+        const activeIds = subItems.filter((s) => !s.archived).map((s) => s.id);
+        const archivedIds = subItems.filter((s) => s.archived).map((s) => s.id);
+
         const paper: MistakePaperGroupView = {
             pid: card.pid,
             problemSlug: card.problemSlug,
@@ -1329,6 +1332,10 @@ export function collapseObjectivePapers(cards: MistakeCardView[]): MistakeDispla
             folders: [...folderSet].slice(0, 5),
             updatedAtText: card.updatedAtText,
             primaryDetailUrl: firstUnfinished.detailUrl,
+            activeCount: activeIds.length,
+            activeIdsCsv: activeIds.join(','),
+            archivedCount: archivedIds.length,
+            archivedIdsCsv: archivedIds.join(','),
             subItems,
         };
         entries.push({ entryType: 'paper', paper });

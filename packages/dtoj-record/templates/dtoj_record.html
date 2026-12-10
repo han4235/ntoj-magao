@@ -160,14 +160,14 @@
   .dtoj-turtle-record-link:hover { border-color: #a9c2e9; background: #eef4ff; }
   .dtoj-turtle-record-no-access { color: var(--muted); font-size: 13px; }
   .dtoj-turtle-record-empty { padding: 28px 18px !important; color: var(--muted); text-align: center; }
-  .dtoj-scratch-record-list table { min-width: 1000px; table-layout: fixed; }
-  .dtoj-scratch-record-list th:nth-child(1), .dtoj-scratch-record-list td:nth-child(1) { width: 11%; }
-  .dtoj-scratch-record-list th:nth-child(2), .dtoj-scratch-record-list td:nth-child(2) { width: 20%; }
-  .dtoj-scratch-record-list th:nth-child(3), .dtoj-scratch-record-list td:nth-child(3) { width: 16%; }
-  .dtoj-scratch-record-list th:nth-child(4), .dtoj-scratch-record-list td:nth-child(4) { width: 15%; }
-  .dtoj-scratch-record-list th:nth-child(5) { width: 10%; }
-  .dtoj-scratch-record-list th:nth-child(6) { width: 16%; white-space: nowrap; }
-  .dtoj-scratch-record-list th:nth-child(7) { width: 12%; }
+  .dtoj-scratch-record-list table { min-width: 860px; table-layout: fixed; }
+  .dtoj-scratch-record-list th:nth-child(1), .dtoj-scratch-record-list td:nth-child(1) { width: 13%; }
+  .dtoj-scratch-record-list th:nth-child(2), .dtoj-scratch-record-list td:nth-child(2) { width: 26%; }
+  .dtoj-scratch-record-list th:nth-child(3), .dtoj-scratch-record-list td:nth-child(3) { width: 19%; }
+  .dtoj-scratch-record-list th:nth-child(4) { width: 11%; }
+  .dtoj-scratch-record-list th:nth-child(5) { width: 17%; white-space: nowrap; }
+  .dtoj-scratch-record-list th:nth-child(6) { width: 14%; }
+  .dtoj-scratch-record-list .dtoj-record-title { max-width: 100%; }
   .dtoj-scratch-record-actions { display: flex; flex-wrap: wrap; gap: 7px; }
   .dtoj-record-list-page .dtoj-record-tabs {
     display: flex;
@@ -309,12 +309,11 @@
         </div>
         <div class="dtoj-turtle-record-table-wrap">
           <table>
-            <thead><tr><th>提交者</th><th>训练课程</th><th>题目 / 课时</th><th>作品状态</th><th class="dtoj-record-source">来源</th><th>提交时间</th><th>作品</th></tr></thead>
+            <thead><tr><th>提交者</th><th>题目 / 课时</th><th>作品状态</th><th class="dtoj-record-source">来源</th><th>提交时间</th><th>作品</th></tr></thead>
             <tbody>
               {% for row in scratchSubmissionRows %}
               <tr>
                 <td>{{ row.user }}</td>
-                <td>{% if row.courseUrl %}<a class="dtoj-record-title" href="{{ row.courseUrl }}" title="{{ row.course }}">{{ row.course }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.course }}">{{ row.course }}</span>{% endif %}</td>
                 <td>{% if row.lessonUrl %}<a class="dtoj-record-title" href="{{ row.lessonUrl }}" title="{{ row.lesson }}">{{ row.lesson }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.lesson }}">{{ row.lesson }}</span>{% endif %}</td>
                 <td class="dtoj-record-status-cell"><span class="dtoj-turtle-state{% if row.status == '等待老师确认' %} is-waiting{% elif row.status == '老师已确认' %} is-accepted{% elif row.status == '基础达标·冲满贯' %} is-partial{% elif row.status == '需要修改' %} is-revise{% endif %}">{{ row.status }}</span>{% if row.rpBadge %}<span class="dtoj-record-rp{% if row.rpBadge.tone == 'partial' %} is-partial{% elif row.rpBadge.tone == 'upgrade' %} is-upgrade{% endif %}" title="{{ row.rpBadge.title }}">{{ row.rpBadge.text }}</span>{% elif row.rpGain %}<span class="dtoj-record-rp" title="首次确认本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}</td>
                 <td class="dtoj-record-source"><a href="{{ row.sourceUrl }}">{{ row.source }}</a></td>
@@ -322,7 +321,7 @@
                 <td><div class="dtoj-scratch-record-actions">{% if row.codeUrl %}<a class="dtoj-turtle-record-link" href="{{ row.codeUrl }}">查看积木代码</a>{% endif %}{% if row.previewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.previewUrl }}" target="_blank" rel="noopener">看预览</a>{% endif %}{% if row.projectUrl %}<a class="dtoj-turtle-record-link" href="{{ row.projectUrl }}">下载 .sb3</a>{% endif %}{% if row.reviewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.reviewUrl }}">批改作品</a>{% endif %}{% if not row.codeUrl and not row.previewUrl and not row.projectUrl %}<span class="dtoj-turtle-record-no-access">无查看权限</span>{% endif %}</div></td>
               </tr>
               {% else %}
-              <tr><td class="dtoj-turtle-record-empty" colspan="7">暂时还没有提交 Scratch 作品，提交后会显示在这里。</td></tr>
+              <tr><td class="dtoj-turtle-record-empty" colspan="6">暂时还没有提交 Scratch 作品，提交后会显示在这里。</td></tr>
               {% endfor %}
             </tbody>
           </table>

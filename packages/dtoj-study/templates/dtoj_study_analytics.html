@@ -395,8 +395,10 @@
     transform: rotate(9deg);
     pointer-events: none;
   }
-  /* 考纲状态徽章：柔和外圈呼吸光晕 + 可点击悬停直达 */
+  /* 考纲状态徽章：迷你液位进度胶囊 + 可点击悬停直达 */
   .sa-status-badge {
+    position: relative;
+    overflow: hidden;
     text-decoration: none;
     transition: transform 0.18s ease, box-shadow 0.2s ease, background 0.2s ease, border-color 0.2s ease, color 0.2s ease;
   }
@@ -404,11 +406,31 @@
     display: none;
   }
   .sa-status-badge--weak {
-    animation: saHaloWeak 2.6s ease-in-out infinite;
+    background: linear-gradient(90deg, #fecaca var(--pct, 0%), #fff5f5 var(--pct, 0%));
+    border-color: #f4a9a0;
   }
   .sa-status-badge--unstarted {
     border-style: dashed;
-    animation: saHaloUn 3.2s ease-in-out infinite;
+    background: #f8fafc;
+  }
+  .sa-status-badge--weak::before,
+  .sa-status-badge--unstarted::before {
+    content: "";
+    position: absolute;
+    top: -40%;
+    left: -70%;
+    width: 45%;
+    height: 180%;
+    transform: rotate(20deg);
+    pointer-events: none;
+    animation: saShimmer 3.8s ease-in-out infinite;
+  }
+  .sa-status-badge--weak::before {
+    background: linear-gradient(110deg, transparent 0%, rgba(255, 255, 255, 0.65) 50%, transparent 100%);
+  }
+  .sa-status-badge--unstarted::before {
+    background: linear-gradient(110deg, transparent 0%, rgba(147, 197, 253, 0.55) 50%, transparent 100%);
+    animation-delay: 1s;
   }
   a.sa-status-badge--weak:hover {
     transform: translateY(-1.5px);
@@ -416,7 +438,6 @@
     border-color: #dc2626;
     color: #ffffff;
     box-shadow: 0 4px 12px rgba(220, 38, 38, 0.28);
-    animation: none;
   }
   a.sa-status-badge--unstarted:hover {
     transform: translateY(-1.5px);
@@ -425,7 +446,10 @@
     border-style: solid;
     color: #ffffff;
     box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24);
+  }
+  a.sa-status-badge:hover::before {
     animation: none;
+    opacity: 0;
   }
   a.sa-status-badge:hover .sa-status-badge__default {
     display: none;
@@ -433,17 +457,13 @@
   a.sa-status-badge:hover .sa-status-badge__hover {
     display: inline;
   }
-  @keyframes saHaloWeak {
-    0%, 100% { box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.24); }
-    50% { box-shadow: 0 0 0 6px rgba(220, 38, 38, 0); }
-  }
-  @keyframes saHaloUn {
-    0%, 100% { border-color: #cbd5e1; background: #f1f5f9; }
-    50% { border-color: #93c5fd; background: #eff6ff; color: #2563eb; }
+  @keyframes saShimmer {
+    0%, 55% { left: -70%; }
+    100% { left: 140%; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .sa-status-badge--weak,
-    .sa-status-badge--unstarted { animation: none; }
+    .sa-status-badge--weak::before,
+    .sa-status-badge--unstarted::before { animation: none; }
   }
   .sa-track-wrap {
     position: relative;
@@ -1137,9 +1157,9 @@
             </div>
             {% if chStatus == 'weak' or chStatus == 'unstarted' %}
               {% if ch.practiceUrl %}
-              <a class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}"><span class="sa-status-badge__default">{{ kidStatusLabel }}</span><span class="sa-status-badge__hover">{{ '去冲刺 →' if chStatus == 'weak' else '开第1题 →' }}</span></a>
+              <a class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" style="--pct: {{ chBarW }}%;" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}"><span class="sa-status-badge__default">{{ kidStatusLabel }}</span><span class="sa-status-badge__hover">{{ '去冲刺 →' if chStatus == 'weak' else '开第1题 →' }}</span></a>
               {% else %}
-              <span class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}">{{ kidStatusLabel }}</span>
+              <span class="study-badge study-badge--{{ ch.statusTone or chStatus }} sa-status-badge sa-status-badge--{{ chStatus }}" style="--pct: {{ chBarW }}%;">{{ kidStatusLabel }}</span>
               {% endif %}
             {% elif chStatus != 'solid' %}
             <span class="study-badge study-badge--{{ ch.statusTone or chStatus }}">{{ kidStatusLabel }}</span>

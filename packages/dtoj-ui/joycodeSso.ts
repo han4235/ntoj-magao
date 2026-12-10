@@ -1,7 +1,16 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
-    Context, db, DomainModel, GDoc, Handler, PERM, PRIV, UserModel,
+    Context, db, DomainModel, GDoc, Handler, Logger, PERM, PRIV, UserModel,
 } from 'hydrooj';
+import {
+    buildJoycodeDashboardSsoUrl,
+    buildJoycodeHelpWechatPayloads,
+    type HelpGroupLike,
+    normalizeHelpNotifyInput,
+    resolveHelpTargetTeachers,
+} from './joycodeHelpWechat';
+
+const logger = new Logger('dtoj-joycode-sso');
 
 interface JoycodeGrant {
     _id: string;
@@ -34,7 +43,7 @@ function config() {
     const origin = process.env.JOYCODE_PUBLIC_URL || 'https://joycode.anosm.com';
     const url = new URL(origin);
     if (url.protocol !== 'https:' || url.origin !== origin || secret.length < 32) return null;
-    return { secret, callback: `${origin}/api/auth/oj/callback` };
+    return { secret, origin, callback: `${origin}/api/auth/oj/callback` };
 }
 
 function readConfig() {
@@ -255,10 +264,104 @@ class JoycodeGroupsHandler extends Handler {
     }
 }
 
+class JoycodeHelpNotifyHandler extends Handler {
+    noCheckPermView = true;
+    notUsage = true;
+
+    async post({ domainId }: { domainId: string }) {
+        noStore(this);
+        const settings = readConfig();
+        if (!settings) {
+            reply(this, 503, { ok: false });
+            return;
+        }
+        if (!verifySecret(this, settings.secret)) {
+            reply(this, 401, { ok: false });
+            return;
+        }
+        const input = normalizeHelpNotifyInput(this.request.body, domainId);
+        if (!input) {
+            reply(this, 400, { ok: false, message: '无效的求助通知参数' });
+            return;
+        }
+
+        const groupConditions: Record<string, any>[] = [];
+        if (input.ojGroupName) {
+            groupConditions.push({ name: input.ojGroupName });
+        }
+        if (!input.teacherOjUids.length && input.studentOjUid) {
+            groupConditions.push({ uids: input.studentOjUid });
+        }
+        let groups: HelpGroupLike[] = [];
+        if (groupConditions.length) {
+            const filter = groupConditions.length === 1
+                ? { domainId: input.domainId, ...groupConditions[0] }
+                : { domainId: input.domainId, $or: groupConditions };
+            groups = await db.collection('user.group')
+                .find(filter)
+                .project<HelpGroupLike>({
+                    name: 1, displayName: 1, owner: 1, maintainers: 1, uids: 1,
+                })
+                .toArray();
+        }
+
+        const targets = resolveHelpTargetTeachers(input, groups);
+        const payloads = buildJoycodeHelpWechatPayloads(input, targets);
+        let notifiedCount = 0;
+        const teacherUids: number[] = [];
+        for (const payload of payloads) {
+            try {
+                // eslint-disable-next-line no-await-in-loop
+                await this.ctx.parallel('wechat/homework-reviewed', payload);
+                notifiedCount += 1;
+                teacherUids.push(payload.uid);
+            } catch (err) {
+                logger.warn(
+                    'joycode help wechat notify failed (uid=%d): %s',
+                    payload.uid,
+                    err instanceof Error ? err.message : String(err),
+                );
+            }
+        }
+        reply(this, 200, { ok: true, notifiedCount, teacherUids });
+    }
+}
+
+class JoycodeHelpJumpHandler extends Handler {
+    noCheckPermView = true;
+    notUsage = true;
+
+    async get() {
+        noStore(this);
+        const settings = readConfig();
+        if (!settings) {
+            const fallbackOrigin = process.env.JOYCODE_PUBLIC_URL || 'https://joycode.anosm.com';
+            let safeOrigin = 'https://joycode.anosm.com';
+            try {
+                const parsed = new URL(fallbackOrigin);
+                if (parsed.protocol === 'https:' && parsed.origin === fallbackOrigin) {
+                    safeOrigin = fallbackOrigin;
+                }
+            } catch {
+                // use default origin
+            }
+            this.response.redirect = `${safeOrigin}/dashboard.html`;
+            return;
+        }
+        const query = (this.request && this.request.query) || {};
+        this.response.redirect = buildJoycodeDashboardSsoUrl(settings.origin, {
+            helpUser: query.helpUser,
+            helpLevel: query.helpLevel,
+        });
+    }
+}
+
 export function applyJoycodeSso(ctx: Context) {
     ctx.Route('dtoj_joycode_authorize', '/joycode-sso/authorize', JoycodeAuthorizeHandler);
     ctx.Route('dtoj_joycode_token', '/joycode-sso/token', JoycodeTokenHandler);
     ctx.Route('dtoj_joycode_groups', '/joycode-sso/groups', JoycodeGroupsHandler);
+    ctx.Route('dtoj_joycode_help_notify', '/joycode-sso/help-notify', JoycodeHelpNotifyHandler);
+    ctx.Route('dtoj_joycode_help_jump', '/joycode-sso/help-jump', JoycodeHelpJumpHandler);
     // 未配置单点登录时仍显示乐叮岛入口，但只打开公开首页，不触发不可用的 SSO 流程。
     const enabled = !!readConfig();
     const origin = process.env.JOYCODE_PUBLIC_URL || 'https://joycode.anosm.com';

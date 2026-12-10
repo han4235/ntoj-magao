@@ -227,7 +227,7 @@ function isScratchProblemCourse(tdoc: any): boolean {
         || ['program', 'work', 'comprehensive'].includes(tdoc?.dtoj?.scratchTask || '');
 }
 
-unction isScratchRoadmapModuleCourse(tdoc: any): boolean {
+function isScratchRoadmapModuleCourse(tdoc: any): boolean {
     const title = String(tdoc?.title || '');
     return !/理论|初赛|复赛|考试训练/i.test(title);
 }

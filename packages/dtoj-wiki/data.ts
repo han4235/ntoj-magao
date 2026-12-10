@@ -49,7 +49,7 @@ export const wikiGroups: WikiGroup[] = [
             {
                 id: 'rp-challenge-tier-design',
                 title: '三科统一 RP 阶梯挑战涨分与同级破冰激励方案',
-                summary: '详解 C++ / Python / Scratch 三科 d3+ 挑战部分分、进阶作品三档审核、记录页阶梯尾款徽标与破冰紫钻机制。',
+                summary: '详解 C++ / Python / Scratch 三科 d2+（≥10分）挑战部分分、作品三档审核、记录页阶梯尾款徽标与破冰紫钻机制。',
                 source: '',
                 content: loadMarkdownDoc('rp-challenge-tier-design.md'),
             },

@@ -26,13 +26,13 @@ export const ENTRY_DIFFICULTY_1_BASE_RAW: Record<RpTierBucket, number> = {
     4: 1.2,
 };
 
-/** 阶梯挑战部分分：仅对 difficulty >= 3（含 Scratch 基础/进阶/挑战）开放 */
-export const CHALLENGE_PARTIAL_MIN_DIFFICULTY = 3;
-/** 自动评测中高阶题（d3+）有效部分分起评门槛（防输出 -1 / 骗样例蹭分） */
-export const CHALLENGE_PARTIAL_MIN_SCORE = 50;
-/** 自动评测中高阶题（d3+）未 AC 部分分的挑战折算系数（预留 40%+ 作为 AC 突破尾款） */
+/** 阶梯挑战部分分：对 difficulty >= 2（普及- 及以上，含 Scratch 入门/基础/进阶/挑战）开放；d1 入门仍必须 100 分 AC */
+export const CHALLENGE_PARTIAL_MIN_DIFFICULTY = 2;
+/** 自动评测普及- 及以上题目（d2+）有效部分分起评门槛（≥10 分即按 0.6x 折算鼓励） */
+export const CHALLENGE_PARTIAL_MIN_SCORE = 10;
+/** 自动评测普及- 及以上题目（d2+）未 AC 部分分的挑战折算系数（预留 40%+ 作为 AC 突破尾款） */
 export const CHALLENGE_PARTIAL_MULTIPLIER = 0.6;
-/** 人工审核中高阶作品题（d3+ Python 海龟 / Scratch 作品）「基础达标·冲满贯」的折算比例 */
+/** 人工审核普及- 及以上作品题（d2+ Python 海龟 / Scratch 作品）「基础达标·冲满贯」的折算比例 */
 export const ARTWORK_PARTIAL_MULTIPLIER = 0.5;
 
 /** 四车道各自的对数缓坡缓冲带参数（满额区内 1:1 计入，超额后按 full + k * ln(1 + (x - full) / k) 平滑减速） */

@@ -1049,9 +1049,9 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
     );
     const deductedAmount = prePartial && Number(prePartial.amount) > 0 ? Number(prePartial.amount) : 0;
     const deductedSeasonPoints = prePartial && Number(prePartial.seasonPointsDelta) > 0 ? Number(prePartial.seasonPointsDelta) : 0;
-    const netAmount = deductedAmount > 0 ? Math.max(2, rolled.amount - deductedAmount) : rolled.amount;
+    const netAmount = deductedAmount > 0 ? Math.max(1, rolled.amount - deductedAmount) : rolled.amount;
     const seasonPointsDelta = deductedSeasonPoints > 0
-        ? Math.max(2, rawSeasonPointsDelta - deductedSeasonPoints)
+        ? Math.max(1, rawSeasonPointsDelta - deductedSeasonPoints)
         : rawSeasonPointsDelta;
     const ridHex = input.rid ? String(input.rid) : undefined;
     const problemTitle = String(input.pdoc?.title || `题目 #${pid}`).slice(0, 100);
@@ -1267,7 +1267,7 @@ export interface PartialChallengeDropResult {
 /**
  * 中高阶题（d3+）挑战破冰紫钻掉落：
  * - 自动评测题首次达到 >=50 分（未 AC）或人工审核作品题首次获评「基础达标」时触发；
- * - d3/d4 发 3 紫钻 + 4 段位分，d5+ 发 6 紫钻 + 8 段位分；
+ * - d2 发 2 紫钻 + 2 段位分，d3/d4 发 3 紫钻 + 4 段位分，d5+ 发 6 紫钻 + 8 段位分；
  * - 唯一索引 (domainId, uid, pid) 原子防重，后续 AC/满贯时在 awardFirstAcDiamond 中自动扣减预支，零通胀。
  */
 export async function awardPartialChallengeDiamond(
@@ -1315,8 +1315,8 @@ export async function awardPartialChallengeDiamond(
 
     const now = input.now || new Date();
     const difficulty = resolveProblemDifficultyNum(input.pdoc);
-    const amount = difficulty >= 5 ? 6 : 3;
-    const seasonPointsDelta = difficulty >= 5 ? 8 : 4;
+    const amount = difficulty >= 5 ? 6 : (difficulty >= 3 ? 3 : 2);
+    const seasonPointsDelta = difficulty >= 5 ? 8 : (difficulty >= 3 ? 4 : 2);
     const account = await getOrCreateAccount(domainId, uid, now);
     const seasonKey = account.seasonKey;
     const ridHex = input.rid ? String(input.rid) : undefined;

@@ -490,37 +490,43 @@ describe('realtime RP helpers', () => {
         assert.deepEqual(sparse.masters.map((m) => m.key), ['problem', 'lang_cpp']);
     });
 
-    it('enforces strict AC on d1/d2, 50+ partial 0.6x scaling on d3+, 0.5x partial artwork, and GESP cap integrity', () => {
+    it('enforces strict AC on d1, 10+ partial 0.6x scaling on d2+, 0.5x partial artwork on d2+, and GESP cap integrity', () => {
         const d1: ProblemRpEntry = { docId: 501, owner: 1, difficulty: 1, tag: ['GESP一级'], nAccept: 10, hidden: false };
-        const d2: ProblemRpEntry = { docId: 502, owner: 1, difficulty: 2, tag: ['GESP二级'], nAccept: 10, hidden: false };
-        const d3: ProblemRpEntry = { docId: 503, owner: 1, difficulty: 3, nAccept: 0, hidden: false }; // 新题无人首 AC 也可计部分分
+        const d2: ProblemRpEntry = { docId: 502, owner: 1, difficulty: 2, tag: ['GESP二级'], nAccept: 0, hidden: false }; // 普及- 也开放阶梯拿分与新题免锁
+        const d3: ProblemRpEntry = { docId: 503, owner: 1, difficulty: 3, nAccept: 0, hidden: false };
         const d4Scratch: ProblemRpEntry = { docId: 504, owner: 1, difficulty: 4, pid: 'SCWORK01', tag: ['Scratch作品题'], nAccept: 0, hidden: false };
 
         assert.equal(isChallengePartialEligibleProblem(d1), false);
-        assert.equal(isChallengePartialEligibleProblem(d2), false);
+        assert.equal(isChallengePartialEligibleProblem(d2), true);
         assert.equal(isChallengePartialEligibleProblem(d3), true);
         assert.equal(isChallengePartialEligibleProblem(d4Scratch), true);
+        assert.equal(canStandardProblemScoreRp(d2), true);
         assert.equal(canStandardProblemScoreRp(d3), true);
 
-        // d1 / d2 必须 100 分 AC，未满分全部归 0
+        // d1 仍必须 100 分 AC，未满分全部归 0
         assert.equal(calcProblemEntryRaw(d1, 90), 0);
         assert.ok(Math.abs(calcProblemEntryRaw(d1, 100) - 0.6) < 1e-12);
-        assert.equal(calcProblemEntryRaw(d2, 80), 0);
+
+        // d2+ <10 归 0；10~99 按 0.6 折算；100 全额释放
+        assert.equal(calcProblemEntryRaw(d2, 9), 0);
+        assert.ok(Math.abs(calcProblemEntryRaw(d2, 10) - 0.12) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw(d2, 80) - 0.96) < 1e-12);
         assert.equal(calcProblemEntryRaw(d2, 100), 2);
 
-        // d3+ <50 归 0；50~99 按 0.6 折算；100 全额释放
-        assert.equal(calcProblemEntryRaw(d3, 49), 0);
+        assert.equal(calcProblemEntryRaw(d3, 9), 0);
+        assert.ok(Math.abs(calcProblemEntryRaw(d3, 10) - 0.18) < 1e-12);
         assert.ok(Math.abs(calcProblemEntryRaw(d3, 50) - 0.9) < 1e-12);
         assert.ok(Math.abs(calcProblemEntryRaw(d3, 90) - 1.62) < 1e-12);
         assert.equal(calcProblemEntryRaw(d3, 100), 3);
 
-        // 作品题：d1/d2 禁止 partial；d3+ partial 计 50%，approved 计 100%
+        // 作品题：d1 禁止 partial；d2+ partial 计 50%，approved 计 100%
         assert.equal(calcArtworkEntryRaw(d1, 'partial'), 0);
-        assert.equal(calcArtworkEntryRaw(d2, 'partial'), 0);
+        assert.equal(calcArtworkEntryRaw(d2, 'partial'), 1);
+        assert.equal(calcArtworkEntryRaw(d2, 'approved'), 2);
         assert.equal(calcArtworkEntryRaw(d4Scratch, 'partial'), 2);
         assert.equal(calcArtworkEntryRaw(d4Scratch, 'approved'), 4);
 
-        // 合并计算：新 d3 题（nAccept=0）70 分 + d4 Scratch 基础达标（partial）均可实时入账
+        // 合并计算：d2 90分(1.08) + d3 70分(1.26) + d4 Scratch partial(2.0) 均可实时入账，d1 80分仍为 0
         const pmap = new Map<number, ProblemRpEntry>([
             [501, d1],
             [502, d2],
@@ -534,8 +540,8 @@ describe('realtime RP helpers', () => {
             pmap,
             new Set([504]),
         );
-        // 仅 504 partial(2.0) 与 503 partial(1.26) 有效：2.0 + 1.26 * 0.98 = 3.2348
-        assert.ok(Math.abs(strength - (2.0 + 1.26 * 0.98)) < 1e-12);
+        // 504 partial(2.0) + 503 partial(1.26) + 502 partial(1.08)，按降序衰减：2.0 + 1.26*0.98 + 1.08*0.98^2
+        assert.ok(Math.abs(strength - (2.0 + 1.26 * 0.98 + 1.08 * 0.98 * 0.98)) < 1e-12);
 
         // GESP 标尺防注水校验：哪怕刷 50 道 d3 全拿 80 分（不 AC），实力 RP 严格 < 50（绝对跨不过 GESP 4 级 100 RP）
         const fiftyPartials = Array.from({ length: 50 }, () => ({ score: calcProblemEntryRaw(d3, 80), isLowTier: false }));

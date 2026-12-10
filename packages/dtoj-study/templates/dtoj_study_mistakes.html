@@ -229,14 +229,14 @@
           <input type="hidden" name="ids" value="{{ paper.activeIdsCsv }}">
           <input type="hidden" name="action" value="archive">
           {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
-          <button type="submit" class="study-btn study-btn--ghost study-btn--sm">一键全部移出</button>
+          <button type="submit" class="study-btn study-btn--sm">一键全部移出</button>
         </form>
         {% elif paper.archivedCount > 0 %}
         <form method="post" action="{{ url('dtoj_study_mistake_toggle_batch') }}" class="study-inline-form">
           <input type="hidden" name="ids" value="{{ paper.archivedIdsCsv }}">
           <input type="hidden" name="action" value="restore">
           {% if not shell.isSelf %}<input type="hidden" name="uid" value="{{ shell.targetUid }}">{% endif %}
-          <button type="submit" class="study-btn study-btn--ghost study-btn--sm">一键全部恢复</button>
+          <button type="submit" class="study-btn study-btn--sm">一键全部恢复</button>
         </form>
         {% endif %}
       {% endif %}

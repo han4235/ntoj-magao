@@ -588,8 +588,7 @@ export function evaluateWeeklyQuests(input: {
     const quota = evaluateWeeklyQuotaQuest(input.quota);
     const syllabus = evaluateSyllabusGrowthQuest(input.syllabus);
 
-    const completedCount = (homework.done ? 1 : 0)
-        + (streak.done ? 1 : 0)
+    const completedCount = (streak.done ? 1 : 0)
         + (quota.done ? 1 : 0)
         + (syllabus.done ? 1 : 0);
 
@@ -599,8 +598,8 @@ export function evaluateWeeklyQuests(input: {
         quota,
         syllabus,
         completedCount,
-        totalCount: 4,
-        allCleared: completedCount === 4,
+        totalCount: 3,
+        allCleared: completedCount === 3,
     };
 }
 
@@ -614,13 +613,13 @@ export const ANALYTICS_MISSION_STEP_IDS: readonly AnalyticsMissionStepId[] = [
     'grand_all',
 ] as const;
 
-/** /study/analytics 作业与错题 4 步领钻主线默认奖励（超级激励档：单周合计 160 紫钻） */
+/** /study/analytics 作业与错题 4 步领钻主线默认奖励（单周合计 100 紫钻，与 /study 35 钻分工零重叠） */
 export const ANALYTICS_MISSION_REWARDS: Record<AnalyticsMissionStepId, number> = {
-    hw_half: 20,
-    mistake_start: 20,
-    hw_full: 30,
-    mistake_deep: 30,
-    grand_all: 60,
+    hw_half: 15,
+    mistake_start: 15,
+    hw_full: 20,
+    mistake_deep: 20,
+    grand_all: 30,
 };
 
 export interface AnalyticsMissionStepState {

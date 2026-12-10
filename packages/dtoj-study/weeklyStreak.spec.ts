@@ -273,11 +273,13 @@ describe('weeklyStreak 纯函数计算与错题补签盾规则', () => {
         assert.match(overviewTpl, /🔒 待规划/);
         assert.match(overviewTpl, /is-locked/);
         assert.match(overviewTpl, /js-claim-weekly-quest/);
-        assert.match(overviewTpl, /4 关全通额外领 \+\{\{ _questReward\.amount \}\} 紫钻/);
-        assert.match(overviewTpl, /课后作业/);
+        assert.match(overviewTpl, /3 关全通额外领 \+\{\{ _questReward\.amount \}\} 紫钻/);
+        assert.match(overviewTpl, /活跃 3 天/);
         assert.match(overviewTpl, /周训练量/);
         assert.match(overviewTpl, /考纲 \+/);
-        assert.match(overviewTpl, /达标 \{\{ _q1\.targetPct \}\}%/);
+        const analyticsTpl = fs.readFileSync(path.join(__dirname, 'templates/dtoj_study_analytics.html'), 'utf8');
+        assert.match(analyticsTpl, /本周作业与错题闯关/);
+        assert.match(analyticsTpl, /macro dm_ico/);
         assert.doesNotMatch(overviewTpl, /study-analytics-collapse/);
         assert.match(overviewTpl, /再订正 .* 道错题即可触发补签盾保住连胜/);
         assert.match(overviewTpl, /js-claim-weekly-streak/);
@@ -446,28 +448,29 @@ describe('本周闯关主线 4 关新指标纯函数判定', () => {
             now: sh('2026-12-10 10:00:00'),
         });
 
-        const threeOfFour = evaluateWeeklyQuests({
+        const twoOfThree = evaluateWeeklyQuests({
             homework: { totalHomeworks: 1, totalItems: 10, doneItems: 6 },
             streak: qualifiedStreak,
             quota: { codeDone: 5, codeTarget: 5, theoryDone: 5, theoryTarget: 5, reviewDone: 2, reviewTarget: 2 },
             syllabus: { hasPlan: true, currentPct: 41.5, beforePct: 40 },
         });
-        assert.equal(threeOfFour.completedCount, 3);
-        assert.equal(threeOfFour.allCleared, false);
+        assert.equal(twoOfThree.completedCount, 2);
+        assert.equal(twoOfThree.totalCount, 3);
+        assert.equal(twoOfThree.allCleared, false);
 
-        const allFour = evaluateWeeklyQuests({
+        const allThree = evaluateWeeklyQuests({
             homework: { totalHomeworks: 1, totalItems: 10, doneItems: 6 },
             streak: qualifiedStreak,
             quota: { codeDone: 5, codeTarget: 5, theoryDone: 5, theoryTarget: 5, reviewDone: 2, reviewTarget: 2 },
             syllabus: { hasPlan: true, currentPct: 42, beforePct: 40 },
         });
-        assert.equal(allFour.completedCount, 4);
-        assert.equal(allFour.allCleared, true);
+        assert.equal(allThree.completedCount, 3);
+        assert.equal(allThree.allCleared, true);
     });
 });
 
-describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 160 紫钻）', () => {
-    it('按作业 50%/100% + 错题订正 2/5 题分步解锁领钻，4 步全清解锁 +60 终极大宝箱', () => {
+describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 100 紫钻）', () => {
+    it('按作业 50%/100% + 错题订正 2/5 题分步解锁领钻，4 步全清解锁 +30 终极大宝箱', () => {
         const mid = evaluateAnalyticsMissionChain({
             weekKey: '2026-12-07',
             homework: { totalHomeworks: 1, totalItems: 10, doneItems: 5 },
@@ -476,7 +479,7 @@ describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 160 
             weekSolvedCount: 5,
             claimedKeys: ['2026-12-07:hw_half'],
         });
-        assert.equal(mid.totalPossibleReward, 160);
+        assert.equal(mid.totalPossibleReward, 100);
         assert.equal(mid.completedCount, 2);
         assert.equal(mid.steps[0].done, true);
         assert.equal(mid.steps[0].claimed, true);
@@ -486,8 +489,8 @@ describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 160 
         assert.equal(mid.steps[2].done, false);
         assert.equal(mid.steps[3].done, false);
         assert.equal(mid.grandReward.canClaim, false);
-        assert.equal(mid.totalClaimedReward, 20);
-        assert.equal(mid.claimableRewardNow, 20);
+        assert.equal(mid.totalClaimedReward, 15);
+        assert.equal(mid.claimableRewardNow, 15);
 
         const full = evaluateAnalyticsMissionChain({
             weekKey: '2026-12-07',
@@ -501,8 +504,8 @@ describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 160 
         assert.equal(full.allCleared, true);
         assert.equal(full.grandReward.done, true);
         assert.equal(full.grandReward.canClaim, true);
-        assert.equal(full.totalClaimedReward, 40);
-        assert.equal(full.claimableRewardNow, 120);
+        assert.equal(full.totalClaimedReward, 30);
+        assert.equal(full.claimableRewardNow, 70);
     });
 
     it('无进行中作业且错题本为空时启用防躺赢替代条件：零做题小号 0 达标，本周做满 4 题学霸全通', () => {
@@ -527,6 +530,6 @@ describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 160 
         });
         assert.equal(activeScholar.completedCount, 4);
         assert.equal(activeScholar.allCleared, true);
-        assert.equal(activeScholar.claimableRewardNow, 160);
+        assert.equal(activeScholar.claimableRewardNow, 100);
     });
 });

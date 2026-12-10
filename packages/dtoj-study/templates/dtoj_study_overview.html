@@ -1098,7 +1098,7 @@
   }
   .study-quest-grid {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 10px;
   }
   .study-quest-card {
@@ -1521,13 +1521,13 @@
 {% set _q4Done = _q4.done %}
 {% set _q3Locked = not _q3.hasPlan %}
 {% set _q4Locked = not (_q4.hasPlan and planSummary and planSummary.plan) %}
-{% set _questDoneCount = weeklyQuests.completedCount if weeklyQuests else ((1 if _q1Done else 0) + (1 if _q2Done else 0) + (1 if _q3Done else 0) + (1 if _q4Done else 0)) %}
-{% set _questReward = (weeklyQuests and weeklyQuests.reward) or weeklyQuestReward or { amount: 35, allCleared: (_questDoneCount == 4), claimed: false, canClaim: (_questDoneCount == 4), claimUrl: (overviewUrl ~ '/weekly-quest/claim') } %}
+{% set _questDoneCount = weeklyQuests.completedCount if weeklyQuests else ((1 if _q2Done else 0) + (1 if _q3Done else 0) + (1 if _q4Done else 0)) %}
+{% set _questReward = (weeklyQuests and weeklyQuests.reward) or weeklyQuestReward or { amount: 35, allCleared: (_questDoneCount == 3), claimed: false, canClaim: (_questDoneCount == 3), claimUrl: (overviewUrl ~ '/weekly-quest/claim') } %}
 <section class="study-quest-panel" aria-label="本周闯关主线">
   <div class="study-quest-panel__head">
     <div class="study-quest-panel__title-wrap">
       <h2 class="study-quest-panel__title">🗺️ 本周闯关</h2>
-      <span class="study-quest-panel__progress{% if _questDoneCount == 4 %} is-all-done{% endif %}">{{ _questDoneCount }}/4</span>
+      <span class="study-quest-panel__progress{% if _questDoneCount == 3 %} is-all-done{% endif %}">{{ _questDoneCount }}/3</span>
     </div>
     {% if weeklyStreak and weeklyStreak.shieldNeededMistakes > 0 %}
     <a class="study-quest-ticker" href="{{ mistakesUrl }}{{ uidAmp }}status=unmastered" role="status" title="再订正 {{ weeklyStreak.shieldNeededMistakes }} 道错题即可触发补签盾保住连胜（{{ weeklyStreak.weekMistakeFixCount }}/2），点击去订正">
@@ -1550,17 +1550,15 @@
     </div>
   </div>
 
-  {# 宝箱里程碑进度条：① ── ② ── ③ ── ④ ── 🎁 +35 #}
+  {# 宝箱里程碑进度条：① ── ② ── ③ ── 🎁 +35（节奏与规划主线，作业与错题独立在学情页） #}
   <div class="study-quest-track" aria-label="闯关进度条">
-    <span class="study-quest-node {% if _q1Done %}is-done{% else %}is-doing{% endif %}" title="第1关：课后作业">{% if _q1Done %}✓{% else %}1{% endif %}</span>
+    <span class="study-quest-node {% if _q2Done %}is-done{% else %}is-doing{% endif %}" title="第1关：活跃 3 天">{% if _q2Done %}✓{% else %}1{% endif %}</span>
     <span class="study-quest-line{% if _questDoneCount >= 1 %} is-lit{% endif %}" aria-hidden="true"></span>
-    <span class="study-quest-node {% if _q2Done %}is-done{% else %}is-doing{% endif %}" title="第2关：活跃 3 天">{% if _q2Done %}✓{% else %}2{% endif %}</span>
+    <span class="study-quest-node {% if _q3Done %}is-done{% elif _q3Locked %}is-locked{% else %}is-doing{% endif %}" title="第2关：周训练量">{% if _q3Done %}✓{% elif _q3Locked %}🔒{% else %}2{% endif %}</span>
     <span class="study-quest-line{% if _questDoneCount >= 2 %} is-lit{% endif %}" aria-hidden="true"></span>
-    <span class="study-quest-node {% if _q3Done %}is-done{% elif _q3Locked %}is-locked{% else %}is-doing{% endif %}" title="第3关：周训练量">{% if _q3Done %}✓{% elif _q3Locked %}🔒{% else %}3{% endif %}</span>
+    <span class="study-quest-node {% if _q4Done %}is-done{% elif _q4Locked %}is-locked{% else %}is-doing{% endif %}" title="第3关：考纲进度">{% if _q4Done %}✓{% elif _q4Locked %}🔒{% else %}3{% endif %}</span>
     <span class="study-quest-line{% if _questDoneCount >= 3 %} is-lit{% endif %}" aria-hidden="true"></span>
-    <span class="study-quest-node {% if _q4Done %}is-done{% elif _q4Locked %}is-locked{% else %}is-doing{% endif %}" title="第4关：考纲进度">{% if _q4Done %}✓{% elif _q4Locked %}🔒{% else %}4{% endif %}</span>
-    <span class="study-quest-line{% if _questDoneCount >= 4 %} is-lit{% endif %}" aria-hidden="true"></span>
-    {% if _questDoneCount == 4 %}
+    {% if _questDoneCount == 3 %}
       {% if shell.isSelf %}
         {% if _questReward.claimed %}
         <span class="study-quest-chest is-claimed">✓ 已领 +{{ _questReward.amount }}</span>
@@ -1581,24 +1579,11 @@
         </span>
       {% endif %}
     {% else %}
-      <span class="study-quest-chest" title="4 关全通额外领 +{{ _questReward.amount }} 紫钻">🎁 +{{ _questReward.amount }} {{ dm_ico(13) }}</span>
+      <span class="study-quest-chest" title="3 关全通额外领 +{{ _questReward.amount }} 紫钻">🎁 +{{ _questReward.amount }} {{ dm_ico(13) }}</span>
     {% endif %}
   </div>
 
   <div class="study-quest-grid">
-    {# 第 1 关：课后作业（完成度 >= 60%） #}
-    <a class="study-quest-card {% if _q1Done %}is-done{% else %}is-active{% endif %}" href="{{ _hwUrl }}">
-      <div class="study-quest-card__top">
-        <span class="study-quest-card__title"><span class="study-quest-card__ico" aria-hidden="true">📝</span>课后作业</span>
-        <span class="study-quest-card__state {% if _q1Done %}is-done{% else %}is-doing{% endif %}">{% if _q1Done %}✓ 通关{% else %}🔥 {{ _q1.completionPct }}%{% endif %}</span>
-      </div>
-      <div class="study-quest-card__foot">
-        <span class="study-quest-card__metric">
-          {% if not _q1.hasActiveHomeworks %}无待办作业{% else %}{{ _q1.doneItems }}/{{ _q1.totalItems }} 题 · 达标 {{ _q1.targetPct }}%{% endif %}
-        </span>
-        <span class="study-quest-card__arrow" aria-hidden="true">›</span>
-      </div>
-    </a>
 
     {# 第 2 关：活跃 3 天 #}
     {% set _q2Href = _diamondBase if (_q2Done and weeklyStreak and weeklyStreak.rewardClaimed) else '#study-streak-section' %}

@@ -3491,7 +3491,7 @@ export async function getUserActiveHomeworkProgress(
         activeTdocs.flatMap((tdoc) => parseJoycodeLevelIds((tdoc as any).joycodeLevels)),
     );
 
-    const [rows, artworks, jcProgress] = await Promise.all([
+    const [rows, artworks, jcProgress, creditMaps] = await Promise.all([
         ContestModel.getMultiStatus(domainId, {
             uid,
             docId: { $in: ids },
@@ -3499,6 +3499,9 @@ export async function getUserActiveHomeworkProgress(
         }).project({ docId: 1, journal: 1 }).toArray(),
         listLatestTurtleArtworksForHomeworks(domainId, ids, [uid]),
         allJcLevels.length ? fetchJoycodeProgress([uid], allJcLevels).catch(() => null) : Promise.resolve(null),
+        Promise.all(
+            activeTdocs.map((tdoc) => ContestModel.homeworkHistoricalCredits(tdoc, [uid]).catch(() => new Map())),
+        ),
     ]);
 
     const outcomesByTid = new Map<string, Map<number, string>>();
@@ -3516,7 +3519,8 @@ export async function getUserActiveHomeworkProgress(
     let totalItems = 0;
     let doneItems = 0;
 
-    for (const tdoc of activeTdocs) {
+    for (let idx = 0; idx < activeTdocs.length; idx += 1) {
+        const tdoc = activeTdocs[idx];
         const key = String(tdoc.docId);
         const requiredPids = homeworkRequiredPids(tdoc, uid);
         const jcLevels = parseJoycodeLevelIds((tdoc as any).joycodeLevels);
@@ -3530,7 +3534,8 @@ export async function getUserActiveHomeworkProgress(
         }
 
         if (requiredPids.length) {
-            const journal = journalByTid.get(key) || [];
+            const rawJournal = journalByTid.get(key) || [];
+            const journal = ContestModel.homeworkCreditJournal(rawJournal, creditMaps[idx]?.get(uid));
             const lastStatusByPid = new Map<number, number>();
             for (const entry of journal) {
                 if (requiredPids.includes(entry.pid)) {

@@ -4133,6 +4133,16 @@
               </span>
             </a>
 
+            <a class="study-nav__item{% if shell.activeSection == 'analytics' %} is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}" title="学情与考纲">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M3 3v18h18"></path>
+                  <path d="m7 15 4-4 3 3 5-6"></path>
+                </svg>
+                <span class="study-nav__text">学情与考纲</span>
+              </span>
+            </a>
+
             <a class="study-nav__item{% if shell.activeSection == 'mistakes' %} is-active{% endif %}" href="{{ url('dtoj_study_mistakes') }}{{ shell.uidQuery }}" title="错题本（待订正 {{ pendingPracticeCount }}）">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4152,16 +4162,6 @@
                   <path d="M16 2v4M8 2v4M3 10h18"></path>
                 </svg>
                 <span class="study-nav__text">学习规划</span>
-              </span>
-            </a>
-
-            <a class="study-nav__item{% if shell.activeSection == 'analytics' %} is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ shell.uidQuery }}" title="学情与考纲">
-              <span class="study-nav__label">
-                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M3 3v18h18"></path>
-                  <path d="m7 15 4-4 3 3 5-6"></path>
-                </svg>
-                <span class="study-nav__text">学情与考纲</span>
               </span>
             </a>
 

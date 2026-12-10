@@ -54,7 +54,19 @@ import {
 export { suggestArtworkReview };
 export { notifyArtworkSubmittedToTeachers };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem, reviewTurtleArtwork };
-export { onPythonArtworkApproved, onPythonArtworkPartial };
+import {
+    abortVerifyChallengeByBlur,
+    CODE_VERIFY_CHALLENGE_COLL,
+    evaluateAndGateSubmission,
+    isVerifyExemptUser,
+    listVerifyChallengesForScope,
+    recordProblemTelemetry,
+    setCodeVerifyEnabled,
+    startVerifyChallenge,
+    submitVerifyAnswer,
+    teacherOverrideChallenge,
+} from './codeVerifyStore';
+export { onPythonArtworkApproved, onPythonArtworkPartial, listVerifyChallengesForScope };
 export {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, requestHomeworkAiFeedback, truncateUtf8,
 } from './homeworkGrading';
@@ -2990,6 +3002,31 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
         }
 
         const credits = selected ? (await ContestModel.homeworkHistoricalCredits(tdoc, [selected.uid])).get(selected.uid) : undefined;
+        const verifyAlertsByPid: Record<number, any[]> = {};
+        if (selected && problems.length) {
+            const alertDocs = await listVerifyChallengesForScope(domainId, {
+                uids: [selected.uid],
+                pids: problems.map((p) => p.pid),
+                statuses: ['failed'],
+                limit: 30,
+            });
+            for (const doc of alertDocs) {
+                (verifyAlertsByPid[doc.pid] ||= []).push({
+                    id: doc._id.toHexString(),
+                    riskScore: doc.riskScore,
+                    riskReasons: doc.riskReasons || [],
+                    failReason: doc.failReason || 'wrong_answer',
+                    code: String(doc.code || '').slice(0, 6000),
+                    question: doc.question?.question || '',
+                    options: doc.question?.options || [],
+                    correctIndex: doc.question?.correctIndex,
+                    selectedIndex: doc.selectedIndex,
+                    teacherReviewed: doc.teacherReviewed || '',
+                    createdAt: doc.createdAt,
+                    overrideUrl: this.url('dtoj_code_verify_override', { cid: doc._id }),
+                });
+            }
+        }
         for (const item of problems) {
             const credit = credits?.get(item.pid);
             if (!credit || item.artwork) continue;
@@ -3007,6 +3044,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
             selected,
             student,
             problems,
+            verifyAlertsByPid,
             submissionTimeline: selected ? await gradeSubmissionTimeline(this, domainId, selected.uid, problems, {
                 reviewTid: tdoc.docId, showCode: canReviewHomeworkCode(this, tdoc),
             }) : {},
@@ -6023,4 +6061,157 @@ export async function apply(ctx: Context) {
     ctx.Route('homework_grade_ai', '/homework/:tid/grade/ai', DtojHomeworkGradeAiHandler, PERM.PERM_VIEW_HOMEWORK);
     ctx.Route('homework_artwork_ai', '/homework/:tid/artwork/:sid/ai', DtojHomeworkArtworkAiHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('turtle_artwork_submit', '/p/:pid/artwork', DtojTurtleArtworkSubmitHandler, PERM.PERM_SUBMIT_PROBLEM);
+
+    // 防 AI 代写原创代码微验证：前置门禁钩子 + 遥测 + 60 秒禁切屏验证页 + 教师核实放行
+    ctx.on('problem/pretest-telemetry' as any, async (domainId: string, uid: number, pid: number) => {
+        await recordProblemTelemetry(domainId, uid, pid, 'pretest').catch(() => {});
+    });
+    ctx.on('problem/submit-verify' as any, async (payload: any, gate: any) => {
+        await evaluateAndGateSubmission(payload, gate);
+    });
+    ctx.Route('dtoj_code_verify_telemetry', '/p/:pid/verify-telemetry', DtojCodeVerifyTelemetryHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_code_verify', '/p/:pid/verify/:cid', DtojCodeVerifyPageHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_code_verify_start', '/p/:pid/verify/:cid/start', DtojCodeVerifyStartHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_code_verify_answer', '/p/:pid/verify/:cid/answer', DtojCodeVerifyAnswerHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_code_verify_abort', '/p/:pid/verify/:cid/abort', DtojCodeVerifyAbortHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_code_verify_override', '/code-verify/:cid/override', DtojCodeVerifyTeacherOverrideHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_code_verify_config', '/code-verify/config', DtojCodeVerifyConfigHandler, PRIV.PRIV_USER_PROFILE);
+}
+
+class DtojCodeVerifyTelemetryHandler extends DtojDataHandler {
+    @param('pid', Types.PositiveInt)
+    async post(domainId: string, pid: number) {
+        const rawKind = String((this.request.body as any)?.kind || '');
+        if (rawKind === 'view' || rawKind === 'sample_copy' || rawKind === 'statement_copy') {
+            await recordProblemTelemetry(domainId, this.user._id, pid, rawKind).catch(() => {});
+        }
+        this.response.type = 'application/json';
+        this.response.body = { ok: true };
+    }
+}
+
+class DtojCodeVerifyPageHandler extends DtojPageHandler {
+    @param('pid', Types.ProblemId)
+    @param('cid', Types.ObjectId)
+    async get(domainId: string, pid: string | number, cid: ObjectId) {
+        const doc = await db.collection(CODE_VERIFY_CHALLENGE_COLL).findOne({ domainId, _id: cid });
+        if (!doc) throw new NotFoundError('code verify challenge');
+        const isTeacher = isVerifyExemptUser(this.user);
+        if (doc.uid !== this.user._id && !isTeacher) throw new ForbiddenError();
+
+        const nowMs = Date.now();
+        let remainingSec = 60;
+        if (doc.status === 'active' && doc.expiresAt) {
+            remainingSec = Math.max(0, Math.ceil((doc.expiresAt.getTime() - nowMs) / 1000));
+        }
+        const safeQuestion = doc.status === 'active' && doc.question
+            ? {
+                lineNo: doc.question.lineNo,
+                snippet: doc.question.snippet,
+                question: doc.question.question,
+                options: doc.question.options,
+            }
+            : null;
+        this.view('dtoj_code_verify', {
+            title: `原创代码微验证 - ${doc.problemTitle}`,
+            challenge: doc,
+            remainingSec,
+            initialQuestionJson: JSON.stringify(safeQuestion),
+            startUrl: this.url('dtoj_code_verify_start', { pid, cid }),
+            answerUrl: this.url('dtoj_code_verify_answer', { pid, cid }),
+            abortUrl: this.url('dtoj_code_verify_abort', { pid, cid }),
+            problemUrl: this.url('problem_detail', { pid: doc.pid }),
+            recordUrl: doc.rid ? this.url('record_detail', { rid: doc.rid }) : '',
+        });
+    }
+}
+
+class DtojCodeVerifyStartHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    @param('cid', Types.ObjectId)
+    async post(domainId: string, _pid: string | number, cid: ObjectId) {
+        this.response.type = 'application/json';
+        try {
+            const { challenge, remainingSec } = await startVerifyChallenge(domainId, cid, this.user._id);
+            if (challenge.status !== 'active' || !challenge.question) {
+                this.response.body = { ok: false, status: challenge.status, message: '本次验证已结束，请返回题目。' };
+                return;
+            }
+            this.response.body = {
+                ok: true,
+                remainingSec,
+                question: {
+                    lineNo: challenge.question.lineNo,
+                    snippet: challenge.question.snippet,
+                    question: challenge.question.question,
+                    options: challenge.question.options,
+                },
+            };
+        } catch (err) {
+            this.response.status = 400;
+            this.response.body = { ok: false, message: err instanceof Error ? err.message : '启动验证失败' };
+        }
+    }
+}
+
+class DtojCodeVerifyAnswerHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    @param('cid', Types.ObjectId)
+    async post(domainId: string, _pid: string | number, cid: ObjectId) {
+        const selectedIndex = Number((this.request.body as any)?.selectedIndex);
+        const res = await submitVerifyAnswer(
+            this,
+            domainId,
+            cid,
+            this.user._id,
+            Number.isInteger(selectedIndex) ? selectedIndex : -1,
+        );
+        this.response.type = 'application/json';
+        this.response.body = res;
+    }
+}
+
+class DtojCodeVerifyAbortHandler extends DtojDataHandler {
+    @param('pid', Types.ProblemId)
+    @param('cid', Types.ObjectId)
+    async post(domainId: string, _pid: string | number, cid: ObjectId) {
+        const res = await abortVerifyChallengeByBlur(domainId, cid, this.user._id);
+        this.response.type = 'application/json';
+        this.response.body = { ok: true, ...res };
+    }
+}
+
+class DtojCodeVerifyTeacherOverrideHandler extends DtojDataHandler {
+    @param('cid', Types.ObjectId)
+    async post(domainId: string, cid: ObjectId) {
+        if (!isVerifyExemptUser(this.user)) throw new ForbiddenError();
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const action = body.action === 'confirm_cheat' ? 'confirm_cheat' : 'release';
+        const res = await teacherOverrideChallenge(this, domainId, cid, this.user._id, action);
+        const redirect = typeof body.redirect === 'string' && body.redirect.startsWith('/') ? body.redirect : '';
+        if (redirect) {
+            this.response.redirect = redirect;
+            return;
+        }
+        this.response.type = 'application/json';
+        this.response.body = res;
+    }
+}
+
+class DtojCodeVerifyConfigHandler extends DtojDataHandler {
+    async post(domainId: string) {
+        const canManage = this.user.hasPriv(PRIV.PRIV_EDIT_SYSTEM) || this.user.hasPerm(PERM.PERM_EDIT_DOMAIN);
+        if (!canManage) throw new ForbiddenError();
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const raw = body.enabled;
+        const nextEnabled = raw === true || raw === 'true' || raw === '1' || raw === 1 || raw === 'on';
+        const enabled = await setCodeVerifyEnabled(domainId, nextEnabled, this.user._id);
+        const redirect = typeof body.redirect === 'string' && body.redirect.startsWith('/') ? body.redirect : '';
+        if (redirect) {
+            this.response.redirect = redirect;
+            return;
+        }
+        this.response.type = 'application/json';
+        this.response.body = { ok: true, enabled };
+    }
 }

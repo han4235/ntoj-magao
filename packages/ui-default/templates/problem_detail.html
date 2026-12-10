@@ -1667,4 +1667,53 @@
   new MutationObserver(scan).observe(document.body, { childList: true, subtree: true });
 })();
 </script>
+{% if handler.user.hasPriv(PRIV.PRIV_USER_PROFILE) %}
+<script>
+(function () {
+  var telemetryUrl = "{{ url('dtoj_code_verify_telemetry', pid=pdoc.docId) }}";
+  var sent = {};
+  function sendBeaconKind(kind) {
+    if (!telemetryUrl || sent[kind]) return;
+    sent[kind] = true;
+    try {
+      fetch(telemetryUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({ kind: kind }),
+        keepalive: true,
+      }).catch(function () {});
+    } catch (e) {}
+  }
+  sendBeaconKind('view');
+  document.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.copy-button, [data-copy], .dtoj-sample button, .code-toolbar button') : null;
+    if (btn) sendBeaconKind('sample_copy');
+  }, true);
+  document.addEventListener('copy', function (ev) {
+    var sel = window.getSelection ? String(window.getSelection() || '').trim() : '';
+    if (!sel) return;
+    var target = ev.target && ev.target.closest ? ev.target : null;
+    if (target && target.closest('.dtoj-sample, pre, code')) {
+      sendBeaconKind('sample_copy');
+    } else if (sel.length >= 60 && target && target.closest('.problem-content')) {
+      sendBeaconKind('statement_copy');
+    }
+  }, true);
+  if (window.jQuery) {
+    window.jQuery(document).ajaxSuccess(function (_ev, xhr) {
+      try {
+        var json = xhr && xhr.responseJSON;
+        if (!json && xhr && xhr.responseText && xhr.responseText[0] === '{') {
+          json = JSON.parse(xhr.responseText);
+        }
+        if (json && json.verifyUrl) {
+          window.location.assign(json.verifyUrl);
+        }
+      } catch (e) {}
+    });
+  }
+})();
+</script>
+{% endif %}
 {% endblock %}

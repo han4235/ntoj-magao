@@ -1005,6 +1005,13 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         const isStaff = await isDiamondStaffUid(domainId, uid);
         if (isStaff) return { awarded: false, reason: 'staff_excluded' };
     }
+    const forfeitedFirstAc = await db.collection('dtoj_code_verify_state' as any).findOne(
+        { _id: `${domainId}:${uid}:${pid}`, diamondForfeited: true },
+        { projection: { _id: 1 } },
+    );
+    if (forfeitedFirstAc) {
+        return { awarded: false, reason: 'verify_diamond_forfeited' };
+    }
 
     const now = input.now || new Date();
     const effective = resolveEffectiveAcDropConfig(config, now.getTime());
@@ -1290,6 +1297,13 @@ export async function awardPartialChallengeDiamond(
     if (!input.skipStaffCheck) {
         const isStaff = await isDiamondStaffUid(domainId, uid);
         if (isStaff) return { awarded: false, reason: 'staff_excluded' };
+    }
+    const forfeitedPartial = await db.collection('dtoj_code_verify_state' as any).findOne(
+        { _id: `${domainId}:${uid}:${pid}`, diamondForfeited: true },
+        { projection: { _id: 1 } },
+    );
+    if (forfeitedPartial) {
+        return { awarded: false, reason: 'verify_diamond_forfeited' };
     }
     const existingFirstAc = await db.collection(DIAMOND_FIRST_AC_COLL).findOne(
         { domainId, uid, pid },

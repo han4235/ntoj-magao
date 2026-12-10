@@ -722,6 +722,33 @@ export class ProblemSubmitHandler extends ProblemDetailHandler {
                 logger.warn('pid %d uid %d 同时命中 %d 份作业，这次提交不记入作业', this.pdoc.docId, this.user._id, usable.length);
             }
         }
+        if (pretest) {
+            this.ctx.parallel('problem/pretest-telemetry' as any, domainId, this.user._id, this.pdoc.docId).catch(() => {});
+        } else {
+            const verifyGate: { redirect?: string; cid?: string; cooldownError?: string } = {};
+            await this.ctx.parallel('problem/submit-verify' as any, {
+                handler: this,
+                domainId,
+                pdoc: this.pdoc,
+                lang,
+                code,
+                files,
+                submitTid,
+                tdoc: this.tdoc,
+                team: this.team,
+                submissionOrigin,
+                classroomId: classroomAccess.allowed ? classroomId : undefined,
+                trid: submissionOrigin === 'training' ? this.args.trid : undefined,
+            }, verifyGate);
+            if (verifyGate.cooldownError) {
+                throw new ValidationError('code', null, verifyGate.cooldownError);
+            }
+            if (verifyGate.redirect) {
+                this.response.body = { verifyUrl: verifyGate.redirect, cid: verifyGate.cid };
+                this.response.redirect = verifyGate.redirect;
+                return;
+            }
+        }
         const rid = await record.add(
             domainId, this.pdoc.docId, this.user._id, lang, code, true,
             pretest ? { input, files, type: 'pretest' } : {

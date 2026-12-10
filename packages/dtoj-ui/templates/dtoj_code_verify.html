@@ -1,0 +1,363 @@
+{% set page_name = "dtoj_code_verify" %}
+{% extends "layout/basic.html" %}
+{% block content %}
+{% include "dtoj_style.html" %}
+<style>
+  .dtoj-cv-wrap { max-width: 760px; margin: 28px auto 64px; padding: 0 14px; }
+  .dtoj-cv-card {
+    background: #fff; border: 1px solid var(--line, #e2e8f0); border-radius: 20px;
+    padding: 28px 30px; box-shadow: 0 14px 36px rgba(15, 23, 42, 0.08);
+  }
+  .dtoj-cv-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+  .dtoj-cv-title { margin: 0; font-size: 22px; font-weight: 800; color: var(--ink, #0f172a); }
+  .dtoj-cv-sub { margin: 4px 0 0; font-size: 13.5px; color: var(--muted, #64748b); }
+  .dtoj-cv-timer {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border-radius: 999px;
+    background: #eff6ff; border: 1px solid #bfdbfe; color: #1d4ed8; font-weight: 800; font-size: 14px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dtoj-cv-timer.is-warn { background: #fff7ed; border-color: #fdba74; color: #c2410c; }
+  .dtoj-cv-timer.is-danger { background: #fef2f2; border-color: #fca5a5; color: #b91c1c; }
+  .dtoj-cv-rules {
+    margin: 0 0 22px; padding: 18px 20px; border-radius: 14px; background: #f8fafc;
+    border: 1px solid #e2e8f0; list-style: none; display: grid; gap: 14px;
+  }
+  .dtoj-cv-rule {
+    display: flex; align-items: flex-start; gap: 12px;
+  }
+  .dtoj-cv-rule-ico {
+    width: 24px; flex: none; text-align: center; font-size: 16px; line-height: 1.6;
+  }
+  .dtoj-cv-rule-body {
+    min-width: 0; flex: 1; font-size: 14px; line-height: 1.7; color: #334155;
+  }
+  .dtoj-cv-rule-body strong {
+    display: block; color: #0f172a; font-weight: 800; margin-bottom: 2px;
+  }
+  .dtoj-cv-code {
+    margin: 0 0 20px; padding: 14px 0; border-radius: 14px; background: #ffffff; color: #0f172a;
+    border: 1px solid #cbd5e1;
+    font-family: var(--dtoj-code-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+    font-size: 13.5px; line-height: 1.7; overflow-x: auto;
+  }
+  .dtoj-cv-code-line { display: flex; padding: 2px 16px; white-space: pre; color: #0f172a; }
+  .dtoj-cv-code-line.is-hl { background: #fef9c3; border-left: 4px solid #d97706; padding-left: 12px; color: #0f172a; font-weight: 700; }
+  .dtoj-cv-code-ln { width: 44px; flex: none; color: #64748b; user-select: none; }
+  .dtoj-cv-code-line.is-hl .dtoj-cv-code-ln { color: #b45309; font-weight: 800; }
+  .dtoj-cv-q { margin: 0 0 14px; font-size: 17px; font-weight: 800; color: #0f172a; line-height: 1.5; }
+  .dtoj-cv-opts { display: grid; gap: 10px; margin-bottom: 22px; }
+  .dtoj-cv-opt {
+    display: flex; align-items: center; gap: 12px; padding: 13px 16px; border-radius: 12px;
+    border: 2px solid #e2e8f0; background: #fff; cursor: pointer; text-align: left;
+    font-size: 15px; font-weight: 600; color: #1e293b; transition: border-color 120ms ease, background 120ms ease;
+  }
+  .dtoj-cv-opt:hover { border-color: #93c5fd; background: #f8fbff; }
+  .dtoj-cv-opt.is-selected { border-color: #2563eb; background: #eff6ff; color: #1e3a8a; }
+  .dtoj-cv-opt-key {
+    width: 28px; height: 28px; flex: none; border-radius: 999px; display: inline-flex; align-items: center; justify-content: center;
+    background: #f1f5f9; color: #475569; font-weight: 800; font-size: 13px;
+  }
+  .dtoj-cv-opt.is-selected .dtoj-cv-opt-key { background: #2563eb; color: #fff; }
+  .dtoj-cv-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+  .dtoj-cv-card [hidden] { display: none !important; }
+  .dtoj-cv-btn {
+    border: 0; border-radius: 11px; padding: 11px 22px; font-size: 15px; font-weight: 800;
+    cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .dtoj-cv-btn--primary,
+  a.dtoj-cv-btn--primary,
+  a.dtoj-cv-btn--primary:visited,
+  a.dtoj-cv-btn--primary:hover { background: #2563eb; color: #fff !important; }
+  .dtoj-cv-btn--primary:hover,
+  a.dtoj-cv-btn--primary:hover { background: #1d4ed8; }
+  .dtoj-cv-btn--primary:disabled { opacity: 0.48; cursor: not-allowed; }
+  .dtoj-cv-btn--ghost,
+  a.dtoj-cv-btn--ghost,
+  a.dtoj-cv-btn--ghost:visited { background: #f1f5f9; color: #334155 !important; }
+  a.dtoj-cv-btn--ghost:hover { background: #e2e8f0; color: #0f172a !important; }
+  .dtoj-cv-alert { padding: 16px 18px; border-radius: 14px; font-size: 14.5px; line-height: 1.65; margin-bottom: 18px; }
+  .dtoj-cv-alert.is-pass { background: #ecfdf5; border: 1px solid #86efac; color: #166534; }
+  .dtoj-cv-alert.is-fail { background: #fef2f2; border: 1px solid #fca5a5; color: #991b1b; }
+  .dtoj-cv-guard-tip { font-size: 12.5px; color: #b45309; font-weight: 600; }
+</style>
+
+<div class="dtoj-cv-wrap">
+  <section class="dtoj-cv-card" id="dtoj-cv-app"
+    data-status="{{ challenge.status }}"
+    data-start-url="{{ startUrl }}"
+    data-answer-url="{{ answerUrl }}"
+    data-abort-url="{{ abortUrl }}"
+    data-problem-url="{{ problemUrl }}"
+    data-remaining="{{ remainingSec }}">
+    <div class="dtoj-cv-head">
+      <div>
+        <h1 class="dtoj-cv-title">🔍 原创代码微验证</h1>
+        <p class="dtoj-cv-sub">题目：{{ challenge.problemTitle }}</p>
+      </div>
+      <div class="dtoj-cv-timer" id="dtoj-cv-timer" {% if challenge.status != 'active' %}hidden{% endif %}>
+        ⏱️ 剩余 <span id="dtoj-cv-sec">{{ remainingSec }}</span> 秒
+      </div>
+    </div>
+
+    <div id="dtoj-cv-stage-pending" {% if challenge.status != 'pending' %}hidden{% endif %}>
+      <ul class="dtoj-cv-rules">
+        <li class="dtoj-cv-rule">
+          <span class="dtoj-cv-rule-ico" aria-hidden="true">✅</span>
+          <div class="dtoj-cv-rule-body">
+            <strong>无需打字，只需点选 1 道四选一单选题</strong>
+            题目直接基于你刚提交的代码生成，上方会高亮贴出对应几行代码，不用背行号。
+          </div>
+        </li>
+        <li class="dtoj-cv-rule">
+          <span class="dtoj-cv-rule-ico" aria-hidden="true">⏱️</span>
+          <div class="dtoj-cv-rule-body">
+            <strong>点击下方按钮才开始 60 秒计时</strong>
+            阅读时间非常充裕，先点选选项、再点「确认提交答案」防手滑误触。
+          </div>
+        </li>
+        <li class="dtoj-cv-rule">
+          <span class="dtoj-cv-rule-ico" aria-hidden="true">🔒</span>
+          <div class="dtoj-cv-rule-body">
+            <strong>作答期间请勿切换窗口或切离标签页</strong>
+            离开当前页面超过 1.2 秒本次验证将直接作废。
+          </div>
+        </li>
+      </ul>
+      <div class="dtoj-cv-actions">
+        <a class="dtoj-cv-btn dtoj-cv-btn--ghost" href="{{ problemUrl }}">← 返回题目</a>
+        <button type="button" class="dtoj-cv-btn dtoj-cv-btn--primary" id="dtoj-cv-start-btn">准备好了，开始 60 秒作答</button>
+      </div>
+    </div>
+
+    <div id="dtoj-cv-stage-active" {% if challenge.status != 'active' %}hidden{% endif %}>
+      <div class="dtoj-cv-code" id="dtoj-cv-code-box"></div>
+      <p class="dtoj-cv-q" id="dtoj-cv-q-text"></p>
+      <div class="dtoj-cv-opts" id="dtoj-cv-opts-box"></div>
+      <div class="dtoj-cv-actions">
+        <span class="dtoj-cv-guard-tip">🔒 作答期间请勿切换窗口或标签页</span>
+        <button type="button" class="dtoj-cv-btn dtoj-cv-btn--primary" id="dtoj-cv-submit-btn" disabled>确认提交答案</button>
+      </div>
+    </div>
+
+    <div id="dtoj-cv-stage-result" {% if challenge.status == 'pending' or challenge.status == 'active' %}hidden{% endif %}>
+      {% if challenge.status == 'passed' or challenge.status == 'overridden' %}
+      <div class="dtoj-cv-alert is-pass" id="dtoj-cv-result-msg">✅ 原创验证已通过，代码已提交评测！</div>
+      <div class="dtoj-cv-actions">
+        <a class="dtoj-cv-btn dtoj-cv-btn--primary" href="{{ recordUrl or problemUrl }}">查看评测结果 →</a>
+      </div>
+      {% else %}
+      <div class="dtoj-cv-alert is-fail" id="dtoj-cv-result-msg">
+        ❌ 本次原创验证未通过（{% if challenge.failReason == 'timeout' %}已超时{% elif challenge.failReason == 'tab_switch' %}作答期间切离窗口{% else %}答案与代码逻辑不符{% endif %}），本次代码未入库评测，本题首通紫钻已取消。请先花 3 分钟梳理每一行代码逻辑后再返回题目重新提交。
+      </div>
+      <div class="dtoj-cv-actions">
+        <a class="dtoj-cv-btn dtoj-cv-btn--primary" href="{{ problemUrl }}">返回题目继续梳理代码</a>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+
+<script type="application/json" id="dtoj-cv-initial-q">{{ initialQuestionJson | default('null') | safe }}</script>
+<script>
+(function () {
+  var app = document.getElementById('dtoj-cv-app');
+  if (!app) return;
+  var status = app.getAttribute('data-status');
+  var startUrl = app.getAttribute('data-start-url');
+  var answerUrl = app.getAttribute('data-answer-url');
+  var abortUrl = app.getAttribute('data-abort-url');
+  var problemUrl = app.getAttribute('data-problem-url');
+  var remaining = Number(app.getAttribute('data-remaining')) || 60;
+
+  var stagePending = document.getElementById('dtoj-cv-stage-pending');
+  var stageActive = document.getElementById('dtoj-cv-stage-active');
+  var stageResult = document.getElementById('dtoj-cv-stage-result');
+  var timerEl = document.getElementById('dtoj-cv-timer');
+  var secEl = document.getElementById('dtoj-cv-sec');
+  var startBtn = document.getElementById('dtoj-cv-start-btn');
+  var submitBtn = document.getElementById('dtoj-cv-submit-btn');
+  var codeBox = document.getElementById('dtoj-cv-code-box');
+  var qText = document.getElementById('dtoj-cv-q-text');
+  var optsBox = document.getElementById('dtoj-cv-opts-box');
+
+  var selectedIndex = -1;
+  var activeGuard = false;
+  var timerId = null;
+  var blurTimerId = null;
+  var finished = false;
+  var letters = ['A', 'B', 'C', 'D'];
+
+  function esc(s) {
+    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+
+  function showResult(ok, msg, jumpUrl) {
+    finished = true;
+    activeGuard = false;
+    if (timerId) clearInterval(timerId);
+    if (blurTimerId) clearTimeout(blurTimerId);
+    stagePending.hidden = true;
+    stageActive.hidden = true;
+    timerEl.hidden = true;
+    stageResult.hidden = false;
+    stageResult.innerHTML =
+      '<div class="dtoj-cv-alert ' + (ok ? 'is-pass' : 'is-fail') + '">' + esc(msg) + '</div>'
+      + '<div class="dtoj-cv-actions"><a class="dtoj-cv-btn dtoj-cv-btn--primary" href="' + esc(jumpUrl || problemUrl) + '">'
+      + (ok ? '查看评测结果 →' : '返回题目继续梳理代码') + '</a></div>';
+    if (ok && jumpUrl) {
+      setTimeout(function () { window.location.assign(jumpUrl); }, 900);
+    }
+  }
+
+  function renderQuestion(q, remSec) {
+    status = 'active';
+    remaining = remSec;
+    selectedIndex = -1;
+    submitBtn.disabled = true;
+    stagePending.hidden = true;
+    stageActive.hidden = false;
+    timerEl.hidden = false;
+    secEl.textContent = String(remaining);
+
+    var linesHtml = (q.snippet || []).map(function (ln) {
+      var prefix = ln.highlight ? '▶ ' : '  ';
+      return '<div class="dtoj-cv-code-line' + (ln.highlight ? ' is-hl' : '') + '">'
+        + '<span class="dtoj-cv-code-ln">' + prefix + ln.lineNo + '</span>'
+        + '<span>' + esc(ln.text) + '</span></div>';
+    }).join('');
+    codeBox.innerHTML = linesHtml;
+    qText.textContent = '问：' + (q.question || '');
+
+    optsBox.innerHTML = '';
+    (q.options || []).forEach(function (optText, idx) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'dtoj-cv-opt';
+      btn.innerHTML = '<span class="dtoj-cv-opt-key">' + letters[idx] + '</span><span>' + esc(optText) + '</span>';
+      btn.addEventListener('click', function () {
+        selectedIndex = idx;
+        optsBox.querySelectorAll('.dtoj-cv-opt').forEach(function (el, i) {
+          el.classList.toggle('is-selected', i === idx);
+        });
+        submitBtn.disabled = false;
+      });
+      optsBox.appendChild(btn);
+    });
+
+    activeGuard = true;
+    if (timerId) clearInterval(timerId);
+    timerId = setInterval(function () {
+      if (finished) return;
+      remaining = Math.max(0, remaining - 1);
+      secEl.textContent = String(remaining);
+      timerEl.classList.toggle('is-warn', remaining <= 20 && remaining > 10);
+      timerEl.classList.toggle('is-danger', remaining <= 10);
+      if (remaining <= 0) {
+        clearInterval(timerId);
+        submitAnswer(-1);
+      }
+    }, 1000);
+  }
+
+  function triggerBlurAbort() {
+    if (!activeGuard || finished) return;
+    finished = true;
+    activeGuard = false;
+    fetch(abortUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ reason: 'tab_switch' }),
+      keepalive: true,
+    }).catch(function () {});
+    showResult(false, '❌ 检测到作答期间切离当前窗口超过 1.2 秒，本次验证已自动作废，本题首通紫钻已取消。请 3 分钟后再返回题目重新提交。', problemUrl);
+  }
+
+  function scheduleBlurCheck() {
+    if (!activeGuard || finished || blurTimerId) return;
+    blurTimerId = setTimeout(function () {
+      blurTimerId = null;
+      if (document.hidden || !document.hasFocus()) triggerBlurAbort();
+    }, 1200);
+  }
+
+  function cancelBlurCheck() {
+    if (blurTimerId) {
+      clearTimeout(blurTimerId);
+      blurTimerId = null;
+    }
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) scheduleBlurCheck();
+    else cancelBlurCheck();
+  });
+  window.addEventListener('blur', scheduleBlurCheck);
+  window.addEventListener('focus', cancelBlurCheck);
+
+  function submitAnswer(idx) {
+    if (finished) return;
+    submitBtn.disabled = true;
+    submitBtn.textContent = '提交核验中…';
+    fetch(answerUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ selectedIndex: idx }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (data && data.ok) {
+          showResult(true, '✅ ' + (data.message || '原创验证通过，正在提交评测！'), data.redirectUrl || problemUrl);
+        } else {
+          showResult(false, '❌ ' + ((data && data.message) || '验证未通过，请 3 分钟后重试。'), problemUrl);
+        }
+      })
+      .catch(function () {
+        submitBtn.disabled = false;
+        submitBtn.textContent = '确认提交答案';
+      });
+  }
+
+  if (startBtn) {
+    startBtn.addEventListener('click', function () {
+      startBtn.disabled = true;
+      startBtn.textContent = '正在为你生成代码逻辑题…';
+      fetch(startUrl, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        body: JSON.stringify({}),
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (data && data.question) {
+            renderQuestion(data.question, Number(data.remainingSec) || 60);
+          } else {
+            showResult(false, (data && data.message) || '无法启动验证，请返回重试。', problemUrl);
+          }
+        })
+        .catch(function () {
+          startBtn.disabled = false;
+          startBtn.textContent = '准备好了，开始 60 秒作答';
+        });
+    });
+  }
+
+  if (submitBtn) {
+    submitBtn.addEventListener('click', function () {
+      if (selectedIndex < 0) return;
+      submitAnswer(selectedIndex);
+    });
+  }
+
+  if (status === 'active') {
+    try {
+      var initNode = document.getElementById('dtoj-cv-initial-q');
+      var initQ = initNode ? JSON.parse(initNode.textContent || 'null') : null;
+      if (initQ) renderQuestion(initQ, remaining);
+    } catch (e) {}
+  }
+})();
+</script>
+{% endblock %}

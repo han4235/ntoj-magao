@@ -1,5 +1,6 @@
 import {
     Context,
+    db,
     ForbiddenError,
     Logger,
     NotFoundError,
@@ -1567,6 +1568,37 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
         const { flashOk, flashErr } = readFlashMessages(this);
 
         const pendingEntries = collapseTeacherPendingByPaper(workspace.pendingItems);
+        const managedUids = studentRows.map((s: any) => Number(s.uid)).filter((u: number) => Number.isInteger(u) && u > 1);
+        const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
+        const [rawVerifyAlerts, codeVerifyConfigDoc] = await Promise.all([
+            managedUids.length
+                ? db.collection('dtoj_code_verify_challenge' as any)
+                    .find({ domainId, uid: { $in: managedUids }, status: 'failed', createdAt: { $gte: sevenDaysAgo } })
+                    .sort({ createdAt: -1 })
+                    .limit(20)
+                    .toArray()
+                : Promise.resolve([]),
+            db.collection('dtoj_code_verify_config' as any).findOne(
+                { _id: domainId },
+                { projection: { enabled: 1 } },
+            ),
+        ]);
+        const codeVerifyEnabled = codeVerifyConfigDoc ? codeVerifyConfigDoc.enabled !== false : true;
+        const studentNameByUid = new Map<number, string>(studentRows.map((s: any) => [Number(s.uid), String(s.displayName || s.uname || `#${s.uid}`)]));
+        const codeVerifyAlerts = rawVerifyAlerts.map((doc: any) => ({
+            id: doc._id.toHexString(),
+            uid: doc.uid,
+            studentName: studentNameByUid.get(doc.uid) || `#${doc.uid}`,
+            pid: doc.pid,
+            problemTitle: doc.problemTitle || `P${doc.pid}`,
+            riskScore: doc.riskScore || 0,
+            riskReasons: Array.isArray(doc.riskReasons) ? doc.riskReasons : [],
+            failReason: doc.failReason || 'wrong_answer',
+            question: doc.question?.question || '',
+            teacherReviewed: doc.teacherReviewed || '',
+            createdAt: doc.createdAt,
+            overrideUrl: this.url('dtoj_code_verify_override', { cid: doc._id }),
+        }));
 
         this.view('dtoj_study_teacher', {
             pageName: 'dtoj_study_teacher',
@@ -1583,6 +1615,9 @@ class DtojStudyTeacherHandler extends DtojPageHandler {
             pendingItems: workspace.pendingItems,
             pendingEntries,
             studentRows,
+            codeVerifyAlerts,
+            codeVerifyEnabled,
+            codeVerifyConfigUrl: this.url('dtoj_code_verify_config'),
             summary: workspace.summary,
             templates,
             trainingOptions,

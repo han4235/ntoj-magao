@@ -13,6 +13,18 @@
     <h1 class="study-page-header__title">班级验收与学情工作台</h1>
     <p class="study-page-header__sub">集中验收名下学生的迁移巩固成果，实时追踪班级错题积压与个人薄弱考点。</p>
   </div>
+  {% if isAdmin %}
+  <form method="post" action="{{ codeVerifyConfigUrl }}" style="display:inline-flex;align-items:center;gap:10px;padding:8px 14px;border-radius:12px;border:1px solid {{ '#bbf7d0' if codeVerifyEnabled else '#e2e8f0' }};background:{{ '#f0fdf4' if codeVerifyEnabled else '#f8fafc' }};flex-shrink:0;">
+    <input type="hidden" name="redirect" value="{{ teacherUrl }}">
+    <input type="hidden" name="enabled" value="{{ '0' if codeVerifyEnabled else '1' }}">
+    <span style="font-size:13px;font-weight:700;color:{{ '#166534' if codeVerifyEnabled else '#475569' }};">
+      🛡️ AI 防作弊微验证：{{ '已开启' if codeVerifyEnabled else '已关闭' }}
+    </span>
+    <button type="submit" style="border:0;border-radius:8px;padding:5px 12px;font-size:12.5px;font-weight:700;cursor:pointer;color:#fff;background:{{ '#dc2626' if codeVerifyEnabled else '#2563eb' }};">
+      {{ '点击关闭' if codeVerifyEnabled else '点击开启' }}
+    </button>
+  </form>
+  {% endif %}
 </header>
 
 {# 顶部班级汇总指标条 #}
@@ -51,6 +63,33 @@
     </div>
   </article>
 </section>
+
+{% if codeVerifyAlerts and codeVerifyAlerts.length %}
+<section class="study-filter-card" style="border-color:#fca5a5;background:#fff7f7;" aria-label="近 7 天原创代码验证预警">
+  <details>
+    <summary style="cursor:pointer;font-weight:800;color:#991b1b;font-size:14.5px;">
+      ⚠️ 近 7 天本组原创代码验证未通过预警（{{ codeVerifyAlerts.length }} 条）· 点击展开核实或一键放行
+    </summary>
+    <div style="display:grid;gap:10px;margin-top:12px;">
+      {% for va in codeVerifyAlerts %}
+      <div style="padding:12px 14px;border:1px solid #fecaca;border-radius:12px;background:#fff;">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center;">
+          <strong>{{ va.studentName }} · {{ va.problemTitle }}</strong>
+          <span style="font-size:12.5px;color:#b91c1c;font-weight:700;">风险分 {{ va.riskScore }} · {% if va.failReason == 'timeout' %}60秒超时{% elif va.failReason == 'tab_switch' %}切屏作废{% else %}答错逻辑题{% endif %}{% if va.teacherReviewed == 'confirmed' %} · 已确认疑似 AI{% endif %}</span>
+        </div>
+        {% if va.riskReasons.length %}<p style="margin:6px 0 0;font-size:12.5px;color:#64748b;">特征：{{ va.riskReasons | join('；') }}</p>{% endif %}
+        {% if va.question %}<p style="margin:4px 0 0;font-size:12.5px;color:#334155;">考题：{{ va.question }}</p>{% endif %}
+        <form method="post" action="{{ va.overrideUrl }}" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;">
+          <input type="hidden" name="redirect" value="{{ teacherUrl }}">
+          <button type="submit" name="action" value="release" style="border:0;border-radius:8px;padding:5px 12px;background:#16a34a;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">✓ 核实放行（入库评测并恢复紫钻）</button>
+          <button type="submit" name="action" value="confirm_cheat" style="border:0;border-radius:8px;padding:5px 12px;background:#dc2626;color:#fff;font-size:12px;font-weight:700;cursor:pointer;">确认疑似 AI</button>
+        </form>
+      </div>
+      {% endfor %}
+    </div>
+  </details>
+</section>
+{% endif %}
 
 {# 筛选条 + Tab 切换 #}
 {% set filterParams = '' %}

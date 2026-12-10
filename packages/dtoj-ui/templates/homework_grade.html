@@ -182,7 +182,32 @@
                 {% if problem.review %}
                 <span class="dtoj-hg-status{{ ' is-pass' if problem.review.outcome == 'accepted' else '' }}">{{ '教师确认通过' if problem.review.outcome == 'accepted' else '教师要求订正' }}</span>
                 {% endif %}
+                {% if verifyAlertsByPid and verifyAlertsByPid[problem.pid] %}
+                <span class="dtoj-hg-status" style="background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;">⚠️ 原创问答未通过 ×{{ verifyAlertsByPid[problem.pid].length }}</span>
+                {% endif %}
               </div>
+              {% if verifyAlertsByPid and verifyAlertsByPid[problem.pid] %}
+              <details class="dtoj-hg-code" style="border-color:#fca5a5;background:#fff7f7;">
+                <summary style="color:#991b1b;font-weight:700;">查看疑似 AI 原创验证未通过记录（{{ verifyAlertsByPid[problem.pid].length }} 次）</summary>
+                {% for va in verifyAlertsByPid[problem.pid] %}
+                <div class="dtoj-hg-saved" style="border-color:#fecaca;">
+                  <div class="dtoj-hg-meta">
+                    <span>风险分：<strong>{{ va.riskScore }}</strong></span>
+                    <span>未通过原因：<strong>{% if va.failReason == 'timeout' %}60秒超时{% elif va.failReason == 'tab_switch' %}作答切屏{% else %}答错逻辑题{% endif %}</strong></span>
+                    <span>{{ datetimeSpan(va.createdAt)|safe }}</span>
+                  </div>
+                  {% if va.riskReasons.length %}<p style="margin:6px 0;font-size:13px;color:#991b1b;">触发特征：{{ va.riskReasons | join('；') }}</p>{% endif %}
+                  {% if va.question %}<p style="margin:6px 0;font-size:13px;">考题：{{ va.question }}</p>{% endif %}
+                  <pre style="max-height:220px;overflow:auto;"><code>{{ va.code }}</code></pre>
+                  <form method="post" action="{{ va.overrideUrl }}" style="display:flex;gap:8px;margin-top:8px;">
+                    <input type="hidden" name="redirect" value="{{ url('homework_grade', tid=tdoc.docId, query={uid: selected.uid}) }}#problem-{{ problem.pid }}">
+                    <button type="submit" name="action" value="release" style="border:0;border-radius:8px;padding:6px 12px;background:#16a34a;color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;">✓ 核实误判·放行入库并恢复紫钻</button>
+                    <button type="submit" name="action" value="confirm_cheat" style="border:0;border-radius:8px;padding:6px 12px;background:#dc2626;color:#fff;font-size:12.5px;font-weight:700;cursor:pointer;">确认疑似 AI 代写</button>
+                  </form>
+                </div>
+                {% endfor %}
+              </details>
+              {% endif %}
               {% if reviewHistory and reviewHistory[problem.pid] %}
               <details class="dtoj-hg-code">
                 <summary>查看历史批注（{{ reviewHistory[problem.pid].length }} 条）</summary>

@@ -9,18 +9,39 @@ def _mongo_uri() -> str:
     return (os.environ.get('HYDRO_MONGO_URI') or '').strip()
 
 
-def _mint_via_pymongo() -> str:
+def _default_import_uid() -> int:
+    raw = (os.environ.get('HYDRO_IMPORT_UID') or '3').strip()
+    try:
+        uid = int(raw)
+        return uid if uid > 0 else 3
+    except ValueError:
+        return 3
+
+
+def resolve_import_uid(uid: int | str | None = None) -> int:
+    if uid is not None and not isinstance(uid, bool):
+        try:
+            parsed = int(str(uid).strip())
+            if parsed > 0:
+                return parsed
+        except (TypeError, ValueError):
+            pass
+    return _default_import_uid()
+
+
+def _mint_via_pymongo(uid: int | None = None) -> str:
     from pymongo import MongoClient
 
     uri = _mongo_uri()
     if not uri:
         raise RuntimeError('未配置 HYDRO_MONGO_URI')
+    effective_uid = resolve_import_uid(uid)
     sid = 'v' + secrets.token_hex(8)
     now = datetime.now(timezone.utc)
     doc = {
         '_id': sid,
         'tokenType': 0,
-        'uid': 3,
+        'uid': effective_uid,
         'scope': '-1',
         'createAt': now,
         'updateAt': now,
@@ -40,12 +61,13 @@ def _mongosh_docker(js: str) -> str:
     )
 
 
-def mint_import_sid() -> str:
+def mint_import_sid(uid: int | str | None = None) -> str:
+    effective_uid = resolve_import_uid(uid)
     if _mongo_uri():
-        return _mint_via_pymongo()
+        return _mint_via_pymongo(effective_uid)
     out = _mongosh_docker(
         'const id="v"+Date.now().toString(36);'
-        'db.token.insertOne({_id:id, tokenType:0, uid:3, scope:"-1",'
+        f'db.token.insertOne({{_id:id, tokenType:0, uid:{effective_uid}, scope:"-1",'
         'createAt:new Date(), updateAt:new Date(),'
         'expireAt:new Date(Date.now()+6*3600*1000)});'
         'print(id)'

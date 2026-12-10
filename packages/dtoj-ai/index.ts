@@ -225,6 +225,7 @@ class DtojAiJobsHandler extends DtojPageHandler {
         const importSkill = TEACHING_SKILLS[kind] || SKILL;
         form.append('skill', importSkill);
         form.append('kind', kind);
+        if (this.user?._id > 0) form.append('owner_uid', String(this.user._id));
         if (language) form.append('language', language);
         if (model) form.append('model', model);
         let digest = '';

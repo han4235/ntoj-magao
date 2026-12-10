@@ -10,7 +10,7 @@ from pathlib import Path
 
 from app.cancel import CancelToken, JobCancelledError
 from app.hydro_import import make_zip, post_scratch_samples, post_zip
-from app.hydro_session import mint_import_sid, revoke_import_sid
+from app.hydro_session import mint_import_sid, resolve_import_uid, revoke_import_sid
 from app.llm import LlmClient
 from app.ojimport_spec import bundle_missing
 from app.skills.base import SkillContext
@@ -33,6 +33,16 @@ def list_jobs() -> list[dict]:
 
 def get_job(job_id: str) -> dict | None:
     return JOBS.get(job_id)
+
+
+def _parse_owner_uid(value: object) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    try:
+        uid = int(str(value).strip())
+        return uid if uid > 0 else None
+    except (TypeError, ValueError):
+        return None
 
 
 def _persist_job(job: dict) -> None:
@@ -201,6 +211,7 @@ async def restart_job(job_id: str, model: str = '__keep__') -> dict:
             fetch_cookie=fetch_cookie,
             domain_id=str(meta.get('domainId') or ''),
             doc_id=str(meta.get('docId') or ''),
+            owner_uid=meta.get('ownerUid') or '',
             model=job.get('model', '') if model == '__keep__' else model,
             language=str(meta.get('language') or ''),
         )
@@ -226,6 +237,7 @@ async def enqueue(
     fetch_cookie: str = '',
     domain_id: str = '',
     doc_id: str = '',
+    owner_uid: str | int | None = '',
     model: str = '',
     language: str = '',
 ) -> dict:
@@ -245,6 +257,9 @@ async def enqueue(
         meta = {'domainId': domain_id.strip(), 'docId': int(doc_id.strip())}
     if language:
         meta['language'] = language
+    parsed_owner_uid = _parse_owner_uid(owner_uid)
+    if parsed_owner_uid is not None:
+        meta['ownerUid'] = parsed_owner_uid
     job = {
         'id': job_id,
         'skill': skill,
@@ -411,7 +426,8 @@ async def _execute_job(job_id: str, job: dict, resume: bool) -> None:
                     sid = os.environ.get('HYDRO_IMPORT_TOKEN', '').strip()
                     auto_sid = not sid and os.environ.get('HYDRO_AUTO_SID', '1') == '1'
                     if auto_sid:
-                        sid = await asyncio.to_thread(mint_import_sid)
+                        owner_uid = _parse_owner_uid(meta.get('ownerUid'))
+                        sid = await asyncio.to_thread(mint_import_sid, owner_uid)
                     if not sid:
                         raise RuntimeError('未配置 Hydro 导入登录凭据，无法自动写入 Scratch 样例')
                     try:
@@ -591,12 +607,14 @@ async def _execute_job(job_id: str, job: dict, resume: bool) -> None:
             _persist_job(job)
             base = os.environ.get('HYDRO_BASE_URL', '')
             sid = os.environ.get('HYDRO_IMPORT_TOKEN', '').strip()
+            owner_uid = _parse_owner_uid((job.get('meta') or {}).get('ownerUid'))
             auto_sid = False
             if base and not sid and os.environ.get('HYDRO_AUTO_SID', '1') == '1':
                 try:
-                    sid = mint_import_sid()
+                    effective_uid = resolve_import_uid(owner_uid)
+                    sid = mint_import_sid(effective_uid)
                     auto_sid = True
-                    job['logs'].append('已自动签发本机导入 sid（uid 3，6 小时）')
+                    job['logs'].append(f'已自动签发本机导入 sid（uid {effective_uid}，6 小时）')
                 except Exception as e:
                     job['errors'].append(f'自动 sid 失败: {e}')
             imported = False
@@ -644,7 +662,7 @@ async def _execute_job(job_id: str, job: dict, resume: bool) -> None:
                                 continue
                             try:
                                 psid, created = await asyncio.to_thread(
-                                    add_pinned_solution, domain_id, int(doc_id), content,
+                                    add_pinned_solution, domain_id, int(doc_id), content, owner_uid,
                                 )
                             except Exception as exc:
                                 job['warnings'].append(f'题目 {pid} 置顶题解写入失败：{exc}')

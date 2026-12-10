@@ -457,6 +457,7 @@ async def create(
     fetch_cookie: str = Form(''),
     domain_id: str = Form(''),
     doc_id: str = Form(''),
+    owner_uid: str = Form(''),
     model: str = Form(''),
     language: str = Form(''),
     x_ai_timestamp: str = Header(''),
@@ -550,6 +551,7 @@ async def create(
         fetch_cookie=cookie,
         domain_id=domain_id,
         doc_id=doc_id,
+        owner_uid=owner_uid,
         model=model,
         language=language,
     )

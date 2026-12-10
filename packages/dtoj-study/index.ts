@@ -22,6 +22,7 @@ import {
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
 import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
 import {
+    claimAnalyticsMissionReward,
     claimBadFortuneBonus,
     claimWeeklyQuestReward,
     claimWeeklyStreakReward,
@@ -33,7 +34,7 @@ import {
     WEEKLY_QUEST_REWARD_AMOUNT,
 } from '../dtoj-diamond/store';
 import { getUserRankHonor } from '../dtoj-rank/index';
-import { getShanghaiDayKey } from './weeklyStreak';
+import { getShanghaiDayKey, isAnalyticsMissionStepId } from './weeklyStreak';
 import { buildCheckinEvents, checkinCalendar } from '../dtoj-home/checkin';
 import { checkinFortunes, fortuneIndexForDay } from '../dtoj-home/fortunes';
 import { loadHomeConfig } from '../dtoj-home/store';
@@ -102,6 +103,7 @@ import {
     getTeacherManagedStudents,
     getUserMistakeNavCountsLite,
     getUserMistakesAndMeta,
+    getUserAnalyticsMissionSummary,
     getUserWeeklyQuestsSummary,
     getUserWeeklyStreakSummary,
     hasUserAcOnShanghaiDay,
@@ -1741,11 +1743,14 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
 
         const selectedPlanId = clip(query.planId, 32);
 
-        const [metaData, plans, analytics, teacherPending] = await Promise.all([
+        const [metaData, plans, analytics, teacherPending, analyticsMission] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             getUserPlans(target.domainId, target.targetUid, selectedPlanId),
             buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
+            getUserAnalyticsMissionSummary(target.domainId, target.targetUid, {
+                claimUrl: this.url('dtoj_study_analytics_mission_claim'),
+            }),
         ]);
 
         const shell = buildShell('analytics', target, metaData.counts, metaData.backfillInfo, teacherPending);
@@ -1755,12 +1760,112 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
             pageName: 'dtoj_study_analytics',
             shell,
             analytics,
+            analyticsMission,
             activePlans: plans.activePlans,
             selectedPlanId: analytics.plan?.id || plans.activePlan?.id || '',
             chapterFilter,
             flashOk,
             flashErr,
         });
+    }
+}
+
+/** 11b. 领取 `/study/analytics` 作业与错题 4 步闯关紫钻（每步独立可领，单周最高 160 紫钻） */
+class DtojStudyAnalyticsMissionClaimHandler extends DtojPageHandler {
+    async post() {
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawUid = body.uid !== undefined && body.uid !== '' ? body.uid : query.uid;
+        const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
+        const stepId = String(body.stepId ?? query.stepId ?? '').trim();
+
+        this.response.type = 'application/json';
+        if (!Number.isInteger(this.user?._id) || this.user._id <= 1 || requestedUid !== this.user._id) {
+            this.response.status = 403;
+            this.response.body = {
+                ok: false,
+                error: 'only_self_can_claim',
+                message: '仅学生本人可以领取闯关紫钻奖励',
+            };
+            return;
+        }
+        if (!isAnalyticsMissionStepId(stepId)) {
+            this.response.status = 400;
+            this.response.body = {
+                ok: false,
+                error: 'invalid_step',
+                message: '未知的闯关奖励步骤',
+            };
+            return;
+        }
+
+        try {
+            const mission = await getUserAnalyticsMissionSummary(domainId, this.user._id, {
+                claimUrl: this.url('dtoj_study_analytics_mission_claim'),
+            });
+
+            let done = false;
+            let amount = 0;
+            let title = '';
+            let detail = '';
+
+            if (stepId === 'grand_all') {
+                done = mission.grandReward.done;
+                amount = mission.grandReward.reward;
+                title = '作业与错题闯关 · 4 步全清终极大宝箱';
+                detail = `第 ${mission.weekKey} 周完成全部 4 步作业与错题订正闯关，额外获得 +${amount} 紫钻`;
+            } else {
+                const step = mission.steps.find((s) => s.id === stepId);
+                if (!step) {
+                    this.response.status = 400;
+                    this.response.body = { ok: false, error: 'invalid_step', message: '未知的闯关步骤' };
+                    return;
+                }
+                done = step.done;
+                amount = step.reward;
+                title = `作业与错题闯关 · 第 ${step.index} 步「${step.title}」`;
+                detail = `第 ${mission.weekKey} 周达成「${step.title}」（${step.progressText}），领取 +${amount} 紫钻`;
+            }
+
+            if (!done) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'step_not_completed',
+                    message: '该步骤尚未达成，先去完成对应任务再来领钻吧',
+                };
+                return;
+            }
+
+            const result = await claimAnalyticsMissionReward({
+                domainId,
+                uid: this.user._id,
+                weekKey: mission.weekKey,
+                stepId,
+                amount,
+                title,
+                detail,
+            });
+
+            this.response.body = {
+                ok: true,
+                claimed: result.claimed,
+                alreadyClaimed: result.alreadyClaimed,
+                weekKey: result.weekKey,
+                stepId: result.stepId,
+                amount: result.amount,
+                balance: result.balanceAfter,
+            };
+        } catch (err) {
+            logger.warn('DtojStudyAnalyticsMissionClaimHandler failed: %o', err);
+            this.response.status = 500;
+            this.response.body = {
+                ok: false,
+                error: 'claim_failed',
+                message: '领取失败，请稍后重试',
+            };
+        }
     }
 }
 
@@ -2337,6 +2442,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_template_delete', '/study/teacher/templates/:id/delete', DtojStudyTemplateDeleteHandler, PRIV.PRIV_USER_PROFILE);
 
     ctx.Route('dtoj_study_analytics', '/study/analytics', DtojStudyAnalyticsHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_analytics_mission_claim', '/study/analytics/mission/claim', DtojStudyAnalyticsMissionClaimHandler, PRIV.PRIV_USER_PROFILE);
 
     ctx.Route('dtoj_study_plan', '/study/plan', DtojStudyPlanHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_plan_save', '/study/plan/save', DtojStudyPlanSaveHandler, PRIV.PRIV_USER_PROFILE);

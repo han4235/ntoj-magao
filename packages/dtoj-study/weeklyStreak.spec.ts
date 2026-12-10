@@ -8,6 +8,7 @@ import {
 } from '../dtoj-diamond/rules';
 import {
     computeWeeklyStreak,
+    evaluateAnalyticsMissionChain,
     evaluateHomeworkQuest,
     evaluateSyllabusGrowthQuest,
     evaluateWeeklyQuotaQuest,
@@ -462,5 +463,70 @@ describe('本周闯关主线 4 关新指标纯函数判定', () => {
         });
         assert.equal(allFour.completedCount, 4);
         assert.equal(allFour.allCleared, true);
+    });
+});
+
+describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 160 紫钻）', () => {
+    it('按作业 50%/100% + 错题订正 2/5 题分步解锁领钻，4 步全清解锁 +60 终极大宝箱', () => {
+        const mid = evaluateAnalyticsMissionChain({
+            weekKey: '2026-12-07',
+            homework: { totalHomeworks: 1, totalItems: 10, doneItems: 5 },
+            totalUnmasteredMistakes: 4,
+            weekReviewedMistakes: 2,
+            weekSolvedCount: 5,
+            claimedKeys: ['2026-12-07:hw_half'],
+        });
+        assert.equal(mid.totalPossibleReward, 160);
+        assert.equal(mid.completedCount, 2);
+        assert.equal(mid.steps[0].done, true);
+        assert.equal(mid.steps[0].claimed, true);
+        assert.equal(mid.steps[0].canClaim, false);
+        assert.equal(mid.steps[1].done, true);
+        assert.equal(mid.steps[1].canClaim, true);
+        assert.equal(mid.steps[2].done, false);
+        assert.equal(mid.steps[3].done, false);
+        assert.equal(mid.grandReward.canClaim, false);
+        assert.equal(mid.totalClaimedReward, 20);
+        assert.equal(mid.claimableRewardNow, 20);
+
+        const full = evaluateAnalyticsMissionChain({
+            weekKey: '2026-12-07',
+            homework: { totalHomeworks: 1, totalItems: 10, doneItems: 10 },
+            totalUnmasteredMistakes: 0,
+            weekReviewedMistakes: 3, // 全部未掌握错题已清零，虽不足 5 题但满足清零条件
+            weekSolvedCount: 10,
+            claimedKeys: ['2026-12-07:hw_half', '2026-12-07:mistake_start'],
+        });
+        assert.equal(full.completedCount, 4);
+        assert.equal(full.allCleared, true);
+        assert.equal(full.grandReward.done, true);
+        assert.equal(full.grandReward.canClaim, true);
+        assert.equal(full.totalClaimedReward, 40);
+        assert.equal(full.claimableRewardNow, 120);
+    });
+
+    it('无进行中作业且错题本为空时启用防躺赢替代条件：零做题小号 0 达标，本周做满 4 题学霸全通', () => {
+        const idleAccount = evaluateAnalyticsMissionChain({
+            weekKey: '2026-12-07',
+            homework: { totalHomeworks: 0, totalItems: 0, doneItems: 0 },
+            totalUnmasteredMistakes: 0,
+            weekReviewedMistakes: 0,
+            weekSolvedCount: 0,
+            claimedKeys: [],
+        });
+        assert.equal(idleAccount.completedCount, 0);
+        assert.equal(idleAccount.claimableRewardNow, 0);
+
+        const activeScholar = evaluateAnalyticsMissionChain({
+            weekKey: '2026-12-07',
+            homework: { totalHomeworks: 0, totalItems: 0, doneItems: 0 },
+            totalUnmasteredMistakes: 0,
+            weekReviewedMistakes: 0,
+            weekSolvedCount: 4,
+            claimedKeys: [],
+        });
+        assert.equal(activeScholar.completedCount, 4);
+        assert.equal(activeScholar.allCleared, true);
+        assert.equal(activeScholar.claimableRewardNow, 160);
     });
 });

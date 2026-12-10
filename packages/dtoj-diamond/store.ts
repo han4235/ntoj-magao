@@ -123,6 +123,7 @@ export type DiamondLedgerKind =
     | 'onboarding'
     | 'weekly_streak'
     | 'weekly_quest'
+    | 'analytics_mission'
     | 'daily_checkin'
     | 'daily_checkin_fortune_bonus'
     | 'banner_unlock';
@@ -145,6 +146,7 @@ export interface DiamondAccountDoc {
     claimedCardRewards?: string[];
     claimedWeeklyStreaks?: string[];
     claimedWeeklyQuests?: string[];
+    claimedAnalyticsMissions?: string[];
     checkedInDays?: string[];
     claimedCheckinBonusDays?: string[];
     cardDexCycle?: number;
@@ -3201,6 +3203,114 @@ export async function claimWeeklyQuestReward(
         claimed: true,
         alreadyClaimed: false,
         weekKey,
+        amount,
+        balanceAfter: updated.balance,
+    };
+}
+
+/** 读取用户在当前域已领取的 /study/analytics 作业与错题闯关步骤 key（格式：weekKey:stepId） */
+export async function getClaimedAnalyticsMissionKeys(
+    domainId: string,
+    uid: number,
+): Promise<string[]> {
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) return [];
+    const doc = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+        { _id: accountDocId(domainId, uid) },
+        { projection: { claimedAnalyticsMissions: 1 } },
+    );
+    return Array.isArray(doc?.claimedAnalyticsMissions)
+        ? doc.claimedAnalyticsMissions.filter((k): k is string => typeof k === 'string')
+        : [];
+}
+
+/**
+ * 发放 `/study/analytics` 作业与错题 4 步闯关单步/终极大宝箱紫钻（仅发可消费紫钻，不计段位分）。
+ * 依托 `claimedAnalyticsMissions` 原子 `$nin + $addToSet` 防重，同一自然周每步限领 1 次。
+ */
+export async function claimAnalyticsMissionReward(params: {
+    domainId: string;
+    uid: number;
+    weekKey: string;
+    stepId: string;
+    amount: number;
+    title: string;
+    detail: string;
+    now?: Date;
+}): Promise<{
+    claimed: boolean;
+    alreadyClaimed: boolean;
+    weekKey: string;
+    stepId: string;
+    amount: number;
+    balanceAfter: number;
+}> {
+    const { domainId, uid, weekKey, stepId, title, detail } = params;
+    const now = params.now || new Date();
+    const amount = Math.max(0, Math.floor(Number(params.amount) || 0));
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) {
+        throw new Error('invalid_user');
+    }
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekKey) || !stepId) {
+        throw new Error('invalid_mission_key');
+    }
+    if (amount <= 0) {
+        throw new Error('invalid_reward_amount');
+    }
+
+    const claimKey = `${weekKey}:${stepId}`;
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            claimedAnalyticsMissions: { $nin: [claimKey] },
+        },
+        {
+            $addToSet: { claimedAnalyticsMissions: claimKey },
+            $inc: {
+                balance: amount,
+                lifetimeEarned: amount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+        const latest = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+            { _id: account._id },
+            { projection: { balance: 1 } },
+        );
+        return {
+            claimed: false,
+            alreadyClaimed: true,
+            weekKey,
+            stepId,
+            amount,
+            balanceAfter: Number(latest?.balance ?? account.balance) || 0,
+        };
+    }
+
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'analytics_mission',
+        deltaBalance: amount,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title,
+        detail,
+        refId: `analytics_mission:${domainId}:${uid}:${claimKey}`,
+        meta: { weekKey, stepId, amount },
+        createdAt: now,
+    });
+
+    return {
+        claimed: true,
+        alreadyClaimed: false,
+        weekKey,
+        stepId,
         amount,
         balanceAfter: updated.balance,
     };

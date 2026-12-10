@@ -603,3 +603,199 @@ export function evaluateWeeklyQuests(input: {
         allCleared: completedCount === 4,
     };
 }
+
+export type AnalyticsMissionStepId = 'hw_half' | 'mistake_start' | 'hw_full' | 'mistake_deep' | 'grand_all';
+
+export const ANALYTICS_MISSION_STEP_IDS: readonly AnalyticsMissionStepId[] = [
+    'hw_half',
+    'mistake_start',
+    'hw_full',
+    'mistake_deep',
+    'grand_all',
+] as const;
+
+/** /study/analytics 作业与错题 4 步领钻主线默认奖励（超级激励档：单周合计 160 紫钻） */
+export const ANALYTICS_MISSION_REWARDS: Record<AnalyticsMissionStepId, number> = {
+    hw_half: 20,
+    mistake_start: 20,
+    hw_full: 30,
+    mistake_deep: 30,
+    grand_all: 60,
+};
+
+export interface AnalyticsMissionStepState {
+    id: Exclude<AnalyticsMissionStepId, 'grand_all'>;
+    index: number;
+    icon: string;
+    title: string;
+    category: 'homework' | 'mistake';
+    reward: number;
+    done: boolean;
+    claimed: boolean;
+    canClaim: boolean;
+    progressText: string;
+    targetDesc: string;
+    usingFallback: boolean;
+}
+
+export interface AnalyticsMissionSummary {
+    weekKey: string;
+    steps: AnalyticsMissionStepState[];
+    completedCount: number;
+    totalCount: number;
+    allCleared: boolean;
+    totalPossibleReward: number;
+    totalClaimedReward: number;
+    claimableRewardNow: number;
+    grandReward: {
+        id: 'grand_all';
+        reward: number;
+        done: boolean;
+        claimed: boolean;
+        canClaim: boolean;
+    };
+    claimUrl: string;
+}
+
+export function isAnalyticsMissionStepId(value: string): value is AnalyticsMissionStepId {
+    return (ANALYTICS_MISSION_STEP_IDS as readonly string[]).includes(value);
+}
+
+/**
+ * 纯函数评估 `/study/analytics` 作业与错题 4 步领钻主线：
+ * - 第 1 步（+20）：课后作业 ≥50%（无进行中作业时，本周真实完成 ≥2 题 AC/有效挑战替代）
+ * - 第 2 步（+20）：本周订正 ≥2 道错题（错题本本就为空时，本周真实完成 ≥1 题替代）
+ * - 第 3 步（+30）：课后作业 100% 全清（无进行中作业时，本周真实完成 ≥4 题替代）
+ * - 第 4 步（+30）：本周订正 ≥5 道错题或全部清零（错题本本就为空时，本周真实完成 ≥3 题替代）
+ * - 终极大宝箱（+60）：4 步全部达成即可领取，单周满额 160 紫钻
+ */
+export function evaluateAnalyticsMissionChain(input: {
+    weekKey: string;
+    homework: HomeworkQuestInput;
+    totalUnmasteredMistakes: number;
+    weekReviewedMistakes: number;
+    weekSolvedCount: number;
+    claimedKeys: string[];
+    claimUrl?: string;
+}): AnalyticsMissionSummary {
+    const weekKey = input.weekKey;
+    const claimedSet = new Set(input.claimedKeys || []);
+    const isClaimed = (stepId: AnalyticsMissionStepId) => claimedSet.has(`${weekKey}:${stepId}`);
+
+    const totalHomeworks = Math.max(0, Math.floor(Number(input.homework.totalHomeworks) || 0));
+    const totalHwItems = Math.max(0, Math.floor(Number(input.homework.totalItems) || 0));
+    const doneHwItems = Math.max(0, Math.min(totalHwItems, Math.floor(Number(input.homework.doneItems) || 0)));
+    const hasActiveHw = totalHomeworks > 0 && totalHwItems > 0;
+    const hwPct = hasActiveHw ? Math.round((doneHwItems / totalHwItems) * 100) : 0;
+
+    const unmastered = Math.max(0, Math.floor(Number(input.totalUnmasteredMistakes) || 0));
+    const weekReviewed = Math.max(0, Math.floor(Number(input.weekReviewedMistakes) || 0));
+    const weekSolved = Math.max(0, Math.floor(Number(input.weekSolvedCount) || 0));
+    const hasMistakeWork = unmastered > 0 || weekReviewed > 0;
+
+    const step1Done = hasActiveHw ? hwPct >= 50 : weekSolved >= 2;
+    const step2Done = hasMistakeWork
+        ? (weekReviewed >= 2 || (unmastered === 0 && weekReviewed >= 1))
+        : weekSolved >= 1;
+    const step3Done = hasActiveHw ? doneHwItems >= totalHwItems : weekSolved >= 4;
+    const step4Done = hasMistakeWork
+        ? (weekReviewed >= 5 || (unmastered === 0 && weekReviewed >= 1))
+        : weekSolved >= 3;
+
+    const steps: AnalyticsMissionStepState[] = [
+        {
+            id: 'hw_half',
+            index: 1,
+            icon: '📝',
+            title: '作业起步',
+            category: 'homework',
+            reward: ANALYTICS_MISSION_REWARDS.hw_half,
+            done: step1Done,
+            claimed: isClaimed('hw_half'),
+            canClaim: step1Done && !isClaimed('hw_half'),
+            progressText: hasActiveHw
+                ? `${doneHwItems}/${totalHwItems} 题 · ${hwPct}%`
+                : `无作业 · 本周做题 ${weekSolved}/2`,
+            targetDesc: hasActiveHw ? '课后作业达 50%' : '本周完成 2 题替代',
+            usingFallback: !hasActiveHw,
+        },
+        {
+            id: 'mistake_start',
+            index: 2,
+            icon: '🛠️',
+            title: '错题起步',
+            category: 'mistake',
+            reward: ANALYTICS_MISSION_REWARDS.mistake_start,
+            done: step2Done,
+            claimed: isClaimed('mistake_start'),
+            canClaim: step2Done && !isClaimed('mistake_start'),
+            progressText: hasMistakeWork
+                ? (unmastered === 0 && weekReviewed >= 1 ? `已清零 · 本周订正 ${weekReviewed} 题` : `本周订正 ${weekReviewed}/2 题`)
+                : `无积压 · 本周做题 ${weekSolved}/1`,
+            targetDesc: hasMistakeWork ? '订正 2 道错题或清零' : '本周完成 1 题替代',
+            usingFallback: !hasMistakeWork,
+        },
+        {
+            id: 'hw_full',
+            index: 3,
+            icon: '🏆',
+            title: '作业全清',
+            category: 'homework',
+            reward: ANALYTICS_MISSION_REWARDS.hw_full,
+            done: step3Done,
+            claimed: isClaimed('hw_full'),
+            canClaim: step3Done && !isClaimed('hw_full'),
+            progressText: hasActiveHw
+                ? `${doneHwItems}/${totalHwItems} 题 · ${hwPct}%`
+                : `无作业 · 本周做题 ${weekSolved}/4`,
+            targetDesc: hasActiveHw ? '课后作业 100% 全清' : '本周完成 4 题替代',
+            usingFallback: !hasActiveHw,
+        },
+        {
+            id: 'mistake_deep',
+            index: 4,
+            icon: '✨',
+            title: '错题深清',
+            category: 'mistake',
+            reward: ANALYTICS_MISSION_REWARDS.mistake_deep,
+            done: step4Done,
+            claimed: isClaimed('mistake_deep'),
+            canClaim: step4Done && !isClaimed('mistake_deep'),
+            progressText: hasMistakeWork
+                ? (unmastered === 0 && weekReviewed >= 1 ? `已全部清零（本周 ${weekReviewed} 题）` : `本周订正 ${weekReviewed}/5 题`)
+                : `无积压 · 本周做题 ${weekSolved}/3`,
+            targetDesc: hasMistakeWork ? '订正 5 道错题或清零' : '本周完成 3 题替代',
+            usingFallback: !hasMistakeWork,
+        },
+    ];
+
+    const completedCount = steps.filter((s) => s.done).length;
+    const allCleared = completedCount === steps.length;
+    const grandClaimed = isClaimed('grand_all');
+    const grandReward = {
+        id: 'grand_all' as const,
+        reward: ANALYTICS_MISSION_REWARDS.grand_all,
+        done: allCleared,
+        claimed: grandClaimed,
+        canClaim: allCleared && !grandClaimed,
+    };
+
+    const totalPossibleReward = steps.reduce((sum, s) => sum + s.reward, 0) + grandReward.reward;
+    const totalClaimedReward = steps.reduce((sum, s) => sum + (s.claimed ? s.reward : 0), 0)
+        + (grandReward.claimed ? grandReward.reward : 0);
+    const claimableRewardNow = steps.reduce((sum, s) => sum + (s.canClaim ? s.reward : 0), 0)
+        + (grandReward.canClaim ? grandReward.reward : 0);
+
+    return {
+        weekKey,
+        steps,
+        completedCount,
+        totalCount: steps.length,
+        allCleared,
+        totalPossibleReward,
+        totalClaimedReward,
+        claimableRewardNow,
+        grandReward,
+        claimUrl: input.claimUrl || '/study/analytics/mission/claim',
+    };
+}

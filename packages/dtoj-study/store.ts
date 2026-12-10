@@ -37,6 +37,7 @@ import {
 import { listLatestTurtleArtworksForHomeworks } from '../dtoj-ui/turtleArtwork';
 import { chapterGespLevel, gespLevelLabel, scratchDifficultyLabel } from '../dtoj-training/data';
 import {
+    getClaimedAnalyticsMissionKeys,
     getClaimedWeeklyQuestKeys,
     getClaimedWeeklyStreakKeys,
     loadDiamondConfig,
@@ -45,11 +46,13 @@ import {
 import {
     computeWeeklyStreak,
     DAY_MS,
+    evaluateAnalyticsMissionChain,
     evaluateWeeklyQuests,
     getShanghaiWeekKey,
     startOfShanghaiDayMs,
     startOfShanghaiWeekMs,
     WEEK_MS,
+    type AnalyticsMissionSummary,
     type HomeworkQuestInput,
     type MistakeFixEvent,
     type WeeklyQuestsEvaluation,
@@ -3618,6 +3621,99 @@ export async function getUserWeeklyQuestsSummary(
             claimUrl: options.claimUrl || '/study/weekly-quest/claim',
         },
     };
+}
+
+/**
+ * 汇总 `/study/analytics` 顶部「课后作业 + 错题订正」4 步领钻主线状态（单周最高 160 紫钻）：
+ * - 实时读取本周进行中作业完成度、本周错题订正去重数与当前未掌握错题数、本周有效刷题去重数与已领步骤 key。
+ */
+export async function getUserAnalyticsMissionSummary(
+    domainId: string,
+    uid: number,
+    options: {
+        claimUrl?: string;
+        now?: Date;
+    } = {},
+): Promise<AnalyticsMissionSummary> {
+    const now = options.now || new Date();
+    const weekKey = getShanghaiWeekKey(now);
+    const weekStartMs = startOfShanghaiWeekMs(now);
+    const weekStartDate = new Date(weekStartMs);
+
+    const [
+        homeworkProgress,
+        totalUnmasteredMistakes,
+        weekReviewedMistakes,
+        weekRecords,
+        claimedKeys,
+    ] = await Promise.all([
+        getUserActiveHomeworkProgress(domainId, uid).catch(() => ({
+            totalHomeworks: 0,
+            totalItems: 0,
+            doneItems: 0,
+        })),
+        mistakeColl().countDocuments({
+            domainId,
+            uid,
+            archived: { $ne: true },
+            status: { $ne: 'mastered' },
+        }).catch(() => 0),
+        mistakeColl().countDocuments({
+            domainId,
+            uid,
+            archived: { $ne: true },
+            $or: [
+                { fixedAt: { $gte: weekStartDate } },
+                { 'consolidation.passedAt': { $gte: weekStartDate } },
+                { status: 'mastered', verifiedAt: { $gte: weekStartDate } },
+                { status: 'mastered', verifiedAt: { $exists: false }, updatedAt: { $gte: weekStartDate } },
+            ],
+        }).catch(() => 0),
+        RecordModel.coll.find({
+            domainId,
+            uid,
+            contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            $or: [
+                { status: STATUS.STATUS_ACCEPTED },
+                { score: { $gte: CHALLENGE_PARTIAL_MIN_SCORE } },
+            ],
+            judgeAt: { $gte: weekStartDate },
+        }).project<{ pid: number; status: number }>({ pid: 1, status: 1 }).toArray().catch(() => []),
+        getClaimedAnalyticsMissionKeys(domainId, uid).catch(() => [] as string[]),
+    ]);
+
+    const acPids = new Set<number>();
+    const partialCheckPids = new Set<number>();
+    for (const r of weekRecords) {
+        const pid = Number(r.pid);
+        if (!Number.isInteger(pid) || pid <= 0) continue;
+        if (r.status === STATUS.STATUS_ACCEPTED) {
+            acPids.add(pid);
+        } else {
+            partialCheckPids.add(pid);
+        }
+    }
+    if (partialCheckPids.size) {
+        const pdocs = await ProblemModel.getMulti(domainId, {
+            docId: { $in: [...partialCheckPids] },
+            hidden: false,
+        }).project({ docId: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1 }).toArray();
+        for (const pdoc of pdocs) {
+            if (isChallengePartialEligibleProblem(pdoc as any)) {
+                acPids.add(pdoc.docId);
+            }
+        }
+    }
+
+    return evaluateAnalyticsMissionChain({
+        weekKey,
+        homework: homeworkProgress,
+        totalUnmasteredMistakes,
+        weekReviewedMistakes,
+        weekSolvedCount: acPids.size,
+        claimedKeys,
+        claimUrl: options.claimUrl || '/study/analytics/mission/claim',
+    });
 }
 
 /** 校验用户在指定 Asia/Shanghai 自然日内是否存在至少 1 条有效刷题记录（AC、作品通过，或 d3+ 挑战达标） */

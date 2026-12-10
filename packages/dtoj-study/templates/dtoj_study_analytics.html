@@ -512,6 +512,204 @@
     .sa-hero__stats { width: 100%; }
     .sa-hero-tile { flex: 1 1 130px; }
   }
+
+  /* 作业与错题 4 步领钻主线卡片（全站最高产钻主线） */
+  .sa-mission {
+    background: #ffffff;
+    border: 1px solid #dbe4f0;
+    border-radius: 16px;
+    padding: 18px 20px;
+    box-shadow: 0 6px 20px rgba(15, 23, 42, 0.05);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .sa-mission__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .sa-mission__title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sa-mission__title {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .sa-mission__count {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: #eff6ff;
+    color: #1d4ed8;
+    font-size: 12px;
+    font-weight: 800;
+  }
+  .sa-mission__cap {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+    color: #6d28d9;
+    font-size: 12.5px;
+    font-weight: 800;
+  }
+  .sa-mission__track {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px;
+    border-radius: 14px;
+    background: #f8fafc;
+    border: 1px solid #e2e8f0;
+  }
+  .sa-mission__node {
+    width: 28px;
+    height: 28px;
+    flex: none;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12.5px;
+    font-weight: 800;
+    border: 2px solid #93c5fd;
+    background: #ffffff;
+    color: #2563eb;
+  }
+  .sa-mission__node.is-done {
+    border-color: #16a34a;
+    background: #16a34a;
+    color: #ffffff;
+  }
+  .sa-mission__line {
+    flex: 1;
+    height: 3px;
+    border-radius: 999px;
+    background: #e2e8f0;
+  }
+  .sa-mission__line.is-done { background: #16a34a; }
+  .sa-mission__grand-btn {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 800;
+    border: 1px solid #ddd6fe;
+    background: #f5f3ff;
+    color: #6d28d9;
+    cursor: default;
+  }
+  .sa-mission__grand-btn.is-ready {
+    background: linear-gradient(135deg, #7c3aed, #db2777);
+    border-color: transparent;
+    color: #ffffff !important;
+    cursor: pointer;
+    box-shadow: 0 4px 12px rgba(124, 58, 237, 0.32);
+  }
+  .sa-mission__grand-btn.is-ready:hover { filter: brightness(1.06); }
+  .sa-mission__grand-btn.is-claimed {
+    background: #ecfdf5;
+    border-color: #86efac;
+    color: #15803d;
+  }
+  .sa-mission__grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .sa-mission__card {
+    border: 1px solid #e2e8f0;
+    border-radius: 13px;
+    padding: 13px 14px;
+    background: #ffffff;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    transition: border-color 140ms ease, box-shadow 140ms ease;
+  }
+  .sa-mission__card.is-done { border-color: #bbf7d0; background: #f8fffb; }
+  .sa-mission__card.is-ready { border-color: #c4b5fd; background: #faf5ff; box-shadow: 0 4px 12px rgba(124, 58, 237, 0.08); }
+  .sa-mission__card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .sa-mission__card-name {
+    font-size: 14px;
+    font-weight: 800;
+    color: #0f172a;
+  }
+  .sa-mission__pill {
+    font-size: 11.5px;
+    font-weight: 800;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .sa-mission__pill--pending { background: #f5f3ff; color: #6d28d9; }
+  .sa-mission__pill--done { background: #dcfce7; color: #166534; }
+  .sa-mission__meta {
+    font-size: 12.5px;
+    color: #475569;
+    line-height: 1.5;
+  }
+  .sa-mission__foot {
+    margin-top: auto;
+    padding-top: 4px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .sa-mission__claim-btn {
+    width: 100%;
+    border: 0;
+    border-radius: 9px;
+    padding: 7px 12px;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: #ffffff !important;
+    background: linear-gradient(135deg, #7c3aed, #2563eb);
+    cursor: pointer;
+    box-shadow: 0 3px 10px rgba(124, 58, 237, 0.24);
+  }
+  .sa-mission__claim-btn:hover { filter: brightness(1.06); }
+  .sa-mission__claim-btn:disabled { opacity: 0.6; cursor: wait; }
+  .sa-mission__go-link {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #2563eb;
+    text-decoration: none;
+  }
+  .sa-mission__go-link:hover { text-decoration: underline; }
+  .sa-mission__claimed-tag {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #15803d;
+  }
+  @media (max-width: 980px) {
+    .sa-mission__grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 600px) {
+    .sa-mission__grid { grid-template-columns: 1fr; }
+    .sa-mission__track { flex-wrap: wrap; }
+  }
 </style>
 
 <div class="sa-root js-sa-root" style="display:flex; flex-direction:column; gap:16px;">
@@ -550,6 +748,73 @@
       </div>
     </div>
     <a class="study-link" style="font-size:12.5px;" href="{{ planUrl }}">管理全部 {{ allActivePlans.length }} 个目标 →</a>
+  </section>
+  {% endif %}
+
+  {% if analyticsMission %}
+  {% set am = analyticsMission %}
+  {% set homeworkUrl = url('homework_main') %}
+  {% set mistakesUrl = url('dtoj_study_mistakes') ~ shell.uidQuery %}
+  <section class="sa-mission" id="sa-mission-box" data-claim-url="{{ am.claimUrl }}" data-is-self="{{ '1' if shell.isSelf else '0' }}" aria-label="本周作业与错题闯关领紫钻">
+    <div class="sa-mission__head">
+      <div class="sa-mission__title-wrap">
+        <h2 class="sa-mission__title">💎 本周作业与错题闯关</h2>
+        <span class="sa-mission__count">{{ am.completedCount }}/{{ am.totalCount }}</span>
+        <span style="font-size:12.5px;color:#64748b;">每完成 1 步即可当场领紫钻，4 步全清再领终极大宝箱</span>
+      </div>
+      <div class="sa-mission__cap">
+        <span>本周已领 <strong id="sa-mission-claimed-sum">{{ am.totalClaimedReward }}</strong> / {{ am.totalPossibleReward }} 💎</span>
+      </div>
+    </div>
+
+    <div class="sa-mission__track" aria-label="4 步闯关进度">
+      {% for step in am.steps %}
+      <span class="sa-mission__node{% if step.done %} is-done{% endif %}" title="{{ step.title }}">{{ '✓' if step.done else step.index }}</span>
+      <span class="sa-mission__line{% if step.done %} is-done{% endif %}"></span>
+      {% endfor %}
+      {% if am.grandReward.claimed %}
+      <span class="sa-mission__grand-btn is-claimed">✓ 已领 +{{ am.grandReward.reward }} 💎</span>
+      {% elif am.grandReward.canClaim and shell.isSelf %}
+      <button type="button" class="sa-mission__grand-btn is-ready js-am-claim" data-step-id="grand_all" data-amount="{{ am.grandReward.reward }}">
+        🎁 领全清大奖 +{{ am.grandReward.reward }} 💎
+      </button>
+      {% else %}
+      <span class="sa-mission__grand-btn" title="完成全部 4 步解锁终极大宝箱">🎁 全清 +{{ am.grandReward.reward }} 💎</span>
+      {% endif %}
+    </div>
+
+    <div class="sa-mission__grid">
+      {% for step in am.steps %}
+      {% set targetHref = homeworkUrl if step.category == 'homework' else mistakesUrl %}
+      <article class="sa-mission__card{% if step.canClaim and shell.isSelf %} is-ready{% elif step.done %} is-done{% endif %}" data-step-card="{{ step.id }}">
+        <div class="sa-mission__card-top">
+          <span class="sa-mission__card-name">{{ step.icon }} {{ step.title }}</span>
+          <span class="sa-mission__pill {{ 'sa-mission__pill--done' if step.done else 'sa-mission__pill--pending' }}">
+            {{ '✓ 已达标' if step.done else ('+' ~ step.reward ~ ' 💎') }}
+          </span>
+        </div>
+        <div class="sa-mission__meta">
+          <div>{{ step.progressText }}</div>
+          <div style="font-size:11.5px;color:#94a3b8;margin-top:2px;">{{ step.targetDesc }}</div>
+        </div>
+        <div class="sa-mission__foot">
+          {% if step.claimed %}
+          <span class="sa-mission__claimed-tag">✓ 已领 +{{ step.reward }} 紫钻</span>
+          {% elif step.canClaim and shell.isSelf %}
+          <button type="button" class="sa-mission__claim-btn js-am-claim" data-step-id="{{ step.id }}" data-amount="{{ step.reward }}">
+            ✨ 立即领 +{{ step.reward }} 💎
+          </button>
+          {% elif step.done %}
+          <span class="sa-mission__claimed-tag" style="color:#64748b;">待学生本人领取 +{{ step.reward }} 💎</span>
+          {% else %}
+          <a class="sa-mission__go-link" href="{{ targetHref }}">
+            {{ '去完成作业 →' if step.category == 'homework' else '去订正错题 →' }}
+          </a>
+          {% endif %}
+        </div>
+      </article>
+      {% endfor %}
+    </div>
   </section>
   {% endif %}
 
@@ -1396,6 +1661,63 @@
   });
 
   host.appendChild(svg);
+})();
+
+(function () {
+  var box = document.getElementById('sa-mission-box');
+  if (!box) return;
+  var claimUrl = box.getAttribute('data-claim-url');
+  if (!claimUrl) return;
+  box.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.js-am-claim') : null;
+    if (!btn || btn.disabled) return;
+    var stepId = btn.getAttribute('data-step-id');
+    var amount = Number(btn.getAttribute('data-amount') || 0);
+    if (!stepId) return;
+    btn.disabled = true;
+    var oldText = btn.textContent;
+    btn.textContent = '领取中…';
+    fetch(claimUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ stepId: stepId }),
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      if (!res.ok || !res.data || !res.data.ok) {
+        alert((res.data && res.data.message) || '领取失败，请稍后重试');
+        btn.disabled = false;
+        btn.textContent = oldText;
+        return;
+      }
+      var got = Number(res.data.amount || amount || 0);
+      var sumEl = document.getElementById('sa-mission-claimed-sum');
+      if (sumEl && res.data.claimed) {
+        sumEl.textContent = String((Number(sumEl.textContent) || 0) + got);
+      }
+      if (stepId === 'grand_all') {
+        btn.className = 'sa-mission__grand-btn is-claimed';
+        btn.textContent = '✓ 已领 +' + got + ' 💎';
+      } else {
+        var span = document.createElement('span');
+        span.className = 'sa-mission__claimed-tag';
+        span.textContent = '✓ 已领 +' + got + ' 紫钻';
+        btn.replaceWith(span);
+        var card = box.querySelector('[data-step-card="' + stepId + '"]');
+        if (card) { card.classList.remove('is-ready'); card.classList.add('is-done'); }
+      }
+      if (typeof res.data.balance === 'number') {
+        document.querySelectorAll('.dtoj-nav-diamond-balance, [data-diamond-balance]').forEach(function (el) {
+          el.textContent = String(res.data.balance);
+        });
+      }
+    }).catch(function () {
+      alert('网络开小差了，请稍后再试');
+      btn.disabled = false;
+      btn.textContent = oldText;
+    });
+  });
 })();
 </script>
 {% endblock %}

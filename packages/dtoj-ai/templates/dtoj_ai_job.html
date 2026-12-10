@@ -921,7 +921,8 @@
       const title = document.createElement('h3');
       title.textContent = '样例 ' + (index + 1);
       pairs.appendChild(title);
-      const outputLabel = '输出变量 ' + (job.payload.outputVariable || 'result');
+      const names = job.payload.outputVariables || [job.payload.outputVariable || 'result'];
+      const outputLabel = '输出 ' + names.join('、');
       [['in', sample.input, '输入'], ['out', sample.output, outputLabel]].forEach(function ([extension, value, label]) {
         const link = document.createElement('a');
         link.download = (index + 1) + '.' + extension;

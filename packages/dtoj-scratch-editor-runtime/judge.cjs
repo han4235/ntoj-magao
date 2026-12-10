@@ -14,9 +14,12 @@ async function main() {
     const wrapped = testData?.$scratch;
     const contract = wrapped && typeof wrapped === 'object' && !Array.isArray(wrapped) ? wrapped : null;
     const input = contract ? contract.input : testData;
-    const outputName = contract ? contract.output : 'result';
-    if (typeof outputName !== 'string' || !outputName.trim() || outputName !== outputName.trim()) {
-        throw new Error('测试数据须声明有效的输出变量名。');
+    const output = contract ? contract.output : 'result';
+    const structuredOutput = Array.isArray(output);
+    const outputNames = structuredOutput ? output : [output];
+    if (!outputNames.length || outputNames.some(name => typeof name !== 'string' || !name.trim() || name !== name.trim())
+        || new Set(outputNames).size !== outputNames.length) {
+        throw new Error('测试数据须声明有效且唯一的输出名称。');
     }
     if (!input || Array.isArray(input) || typeof input !== 'object') {
         throw new Error('测试输入须为变量名和值组成的 JSON 对象。');
@@ -28,10 +31,13 @@ async function main() {
     vm.extensionManager.loadExtensionURL = async () => { throw new Error('评测不支持外部扩展。'); };
     await vm.loadProject(fs.readFileSync(process.argv[2]));
     vm.greenFlag();
+    const variables = vm.runtime.targets.flatMap(target => Object.values(target.variables));
     for (const [name, value] of Object.entries(input)) {
-        if (!['string', 'number', 'boolean'].includes(typeof value)) throw new Error(`输入变量 ${name} 的值无效。`);
-        const matches = vm.runtime.targets.flatMap(target => Object.values(target.variables))
-            .filter(variable => variable.name === name && variable.type === '');
+        const isList = structuredOutput && Array.isArray(value);
+        if (!(isList ? value : [value]).every(item => ['string', 'number', 'boolean'].includes(typeof item))) {
+            throw new Error(`输入变量 ${name} 的值无效。`);
+        }
+        const matches = variables.filter(variable => variable.name === name && variable.type === (isList ? 'list' : ''));
         if (matches.length !== 1) throw new Error(`输入变量 ${name} 必须存在且名称唯一。`);
         matches[0].value = value;
     }
@@ -41,10 +47,15 @@ async function main() {
         if (Date.now() > deadline) throw new Error('Scratch 脚本运行超时。');
         await new Promise(resolve => setTimeout(resolve, 1));
     }
-    const outputs = vm.runtime.targets.flatMap(target => Object.values(target.variables))
-        .filter(variable => variable.name === outputName && variable.type === '');
-    if (outputs.length !== 1) throw new Error(`输出变量 ${outputName} 必须存在且名称唯一。`);
-    process.stdout.write(`${outputs[0].value}\n`);
+    const finalVariables = vm.runtime.targets.flatMap(target => Object.values(target.variables));
+    const outputs = outputNames.map(name => {
+        const matches = finalVariables.filter(variable => variable.name === name
+            && (variable.type === '' || (structuredOutput && variable.type === 'list')));
+        if (matches.length !== 1) throw new Error(`输出 ${name} 必须存在且名称唯一。`);
+        const { type, value } = matches[0];
+        return type === 'list' ? value.map(String) : String(value);
+    });
+    process.stdout.write(`${structuredOutput ? JSON.stringify(outputs) : outputs[0]}\n`);
     vm.quit();
 }
 

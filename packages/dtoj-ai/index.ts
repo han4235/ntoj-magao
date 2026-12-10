@@ -648,7 +648,7 @@ class DtojAiProblemSampleHandler extends DtojPageHandler {
         const skill = scratch ? SCRATCH_SAMPLE_SKILL : SAMPLE_SKILL;
         // 签名覆盖实际发送的题目标识或附件包。
         const text = `regen:${domainId}:${pid}`;
-        const images = scratch ? [] : await readStatementImages(domainId, pid, pdoc);
+        const images = await readStatementImages(domainId, pid, pdoc);
         const material = Buffer.from(images.length ? JSON.stringify(images) : text, 'utf8');
         const digest = digestOf(material);
         const form = new FormData();

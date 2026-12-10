@@ -1975,7 +1975,7 @@ export function getActiveSiteNotices(
         const endText = formatNoticeTimeCN(item.endAt);
         const timeRangeText = startText && endText
             ? `${startText} ~ ${endText}`
-            : (endText ? `截止至 ${endText}` : (startText ? `${startText} 起生效` : ''));
+            : (endText ? `展示至 ${endText}` : (startText ? `${startText} 起展示` : ''));
         active.push({
             id: item.id,
             title: item.title,

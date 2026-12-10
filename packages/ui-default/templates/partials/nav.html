@@ -1842,7 +1842,8 @@
       if (notice.timeRangeText) {
         var timeBox = document.createElement('div');
         timeBox.className = 'dtoj-bonus-modal__time';
-        timeBox.textContent = '🕒 有效期：' + notice.timeRangeText;
+        timeBox.style.cssText = 'background:#f8fafc;border-color:#e2e8f0;color:#64748b;font-weight:600;';
+        timeBox.textContent = '📢 通告展示期：' + notice.timeRangeText;
         body.appendChild(timeBox);
       }
 

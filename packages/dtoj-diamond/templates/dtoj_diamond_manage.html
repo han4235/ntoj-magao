@@ -1961,10 +1961,10 @@
             '<label class="dtoj-dm-field">跳转链接（可选，支持 /站内 或 https://）' +
               '<input type="text" class="dtoj-dm-input js-n-link-url" maxlength="300" placeholder="如：/contest" value="' + escAttr(item.linkUrl) + '">' +
             '</label>' +
-            '<label class="dtoj-dm-field">生效开始时间（留空=立即）' +
+            '<label class="dtoj-dm-field">通告展示开始（留空=立即）' +
               '<input type="datetime-local" class="dtoj-dm-input js-n-start" value="' + escAttr(item.startAtInput || '') + '">' +
             '</label>' +
-            '<label class="dtoj-dm-field">自动下线时间（留空=永久）' +
+            '<label class="dtoj-dm-field">通告自动下线（留空=一直展示）' +
               '<input type="datetime-local" class="dtoj-dm-input js-n-end" value="' + escAttr(item.endAtInput || '') + '">' +
             '</label>' +
           '</div>';

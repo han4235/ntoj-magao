@@ -1043,9 +1043,9 @@ describe('computeTrainingDirections', () => {
         assert.ok(directions[0].reasonSummary.includes('距考试仅剩 18 天'));
         assert.ok(directions[0].errorPitfallHint.includes('边界特判 / 数据溢出'));
 
-        // 验证三级梯度顺序：迁移巩固(504) -> 待订正错题(502) -> 考纲强化(503, 506/505)
+        // 验证三级梯度顺序：迁移巩固(504) -> 待订正错题(502) -> 考纲强化(503)
         const dpProblems = directions[0].problems;
-        assert.equal(dpProblems.length, 5);
+        assert.equal(dpProblems.length, 3);
         assert.equal(dpProblems[0].docId, 504);
         assert.equal(dpProblems[0].badgeTone, 'consolidating');
         assert.equal(dpProblems[0].badgeLabel, '迁移巩固');

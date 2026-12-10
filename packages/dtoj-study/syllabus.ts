@@ -47,7 +47,7 @@ const WEEK_MS = 7 * DAY_MS;
 const UTC8_OFFSET_MS = 8 * 3_600_000;
 const MAX_SYLLABUS_CHAPTERS = 24;
 const MAX_DIRECTION_CARDS = 3;
-const MAX_DIRECTION_PROBLEMS = 5;
+const MAX_DIRECTION_PROBLEMS = 3;
 
 const VALID_LANGUAGES = new Set<StudyLanguage>(['cpp', 'python', 'scratch']);
 const VALID_TRACKS = new Set<ExamTrack>(['GESP', 'CSP-J', 'CSP-S', 'NOIP', 'CIE', 'CUSTOM']);

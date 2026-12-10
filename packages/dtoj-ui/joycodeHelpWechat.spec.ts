@@ -5,6 +5,7 @@ import {
     buildJoycodeHelpJumpPath,
     buildJoycodeHelpWechatPayloads,
     fitThingWithSuffix,
+    formatHelpTeacherField,
     MAX_HELP_TEACHERS,
     normalizeHelpNotifyInput,
     resolveHelpTargetTeachers,
@@ -112,38 +113,48 @@ test('resolveHelpTargetTeachers falls back to configured fallback teachers and e
     assert.equal(targets.some((t) => t.teacherUid === 401), false);
 });
 
-test('buildJoycodeHelpWechatPayloads builds valid submit template payload with Beijing time and jump url', () => {
+test('buildJoycodeHelpWechatPayloads builds valid qa template payload with scratch label, Beijing time and jump url', () => {
     const input = normalizeHelpNotifyInput({
         domainId: 'system',
         studentUserId: 'user_abc-1',
-        studentName: '赵奕玮',
+        studentName: '盛琦竞',
         studentOjUid: 500,
         teacherOjUids: [8],
-        className: '周日积木班',
+        className: '秋季班李老师周六13点',
         levelId: 'level_pool11_1833',
         levelTitle: '极地列车与冰面渡河终极挑战关卡',
-        language: 'blockly',
-        reasonLabel: '路线与障碍',
+        language: 'scratch',
+        reasonLabel: '遗漏采集',
     })!;
 
     const fixedNow = new Date('2026-12-10T06:05:00.000Z'); // Beijing 14:05
-    const payloads = buildJoycodeHelpWechatPayloads(input, [{ teacherUid: 8, className: '周日积木班' }], fixedNow);
+    const payloads = buildJoycodeHelpWechatPayloads(
+        input,
+        [{ teacherUid: 8, className: '秋季班李老师周六13点' }],
+        fixedNow,
+        { 8: '李老师' },
+    );
 
     assert.equal(payloads.length, 1);
     const p = payloads[0];
     assert.equal(p.domainId, 'system');
     assert.equal(p.uid, 8);
-    assert.equal(p.kind, 'submit');
-    assert.equal(p.thing1, '乐叮岛求助·积木');
-    assert.equal(Array.from(p.thing2 || '').length <= 20, true);
-    assert.equal((p.thing2 || '').endsWith('（路线与障碍）'), true);
-    assert.equal(p.thing5, '赵奕玮');
-    assert.equal(p.thing9, '周日积木班');
-    assert.equal(p.time4, '2026年12月10日 14:05');
+    assert.equal(p.kind, 'qa');
+    assert.equal(p.thing1, '盛琦竞（乐叮岛·积木）');
+    assert.equal(Array.from(p.thing5 || '').length <= 20, true);
+    assert.equal((p.thing5 || '').startsWith('求助·'), true);
+    assert.equal((p.thing5 || '').endsWith('（遗漏采集）'), true);
+    assert.equal(p.thing6, '盛琦竞');
+    assert.equal(p.thing12, '秋季班李老师周六13点');
+    assert.equal(p.time2, '2026年12月10日 14:05');
     assert.equal(
         p.url,
         'https://mahao.anosm.com/wechat/enter?next=%2Fjoycode-sso%2Fhelp-jump%3FhelpUser%3Duser_abc-1%26helpLevel%3Dlevel_pool11_1833',
     );
+
+    assert.equal(formatHelpTeacherField('韩老师', '周六Python一班'), '韩老师·周六Python一班');
+    assert.equal(formatHelpTeacherField('李老师', '秋季班李老师周六13点'), '秋季班李老师周六13点');
+    assert.equal(formatHelpTeacherField('', ''), '乐叮岛老师');
 });
 
 test('fitThingWithSuffix and jump URL builders sanitize invalid inputs', () => {

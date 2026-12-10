@@ -306,7 +306,23 @@ class JoycodeHelpNotifyHandler extends Handler {
         }
 
         const targets = resolveHelpTargetTeachers(input, groups);
-        const payloads = buildJoycodeHelpWechatPayloads(input, targets);
+        const teacherNames: Record<number, string> = {};
+        if (targets.length) {
+            try {
+                const udict = await UserModel.getListForRender(
+                    input.domainId,
+                    targets.map((t) => t.teacherUid),
+                    ['displayName'],
+                );
+                for (const t of targets) {
+                    const u = udict[t.teacherUid];
+                    if (u) teacherNames[t.teacherUid] = String(u.displayName || u.uname || '').trim();
+                }
+            } catch {
+                // fallback to class name when user render lookup fails
+            }
+        }
+        const payloads = buildJoycodeHelpWechatPayloads(input, targets, new Date(), teacherNames);
         let notifiedCount = 0;
         const teacherUids: number[] = [];
         for (const payload of payloads) {

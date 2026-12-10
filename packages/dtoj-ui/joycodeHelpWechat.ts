@@ -7,6 +7,7 @@ export const HELP_LEVEL_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 export const DOMAIN_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 const LANGUAGE_LABELS: Readonly<Record<string, string>> = {
+    scratch: '积木',
     blockly: '积木',
     python: 'Python',
     cpp: 'C++',
@@ -198,30 +199,46 @@ export function buildJoycodeDashboardSsoUrl(
     return `${base}/api/auth/oj/start?${params.toString()}`;
 }
 
+export function formatHelpTeacherField(teacherName: string, className: string): string {
+    const cleanTeacher = String(teacherName ?? '').replace(/\s+/g, ' ').trim();
+    const cleanClass = String(className ?? '').replace(/\s+/g, ' ').trim();
+    if (cleanTeacher && cleanClass) {
+        if (cleanClass.includes(cleanTeacher)) return thingText(cleanClass);
+        return thingText(`${cleanTeacher}·${cleanClass}`);
+    }
+    return thingText(cleanClass || cleanTeacher || '乐叮岛老师');
+}
+
 export function buildJoycodeHelpWechatPayloads(
     input: JoycodeHelpNotifyInput,
     targets: readonly HelpTeacherTarget[],
     now = new Date(),
+    teacherNames: Readonly<Record<number, string>> = {},
 ): WechatHomeworkNotice[] {
     if (!targets.length) return [];
+    const studentName = input.studentName || '同学';
     const langLabel = LANGUAGE_LABELS[input.language] || '';
-    const thing1 = thingText(langLabel ? `乐叮岛求助·${langLabel}` : '乐叮岛求助');
+    const reporterSuffix = langLabel ? `（乐叮岛·${langLabel}）` : '（乐叮岛）';
+    const thing1 = fitThingWithSuffix(studentName, reporterSuffix, 20);
     const reasonSuffix = input.reasonLabel ? `（${input.reasonLabel}）` : '';
-    const thing2 = fitThingWithSuffix(input.levelTitle || input.levelId, reasonSuffix, 20);
-    const thing5 = thingText(input.studentName || '同学');
-    const time4 = wechatTime(now);
+    const thing5 = fitThingWithSuffix(`求助·${input.levelTitle || input.levelId}`, reasonSuffix, 20);
+    const thing6 = thingText(studentName);
+    const time2 = wechatTime(now);
     const nextPath = buildJoycodeHelpJumpPath(input.studentUserId, input.levelId);
     const url = jumpURL(`/wechat/enter?next=${encodeURIComponent(nextPath)}`);
 
     return targets.map((target) => ({
         domainId: input.domainId,
         uid: target.teacherUid,
-        kind: 'submit' as const,
+        kind: 'qa' as const,
         thing1,
-        thing2,
+        time2,
         thing5,
-        thing9: thingText(target.className || input.className || '乐叮岛'),
-        time4,
+        thing6,
+        thing12: formatHelpTeacherField(
+            teacherNames[target.teacherUid] || '',
+            target.className || input.className,
+        ),
         url,
     }));
 }

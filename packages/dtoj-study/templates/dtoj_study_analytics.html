@@ -764,6 +764,153 @@
     .sa-mission__grid { grid-template-columns: 1fr; }
     .sa-mission__track { flex-wrap: wrap; }
   }
+  /* 考纲通关地图 · 章节紫钻与全通大奖 */
+  .sa-syl-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    margin: 12px 0 10px;
+    border-radius: 12px;
+    background: linear-gradient(135deg, #faf5ff 0%, #f3e8ff 55%, #eef2ff 100%);
+    border: 1px solid #d8b4fe;
+  }
+  .sa-syl-banner__left {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+  .sa-syl-banner__title {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #581c87;
+  }
+  .sa-syl-banner__sub {
+    font-size: 12.5px;
+    color: #6b21a8;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .sa-syl-banner__right {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+  }
+  .sa-syl-claim-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: none;
+    cursor: pointer;
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, #9333ea 0%, #6d28d9 100%);
+    box-shadow: 0 3px 10px rgba(109, 40, 217, 0.28);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .sa-syl-claim-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+    box-shadow: 0 5px 14px rgba(109, 40, 217, 0.36);
+  }
+  .sa-syl-claim-btn:disabled {
+    opacity: .6;
+    cursor: wait;
+  }
+  .sa-syl-claimed-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    color: #15803d;
+    background: #dcfce7;
+    border: 1px solid #86efac;
+  }
+  .sa-syl-progress-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #6b21a8;
+    background: rgba(255, 255, 255, 0.78);
+    border: 1px solid #e9d5ff;
+  }
+  .sa-ch-reward-slot {
+    margin-left: auto;
+    display: inline-flex;
+    align-items: center;
+  }
+  .sa-ch-claim-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    border: none;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 700;
+    color: #fff;
+    background: linear-gradient(135deg, #9333ea 0%, #7c3aed 100%);
+    box-shadow: 0 2px 8px rgba(124, 58, 237, 0.25);
+    transition: transform .15s ease;
+  }
+  .sa-ch-claim-btn:hover:not(:disabled) { transform: translateY(-1px); }
+  .sa-ch-claim-btn:disabled { opacity: .6; cursor: wait; }
+  .sa-ch-claimed-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: #15803d;
+    background: #dcfce7;
+    border: 1px solid #bbf7d0;
+  }
+  .sa-ch-preview-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #7e22ce;
+    background: #faf5ff;
+    border: 1px dashed #d8b4fe;
+  }
+  .sa-ch-readonly-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 4px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #6b21a8;
+    background: #f3e8ff;
+    border: 1px solid #d8b4fe;
+  }
 </style>
 {% macro dm_ico(size=15) %}<svg style="display:inline-block;vertical-align:-0.16em;flex-shrink:0;" width="{{ size }}" height="{{ size }}" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><polygon points="9,6 23,6 28,13 16,27 4,13" fill="#A855F7" stroke="#6B21A8" stroke-width="1.8" stroke-linejoin="round"/><polygon points="9,6 23,6 20,13 12,13" fill="#E9D5FF"/><polygon points="12,13 20,13 16,27" fill="#C084FC"/><polygon points="20,13 28,13 16,27" fill="#7E22CE"/><line x1="4" y1="13" x2="28" y2="13" stroke="#6B21A8" stroke-width="1.4"/></svg>{% endmacro %}
 
@@ -1078,7 +1225,7 @@
     {% if ch.status == 'solid' %}{% set cntSolid = cntSolid + 1 %}{% endif %}
   {% endfor %}
 
-  <section class="study-card" id="chapterMatrixSection" aria-label="考纲通关地图">
+  <section class="study-card" id="chapterMatrixSection" aria-label="考纲通关地图" data-syllabus-claim-url="{{ (syllabusRewards and syllabusRewards.claimUrl) or '' }}" data-plan-id="{{ selectedPlanId or '' }}" data-is-self="{{ '1' if shell.isSelf else '0' }}">
     <div class="study-card__head">
       <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
         <h2 class="study-card__title">
@@ -1097,6 +1244,34 @@
         <button type="button" class="study-pill-tab js-ch-filter" data-filter="solid" role="tab" aria-selected="false">已通关 ({{ cntSolid }})</button>
       </div>
     </div>
+
+    {% if syllabusRewards and syllabusRewards.totalChapters > 0 %}
+    <div class="sa-syl-banner" aria-label="考纲通关紫钻与全通奖励">
+      <div class="sa-syl-banner__left">
+        <div class="sa-syl-banner__title">
+          <span>{{ dm_ico(15) }} 考纲通关紫钻激励</span>
+          <span class="sa-syl-progress-pill">已通关 {{ syllabusRewards.solidCount }} / {{ syllabusRewards.totalChapters }} 章</span>
+          <span class="sa-syl-progress-pill">已领 <strong id="sa-syl-claimed-sum">{{ syllabusRewards.earnedDiamonds }}</strong> / {{ syllabusRewards.totalPossibleDiamonds }} {{ dm_ico(13) }}</span>
+        </div>
+        <div class="sa-syl-banner__sub">
+          <span>每通关 1 章即可终身领 1 次紫钻；全部 {{ syllabusRewards.totalChapters }} 章 100% 通关再领 <strong>+{{ syllabusRewards.fullClear.amount }} {{ dm_ico(13) }}</strong> 与限定称号「{{ syllabusRewards.fullClear.titleIcon }} {{ syllabusRewards.fullClear.titleName }}」</span>
+        </div>
+      </div>
+      <div class="sa-syl-banner__right">
+        {% if syllabusRewards.fullClear.claimed %}
+          <span class="sa-syl-claimed-tag">✓ 已领全通大奖 +{{ syllabusRewards.fullClear.amount }} {{ dm_ico(13) }}</span>
+        {% elif syllabusRewards.fullClear.claimable %}
+          {% if shell.isSelf %}
+            <button type="button" class="sa-syl-claim-btn js-syllabus-claim" data-claim-kind="full_clear" data-claim-amount="{{ syllabusRewards.fullClear.amount }}" data-title-name="{{ syllabusRewards.fullClear.titleName }}">🏆 领取全通大奖 +{{ syllabusRewards.fullClear.amount }} {{ dm_ico(13) }}</button>
+          {% else %}
+            <span class="sa-ch-readonly-tag">待学生本人领取全通大奖 +{{ syllabusRewards.fullClear.amount }} 紫钻</span>
+          {% endif %}
+        {% else %}
+          <span class="sa-syl-progress-pill">还差 {{ syllabusRewards.totalChapters - syllabusRewards.solidCount }} 章解锁全通限定称号</span>
+        {% endif %}
+      </div>
+    </div>
+    {% endif %}
 
     {# 10 秒看懂通关规则折叠条 #}
     <div class="sa-rule-bar js-rule-bar">
@@ -1233,12 +1408,28 @@
           </div>
         </div>
 
+        {% set chRew = syllabusRewards and syllabusRewards.byChapterKey and syllabusRewards.byChapterKey[ch.key] %}
         <div class="study-chapter-card__foot">
           {% if ch.practiceUrl %}
           <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}">去刷题</a>
           {% endif %}
           {% if (ch.mistakeCount or 0) > 0 and ch.mistakeFilterUrl %}
           <a class="study-btn study-btn--sm" href="{{ ch.mistakeFilterUrl }}">看错题 ({{ ch.mistakeCount }})</a>
+          {% endif %}
+          {% if chRew %}
+          <span class="sa-ch-reward-slot">
+            {% if chRew.claimed %}
+              <span class="sa-ch-claimed-tag">✓ 已领 +{{ chRew.amount }} {{ dm_ico(12) }}</span>
+            {% elif chRew.claimable %}
+              {% if shell.isSelf %}
+                <button type="button" class="sa-ch-claim-btn js-syllabus-claim" data-claim-kind="chapter" data-chapter-key="{{ ch.key }}" data-claim-amount="{{ chRew.amount }}">✨ 领取 +{{ chRew.amount }} {{ dm_ico(12) }}</button>
+              {% else %}
+                <span class="sa-ch-readonly-tag">待学生本人领取 +{{ chRew.amount }} 紫钻</span>
+              {% endif %}
+            {% else %}
+              <span class="sa-ch-preview-pill" title="{{ chRew.tierLabel }}通关奖励">通关领 +{{ chRew.amount }} {{ dm_ico(12) }}</span>
+            {% endif %}
+          </span>
           {% endif %}
         </div>
       </article>
@@ -1747,6 +1938,66 @@
       alert('网络开小差了，请稍后再试');
       btn.disabled = false;
       btn.textContent = oldText;
+    });
+  });
+})();
+
+(function () {
+  var sec = document.getElementById('chapterMatrixSection');
+  if (!sec) return;
+  var claimUrl = sec.getAttribute('data-syllabus-claim-url') || '';
+  var planId = sec.getAttribute('data-plan-id') || '';
+  if (!claimUrl) return;
+  sec.addEventListener('click', function (ev) {
+    var btn = ev.target && ev.target.closest ? ev.target.closest('.js-syllabus-claim') : null;
+    if (!btn || btn.disabled) return;
+    var kind = btn.getAttribute('data-claim-kind') || '';
+    var chapterKey = btn.getAttribute('data-chapter-key') || '';
+    var amount = Number(btn.getAttribute('data-claim-amount') || 0);
+    if (!kind) return;
+    btn.disabled = true;
+    var oldHtml = btn.innerHTML;
+    btn.textContent = '领取中…';
+    fetch(claimUrl, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+      body: JSON.stringify({ kind: kind, chapterKey: chapterKey, planId: planId })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { ok: r.ok, data: d }; });
+    }).then(function (res) {
+      if (!res.ok || !res.data || !res.data.ok) {
+        alert((res.data && res.data.message) || '领取失败，请稍后再试');
+        btn.disabled = false;
+        btn.innerHTML = oldHtml;
+        return;
+      }
+      var got = Number(res.data.amount || amount || 0);
+      var sumEl = document.getElementById('sa-syl-claimed-sum');
+      if (sumEl && res.data.claimed) {
+        sumEl.textContent = String((Number(sumEl.textContent) || 0) + got);
+      }
+      var span = document.createElement('span');
+      if (kind === 'full_clear') {
+        span.className = 'sa-syl-claimed-tag';
+        span.textContent = '✓ 已领全通大奖 +' + got + ' 紫钻';
+      } else {
+        span.className = 'sa-ch-claimed-tag';
+        span.textContent = '✓ 已领 +' + got + ' 紫钻';
+      }
+      btn.replaceWith(span);
+      if (typeof res.data.balance === 'number') {
+        document.querySelectorAll('.dtoj-nav-diamond-balance, [data-diamond-balance]').forEach(function (el) {
+          el.textContent = String(res.data.balance);
+        });
+      }
+      if (res.data.claimed && res.data.grantedTitle && res.data.grantedTitle.name) {
+        alert('🎉 恭喜通关全部考纲！已领取 +' + got + ' 紫钻，并解锁限定称号「' + (res.data.grantedTitle.icon || '') + ' ' + res.data.grantedTitle.name + '」，可前往神秘商店佩戴！');
+      }
+    }).catch(function () {
+      alert('网络开小差了，请稍后再试');
+      btn.disabled = false;
+      btn.innerHTML = oldHtml;
     });
   });
 })();

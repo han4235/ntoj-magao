@@ -24,8 +24,10 @@ import { DIAMOND_DECORATION_CSS } from '../dtoj-diamond/catalog';
 import {
     claimAnalyticsMissionReward,
     claimBadFortuneBonus,
+    claimSyllabusReward,
     claimWeeklyQuestReward,
     claimWeeklyStreakReward,
+    getClaimedSyllabusRewardKeys,
     getClaimedWeeklyQuestKeys,
     getUserDailyCheckinStatus,
     getUserDiamondBadgesBatch,
@@ -35,6 +37,7 @@ import {
 } from '../dtoj-diamond/store';
 import { getUserRankHonor } from '../dtoj-rank/index';
 import { getShanghaiDayKey, isAnalyticsMissionStepId } from './weeklyStreak';
+import { evaluateSyllabusRewards } from './syllabusRewards';
 import { buildCheckinEvents, checkinCalendar } from '../dtoj-home/checkin';
 import { checkinFortunes, fortuneIndexForDay } from '../dtoj-home/fortunes';
 import { loadHomeConfig } from '../dtoj-home/store';
@@ -1812,7 +1815,7 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
 
         const selectedPlanId = clip(query.planId, 32);
 
-        const [metaData, plans, analytics, teacherPending, analyticsMission] = await Promise.all([
+        const [metaData, plans, analytics, teacherPending, analyticsMission, claimedSyllabusKeys] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             getUserPlans(target.domainId, target.targetUid, selectedPlanId),
             buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId),
@@ -1820,7 +1823,15 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
             getUserAnalyticsMissionSummary(target.domainId, target.targetUid, {
                 claimUrl: this.url('dtoj_study_analytics_mission_claim'),
             }),
+            getClaimedSyllabusRewardKeys(target.domainId, target.targetUid),
         ]);
+
+        const syllabusRewards = evaluateSyllabusRewards({
+            plan: analytics.plan,
+            chapters: analytics.chapters,
+            claimedKeys: claimedSyllabusKeys,
+            claimUrl: this.url('dtoj_study_analytics_syllabus_claim'),
+        });
 
         const shell = buildShell('analytics', target, metaData.counts, metaData.backfillInfo, teacherPending);
         const { flashOk, flashErr } = readFlashMessages(this);
@@ -1830,6 +1841,7 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
             shell,
             analytics,
             analyticsMission,
+            syllabusRewards,
             activePlans: plans.activePlans,
             selectedPlanId: analytics.plan?.id || plans.activePlan?.id || '',
             chapterFilter,
@@ -1928,6 +1940,134 @@ class DtojStudyAnalyticsMissionClaimHandler extends DtojPageHandler {
             };
         } catch (err) {
             logger.warn('DtojStudyAnalyticsMissionClaimHandler failed: %o', err);
+            this.response.status = 500;
+            this.response.body = {
+                ok: false,
+                error: 'claim_failed',
+                message: '领取失败，请稍后重试',
+            };
+        }
+    }
+}
+
+/** 11c. 领取 `/study/analytics` 考纲通关地图单章紫钻或全考纲 100% 通关大奖（紫钻 + 级别限定称号） */
+class DtojStudyAnalyticsSyllabusClaimHandler extends DtojPageHandler {
+    async post() {
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const rawUid = body.uid !== undefined && body.uid !== '' ? body.uid : query.uid;
+        const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
+        const kind = String(body.kind ?? query.kind ?? '').trim();
+        const chapterKey = String(body.chapterKey ?? query.chapterKey ?? '').trim();
+        const planId = clip(body.planId ?? query.planId, 32);
+
+        this.response.type = 'application/json';
+        if (!Number.isInteger(this.user?._id) || this.user._id <= 1 || requestedUid !== this.user._id) {
+            this.response.status = 403;
+            this.response.body = {
+                ok: false,
+                error: 'only_self_can_claim',
+                message: '仅学生本人可以领取考纲通关紫钻奖励',
+            };
+            return;
+        }
+        if (kind !== 'chapter' && kind !== 'full_clear') {
+            this.response.status = 400;
+            this.response.body = {
+                ok: false,
+                error: 'invalid_kind',
+                message: '未知的考纲奖励类型',
+            };
+            return;
+        }
+
+        try {
+            const [analytics, claimedKeys] = await Promise.all([
+                buildStudyAnalyticsView(domainId, this.user._id, this, '', planId),
+                getClaimedSyllabusRewardKeys(domainId, this.user._id),
+            ]);
+            const rewards = evaluateSyllabusRewards({
+                plan: analytics.plan,
+                chapters: analytics.chapters,
+                claimedKeys,
+                claimUrl: this.url('dtoj_study_analytics_syllabus_claim'),
+            });
+            const planLabel = analytics.plan?.badgeText || '当前考纲';
+
+            if (kind === 'chapter') {
+                const chReward = rewards.byChapterKey[chapterKey];
+                if (!chReward) {
+                    this.response.status = 400;
+                    this.response.body = {
+                        ok: false,
+                        error: 'invalid_chapter',
+                        message: '未找到对应的考纲章节',
+                    };
+                    return;
+                }
+                if (!chReward.eligible) {
+                    this.response.status = 400;
+                    this.response.body = {
+                        ok: false,
+                        error: 'chapter_not_solid',
+                        message: '该章节尚未达标通关，先刷满达标线并清空错题再来领钻吧',
+                    };
+                    return;
+                }
+                const result = await claimSyllabusReward({
+                    domainId,
+                    uid: this.user._id,
+                    claimKey: chReward.claimKey,
+                    amount: chReward.amount,
+                    title: `考纲章节通关 · ${chReward.chapterName}`,
+                    detail: `${planLabel}「${chReward.chapterName}」（${chReward.tierLabel}）达标通关，领取 +${chReward.amount} 紫钻`,
+                });
+                this.response.body = {
+                    ok: true,
+                    claimed: result.claimed,
+                    alreadyClaimed: result.alreadyClaimed,
+                    kind,
+                    chapterKey,
+                    claimKey: result.claimKey,
+                    amount: result.amount,
+                    balance: result.balanceAfter,
+                    grantedTitle: result.grantedTitle,
+                };
+                return;
+            }
+
+            if (!rewards.fullClear.eligible) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'syllabus_not_cleared',
+                    message: '全部考纲章节均通关后即可领取全通大奖与限定称号',
+                };
+                return;
+            }
+            const result = await claimSyllabusReward({
+                domainId,
+                uid: this.user._id,
+                claimKey: rewards.fullClear.claimKey,
+                amount: rewards.fullClear.amount,
+                title: `考纲 100% 全通大奖 · ${planLabel}`,
+                detail: `${planLabel} 全部 ${rewards.totalChapters} 章达标通关，领取 +${rewards.fullClear.amount} 紫钻与限定称号「${rewards.fullClear.titleName}」`,
+                grantTitleId: rewards.fullClear.titleId,
+            });
+            this.response.body = {
+                ok: true,
+                claimed: result.claimed,
+                alreadyClaimed: result.alreadyClaimed,
+                kind,
+                chapterKey: '',
+                claimKey: result.claimKey,
+                amount: result.amount,
+                balance: result.balanceAfter,
+                grantedTitle: result.grantedTitle,
+            };
+        } catch (err) {
+            logger.warn('DtojStudyAnalyticsSyllabusClaimHandler failed: %o', err);
             this.response.status = 500;
             this.response.body = {
                 ok: false,
@@ -2513,6 +2653,7 @@ export async function apply(ctx: Context) {
 
     ctx.Route('dtoj_study_analytics', '/study/analytics', DtojStudyAnalyticsHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_analytics_mission_claim', '/study/analytics/mission/claim', DtojStudyAnalyticsMissionClaimHandler, PRIV.PRIV_USER_PROFILE);
+    ctx.Route('dtoj_study_analytics_syllabus_claim', '/study/analytics/syllabus/claim', DtojStudyAnalyticsSyllabusClaimHandler, PRIV.PRIV_USER_PROFILE);
 
     ctx.Route('dtoj_study_plan', '/study/plan', DtojStudyPlanHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_plan_save', '/study/plan/save', DtojStudyPlanSaveHandler, PRIV.PRIV_USER_PROFILE);

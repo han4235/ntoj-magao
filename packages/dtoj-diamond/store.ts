@@ -126,6 +126,7 @@ export type DiamondLedgerKind =
     | 'weekly_streak'
     | 'weekly_quest'
     | 'analytics_mission'
+    | 'syllabus_reward'
     | 'daily_checkin'
     | 'daily_checkin_fortune_bonus'
     | 'banner_unlock';
@@ -149,6 +150,7 @@ export interface DiamondAccountDoc {
     claimedWeeklyStreaks?: string[];
     claimedWeeklyQuests?: string[];
     claimedAnalyticsMissions?: string[];
+    claimedSyllabusRewards?: string[];
     checkedInDays?: string[];
     claimedCheckinBonusDays?: string[];
     cardDexCycle?: number;
@@ -3346,6 +3348,129 @@ export async function claimAnalyticsMissionReward(params: {
         stepId,
         amount,
         balanceAfter: updated.balance,
+    };
+}
+
+/** 查询某用户在当前域已领取过的考纲通关奖励 key 列表（如 ch:... / all:...） */
+export async function getClaimedSyllabusRewardKeys(
+    domainId: string,
+    uid: number,
+): Promise<string[]> {
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) return [];
+    const doc = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+        { _id: accountDocId(domainId, uid) },
+        { projection: { claimedSyllabusRewards: 1 } },
+    );
+    return Array.isArray(doc?.claimedSyllabusRewards)
+        ? doc.claimedSyllabusRewards.filter((k): k is string => typeof k === 'string')
+        : [];
+}
+
+/**
+ * 发放 `/study/analytics` 考纲通关地图单章达标紫钻或全考纲 100% 通关奖励（紫钻 + 可选级别限定称号）。
+ * 仅发可消费紫钻，不计段位分（deltaSeasonPoints: 0）；依托 `claimedSyllabusRewards` 原子 `$nin + $addToSet` 终身防重。
+ */
+export async function claimSyllabusReward(params: {
+    domainId: string;
+    uid: number;
+    claimKey: string;
+    amount: number;
+    title: string;
+    detail: string;
+    grantTitleId?: string;
+    now?: Date;
+}): Promise<{
+    claimed: boolean;
+    alreadyClaimed: boolean;
+    claimKey: string;
+    amount: number;
+    balanceAfter: number;
+    grantedTitle: { id: string; name: string; icon: string; rarity: string } | null;
+}> {
+    const { domainId, uid, claimKey, title, detail, grantTitleId } = params;
+    const now = params.now || new Date();
+    const amount = Math.max(0, Math.floor(Number(params.amount) || 0));
+    if (!domainId || !Number.isInteger(uid) || uid <= 1) {
+        throw new Error('invalid_user');
+    }
+    if (!claimKey || claimKey.length > 160) {
+        throw new Error('invalid_claim_key');
+    }
+    if (amount <= 0) {
+        throw new Error('invalid_reward_amount');
+    }
+
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const updated = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        {
+            _id: account._id,
+            claimedSyllabusRewards: { $nin: [claimKey] },
+        },
+        {
+            $addToSet: { claimedSyllabusRewards: claimKey },
+            $inc: {
+                balance: amount,
+                lifetimeEarned: amount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+
+    if (!updated) {
+        const latest = await db.collection(DIAMOND_ACCOUNT_COLL).findOne(
+            { _id: account._id },
+            { projection: { balance: 1 } },
+        );
+        return {
+            claimed: false,
+            alreadyClaimed: true,
+            claimKey,
+            amount,
+            balanceAfter: Number(latest?.balance ?? account.balance) || 0,
+            grantedTitle: null,
+        };
+    }
+
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'syllabus_reward',
+        deltaBalance: amount,
+        deltaSeasonPoints: 0,
+        balanceAfter: updated.balance,
+        seasonPointsAfter: updated.seasonPoints,
+        seasonKey: updated.seasonKey,
+        title,
+        detail,
+        refId: `syllabus_reward:${domainId}:${uid}:${claimKey}`,
+        meta: { claimKey, amount, grantTitleId: grantTitleId || null },
+        createdAt: now,
+    });
+
+    let balanceAfter = updated.balance;
+    let grantedTitle: { id: string; name: string; icon: string; rarity: string } | null = null;
+    if (grantTitleId) {
+        const titleItem = getTitleById(grantTitleId);
+        if (titleItem) {
+            const granted = await grantCatalogItem(domainId, uid, titleItem.id, '考纲全通限定奖励', now);
+            balanceAfter = granted.balanceAfter;
+            grantedTitle = {
+                id: titleItem.id,
+                name: titleItem.name,
+                icon: titleItem.icon,
+                rarity: titleItem.rarity,
+            };
+        }
+    }
+
+    return {
+        claimed: true,
+        alreadyClaimed: false,
+        claimKey,
+        amount,
+        balanceAfter,
+        grantedTitle,
     };
 }
 

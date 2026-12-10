@@ -21,6 +21,7 @@ import {
     computeOverviewStats,
     computeStatusAfterConsolidationAttempt,
     computeStatusAfterOwnAttempt,
+    extractObjectiveCorrectSubKeys,
     extractObjectiveMistakes,
     extractProblemMeta,
     extractSpecificTopicTags,
@@ -369,6 +370,72 @@ describe('objective config parsing, answer formatting, and subquestion extractio
 
         const nonObj = extractObjectiveMistakes({ config: 'type: default' }, rdoc);
         assert.deepEqual(nonObj, { isObjective: false, wrongItems: [], correctKeys: [] });
+    });
+
+    it('extracts correct objective sub-question keys for weekly quota (AC paper, partial WA, YAML fallback, dedup)', () => {
+        const paperPdoc = {
+            config: {
+                type: 'objective',
+                answers: {
+                    1: ['A', 2],
+                    2: ['B', 2],
+                    '3-1': ['T', 2],
+                    '3-2': ['F', 2],
+                },
+            },
+        };
+        // 整卷 AC 直接返回全部小题键
+        assert.deepEqual(
+            extractObjectiveCorrectSubKeys(paperPdoc, { status: STATUS.STATUS_ACCEPTED }),
+            ['1', '2', '3-1', '3-2'],
+        );
+        // 非 AC 试卷按 testCases 计入答对的小题（含复合键）
+        assert.deepEqual(
+            extractObjectiveCorrectSubKeys(paperPdoc, {
+                status: STATUS.STATUS_WRONG_ANSWER,
+                testCases: [
+                    { subtaskId: 1, status: STATUS.STATUS_ACCEPTED },
+                    { subtaskId: 2, status: STATUS.STATUS_WRONG_ANSWER },
+                    { subtaskId: 3, id: 1, status: STATUS.STATUS_ACCEPTED },
+                    { subtaskId: 3, id: 2, status: STATUS.STATUS_WRONG_ANSWER },
+                ],
+            }),
+            ['1', '3-1'],
+        );
+        // 缺失 testCases 时回退比对 YAML code
+        assert.deepEqual(
+            extractObjectiveCorrectSubKeys(paperPdoc, {
+                status: STATUS.STATUS_WRONG_ANSWER,
+                code: "'1': A\n'2': C\n'3-1': T\n'3-2': F\n",
+            }),
+            ['1', '3-1', '3-2'],
+        );
+        // 多次提交同一试卷按 pid:subKey 去重
+        const dedup = new Set<string>();
+        for (const k of extractObjectiveCorrectSubKeys(paperPdoc, {
+            status: STATUS.STATUS_WRONG_ANSWER,
+            testCases: [
+                { subtaskId: 1, status: STATUS.STATUS_ACCEPTED },
+                { subtaskId: 2, status: STATUS.STATUS_WRONG_ANSWER },
+            ],
+        })) dedup.add(`222:${k}`);
+        for (const k of extractObjectiveCorrectSubKeys(paperPdoc, { status: STATUS.STATUS_ACCEPTED })) {
+            dedup.add(`222:${k}`);
+        }
+        assert.equal(dedup.size, 4);
+        // 单题客观题、空答案表 AC 兜底、评测中状态与非客观题
+        assert.deepEqual(
+            extractObjectiveCorrectSubKeys({ config: { type: 'objective', answers: {} } }, { status: STATUS.STATUS_ACCEPTED }),
+            ['1'],
+        );
+        assert.deepEqual(
+            extractObjectiveCorrectSubKeys(paperPdoc, { status: STATUS.STATUS_JUDGING }),
+            [],
+        );
+        assert.deepEqual(
+            extractObjectiveCorrectSubKeys({ config: 'type: default' }, { status: STATUS.STATUS_ACCEPTED }),
+            [],
+        );
     });
 });
 

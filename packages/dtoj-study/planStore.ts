@@ -22,7 +22,7 @@ import {
     scratchStageSpecs,
 } from '../dtoj-training/data';
 import { canManageGroups, manageableGroups, managesAllGroups } from '../dtoj-ui/userGroups';
-import { isLanguageCompatibleCandidate, isObjectiveProblem, type PlanMistakeScopeContext } from './rules';
+import { extractObjectiveCorrectSubKeys, isLanguageCompatibleCandidate, isObjectiveProblem, type PlanMistakeScopeContext } from './rules';
 import { ensureUserBackfill, formatStudyDateTime, getTeacherManagedStudents } from './store';
 import {
     buildSyllabusSpec,
@@ -1316,10 +1316,11 @@ export async function buildStudyAnalyticsView(
     const nowMs = Date.now();
     const thisWeekStartMs = startOfWeekUtc8(nowMs);
     const thisWeekStartOid = ObjectId.createFromTime(Math.max(0, Math.floor(thisWeekStartMs / 1000)));
+    const thisWeekQueryOid = ObjectId.createFromTime(Math.max(0, Math.floor((thisWeekStartMs - 1000) / 1000)));
     const eightWeeksAgoMs = thisWeekStartMs - 7 * WEEK_MS;
     const eightWeeksAgoOid = ObjectId.createFromTime(Math.max(0, Math.floor((eightWeeksAgoMs - 1000) / 1000)));
 
-    const [activePlanDocs, allMistakes, rawSolvedPids, rawSolvedBeforeWeekPids, recentAcRecords] = await Promise.all([
+    const [activePlanDocs, allMistakes, rawSolvedPids, rawSolvedBeforeWeekPids, recentAcRecords, weekObjectiveRecords] = await Promise.all([
         planColl().find({ domainId, uid, active: true }).sort({ isPrimary: -1, updatedAt: -1 }).limit(MAX_ACTIVE_PLANS).toArray(),
         mistakeColl().find({ domainId, uid }).sort({ updatedAt: -1 }).toArray(),
         RecordModel.coll.distinct('pid', { domainId, uid, status: STATUS.STATUS_ACCEPTED }) as Promise<unknown[]>,
@@ -1339,6 +1340,24 @@ export async function buildStudyAnalyticsView(
             .sort({ _id: -1 })
             .project<{ _id: ObjectId; pid: number }>({ _id: 1, pid: 1 })
             .limit(800)
+            .toArray(),
+        RecordModel.coll
+            .find({
+                domainId,
+                uid,
+                lang: '_',
+                _id: { $gte: thisWeekQueryOid },
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            })
+            .sort({ _id: -1 })
+            .project<{ _id: ObjectId; pid: number; status?: number; code?: unknown; testCases?: any[] }>({
+                _id: 1,
+                pid: 1,
+                status: 1,
+                code: 1,
+                testCases: 1,
+            })
+            .limit(400)
             .toArray(),
     ]);
 
@@ -1394,6 +1413,10 @@ export async function buildStudyAnalyticsView(
         const pid = Number(rec?.pid);
         if (Number.isSafeInteger(pid) && pid > 0) neededPidSet.add(pid);
     }
+    for (const rec of weekObjectiveRecords) {
+        const pid = Number(rec?.pid);
+        if (Number.isSafeInteger(pid) && pid > 0) neededPidSet.add(pid);
+    }
 
     const neededPids = [...neededPidSet];
     const [neededPdocs, rawCandidatePool] = await Promise.all([
@@ -1420,19 +1443,35 @@ export async function buildStudyAnalyticsView(
 
     const solvedPdocs = solvedPids.map((pid) => pdictByDocId[pid]).filter(Boolean);
 
-    // 统计本周配额进度（本周自然周编程 AC 去重数、理论 AC 去重数、错题订正/巩固/掌握数）
+    // 统计本周配额进度（本周自然周编程 AC 去重数、理论答对小题去重数、错题订正/巩固/掌握数）
     let quotaProgress: WeeklyQuotaProgress | null = null;
     if (activePlanDoc) {
         const weekCodePids = new Set<number>();
-        const weekTheoryPids = new Set<number>();
+        const weekTheorySubKeys = new Set<string>();
         for (const rec of recentAcRecords) {
             const atMs = rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN;
             if (!Number.isFinite(atMs) || atMs < thisWeekStartMs) continue;
             const pid = Number(rec.pid);
             if (!Number.isSafeInteger(pid) || pid <= 0) continue;
             const pdoc = pdictByDocId[pid];
-            if (isObjectiveProblem(pdoc)) weekTheoryPids.add(pid);
-            else weekCodePids.add(pid);
+            if (isObjectiveProblem(pdoc)) {
+                for (const subKey of extractObjectiveCorrectSubKeys(pdoc, { status: STATUS.STATUS_ACCEPTED })) {
+                    weekTheorySubKeys.add(`${pid}:${subKey}`);
+                }
+            } else {
+                weekCodePids.add(pid);
+            }
+        }
+        for (const rec of weekObjectiveRecords) {
+            const atMs = rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN;
+            if (!Number.isFinite(atMs) || atMs < thisWeekStartMs) continue;
+            const pid = Number(rec.pid);
+            if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+            const pdoc = pdictByDocId[pid];
+            if (!isObjectiveProblem(pdoc)) continue;
+            for (const subKey of extractObjectiveCorrectSubKeys(pdoc, rec)) {
+                weekTheorySubKeys.add(`${pid}:${subKey}`);
+            }
         }
 
         let weekMistakesReviewed = 0;
@@ -1451,7 +1490,7 @@ export async function buildStudyAnalyticsView(
 
         quotaProgress = computeWeeklyQuotaProgress(activePlanDoc.weeklyQuota, {
             weekCodeSolved: weekCodePids.size,
-            weekTheorySolved: weekTheoryPids.size,
+            weekTheorySolved: weekTheorySubKeys.size,
             weekMistakesReviewed,
         });
     }
@@ -1657,7 +1696,7 @@ export async function getBatchStudentPlanMetrics(
     const weekStartDate = new Date(thisWeekStartMs);
     const weekStartOid = ObjectId.createFromTime(Math.max(0, Math.floor((thisWeekStartMs - 1000) / 1000)));
 
-    const [weekAcRecords, weekReviewedMistakes] = await Promise.all([
+    const [weekAcRecords, weekObjectiveRecords, weekReviewedMistakes] = await Promise.all([
         RecordModel.coll
             .find({
                 domainId,
@@ -1666,6 +1705,23 @@ export async function getBatchStudentPlanMetrics(
                 _id: { $gte: weekStartOid },
             })
             .project<{ _id: ObjectId; uid: number; pid: number }>({ _id: 1, uid: 1, pid: 1 })
+            .toArray(),
+        RecordModel.coll
+            .find({
+                domainId,
+                uid: { $in: planUids },
+                lang: '_',
+                _id: { $gte: weekStartOid },
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            })
+            .project<{ _id: ObjectId; uid: number; pid: number; status?: number; code?: unknown; testCases?: any[] }>({
+                _id: 1,
+                uid: 1,
+                pid: 1,
+                status: 1,
+                code: 1,
+                testCases: 1,
+            })
             .toArray(),
         mistakeColl()
             .find({
@@ -1683,39 +1739,73 @@ export async function getBatchStudentPlanMetrics(
             .toArray(),
     ]);
 
-    const acPidSet = new Set<number>();
+    const allPidSet = new Set<number>();
     const validAcRecords: Array<{ uid: number; pid: number }> = [];
     for (const rec of weekAcRecords) {
         const atMs = rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN;
         if (!Number.isFinite(atMs) || atMs < thisWeekStartMs) continue;
         const pid = Number(rec.pid);
         if (!Number.isSafeInteger(pid) || pid <= 0) continue;
-        acPidSet.add(pid);
+        allPidSet.add(pid);
         validAcRecords.push({ uid: rec.uid, pid });
     }
+    const validObjectiveRecords: Array<{ uid: number; pid: number; status?: number; code?: unknown; testCases?: any[] }> = [];
+    for (const rec of weekObjectiveRecords) {
+        const atMs = rec?._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN;
+        if (!Number.isFinite(atMs) || atMs < thisWeekStartMs) continue;
+        const pid = Number(rec.pid);
+        if (!Number.isSafeInteger(pid) || pid <= 0) continue;
+        allPidSet.add(pid);
+        validObjectiveRecords.push({ uid: rec.uid, pid, status: rec.status, code: rec.code, testCases: rec.testCases });
+    }
 
-    const objectivePidSet = new Set<number>();
-    if (acPidSet.size) {
+    const pdocById = new Map<number, any>();
+    if (allPidSet.size) {
         const pdocs = await ProblemModel.getMulti(
             domainId,
-            { docId: { $in: [...acPidSet] } },
+            { docId: { $in: [...allPidSet] } },
             ['docId', 'config'] as any,
         ).toArray();
         for (const pdoc of pdocs) {
-            if (isObjectiveProblem(pdoc)) objectivePidSet.add(Number(pdoc.docId));
+            pdocById.set(Number(pdoc.docId), pdoc);
         }
     }
 
     const weekCodeByUid = new Map<number, Set<number>>();
-    const weekTheoryByUid = new Map<number, Set<number>>();
+    const weekTheorySubKeysByUid = new Map<number, Set<string>>();
     for (const rec of validAcRecords) {
-        const targetMap = objectivePidSet.has(rec.pid) ? weekTheoryByUid : weekCodeByUid;
-        let set = targetMap.get(rec.uid);
-        if (!set) {
-            set = new Set<number>();
-            targetMap.set(rec.uid, set);
+        const pdoc = pdocById.get(rec.pid);
+        if (isObjectiveProblem(pdoc)) {
+            let set = weekTheorySubKeysByUid.get(rec.uid);
+            if (!set) {
+                set = new Set<string>();
+                weekTheorySubKeysByUid.set(rec.uid, set);
+            }
+            for (const subKey of extractObjectiveCorrectSubKeys(pdoc, { status: STATUS.STATUS_ACCEPTED })) {
+                set.add(`${rec.pid}:${subKey}`);
+            }
+        } else {
+            let set = weekCodeByUid.get(rec.uid);
+            if (!set) {
+                set = new Set<number>();
+                weekCodeByUid.set(rec.uid, set);
+            }
+            set.add(rec.pid);
         }
-        set.add(rec.pid);
+    }
+    for (const rec of validObjectiveRecords) {
+        const pdoc = pdocById.get(rec.pid);
+        if (!isObjectiveProblem(pdoc)) continue;
+        const correctKeys = extractObjectiveCorrectSubKeys(pdoc, rec);
+        if (!correctKeys.length) continue;
+        let set = weekTheorySubKeysByUid.get(rec.uid);
+        if (!set) {
+            set = new Set<string>();
+            weekTheorySubKeysByUid.set(rec.uid, set);
+        }
+        for (const subKey of correctKeys) {
+            set.add(`${rec.pid}:${subKey}`);
+        }
     }
 
     const weekReviewedByUid = new Map<number, number>();
@@ -1727,7 +1817,7 @@ export async function getBatchStudentPlanMetrics(
     for (const [uid, plan] of planByUid.entries()) {
         const qp = computeWeeklyQuotaProgress(plan.weeklyQuota, {
             weekCodeSolved: weekCodeByUid.get(uid)?.size || 0,
-            weekTheorySolved: weekTheoryByUid.get(uid)?.size || 0,
+            weekTheorySolved: weekTheorySubKeysByUid.get(uid)?.size || 0,
             weekMistakesReviewed: weekReviewedByUid.get(uid) || 0,
         });
         const extraCount = Math.max(0, (activeCountByUid.get(uid) || 1) - 1);

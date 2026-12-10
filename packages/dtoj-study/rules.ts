@@ -292,6 +292,73 @@ export function extractObjectiveMistakes(pdoc: any, rdoc: any): ExtractedObjecti
     return { isObjective: true, wrongItems, correctKeys };
 }
 
+/**
+ * 轻量提取单次客观题提交中答对的小题键（无需拆分 Markdown 题干，适用于周训练量统计）。
+ * - 整卷 AC 时直接返回全部标准答案键（答案表为空时兜底返回 `['1']`）；
+ * - 非 AC 终态提交优先按 `testCases` 判定各小题，缺失时回退比对 `rdoc.code` YAML 作答；
+ * - 评测中/系统异常/忽略等非终态或非客观题返回空数组。
+ */
+export function extractObjectiveCorrectSubKeys(pdoc: any, rdoc: any): string[] {
+    const parsed = parseObjectiveConfig(pdoc?.config);
+    if (!parsed.isObjective || !rdoc) return [];
+    const answers = parsed.answers;
+    const answerKeys = Object.keys(answers);
+
+    if (rdoc.status === STATUS.STATUS_ACCEPTED) {
+        return answerKeys.length ? answerKeys : ['1'];
+    }
+    if (typeof rdoc.status === 'number' && NON_CAPTURABLE_STATUSES.has(rdoc.status)) {
+        return [];
+    }
+
+    const tcStatusByKey = new Map<string, number>();
+    const testCases = Array.isArray(rdoc.testCases) ? rdoc.testCases : [];
+    for (const tc of testCases) {
+        if (!tc || tc.subtaskId === undefined || tc.subtaskId === null) continue;
+        const answerKey = tc.id ? `${tc.subtaskId}-${tc.id}` : String(tc.subtaskId);
+        if (typeof tc.status === 'number') {
+            tcStatusByKey.set(answerKey, tc.status);
+        }
+    }
+
+    if (!answerKeys.length) {
+        const out: string[] = [];
+        for (const [k, st] of tcStatusByKey.entries()) {
+            if (st === STATUS.STATUS_ACCEPTED) out.push(k);
+        }
+        return out;
+    }
+
+    let submitted: Record<string, unknown> | null = null;
+    const getSubmitted = (): Record<string, unknown> => {
+        if (submitted !== null) return submitted;
+        submitted = {};
+        if (typeof rdoc.code === 'string' && rdoc.code.trim()) {
+            try {
+                const loaded = yaml.load(rdoc.code);
+                if (isPlainObject(loaded)) submitted = loaded;
+            } catch {
+                submitted = {};
+            }
+        } else if (isPlainObject(rdoc.code)) {
+            submitted = rdoc.code;
+        }
+        return submitted;
+    };
+
+    const correctKeys: string[] = [];
+    for (const answerKey of answerKeys) {
+        if (tcStatusByKey.has(answerKey)) {
+            if (tcStatusByKey.get(answerKey) === STATUS.STATUS_ACCEPTED) {
+                correctKeys.push(answerKey);
+            }
+        } else if (isObjectiveAnswerCorrect(answers[answerKey], getSubmitted()[answerKey])) {
+            correctKeys.push(answerKey);
+        }
+    }
+    return correctKeys;
+}
+
 /** 仅对有学习价值的编程题失败状态（WA / TLE / MLE / OLE / RE / CE）返回 true。 */
 export function isNoiseFreeProgrammingFailure(status: number): boolean {
     return NOISE_FREE_FAILURE_STATUSES.has(status);

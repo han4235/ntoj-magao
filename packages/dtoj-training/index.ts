@@ -24,7 +24,7 @@ import {
     ExamBadge, gespFilterKeys, gespLevelCnMap, gespLevelLabel, GespLevelKey, gespShortLabel,
     isGespHotspotChapter, listed, markOf, noteOf, officialExamBadges, pythonCourseTopics,
     pythonGesp1TurtleChapters, pythonLearningStages,
-    scratchCourseTopics, scratchLearningStages, ScratchStageKey, scratchStageKeys, scratchStageSpecs, sortChapterSidebar,
+    scratchCourseTopics, scratchLearningStages, ScratchStageKey, scratchStageKeys, scratchStageSpecs,
 } from './data';
 import { buildPythonCurriculum, pythonChapterFocusFor, pythonClassroomFor, pythonLessonPresentationFor, pythonTurtleWorkshopFor } from './pythonCurriculum';
 import { lastUnfinishedProblem, markProblemVisited } from './recent';
@@ -1740,7 +1740,6 @@ class DtojTrainingDetailHandler extends DtojDataHandler {
             lessonProgress,
             lessonProgressUrl: this.url('dtoj_training_lesson_progress', { tid }),
             chapters,
-            sidebarChapters: sortChapterSidebar(chapters),
             q,
             stage: stagePick,
             board,

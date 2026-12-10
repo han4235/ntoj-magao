@@ -701,6 +701,10 @@ export function evaluateAnalyticsMissionChain(input: {
         ? (weekReviewed >= 5 || (unmastered === 0 && weekReviewed >= 1))
         : weekSolved >= 3;
 
+    const formatCountProgress = (done: number, target: number, prefix: string, donePrefix: string) => (
+        done >= target ? `${donePrefix} ${done} 题（目标 ${target} 题）` : `${prefix} ${done}/${target} 题`
+    );
+
     const steps: AnalyticsMissionStepState[] = [
         {
             id: 'hw_half',
@@ -714,7 +718,7 @@ export function evaluateAnalyticsMissionChain(input: {
             canClaim: step1Done && !isClaimed('hw_half'),
             progressText: hasActiveHw
                 ? `${doneHwItems}/${totalHwItems} 题 · ${hwPct}%`
-                : `无作业 · 本周做题 ${weekSolved}/2`,
+                : formatCountProgress(weekSolved, 2, '无作业 · 本周做题', '无作业 · 已做'),
             targetDesc: hasActiveHw ? '课后作业达 50%' : '本周完成 2 题替代',
             usingFallback: !hasActiveHw,
         },
@@ -729,8 +733,10 @@ export function evaluateAnalyticsMissionChain(input: {
             claimed: isClaimed('mistake_start'),
             canClaim: step2Done && !isClaimed('mistake_start'),
             progressText: hasMistakeWork
-                ? (unmastered === 0 && weekReviewed >= 1 ? `已清零 · 本周订正 ${weekReviewed} 题` : `本周订正 ${weekReviewed}/2 题`)
-                : `无积压 · 本周做题 ${weekSolved}/1`,
+                ? (unmastered === 0 && weekReviewed >= 1
+                    ? `已清零 · 本周订正 ${weekReviewed} 题`
+                    : formatCountProgress(weekReviewed, 2, '本周订正', '已订正'))
+                : formatCountProgress(weekSolved, 1, '无积压 · 本周做题', '无积压 · 已做'),
             targetDesc: hasMistakeWork ? '订正 2 道错题或清零' : '本周完成 1 题替代',
             usingFallback: !hasMistakeWork,
         },
@@ -746,7 +752,7 @@ export function evaluateAnalyticsMissionChain(input: {
             canClaim: step3Done && !isClaimed('hw_full'),
             progressText: hasActiveHw
                 ? `${doneHwItems}/${totalHwItems} 题 · ${hwPct}%`
-                : `无作业 · 本周做题 ${weekSolved}/4`,
+                : formatCountProgress(weekSolved, 4, '无作业 · 本周做题', '无作业 · 已做'),
             targetDesc: hasActiveHw ? '课后作业 100% 全清' : '本周完成 4 题替代',
             usingFallback: !hasActiveHw,
         },
@@ -761,8 +767,10 @@ export function evaluateAnalyticsMissionChain(input: {
             claimed: isClaimed('mistake_deep'),
             canClaim: step4Done && !isClaimed('mistake_deep'),
             progressText: hasMistakeWork
-                ? (unmastered === 0 && weekReviewed >= 1 ? `已全部清零（本周 ${weekReviewed} 题）` : `本周订正 ${weekReviewed}/5 题`)
-                : `无积压 · 本周做题 ${weekSolved}/3`,
+                ? (unmastered === 0 && weekReviewed >= 1
+                    ? `已全部清零（本周 ${weekReviewed} 题）`
+                    : formatCountProgress(weekReviewed, 5, '本周订正', '已订正'))
+                : formatCountProgress(weekSolved, 3, '无积压 · 本周做题', '无积压 · 已做'),
             targetDesc: hasMistakeWork ? '订正 5 道错题或清零' : '本周完成 3 题替代',
             usingFallback: !hasMistakeWork,
         },

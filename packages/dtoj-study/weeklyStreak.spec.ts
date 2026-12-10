@@ -486,8 +486,10 @@ describe('/study/analytics 作业与错题 4 步领钻主线（单周最高 100 
         assert.equal(mid.steps[0].canClaim, false);
         assert.equal(mid.steps[1].done, true);
         assert.equal(mid.steps[1].canClaim, true);
+        assert.equal(mid.steps[1].progressText, '已订正 2 题（目标 2 题）');
         assert.equal(mid.steps[2].done, false);
         assert.equal(mid.steps[3].done, false);
+        assert.equal(mid.steps[3].progressText, '本周订正 2/5 题');
         assert.equal(mid.grandReward.canClaim, false);
         assert.equal(mid.totalClaimedReward, 15);
         assert.equal(mid.claimableRewardNow, 15);

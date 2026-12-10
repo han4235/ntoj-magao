@@ -26,6 +26,15 @@ export const ENTRY_DIFFICULTY_1_BASE_RAW: Record<RpTierBucket, number> = {
     4: 1.2,
 };
 
+/** 阶梯挑战部分分：仅对 difficulty >= 3（含 Scratch 基础/进阶/挑战）开放 */
+export const CHALLENGE_PARTIAL_MIN_DIFFICULTY = 3;
+/** 自动评测中高阶题（d3+）有效部分分起评门槛（防输出 -1 / 骗样例蹭分） */
+export const CHALLENGE_PARTIAL_MIN_SCORE = 50;
+/** 自动评测中高阶题（d3+）未 AC 部分分的挑战折算系数（预留 40%+ 作为 AC 突破尾款） */
+export const CHALLENGE_PARTIAL_MULTIPLIER = 0.6;
+/** 人工审核中高阶作品题（d3+ Python 海龟 / Scratch 作品）「基础达标·冲满贯」的折算比例 */
+export const ARTWORK_PARTIAL_MULTIPLIER = 0.5;
+
 /** 四车道各自的对数缓坡缓冲带参数（满额区内 1:1 计入，超额后按 full + k * ln(1 + (x - full) / k) 平滑减速） */
 export const RP_LANE_CURVES = {
     d1: {
@@ -396,10 +405,29 @@ export function getObjectiveMaxRaw(questionCount: number): number {
     return 2.0;
 }
 
+/** 解析题目数值难度（未显式标级时回退至通过率算法，兜底 5）。 */
+export function resolveProblemDifficultyNum(pdoc: ProblemRpEntry): number {
+    return +pdoc?.difficulty || difficultyAlgorithm(pdoc?.nSubmit || 0, pdoc?.nAccept || 0) || 5;
+}
+
+/** 判定题目是否支持「阶梯挑战部分分 / 作品基础达标」（仅 d3+ 非客观卷题目开放；d1/d2 必须 100 分 AC）。 */
+export function isChallengePartialEligibleProblem(pdoc: ProblemRpEntry): boolean {
+    if (!pdoc) return false;
+    if (parseObjectivePaperMeta(pdoc.config) !== null) return false;
+    return resolveProblemDifficultyNum(pdoc) >= CHALLENGE_PARTIAL_MIN_DIFFICULTY;
+}
+
+/** 判定标准自动评测题是否具备 RP 计分资格：d3+ 挑战题不再被全站 nAccept > 0 锁死，低阶与客观卷沿用 nAccept > 0。 */
+export function canStandardProblemScoreRp(pdoc: ProblemRpEntry): boolean {
+    if (!pdoc) return false;
+    return isChallengePartialEligibleProblem(pdoc) || (pdoc.nAccept || 0) > 0;
+}
+
 /**
  * 计算单题在给定有效得分下贡献的 raw 值：
  * - 客观题：1 题单道小题不计 RP（返回 0）；>=2 题理论卷按真实满分 totalScore 的得分率 >=60% 折算；
- * - 普通编程题 / Scratch 作品题：min(score, 100) * getProblemWeight(pdoc)。
+ * - d1 / d2 普通编程题：收紧为必须 100 分 AC 才计入（返回满分权重，未 AC 返回 0）；
+ * - d3+ 中高阶编程题：50 分起评，50~99 分按得分率 * 0.6 挑战折算，100 分 AC 释放 100% 满分权重。
  */
 export function calcProblemEntryRaw(pdoc: ProblemRpEntry, effectiveScore: number): number {
     const rawScore = Number(effectiveScore) || 0;
@@ -410,13 +438,33 @@ export function calcProblemEntryRaw(pdoc: ProblemRpEntry, effectiveScore: number
         const ratio = min(rawScore / objMeta.totalScore, 1);
         return ratio >= 0.6 ? ratio * getObjectiveMaxRaw(objMeta.questionCount) : 0;
     }
-    return min(rawScore, 100) * getProblemWeight(pdoc);
+    const score = min(rawScore, 100);
+    const fullRaw = 100 * getProblemWeight(pdoc);
+    if (score >= 100) return fullRaw;
+    if (!isChallengePartialEligibleProblem(pdoc)) return 0;
+    if (score < CHALLENGE_PARTIAL_MIN_SCORE) return 0;
+    return fullRaw * (score / 100) * CHALLENGE_PARTIAL_MULTIPLIER;
 }
 
 /**
- * 合并单用户的标准评测得分与 Scratch 审核通过作品（每题满分 100，按 pid 去重）并按分级桶累计 raw：
- * - 标准题要求 pdoc.nAccept > 0 且未隐藏；
- * - Scratch 审核通过作品不走评测机，pdoc.nAccept 可为 0，仅要求未隐藏；
+ * 计算人工审核作品题（Scratch 作品题 / Python 海龟作品题）在指定审核档位下贡献的 raw 值：
+ * - approved：全难度发放 100% 满分权重；
+ * - partial（基础达标·冲满贯）：仅对 d3+ 进阶作品发放 50% 权重，d1/d2 返回 0。
+ */
+export function calcArtworkEntryRaw(pdoc: ProblemRpEntry, tier: 'partial' | 'approved'): number {
+    const fullRaw = calcProblemEntryRaw(pdoc, 100);
+    if (fullRaw <= 0) return 0;
+    if (tier === 'approved') return fullRaw;
+    if (tier === 'partial' && isChallengePartialEligibleProblem(pdoc)) {
+        return fullRaw * ARTWORK_PARTIAL_MULTIPLIER;
+    }
+    return 0;
+}
+
+/**
+ * 合并单用户的标准评测得分与作品审核结果（满贯 100% / d3+ 基础达标 50%，按 pid 去重取高）并按分级桶累计 raw：
+ * - 标准题：d3+ 放开 nAccept > 0 限制，d1/d2 与客观卷要求 pdoc.nAccept > 0，且均需未隐藏；
+ * - 作品题不走评测机，pdoc.nAccept 可为 0，仅要求未隐藏；
  * - 两类均排除出题人自刷（pdoc.owner === uid）。
  */
 export function calcCombinedProblemBuckets(
@@ -424,18 +472,25 @@ export function calcCombinedProblemBuckets(
     standardScores: ReadonlyMap<number, number>,
     approvedScratchPids: ReadonlySet<number>,
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
+    partialArtworkPids?: ReadonlySet<number>,
 ): RpBucketTotals {
-    const pids = new Set<number>([...standardScores.keys(), ...approvedScratchPids]);
+    const pids = new Set<number>([
+        ...standardScores.keys(),
+        ...approvedScratchPids,
+        ...(partialArtworkPids ? partialArtworkPids : []),
+    ]);
     const buckets = createEmptyRpBuckets();
     for (const pid of pids) {
         const pdoc = problemMap.get(pid);
         if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
-        const fromScratch = approvedScratchPids.has(pid) ? 100 : 0;
         const stdScore = standardScores.get(pid) || 0;
-        const fromStandard = stdScore > 0 && (pdoc.nAccept || 0) > 0 ? min(stdScore, 100) : 0;
-        const effectiveScore = max(fromStandard, fromScratch);
-        if (effectiveScore <= 0) continue;
-        const entryRaw = calcProblemEntryRaw(pdoc, effectiveScore);
+        const stdRaw = stdScore > 0 && canStandardProblemScoreRp(pdoc)
+            ? calcProblemEntryRaw(pdoc, min(stdScore, 100))
+            : 0;
+        const artRaw = approvedScratchPids.has(pid)
+            ? calcArtworkEntryRaw(pdoc, 'approved')
+            : (partialArtworkPids?.has(pid) ? calcArtworkEntryRaw(pdoc, 'partial') : 0);
+        const entryRaw = max(stdRaw, artRaw);
         if (entryRaw > 0) addProblemEntryToBuckets(buckets, pdoc, entryRaw);
     }
     return buckets;
@@ -446,8 +501,9 @@ export function calcCombinedProblemRaw(
     standardScores: ReadonlyMap<number, number>,
     approvedScratchPids: ReadonlySet<number>,
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
+    partialArtworkPids?: ReadonlySet<number>,
 ): number {
-    const b = calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap);
+    const b = calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap, partialArtworkPids);
     const sumTier = (m: RpTierMap) => m[1] + m[2] + m[3] + m[4];
     return sumTier(b.d1) + sumTier(b.d2) + sumTier(b.obj) + b.d3p;
 }
@@ -532,18 +588,25 @@ export function calcCombinedProblemStrengthRp(
     standardScores: ReadonlyMap<number, number>,
     approvedScratchPids: ReadonlySet<number>,
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
+    partialArtworkPids?: ReadonlySet<number>,
 ): number {
-    const pids = new Set<number>([...standardScores.keys(), ...approvedScratchPids]);
+    const pids = new Set<number>([
+        ...standardScores.keys(),
+        ...approvedScratchPids,
+        ...(partialArtworkPids ? partialArtworkPids : []),
+    ]);
     const entries: ProblemStrengthEntry[] = [];
     for (const pid of pids) {
         const pdoc = problemMap.get(pid);
         if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
-        const fromScratch = approvedScratchPids.has(pid) ? 100 : 0;
         const stdScore = standardScores.get(pid) || 0;
-        const fromStandard = stdScore > 0 && (pdoc.nAccept || 0) > 0 ? min(stdScore, 100) : 0;
-        const effectiveScore = max(fromStandard, fromScratch);
-        if (effectiveScore <= 0) continue;
-        const entryRaw = calcProblemEntryRaw(pdoc, effectiveScore);
+        const stdRaw = stdScore > 0 && canStandardProblemScoreRp(pdoc)
+            ? calcProblemEntryRaw(pdoc, min(stdScore, 100))
+            : 0;
+        const artRaw = approvedScratchPids.has(pid)
+            ? calcArtworkEntryRaw(pdoc, 'approved')
+            : (partialArtworkPids?.has(pid) ? calcArtworkEntryRaw(pdoc, 'partial') : 0);
+        const entryRaw = max(stdRaw, artRaw);
         if (entryRaw > 0) entries.push({ score: entryRaw, isLowTier: isLowTierStrengthProblem(pdoc) });
     }
     return calcProblemStrengthRpFromEntries(entries);
@@ -554,9 +617,10 @@ export function calcCombinedProblemRp(
     standardScores: ReadonlyMap<number, number>,
     approvedScratchPids: ReadonlySet<number>,
     problemMap: ReadonlyMap<number, ProblemRpEntry>,
+    partialArtworkPids?: ReadonlySet<number>,
 ): number {
     return calcProblemRpFromBuckets(
-        calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap),
+        calcCombinedProblemBuckets(uid, standardScores, approvedScratchPids, problemMap, partialArtworkPids),
     );
 }
 
@@ -610,4 +674,66 @@ export function formatRpChange(value: number): string {
     const rounded = roundRpChange(value);
     if (rounded > 0) return `+${rounded}`;
     return `${rounded}`;
+}
+
+export interface RecordRpBadgeInfo {
+    gain: number;
+    remaining: number;
+    tone: 'full' | 'partial' | 'upgrade';
+    text: string;
+    title: string;
+}
+
+/**
+ * 给定单道题的历史已获最高 raw 与本次提交达成的新 raw，计算记录页阶梯 +RP 徽标：
+ * - 无净增量返回 null；
+ * - 未达满分返回琥珀/青蓝阶梯提示（挑战/突破/达标 +X · AC/满分再 +Y）；
+ * - 达满分返回绿色满贯徽标（直接满分显示 +X，从部分分补满显示 满贯 +X）。
+ */
+export function buildRecordRpBadge(
+    pdoc: ProblemRpEntry,
+    prevRaw: number,
+    curRaw: number,
+    kind: 'standard' | 'artwork' = 'standard',
+): RecordRpBadgeInfo | null {
+    if (!Number.isFinite(curRaw) || curRaw <= prevRaw + 1e-9) return null;
+    const gain = roundRpChange(curRaw - Math.max(0, prevRaw));
+    if (gain <= 0) return null;
+    const objMeta = kind === 'standard' ? parseObjectivePaperMeta(pdoc.config) : null;
+    const fullRaw = objMeta
+        ? (objMeta.questionCount > 1 ? getObjectiveMaxRaw(objMeta.questionCount) : 0)
+        : calcProblemEntryRaw(pdoc, 100);
+    const remaining = roundRpChange(Math.max(0, fullRaw - curRaw));
+    if (remaining <= 0) {
+        if (prevRaw > 1e-9) {
+            const label = kind === 'artwork' ? '满贯' : (objMeta ? '满分' : 'AC 满贯');
+            return {
+                gain,
+                remaining: 0,
+                tone: 'full',
+                text: `${label} +${gain}`,
+                title: `${label}补齐尾款 +${gain} RP（本题累计基础分 +${roundRpChange(fullRaw)}）`,
+            };
+        }
+        return {
+            gain,
+            remaining: 0,
+            tone: 'full',
+            text: `+${gain}`,
+            title: kind === 'artwork'
+                ? `首次确认本题基础分 +${gain}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）`
+                : `首次通过本题基础分 +${gain}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）`,
+        };
+    }
+    const prefix = kind === 'artwork'
+        ? '基础达标'
+        : (objMeta ? '达标' : (prevRaw > 1e-9 ? '突破' : '挑战'));
+    const targetWord = kind === 'artwork' ? '满贯' : (objMeta ? '满分' : 'AC');
+    return {
+        gain,
+        remaining,
+        tone: prevRaw > 1e-9 ? 'upgrade' : 'partial',
+        text: `${prefix} +${gain} · ${targetWord}再 +${remaining}`,
+        title: `${prefix}入账 +${gain} RP，补至${targetWord}还可再解锁 +${remaining} RP（实力 RP 按 0.98ⁱ 衰减计入）`,
+    };
 }

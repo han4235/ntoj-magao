@@ -32,7 +32,8 @@ import {
     scratchProjectBackdropImages, scratchProjectSpriteImages,
 } from './scratchSb3';
 import { recordScratchReviewOutcome } from '../dtoj-study/store';
-import { awardFirstAcDiamond } from '../dtoj-diamond/store';
+import { awardFirstAcDiamond, awardPartialChallengeDiamond } from '../dtoj-diamond/store';
+import { calcArtworkEntryRaw, isChallengePartialEligibleProblem, roundRpChange } from 'hydrooj/src/lib/rpMath';
 
 const DISPLAY_WIDTHS = new Set([480, 680, 960, 1200]);
 const SCRATCH_CODE_DEMO_BLOCKS = new Set(['extend', 'upgrade']);
@@ -289,7 +290,7 @@ interface ScratchProblemSubmissionDoc {
     projectPath: string;
     previewPath?: string;
     projectSize: number;
-    status: 'draft' | 'submitted';
+    status: 'draft' | 'submitted' | 'approved' | 'partial' | 'revise' | 'superseded';
     feedback?: string;
     reviewer?: number;
     reviewedAt?: Date;
@@ -1972,9 +1973,13 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
             this.response.body = normalizeScratchProject(await readStorage(submission.projectPath));
             return;
         }
+        const canPartialArtwork = isChallengePartialEligibleProblem(pdoc as any);
         this.view('dtoj_scratch_editor', {
             artworkFeedback: submission.feedback || '',
             artworkStatus: submission.status,
+            canPartialArtwork,
+            partialRpPreview: canPartialArtwork ? roundRpChange(calcArtworkEntryRaw(pdoc as any, 'partial')) : 0,
+            fullRpPreview: roundRpChange(calcArtworkEntryRaw(pdoc as any, 'approved')),
             artworkReviewUrl: this.user.hasPerm(PERM.PERM_EDIT_TRAINING)
                 ? this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid }) : '',
             pageName: 'dtoj_training_scratch',
@@ -1990,7 +1995,7 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
         this.checkPerm(PERM.PERM_EDIT_TRAINING);
         const pdoc = await getScratchProblem(domainId, pid, this.user);
         const submission = await db.collection(PROBLEM_SUBMISSION_COLL).findOne({
-            domainId, pid: pdoc.docId, _id: sid, status: { $in: ['submitted', 'approved', 'revise'] },
+            domainId, pid: pdoc.docId, _id: sid, status: { $in: ['submitted', 'approved', 'partial', 'revise'] },
         });
         if (!pdoc.tag.includes('Scratch作品题') || !submission?.projectPath) throw new AccessDeniedError();
         return { pdoc, submission };
@@ -2010,11 +2015,16 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
     async postReview(domainId: string, pid: string | number, sid: ObjectId, feedback = '', outcome = '') {
         const { pdoc, submission } = await this.reviewableWork(domainId, pid, sid);
         const text = feedback.trim();
+        const allowPartial = isChallengePartialEligibleProblem(pdoc as any);
         const normOutcome = outcome === 'approved'
             ? 'approved'
-            : (outcome === 'revise' || outcome === 'rejected' ? 'rejected' : '');
+            : (outcome === 'partial' && allowPartial
+                ? 'partial'
+                : (outcome === 'revise' || outcome === 'rejected' ? 'rejected' : ''));
         if (text.length > MAX_FEEDBACK_LENGTH) throw new ValidationError('feedback');
-        if (!text && normOutcome !== 'approved') throw new ValidationError('feedback', null, '要求修改或仅保存批注时请填写评语。');
+        if (!text && normOutcome !== 'approved' && normOutcome !== 'partial') {
+            throw new ValidationError('feedback', null, '要求修改或仅保存批注时请填写评语。');
+        }
         const $set: Record<string, any> = {
             feedback: text || submission.feedback || '',
             reviewer: this.user._id,
@@ -2022,31 +2032,36 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
             updatedAt: new Date(),
         };
         if (normOutcome === 'approved') $set.status = 'approved';
+        else if (normOutcome === 'partial') $set.status = 'partial';
         else if (normOutcome === 'rejected') $set.status = 'revise';
         await db.collection(PROBLEM_SUBMISSION_COLL).updateOne(
-            { domainId, _id: sid, status: { $in: ['submitted', 'approved', 'revise'] } },
+            { domainId, _id: sid, status: { $in: ['submitted', 'approved', 'partial', 'revise'] } },
             { $set },
         );
         if (normOutcome && Number.isSafeInteger(submission?.uid) && submission.uid > 0 && Number.isSafeInteger(pdoc?.docId)) {
-            try {
-                await recordScratchReviewOutcome({
-                    domainId,
-                    uid: submission.uid,
-                    pid: pdoc.docId,
-                    outcome: normOutcome,
-                    comment: text,
-                    reviewerUid: this.user._id,
-                    source: 'practice',
-                });
-            } catch {
-                // 错题联动异常绝不阻塞原作品审核主流程
+            if (normOutcome === 'approved' || normOutcome === 'rejected') {
+                try {
+                    await recordScratchReviewOutcome({
+                        domainId,
+                        uid: submission.uid,
+                        pid: pdoc.docId,
+                        outcome: normOutcome,
+                        comment: text,
+                        reviewerUid: this.user._id,
+                        source: 'practice',
+                    });
+                } catch {
+                    // 错题联动异常绝不阻塞原作品审核主流程
+                }
             }
-            if (normOutcome === 'approved') {
+            if (normOutcome === 'approved' || normOutcome === 'partial') {
                 try {
                     await this.ctx.parallel('problem/rp-recalc' as any, domainId, submission.uid);
                 } catch {
                     // RP 实时重算异常绝不阻塞原作品审核主流程
                 }
+            }
+            if (normOutcome === 'approved') {
                 try {
                     const diamondRes = await awardFirstAcDiamond({
                         domainId,
@@ -2085,6 +2100,38 @@ class ScratchProblemSubmissionHandler extends DtojDataHandler {
                     }
                 } catch {
                     // 紫钻掉落与站内消息通知异常绝不阻塞原作品审核主流程
+                }
+            } else if (normOutcome === 'partial') {
+                try {
+                    const partialRp = roundRpChange(calcArtworkEntryRaw(pdoc as any, 'partial'));
+                    const diamondRes = await awardPartialChallengeDiamond({
+                        domainId,
+                        uid: submission.uid,
+                        pid: pdoc.docId,
+                        source: 'scratch',
+                        rid: sid,
+                        pdoc,
+                        isArtwork: true,
+                    });
+                    const diamondText = diamondRes.awarded && diamondRes.drop
+                        ? `，先获破冰奖励 +${diamondRes.drop.amount} 紫钻`
+                        : '';
+                    await MessageModel.send(
+                        1,
+                        submission.uid,
+                        JSON.stringify({
+                            message: '你的 Scratch 作品「{0}」已获评「基础达标」{1}（先计 +{2} RP）！继续按老师建议完善细节、冲刺满贯即可再解锁剩余 RP 与首通紫钻！',
+                            params: [
+                                String(pdoc.title || `P${pdoc.docId}`),
+                                diamondText,
+                                String(partialRp),
+                            ],
+                            url: this.url('dtoj_scratch_problem_submission', { pid: pdoc.docId, sid }),
+                        }),
+                        MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+                    );
+                } catch {
+                    // 破冰紫钻与站内消息异常绝不阻塞原作品审核主流程
                 }
             }
         }

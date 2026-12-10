@@ -17,7 +17,7 @@
         {% if contextTitle %}<div><span>所属内容</span><strong>{{ contextTitle }}</strong></div>{% endif %}
         <div><span>作品版本</span><strong>第 {{ submission.version }} 版</strong></div>
         <div><span>保存时间</span><strong>{{ datetimeSpan(submission.createdAt, false)|safe }}</strong></div>
-        <div><span>作品状态</span><strong>{% if submission.outcome == 'accepted' %}老师已确认{% elif submission.outcome == 'revise' %}需要修改{% elif submission.outcome == 'pending' %}等待老师确认{% else %}已保存{% endif %}</strong></div>
+        <div><span>作品状态</span><strong>{% if submission.outcome == 'accepted' %}老师已确认{% elif submission.outcome == 'partial' %}基础达标·冲满贯{% elif submission.outcome == 'revise' %}需要修改{% elif submission.outcome == 'pending' %}等待老师确认{% else %}已保存{% endif %}</strong></div>
         <div><span>运行状态</span><strong>{% if submission.runStatus == 'not_run' %}尚未运行{% elif submission.runStatus == 'accepted' %}通过{% elif submission.runStatus == 'completed' %}绘图完成{% elif submission.runStatus == 'timeout' %}运行超时{% elif submission.runStatus == 'stopped' %}已停止{% else %}运行失败{% endif %}</strong></div>
       </section>
       {% if canReviewArtwork and reviewUrl %}
@@ -53,7 +53,10 @@
             <span class="dtoj-aw-state" role="status" data-artwork-ai-state></span>
           </div>
           <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-top:4px;">
-            <button type="submit" name="outcome" value="accepted" style="border:0;border-radius:9px;padding:9px 18px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">✓ 确认通过（计入 RP 与首 AC 紫钻）</button>
+            <button type="submit" name="outcome" value="accepted" style="border:0;border-radius:9px;padding:9px 18px;background:#16a34a;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">{% if canPartialArtwork %}✓ 满贯确认（计 100% RP + 首 AC 紫钻）{% else %}✓ 确认通过（计入 RP 与首 AC 紫钻）{% endif %}</button>
+            {% if canPartialArtwork %}
+            <button type="submit" name="outcome" value="partial" style="border:0;border-radius:9px;padding:9px 18px;background:#0284c7;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">⚡ 基础达标·冲满贯（先得 +{{ partialRpPreview }} RP + 破冰钻）</button>
+            {% endif %}
             <button type="submit" name="outcome" value="revise" style="border:0;border-radius:9px;padding:9px 18px;background:#d97706;color:#fff;font-size:14px;font-weight:700;cursor:pointer;">需要修改</button>
           </div>
         </form>

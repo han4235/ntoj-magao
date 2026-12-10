@@ -6,7 +6,10 @@ import {
     Types, UserModel, ValidationError, canViewAllDomainRecords, param,
 } from 'hydrooj';
 import { RecordNotFoundError } from 'hydrooj/src/error';
-import { calcProblemEntryRaw, roundRpChange } from 'hydrooj/src/lib/rpMath';
+import {
+    buildRecordRpBadge, calcArtworkEntryRaw, calcProblemEntryRaw, canStandardProblemScoreRp,
+    isChallengePartialEligibleProblem, roundRpChange, type RecordRpBadgeInfo,
+} from 'hydrooj/src/lib/rpMath';
 import * as contest from 'hydrooj/src/model/contest';
 import {
     RecordDetailConnectionHandler,
@@ -23,7 +26,7 @@ import {
     HOMEWORK_REVIEW_ATTACHMENT_MAX_TOTAL_BYTES, HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS,
     homeworkAiSubmission, homeworkReviewAttachmentLimitError, homeworkReviewStatement,
     isPythonArtworkProblem, listTurtleArtworksForProblem, listTurtleArtworksForRecordList,
-    managesAllGroups, normalizeHomeworkReviewAnswers, onPythonArtworkApproved, parseHomeworkReviewConfig,
+    managesAllGroups, normalizeHomeworkReviewAnswers, onPythonArtworkApproved, onPythonArtworkPartial, parseHomeworkReviewConfig,
     queryString, requestHomeworkAiFeedback, reviewTurtleArtwork, sanitizeHomeworkAttachmentFilename,
     studentNotesForUsers, suggestArtworkReview, truncateUtf8,
 } from 'dtoj-ui';
@@ -87,6 +90,7 @@ function canReadTurtleArtworkCodes(user: any, pdoc: any) {
 
 function turtleArtworkOutcomeLabel(outcome: string) {
     if (outcome === 'accepted') return '老师已确认';
+    if (outcome === 'partial') return '基础达标·冲满贯';
     if (outcome === 'revise') return '需要修改';
     if (outcome === 'pending') return '等待老师确认';
     return '已保存';
@@ -266,52 +270,60 @@ class DtojRecordHandler extends DtojDataHandler {
                 : resolveManagedStudentScope(domainId, this.user),
         ]);
         const contextRules = new Map(contexts.map((doc) => [String(doc.docId), doc.rule]));
-        const acPairMap = new Map<string, { uid: number, pid: number }>();
+        const scoredPairMap = new Map<string, { uid: number, pid: number }>();
+        let maxPageRid: ObjectId | null = null;
         if (!fullStatus) {
             for (const rdoc of rdocs) {
-                if (rdoc.status !== STATUS.STATUS_ACCEPTED) continue;
+                if (rdoc.contest && (RecordModel.RECORD_PRETEST.equals(rdoc.contest) || RecordModel.RECORD_GENERATE.equals(rdoc.contest))) {
+                    continue;
+                }
                 const pdoc = pdict[rdoc.pid];
                 if (!pdoc || !pdoc.title || pdoc.title === '*' || pdoc.hidden || rdoc.uid === pdoc.owner) continue;
+                if (!canStandardProblemScoreRp(pdoc)) continue;
+                const sc = typeof rdoc.score === 'number'
+                    ? rdoc.score
+                    : (rdoc.status === STATUS.STATUS_ACCEPTED ? 100 : 0);
+                if (calcProblemEntryRaw(pdoc, sc) <= 0) continue;
                 const key = `${rdoc.uid}:${rdoc.pid}`;
-                if (!acPairMap.has(key)) acPairMap.set(key, { uid: rdoc.uid, pid: rdoc.pid });
+                if (!scoredPairMap.has(key)) scoredPairMap.set(key, { uid: rdoc.uid, pid: rdoc.pid });
+                if (!maxPageRid || rdoc._id.toHexString() > maxPageRid.toHexString()) maxPageRid = rdoc._id;
             }
         }
-        const firstAcRidByPair = new Map<string, string>();
-        if (acPairMap.size) {
-            const firstAcs = await db.collection('record').aggregate<{
-                _id: { uid: number, pid: number },
-                firstRid: ObjectId,
-            }>([
-                {
-                    $match: {
-                        domainId,
-                        status: STATUS.STATUS_ACCEPTED,
-                        contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
-                        $or: [...acPairMap.values()],
-                    },
-                },
-                {
-                    $group: {
-                        _id: { uid: '$uid', pid: '$pid' },
-                        firstRid: { $min: '$_id' },
-                    },
-                },
-            ]).toArray();
-            for (const item of firstAcs) {
-                firstAcRidByPair.set(`${item._id.uid}:${item._id.pid}`, item.firstRid.toHexString());
+        const rpBadgeByRid = new Map<string, RecordRpBadgeInfo>();
+        if (scoredPairMap.size && maxPageRid) {
+            const histRecords = await db.collection('record').find({
+                domainId,
+                _id: { $lte: maxPageRid },
+                score: { $gt: 0 },
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+                $or: [...scoredPairMap.values()],
+            }).project<{ _id: ObjectId; uid: number; pid: number; score?: number; status?: number }>({
+                _id: 1, uid: 1, pid: 1, score: 1, status: 1,
+            }).sort({ _id: 1 }).toArray();
+            const bestRawByPair = new Map<string, number>();
+            for (const hr of histRecords) {
+                const pdoc = pdict[hr.pid];
+                if (!pdoc || pdoc.hidden || hr.uid === pdoc.owner || !canStandardProblemScoreRp(pdoc)) continue;
+                const sc = typeof hr.score === 'number'
+                    ? hr.score
+                    : (hr.status === STATUS.STATUS_ACCEPTED ? 100 : 0);
+                const curRaw = calcProblemEntryRaw(pdoc, sc);
+                if (curRaw <= 0) continue;
+                const pairKey = `${hr.uid}:${hr.pid}`;
+                const prevRaw = bestRawByPair.get(pairKey) || 0;
+                if (curRaw > prevRaw + 1e-9) {
+                    const badge = buildRecordRpBadge(pdoc, prevRaw, curRaw, 'standard');
+                    if (badge) rpBadgeByRid.set(hr._id.toHexString(), badge);
+                    bestRawByPair.set(pairKey, curRaw);
+                }
             }
         }
         const running = new Set([STATUS.STATUS_JUDGING, STATUS.STATUS_COMPILING, STATUS.STATUS_FETCHED]);
         const records = rdocs.map((rdoc) => {
             const pdoc = pdict[rdoc.pid];
             const visible = pdoc && pdoc.title && pdoc.title !== '*';
-            const isFirstAc = rdoc.status === STATUS.STATUS_ACCEPTED
-                && visible && !pdoc.hidden && rdoc.uid !== pdoc.owner
-                && firstAcRidByPair.get(`${rdoc.uid}:${rdoc.pid}`) === rdoc._id.toHexString();
-            const rawGain = isFirstAc
-                ? roundRpChange(calcProblemEntryRaw(pdoc, typeof rdoc.score === 'number' ? rdoc.score : 100))
-                : 0;
-            const rpGain = rawGain > 0 ? rawGain : null;
+            const rpBadge = visible ? (rpBadgeByRid.get(rdoc._id.toHexString()) || null) : null;
+            const rpGain = rpBadge ? rpBadge.gain : null;
             const udoc = udict[rdoc.uid];
             const rule = contextRules.get(String(rdoc.contest));
             const origin = rdoc.submissionOrigin || (rdoc.contest
@@ -339,6 +351,7 @@ class DtojRecordHandler extends DtojDataHandler {
                 code: recordStatusTone(rdoc.status),
                 progress: running.has(rdoc.status) && typeof rdoc.progress === 'number' ? rdoc.progress : null,
                 rpGain,
+                rpBadge,
                 noteCount,
                 score: typeof rdoc.score === 'number' ? rdoc.score : '—',
                 time: rdoc.time ? `${Math.round(rdoc.time)}ms` : '—',
@@ -377,23 +390,28 @@ class DtojRecordHandler extends DtojDataHandler {
             showTurtleArtworkList = true;
             const teachRows = isTeachArtworkProblem(pdocForView) ? submissions : [];
             const pretestStatus = await teachPretestStatus(domainId, teachRows);
-            const acceptedUids = [...new Set(submissions
-                .filter((row) => row.outcome === 'accepted' && !pdocForView.hidden && row.uid !== pdocForView.owner)
+            const reviewedUids = [...new Set(submissions
+                .filter((row) => (row.outcome === 'accepted' || row.outcome === 'partial') && !pdocForView.hidden && row.uid !== pdocForView.owner)
                 .map((row) => row.uid))];
-            const firstApprovedPythonByUid = new Map<number, string>();
-            if (acceptedUids.length) {
-                const firstApproved = await db.collection('dtoj_turtle_artwork').aggregate<{
-                    _id: number;
-                    firstId: ObjectId;
-                }>([
-                    { $match: { domainId, pid: pdocForView.docId, outcome: 'accepted', uid: { $in: acceptedUids } } },
-                    { $group: { _id: '$uid', firstId: { $min: '$_id' } } },
-                ]).toArray();
-                for (const item of firstApproved) {
-                    firstApprovedPythonByUid.set(item._id, item.firstId.toHexString());
+            const pythonBadgeBySid = new Map<string, RecordRpBadgeInfo>();
+            if (reviewedUids.length) {
+                const histArt = await db.collection('dtoj_turtle_artwork').find({
+                    domainId,
+                    pid: pdocForView.docId,
+                    outcome: { $in: ['accepted', 'partial'] },
+                    uid: { $in: reviewedUids },
+                }).project<{ _id: ObjectId; uid: number; outcome: string }>({ _id: 1, uid: 1, outcome: 1 }).sort({ _id: 1 }).toArray();
+                const bestByUid = new Map<number, number>();
+                for (const item of histArt) {
+                    const curRaw = calcArtworkEntryRaw(pdocForView, item.outcome === 'accepted' ? 'approved' : 'partial');
+                    const prevRaw = bestByUid.get(item.uid) || 0;
+                    if (curRaw > prevRaw + 1e-9) {
+                        const badge = buildRecordRpBadge(pdocForView, prevRaw, curRaw, 'artwork');
+                        if (badge) pythonBadgeBySid.set(item._id.toHexString(), badge);
+                        bestByUid.set(item.uid, curRaw);
+                    }
                 }
             }
-            const problemBaseRp = roundRpChange(calcProblemEntryRaw(pdocForView, 100));
             artworkRows = submissions.map((row) => {
                 const origin = row.contextType || (row.tid ? 'homework' : 'problem');
                 const contextId = row.contextId || row.tid;
@@ -402,16 +420,15 @@ class DtojRecordHandler extends DtojDataHandler {
                     : contextId
                         ? this.url(origin === 'homework' ? 'homework_detail' : 'dtoj_training_detail', { tid: contextId })
                         : this.url(submissionSourceLists[origin]);
-                const isFirstApproved = row.outcome === 'accepted'
-                    && !pdocForView.hidden && row.uid !== pdocForView.owner
-                    && firstApprovedPythonByUid.get(row.uid) === row._id.toHexString();
-                const rpGain = isFirstApproved && problemBaseRp > 0 ? problemBaseRp : null;
+                const rpBadge = pythonBadgeBySid.get(row._id.toHexString()) || null;
+                const rpGain = rpBadge ? rpBadge.gain : null;
                 return {
                     id: row._id,
                     uid: row.uid,
                     user: artworkUsers[row.uid]?.uname || '—',
                     outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
                     rpGain,
+                    rpBadge,
                     runStatus: pretestStatus.has(String(row._id))
                         ? teachRunLabel(pretestStatus.get(String(row._id)))
                         : turtleArtworkRunLabel(row.runStatus),
@@ -470,30 +487,40 @@ class DtojRecordHandler extends DtojDataHandler {
                     const teachPids = new Set(Object.values(artworkProblems as Record<number, any>)
                         .filter((pdoc: any) => isTeachArtworkProblem(pdoc))
                         .map((pdoc: any) => pdoc.docId));
-                    const pythonAcPairMap = new Map<string, { uid: number; pid: number }>();
+                    const pythonReviewPairMap = new Map<string, { uid: number; pid: number }>();
                     for (const row of submissions) {
-                        if (row.outcome !== 'accepted') continue;
+                        if (row.outcome !== 'accepted' && row.outcome !== 'partial') continue;
                         const pdoc = (artworkProblems as Record<number, any>)[row.pid];
                         if (!pdoc || !pdoc.title || pdoc.title === '*' || pdoc.hidden || row.uid === pdoc.owner) continue;
                         const key = `${row.uid}:${row.pid}`;
-                        if (!pythonAcPairMap.has(key)) pythonAcPairMap.set(key, { uid: row.uid, pid: row.pid });
+                        if (!pythonReviewPairMap.has(key)) pythonReviewPairMap.set(key, { uid: row.uid, pid: row.pid });
                     }
-                    const [pretestStatus, firstPythonApproved] = await Promise.all([
+                    const [pretestStatus, histPythonArt] = await Promise.all([
                         teachPretestStatus(domainId, submissions.filter((row) => teachPids.has(row.pid))),
-                        pythonAcPairMap.size
-                            ? db.collection('dtoj_turtle_artwork').aggregate<{
-                                _id: { uid: number; pid: number };
-                                firstId: ObjectId;
-                            }>([
-                                { $match: { domainId, outcome: 'accepted', $or: [...pythonAcPairMap.values()] } },
-                                { $group: { _id: { uid: '$uid', pid: '$pid' }, firstId: { $min: '$_id' } } },
-                            ]).toArray()
+                        pythonReviewPairMap.size
+                            ? db.collection('dtoj_turtle_artwork').find({
+                                domainId,
+                                outcome: { $in: ['accepted', 'partial'] },
+                                $or: [...pythonReviewPairMap.values()],
+                            }).project<{ _id: ObjectId; uid: number; pid: number; outcome: string }>({
+                                _id: 1, uid: 1, pid: 1, outcome: 1,
+                            }).sort({ _id: 1 }).toArray()
                             : Promise.resolve([]),
                     ]);
-                    const firstPythonByPair = new Map(firstPythonApproved.map((item) => [
-                        `${item._id.uid}:${item._id.pid}`,
-                        item.firstId.toHexString(),
-                    ]));
+                    const pythonBadgeBySid = new Map<string, RecordRpBadgeInfo>();
+                    const bestPythonByPair = new Map<string, number>();
+                    for (const item of histPythonArt) {
+                        const pdoc = (artworkProblems as Record<number, any>)[item.pid];
+                        if (!pdoc || pdoc.hidden || item.uid === pdoc.owner) continue;
+                        const curRaw = calcArtworkEntryRaw(pdoc, item.outcome === 'accepted' ? 'approved' : 'partial');
+                        const pairKey = `${item.uid}:${item.pid}`;
+                        const prevRaw = bestPythonByPair.get(pairKey) || 0;
+                        if (curRaw > prevRaw + 1e-9) {
+                            const badge = buildRecordRpBadge(pdoc, prevRaw, curRaw, 'artwork');
+                            if (badge) pythonBadgeBySid.set(item._id.toHexString(), badge);
+                            bestPythonByPair.set(pairKey, curRaw);
+                        }
+                    }
                     artworkRows = submissions.map((row) => {
                         const pdoc = (artworkProblems as Record<number, any>)[row.pid];
                         const contextType = row.contextType || (row.tid ? 'homework' : 'problem');
@@ -514,11 +541,8 @@ class DtojRecordHandler extends DtojDataHandler {
                             || canManageContext
                             || (!!pdoc && canReadTurtleArtworkCodes(this.user, pdoc));
                         const visible = pdoc?.title && pdoc.title !== '*';
-                        const isFirstApproved = row.outcome === 'accepted'
-                            && visible && !pdoc.hidden && row.uid !== pdoc.owner
-                            && firstPythonByPair.get(`${row.uid}:${row.pid}`) === row._id.toHexString();
-                        const rawGain = isFirstApproved ? roundRpChange(calcProblemEntryRaw(pdoc, 100)) : 0;
-                        const rpGain = rawGain > 0 ? rawGain : null;
+                        const rpBadge = visible ? (pythonBadgeBySid.get(row._id.toHexString()) || null) : null;
+                        const rpGain = rpBadge ? rpBadge.gain : null;
                         let sourceUrl = this.url(submissionSourceLists[contextType]);
                         if (contextType === 'problem' && visible) {
                             sourceUrl = this.url('problem_detail', { pid: pdoc.pid || pdoc.docId });
@@ -533,6 +557,7 @@ class DtojRecordHandler extends DtojDataHandler {
                             user: artworkUsers[row.uid]?.uname || '—',
                             outcome: turtleArtworkOutcomeLabel(row.outcome || 'saved'),
                             rpGain,
+                            rpBadge,
                             runStatus: pretestStatus.has(String(row._id))
                                 ? teachRunLabel(pretestStatus.get(String(row._id)))
                                 : turtleArtworkRunLabel(row.runStatus),
@@ -638,46 +663,58 @@ class DtojRecordHandler extends DtojDataHandler {
                 });
             }
             const problemRows = rows.filter((row) => !row.lessonSubmission);
-            const scratchAcPairMap = new Map<string, { uid: number; pid: number }>();
+            const scratchReviewPairMap = new Map<string, { uid: number; pid: number }>();
             for (const row of problemRows) {
-                if (row.status !== 'approved') continue;
+                if (row.status !== 'approved' && row.status !== 'partial') continue;
                 const pdoc = visibleWorks.get(row.pid);
                 if (!pdoc || pdoc.hidden || row.uid === pdoc.owner) continue;
                 const key = `${row.uid}:${row.pid}`;
-                if (!scratchAcPairMap.has(key)) scratchAcPairMap.set(key, { uid: row.uid, pid: row.pid });
+                if (!scratchReviewPairMap.has(key)) scratchReviewPairMap.set(key, { uid: row.uid, pid: row.pid });
             }
-            const [users, firstScratchApproved] = await Promise.all([
+            const [users, histScratch] = await Promise.all([
                 UserModel.getList(domainId, [...new Set(problemRows.map((row) => row.uid))]),
-                scratchAcPairMap.size
-                    ? problemSubmissions.aggregate<{
-                        _id: { uid: number; pid: number };
-                        firstId: ObjectId;
-                    }>([
-                        { $match: { domainId, status: 'approved', $or: [...scratchAcPairMap.values()] } },
-                        { $group: { _id: { uid: '$uid', pid: '$pid' }, firstId: { $min: '$_id' } } },
-                    ]).toArray()
+                scratchReviewPairMap.size
+                    ? problemSubmissions.find({
+                        domainId,
+                        status: { $in: ['approved', 'partial'] },
+                        $or: [...scratchReviewPairMap.values()],
+                    }).project<{ _id: ObjectId; uid: number; pid: number; status: string }>({
+                        _id: 1, uid: 1, pid: 1, status: 1,
+                    }).sort({ _id: 1 }).toArray()
                     : Promise.resolve([]),
             ]);
-            const firstScratchByPair = new Map(firstScratchApproved.map((item) => [
-                `${item._id.uid}:${item._id.pid}`,
-                item.firstId.toHexString(),
-            ]));
+            const scratchBadgeBySid = new Map<string, RecordRpBadgeInfo>();
+            const bestScratchByPair = new Map<string, number>();
+            for (const item of histScratch) {
+                const pdoc = visibleWorks.get(item.pid);
+                if (!pdoc || pdoc.hidden || item.uid === pdoc.owner) continue;
+                const curRaw = calcArtworkEntryRaw(pdoc, item.status === 'approved' ? 'approved' : 'partial');
+                const pairKey = `${item.uid}:${item.pid}`;
+                const prevRaw = bestScratchByPair.get(pairKey) || 0;
+                if (curRaw > prevRaw + 1e-9) {
+                    const badge = buildRecordRpBadge(pdoc, prevRaw, curRaw, 'artwork');
+                    if (badge) scratchBadgeBySid.set(item._id.toHexString(), badge);
+                    bestScratchByPair.set(pairKey, curRaw);
+                }
+            }
             const lessonRows = scratchSubmissionRows[Symbol.iterator]();
             const workRows = problemRows.map((row) => {
                 const pdoc = visibleWorks.get(row.pid);
-                const isFirstApproved = row.status === 'approved'
-                    && !!pdoc && !pdoc.hidden && row.uid !== pdoc.owner
-                    && firstScratchByPair.get(`${row.uid}:${row.pid}`) === row._id.toHexString();
-                const rawGain = isFirstApproved && pdoc ? roundRpChange(calcProblemEntryRaw(pdoc, 100)) : 0;
-                const rpGain = rawGain > 0 ? rawGain : null;
+                const rpBadge = scratchBadgeBySid.get(row._id.toHexString()) || null;
+                const rpGain = rpBadge ? rpBadge.gain : null;
                 return {
                     user: users[row.uid]?.uname || '—',
                     course: '—',
                     courseUrl: '',
                     lesson: pdoc?.title || 'Scratch作品题',
                     lessonUrl: this.url('problem_detail', { pid: row.pid }),
-                    status: row.status === 'approved' ? '老师已确认' : (row.status === 'revise' ? '需要修改' : '等待老师确认'),
+                    status: row.status === 'approved'
+                        ? '老师已确认'
+                        : row.status === 'partial'
+                            ? '基础达标·冲满贯'
+                            : (row.status === 'revise' ? '需要修改' : '等待老师确认'),
                     rpGain,
+                    rpBadge,
                     source: submissionSourceLabels.problem,
                     sourceUrl: this.url('problem_detail', { pid: row.pid }),
                     submittedAt: row.submittedAt,
@@ -811,6 +848,7 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             || this.user.own(pdoc)
             || canManageContext
         );
+        const canPartialArtwork = isChallengePartialEligibleProblem(pdoc as any);
         this.view('dtoj_turtle_artwork_record', {
             pdoc,
             submission: { ...submission, runStatus },
@@ -819,6 +857,9 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             contextType,
             contextTitle: context?.title || '',
             canReviewArtwork,
+            canPartialArtwork,
+            partialRpPreview: canPartialArtwork ? roundRpChange(calcArtworkEntryRaw(pdoc as any, 'partial')) : 0,
+            fullRpPreview: roundRpChange(calcArtworkEntryRaw(pdoc as any, 'approved')),
             reviewUrl: canReviewArtwork ? this.url('turtle_artwork_record', { pid: pdoc.docId, sid }) : '',
             returnUrl: this.url('record_main', {
                 query: {
@@ -884,7 +925,10 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             || this.user.hasPerm(PERM.PERM_EDIT_PROBLEM)
             || this.user.own(pdoc);
         if (!canReview) throw new ForbiddenError(PERM.PERM_EDIT_TRAINING);
-        if (outcome !== 'accepted' && outcome !== 'revise') throw new ValidationError('outcome');
+        const allowPartial = isChallengePartialEligibleProblem(pdoc as any);
+        if (outcome !== 'accepted' && outcome !== 'revise' && !(outcome === 'partial' && allowPartial)) {
+            throw new ValidationError('outcome');
+        }
         const text = feedback.trim();
         if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
             throw new ValidationError('feedback', null, `批改意见不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
@@ -892,9 +936,11 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
         if (outcome === 'revise' && !text) {
             throw new ValidationError('feedback', null, '要求修改时请填写修改意见。');
         }
-        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome, text);
+        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome as 'accepted' | 'partial' | 'revise', text);
         if (outcome === 'accepted') {
             await onPythonArtworkApproved(this, domainId, submission.uid, pdoc.docId, sid);
+        } else if (outcome === 'partial') {
+            await onPythonArtworkPartial(this, domainId, submission.uid, pdoc.docId, sid);
         } else if (submission.uid && submission.uid !== this.user._id) {
             try {
                 await MessageModel.send(

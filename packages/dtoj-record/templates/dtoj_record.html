@@ -23,6 +23,24 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
+  .dtoj-record-rp.is-partial {
+    padding: 1px 8px;
+    border: 1px solid #f5d08a;
+    border-radius: 999px;
+    background: #fffbeb;
+    color: #b45309;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .dtoj-record-rp.is-upgrade {
+    padding: 1px 8px;
+    border: 1px solid #99d5f4;
+    border-radius: 999px;
+    background: #eff8ff;
+    color: #0369a1;
+    font-size: 12px;
+    line-height: 1.5;
+  }
   .dtoj-record-note-badge {
     display: inline-flex;
     align-items: center;
@@ -111,6 +129,7 @@
     white-space: nowrap;
   }
   .dtoj-turtle-state.is-waiting { background: #fff5dd; color: #80600d; }
+  .dtoj-turtle-state.is-partial { background: #e0f2fe; color: #0369a1; }
   .dtoj-turtle-state.is-accepted, .dtoj-turtle-state.is-complete { background: #e7f4eb; color: #24633a; }
   .dtoj-turtle-state.is-revise, .dtoj-turtle-state.is-error { background: #fbeaea; color: #9b3030; }
   .dtoj-turtle-state.is-idle { background: #f1f3f6; color: #657184; }
@@ -257,7 +276,7 @@
               <tr>
                 <td>{{ row.user }}</td>
                 {% if not problemRecordList %}<td>{% if row.problemLink %}<a class="dtoj-record-title" href="{{ url('problem_detail', pid=row.problemLink) }}" title="{{ row.problem }}">{{ row.problem }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.problem }}">{{ row.problem }}</span>{% endif %}</td>{% endif %}
-                <td class="dtoj-record-status-cell"><span class="dtoj-turtle-state{% if row.outcome == '等待老师确认' %} is-waiting{% elif row.outcome == '老师已确认' %} is-accepted{% elif row.outcome == '需要修改' %} is-revise{% endif %}">{{ row.outcome }}</span>{% if row.rpGain %}<span class="dtoj-record-rp" title="首次确认本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}</td>
+                <td class="dtoj-record-status-cell"><span class="dtoj-turtle-state{% if row.outcome == '等待老师确认' %} is-waiting{% elif row.outcome == '老师已确认' %} is-accepted{% elif row.outcome == '基础达标·冲满贯' %} is-partial{% elif row.outcome == '需要修改' %} is-revise{% endif %}">{{ row.outcome }}</span>{% if row.rpBadge %}<span class="dtoj-record-rp{% if row.rpBadge.tone == 'partial' %} is-partial{% elif row.rpBadge.tone == 'upgrade' %} is-upgrade{% endif %}" title="{{ row.rpBadge.title }}">{{ row.rpBadge.text }}</span>{% elif row.rpGain %}<span class="dtoj-record-rp" title="首次确认本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}</td>
                 <td><span class="dtoj-turtle-state{% if row.runStatus == '尚未运行' %} is-idle{% elif row.runStatus == '绘图完成' or row.runStatus == '通过' %} is-complete{% elif row.runStatus == '运行失败' or row.runStatus == '运行超时' or row.runStatus == '未通过' %} is-error{% endif %}">{{ row.runStatus }}</span></td>
                 <td class="dtoj-record-source">{% if row.sourceUrl %}<a href="{{ row.sourceUrl }}">{{ row.source }}</a>{% else %}{{ row.source }}{% endif %}</td>
                 <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>
@@ -289,7 +308,7 @@
                 <td>{{ row.user }}</td>
                 <td>{% if row.courseUrl %}<a class="dtoj-record-title" href="{{ row.courseUrl }}" title="{{ row.course }}">{{ row.course }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.course }}">{{ row.course }}</span>{% endif %}</td>
                 <td>{% if row.lessonUrl %}<a class="dtoj-record-title" href="{{ row.lessonUrl }}" title="{{ row.lesson }}">{{ row.lesson }}</a>{% else %}<span class="dtoj-record-title" title="{{ row.lesson }}">{{ row.lesson }}</span>{% endif %}</td>
-                <td class="dtoj-record-status-cell"><span class="dtoj-turtle-state{% if row.status == '等待老师确认' %} is-waiting{% elif row.status == '老师已确认' %} is-accepted{% elif row.status == '需要修改' %} is-revise{% endif %}">{{ row.status }}</span>{% if row.rpGain %}<span class="dtoj-record-rp" title="首次确认本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}</td>
+                <td class="dtoj-record-status-cell"><span class="dtoj-turtle-state{% if row.status == '等待老师确认' %} is-waiting{% elif row.status == '老师已确认' %} is-accepted{% elif row.status == '基础达标·冲满贯' %} is-partial{% elif row.status == '需要修改' %} is-revise{% endif %}">{{ row.status }}</span>{% if row.rpBadge %}<span class="dtoj-record-rp{% if row.rpBadge.tone == 'partial' %} is-partial{% elif row.rpBadge.tone == 'upgrade' %} is-upgrade{% endif %}" title="{{ row.rpBadge.title }}">{{ row.rpBadge.text }}</span>{% elif row.rpGain %}<span class="dtoj-record-rp" title="首次确认本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}</td>
                 <td class="dtoj-record-source"><a href="{{ row.sourceUrl }}">{{ row.source }}</a></td>
                 <td>{{ datetimeSpan(row.submittedAt, false)|safe }}</td>
                 <td><div class="dtoj-scratch-record-actions">{% if row.codeUrl %}<a class="dtoj-turtle-record-link" href="{{ row.codeUrl }}">查看积木代码</a>{% endif %}{% if row.previewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.previewUrl }}" target="_blank" rel="noopener">看预览</a>{% endif %}{% if row.projectUrl %}<a class="dtoj-turtle-record-link" href="{{ row.projectUrl }}">下载 .sb3</a>{% endif %}{% if row.reviewUrl %}<a class="dtoj-turtle-record-link" href="{{ row.reviewUrl }}">批改作品</a>{% endif %}{% if not row.codeUrl and not row.previewUrl and not row.projectUrl %}<span class="dtoj-turtle-record-no-access">无查看权限</span>{% endif %}</div></td>
@@ -328,7 +347,7 @@
                     <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>
                     {% if row.progress is number %} {{ row.progress }}%{% endif %}
                   </span>
-                  {% if row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}
+                  {% if row.rpBadge %}<span class="dtoj-record-rp{% if row.rpBadge.tone == 'partial' %} is-partial{% elif row.rpBadge.tone == 'upgrade' %} is-upgrade{% endif %}" title="{{ row.rpBadge.title }}">{{ row.rpBadge.text }}</span>{% elif row.rpGain %}<span class="dtoj-record-rp" title="首次通过本题基础分 +{{ row.rpGain }}（实力 RP 按难度降序 0.98ⁱ 加权计入；商城月度活跃分按四车道独立累计）">+{{ row.rpGain }}</span>{% endif %}
                   {% if row.noteCount %}<a class="dtoj-record-note-badge" href="{{ url('record_detail', rid=row.id) }}#record-notes" title="查看 {{ row.noteCount }} 条老师批注">已批注{% if row.noteCount > 1 %} {{ row.noteCount }}{% endif %}</a>{% endif %}
                 </td>
                 <td class="dtoj-record-num-cell">{{ row.score }}</td>

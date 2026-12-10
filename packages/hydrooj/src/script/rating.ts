@@ -8,10 +8,12 @@ import { Context } from '../context';
 import { Tdoc, Udoc } from '../interface';
 import rating from '../lib/rating';
 import {
+    calcArtworkEntryRaw,
     calcCombinedProblemStrengthRp,
     calcProblemEntryRaw,
     calcProblemRpFromRaw,
     calcProblemStrengthRpFromEntries,
+    canStandardProblemScoreRp,
     getProblemWeight,
     isLowTierStrengthProblem,
     ProblemRpEntry,
@@ -52,14 +54,16 @@ export const RpTypes: Record<string, RpDef> = {
         async run(domainIds, udict, report) {
             const problems = await problem.getMulti('', {
                 domainId: { $in: domainIds },
-                nAccept: { $gt: 0 },
                 hidden: false,
+                $or: [
+                    { nAccept: { $gt: 0 } },
+                    { difficulty: { $gte: 3 } },
+                ],
             }).project<ProblemRpEntry & { domainId: string }>({
                 domainId: 1, docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1,
             }).toArray();
             if (problems.length) await report({ message: `Found ${problems.length} problems in ${domainIds[0]}` });
-            const standardScored = new Map<string, number>();
-            // 按 uid -> (domainId:docId -> {score, isLowTier}) 去重合并标准题与 Scratch 作品题，随后走轨道一分层衰减加权
+            // 按 uid -> (domainId:docId -> {score, isLowTier}) 去重合并标准题与作品题（满贯/基础达标取高），随后走轨道一分层衰减加权
             const userProblemScores = new Map<number, Map<string, ProblemStrengthEntry>>();
             const setUserProblemScore = (uid: number, key: string, entryRaw: number, isLowTier: boolean) => {
                 if (entryRaw <= 0) return;
@@ -72,6 +76,7 @@ export const RpTypes: Record<string, RpDef> = {
                 if (entryRaw > prev) pidMap.set(key, { score: entryRaw, isLowTier });
             };
             for (const pdoc of problems) {
+                if (!canStandardProblemScoreRp(pdoc)) continue;
                 const isLowTier = isLowTierStrengthProblem(pdoc);
                 const cursor = problem.getMultiStatus(
                     pdoc.domainId,
@@ -88,32 +93,43 @@ export const RpTypes: Record<string, RpDef> = {
                     const entryRaw = calcProblemEntryRaw(pdoc, effective);
                     const key = `${pdoc.domainId}:${pdoc.docId}`;
                     if (entryRaw > 0) setUserProblemScore(psdoc.uid, key, entryRaw, isLowTier);
-                    standardScored.set(`${pdoc.domainId}:${psdoc.uid}:${pdoc.docId}`, effective);
                 }
             }
-            // 合并 Scratch 作品题（status='approved'）与 Python 作品题（outcome='accepted'）审核通过记录（按 domainId + uid + pid 去重，不要求 nAccept > 0）
-            const [scratchApproved, pythonApproved] = await Promise.all([
+            // 合并 Scratch 作品题（status in approved/partial）与 Python 作品题（outcome in accepted/partial）审核记录（按 domainId + uid + pid 去重取高，不要求 nAccept > 0）
+            const [scratchReviewed, pythonReviewed] = await Promise.all([
                 db.collection(SCRATCH_PROBLEM_SUBMISSION_COLL).aggregate<{
                     _id: { domainId: string; uid: number; pid: number };
+                    tier: number;
                 }>([
-                    { $match: { domainId: { $in: domainIds }, status: 'approved' } },
-                    { $group: { _id: { domainId: '$domainId', uid: '$uid', pid: '$pid' } } },
+                    { $match: { domainId: { $in: domainIds }, status: { $in: ['approved', 'partial'] } } },
+                    { $group: {
+                        _id: { domainId: '$domainId', uid: '$uid', pid: '$pid' },
+                        tier: { $max: { $cond: [{ $eq: ['$status', 'approved'] }, 2, 1] } },
+                    } },
                 ]).toArray(),
                 db.collection(TURTLE_ARTWORK_COLL).aggregate<{
                     _id: { domainId: string; uid: number; pid: number };
+                    tier: number;
                 }>([
-                    { $match: { domainId: { $in: domainIds }, outcome: 'accepted' } },
-                    { $group: { _id: { domainId: '$domainId', uid: '$uid', pid: '$pid' } } },
+                    { $match: { domainId: { $in: domainIds }, outcome: { $in: ['accepted', 'partial'] } } },
+                    { $group: {
+                        _id: { domainId: '$domainId', uid: '$uid', pid: '$pid' },
+                        tier: { $max: { $cond: [{ $eq: ['$outcome', 'accepted'] }, 2, 1] } },
+                    } },
                 ]).toArray(),
             ]);
-            const artworkApprovedMap = new Map<string, { domainId: string; uid: number; pid: number }>();
-            for (const row of [...scratchApproved, ...pythonApproved]) {
+            const artworkTierMap = new Map<string, { domainId: string; uid: number; pid: number; tier: number }>();
+            for (const row of [...scratchReviewed, ...pythonReviewed]) {
                 const { domainId: did, uid, pid } = row._id;
-                artworkApprovedMap.set(`${did}:${uid}:${pid}`, { domainId: did, uid, pid });
+                const key = `${did}:${uid}:${pid}`;
+                const prev = artworkTierMap.get(key);
+                if (!prev || row.tier > prev.tier) {
+                    artworkTierMap.set(key, { domainId: did, uid, pid, tier: row.tier });
+                }
             }
-            const artworkApproved = [...artworkApprovedMap.values()];
-            if (artworkApproved.length) {
-                const artworkPids = [...new Set(artworkApproved.map((row) => Number(row.pid)).filter((pid) => Number.isSafeInteger(pid) && pid > 0))];
+            const artworkEntries = [...artworkTierMap.values()];
+            if (artworkEntries.length) {
+                const artworkPids = [...new Set(artworkEntries.map((row) => Number(row.pid)).filter((pid) => Number.isSafeInteger(pid) && pid > 0))];
                 const artworkPdocs = artworkPids.length
                     ? await problem.getMulti('', {
                         domainId: { $in: domainIds },
@@ -124,15 +140,13 @@ export const RpTypes: Record<string, RpDef> = {
                     }).toArray()
                     : [];
                 const artworkPmap = new Map(artworkPdocs.map((pdoc) => [`${pdoc.domainId}:${pdoc.docId}`, pdoc]));
-                for (const row of artworkApproved) {
-                    const { domainId: did, uid, pid } = row;
+                for (const row of artworkEntries) {
+                    const { domainId: did, uid, pid, tier } = row;
                     if (!Number.isSafeInteger(uid) || uid <= 1) continue;
                     const pdoc = artworkPmap.get(`${did}:${pid}`);
                     if (!pdoc || pdoc.owner === uid) continue;
-                    const prevScore = standardScored.get(`${did}:${uid}:${pid}`) || 0;
-                    if (prevScore >= 100) continue;
-                    const fullRaw = calcProblemEntryRaw(pdoc, 100);
-                    if (fullRaw > 0) setUserProblemScore(uid, `${did}:${pid}`, fullRaw, isLowTierStrengthProblem(pdoc));
+                    const artRaw = calcArtworkEntryRaw(pdoc, tier >= 2 ? 'approved' : 'partial');
+                    if (artRaw > 0) setUserProblemScore(uid, `${did}:${pid}`, artRaw, isLowTierStrengthProblem(pdoc));
                 }
             }
             for (const [uid, pidMap] of userProblemScores) {
@@ -293,7 +307,7 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
     if (!domainId || !Number.isSafeInteger(uid) || uid <= 1) return null;
     const udoc = await UserModel.getById(domainId, uid);
     if (!udoc?.hasPriv(PRIV.PRIV_USER_PROFILE)) return null;
-    const [psdocs, approvedScratchRaw, approvedPythonRaw] = await Promise.all([
+    const [psdocs, approvedScratchRaw, partialScratchRaw, approvedPythonRaw, partialPythonRaw] = await Promise.all([
         problem.getMultiStatus(domainId, {
             uid,
             rid: { $ne: null },
@@ -304,10 +318,20 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
             uid,
             status: 'approved',
         }),
+        db.collection(SCRATCH_PROBLEM_SUBMISSION_COLL).distinct('pid', {
+            domainId,
+            uid,
+            status: 'partial',
+        }),
         db.collection(TURTLE_ARTWORK_COLL).distinct('pid', {
             domainId,
             uid,
             outcome: 'accepted',
+        }),
+        db.collection(TURTLE_ARTWORK_COLL).distinct('pid', {
+            domainId,
+            uid,
+            outcome: 'partial',
         }),
     ]);
     const standardScores = new Map<number, number>();
@@ -320,7 +344,12 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
             .map((pid: any) => Number(pid))
             .filter((pid: number) => Number.isSafeInteger(pid) && pid > 0),
     );
-    const allPids = [...new Set<number>([...standardScores.keys(), ...approvedScratchPids])];
+    const partialArtworkPids = new Set<number>(
+        [...partialScratchRaw, ...partialPythonRaw]
+            .map((pid: any) => Number(pid))
+            .filter((pid: number) => Number.isSafeInteger(pid) && pid > 0 && !approvedScratchPids.has(pid)),
+    );
+    const allPids = [...new Set<number>([...standardScores.keys(), ...approvedScratchPids, ...partialArtworkPids])];
     let problemRp = 0;
     if (allPids.length) {
         const pdocs = await problem.getMulti('', {
@@ -331,7 +360,7 @@ export async function recalcUserProblemRp(domainId: string, uid: number): Promis
             docId: 1, pid: 1, title: 1, tag: 1, owner: 1, difficulty: 1, nSubmit: 1, nAccept: 1, hidden: 1, config: 1,
         }).toArray();
         const pmap = new Map<number, ProblemRpEntry>(pdocs.map((pdoc) => [pdoc.docId!, pdoc]));
-        problemRp = calcCombinedProblemStrengthRp(uid, standardScores, approvedScratchPids, pmap);
+        problemRp = calcCombinedProblemStrengthRp(uid, standardScores, approvedScratchPids, pmap, partialArtworkPids);
     }
     await syncUsersRpPart(domainId, 'problem', new Map([[uid, problemRp]]));
     return problemRp;

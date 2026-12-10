@@ -36,7 +36,10 @@
       <span class="dtoj-aw-state" role="status" data-artwork-ai-state></span>
     </div>
     <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding-top:2px;">
-      <button type="submit" name="outcome" value="approved" style="border:0;border-radius:8px;padding:7px 14px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">✓ 审核通过（计 RP+紫钻）</button>
+      <button type="submit" name="outcome" value="approved" style="border:0;border-radius:8px;padding:7px 14px;background:#16a34a;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">{% if canPartialArtwork %}✓ 满贯通过（+{{ fullRpPreview }} RP）{% else %}✓ 审核通过（计 RP+紫钻）{% endif %}</button>
+      {% if canPartialArtwork %}
+      <button type="submit" name="outcome" value="partial" style="border:0;border-radius:8px;padding:7px 14px;background:#0284c7;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">⚡ 基础达标·冲满贯（先得 +{{ partialRpPreview }} RP）</button>
+      {% endif %}
       <button type="submit" name="outcome" value="revise" style="border:0;border-radius:8px;padding:7px 14px;background:#d97706;color:#fff;font-size:13px;font-weight:700;cursor:pointer;">需要修改</button>
     </div>
   </form>

@@ -5,9 +5,11 @@ import {
 import rating from 'hydrooj/src/lib/rating';
 import {
     addProblemEntryToBuckets,
+    calcArtworkEntryRaw,
     calcEffectiveRawFromBuckets,
     calcProblemEntryRaw,
     calcProblemRpFromRaw,
+    canStandardProblemScoreRp,
     createEmptyRpBuckets,
     getLegacyProblemWeight,
     ProblemRpEntry,
@@ -176,30 +178,34 @@ async function computeProblemRpAtBounds(
         useBucketedRp
             ? db.collection('dtoj_scratch_problem_submission').aggregate<{
                 _id: { uid: number; pid: number };
-                hasEnd: number;
-                hasStart: number;
+                tierEnd: number;
+                tierStart: number;
             }>([
                 { $match: {
                     domainId,
-                    status: 'approved',
+                    status: { $in: ['approved', 'partial'] },
                     reviewedAt: { $lt: endDate },
                 } },
                 { $group: {
                     _id: { uid: '$uid', pid: '$pid' },
-                    hasEnd: { $max: 1 },
-                    hasStart: { $max: { $cond: [{ $lt: ['$reviewedAt', startDate] }, 1, 0] } },
+                    tierEnd: { $max: { $cond: [{ $eq: ['$status', 'approved'] }, 2, 1] } },
+                    tierStart: { $max: { $cond: [
+                        { $lt: ['$reviewedAt', startDate] },
+                        { $cond: [{ $eq: ['$status', 'approved'] }, 2, 1] },
+                        0,
+                    ] } },
                 } },
             ]).toArray()
             : Promise.resolve([]),
         useBucketedRp
             ? db.collection('dtoj_turtle_artwork').aggregate<{
                 _id: { uid: number; pid: number };
-                hasEnd: number;
-                hasStart: number;
+                tierEnd: number;
+                tierStart: number;
             }>([
                 { $match: {
                     domainId,
-                    outcome: 'accepted',
+                    outcome: { $in: ['accepted', 'partial'] },
                     $or: [
                         { reviewedAt: { $lt: endDate } },
                         { reviewedAt: { $exists: false }, updatedAt: { $lt: endDate } },
@@ -207,8 +213,12 @@ async function computeProblemRpAtBounds(
                 } },
                 { $group: {
                     _id: { uid: '$uid', pid: '$pid' },
-                    hasEnd: { $max: 1 },
-                    hasStart: { $max: { $cond: [{ $lt: [{ $ifNull: ['$reviewedAt', '$updatedAt'] }, startDate] }, 1, 0] } },
+                    tierEnd: { $max: { $cond: [{ $eq: ['$outcome', 'accepted'] }, 2, 1] } },
+                    tierStart: { $max: { $cond: [
+                        { $lt: [{ $ifNull: ['$reviewedAt', '$updatedAt'] }, startDate] },
+                        { $cond: [{ $eq: ['$outcome', 'accepted'] }, 2, 1] },
+                        0,
+                    ] } },
                 } },
             ]).toArray()
             : Promise.resolve([]),
@@ -234,43 +244,47 @@ async function computeProblemRpAtBounds(
         return { start, end };
     }
 
-    // 轨道二（月度活跃分）：每月 1 号从 0 起跑，仅对本月净新增题目按四车道满额线折算（不截全局 174.6），老生新生公平起跑
-    const pairScores = new Map<string, { uid: number; pid: number; effStart: number; effEnd: number }>();
-    const upsertPair = (uid: number, pid: number, effStart: number, effEnd: number) => {
+    // 轨道二（月度活跃分）：每月 1 号从 0 起跑，仅对本月净新增题目有效分按四车道满额线折算（不截全局 174.6），老生新生公平起跑
+    const pairRaws = new Map<string, { uid: number; pid: number; rawStart: number; rawEnd: number }>();
+    const upsertPairRaw = (uid: number, pid: number, rawStart: number, rawEnd: number) => {
         const key = `${uid}:${pid}`;
-        const existing = pairScores.get(key);
+        const existing = pairRaws.get(key);
         if (!existing) {
-            pairScores.set(key, { uid, pid, effStart, effEnd });
+            pairRaws.set(key, { uid, pid, rawStart, rawEnd });
         } else {
-            if (effStart > existing.effStart) existing.effStart = effStart;
-            if (effEnd > existing.effEnd) existing.effEnd = effEnd;
+            if (rawStart > existing.rawStart) existing.rawStart = rawStart;
+            if (rawEnd > existing.rawEnd) existing.rawEnd = rawEnd;
         }
     };
     for (const row of rows) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
-        if (!pdoc || pdoc.owner === uid || (pdoc.nAccept || 0) <= 0) continue;
-        upsertPair(
+        if (!pdoc || pdoc.owner === uid || !canStandardProblemScoreRp(pdoc)) continue;
+        upsertPairRaw(
             uid,
             row._id.pid,
-            row.scoreStart > 0 ? Math.min(row.scoreStart, 100) : 0,
-            row.scoreEnd > 0 ? Math.min(row.scoreEnd, 100) : 0,
+            row.scoreStart > 0 ? calcProblemEntryRaw(pdoc, Math.min(row.scoreStart, 100)) : 0,
+            row.scoreEnd > 0 ? calcProblemEntryRaw(pdoc, Math.min(row.scoreEnd, 100)) : 0,
         );
     }
     for (const row of [...scratchRows, ...pythonArtworkRows]) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid) continue;
-        upsertPair(uid, row._id.pid, row.hasStart > 0 ? 100 : 0, row.hasEnd > 0 ? 100 : 0);
+        const rawStart = row.tierStart >= 2
+            ? calcArtworkEntryRaw(pdoc, 'approved')
+            : (row.tierStart === 1 ? calcArtworkEntryRaw(pdoc, 'partial') : 0);
+        const rawEnd = row.tierEnd >= 2
+            ? calcArtworkEntryRaw(pdoc, 'approved')
+            : (row.tierEnd === 1 ? calcArtworkEntryRaw(pdoc, 'partial') : 0);
+        if (rawStart > 0 || rawEnd > 0) upsertPairRaw(uid, row._id.pid, rawStart, rawEnd);
     }
 
     const monthBuckets = new Map<number, RpBucketTotals>();
-    for (const item of pairScores.values()) {
+    for (const item of pairRaws.values()) {
         const pdoc = pmap.get(item.pid);
         if (!pdoc) continue;
-        const rawStart = item.effStart > 0 ? calcProblemEntryRaw(pdoc, item.effStart) : 0;
-        const rawEnd = item.effEnd > 0 ? calcProblemEntryRaw(pdoc, item.effEnd) : 0;
-        const deltaRaw = rawEnd - rawStart;
+        const deltaRaw = item.rawEnd - item.rawStart;
         if (deltaRaw <= 0) continue;
         let b = monthBuckets.get(item.uid);
         if (!b) {

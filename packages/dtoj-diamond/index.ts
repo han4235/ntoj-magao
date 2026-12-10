@@ -55,6 +55,7 @@ import { registerDiamondSeasonJob } from './season';
 import {
     adjustUserDiamonds,
     awardFirstAcDiamond,
+    awardPartialChallengeDiamond,
     claimCardDexReward,
     claimMonthlyMilestone,
     computeCardDexRewards,
@@ -1732,10 +1733,13 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_diamond_manage_voucher_template', '/diamond/manage/voucher-template', DtojDiamondManageVoucherTemplateHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_diamond_manage_voucher_fulfill', '/diamond/manage/voucher-fulfill', DtojDiamondManageVoucherFulfillHandler, PRIV.PRIV_USER_PROFILE);
 
-    // 监听评测完成事件：编程题 AC & 客观题满分触发首次 AC 掉钻
+    // 监听评测完成事件：编程题 AC / 客观题满分触发首次 AC 掉钻；d3+ 编程题首次达 >=50 分触发挑战破冰紫钻
     ctx.on('record/judge', async (rdoc, _updated, pdoc, callback: any) => {
         try {
-            if (!rdoc || rdoc.status !== STATUS.STATUS_ACCEPTED) return;
+            if (!rdoc) return;
+            const isAccepted = rdoc.status === STATUS.STATUS_ACCEPTED;
+            const score = Number(rdoc.score) || 0;
+            if (!isAccepted && score < 50) return;
             if (callback?.meta?.rejudge) return;
             if (
                 isPretestOrGenerateContest(rdoc.contest)
@@ -1753,15 +1757,27 @@ export async function apply(ctx: Context) {
                 ? 'scratch'
                 : (objInfo.isObjective ? 'objective' : 'code');
 
-            await awardFirstAcDiamond({
-                domainId: rdoc.domainId,
-                uid: rdoc.uid,
-                pid: rdoc.pid,
-                source,
-                rid: rdoc._id,
-                pdoc: problemDoc,
-                questionCount: objInfo.isObjective ? objInfo.questionCount : undefined,
-            });
+            if (isAccepted) {
+                await awardFirstAcDiamond({
+                    domainId: rdoc.domainId,
+                    uid: rdoc.uid,
+                    pid: rdoc.pid,
+                    source,
+                    rid: rdoc._id,
+                    pdoc: problemDoc,
+                    questionCount: objInfo.isObjective ? objInfo.questionCount : undefined,
+                });
+            } else if (!objInfo.isObjective && score >= 50) {
+                await awardPartialChallengeDiamond({
+                    domainId: rdoc.domainId,
+                    uid: rdoc.uid,
+                    pid: rdoc.pid,
+                    source,
+                    rid: rdoc._id,
+                    pdoc: problemDoc,
+                    score,
+                });
+            }
         } catch (err) {
             logger.error('record/judge diamond drop failed: %o', err);
         }

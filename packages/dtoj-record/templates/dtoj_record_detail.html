@@ -332,7 +332,10 @@
             <span class="dtoj-dm-drop-banner__ico" aria-hidden="true">{{ diamondSvgIcon | safe }}</span>
             <div class="dtoj-dm-drop-banner__body">
               <div class="dtoj-dm-drop-banner__title">
-                <span>首次 AC 紫钻掉落 +{{ diamondDrop.amount }} 钻</span>
+                <span>{% if diamondDrop.isPartialChallenge %}高阶题挑战破冰掉落 +{{ diamondDrop.amount }} 钻{% else %}首次 AC 紫钻掉落 +{{ diamondDrop.amount }} 钻{% endif %}</span>
+                {% if diamondDrop.isPartialChallenge %}
+                <span class="dtoj-dm-drop-banner__pill">挑战破冰 · AC 再补尾款</span>
+                {% else %}
                 {% if diamondDrop.bonusEvent %}
                 <span class="dtoj-dm-drop-banner__pill is-event">🔥 {{ diamondDrop.bonusEvent.title }}（×{{ diamondDrop.bonusEvent.dropMultiplier }}）</span>
                 {% endif %}
@@ -341,9 +344,12 @@
                 {% elif not diamondDrop.bonusEvent %}
                 <span class="dtoj-dm-drop-banner__pill">首通奖励</span>
                 {% endif %}
+                {% endif %}
               </div>
               {% if diamondDrop.promotedTo %}
               <p class="dtoj-dm-drop-banner__promo">🎉 恭喜晋级「{{ diamondDrop.promotedTo.tierName }}」！晋级礼盒 +{{ diamondDrop.promotedTo.bonus }} 紫钻 · {{ diamondDrop.promotedTo.unlockLabel }}</p>
+              {% elif diamondDrop.isPartialChallenge %}
+              <p class="dtoj-dm-drop-banner__sub">已入账破冰紫钻 +{{ diamondDrop.amount }} · 段位分 +{{ diamondDrop.seasonPointsDelta }}，继续优化攻克 100 分 AC 可解锁剩余首通紫钻与满贯 RP！</p>
               {% elif diamondDrop.bonusEvent and diamondDrop.seasonPointsDelta is defined and diamondDrop.seasonPointsDelta != diamondDrop.amount %}
               <p class="dtoj-dm-drop-banner__sub">紫钻 +{{ diamondDrop.amount }} · 本月段位分 +{{ diamondDrop.seasonPointsDelta }}（活动仅翻倍紫钻，段位分按日常速度稳定增长）</p>
               {% else %}
@@ -752,21 +758,28 @@
     var titleRow = document.createElement('div');
     titleRow.className = 'dtoj-dm-drop-banner__title';
     var titleSpan = document.createElement('span');
-    titleSpan.textContent = '首次 AC 紫钻掉落 +' + String(drop.amount || 0) + ' 钻';
+    titleSpan.textContent = (drop.isPartialChallenge ? '高阶题挑战破冰掉落 +' : '首次 AC 紫钻掉落 +') + String(drop.amount || 0) + ' 钻';
     titleRow.appendChild(titleSpan);
-    if (drop.bonusEvent && drop.bonusEvent.title) {
-      var evPill = document.createElement('span');
-      evPill.className = 'dtoj-dm-drop-banner__pill is-event';
-      evPill.textContent = '🔥 ' + drop.bonusEvent.title + '（×' + String(drop.bonusEvent.dropMultiplier || 2) + '）';
-      titleRow.appendChild(evPill);
-    }
-    if (drop.isCrit || !drop.bonusEvent) {
-      var pill = document.createElement('span');
-      pill.className = 'dtoj-dm-drop-banner__pill' + (drop.isCrit ? ' is-crit' : '');
-      pill.textContent = drop.isCrit
-        ? ('💥 ' + (drop.bonusEvent ? '节日超级暴击' : '双倍幸运暴击') + '（' + String(drop.baseAmount || 0) + ' × 2）')
-        : '首通奖励';
-      titleRow.appendChild(pill);
+    if (drop.isPartialChallenge) {
+      var pPill = document.createElement('span');
+      pPill.className = 'dtoj-dm-drop-banner__pill';
+      pPill.textContent = '挑战破冰 · AC 再补尾款';
+      titleRow.appendChild(pPill);
+    } else {
+      if (drop.bonusEvent && drop.bonusEvent.title) {
+        var evPill = document.createElement('span');
+        evPill.className = 'dtoj-dm-drop-banner__pill is-event';
+        evPill.textContent = '🔥 ' + drop.bonusEvent.title + '（×' + String(drop.bonusEvent.dropMultiplier || 2) + '）';
+        titleRow.appendChild(evPill);
+      }
+      if (drop.isCrit || !drop.bonusEvent) {
+        var pill = document.createElement('span');
+        pill.className = 'dtoj-dm-drop-banner__pill' + (drop.isCrit ? ' is-crit' : '');
+        pill.textContent = drop.isCrit
+          ? ('💥 ' + (drop.bonusEvent ? '节日超级暴击' : '双倍幸运暴击') + '（' + String(drop.baseAmount || 0) + ' × 2）')
+          : '首通奖励';
+        titleRow.appendChild(pill);
+      }
     }
     body.appendChild(titleRow);
 
@@ -823,9 +836,11 @@
     brand.className = 'dtoj-dm-drop-toast__brand';
     brand.innerHTML = diamondSvgHtml;
     var brandText = document.createElement('span');
-    brandText.textContent = drop.bonusEvent
-      ? (drop.isCrit ? ('🔥 ' + drop.bonusEvent.title + ' · 超级暴击！') : ('🔥 ' + drop.bonusEvent.title + '掉落！'))
-      : (drop.isCrit ? '紫钻双倍暴击掉落！' : '首次 AC 紫钻掉落！');
+    brandText.textContent = drop.isPartialChallenge
+      ? '⚡ 高阶题挑战破冰！'
+      : (drop.bonusEvent
+        ? (drop.isCrit ? ('🔥 ' + drop.bonusEvent.title + ' · 超级暴击！') : ('🔥 ' + drop.bonusEvent.title + '掉落！'))
+        : (drop.isCrit ? '紫钻双倍暴击掉落！' : '首次 AC 紫钻掉落！'));
     brand.appendChild(brandText);
     head.appendChild(brand);
 
@@ -932,6 +947,8 @@
     if (currentStatus === acceptedStatus && previousStatus !== acceptedStatus) {
       showAcCelebration();
       pollDiamondDropForRecord([180, 500, 1000, 1800]);
+    } else if (isOwnRecord && currentStatus && currentStatus !== previousStatus && currentStatus !== '0' && currentStatus !== '20' && currentStatus !== '21' && currentStatus !== '22') {
+      pollDiamondDropForRecord([260, 850]);
     }
     previousStatus = currentStatus;
   }

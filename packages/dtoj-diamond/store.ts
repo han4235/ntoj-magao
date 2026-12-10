@@ -12,6 +12,11 @@ import {
     UserModel,
 } from 'hydrooj';
 import { defaultTeacherDomainRole } from 'hydrooj/src/model/user';
+import {
+    CHALLENGE_PARTIAL_MIN_SCORE,
+    isChallengePartialEligibleProblem,
+    resolveProblemDifficultyNum,
+} from 'hydrooj/src/lib/rpMath';
 import { canManageGroups, manageableGroups, managesAllGroups } from 'dtoj-ui';
 import {
     BANNER_CATEGORIES,
@@ -91,6 +96,7 @@ const logger = new Logger('dtoj-diamond-store');
 export const DIAMOND_ACCOUNT_COLL = 'dtoj_diamond_account';
 export const DIAMOND_LEDGER_COLL = 'dtoj_diamond_ledger';
 export const DIAMOND_FIRST_AC_COLL = 'dtoj_diamond_first_ac';
+export const DIAMOND_PARTIAL_CHALLENGE_COLL = 'dtoj_diamond_partial_challenge';
 export const DIAMOND_INVENTORY_COLL = 'dtoj_diamond_inventory';
 export const DIAMOND_VOUCHERS_COLL = 'dtoj_diamond_vouchers';
 export const DIAMOND_GAME_SESSIONS_COLL = 'dtoj_diamond_game_sessions';
@@ -105,6 +111,7 @@ const DIAMOND_STAFF_PERMISSIONS = PERM.PERM_EDIT_DOMAIN
 
 export type DiamondLedgerKind =
     | 'first_ac'
+    | 'partial_challenge'
     | 'promote_bonus'
     | 'milestone'
     | 'season_settle'
@@ -332,11 +339,28 @@ export interface DiamondCardAssetDoc {
     updatedAt: Date;
 }
 
+export interface DiamondPartialChallengeDoc {
+    _id: ObjectId;
+    domainId: string;
+    uid: number;
+    pid: number;
+    source: DiamondProblemSource;
+    rid?: string;
+    problemTitle: string;
+    difficulty: number;
+    amount: number;
+    seasonPointsDelta: number;
+    promotedTo?: FirstAcPromotionInfo | null;
+    seasonKey: string;
+    createdAt: Date;
+}
+
 declare module 'hydrooj' {
     interface Collections {
         dtoj_diamond_account: DiamondAccountDoc;
         dtoj_diamond_ledger: DiamondLedgerDoc;
         dtoj_diamond_first_ac: DiamondFirstAcDoc;
+        dtoj_diamond_partial_challenge: DiamondPartialChallengeDoc;
         dtoj_diamond_inventory: DiamondInventoryDoc;
         dtoj_diamond_vouchers: DiamondUserVoucherDoc;
         dtoj_diamond_game_sessions: DiamondGameSessionDoc;
@@ -358,6 +382,8 @@ export async function ensureDiamondIndexes(): Promise<void> {
             db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, uid: 1, pid: 1 }, { unique: true }),
             db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
             db.collection(DIAMOND_FIRST_AC_COLL).createIndex({ domainId: 1, rid: 1 }),
+            db.collection(DIAMOND_PARTIAL_CHALLENGE_COLL).createIndex({ domainId: 1, uid: 1, pid: 1 }, { unique: true }),
+            db.collection(DIAMOND_PARTIAL_CHALLENGE_COLL).createIndex({ domainId: 1, rid: 1 }),
             db.collection(DIAMOND_INVENTORY_COLL).createIndex({ domainId: 1, uid: 1, kind: 1 }),
             db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, uid: 1, createdAt: -1 }),
             db.collection(DIAMOND_VOUCHERS_COLL).createIndex({ domainId: 1, status: 1, createdAt: -1 }),
@@ -1009,7 +1035,17 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         questionCount: input.questionCount,
     });
     const rolled = rollFirstAcDrop(band, effective);
-    const seasonPointsDelta = computeFirstAcSeasonPoints(rolled, band, config, effective);
+    const rawSeasonPointsDelta = computeFirstAcSeasonPoints(rolled, band, config, effective);
+    const prePartial = await db.collection(DIAMOND_PARTIAL_CHALLENGE_COLL).findOne(
+        { domainId, uid, pid },
+        { projection: { amount: 1, seasonPointsDelta: 1 } },
+    );
+    const deductedAmount = prePartial && Number(prePartial.amount) > 0 ? Number(prePartial.amount) : 0;
+    const deductedSeasonPoints = prePartial && Number(prePartial.seasonPointsDelta) > 0 ? Number(prePartial.seasonPointsDelta) : 0;
+    const netAmount = deductedAmount > 0 ? Math.max(2, rolled.amount - deductedAmount) : rolled.amount;
+    const seasonPointsDelta = deductedSeasonPoints > 0
+        ? Math.max(2, rawSeasonPointsDelta - deductedSeasonPoints)
+        : rawSeasonPointsDelta;
     const ridHex = input.rid ? String(input.rid) : undefined;
     const problemTitle = String(input.pdoc?.title || `题目 #${pid}`).slice(0, 100);
 
@@ -1024,7 +1060,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         band: rolled.band,
         baseAmount: rolled.baseAmount,
         isCrit: rolled.isCrit,
-        amount: rolled.amount,
+        amount: netAmount,
         seasonPointsDelta,
         bonusEvent: effective.bonusEvent,
         promotedTo: null,
@@ -1045,9 +1081,9 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
         { _id: account._id },
         {
             $inc: {
-                balance: rolled.amount,
+                balance: netAmount,
                 seasonPoints: seasonPointsDelta,
-                lifetimeEarned: rolled.amount,
+                lifetimeEarned: netAmount,
             },
             $set: { updatedAt: now },
         },
@@ -1056,9 +1092,9 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
 
     const afterDrop = updatedAcc || {
         ...account,
-        balance: account.balance + rolled.amount,
+        balance: account.balance + netAmount,
         seasonPoints: account.seasonPoints + seasonPointsDelta,
-        lifetimeEarned: account.lifetimeEarned + rolled.amount,
+        lifetimeEarned: account.lifetimeEarned + netAmount,
     };
     const prevPoints = Math.max(0, afterDrop.seasonPoints - seasonPointsDelta);
     const newPoints = afterDrop.seasonPoints;
@@ -1070,17 +1106,18 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
     const critSuffix = rolled.isCrit
         ? (effective.bonusEvent ? '（节日超级暴击！）' : '（双倍暴击！）')
         : '';
+    const partialDeductSuffix = deductedAmount > 0 ? ` · 已扣减破冰预支 ${deductedAmount} 钻` : '';
     await appendLedger({
         domainId,
         uid,
         kind: 'first_ac',
-        deltaBalance: rolled.amount,
+        deltaBalance: netAmount,
         deltaSeasonPoints: seasonPointsDelta,
         balanceAfter: afterDrop.balance,
         seasonPointsAfter: newPoints,
         seasonKey,
         title: `${sourceLabel} · ${problemTitle}${eventSuffix}${critSuffix}`,
-        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}${effective.bonusEvent ? ` · 活动 ×${band === 'basic' ? effective.bonusEvent.basicDropMultiplier : effective.bonusEvent.dropMultiplier}` : ''}${seasonPointsDelta !== rolled.amount ? ` · 段位分 +${seasonPointsDelta}` : ''}`,
+        detail: `基础 +${rolled.baseAmount}${rolled.isCrit ? ' × 2 暴击' : ''}${effective.bonusEvent ? ` · 活动 ×${band === 'basic' ? effective.bonusEvent.basicDropMultiplier : effective.bonusEvent.dropMultiplier}` : ''}${partialDeductSuffix}${seasonPointsDelta !== netAmount ? ` · 段位分 +${seasonPointsDelta}` : ''}`,
         refId: ridHex || `p:${pid}`,
         meta: {
             pid,
@@ -1088,6 +1125,7 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
             band: rolled.band,
             baseAmount: rolled.baseAmount,
             isCrit: rolled.isCrit,
+            deductedAmount,
             seasonPointsDelta,
             ...(effective.bonusEvent ? { bonusEvent: effective.bonusEvent } : {}),
         },
@@ -1172,9 +1210,248 @@ export async function awardFirstAcDiamond(input: AwardFirstAcInput): Promise<Fir
             band: rolled.band,
             baseAmount: rolled.baseAmount,
             isCrit: rolled.isCrit,
-            amount: rolled.amount,
+            amount: netAmount,
             seasonPointsDelta,
             bonusEvent: effective.bonusEvent,
+            balanceAfter: finalBalance,
+            seasonPointsAfter: newPoints,
+            tier: tierSnap,
+            promotedTo,
+            totalBonus,
+            createdAt: now,
+        },
+    };
+}
+
+export interface AwardPartialChallengeInput {
+    domainId: string;
+    uid: number;
+    pid: number;
+    source: DiamondProblemSource;
+    rid?: string | ObjectId;
+    pdoc?: any;
+    score?: number;
+    isArtwork?: boolean;
+    now?: Date;
+    skipStaffCheck?: boolean;
+}
+
+export interface PartialChallengeDropResult {
+    awarded: boolean;
+    reason?: string;
+    drop?: {
+        domainId: string;
+        uid: number;
+        pid: number;
+        rid?: string;
+        source: DiamondProblemSource;
+        difficulty: number;
+        amount: number;
+        seasonPointsDelta: number;
+        balanceAfter: number;
+        seasonPointsAfter: number;
+        tier: TierSnapshot;
+        promotedTo: FirstAcPromotionInfo | null;
+        totalBonus: number;
+        createdAt: Date;
+    };
+}
+
+/**
+ * 中高阶题（d3+）挑战破冰紫钻掉落：
+ * - 自动评测题首次达到 >=50 分（未 AC）或人工审核作品题首次获评「基础达标」时触发；
+ * - d3/d4 发 3 紫钻 + 4 段位分，d5+ 发 6 紫钻 + 8 段位分；
+ * - 唯一索引 (domainId, uid, pid) 原子防重，后续 AC/满贯时在 awardFirstAcDiamond 中自动扣减预支，零通胀。
+ */
+export async function awardPartialChallengeDiamond(
+    input: AwardPartialChallengeInput,
+): Promise<PartialChallengeDropResult> {
+    await ensureDiamondIndexes();
+    const { domainId, uid, pid, source } = input;
+    if (!domainId || !Number.isInteger(uid) || uid <= 1 || !Number.isInteger(pid) || pid <= 0) {
+        return { awarded: false, reason: 'invalid_params' };
+    }
+    if (!input.pdoc || input.pdoc.owner === uid) {
+        return { awarded: false, reason: 'problem_owner' };
+    }
+    if (!isChallengePartialEligibleProblem(input.pdoc)) {
+        return { awarded: false, reason: 'not_eligible_difficulty' };
+    }
+    if (!input.isArtwork) {
+        const sc = Number(input.score) || 0;
+        if (sc < CHALLENGE_PARTIAL_MIN_SCORE || sc >= 100) {
+            return { awarded: false, reason: 'score_out_of_range' };
+        }
+    }
+    const config = await loadDiamondConfig(domainId);
+    if (!config.enabled) {
+        return { awarded: false, reason: 'disabled' };
+    }
+    if (!input.skipStaffCheck) {
+        const isStaff = await isDiamondStaffUid(domainId, uid);
+        if (isStaff) return { awarded: false, reason: 'staff_excluded' };
+    }
+    const existingFirstAc = await db.collection(DIAMOND_FIRST_AC_COLL).findOne(
+        { domainId, uid, pid },
+        { projection: { _id: 1 } },
+    );
+    if (existingFirstAc) {
+        return { awarded: false, reason: 'already_first_ac' };
+    }
+
+    const now = input.now || new Date();
+    const difficulty = resolveProblemDifficultyNum(input.pdoc);
+    const amount = difficulty >= 5 ? 6 : 3;
+    const seasonPointsDelta = difficulty >= 5 ? 8 : 4;
+    const account = await getOrCreateAccount(domainId, uid, now);
+    const seasonKey = account.seasonKey;
+    const ridHex = input.rid ? String(input.rid) : undefined;
+    const problemTitle = String(input.pdoc?.title || `题目 #${pid}`).slice(0, 100);
+
+    const partialDoc: DiamondPartialChallengeDoc = {
+        _id: new ObjectId(),
+        domainId,
+        uid,
+        pid,
+        source,
+        ...(ridHex ? { rid: ridHex } : {}),
+        problemTitle,
+        difficulty,
+        amount,
+        seasonPointsDelta,
+        promotedTo: null,
+        seasonKey,
+        createdAt: now,
+    };
+
+    try {
+        await db.collection(DIAMOND_PARTIAL_CHALLENGE_COLL).insertOne(partialDoc);
+    } catch (err: any) {
+        if (err?.code === 11000) {
+            return { awarded: false, reason: 'already_awarded' };
+        }
+        throw err;
+    }
+
+    const updatedAcc = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+        { _id: account._id },
+        {
+            $inc: {
+                balance: amount,
+                seasonPoints: seasonPointsDelta,
+                lifetimeEarned: amount,
+            },
+            $set: { updatedAt: now },
+        },
+        { returnDocument: 'after' },
+    );
+    const afterDrop = updatedAcc || {
+        ...account,
+        balance: account.balance + amount,
+        seasonPoints: account.seasonPoints + seasonPointsDelta,
+        lifetimeEarned: account.lifetimeEarned + amount,
+    };
+    const prevPoints = Math.max(0, afterDrop.seasonPoints - seasonPointsDelta);
+    const newPoints = afterDrop.seasonPoints;
+    const tierSnap = getTierByPoints(newPoints);
+
+    const label = input.isArtwork
+        ? (source === 'scratch' ? 'Scratch 作品基础达标' : 'Python 作品基础达标')
+        : '高阶题挑战破冰';
+    await appendLedger({
+        domainId,
+        uid,
+        kind: 'partial_challenge',
+        deltaBalance: amount,
+        deltaSeasonPoints: seasonPointsDelta,
+        balanceAfter: afterDrop.balance,
+        seasonPointsAfter: newPoints,
+        seasonKey,
+        title: `${label} · ${problemTitle}`,
+        detail: `挑战破冰 +${amount} 紫钻 · 段位分 +${seasonPointsDelta}（AC/满贯后补齐剩余掉落）`,
+        refId: ridHex || `partial:${pid}`,
+        meta: {
+            pid,
+            source,
+            difficulty,
+            score: input.score,
+            isArtwork: Boolean(input.isArtwork),
+            seasonPointsDelta,
+        },
+        createdAt: now,
+    });
+
+    const crossed = getCrossedTierPromotions(prevPoints, newPoints, afterDrop.promotedTiers || []);
+    let totalBonus = 0;
+    let promotedTo: FirstAcPromotionInfo | null = null;
+    let finalBalance = afterDrop.balance;
+    const addPromotedIds: DiamondTierId[] = [];
+    for (const t of crossed) {
+        totalBonus += t.promoteBonus;
+        addPromotedIds.push(t.id);
+        promotedTo = {
+            tierId: t.id,
+            tierName: t.name,
+            bonus: totalBonus,
+            unlockLabel: t.unlockLabel,
+        };
+    }
+    const needHighestUpdate = tierSnap.order > (afterDrop.highestTierOrder || 0);
+    const needKingMark = tierSnap.tierId === 'king' && !(afterDrop.kingMarks || []).includes(seasonKey);
+    if (totalBonus > 0 || needHighestUpdate || needKingMark) {
+        const setFields: Record<string, unknown> = { updatedAt: now };
+        if (needHighestUpdate) {
+            setFields.highestTierId = tierSnap.tierId;
+            setFields.highestTierOrder = tierSnap.order;
+        }
+        const updateOps: Record<string, unknown> = { $set: setFields };
+        if (totalBonus > 0) {
+            updateOps.$inc = { balance: totalBonus, lifetimeEarned: totalBonus };
+        }
+        const addToSet: Record<string, unknown> = {};
+        if (addPromotedIds.length) addToSet.promotedTiers = { $each: addPromotedIds };
+        if (needKingMark) addToSet.kingMarks = seasonKey;
+        if (Object.keys(addToSet).length) updateOps.$addToSet = addToSet;
+        const afterPromo = await db.collection(DIAMOND_ACCOUNT_COLL).findOneAndUpdate(
+            { _id: account._id },
+            updateOps as any,
+            { returnDocument: 'after' },
+        );
+        if (afterPromo) finalBalance = afterPromo.balance;
+        if (totalBonus > 0 && promotedTo) {
+            await appendLedger({
+                domainId,
+                uid,
+                kind: 'promote_bonus',
+                deltaBalance: totalBonus,
+                deltaSeasonPoints: 0,
+                balanceAfter: finalBalance,
+                seasonPointsAfter: newPoints,
+                seasonKey,
+                title: `晋级「${promotedTo.tierName}」礼盒`,
+                detail: `${promotedTo.unlockLabel}，礼盒 +${totalBonus} 紫钻`,
+                refId: `${seasonKey}:${promotedTo.tierId}`,
+                meta: { crossedTiers: addPromotedIds },
+                createdAt: now,
+            });
+            await db.collection(DIAMOND_PARTIAL_CHALLENGE_COLL).updateOne(
+                { _id: partialDoc._id },
+                { $set: { promotedTo } },
+            );
+        }
+    }
+
+    return {
+        awarded: true,
+        drop: {
+            domainId,
+            uid,
+            pid,
+            rid: ridHex,
+            source,
+            difficulty,
+            amount,
+            seasonPointsDelta,
             balanceAfter: finalBalance,
             seasonPointsAfter: newPoints,
             tier: tierSnap,
@@ -1197,6 +1474,7 @@ export interface RecordDiamondDropView {
     seasonPointsDelta: number;
     bonusEvent: FirstAcBonusEventTag | null;
     promotedTo: FirstAcPromotionInfo | null;
+    isPartialChallenge?: boolean;
     createdAt: string;
 }
 
@@ -1211,20 +1489,38 @@ export async function getRecordDiamondDrop(
     const query: Record<string, unknown> = { domainId, rid: ridHex };
     if (typeof uid === 'number' && uid > 0) query.uid = uid;
     const doc = await db.collection(DIAMOND_FIRST_AC_COLL).findOne(query as any);
-    if (!doc) return null;
+    if (doc) {
+        return {
+            rid: doc.rid || ridHex,
+            pid: doc.pid,
+            uid: doc.uid,
+            source: doc.source,
+            band: doc.band,
+            baseAmount: doc.baseAmount,
+            isCrit: doc.isCrit,
+            amount: doc.amount,
+            seasonPointsDelta: typeof doc.seasonPointsDelta === 'number' ? doc.seasonPointsDelta : doc.amount,
+            bonusEvent: doc.bonusEvent || null,
+            promotedTo: doc.promotedTo || null,
+            createdAt: formatDateTimeCN(doc.createdAt),
+        };
+    }
+    const partialDoc = await db.collection(DIAMOND_PARTIAL_CHALLENGE_COLL).findOne(query as any);
+    if (!partialDoc) return null;
     return {
-        rid: doc.rid || ridHex,
-        pid: doc.pid,
-        uid: doc.uid,
-        source: doc.source,
-        band: doc.band,
-        baseAmount: doc.baseAmount,
-        isCrit: doc.isCrit,
-        amount: doc.amount,
-        seasonPointsDelta: typeof doc.seasonPointsDelta === 'number' ? doc.seasonPointsDelta : doc.amount,
-        bonusEvent: doc.bonusEvent || null,
-        promotedTo: doc.promotedTo || null,
-        createdAt: formatDateTimeCN(doc.createdAt),
+        rid: partialDoc.rid || ridHex,
+        pid: partialDoc.pid,
+        uid: partialDoc.uid,
+        source: partialDoc.source,
+        band: partialDoc.difficulty >= 5 ? 'advanced' : 'medium',
+        baseAmount: partialDoc.amount,
+        isCrit: false,
+        amount: partialDoc.amount,
+        seasonPointsDelta: partialDoc.seasonPointsDelta,
+        bonusEvent: null,
+        promotedTo: partialDoc.promotedTo || null,
+        isPartialChallenge: true,
+        createdAt: formatDateTimeCN(partialDoc.createdAt),
     };
 }
 

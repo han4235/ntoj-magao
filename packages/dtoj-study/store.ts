@@ -16,6 +16,10 @@ import {
 } from 'hydrooj';
 import { isPythonArtworkProblem, studentNotesForUsers } from 'dtoj-ui';
 import {
+    CHALLENGE_PARTIAL_MIN_SCORE,
+    isChallengePartialEligibleProblem,
+} from 'hydrooj/src/lib/rpMath';
+import {
     canManageGroups,
     HIDDEN_DOMAIN_USER_IDS,
     manageableGroups,
@@ -3285,15 +3289,46 @@ export async function getUserWeeklyStreakSummary(
     const lookbackStartDate = new Date(lookbackStartMs);
     const lookbackStartOid = ObjectId.createFromTime(Math.max(0, Math.floor((lookbackStartMs - 1000) / 1000)));
 
-    const [acRecords, mistakeDocs, claimedWeekKeys, diamondConfig] = await Promise.all([
+    const [acRecords, scratchActiveDocs, pythonActiveDocs, mistakeDocs, claimedWeekKeys, diamondConfig] = await Promise.all([
         RecordModel.coll
             .find({
                 domainId,
                 uid,
-                status: STATUS.STATUS_ACCEPTED,
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
                 _id: { $gte: lookbackStartOid },
+                $or: [
+                    { status: STATUS.STATUS_ACCEPTED },
+                    { score: { $gte: CHALLENGE_PARTIAL_MIN_SCORE } },
+                ],
             })
-            .project<{ _id: ObjectId; judgeAt?: Date }>({ _id: 1, judgeAt: 1 })
+            .project<{ _id: ObjectId; pid: number; status?: number; score?: number; judgeAt?: Date }>({
+                _id: 1, pid: 1, status: 1, score: 1, judgeAt: 1,
+            })
+            .toArray(),
+        db.collection('dtoj_scratch_problem_submission')
+            .find({
+                domainId,
+                uid,
+                status: { $in: ['approved', 'partial'] },
+                reviewedAt: { $gte: lookbackStartDate },
+            })
+            .project<{ pid: number; status: string; reviewedAt?: Date; updatedAt?: Date }>({
+                pid: 1, status: 1, reviewedAt: 1, updatedAt: 1,
+            })
+            .toArray(),
+        db.collection('dtoj_turtle_artwork')
+            .find({
+                domainId,
+                uid,
+                outcome: { $in: ['accepted', 'partial'] },
+                $or: [
+                    { reviewedAt: { $gte: lookbackStartDate } },
+                    { reviewedAt: { $exists: false }, updatedAt: { $gte: lookbackStartDate } },
+                ],
+            })
+            .project<{ pid: number; outcome: string; reviewedAt?: Date; updatedAt?: Date }>({
+                pid: 1, outcome: 1, reviewedAt: 1, updatedAt: 1,
+            })
             .toArray(),
         mistakeColl()
             .find({
@@ -3327,14 +3362,48 @@ export async function getUserWeeklyStreakSummary(
         loadDiamondConfig(domainId).catch(() => null),
     ]);
 
+    const partialCheckPids = new Set<number>();
+    for (const rec of acRecords) {
+        if (rec.status !== STATUS.STATUS_ACCEPTED && Number(rec.pid) > 0) partialCheckPids.add(Number(rec.pid));
+    }
+    for (const doc of scratchActiveDocs) {
+        if (doc.status === 'partial' && Number(doc.pid) > 0) partialCheckPids.add(Number(doc.pid));
+    }
+    for (const doc of pythonActiveDocs) {
+        if (doc.outcome === 'partial' && Number(doc.pid) > 0) partialCheckPids.add(Number(doc.pid));
+    }
+    const partialEligiblePids = new Set<number>();
+    if (partialCheckPids.size) {
+        const pdocs = await ProblemModel.getMulti(domainId, {
+            docId: { $in: [...partialCheckPids] },
+            hidden: false,
+        }).project({ docId: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1 }).toArray();
+        for (const pdoc of pdocs) {
+            if (isChallengePartialEligibleProblem(pdoc as any)) partialEligiblePids.add(pdoc.docId);
+        }
+    }
+
     const acTimestamps: number[] = [];
     for (const rec of acRecords) {
+        if (rec.status !== STATUS.STATUS_ACCEPTED && !partialEligiblePids.has(Number(rec.pid))) continue;
         const at = rec.judgeAt instanceof Date
             ? rec.judgeAt.getTime()
             : (rec._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN);
         if (Number.isFinite(at) && at >= lookbackStartMs) {
             acTimestamps.push(at);
         }
+    }
+    for (const doc of scratchActiveDocs) {
+        if (doc.status === 'partial' && !partialEligiblePids.has(Number(doc.pid))) continue;
+        const dt = doc.reviewedAt instanceof Date ? doc.reviewedAt : doc.updatedAt;
+        const at = dt instanceof Date ? dt.getTime() : NaN;
+        if (Number.isFinite(at) && at >= lookbackStartMs) acTimestamps.push(at);
+    }
+    for (const doc of pythonActiveDocs) {
+        if (doc.outcome === 'partial' && !partialEligiblePids.has(Number(doc.pid))) continue;
+        const dt = doc.reviewedAt instanceof Date ? doc.reviewedAt : doc.updatedAt;
+        const at = dt instanceof Date ? dt.getTime() : NaN;
+        if (Number.isFinite(at) && at >= lookbackStartMs) acTimestamps.push(at);
     }
 
     const mistakeFixEvents: MistakeFixEvent[] = [];
@@ -3551,7 +3620,7 @@ export async function getUserWeeklyQuestsSummary(
     };
 }
 
-/** 校验用户在指定 Asia/Shanghai 自然日内是否存在至少 1 条 AC 提交记录 */
+/** 校验用户在指定 Asia/Shanghai 自然日内是否存在至少 1 条有效刷题记录（AC、作品通过，或 d3+ 挑战达标） */
 export async function hasUserAcOnShanghaiDay(
     domainId: string,
     uid: number,
@@ -3560,25 +3629,72 @@ export async function hasUserAcOnShanghaiDay(
     if (!domainId || !Number.isInteger(uid) || uid <= 1) return false;
     const dayStartMs = startOfShanghaiDayMs(now);
     const dayEndMs = dayStartMs + DAY_MS;
+    const dayStartDate = new Date(dayStartMs);
+    const dayEndDate = new Date(dayEndMs);
     const startOid = ObjectId.createFromTime(Math.max(0, Math.floor((dayStartMs - 1000) / 1000)));
     const endOid = ObjectId.createFromTime(Math.max(0, Math.floor((dayEndMs + 1000) / 1000)));
-    const rows = await RecordModel.coll
-        .find({
-            domainId,
-            uid,
-            status: STATUS.STATUS_ACCEPTED,
-            _id: { $gte: startOid, $lt: endOid },
-        })
-        .project<{ _id: ObjectId; judgeAt?: Date }>({ _id: 1, judgeAt: 1 })
-        .limit(20)
-        .toArray();
+    const [rows, scratchRows, pythonRows] = await Promise.all([
+        RecordModel.coll
+            .find({
+                domainId,
+                uid,
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+                _id: { $gte: startOid, $lt: endOid },
+                $or: [
+                    { status: STATUS.STATUS_ACCEPTED },
+                    { score: { $gte: CHALLENGE_PARTIAL_MIN_SCORE } },
+                ],
+            })
+            .project<{ _id: ObjectId; pid: number; status?: number; score?: number; judgeAt?: Date }>({
+                _id: 1, pid: 1, status: 1, score: 1, judgeAt: 1,
+            })
+            .limit(40)
+            .toArray(),
+        db.collection('dtoj_scratch_problem_submission')
+            .find({
+                domainId,
+                uid,
+                status: { $in: ['approved', 'partial'] },
+                reviewedAt: { $gte: dayStartDate, $lt: dayEndDate },
+            })
+            .project<{ pid: number; status: string }>({ pid: 1, status: 1 })
+            .limit(20)
+            .toArray(),
+        db.collection('dtoj_turtle_artwork')
+            .find({
+                domainId,
+                uid,
+                outcome: { $in: ['accepted', 'partial'] },
+                $or: [
+                    { reviewedAt: { $gte: dayStartDate, $lt: dayEndDate } },
+                    { reviewedAt: { $exists: false }, updatedAt: { $gte: dayStartDate, $lt: dayEndDate } },
+                ],
+            })
+            .project<{ pid: number; outcome: string }>({ pid: 1, outcome: 1 })
+            .limit(20)
+            .toArray(),
+    ]);
+    const partialCandidatePids = new Set<number>();
     for (const rec of rows) {
         const at = rec.judgeAt instanceof Date
             ? rec.judgeAt.getTime()
             : (rec._id instanceof ObjectId ? rec._id.getTimestamp().getTime() : NaN);
-        if (Number.isFinite(at) && at >= dayStartMs && at < dayEndMs) {
-            return true;
-        }
+        if (!Number.isFinite(at) || at < dayStartMs || at >= dayEndMs) continue;
+        if (rec.status === STATUS.STATUS_ACCEPTED) return true;
+        if (Number(rec.pid) > 0) partialCandidatePids.add(Number(rec.pid));
     }
-    return false;
+    for (const doc of scratchRows) {
+        if (doc.status === 'approved') return true;
+        if (Number(doc.pid) > 0) partialCandidatePids.add(Number(doc.pid));
+    }
+    for (const doc of pythonRows) {
+        if (doc.outcome === 'accepted') return true;
+        if (Number(doc.pid) > 0) partialCandidatePids.add(Number(doc.pid));
+    }
+    if (!partialCandidatePids.size) return false;
+    const pdocs = await ProblemModel.getMulti(domainId, {
+        docId: { $in: [...partialCandidatePids] },
+        hidden: false,
+    }).project({ docId: 1, difficulty: 1, nSubmit: 1, nAccept: 1, config: 1 }).toArray();
+    return pdocs.some((pdoc) => isChallengePartialEligibleProblem(pdoc as any));
 }

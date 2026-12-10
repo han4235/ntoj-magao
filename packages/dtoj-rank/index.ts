@@ -4,8 +4,8 @@ import {
 } from 'hydrooj';
 import rating from 'hydrooj/src/lib/rating';
 import {
-    calcJoycodeStrengthRp, calcProblemEntryRaw, calcProblemStrengthRpFromEntries,
-    formatRpChange, isLowTierStrengthProblem, ProblemRpEntry, ProblemStrengthEntry, roundRpChange,
+    calcArtworkEntryRaw, calcJoycodeStrengthRp, calcProblemEntryRaw, calcProblemStrengthRpFromEntries,
+    canStandardProblemScoreRp, formatRpChange, isLowTierStrengthProblem, ProblemRpEntry, ProblemStrengthEntry, roundRpChange,
 } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, loadJoycodeBaselineMap, refreshJoycodeRpForDomain } from 'dtoj-ui';
 import { getUserDiamondBadgesBatch, type UserDiamondBadge } from '../dtoj-diamond/store';
@@ -153,28 +153,32 @@ async function computeHistoricalProblemRp(
         ]).toArray(),
         db.collection('dtoj_scratch_problem_submission').aggregate<{
             _id: { uid: number; pid: number };
-            has7: number;
-            has30: number;
+            tier7: number;
+            tier30: number;
         }>([
             { $match: {
                 domainId,
-                status: 'approved',
+                status: { $in: ['approved', 'partial'] },
                 reviewedAt: { $lt: cutoff7Date },
             } },
             { $group: {
                 _id: { uid: '$uid', pid: '$pid' },
-                has7: { $max: 1 },
-                has30: { $max: { $cond: [{ $lt: ['$reviewedAt', cutoff30Date] }, 1, 0] } },
+                tier7: { $max: { $cond: [{ $eq: ['$status', 'approved'] }, 2, 1] } },
+                tier30: { $max: { $cond: [
+                    { $lt: ['$reviewedAt', cutoff30Date] },
+                    { $cond: [{ $eq: ['$status', 'approved'] }, 2, 1] },
+                    0,
+                ] } },
             } },
         ]).toArray(),
         db.collection('dtoj_turtle_artwork').aggregate<{
             _id: { uid: number; pid: number };
-            has7: number;
-            has30: number;
+            tier7: number;
+            tier30: number;
         }>([
             { $match: {
                 domainId,
-                outcome: 'accepted',
+                outcome: { $in: ['accepted', 'partial'] },
                 $or: [
                     { reviewedAt: { $lt: cutoff7Date } },
                     { reviewedAt: { $exists: false }, updatedAt: { $lt: cutoff7Date } },
@@ -182,8 +186,12 @@ async function computeHistoricalProblemRp(
             } },
             { $group: {
                 _id: { uid: '$uid', pid: '$pid' },
-                has7: { $max: 1 },
-                has30: { $max: { $cond: [{ $lt: [{ $ifNull: ['$reviewedAt', '$updatedAt'] }, cutoff30Date] }, 1, 0] } },
+                tier7: { $max: { $cond: [{ $eq: ['$outcome', 'accepted'] }, 2, 1] } },
+                tier30: { $max: { $cond: [
+                    { $lt: [{ $ifNull: ['$reviewedAt', '$updatedAt'] }, cutoff30Date] },
+                    { $cond: [{ $eq: ['$outcome', 'accepted'] }, 2, 1] },
+                    0,
+                ] } },
             } },
         ]).toArray(),
         ProblemModel.getMultiStatus(domainId, {
@@ -221,7 +229,7 @@ async function computeHistoricalProblemRp(
     for (const row of rows) {
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
-        if (!pdoc || pdoc.owner === uid || (pdoc.nAccept || 0) <= 0) continue;
+        if (!pdoc || pdoc.owner === uid || !canStandardProblemScoreRp(pdoc)) continue;
         const key = `${uid}:${row._id.pid}`;
         const cap = currentStatusScore.get(key) || 0;
         if (cap <= 0) continue;
@@ -235,11 +243,15 @@ async function computeHistoricalProblemRp(
         const uid = row._id.uid;
         const pdoc = pmap.get(row._id.pid);
         if (!pdoc || pdoc.owner === uid) continue;
-        const fullRaw = calcProblemEntryRaw(pdoc, 100);
-        if (fullRaw <= 0) continue;
         const isLowTier = isLowTierStrengthProblem(pdoc);
-        if (row.has7 > 0) setHistScore(scores7, uid, row._id.pid, fullRaw, isLowTier);
-        if (row.has30 > 0) setHistScore(scores30, uid, row._id.pid, fullRaw, isLowTier);
+        if (row.tier7 > 0) {
+            const raw7 = calcArtworkEntryRaw(pdoc, row.tier7 >= 2 ? 'approved' : 'partial');
+            if (raw7 > 0) setHistScore(scores7, uid, row._id.pid, raw7, isLowTier);
+        }
+        if (row.tier30 > 0) {
+            const raw30 = calcArtworkEntryRaw(pdoc, row.tier30 >= 2 ? 'approved' : 'partial');
+            if (raw30 > 0) setHistScore(scores30, uid, row._id.pid, raw30, isLowTier);
+        }
     }
     for (const [uid, pidMap] of scores7) problem7.set(uid, calcProblemStrengthRpFromEntries(pidMap.values()));
     for (const [uid, pidMap] of scores30) problem30.set(uid, calcProblemStrengthRpFromEntries(pidMap.values()));

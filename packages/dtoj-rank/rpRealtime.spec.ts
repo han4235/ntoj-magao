@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
     applyLogSoftTail,
+    buildRecordRpBadge,
+    calcArtworkEntryRaw,
     calcCombinedProblemRaw,
     calcCombinedProblemRp,
     calcCombinedProblemStrengthRp,
@@ -12,9 +14,11 @@ import {
     calcProblemRpFromRaw,
     calcProblemStrengthRpFromEntries,
     calcProblemStrengthRpFromScores,
+    canStandardProblemScoreRp,
     formatRpChange,
     getObjectiveMaxRaw,
     getProblemWeight,
+    isChallengePartialEligibleProblem,
     isLowTierStrengthProblem,
     parseObjectiveQuestionCount,
     ProblemRpEntry,
@@ -484,5 +488,77 @@ describe('realtime RP helpers', () => {
         ]);
         assert.equal(sparse.podium.length, 1);
         assert.deepEqual(sparse.masters.map((m) => m.key), ['problem', 'lang_cpp']);
+    });
+
+    it('enforces strict AC on d1/d2, 50+ partial 0.6x scaling on d3+, 0.5x partial artwork, and GESP cap integrity', () => {
+        const d1: ProblemRpEntry = { docId: 501, owner: 1, difficulty: 1, tag: ['GESP一级'], nAccept: 10, hidden: false };
+        const d2: ProblemRpEntry = { docId: 502, owner: 1, difficulty: 2, tag: ['GESP二级'], nAccept: 10, hidden: false };
+        const d3: ProblemRpEntry = { docId: 503, owner: 1, difficulty: 3, nAccept: 0, hidden: false }; // 新题无人首 AC 也可计部分分
+        const d4Scratch: ProblemRpEntry = { docId: 504, owner: 1, difficulty: 4, pid: 'SCWORK01', tag: ['Scratch作品题'], nAccept: 0, hidden: false };
+
+        assert.equal(isChallengePartialEligibleProblem(d1), false);
+        assert.equal(isChallengePartialEligibleProblem(d2), false);
+        assert.equal(isChallengePartialEligibleProblem(d3), true);
+        assert.equal(isChallengePartialEligibleProblem(d4Scratch), true);
+        assert.equal(canStandardProblemScoreRp(d3), true);
+
+        // d1 / d2 必须 100 分 AC，未满分全部归 0
+        assert.equal(calcProblemEntryRaw(d1, 90), 0);
+        assert.ok(Math.abs(calcProblemEntryRaw(d1, 100) - 0.6) < 1e-12);
+        assert.equal(calcProblemEntryRaw(d2, 80), 0);
+        assert.equal(calcProblemEntryRaw(d2, 100), 2);
+
+        // d3+ <50 归 0；50~99 按 0.6 折算；100 全额释放
+        assert.equal(calcProblemEntryRaw(d3, 49), 0);
+        assert.ok(Math.abs(calcProblemEntryRaw(d3, 50) - 0.9) < 1e-12);
+        assert.ok(Math.abs(calcProblemEntryRaw(d3, 90) - 1.62) < 1e-12);
+        assert.equal(calcProblemEntryRaw(d3, 100), 3);
+
+        // 作品题：d1/d2 禁止 partial；d3+ partial 计 50%，approved 计 100%
+        assert.equal(calcArtworkEntryRaw(d1, 'partial'), 0);
+        assert.equal(calcArtworkEntryRaw(d2, 'partial'), 0);
+        assert.equal(calcArtworkEntryRaw(d4Scratch, 'partial'), 2);
+        assert.equal(calcArtworkEntryRaw(d4Scratch, 'approved'), 4);
+
+        // 合并计算：新 d3 题（nAccept=0）70 分 + d4 Scratch 基础达标（partial）均可实时入账
+        const pmap = new Map<number, ProblemRpEntry>([
+            [501, d1],
+            [502, d2],
+            [503, d3],
+            [504, d4Scratch],
+        ]);
+        const strength = calcCombinedProblemStrengthRp(
+            2,
+            new Map([[501, 80], [502, 90], [503, 70]]),
+            new Set(),
+            pmap,
+            new Set([504]),
+        );
+        // 仅 504 partial(2.0) 与 503 partial(1.26) 有效：2.0 + 1.26 * 0.98 = 3.2348
+        assert.ok(Math.abs(strength - (2.0 + 1.26 * 0.98)) < 1e-12);
+
+        // GESP 标尺防注水校验：哪怕刷 50 道 d3 全拿 80 分（不 AC），实力 RP 严格 < 50（绝对跨不过 GESP 4 级 100 RP）
+        const fiftyPartials = Array.from({ length: 50 }, () => ({ score: calcProblemEntryRaw(d3, 80), isLowTier: false }));
+        const partialCapRp = calcProblemStrengthRpFromEntries(fiftyPartials);
+        assert.ok(partialCapRp > 45 && partialCapRp < 47);
+
+        // 记录页阶梯徽标校验（挑战 -> 突破 -> AC 满贯，三段增量之和严格等于 3.0）
+        const b1 = buildRecordRpBadge(d3, 0, calcProblemEntryRaw(d3, 60), 'standard');
+        assert.equal(b1?.tone, 'partial');
+        assert.equal(b1?.text, '挑战 +1.1 · AC再 +1.9');
+        const b2 = buildRecordRpBadge(d3, calcProblemEntryRaw(d3, 60), calcProblemEntryRaw(d3, 90), 'standard');
+        assert.equal(b2?.tone, 'upgrade');
+        assert.equal(b2?.text, '突破 +0.5 · AC再 +1.4');
+        const b3 = buildRecordRpBadge(d3, calcProblemEntryRaw(d3, 90), calcProblemEntryRaw(d3, 100), 'standard');
+        assert.equal(b3?.tone, 'full');
+        assert.equal(b3?.text, 'AC 满贯 +1.4');
+
+        // 作品题三档徽标校验
+        const a1 = buildRecordRpBadge(d4Scratch, 0, calcArtworkEntryRaw(d4Scratch, 'partial'), 'artwork');
+        assert.equal(a1?.tone, 'partial');
+        assert.equal(a1?.text, '基础达标 +2 · 满贯再 +2');
+        const a2 = buildRecordRpBadge(d4Scratch, calcArtworkEntryRaw(d4Scratch, 'partial'), calcArtworkEntryRaw(d4Scratch, 'approved'), 'artwork');
+        assert.equal(a2?.tone, 'full');
+        assert.equal(a2?.text, '满贯 +2');
     });
 });

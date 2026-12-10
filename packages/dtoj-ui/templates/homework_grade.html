@@ -230,7 +230,10 @@
                   <select name="outcome" required>
                     <option value="" disabled{% if problem.artwork.outcome == 'pending' %} selected{% endif %}>选择审核结果</option>
                     <option value="revise"{% if problem.artwork.outcome == 'revise' %} selected{% endif %}>需要订正</option>
-                    <option value="accepted"{% if problem.artwork.outcome == 'accepted' %} selected{% endif %}>确认通过</option>
+                    {% if problem.canPartialArtwork %}
+                    <option value="partial"{% if problem.artwork.outcome == 'partial' %} selected{% endif %}>基础达标·冲满贯（先得 +{{ problem.partialRpPreview }} RP + 破冰钻）</option>
+                    {% endif %}
+                    <option value="accepted"{% if problem.artwork.outcome == 'accepted' %} selected{% endif %}>{% if problem.canPartialArtwork %}满贯确认（计 100% RP）{% else %}确认通过{% endif %}</option>
                   </select>
                 </label>
                 <label class="dtoj-hg-review-feedback">

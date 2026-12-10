@@ -1,7 +1,7 @@
 import { db, ObjectId } from 'hydrooj';
 
 export type TurtleArtworkContextType = 'homework' | 'training' | 'classroom' | 'problem';
-export type TurtleArtworkOutcome = 'pending' | 'accepted' | 'revise' | 'saved';
+export type TurtleArtworkOutcome = 'pending' | 'accepted' | 'partial' | 'revise' | 'saved';
 export type TurtleArtworkRunStatus = 'not_run' | 'completed' | 'failed' | 'timeout' | 'stopped';
 
 export function isPythonArtworkProblem(pdoc: { tag?: string[] } | null | undefined) {

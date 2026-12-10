@@ -1453,7 +1453,7 @@
     },
     coverage: {
       title: '考纲覆盖率怎么算？',
-      body: '<p>系统会统计考纲里每一章的通关状态：<strong>已通关</strong>算 1 分，<strong>快达标（巩固中）</strong>算 0.5 分，除以总章节数得到考纲覆盖率。</p><div class="sa-popover__formula">公式：(已通关章数 + 快达标章数 × 0.5) ÷ 总章数 × 100%</div>'
+      body: '<p>系统会先算出考纲里每一章的当前<strong>掌握度（0% ~ 100%）</strong>，再对所有章节取平均值，作为整体考纲覆盖率。</p><p>每做对一道考纲题或清掉一道错题，覆盖率都会平滑上涨。</p><div class="sa-popover__formula">公式：各章掌握度之和 ÷ 总章数（四舍五入）</div>'
     },
     hotspot: {
       title: '必考高频待补怎么算？',

@@ -1796,7 +1796,7 @@ export function computeSyllabusMatrix(options: {
 
     const totalChapters = chapters.length;
     const coveragePct = totalChapters > 0
-        ? Math.round(((solidCount + progressingCount * 0.5) / totalChapters) * 100)
+        ? Math.round(chapters.reduce((sum, ch) => sum + ch.masteryPct, 0) / totalChapters)
         : 0;
 
     return {

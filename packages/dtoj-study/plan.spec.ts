@@ -669,7 +669,15 @@ describe('computeSyllabusMatrix', () => {
         assert.equal(summary.progressingCount, 1);
         assert.equal(summary.weakCount, 1);
         assert.equal(summary.unstartedCount, 1);
-        assert.equal(summary.coveragePct, Math.round((1 + 0.5) / 4 * 100)); // 38
+        assert.equal(
+            summary.coveragePct,
+            Math.round(
+                (byKey['ch:solid'].masteryPct
+                    + byKey['ch:progressing'].masteryPct
+                    + byKey['ch:weak'].masteryPct
+                    + byKey['ch:unstarted'].masteryPct) / 4,
+            ),
+        ); // (100 + 50 + 0 + 0) / 4 = 38
         assert.equal(summary.hotspotGapCount, 2); // ch:weak + ch:unstarted
     });
 

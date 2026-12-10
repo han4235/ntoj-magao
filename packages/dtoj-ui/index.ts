@@ -42,7 +42,8 @@ import { applyJoycodeSso } from './joycodeSso';
 import { officialExamBadges } from '../dtoj-training/data';
 import { SCRATCH_PROJECT_MAX_BYTES, scratchArtworkBlocks, ScratchProjectValidationError } from '../dtoj-training/scratchProject';
 import { notifyArtworkSubmittedToTeachers, notifyGroupSubmission } from './groupActivity';
-import { awardFirstAcDiamond } from '../dtoj-diamond/store';
+import { awardFirstAcDiamond, awardPartialChallengeDiamond } from '../dtoj-diamond/store';
+import { calcArtworkEntryRaw, isChallengePartialEligibleProblem, roundRpChange } from 'hydrooj/src/lib/rpMath';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObjective';
 import {
@@ -53,7 +54,7 @@ import {
 export { suggestArtworkReview };
 export { notifyArtworkSubmittedToTeachers };
 export { getTurtleArtwork, listTurtleArtworksForProblem, listTurtleArtworksForRecordList, isPythonArtworkProblem, reviewTurtleArtwork };
-export { onPythonArtworkApproved };
+export { onPythonArtworkApproved, onPythonArtworkPartial };
 export {
     HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS, requestHomeworkAiFeedback, truncateUtf8,
 } from './homeworkGrading';
@@ -148,6 +149,14 @@ import {
     SUBJECT_TRACKS,
     type SubjectTrack,
 } from './subjectTracks';
+import {
+    getLatestTrackApplication,
+    isTrackRequiredPath,
+    listPendingTrackApplications,
+    markUserPendingApplicationsApproved,
+    resolveTrackApplication,
+    submitTrackApplication,
+} from './subjectTrackApplications';
 import {
     CreateStudentsResult, createStudents, initStudentPasswords, listStudents, setStudentNote,
     studentNotesForUsers,
@@ -1360,7 +1369,8 @@ class DtojClassroomLessonHandler extends DtojPageHandler {
                 title: availableProblem ? availableProblem.title : '题目当前不可见',
                 url: availableProblem ? this.url('problem_detail', { pid: availableProblem.pid || pid, query: { clid: id } }) : '',
                 ...badgeMeta,
-                statusText: work ? (work.outcome === 'accepted' ? '作品已通过' : work.outcome === 'revise' ? '需要订正' : '等待老师确认')
+                statusText: work
+                    ? (work.outcome === 'accepted' ? '作品已通过' : work.outcome === 'partial' ? '基础达标·冲满贯' : work.outcome === 'revise' ? '需要订正' : '等待老师确认')
                     : !status ? '未提交'
                     : isAccepted ? '已通过'
                         : isPending ? '评测中' : `最近状态 ${STATUS_SHORT_TEXTS[statusKey] || '已提交'}`,
@@ -1983,7 +1993,7 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
                     rid: latest?.rid || null,
                     recordUrl: latest?.recordUrl || '',
                     statusText: artwork
-                        ? ({ accepted: '作品已通过', revise: '需要订正', pending: '等待老师确认', saved: '已提交作品' })[artwork.outcome]
+                        ? ({ accepted: '作品已通过', partial: '基础达标·冲满贯', revise: '需要订正', pending: '等待老师确认', saved: '已提交作品' })[artwork.outcome]
                         : latest?.statusText || (statuses[pid] ? '有题目状态' : '未提交'),
                     hasProblemStatus: !!statuses[pid],
                     isAccepted: artwork ? artwork.outcome === 'accepted' : !!latest?.isAccepted,
@@ -1995,6 +2005,8 @@ class DtojClassroomGradeHandler extends DtojPageHandler {
                     codeTruncated: !!latest?.codeTruncated,
                     review: latest?.review || null,
                     isTurtleArtwork: false,
+                    canPartialArtwork: !!(pdict[pid] && isChallengePartialEligibleProblem(pdict[pid] as any)),
+                    partialRpPreview: pdict[pid] ? roundRpChange(calcArtworkEntryRaw(pdict[pid] as any, 'partial')) : 0,
                     artwork: artwork ? {
                         id: artwork._id, version: artwork.version, outcome: artwork.outcome, feedback: artwork.feedback,
                         runStatusText: ({ completed: '绘图完成', failed: '运行失败', timeout: '运行超时',
@@ -2070,13 +2082,18 @@ class DtojClassroomArtworkHandler extends DtojDataHandler {
     @param('outcome', Types.String)
     @param('feedback', Types.String, true)
     async post(domainId: string, id: ObjectId, sid: ObjectId, uid: number, pid: number, outcome: string, feedback = '') {
-        await this.getWork(domainId, id, sid, uid, pid);
-        if (outcome !== 'accepted' && outcome !== 'revise') throw new ValidationError('outcome');
+        const { pdoc } = await this.getWork(domainId, id, sid, uid, pid);
+        const allowPartial = isChallengePartialEligibleProblem(pdoc as any);
+        if (outcome !== 'accepted' && outcome !== 'revise' && !(outcome === 'partial' && allowPartial)) {
+            throw new ValidationError('outcome');
+        }
         const text = feedback.trim();
         if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS || (outcome === 'revise' && !text)) throw new ValidationError('feedback');
-        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome, text);
+        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome as 'accepted' | 'partial' | 'revise', text);
         if (outcome === 'accepted') {
             await onPythonArtworkApproved(this, domainId, uid, pid, sid);
+        } else if (outcome === 'partial') {
+            await onPythonArtworkPartial(this, domainId, uid, pid, sid);
         }
         this.response.redirect = this.url('dtoj_classroom_grade', { id, query: { uid }, anchor: `problem-${pid}` });
     }
@@ -2728,6 +2745,55 @@ async function onPythonArtworkApproved(
     }
 }
 
+async function onPythonArtworkPartial(
+    handler: Handler,
+    domainId: string,
+    uid: number,
+    pid: number,
+    sid: ObjectId,
+) {
+    if (!Number.isSafeInteger(uid) || uid <= 0 || !Number.isSafeInteger(pid) || pid <= 0) return;
+    try {
+        await handler.ctx.parallel('problem/rp-recalc' as any, domainId, uid);
+    } catch {
+        // RP 实时重算异常绝不阻塞原作品审核主流程
+    }
+    try {
+        const pdoc = await ProblemModel.get(domainId, pid);
+        if (!pdoc) return;
+        const partialRp = roundRpChange(calcArtworkEntryRaw(pdoc as any, 'partial'));
+        const diamondRes = await awardPartialChallengeDiamond({
+            domainId,
+            uid,
+            pid: pdoc.docId,
+            source: 'code',
+            rid: sid,
+            pdoc,
+            isArtwork: true,
+        });
+        const recordUrl = handler.url('turtle_artwork_record', { pid: pdoc.docId, sid });
+        const diamondText = diamondRes.awarded && diamondRes.drop
+            ? `，先获破冰奖励 +${diamondRes.drop.amount} 紫钻`
+            : '';
+        await MessageModel.send(
+            1,
+            uid,
+            JSON.stringify({
+                message: '你的 Python 作品「{0}」已获评「基础达标」{1}（先计 +{2} RP）！继续按老师建议完善细节、冲刺满贯即可再解锁剩余 RP 与首通紫钻！',
+                params: [
+                    String(pdoc.title || `P${pdoc.docId}`),
+                    diamondText,
+                    String(partialRp),
+                ],
+                url: recordUrl,
+            }),
+            MessageModel.FLAG_UNREAD | MessageModel.FLAG_I18N,
+        );
+    } catch {
+        // 破冰紫钻与站内消息通知异常绝不阻塞原作品审核主流程
+    }
+}
+
 class DtojHomeworkArtworkReviewHandler extends DtojDataHandler {
     @param('tid', Types.ObjectId)
     @param('sid', Types.ObjectId)
@@ -2740,16 +2806,22 @@ class DtojHomeworkArtworkReviewHandler extends DtojDataHandler {
         outcome: string, feedback = '',
     ) {
         const { tdoc, submission } = await homeworkArtworkForReview(this, domainId, tid, sid, uid, pid);
-        if (!['accepted', 'revise'].includes(outcome)) throw new ValidationError('outcome');
+        const pdoc = await ProblemModel.get(domainId, pid);
+        const allowPartial = !!(pdoc && isChallengePartialEligibleProblem(pdoc as any));
+        if (!['accepted', 'revise'].includes(outcome) && !(outcome === 'partial' && allowPartial)) {
+            throw new ValidationError('outcome');
+        }
         const text = feedback.trim();
         if (text.length > HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS) {
             throw new ValidationError('feedback', null, `批改意见不能超过 ${HOMEWORK_REVIEW_FEEDBACK_MAX_CHARS} 字。`);
         }
         if (outcome === 'revise' && !text) throw new ValidationError('feedback', null, '要求订正时请填写修改意见。');
         const changed = submission.outcome !== outcome || submission.feedback !== text;
-        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome as 'accepted' | 'revise', text);
+        await reviewTurtleArtwork(domainId, sid, this.user._id, outcome as 'accepted' | 'partial' | 'revise', text);
         if (outcome === 'accepted') {
             await onPythonArtworkApproved(this, domainId, uid, pid, sid);
+        } else if (outcome === 'partial') {
+            await onPythonArtworkPartial(this, domainId, uid, pid, sid);
         }
         if (changed) {
             await notifyHomeworkReviewed(tdoc, this.user._id, uid, `${this.url('homework_detail', { tid })}#problem-${pid}`);
@@ -2880,7 +2952,7 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                     rid: latest?.rid || null,
                     recordUrl: latest?.recordUrl || '',
                     statusText: artwork
-                        ? (artwork.outcome === 'accepted' ? '作品已通过' : (artwork.outcome === 'revise' ? '需要订正' : '等待老师确认'))
+                        ? (artwork.outcome === 'accepted' ? '作品已通过' : artwork.outcome === 'partial' ? '基础达标·冲满贯' : (artwork.outcome === 'revise' ? '需要订正' : '等待老师确认'))
                         : latest?.statusText || '未提交',
                     isAccepted: artwork ? artwork.outcome === 'accepted' : !!latest?.isAccepted,
                     isPending: artwork ? artwork.outcome === 'pending' : !!latest?.isPending,
@@ -2892,6 +2964,8 @@ class DtojHomeworkGradeHandler extends DtojPageHandler {
                         ? artwork.code.length > 12000 : !!latest?.codeTruncated),
                     review: review || null,
                     isTurtleArtwork,
+                    canPartialArtwork: !!(pdict[pid] && isChallengePartialEligibleProblem(pdict[pid] as any)),
+                    partialRpPreview: pdict[pid] ? roundRpChange(calcArtworkEntryRaw(pdict[pid] as any, 'partial')) : 0,
                     artwork: artwork ? {
                         id: artwork._id,
                         version: artwork.version,
@@ -4123,6 +4197,9 @@ class DtojDomainTracksHandler extends DtojDataHandler {
     async postSetOne(domainId: string, uid: number, tracks = '') {
         this.checkPerm(PERM.PERM_EDIT_DOMAIN);
         const saved = await setUserSubjectTracks(domainId, this.user, uid, tracks);
+        if (saved.length) {
+            await markUserPendingApplicationsApproved(domainId, [uid], this.user._id, saved);
+        }
         await OplogModel.log(this, 'dtoj.domain.setUserTracks', { domainId, uid, tracks: saved });
         this.response.type = 'application/json';
         this.response.body = { ok: true, tracks: saved };
@@ -4137,6 +4214,9 @@ class DtojDomainTracksHandler extends DtojDataHandler {
         const mode: 'replace' | 'add' | 'remove' = rawMode === 'add' || rawMode === 'remove' ? rawMode : 'replace';
         const tracks = normalizeSubjectTracks(body.tracks);
         const batchDone = await batchSetUserSubjectTracks(domainId, this.user, uids, tracks, mode);
+        if (mode !== 'remove' && tracks.length && uids.length) {
+            await markUserPendingApplicationsApproved(domainId, uids, this.user._id, tracks);
+        }
         await OplogModel.log(this, 'dtoj.domain.batchUserTracks', {
             domainId, uids, mode, tracks, updated: batchDone,
         });
@@ -4149,16 +4229,58 @@ class DtojDomainTracksHandler extends DtojDataHandler {
         });
     }
 
+    @param('appId', Types.ObjectId)
+    async postApproveApplication(domainId: string, appId: ObjectId) {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const body = (this.request.body || {}) as Record<string, any>;
+        const tracks = normalizeSubjectTracks(body.tracks);
+        if (!tracks.length) {
+            await this.renderTracksPage(domainId, { appFlash: '请至少勾选一个学科再同意开通。' });
+            return;
+        }
+        const app = await resolveTrackApplication(domainId, appId, 'approved', this.user._id, tracks);
+        if (!app) {
+            await this.renderTracksPage(domainId, { appFlash: '该申请记录不存在或已处理。' });
+            return;
+        }
+        const saved = await setUserSubjectTracks(domainId, this.user, app.uid, tracks);
+        await OplogModel.log(this, 'dtoj.domain.approveTrackApplication', {
+            domainId, appId: String(appId), uid: app.uid, tracks: saved,
+        });
+        await this.renderTracksPage(domainId, {
+            appFlash: `已为 ${app.uname}（UID ${app.uid}）开通学科：${saved.map((t) => SUBJECT_TRACK_LABELS[t]).join('、')}`,
+        });
+    }
+
+    @param('appId', Types.ObjectId)
+    @param('reviewNote', Types.String, true)
+    async postRejectApplication(domainId: string, appId: ObjectId, reviewNote = '') {
+        this.checkPerm(PERM.PERM_EDIT_DOMAIN);
+        const app = await resolveTrackApplication(domainId, appId, 'rejected', this.user._id, undefined, reviewNote);
+        if (!app) {
+            await this.renderTracksPage(domainId, { appFlash: '该申请记录不存在或已处理。' });
+            return;
+        }
+        await OplogModel.log(this, 'dtoj.domain.rejectTrackApplication', {
+            domainId, appId: String(appId), uid: app.uid,
+        });
+        await this.renderTracksPage(domainId, {
+            appFlash: `已暂缓 ${app.uname}（UID ${app.uid}）的学科开通申请。`,
+        });
+    }
+
     private async renderTracksPage(domainId: string, opts: {
         page?: number,
         role?: string,
         track?: string,
         q?: string,
         batchDone?: number,
+        appFlash?: string,
     }) {
-        const [domain, dudocs] = await Promise.all([
+        const [domain, dudocs, pendingApplicationsRaw] = await Promise.all([
             DomainModel.get(domainId),
             DomainModel.getMultiUserInDomain(domainId, { join: true }).toArray(),
+            listPendingTrackApplications(domainId),
         ]);
         const uids = dudocs.map((d) => d.uid).filter((uid) => !HIDDEN_DOMAIN_USER_IDS.has(uid));
         const udict = await UserModel.getList(domainId, uids);
@@ -4223,6 +4345,86 @@ class DtojDomainTracksHandler extends DtojDataHandler {
             upcount,
             ucount,
             batchDone: opts.batchDone,
+            appFlash: opts.appFlash || '',
+            pendingApplications: pendingApplicationsRaw.map((app) => ({
+                id: String(app._id),
+                uid: app.uid,
+                uname: app.uname,
+                realName: app.realName,
+                note: app.note,
+                requestedTracks: app.requestedTracks,
+                updatedAtText: moment(app.updatedAt).tz(this.user.timeZone || 'Asia/Shanghai').format('MM-DD HH:mm'),
+            })),
+        });
+    }
+}
+
+/** 未分配学科的新生引导与在线申请页：开通任意学科后自动跳转到学习中心。 */
+class DtojTrackPendingHandler extends DtojPageHandler {
+    noCheckPermView = true;
+
+    async get({ domainId }: { domainId: string }) {
+        const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
+        if (isSubjectTrackAdmin(this.user) || allowedTracks.length > 0) {
+            this.response.redirect = this.url('dtoj_study');
+            return;
+        }
+        await this.renderPending(domainId);
+    }
+
+    async post({ domainId }: { domainId: string }) {
+        const allowedTracks = await getAllowedSubjectTracks(domainId, this.user);
+        if (isSubjectTrackAdmin(this.user) || allowedTracks.length > 0) {
+            this.response.redirect = this.url('dtoj_study');
+            return;
+        }
+        const body = (this.request.body || {}) as Record<string, any>;
+        const requestedTracks = normalizeSubjectTracks(body.tracks);
+        if (!requestedTracks.length) {
+            await this.renderPending(domainId, {
+                errorMsg: '请至少勾选一个需要开通的学科。',
+                formRealName: String(body.realName || '').trim().slice(0, 40),
+                formNote: String(body.note || '').trim().slice(0, 200),
+                selectedTracks: [],
+            });
+            return;
+        }
+        const saved = await submitTrackApplication(domainId, this.user._id, this.user.uname, {
+            tracks: requestedTracks,
+            realName: body.realName,
+            note: body.note,
+        });
+        const trackNames = saved.requestedTracks.map((t) => SUBJECT_TRACK_LABELS[t]).join('、');
+        const extra = [saved.realName && `姓名:${saved.realName}`, saved.note && `备注:${saved.note}`]
+            .filter(Boolean)
+            .join(' / ');
+        try {
+            await notifyAdminsNewStudents(domainId, [{ uid: this.user._id, uname: this.user.uname }], {
+                source: `申请开通 ${trackNames}${extra ? `（${extra}）` : ''}`,
+            });
+        } catch {
+            // 通知失败不影响申请入库
+        }
+        this.response.redirect = this.url('dtoj_track_pending');
+    }
+
+    private async renderPending(domainId: string, override?: {
+        errorMsg?: string;
+        formRealName?: string;
+        formNote?: string;
+        selectedTracks?: SubjectTrack[];
+    }) {
+        const application = await getLatestTrackApplication(domainId, this.user._id);
+        const selectedTracks = override?.selectedTracks
+            ?? (application?.requestedTracks?.length ? application.requestedTracks : []);
+        this.view('dtoj_track_pending', {
+            user: this.user,
+            application,
+            applicationTrackLabels: (application?.requestedTracks || []).map((t) => SUBJECT_TRACK_LABELS[t]),
+            selectedTracks,
+            formRealName: override?.formRealName ?? application?.realName ?? '',
+            formNote: override?.formNote ?? application?.note ?? '',
+            errorMsg: override?.errorMsg || '',
         });
     }
 }
@@ -5032,6 +5234,37 @@ export async function apply(ctx: Context) {
         }
     });
 
+    // 已登录但尚未分配任何学科的普通学员，访问学习/题库/课程等页面时统一引导到「等待开通学科」页。
+    (ctx as any).server.addHandlerLayer('dtoj-zero-track-guard', async (c: any, next: () => Promise<void>) => {
+        const h = c.handler;
+        const user = h?.user;
+        if (
+            user
+            && user.hasPriv(PRIV.PRIV_USER_PROFILE)
+            && !isSubjectTrackAdmin(user)
+            && isTrackRequiredPath(c.request.path)
+        ) {
+            const domainId = String(h.args?.domainId || h.domain?._id || 'system');
+            const allowedTracks = await getAllowedSubjectTracks(domainId, user);
+            if (!allowedTracks.length) {
+                const target = h.url('dtoj_track_pending');
+                const accept = String(c.request.headers?.accept || '');
+                if (c.request.method !== 'GET' || (accept.includes('application/json') && !accept.includes('text/html'))) {
+                    c.status = 403;
+                    c.body = {
+                        error: 'NO_SUBJECT_TRACK',
+                        message: '当前账号尚未开通任何学科权限，请先提交申请或联系老师开通。',
+                        redirect: target,
+                    };
+                    return;
+                }
+                c.redirect(target);
+                return;
+            }
+        }
+        await next();
+    });
+
     const items = global.Hydro.ui.nodes.Nav as unknown[];
     items.splice(0, items.length);
     for (const [name, prefix, displayName] of nav) {
@@ -5238,6 +5471,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_domain_user', '/domain/student', DtojDomainUserHandler, PERM.PERM_MANAGE_STUDENT);
     ctx.Route('dtoj_student_tracks', '/dtoj/student-tracks', DtojStudentTracksHandler);
     ctx.Route('dtoj_domain_tracks', '/domain/tracks', DtojDomainTracksHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_track_pending', '/subject-track/pending', DtojTrackPendingHandler, PRIV.PRIV_USER_PROFILE);
     // 备注写入口允许教师或域管理员；Handler 内部仍会核验目标是当前域的学生。
     ctx.Route('dtoj_student_note', '/dtoj/student-note', DtojStudentNoteHandler);
 

@@ -1,210 +1,438 @@
 <style>
   /*
-   * 登录/注册这一组页面的样式（登录、注册、验证码设置、邮件已发送四张共用）。
-   *
-   * 版式是全屏左右分栏：左栏一块蓝灰渐变面板承担品牌与一句主张，右栏白底放表单。
-   * 左栏的渐变全部由多层 radial-gradient 叠出来，不引图片 —— 它要随窗口任意伸缩，
-   * 位图在超宽屏上会糊。
-   *
-   * 这些页面挂 layout/dtoj_auth.html，那个布局里已经没有顶栏页脚，所以这里可以
-   * 直接按 100vh 铺满；但**不要**在这里写 body/html 级选择器，error.html 也引了这份文件。
+   * 登录/注册这一组页面的样式（方案 D：全屏深空动态画布 + 居中浅色磨砂卡片）。
+   * 注意：error.html 也引用了此文件，切勿在此处编写 body/html 级全局选择器。
    */
   .dtoj-auth-page {
     --auth-ink: #0f172a;
     --auth-muted: #5b6472;
-    --auth-line: #e4e8ef;
+    --auth-line: #dce3ee;
     --auth-cta: #101828;
-    --auth-cta-hover: #1f2b3d;
-    --auth-brand: #1f4fa8;
-    color: var(--auth-ink);
-    background: #fff;
-  }
-  .dtoj-auth-page ::selection { background: #dbe4f3; color: var(--auth-ink); }
-
-  .dtoj-auth-shell {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    min-height: 100vh;
-  }
-
-  /* ---------- 左栏：渐变面板 ---------- */
-  .dtoj-auth-brand {
+    --auth-cta-hover: #1e293b;
+    --auth-brand: #1d4ed8;
     position: relative;
+    min-height: 100vh;
     display: flex;
     flex-direction: column;
-    gap: 40px;
-    padding: 52px 56px 48px;
-    color: #fff;
+    align-items: center;
+    justify-content: center;
+    padding: 36px 20px 28px;
+    box-sizing: border-box;
+    overflow: hidden;
+    color: var(--auth-ink);
     background:
-      /* 深度靠右下角的暗部做，不靠左上角的高光：左上是 logo 与主张所在，
-         高光一大，白字就压不住 4.5:1。这层只留一点点，做出受光的方向感。 */
-      radial-gradient(120% 95% at 10% 0%, rgba(168, 196, 232, 0.16), transparent 58%),
-      radial-gradient(90% 75% at 96% 102%, rgba(4, 9, 20, 0.72), transparent 64%),
-      radial-gradient(70% 60% at 0% 92%, rgba(96, 126, 168, 0.22), transparent 58%),
-      linear-gradient(152deg, #506384 0%, #3c4d67 42%, #26354a 76%, #172032 100%);
+      radial-gradient(90% 70% at 15% 10%, rgba(56, 189, 248, 0.16), transparent 60%),
+      radial-gradient(80% 70% at 88% 85%, rgba(99, 102, 241, 0.22), transparent 62%),
+      radial-gradient(60% 50% at 78% 14%, rgba(251, 191, 36, 0.10), transparent 55%),
+      linear-gradient(148deg, #070c18 0%, #0d1933 46%, #13254a 78%, #0a1122 100%);
   }
-  .dtoj-auth-logo { display: flex; align-items: center; gap: 12px; }
-  .dtoj-auth-logo img { height: 34px; width: auto; max-width: 168px; object-fit: contain; }
-  .dtoj-auth-logo span { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; color: #fff; }
+  .dtoj-auth-page ::selection { background: #dbeafe; color: var(--auth-ink); }
 
-  /* margin-block:auto 把主张块推到面板竖直中央，logo 顶在上沿 */
-  .dtoj-auth-hero { margin-block: auto; max-width: 30em; }
-  .dtoj-auth-hero h1 {
-    margin: 0 0 20px;
-    font-size: clamp(32px, 3.1vw, 44px);
-    font-weight: 700;
-    letter-spacing: -0.035em;
-    line-height: 1.18;
-    color: #fff;
+  /* ---------- 全屏深空动态背景层 ---------- */
+  .dtoj-auth-bg-layer {
+    position: fixed;
+    inset: 0;
+    z-index: 0;
+    pointer-events: none;
+    overflow: hidden;
   }
-  .dtoj-auth-hero p {
-    margin: 0 0 32px;
-    max-width: 26em;
-    font-size: 15px;
-    line-height: 1.8;
-    color: rgba(255, 255, 255, 0.86);
+  .dtoj-auth-orb {
+    position: absolute;
+    border-radius: 999px;
+    filter: blur(72px);
+    opacity: 0.52;
+    will-change: transform;
   }
-  .dtoj-auth-ghost {
+  .dtoj-auth-orb--1 {
+    width: 46vw;
+    max-width: 560px;
+    aspect-ratio: 1;
+    top: -14%;
+    left: -10%;
+    background: radial-gradient(circle, rgba(56, 189, 248, 0.44), rgba(37, 99, 235, 0.08) 68%, transparent 75%);
+    animation: dtojAuthFloatA 16s ease-in-out infinite alternate;
+  }
+  .dtoj-auth-orb--2 {
+    width: 44vw;
+    max-width: 540px;
+    aspect-ratio: 1;
+    right: -12%;
+    bottom: -16%;
+    background: radial-gradient(circle, rgba(99, 102, 241, 0.42), rgba(30, 64, 175, 0.10) 68%, transparent 76%);
+    animation: dtojAuthFloatB 19s ease-in-out infinite alternate;
+  }
+  .dtoj-auth-orb--3 {
+    width: 28vw;
+    max-width: 340px;
+    aspect-ratio: 1;
+    top: 12%;
+    right: 12%;
+    background: radial-gradient(circle, rgba(251, 191, 36, 0.24), transparent 70%);
+    animation: dtojAuthFloatC 14s ease-in-out infinite alternate;
+  }
+  .dtoj-auth-ribbon {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    opacity: 0.78;
+  }
+  .dtoj-auth-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+  }
+  .dtoj-auth-cubes {
+    position: absolute;
+    right: clamp(24px, 6vw, 88px);
+    bottom: clamp(24px, 6vh, 72px);
+    width: 170px;
+    height: 150px;
+  }
+  .dtoj-auth-cube {
+    position: absolute;
+    border-radius: 16px;
+    border: 1px solid rgba(191, 219, 254, 0.24);
+    background: linear-gradient(145deg, rgba(255, 255, 255, 0.14), rgba(148, 163, 184, 0.04));
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 18px 36px rgba(2, 6, 23, 0.34);
+  }
+  .dtoj-auth-cube--a {
+    width: 66px;
+    height: 66px;
+    right: 12px;
+    bottom: 14px;
+    transform: rotate(14deg);
+    animation: dtojAuthCubeA 11s ease-in-out infinite alternate;
+  }
+  .dtoj-auth-cube--b {
+    width: 46px;
+    height: 46px;
+    right: 92px;
+    bottom: 58px;
+    transform: rotate(-16deg);
+    animation: dtojAuthCubeB 9.5s ease-in-out infinite alternate;
+  }
+  .dtoj-auth-cube--c {
+    width: 30px;
+    height: 30px;
+    right: 48px;
+    bottom: 108px;
+    border-radius: 10px;
+    border-color: rgba(251, 191, 36, 0.35);
+    transform: rotate(24deg);
+    animation: dtojAuthCubeA 8s ease-in-out infinite alternate-reverse;
+  }
+  @keyframes dtojAuthFloatA {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    100% { transform: translate3d(34px, 26px, 0) scale(1.08); }
+  }
+  @keyframes dtojAuthFloatB {
+    0% { transform: translate3d(0, 0, 0) scale(1); }
+    100% { transform: translate3d(-32px, -24px, 0) scale(1.07); }
+  }
+  @keyframes dtojAuthFloatC {
+    0% { transform: translate3d(0, 0, 0) scale(0.96); }
+    100% { transform: translate3d(-22px, 22px, 0) scale(1.06); }
+  }
+  @keyframes dtojAuthCubeA {
+    0% { transform: translateY(0) rotate(14deg); }
+    100% { transform: translateY(-10px) rotate(19deg); }
+  }
+  @keyframes dtojAuthCubeB {
+    0% { transform: translateY(0) rotate(-16deg); }
+    100% { transform: translateY(8px) rotate(-11deg); }
+  }
+
+  /* ---------- 居中磨砂卡片 ---------- */
+  .dtoj-auth-card {
+    position: relative;
+    z-index: 2;
+    width: 100%;
+    max-width: 448px;
+    padding: 30px 32px 26px;
+    box-sizing: border-box;
+    border-radius: 24px;
+    background: rgba(255, 255, 255, 0.93);
+    backdrop-filter: blur(22px) saturate(140%);
+    -webkit-backdrop-filter: blur(22px) saturate(140%);
+    border: 1px solid rgba(255, 255, 255, 0.68);
+    box-shadow: 0 28px 72px rgba(2, 6, 23, 0.52), 0 4px 18px rgba(15, 23, 42, 0.16);
+  }
+  .dtoj-auth-card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  .dtoj-auth-logo {
     display: inline-flex;
     align-items: center;
-    height: 46px;
-    padding: 0 26px;
-    border-radius: 999px;
-    background: #fff;
-    color: #101828;
-    font-size: 15px;
-    font-weight: 700;
-    text-decoration: none;
-    transition: background 0.2s ease;
+    gap: 10px;
+    min-width: 0;
   }
-  .dtoj-auth-ghost:hover { background: rgba(255, 255, 255, 0.86); }
-  .dtoj-auth-ghost:focus-visible,
-  .dtoj-auth-tabs a:focus-visible,
-  .dtoj-auth-row a:focus-visible,
-  .dtoj-auth-bottom a:focus-visible,
-  .dtoj-auth-submit:focus-visible {
-    outline: none;
-    box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.35);
-  }
-  /* 深底上要反过来用浅色环，否则焦点看不出来 */
-  .dtoj-auth-brand :focus-visible { box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.7); }
-
-  /* ---------- 右栏：表单 ---------- */
-  /* 直接子元素统一收进 400px 一列并居中，省掉一层包裹 div */
-  .dtoj-auth-panel {
-    display: flex;
-    flex-direction: column;
+  .dtoj-auth-logo-mark {
+    display: inline-flex;
+    align-items: center;
     justify-content: center;
-    padding: 48px 32px;
-    background: #fff;
+    padding: 5px 9px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #0f1d3d 0%, #1d3566 100%);
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.18);
+    flex: 0 0 auto;
   }
-  .dtoj-auth-panel > * { width: 100%; max-width: 400px; margin-inline: auto; }
-  .dtoj-auth-panel-head { display: flex; justify-content: flex-end; margin-bottom: 12px; }
+  .dtoj-auth-logo img {
+    display: block;
+    height: 22px;
+    width: auto;
+    max-width: 112px;
+    object-fit: contain;
+  }
+  .dtoj-auth-logo span {
+    font-size: 16px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: var(--auth-ink);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
 
-  .dtoj-auth-tabs { display: flex; gap: 20px; font-size: 14px; font-weight: 600; }
+  .dtoj-auth-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 3px;
+    border-radius: 999px;
+    background: #eef2f7;
+    flex: 0 0 auto;
+  }
   .dtoj-auth-tabs a {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 30px;
+    padding: 0 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    font-weight: 600;
     color: var(--auth-muted);
     text-decoration: none;
-    padding-bottom: 6px;
-    border-bottom: 2px solid transparent;
+    transition: background 0.18s ease, color 0.18s ease, box-shadow 0.18s ease;
   }
   .dtoj-auth-tabs a:hover { color: var(--auth-ink); }
-  .dtoj-auth-tabs a.is-on { color: var(--auth-ink); border-bottom-color: var(--auth-cta); }
+  .dtoj-auth-tabs a.is-on {
+    background: #fff;
+    color: var(--auth-ink);
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.10);
+  }
 
-  .dtoj-auth-panel h2 {
-    margin: 4px 0 10px;
-    font-size: 32px;
+  .dtoj-auth-tracks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 0 0 18px;
+  }
+  .dtoj-auth-track-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
+    background: #f1f5f9;
+    color: #334155;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+  }
+  .dtoj-auth-track-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+  }
+  .dtoj-auth-track-dot--cpp { background: #2563eb; }
+  .dtoj-auth-track-dot--py { background: #0ea5e9; }
+  .dtoj-auth-track-dot--sc { background: #f59e0b; }
+
+  .dtoj-auth-card h1 {
+    margin: 0 0 6px;
+    font-size: 26px;
     font-weight: 700;
-    letter-spacing: -0.035em;
-    line-height: 1.2;
+    letter-spacing: -0.03em;
+    line-height: 1.24;
     color: var(--auth-ink);
   }
-  .dtoj-auth-sub { margin: 0 0 30px; font-size: 14px; line-height: 1.75; color: var(--auth-muted); }
-  .dtoj-auth-hint { margin: 10px 0 20px; font-size: 13px; line-height: 1.7; color: var(--auth-muted); }
-  .dtoj-auth-field + .dtoj-auth-hint { margin-top: 8px; }
+  .dtoj-auth-sub {
+    margin: 0 0 22px;
+    font-size: 14px;
+    line-height: 1.65;
+    color: var(--auth-muted);
+  }
+  .dtoj-auth-hint {
+    margin: 8px 0 16px;
+    font-size: 12.5px;
+    line-height: 1.6;
+    color: var(--auth-muted);
+  }
 
-  .dtoj-auth-field { display: block; margin-bottom: 16px; }
+  .dtoj-auth-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+    margin: 0 0 18px;
+    padding: 11px 13px;
+    border-radius: 12px;
+    background: #f0f6ff;
+    border: 1px solid #cfe0fc;
+    color: #1e3a8a;
+    font-size: 12.5px;
+    line-height: 1.6;
+  }
+  .dtoj-auth-notice strong { font-weight: 700; }
+
+  .dtoj-auth-field { display: block; margin-bottom: 14px; }
   .dtoj-auth-field > span {
     display: block;
-    margin-bottom: 8px;
+    margin-bottom: 6px;
     font-size: 13px;
     font-weight: 600;
     color: var(--auth-ink);
   }
-  /* 输入框做成胶囊形，和按钮同一档圆角，整页只有这一种形状 */
   .dtoj-auth-field input[type="text"],
   .dtoj-auth-field input[type="email"],
   .dtoj-auth-field input[type="password"] {
     width: 100%;
     box-sizing: border-box;
-    height: 52px;
-    padding: 0 22px;
+    height: 48px;
+    padding: 0 18px;
     border: 1px solid var(--auth-line);
-    border-radius: 999px;
-    background: #fff;
+    border-radius: 14px;
+    background: rgba(255, 255, 255, 0.96);
     font-size: 15px;
     color: var(--auth-ink);
     caret-color: var(--auth-cta);
-    transition: border-color 0.18s ease, box-shadow 0.18s ease;
+    transition: border-color 0.18s ease, box-shadow 0.18s ease, background 0.18s ease;
   }
   .dtoj-auth-field input:focus {
     outline: none;
-    border-color: var(--auth-cta);
-    box-shadow: 0 0 0 3px rgba(15, 23, 42, 0.08);
+    border-color: var(--auth-brand);
+    background: #fff;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
   }
-  .dtoj-auth-field input:disabled { color: var(--auth-muted); background: #f4f6fa; }
+  .dtoj-auth-field input:disabled {
+    color: var(--auth-muted);
+    background: #f1f5f9;
+  }
+
+  .dtoj-auth-pw-wrap { position: relative; display: block; }
+  .dtoj-auth-pw-wrap input { padding-right: 46px !important; }
+  .dtoj-auth-eye {
+    position: absolute;
+    top: 50%;
+    right: 6px;
+    transform: translateY(-50%);
+    width: 36px;
+    height: 36px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 10px;
+    background: transparent;
+    color: #64748b;
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s ease, color 0.15s ease;
+  }
+  .dtoj-auth-eye:hover { background: #f1f5f9; color: var(--auth-ink); }
+  .dtoj-auth-eye .eye-off { display: none; }
+  .dtoj-auth-eye.is-open .eye-on { display: none; }
+  .dtoj-auth-eye.is-open .eye-off { display: block; }
 
   .dtoj-auth-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     flex-wrap: wrap;
-    gap: 12px;
-    margin-bottom: 24px;
-    font-size: 14px;
+    gap: 8px 12px;
+    margin: 4px 0 20px;
+    font-size: 13.5px;
   }
-  .dtoj-auth-row label { display: flex; align-items: center; gap: 8px; min-height: 44px; color: var(--auth-ink); }
-  /* 主题没给复选框焦点态，键盘走到「记住我」会看不到自己在哪 */
-  .dtoj-auth-row input[type="checkbox"]:focus-visible { outline: 2px solid var(--auth-cta); outline-offset: 2px; }
-  .dtoj-auth-row a { color: var(--auth-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .dtoj-auth-row label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 36px;
+    color: var(--auth-ink);
+    cursor: pointer;
+  }
+  .dtoj-auth-row-tip {
+    font-size: 12px;
+    color: var(--auth-muted);
+    font-weight: 400;
+  }
+  .dtoj-auth-row input[type="checkbox"]:focus-visible,
+  .dtoj-auth-tabs a:focus-visible,
+  .dtoj-auth-row a:focus-visible,
+  .dtoj-auth-bottom a:focus-visible,
+  .dtoj-auth-submit:focus-visible,
+  .dtoj-auth-eye:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.28);
+  }
+  .dtoj-auth-row a {
+    color: var(--auth-brand);
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .dtoj-auth-row a:hover { text-decoration: underline; text-underline-offset: 3px; }
 
-  /* 主按钮：纯黑胶囊，和左栏的白色胶囊互为呼应。整页就这一个重色块 */
   .dtoj-auth-submit {
     width: 100%;
-    height: 52px;
+    height: 48px;
     border: none;
-    border-radius: 999px;
-    background: var(--auth-cta);
+    border-radius: 14px;
+    background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
     color: #fff;
     font-size: 15px;
     font-weight: 700;
     cursor: pointer;
-    transition: background 0.2s ease;
+    box-shadow: 0 10px 22px rgba(15, 23, 42, 0.20);
+    transition: transform 0.14s ease, box-shadow 0.18s ease, background 0.18s ease;
   }
-  .dtoj-auth-submit:hover { background: var(--auth-cta-hover); }
+  .dtoj-auth-submit:hover {
+    background: linear-gradient(135deg, #1e293b 0%, #0f172a 100%);
+    box-shadow: 0 12px 26px rgba(15, 23, 42, 0.26);
+    transform: translateY(-1px);
+  }
+  .dtoj-auth-submit:active { transform: translateY(0); }
 
   .dtoj-auth-oauth { margin-top: 12px; display: flex; flex-direction: column; gap: 10px; }
   .dtoj-auth-oauth a {
     display: flex;
     align-items: center;
     justify-content: center;
-    height: 52px;
-    border-radius: 999px;
+    height: 46px;
+    border-radius: 14px;
     border: 1px solid var(--auth-line);
     color: var(--auth-ink);
+    font-size: 14px;
     font-weight: 600;
     text-decoration: none;
     background: #fff;
-    transition: border-color 0.18s ease;
+    transition: border-color 0.18s ease, background 0.18s ease;
   }
-  .dtoj-auth-oauth a:hover { border-color: #c9d2e0; }
+  .dtoj-auth-oauth a:hover { border-color: #94a3b8; background: #f8fafc; }
 
   .dtoj-auth-steps {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 12px;
-    margin: 30px 0 0;
-    padding: 22px 0 0;
+    gap: 10px;
+    margin: 22px 0 0;
+    padding: 18px 0 0;
     border-top: 1px solid var(--auth-line);
     list-style: none;
   }
@@ -212,8 +440,8 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    gap: 8px;
-    font-size: 13px;
+    gap: 6px;
+    font-size: 12.5px;
     font-weight: 600;
     color: var(--auth-muted);
   }
@@ -221,27 +449,53 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     border-radius: 999px;
-    border: 1px solid #cdd5e0;
-    font-size: 12px;
+    border: 1px solid #cbd5e1;
+    font-size: 11.5px;
     color: var(--auth-muted);
   }
   .dtoj-auth-steps .is-on { color: var(--auth-ink); }
-  .dtoj-auth-steps .is-on span { background: var(--auth-cta); border-color: var(--auth-cta); color: #fff; }
+  .dtoj-auth-steps .is-on span {
+    background: var(--auth-cta);
+    border-color: var(--auth-cta);
+    color: #fff;
+  }
 
-  .dtoj-auth-bottom { margin-top: 30px; text-align: center; font-size: 14px; color: var(--auth-muted); }
-  .dtoj-auth-bottom a { color: var(--auth-ink); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .dtoj-auth-bottom {
+    margin: 20px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid #edf1f7;
+    text-align: center;
+    font-size: 13.5px;
+    color: var(--auth-muted);
+  }
+  .dtoj-auth-bottom a {
+    color: var(--auth-ink);
+    font-weight: 700;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
 
-  /* ---------- 窄屏 ---------- */
-  /* 分栏让位给表单：品牌块压成顶部一条渐变横条，保留 logo 与主张，不再占半屏 */
-  @media (max-width: 900px) {
-    .dtoj-auth-shell { grid-template-columns: 1fr; min-height: 0; }
-    .dtoj-auth-brand { gap: 0; padding: 32px 24px 34px; }
-    .dtoj-auth-hero { margin-block: 28px 0; }
-    .dtoj-auth-hero h1 { font-size: 28px; margin-bottom: 14px; }
-    .dtoj-auth-hero p { margin-bottom: 24px; font-size: 14px; }
-    .dtoj-auth-panel { justify-content: flex-start; padding: 32px 24px 48px; }
+  .dtoj-auth-foot {
+    position: relative;
+    z-index: 2;
+    margin-top: 18px;
+    font-size: 12px;
+    color: rgba(226, 232, 240, 0.62);
+    text-align: center;
+  }
+
+  @media (max-width: 540px) {
+    .dtoj-auth-page { padding: 20px 14px 20px; }
+    .dtoj-auth-card { padding: 24px 20px 22px; border-radius: 20px; }
+    .dtoj-auth-card h1 { font-size: 23px; }
+    .dtoj-auth-cubes { display: none; }
+    .dtoj-auth-row-tip { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dtoj-auth-orb,
+    .dtoj-auth-cube { animation: none !important; }
   }
 </style>

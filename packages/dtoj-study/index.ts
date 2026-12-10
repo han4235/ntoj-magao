@@ -215,7 +215,7 @@ function safeJsonForScript(value: unknown): string {
 
 function buildPlanFormOptions(allowedTracks?: readonly SubjectTrack[]) {
     const entries = Object.entries(STUDY_LANGUAGE_LABELS)
-        .filter(([value]) => !allowedTracks || !allowedTracks.length || allowedTracks.includes(value as SubjectTrack));
+        .filter(([value]) => !allowedTracks || allowedTracks.includes(value as SubjectTrack));
     return {
         languageOptions: entries.map(([value, label]) => ({
             key: value,
@@ -492,7 +492,7 @@ class DtojStudyOverviewHandler extends DtojPageHandler {
             }
         }
         const allowedTracks = await getAllowedSubjectTracks(target.domainId, this.user);
-        const visibleTrackList = allowedTracks.length ? allowedTracks : (['cpp', 'python', 'scratch'] as const);
+        const visibleTrackList = allowedTracks;
         const languageFilterOptions = visibleTrackList.map((key) => ({
             key,
             value: key,
@@ -2234,7 +2234,7 @@ async function enrichLearningWorkspaceShell(
             : getAllowedSubjectTracks(domainId, that.user).catch(() => [] as SubjectTrack[]),
     ]);
 
-    const visibleTracks: SubjectTrack[] = allowedTracks.length ? allowedTracks : ['cpp', 'python', 'scratch'];
+    const visibleTracks: SubjectTrack[] = allowedTracks;
     const rawPreferred = String(
         body.language
         || body.selectedLang

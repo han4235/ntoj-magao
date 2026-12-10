@@ -1,0 +1,156 @@
+<div class="dtoj-auth-bg-layer" aria-hidden="true">
+  <div class="dtoj-auth-orb dtoj-auth-orb--1"></div>
+  <div class="dtoj-auth-orb dtoj-auth-orb--2"></div>
+  <div class="dtoj-auth-orb dtoj-auth-orb--3"></div>
+  <svg class="dtoj-auth-ribbon" viewBox="0 0 1440 900" preserveAspectRatio="none" focusable="false">
+    <defs>
+      <linearGradient id="dtojRibbonA" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stop-color="#60a5fa" stop-opacity="0"/>
+        <stop offset="35%" stop-color="#38bdf8" stop-opacity="0.34"/>
+        <stop offset="68%" stop-color="#818cf8" stop-opacity="0.28"/>
+        <stop offset="100%" stop-color="#fbbf24" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="dtojRibbonB" x1="100%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stop-color="#fbbf24" stop-opacity="0"/>
+        <stop offset="45%" stop-color="#93c5fd" stop-opacity="0.24"/>
+        <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+    <path d="M-80,690 C220,540 480,790 820,560 C1080,385 1260,240 1520,310" fill="none" stroke="url(#dtojRibbonA)" stroke-width="2.2"/>
+    <path d="M-60,740 C260,610 510,830 855,610 C1120,440 1290,310 1540,380" fill="none" stroke="url(#dtojRibbonB)" stroke-width="1.4"/>
+    <path d="M-120,240 C240,110 520,320 910,180 C1180,85 1350,150 1540,95" fill="none" stroke="url(#dtojRibbonB)" stroke-width="1.2"/>
+  </svg>
+  <canvas class="dtoj-auth-canvas" id="dtoj-auth-constellation"></canvas>
+  <div class="dtoj-auth-cubes">
+    <span class="dtoj-auth-cube dtoj-auth-cube--a"></span>
+    <span class="dtoj-auth-cube dtoj-auth-cube--b"></span>
+    <span class="dtoj-auth-cube dtoj-auth-cube--c"></span>
+  </div>
+</div>
+<script>
+(function () {
+  document.addEventListener('click', function (e) {
+    var btn = e.target && e.target.closest ? e.target.closest('[data-dtoj-eye]') : null;
+    if (!btn) return;
+    var wrap = btn.closest('.dtoj-auth-pw-wrap');
+    var input = wrap ? wrap.querySelector('input') : null;
+    if (!input) return;
+    var show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    btn.setAttribute('aria-pressed', show ? 'true' : 'false');
+    btn.setAttribute('aria-label', show ? '隐藏密码' : '显示密码');
+    btn.classList.toggle('is-open', show);
+  });
+
+  var canvas = document.getElementById('dtoj-auth-constellation');
+  if (!canvas || !canvas.getContext) return;
+  var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var ctx = canvas.getContext('2d');
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var w = 0, h = 0, nodes = [], rafId = 0, running = false;
+  var pointer = { x: -9999, y: -9999 };
+
+  function resize() {
+    w = window.innerWidth || 1280;
+    h = window.innerHeight || 720;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    canvas.style.width = w + 'px';
+    canvas.style.height = h + 'px';
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    var target = w < 640 ? 18 : 38;
+    if (nodes.length !== target) {
+      nodes = [];
+      for (var i = 0; i < target; i++) {
+        nodes.push({
+          x: Math.random() * w,
+          y: Math.random() * h,
+          vx: (Math.random() - 0.5) * 0.34,
+          vy: (Math.random() - 0.5) * 0.34,
+          r: 1.3 + Math.random() * 1.5,
+          gold: i % 7 === 0,
+        });
+      }
+    }
+  }
+
+  function drawFrame() {
+    ctx.clearRect(0, 0, w, h);
+    var maxDist = w < 640 ? 115 : 155;
+    for (var i = 0; i < nodes.length; i++) {
+      var a = nodes[i];
+      if (!reduced) {
+        a.x += a.vx;
+        a.y += a.vy;
+        if (a.x < -20) a.x = w + 20;
+        if (a.x > w + 20) a.x = -20;
+        if (a.y < -20) a.y = h + 20;
+        if (a.y > h + 20) a.y = -20;
+      }
+      for (var j = i + 1; j < nodes.length; j++) {
+        var b = nodes[j];
+        var dx = a.x - b.x;
+        var dy = a.y - b.y;
+        var dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist < maxDist) {
+          var alpha = (1 - dist / maxDist) * 0.22;
+          ctx.strokeStyle = (a.gold || b.gold)
+            ? 'rgba(251, 191, 36, ' + (alpha * 0.85).toFixed(3) + ')'
+            : 'rgba(147, 197, 253, ' + alpha.toFixed(3) + ')';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.stroke();
+        }
+      }
+      if (!reduced && pointer.x > -1000) {
+        var px = a.x - pointer.x;
+        var py = a.y - pointer.y;
+        var pd = Math.sqrt(px * px + py * py);
+        if (pd < 150) {
+          ctx.strokeStyle = 'rgba(125, 211, 252, ' + ((1 - pd / 150) * 0.28).toFixed(3) + ')';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(pointer.x, pointer.y);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = a.gold ? 'rgba(251, 191, 36, 0.72)' : 'rgba(191, 219, 254, 0.65)';
+      ctx.beginPath();
+      ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (!reduced && running) {
+      rafId = window.requestAnimationFrame(drawFrame);
+    }
+  }
+
+  resize();
+  if (reduced) {
+    drawFrame();
+  } else {
+    running = true;
+    rafId = window.requestAnimationFrame(drawFrame);
+    window.addEventListener('resize', resize, { passive: true });
+    window.addEventListener('pointermove', function (e) {
+      pointer.x = e.clientX;
+      pointer.y = e.clientY;
+    }, { passive: true });
+    window.addEventListener('pointerleave', function () {
+      pointer.x = -9999;
+      pointer.y = -9999;
+    }, { passive: true });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) {
+        running = false;
+        if (rafId) window.cancelAnimationFrame(rafId);
+      } else if (!running) {
+        running = true;
+        rafId = window.requestAnimationFrame(drawFrame);
+      }
+    });
+  }
+})();
+</script>

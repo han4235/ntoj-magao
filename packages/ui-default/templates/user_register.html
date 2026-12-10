@@ -4,43 +4,46 @@
 {% include "dtoj_style.html" %}
 {% include "partials/dtoj_auth_style.html" %}
 <div class="dtoj-auth-page">
-  <div class="dtoj-auth-shell">
-    <aside class="dtoj-auth-brand">
+  {% include "partials/dtoj_auth_bg.html" %}
+  <main class="dtoj-auth-card">
+    <div class="dtoj-auth-card-head">
       <div class="dtoj-auth-logo">
-        <img src="{{ ctx.setting.get('ui-default.nav_logo_dark') }}" alt="{{ model.system.get('server.name') }}">
+        <span class="dtoj-auth-logo-mark">
+          <img src="{{ ctx.setting.get('ui-default.nav_logo_dark') }}" alt="{{ model.system.get('server.name') }}">
+        </span>
         <span>{{ model.system.get('server.name') }}</span>
       </div>
-      <div class="dtoj-auth-hero">
-        <h1>创建 {{ model.system.get('server.name') }} 账号</h1>
-        <p>完成邮箱验证后，即可进入题库、课程与比赛。</p>
-        <a class="dtoj-auth-ghost" href="{{ url('dtoj_problems') }}">先逛逛题库</a>
-      </div>
-    </aside>
-    <section class="dtoj-auth-panel">
-        <div class="dtoj-auth-panel-head">
-          <nav class="dtoj-auth-tabs" aria-label="账号">
-            <a href="{{ url('user_login') }}">登录</a>
-            <a class="is-on" href="{{ url('user_register') }}">注册</a>
-          </nav>
-        </div>
-        <h2>注册</h2>
-        <p class="dtoj-auth-sub">先验证邮箱，再设置用户名和密码。</p>
-        <form method="post" captcha>
-          <label class="dtoj-auth-field">
-            <span>{{ _('Email') }}</span>
-            <input name="mail" type="email" autofocus autocomplete="email" required>
-          </label>
-          <p class="dtoj-auth-hint">验证链接会发送至该邮箱，请填写可以接收邮件的地址。</p>
-          {{ captcha|safe }}
-          <button type="submit" class="dtoj-auth-submit">{{ _('Send Verification Email') }}</button>
-        </form>
-        <ol class="dtoj-auth-steps">
-          <li class="is-on"><span>1</span>验证邮箱</li>
-          <li><span>2</span>设置账号</li>
-          <li><span>3</span>开始使用</li>
-        </ol>
-        <p class="dtoj-auth-bottom">已有账号？<a href="{{ url('user_login') }}">直接登录</a></p>
-    </section>
-  </div>
+      <nav class="dtoj-auth-tabs" aria-label="账号">
+        <a href="{{ url('user_login') }}">登录</a>
+        <a class="is-on" href="{{ url('user_register') }}">注册</a>
+      </nav>
+    </div>
+    <div class="dtoj-auth-tracks" aria-label="支持学科">
+      <span class="dtoj-auth-track-pill"><span class="dtoj-auth-track-dot dtoj-auth-track-dot--cpp"></span>C++ / NOI</span>
+      <span class="dtoj-auth-track-pill"><span class="dtoj-auth-track-dot dtoj-auth-track-dot--py"></span>Python</span>
+      <span class="dtoj-auth-track-pill"><span class="dtoj-auth-track-dot dtoj-auth-track-dot--sc"></span>Scratch</span>
+    </div>
+    <h1>创建账号</h1>
+    <p class="dtoj-auth-sub">先验证邮箱，再设置用户名和密码。</p>
+    <div class="dtoj-auth-notice">
+      <span><strong>权限说明：</strong>新注册账号默认未分配学科权限，完成注册后可在线提交申请，或联系老师 / 管理员开通对应学科。</span>
+    </div>
+    <form method="post" captcha>
+      <label class="dtoj-auth-field">
+        <span>{{ _('Email') }}</span>
+        <input name="mail" type="email" autofocus autocomplete="email" required>
+      </label>
+      <p class="dtoj-auth-hint">验证链接会发送至该邮箱，请填写可以接收邮件的地址。</p>
+      {{ captcha|safe }}
+      <button type="submit" class="dtoj-auth-submit">{{ _('Send Verification Email') }}</button>
+    </form>
+    <ol class="dtoj-auth-steps">
+      <li class="is-on"><span>1</span>验证邮箱</li>
+      <li><span>2</span>设置账号</li>
+      <li><span>3</span>申请/开通学科</li>
+    </ol>
+    <p class="dtoj-auth-bottom">已有账号？<a href="{{ url('user_login') }}">直接登录</a></p>
+  </main>
+  <footer class="dtoj-auth-foot">&copy; {{ model.system.get('server.name') }}</footer>
 </div>
 {% endblock %}

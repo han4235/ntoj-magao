@@ -130,6 +130,68 @@
   .dtoj-tracks__table .col--tracks { min-width: 280px; }
   .dtoj-tracks__table .col--act { width: 100px; text-align: right; padding-right: 16px; }
 </style>
+{% if appFlash %}
+<div class="section">
+  <p class="dtoj-tracks__flash">{{ appFlash }}</p>
+</div>
+{% endif %}
+
+{% if pendingApplications and pendingApplications.length %}
+<div class="section">
+  <div class="section__header">
+    <h2 class="section__title">待开通学科申请</h2>
+    <div class="section__tools">
+      <span class="dtoj-tracks__count" style="background:#fef3c7;color:#92400e;">{{ pendingApplications.length }} 条待审核</span>
+    </div>
+  </div>
+  <div class="section__body no-padding dtoj-tracks__table-wrap">
+    <table class="data-table dtoj-tracks__table">
+      <thead>
+        <tr>
+          <th class="col--uid">UID</th>
+          <th>申请人</th>
+          <th>备注信息</th>
+          <th class="col--tracks">勾选开通学科</th>
+          <th class="col--act" style="width:190px;">审核操作</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for app in pendingApplications %}
+        <tr>
+          <td class="col--uid">{{ app.uid }}</td>
+          <td>
+            <strong>{{ app.uname }}</strong>
+            {% if app.realName %}<div style="font-size:12px;color:var(--muted);">{{ app.realName }}</div>{% endif %}
+            <div style="font-size:11.5px;color:var(--muted);">{{ app.updatedAtText }}</div>
+          </td>
+          <td style="font-size:13px;color:#334155;">{{ app.note or '—' }}</td>
+          <td class="col--tracks">
+            <form method="post" action="{{ url('dtoj_domain_tracks') }}" id="dtoj-app-approve-{{ app.id }}" style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0;">
+              <input type="hidden" name="operation" value="approve_application">
+              <input type="hidden" name="appId" value="{{ app.id }}">
+              <span class="dtoj-tracks__checks">
+                <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="cpp"{% if 'cpp' in app.requestedTracks %} checked{% endif %}> C++</label>
+                <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="python"{% if 'python' in app.requestedTracks %} checked{% endif %}> Python</label>
+                <label class="dtoj-tracks__check"><input type="checkbox" name="tracks" value="scratch"{% if 'scratch' in app.requestedTracks %} checked{% endif %}> Scratch</label>
+              </span>
+            </form>
+          </td>
+          <td class="col--act" style="white-space:nowrap;">
+            <button type="submit" form="dtoj-app-approve-{{ app.id }}" class="rounded primary button dtoj-tracks__btn">同意开通</button>
+            <form method="post" action="{{ url('dtoj_domain_tracks') }}" style="display:inline;margin:0 0 0 6px;">
+              <input type="hidden" name="operation" value="reject_application">
+              <input type="hidden" name="appId" value="{{ app.id }}">
+              <button type="submit" class="rounded button dtoj-tracks__btn">暂缓</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
 <div class="section">
   <div class="section__header">
     <h1 class="section__title">学科权限管理 · {{ domain.name }}</h1>

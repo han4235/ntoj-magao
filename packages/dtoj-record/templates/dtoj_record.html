@@ -16,35 +16,35 @@
   .dtoj-record-status-cell { white-space: nowrap; }
   .dtoj-record-rp {
     display: inline-block;
-    margin-left: 6px;
+    margin-left: 4px;
     color: #16a34a;
-    font-size: 13px;
+    font-size: 12.5px;
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
   .dtoj-record-rp.is-partial {
-    padding: 1px 8px;
+    padding: 1px 7px;
     border: 1px solid #f5d08a;
     border-radius: 999px;
     background: #fffbeb;
     color: #b45309;
-    font-size: 12px;
+    font-size: 11.5px;
     line-height: 1.5;
   }
   .dtoj-record-rp.is-upgrade {
-    padding: 1px 8px;
+    padding: 1px 7px;
     border: 1px solid #99d5f4;
     border-radius: 999px;
     background: #eff8ff;
     color: #0369a1;
-    font-size: 12px;
+    font-size: 11.5px;
     line-height: 1.5;
   }
   .dtoj-record-note-badge {
     display: inline-flex;
     align-items: center;
-    margin-left: 6px;
+    margin-left: 4px;
     padding: 1px 7px;
     border: 1px solid #c7daf5;
     border-radius: 999px;
@@ -61,7 +61,7 @@
     border-color: #93b8ee;
     background: #e0edff;
   }
-  .dtoj-record-title { display: block; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dtoj-record-title { display: block; max-width: 155px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dtoj-turtle-record-list { overflow: hidden; }
   .dtoj-turtle-record-head {
     display: flex;
@@ -104,11 +104,19 @@
   .dtoj-record-table-wrap { width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; }
   .dtoj-record-list-table { overflow: hidden; }
   .dtoj-record-list-table th { white-space: nowrap; }
+  .dtoj-record-programming-table th,
+  .dtoj-record-programming-table td { padding: 11px 9px; font-size: 13.5px; }
+  .dtoj-record-programming-table th:first-child,
+  .dtoj-record-programming-table td:first-child { padding-left: 16px; }
+  .dtoj-record-programming-table th:last-child,
+  .dtoj-record-programming-table td:last-child { padding-right: 16px; }
   .dtoj-record-user-cell,
   .dtoj-record-num-cell,
   .dtoj-record-lang-cell,
   .dtoj-record-time-cell { white-space: nowrap; }
+  .dtoj-record-user-cell { max-width: 168px; overflow: hidden; text-overflow: ellipsis; }
   .dtoj-record-num-cell { font-variant-numeric: tabular-nums; }
+  .dtoj-record-time-cell { font-size: 13px; font-variant-numeric: tabular-nums; }
   .dtoj-turtle-record-list table { min-width: 680px; table-layout: fixed; }
   .dtoj-turtle-record-list--all table { min-width: 1000px; }
   .dtoj-turtle-record-list th, .dtoj-turtle-record-list td { padding: 15px 18px; }
@@ -341,7 +349,7 @@
             <tbody>
               {% for row in records %}
               <tr>
-                <td class="dtoj-record-user-cell">{{ row.user }}{% if row.userNote %}<span class="dtoj-record-user-note">（{{ row.userNote }}）</span>{% endif %}</td>
+                <td class="dtoj-record-user-cell" title="{{ row.user }}{% if row.userNote %}（{{ row.userNote }}）{% endif %}">{{ row.user }}{% if row.userNote %}<span class="dtoj-record-user-note">（{{ row.userNote }}）</span>{% endif %}</td>
                 <td class="dtoj-record-status-cell">
                   <span class="dtoj-status" data-status="{{ row.code }}">
                     <a href="{{ url('record_detail', rid=row.id) }}">{{ row.statusKey }}</a>

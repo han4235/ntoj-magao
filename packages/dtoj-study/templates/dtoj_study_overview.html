@@ -1514,7 +1514,7 @@
 {% set _q1 = weeklyQuests.homework if weeklyQuests else { done: (_pendingHw == 0), hasActiveHomeworks: (_pendingHw > 0), completionPct: (100 if _pendingHw == 0 else 0), doneItems: 0, totalItems: 0, targetPct: 60 } %}
 {% set _q2 = weeklyQuests.streak if weeklyQuests else { done: (weeklyStreak and weeklyStreak.currentWeekQualified) } %}
 {% set _q3 = weeklyQuests.quota if weeklyQuests else { done: false, hasPlan: false, codeDone: 0, codeTarget: 0, theoryDone: 0, theoryTarget: 0, reviewDone: 0, reviewTarget: 0 } %}
-{% set _q4 = weeklyQuests.syllabus if weeklyQuests else { done: false, hasPlan: false, currentPct: 0, beforePct: 0, growthPct: 0, targetGrowthPct: 2 } %}
+{% set _q4 = weeklyQuests.syllabus if weeklyQuests else { done: false, hasPlan: false, currentPct: 0, beforePct: 0, growthPct: 0, targetGrowthPct: 6 } %}
 {% set _q1Done = _q1.done %}
 {% set _q2Done = _q2.done %}
 {% set _q3Done = _q3.done %}
@@ -1629,7 +1629,7 @@
       </div>
     </a>
 
-    {# 第 4 关：考纲增长 >= 2% #}
+    {# 第 4 关：考纲增长 >= 6% #}
     {% if not _q4Locked %}
     <a class="study-quest-card {% if _q4Done %}is-done{% else %}is-active{% endif %}" href="{{ url('dtoj_study_analytics') }}{{ uidAmp }}planId={{ planSummary.plan.id }}">
       <div class="study-quest-card__top">
@@ -1644,7 +1644,7 @@
     {% else %}
     <a class="study-quest-card is-locked" href="{{ url('dtoj_study_plan') }}{{ shell.uidQuery }}">
       <div class="study-quest-card__top">
-        <span class="study-quest-card__title"><span class="study-quest-card__ico" aria-hidden="true">📈</span>考纲 +2%</span>
+        <span class="study-quest-card__title"><span class="study-quest-card__ico" aria-hidden="true">📈</span>考纲 +{{ _q4.targetGrowthPct or 6 }}%</span>
         <span class="study-quest-card__state is-locked">🔒 待规划</span>
       </div>
       <div class="study-quest-card__foot">

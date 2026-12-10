@@ -22,7 +22,7 @@ export const WEEKLY_TARGET_ACTIVE_DAYS = 3;
 export const SHIELD_ELIGIBLE_ACTIVE_DAYS = 2;
 export const SHIELD_REQUIRED_MISTAKE_FIXES = 2;
 export const WEEKLY_QUEST_HOMEWORK_TARGET_PCT = 60;
-export const WEEKLY_QUEST_SYLLABUS_GROWTH_TARGET_PCT = 2;
+export const WEEKLY_QUEST_SYLLABUS_GROWTH_TARGET_PCT = 6;
 
 export const WEEKDAY_SHORT_LABELS = ['一', '二', '三', '四', '五', '六', '日'] as const;
 export const WEEKDAY_FULL_LABELS = ['周一', '周二', '周三', '周四', '周五', '周六', '周日'] as const;
@@ -538,7 +538,7 @@ export function evaluateWeeklyQuotaQuest(
     };
 }
 
-/** 第 4 关：存在生效学习规划，且本周考纲覆盖增长 >= 2%（或当前已达 100% 满覆盖） */
+/** 第 4 关：存在生效学习规划，且本周考纲覆盖增长 >= 6%（或当前已达 100% 满覆盖） */
 export function evaluateSyllabusGrowthQuest(input: SyllabusGrowthQuestInput): SyllabusGrowthQuestEvaluation {
     if (!input.hasPlan) {
         return {

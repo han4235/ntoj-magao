@@ -420,17 +420,17 @@ describe('本周闯关主线 4 关新指标纯函数判定', () => {
         assert.equal(full.overallPct, 100);
     });
 
-    it('第 4 关考纲覆盖增长：增长 1.9% 不通过、增长 2.0% 通过、100% 满覆盖直接通过', () => {
+    it('第 4 关考纲覆盖增长：增长 5.9% 不通过、增长 6.0% 通过、100% 满覆盖直接通过', () => {
         const noPlan = evaluateSyllabusGrowthQuest({ hasPlan: false, currentPct: 80, beforePct: 70 });
         assert.equal(noPlan.done, false);
 
-        const grow19 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 51.9, beforePct: 50.0 });
-        assert.equal(grow19.done, false);
-        assert.equal(grow19.growthPct, 1.9);
+        const grow59 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 55.9, beforePct: 50.0 });
+        assert.equal(grow59.done, false);
+        assert.equal(grow59.growthPct, 5.9);
 
-        const grow20 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 52.0, beforePct: 50.0 });
-        assert.equal(grow20.done, true);
-        assert.equal(grow20.growthPct, 2);
+        const grow60 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 56.0, beforePct: 50.0 });
+        assert.equal(grow60.done, true);
+        assert.equal(grow60.growthPct, 6);
 
         const full100 = evaluateSyllabusGrowthQuest({ hasPlan: true, currentPct: 100, beforePct: 100 });
         assert.equal(full100.done, true);
@@ -452,7 +452,7 @@ describe('本周闯关主线 4 关新指标纯函数判定', () => {
             homework: { totalHomeworks: 1, totalItems: 10, doneItems: 6 },
             streak: qualifiedStreak,
             quota: { codeDone: 5, codeTarget: 5, theoryDone: 5, theoryTarget: 5, reviewDone: 2, reviewTarget: 2 },
-            syllabus: { hasPlan: true, currentPct: 41.5, beforePct: 40 },
+            syllabus: { hasPlan: true, currentPct: 45.5, beforePct: 40 },
         });
         assert.equal(twoOfThree.completedCount, 2);
         assert.equal(twoOfThree.totalCount, 3);
@@ -462,7 +462,7 @@ describe('本周闯关主线 4 关新指标纯函数判定', () => {
             homework: { totalHomeworks: 1, totalItems: 10, doneItems: 6 },
             streak: qualifiedStreak,
             quota: { codeDone: 5, codeTarget: 5, theoryDone: 5, theoryTarget: 5, reviewDone: 2, reviewTarget: 2 },
-            syllabus: { hasPlan: true, currentPct: 42, beforePct: 40 },
+            syllabus: { hasPlan: true, currentPct: 46, beforePct: 40 },
         });
         assert.equal(allThree.completedCount, 3);
         assert.equal(allThree.allCleared, true);

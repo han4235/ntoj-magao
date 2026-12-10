@@ -15,457 +15,1205 @@
 {% set uidAmp = (shell.uidQuery ~ '&') if shell.uidQuery else '?' %}
 {% set allActivePlans = activePlans or [] %}
 
-<header class="study-page-header">
-  <div>
-    <h1 class="study-page-header__title">
-      {% if shell.isSelf %}学情与考纲进度{% else %}{{ shell.targetName }} 的学情与考纲进度{% endif %}
-      {% if plan %}
-      <span class="study-badge study-badge--accent" style="vertical-align:middle; margin-left:6px;">{{ plan.badgeText }}</span>
-      {% endif %}
-    </h1>
-    <p class="study-page-header__sub">结合个人考级目标与错题闭环数据，定位考纲高频缺口、近期优先训练方向与多维能力成长曲线。</p>
-  </div>
-  <div class="study-page-header__actions">
-    <a class="study-btn study-btn--primary" href="{{ url('dtoj_study_plan') }}{{ (uidAmp ~ 'planId=' ~ plan.id) if plan else shell.uidQuery }}">{{ '调整学习规划' if plan else '配置学习规划' }}</a>
-  </div>
-</header>
+<style>
+  /* 学情与考纲进度 · 轻科技冲刺看板（统一学生皮肤） */
+  .sa-mode-switch {
+    display: inline-flex;
+    align-items: center;
+    background: #e8f0f8;
+    border: 1px solid #cddcea;
+    border-radius: 999px;
+    padding: 3px;
+    gap: 2px;
+  }
+  .sa-mode-btn {
+    border: 0;
+    background: transparent;
+    color: #465d75;
+    padding: 5px 12px;
+    border-radius: 999px;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.15s ease;
+    white-space: nowrap;
+  }
+  .sa-mode-btn.is-active {
+    background: #ffffff;
+    color: #163a5f;
+    box-shadow: 0 2px 6px rgba(15, 36, 62, 0.12);
+  }
 
-{% if allActivePlans.length >= 2 %}
-<section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px;" aria-label="切换并行备考目标">
-  <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-    <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">切换并行备考目标：</span>
-    <div class="study-sub-pills">
-      {% for p in allActivePlans %}
-      <a
-        class="study-sub-pill{% if plan and p.id == plan.id %} is-current{% endif %}"
-        href="{{ analyticsBaseUrl }}{{ uidAmp }}planId={{ p.id }}"
-      >
-        {% if p.isPrimary %}★ {% endif %}{{ p.badgeText }}
-      </a>
-      {% endfor %}
-    </div>
-  </div>
-  <a class="study-link" style="font-size:12.5px;" href="{{ planUrl }}">管理全部 {{ allActivePlans.length }} 个目标 →</a>
-</section>
-{% endif %}
+  /* 轻科技冲刺主看板 */
+  .sa-hero {
+    background:
+      radial-gradient(circle at 86% 18%, rgba(56, 189, 248, 0.34), transparent 44%),
+      radial-gradient(circle at 12% 92%, rgba(34, 197, 94, 0.18), transparent 40%),
+      linear-gradient(125deg, #0b1b34 0%, #15345c 54%, #1d517a 100%);
+    color: #ffffff;
+    border-radius: 16px;
+    padding: 20px 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    box-shadow: 0 10px 26px rgba(11, 27, 52, 0.18);
+    position: relative;
+    overflow: hidden;
+  }
+  .sa-hero__top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px 22px;
+    flex-wrap: wrap;
+  }
+  .sa-hero__left {
+    flex: 1 1 380px;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .sa-hero__eyebrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .sa-hero__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(56, 189, 248, 0.22);
+    border: 1px solid rgba(125, 211, 252, 0.34);
+    color: #e0f2fe;
+    font-size: 12px;
+    font-weight: 700;
+  }
+  .sa-hero__headline {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 800;
+    color: #ffffff;
+    line-height: 1.3;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .sa-hero__bar-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    max-width: 520px;
+  }
+  .sa-hero__track {
+    width: 100%;
+    height: 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+  }
+  .sa-hero__fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8 0%, #34d399 100%);
+    transition: width 0.3s ease;
+  }
+  .sa-hero__dots {
+    display: flex;
+    align-items: center;
+    gap: 8px 14px;
+    flex-wrap: wrap;
+    font-size: 12px;
+    color: rgba(226, 238, 250, 0.92);
+  }
+  .sa-dot-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .sa-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    display: inline-block;
+  }
 
-{# Section 1: 备考进度总览（4 KPI cards 或无规划引导卡） #}
-{% if plan %}
-{% set covPct = ss.coveragePct or 0 %}
-{% set covBarW = 100 if covPct > 100 else (0 if covPct < 0 else covPct) %}
-{% set hotGap = ss.hotspotGapCount or 0 %}
-{% set qpOverall = (qp and qp.overallPct) or 0 %}
-{% set codeBarW = 100 if (qp and qp.codePct > 100) else ((qp and qp.codePct) or 0) %}
-{% set theoryBarW = 100 if (qp and qp.theoryPct > 100) else ((qp and qp.theoryPct) or 0) %}
-{% set reviewBarW = 100 if (qp and qp.reviewPct > 100) else ((qp and qp.reviewPct) or 0) %}
+  .sa-hero__stats {
+    display: flex;
+    align-items: stretch;
+    gap: 12px;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+  }
+  .sa-hero-tile {
+    min-width: 138px;
+    padding: 12px 15px;
+    border-radius: 13px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    backdrop-filter: blur(6px);
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    transition: transform 0.15s ease, background 0.15s ease, border-color 0.15s ease;
+  }
+  .sa-hero-tile--clickable {
+    cursor: pointer;
+  }
+  .sa-hero-tile--clickable:hover {
+    transform: translateY(-2px);
+    background: rgba(255, 255, 255, 0.16);
+    border-color: rgba(125, 211, 252, 0.5);
+  }
+  .sa-hero-tile__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+    color: rgba(226, 238, 250, 0.9);
+    font-weight: 600;
+  }
+  .sa-hero-tile__val {
+    font-size: 28px;
+    font-weight: 900;
+    line-height: 1.1;
+    color: #38bdf8;
+    font-variant-numeric: tabular-nums;
+  }
+  .sa-hero-tile__val--warn { color: #fb7185; }
+  .sa-hero-tile__val--ok { color: #4ade80; }
+  .sa-hero-tile__val--urgent { color: #fbbf24; }
+  .sa-hero-tile__unit {
+    font-size: 13px;
+    font-weight: 700;
+    margin-left: 3px;
+    color: rgba(255, 255, 255, 0.85);
+  }
+  .sa-hero-tile__sub {
+    font-size: 11.5px;
+    color: rgba(226, 238, 250, 0.84);
+  }
 
-<section class="study-kpi-grid" aria-label="备考进度总览">
-  {# KPI 1: 当前目标 & 倒计时 #}
-  <article class="study-kpi study-kpi--rate">
-    <span class="study-kpi__label">当前目标与倒计时</span>
-    <div style="font-size:17px; font-weight:800; line-height:1.3; color:var(--study-accent-deep); word-break:break-word;">
-      {{ plan.badgeText }}
-    </div>
-    <div class="study-kpi__foot">
-      {% if plan.daysRemaining is number %}
-        {% if plan.daysRemaining >= 0 %}
-        <span class="study-countdown-pill{% if plan.daysRemaining <= 14 %} study-countdown-pill--urgent{% endif %}">距考试 {{ plan.daysRemaining }} 天</span>
-        {% else %}
-        <span class="study-countdown-pill study-countdown-pill--past">已过目标日</span>
+  /* Hero 内嵌本周小任务条 */
+  .sa-hero__weekly {
+    padding-top: 13px;
+    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px 18px;
+    flex-wrap: wrap;
+  }
+  .sa-hero__weekly-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    font-weight: 700;
+    color: #e2effa;
+    white-space: nowrap;
+  }
+  .sa-hero__weekly-pct {
+    font-size: 16px;
+    font-weight: 800;
+    color: #38bdf8;
+    font-variant-numeric: tabular-nums;
+  }
+  .sa-hero__weekly-bars {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(140px, 1fr));
+    gap: 10px 16px;
+    flex: 1 1 420px;
+  }
+  .sa-weekly-item {
+    display: grid;
+    grid-template-columns: 34px minmax(0, 1fr) 40px;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    color: rgba(226, 238, 250, 0.9);
+    font-variant-numeric: tabular-nums;
+  }
+  .sa-weekly-track {
+    height: 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+  }
+  .sa-weekly-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: #38bdf8;
+  }
+  .sa-weekly-fill--theory { background: #a78bfa; }
+  .sa-weekly-fill--review { background: #34d399; }
+
+  /* ? 怎么算 轻量问号触发钮 */
+  .sa-help-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+    border: 1px solid #cddceb;
+    background: #f4f8fc;
+    color: #3a5774;
+    border-radius: 999px;
+    padding: 2px 8px;
+    font-size: 11.5px;
+    font-weight: 700;
+    line-height: 1.45;
+    cursor: pointer;
+    transition: all 0.14s ease;
+    white-space: nowrap;
+  }
+  .sa-help-pill:hover {
+    background: #e4effa;
+    border-color: #93b8d9;
+    color: #163a5f;
+  }
+  .sa-help-pill--dark {
+    border-color: rgba(255, 255, 255, 0.28);
+    background: rgba(255, 255, 255, 0.12);
+    color: #e0f2fe;
+  }
+  .sa-help-pill--dark:hover {
+    background: rgba(255, 255, 255, 0.22);
+    border-color: rgba(125, 211, 252, 0.6);
+    color: #ffffff;
+  }
+
+  /* 指标解释悬浮窗 */
+  .sa-popover {
+    position: fixed;
+    z-index: 120;
+    width: min(350px, calc(100vw - 24px));
+    background: #ffffff;
+    border: 1px solid #c9d9e8;
+    border-radius: 13px;
+    box-shadow: 0 14px 34px rgba(15, 29, 48, 0.18);
+    padding: 14px 16px;
+    font-size: 13px;
+    color: var(--study-ink);
+    display: none;
+  }
+  .sa-popover.is-open { display: block; }
+  .sa-popover__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+    font-weight: 800;
+    color: #163a5f;
+  }
+  .sa-popover__close {
+    border: 0;
+    background: #f1f5f9;
+    color: #64748b;
+    width: 24px;
+    height: 24px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .sa-popover__body p { margin: 0 0 8px; line-height: 1.55; }
+  .sa-popover__body p:last-child { margin-bottom: 0; }
+  .sa-popover__formula {
+    margin-top: 8px;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: #f4f8fc;
+    border: 1px dashed #c4d5e6;
+    font-size: 12px;
+    color: #465d75;
+    line-height: 1.55;
+  }
+
+  /* 每日悬赏任务卡（近期训练方向升级） */
+  .sa-bounty-card {
+    background: linear-gradient(95deg, #fffaf4 0%, #ffffff 42%);
+    border: 1px solid #e6dfd5;
+    border-left: 5px solid #f97316;
+    border-radius: 13px;
+    padding: 16px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 11px;
+    box-shadow: 0 2px 8px rgba(28, 40, 51, 0.04);
+  }
+  .sa-bounty-card--medium {
+    background: linear-gradient(95deg, #f3f8ff 0%, #ffffff 42%);
+    border-color: #d6e4f2;
+    border-left-color: #2563eb;
+  }
+  .sa-bounty-card--normal {
+    background: linear-gradient(95deg, #f4f9fb 0%, #ffffff 42%);
+    border-color: #d8e5ee;
+    border-left-color: #2f5d82;
+  }
+
+  /* 10 秒看懂通关规则折叠条 */
+  .sa-rule-bar {
+    background: #f4f9fe;
+    border: 1px solid #d0e2f3;
+    border-radius: 12px;
+    margin-bottom: 14px;
+    overflow: hidden;
+  }
+  .sa-rule-bar__toggle {
+    width: 100%;
+    border: 0;
+    background: transparent;
+    padding: 10px 14px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    cursor: pointer;
+    text-align: left;
+    color: #163a5f;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .sa-rule-bar__toggle:hover { background: #eaf3fc; }
+  .sa-rule-bar__body {
+    padding: 0 14px 14px;
+    display: none;
+  }
+  .sa-rule-bar.is-open .sa-rule-bar__body { display: block; }
+  .sa-rule-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 10px;
+    margin-top: 4px;
+  }
+  .sa-rule-item {
+    background: #ffffff;
+    border: 1px solid #dce6f0;
+    border-radius: 9px;
+    padding: 10px 11px;
+    font-size: 12.5px;
+  }
+  .sa-rule-item p {
+    margin: 5px 0 0;
+    color: var(--study-muted);
+    line-height: 1.48;
+  }
+  .sa-rule-cap {
+    margin-top: 10px;
+    padding: 9px 12px;
+    border-radius: 9px;
+    background: #fff8eb;
+    border: 1px solid #f6dca6;
+    color: #854d0e;
+    font-size: 12.5px;
+  }
+
+  /* 考纲通关地图卡片升级：通关印章 + 85% 刻度线 + 下一关提示 */
+  .sa-chapter-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .sa-chapter-stamp {
+    position: absolute;
+    right: 12px;
+    top: 10px;
+    border: 2px solid #16a34a;
+    color: #15803d;
+    background: rgba(220, 252, 231, 0.88);
+    font-size: 11px;
+    font-weight: 800;
+    padding: 1px 7px;
+    border-radius: 6px;
+    transform: rotate(9deg);
+    pointer-events: none;
+  }
+  .sa-track-wrap {
+    position: relative;
+    height: 9px;
+    border-radius: 999px;
+    background: #e6eef5;
+    overflow: visible;
+  }
+  .sa-track-fill {
+    height: 100%;
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+  .sa-track-fill--solid { background: linear-gradient(90deg, #16a34a, #22c55e); }
+  .sa-track-fill--progressing { background: linear-gradient(90deg, #2563eb, #38bdf8); }
+  .sa-track-fill--weak { background: linear-gradient(90deg, #dc2626, #f97316); }
+  .sa-track-fill--unstarted { background: #cbd5e1; }
+  .sa-pass-tick {
+    position: absolute;
+    left: 85%;
+    top: -3px;
+    width: 2px;
+    height: 15px;
+    background: #16a34a;
+    border-radius: 2px;
+    pointer-events: none;
+  }
+  .sa-next-hint {
+    padding: 8px 10px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.48;
+  }
+  .sa-next-hint--weak { background: #fff5f5; border: 1px solid #fad2cf; color: #9f2d20; }
+  .sa-next-hint--progressing { background: #eff6ff; border: 1px solid #c8dffd; color: #1e4b8a; }
+  .sa-next-hint--solid { background: #ecfdf3; border: 1px solid #bce8cf; color: #146c43; }
+  .sa-next-hint--unstarted { background: #f8fafc; border: 1px solid #e2e8f0; color: #475569; }
+
+  .sa-detail-formula {
+    display: none;
+    font-size: 11.5px;
+    color: #52657a;
+    background: #f4f7fb;
+    border: 1px dashed #d4e0ec;
+    border-radius: 6px;
+    padding: 5px 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .sa-root.is-detail .sa-detail-formula {
+    display: block;
+  }
+
+  /* 底部深度图表可折叠容器 */
+  .sa-deep-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    cursor: pointer;
+    user-select: none;
+  }
+  .sa-deep-body {
+    margin-top: 16px;
+  }
+  .sa-deep-body.is-collapsed {
+    display: none;
+  }
+
+  @media (max-width: 900px) {
+    .sa-rule-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sa-hero__weekly-bars { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    .sa-rule-grid { grid-template-columns: 1fr; }
+    .sa-hero { padding: 16px; }
+    .sa-hero__stats { width: 100%; }
+    .sa-hero-tile { flex: 1 1 130px; }
+  }
+</style>
+
+<div class="sa-root js-sa-root" style="display:flex; flex-direction:column; gap:16px;">
+  <header class="study-page-header">
+    <div>
+      <h1 class="study-page-header__title">
+        {% if shell.isSelf %}我的学习地图与考纲进度{% else %}{{ shell.targetName }} 的学习地图与考纲进度{% endif %}
+        {% if plan %}
+        <span class="study-badge study-badge--accent" style="vertical-align:middle; margin-left:6px;">{{ plan.badgeText }}</span>
         {% endif %}
-      {% else %}
-      <span class="study-badge study-badge--neutral">未设考试日期</span>
-      {% endif %}
-      {% if plan.examDateText %}
-      <span>{{ plan.examDateText }}</span>
-      {% endif %}
+      </h1>
+      <p class="study-page-header__sub js-mode-sub">一眼看清现在考到哪、还差哪几步就能通关，以及今天最值得先练的题。</p>
     </div>
-  </article>
-
-  {# KPI 2: 考纲总体覆盖率 #}
-  <article class="study-kpi study-kpi--mastered">
-    <span class="study-kpi__label">考纲总体覆盖率</span>
-    <div class="study-kpi__value">{{ covPct }}%</div>
-    <div class="study-progress-track" aria-hidden="true">
-      <div class="study-progress-fill study-progress-fill--mastered" style="width: {{ covBarW }}%;"></div>
-    </div>
-    <div class="study-kpi__foot">
-      <span>达标 {{ ss.solidCount or 0 }}</span>
-      <span>/</span>
-      <span>巩固 {{ ss.progressingCount or 0 }}</span>
-      <span>/</span>
-      <span>薄弱 {{ ss.weakCount or 0 }}</span>
-      <span>/</span>
-      <span>未涉猎 {{ ss.unstartedCount or 0 }}</span>
-    </div>
-  </article>
-
-  {# KPI 3: 高频考点缺口 #}
-  <article class="study-kpi {% if hotGap > 0 %}study-kpi--unmastered{% else %}study-kpi--mastered{% endif %}">
-    <span class="study-kpi__label">高频考点缺口</span>
-    <div class="study-kpi__value">
-      {{ hotGap }}<span style="font-size:14px; font-weight:700; margin-left:4px;">章</span>
-    </div>
-    <div class="study-kpi__foot">
-      {% if hotGap > 0 %}
-      <span style="color:var(--st-unmastered-fg); font-weight:600;">官方高频章尚未达标，建议优先突破</span>
-      {% else %}
-      <span>官方高频章节已全面进入正轨</span>
-      {% endif %}
-    </div>
-  </article>
-
-  {# KPI 4: 本周计划达成 #}
-  <article class="study-kpi study-kpi--progress">
-    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:8px;">
-      <span class="study-kpi__label">本周计划达成</span>
-      <strong style="font-size:20px; font-weight:800; color:var(--study-ink); font-variant-numeric:tabular-nums;">{{ qpOverall }}%</strong>
-    </div>
-    {% if qp %}
-    <div class="study-quota-mini">
-      <div class="study-quota-mini__row">
-        <span>编程</span>
-        <div class="study-progress-track"><div class="study-progress-fill" style="width: {{ codeBarW }}%;"></div></div>
-        <span class="study-quota-mini__val">{{ qp.codeDone or 0 }}/{{ qp.codeTarget or 0 }}</span>
+    <div class="study-page-header__actions">
+      <div class="sa-mode-switch" role="tablist" aria-label="切换阅读深度">
+        <button type="button" class="sa-mode-btn is-active js-mode-btn" data-mode="student" role="tab" aria-selected="true">🎒 学生模式</button>
+        <button type="button" class="sa-mode-btn js-mode-btn" data-mode="detail" role="tab" aria-selected="false">📊 详版分析</button>
       </div>
-      <div class="study-quota-mini__row">
-        <span>理论</span>
-        <div class="study-progress-track"><div class="study-progress-fill study-progress-fill--progressing" style="width: {{ theoryBarW }}%;"></div></div>
-        <span class="study-quota-mini__val">{{ qp.theoryDone or 0 }}/{{ qp.theoryTarget or 0 }}</span>
-      </div>
-      <div class="study-quota-mini__row">
-        <span>复盘</span>
-        <div class="study-progress-track"><div class="study-progress-fill study-progress-fill--mastered" style="width: {{ reviewBarW }}%;"></div></div>
-        <span class="study-quota-mini__val">{{ qp.reviewDone or 0 }}/{{ qp.reviewTarget or 0 }}</span>
-      </div>
+      <a class="study-btn study-btn--primary" href="{{ url('dtoj_study_plan') }}{{ (uidAmp ~ 'planId=' ~ plan.id) if plan else shell.uidQuery }}">{{ '调整学习规划' if plan else '配置学习规划' }}</a>
     </div>
-    {% else %}
-    <div class="study-kpi__foot">本周配额统计准备中</div>
-    {% endif %}
-  </article>
-</section>
-{% else %}
-<section class="study-plan-callout" aria-label="配置学习规划解锁考纲矩阵">
-  <div style="min-width:0; flex:1 1 380px;">
-    <h2 class="study-plan-callout__title">配置学习规划，解锁完整考纲掌握矩阵与每周配额追踪</h2>
-    <p class="study-plan-callout__desc">选择你的目标考级或竞赛体系（如 GESP 1~8 级、CSP-J/S、NOIP 等）后，系统将自动比对官方考纲高频考点与你的刷题记录。当前下方已先为你生成基于错题的近期训练方向与能力图表。</p>
-  </div>
-  <div>
-    <a class="study-btn study-btn--primary" href="{{ planUrl }}">立即配置学习规划</a>
-  </div>
-</section>
-{% endif %}
+  </header>
 
-{# Section 2: 近期训练方向（可执行推荐清单） #}
-<section class="study-card" aria-label="近期训练方向">
-  <div class="study-card__head">
-    <h2 class="study-card__title">
-      近期训练方向
-      <span class="study-badge study-badge--accent">{{ directions.length }} 项推荐</span>
-    </h2>
-    <span class="study-card__sub">按考纲高频缺口、重点章节与错题薄弱度综合排序，可直接点题开练</span>
-  </div>
-
-  {% if directions.length %}
-  <div class="study-direction-grid">
-    {% for dir in directions %}
-    {% set pTone = dir.priorityTone or 'normal' %}
-    <article class="study-direction-card study-direction-card--{{ pTone }}">
-      <div class="study-direction-card__head">
-        <div class="study-direction-card__title-wrap">
-          <span class="study-dir-rank">方向 #{{ dir.rank or loop.index }}</span>
-          <span class="study-badge {% if pTone == 'high' %}study-badge--weak{% elif pTone == 'medium' %}study-badge--progressing{% else %}study-badge--fresh{% endif %}">
-            {{ dir.priorityLabel or ('高优先' if pTone == 'high' else ('中优先' if pTone == 'medium' else '常规推进')) }}
-          </span>
-          <h3 class="study-direction-card__title">{{ dir.title }}</h3>
-          {% if dir.isHotspot %}
-          <span class="study-badge study-badge--hotspot">🔥 高频</span>
-          {% endif %}
-          {% if dir.isFocused %}
-          <span class="study-badge study-badge--focus">★ 重点</span>
-          {% endif %}
-        </div>
-        {% if dir.mistakeFilterUrl %}
-        <a class="study-link" style="font-size:12.5px;" href="{{ dir.mistakeFilterUrl }}">查看本专题错题 ↗</a>
-        {% endif %}
-      </div>
-
-      {% if dir.reasonSummary %}
-      <p class="study-direction-card__reason">{{ dir.reasonSummary }}</p>
-      {% endif %}
-
-      {% if dir.errorPitfallHint %}
-      <div class="study-pitfall-box">
-        <strong>避坑提醒：</strong>{{ dir.errorPitfallHint }}
-      </div>
-      {% endif %}
-
-      {% if dir.problems and dir.problems.length %}
-      <div class="study-dir-problems">
-        {% for prob in dir.problems %}
-        {% set pbClass = 'study-badge--consolidating' if prob.badgeTone == 'consolidating' else ('study-badge--unmastered' if prob.badgeTone == 'unmastered' else 'study-badge--fresh') %}
-        <div class="study-dir-prob">
-          <div class="study-dir-prob__left">
-            <span class="study-badge {{ pbClass }}">{{ prob.badgeLabel }}</span>
-            <a class="study-dir-prob__title" href="{{ prob.url }}">{{ prob.slug }} · {{ prob.title }}</a>
-            {% if prob.kindLabel %}
-            <span class="study-chip">{{ prob.kindLabel }}</span>
-            {% endif %}
-            {% if prob.difficultyText %}
-            <span class="study-chip">{{ prob.difficultyText }}</span>
-            {% endif %}
-          </div>
-          <div class="study-dir-prob__actions">
-            {% if prob.mistakeDetailUrl %}
-            <a class="study-btn study-btn--sm" href="{{ prob.mistakeDetailUrl }}">看错题</a>
-            {% endif %}
-            <a class="study-btn study-btn--primary study-btn--sm" href="{{ prob.url }}">去练习 →</a>
-          </div>
-        </div>
+  {% if allActivePlans.length >= 2 %}
+  <section class="study-card study-card--compact" style="display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; padding:10px 14px;" aria-label="切换并行备考目标">
+    <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span style="font-size:12.5px; font-weight:700; color:var(--study-muted);">切换并行备考目标：</span>
+      <div class="study-sub-pills">
+        {% for p in allActivePlans %}
+        <a
+          class="study-sub-pill{% if plan and p.id == plan.id %} is-current{% endif %}"
+          href="{{ analyticsBaseUrl }}{{ uidAmp }}planId={{ p.id }}"
+        >
+          {% if p.isPrimary %}★ {% endif %}{{ p.badgeText }}
+        </a>
         {% endfor %}
       </div>
-      {% else %}
-      <div class="study-card__sub">当前专题暂无待推送的练习题，可前往题库或关联训练课程继续巩固。</div>
-      {% endif %}
-    </article>
-    {% endfor %}
-  </div>
-  {% else %}
-  <div class="study-empty study-empty--compact">
-    <p class="study-empty__title">暂无需要紧急突破的训练方向</p>
-    <p class="study-empty__desc">完成更多刷题记录或配置个人学习规划后，系统会自动生成有针对性的每周练习清单。</p>
-    <a class="study-btn study-btn--primary study-btn--sm" href="{{ planUrl }}">前往配置规划</a>
-  </div>
-  {% endif %}
-</section>
-
-{# Section 3: 考纲知识点掌握矩阵（仅当 chapters 非空时渲染） #}
-{% if chapters.length %}
-{% set cntGap = 0 %}
-{% set cntHot = 0 %}
-{% set cntFocus = 0 %}
-{% set cntWeak = 0 %}
-{% set cntSolid = 0 %}
-{% for ch in chapters %}
-  {% if ch.status == 'weak' or ch.status == 'unstarted' %}{% set cntGap = cntGap + 1 %}{% endif %}
-  {% if ch.isHotspot %}{% set cntHot = cntHot + 1 %}{% endif %}
-  {% if ch.isFocused %}{% set cntFocus = cntFocus + 1 %}{% endif %}
-  {% if ch.status == 'weak' %}{% set cntWeak = cntWeak + 1 %}{% endif %}
-  {% if ch.status == 'solid' %}{% set cntSolid = cntSolid + 1 %}{% endif %}
-{% endfor %}
-
-<section class="study-card" aria-label="考纲知识点掌握矩阵">
-  <div class="study-card__head">
-    <h2 class="study-card__title">
-      考纲知识点掌握矩阵
-      <span class="study-badge study-badge--neutral">{{ chapters.length }} 章</span>
-    </h2>
-    <div class="study-pill-tabs js-chapter-filters" data-initial-filter="{{ chapterFilter or 'all' }}" role="tablist" aria-label="筛选考纲章节">
-      <button type="button" class="study-pill-tab is-active js-ch-filter" data-filter="all" role="tab" aria-selected="true">全部章节 ({{ chapters.length }})</button>
-      <button type="button" class="study-pill-tab js-ch-filter" data-filter="gap" role="tab" aria-selected="false">待补缺口 ({{ cntGap }})</button>
-      <button type="button" class="study-pill-tab js-ch-filter" data-filter="hotspot" role="tab" aria-selected="false">🔥 官方高频 ({{ cntHot }})</button>
-      <button type="button" class="study-pill-tab js-ch-filter" data-filter="focused" role="tab" aria-selected="false">★ 重点关注 ({{ cntFocus }})</button>
-      <button type="button" class="study-pill-tab js-ch-filter" data-filter="weak" role="tab" aria-selected="false">薄弱 ({{ cntWeak }})</button>
-      <button type="button" class="study-pill-tab js-ch-filter" data-filter="solid" role="tab" aria-selected="false">已达标 ({{ cntSolid }})</button>
     </div>
-  </div>
+    <a class="study-link" style="font-size:12.5px;" href="{{ planUrl }}">管理全部 {{ allActivePlans.length }} 个目标 →</a>
+  </section>
+  {% endif %}
 
-  <div class="study-syllabus-grid js-syllabus-grid">
-    {% for ch in chapters %}
-    {% set chPct = ch.masteryPct or 0 %}
-    {% set chBarW = 100 if chPct > 100 else (0 if chPct < 0 else chPct) %}
-    {% set chStatus = ch.status or 'unstarted' %}
-    <article
-      class="study-chapter-card study-chapter-card--{{ chStatus }} js-chapter-card"
-      data-status="{{ chStatus }}"
-      data-hotspot="{{ '1' if ch.isHotspot else '0' }}"
-      data-focused="{{ '1' if ch.isFocused else '0' }}"
-    >
-      <div style="display:flex; flex-direction:column; gap:8px;">
-        <div class="study-chapter-card__head">
-          <div style="min-width:0;">
-            {% if ch.courseTitle %}
-            <div class="study-chapter-card__course">{{ ch.courseTitle }}</div>
+  {# Section 1: 轻科技冲刺主看板（有规划时展示；无规划时展示引导卡） #}
+  {% if plan %}
+  {% set covPct = ss.coveragePct or 0 %}
+  {% set covBarW = 100 if covPct > 100 else (0 if covPct < 0 else covPct) %}
+  {% set hotGap = ss.hotspotGapCount or 0 %}
+  {% set qpOverall = (qp and qp.overallPct) or 0 %}
+  {% set codeBarW = 100 if (qp and qp.codePct > 100) else ((qp and qp.codePct) or 0) %}
+  {% set theoryBarW = 100 if (qp and qp.theoryPct > 100) else ((qp and qp.theoryPct) or 0) %}
+  {% set reviewBarW = 100 if (qp and qp.reviewPct > 100) else ((qp and qp.reviewPct) or 0) %}
+
+  <section class="sa-hero" aria-label="备考冲刺看板">
+    <div class="sa-hero__top">
+      <div class="sa-hero__left">
+        <div class="sa-hero__eyebrow">
+          <span class="sa-hero__pill">🚀 冲刺目标 · {{ plan.badgeText }}</span>
+          <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="coverage">? 进度怎么算</button>
+        </div>
+        <h2 class="sa-hero__headline">
+          已通关 {{ ss.solidCount or 0 }} / {{ ss.totalChapters or chapters.length or 0 }} 章 · 考纲覆盖率 {{ covPct }}%
+        </h2>
+        <div class="sa-hero__bar-wrap">
+          <div class="sa-hero__track" aria-hidden="true">
+            <div class="sa-hero__fill" style="width: {{ covBarW }}%;"></div>
+          </div>
+          <div class="sa-hero__dots">
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#4ade80;"></i>已通关 {{ ss.solidCount or 0 }}</span>
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#38bdf8;"></i>快达标 {{ ss.progressingCount or 0 }}</span>
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#fb7185;"></i>需加油 {{ ss.weakCount or 0 }}</span>
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#94a3b8;"></i>还没学 {{ ss.unstartedCount or 0 }}</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="sa-hero__stats">
+        <article class="sa-hero-tile">
+          <div class="sa-hero-tile__head">
+            <span>距考试倒计时</span>
+            <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="goal">?</button>
+          </div>
+          {% if plan.daysRemaining is number %}
+            {% if plan.daysRemaining >= 0 %}
+            <div class="sa-hero-tile__val{% if plan.daysRemaining <= 14 %} sa-hero-tile__val--urgent{% endif %}">
+              {{ plan.daysRemaining }}<span class="sa-hero-tile__unit">天</span>
+            </div>
+            {% else %}
+            <div class="sa-hero-tile__val" style="font-size:20px; padding:4px 0;">已过目标日</div>
             {% endif %}
-            <h3 class="study-chapter-card__name">{{ ch.name }}</h3>
-            <div class="study-chips" style="margin-top:5px;">
-              <span class="study-chip">{{ ch.kindLabel or ('编程' if ch.kind == 'code' else '理论') }}</span>
-              {% if ch.isHotspot %}
-              <span class="study-badge study-badge--hotspot" style="padding:1px 7px; font-size:11px;">🔥 高频</span>
+          {% else %}
+          <div class="sa-hero-tile__val" style="font-size:20px; padding:4px 0;">未设日期</div>
+          {% endif %}
+          <div class="sa-hero-tile__sub">{{ plan.examDateText or '可在规划页设置考试日' }}</div>
+        </article>
+
+        <article class="sa-hero-tile{% if hotGap > 0 and chapters.length %} sa-hero-tile--clickable js-jump-hotgap{% endif %}">
+          <div class="sa-hero-tile__head">
+            <span>必考高频待补</span>
+            <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="hotspot">?</button>
+          </div>
+          <div class="sa-hero-tile__val {% if hotGap > 0 %}sa-hero-tile__val--warn{% else %}sa-hero-tile__val--ok{% endif %}">
+            {{ hotGap }}<span class="sa-hero-tile__unit">章</span>
+          </div>
+          <div class="sa-hero-tile__sub">
+            {% if hotGap > 0 %}
+            高频「需加油/还没学」，点此直达 →
+            {% else %}
+            高频必考章已全部进入正轨 🎉
+            {% endif %}
+          </div>
+        </article>
+      </div>
+    </div>
+
+    <div class="sa-hero__weekly">
+      <div class="sa-hero__weekly-head">
+        <span>⚡ 本周小任务</span>
+        <span class="sa-hero__weekly-pct">{{ qpOverall }}%</span>
+        <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="weekly">? 怎么算</button>
+      </div>
+      {% if qp %}
+      <div class="sa-hero__weekly-bars">
+        <div class="sa-weekly-item">
+          <span>编程</span>
+          <div class="sa-weekly-track"><div class="sa-weekly-fill" style="width: {{ codeBarW }}%;"></div></div>
+          <span style="text-align:right; font-weight:700;">{{ qp.codeDone or 0 }}/{{ qp.codeTarget or 0 }}</span>
+        </div>
+        <div class="sa-weekly-item">
+          <span>理论</span>
+          <div class="sa-weekly-track"><div class="sa-weekly-fill sa-weekly-fill--theory" style="width: {{ theoryBarW }}%;"></div></div>
+          <span style="text-align:right; font-weight:700;">{{ qp.theoryDone or 0 }}/{{ qp.theoryTarget or 0 }}</span>
+        </div>
+        <div class="sa-weekly-item">
+          <span>复盘</span>
+          <div class="sa-weekly-track"><div class="sa-weekly-fill sa-weekly-fill--review" style="width: {{ reviewBarW }}%;"></div></div>
+          <span style="text-align:right; font-weight:700;">{{ qp.reviewDone or 0 }}/{{ qp.reviewTarget or 0 }}</span>
+        </div>
+      </div>
+      {% else %}
+      <span style="font-size:12.5px; color:rgba(226,238,250,0.84);">本周配额统计准备中</span>
+      {% endif %}
+    </div>
+  </section>
+  {% else %}
+  <section class="study-plan-callout" aria-label="配置学习规划解锁考纲矩阵">
+    <div style="min-width:0; flex:1 1 380px;">
+      <h2 class="study-plan-callout__title">配置学习规划，解锁考纲通关地图与每周小任务</h2>
+      <p class="study-plan-callout__desc">选择你的目标考级或竞赛体系（如 GESP 1~8 级、CSP-J/S、NOIP 等）后，系统会自动对照官方考纲高频考点与你的刷题记录。下方已先为你生成基于错题的近期训练方向与成长图表。</p>
+    </div>
+    <div>
+      <a class="study-btn study-btn--primary" href="{{ planUrl }}">立即配置学习规划</a>
+    </div>
+  </section>
+  {% endif %}
+
+  {# Section 2: 今天最该先练（每日悬赏任务卡） #}
+  <section class="study-card" aria-label="今天最该先练">
+    <div class="study-card__head">
+      <h2 class="study-card__title">
+        🎯 今天最该先练
+        <span class="study-badge study-badge--accent">{{ directions.length }} 项推荐</span>
+      </h2>
+      <span class="study-card__sub">优先挑出最容易提分的必考高频章与待攻克错题，点右边按钮直接开练</span>
+    </div>
+
+    {% if directions.length %}
+    <div class="study-direction-grid">
+      {% for dir in directions %}
+      {% set pTone = dir.priorityTone or 'normal' %}
+      <article class="sa-bounty-card sa-bounty-card--{{ pTone }}">
+        <div class="study-direction-card__head">
+          <div class="study-direction-card__title-wrap">
+            <span class="study-dir-rank">任务 #{{ dir.rank or loop.index }}</span>
+            <span class="study-badge {% if pTone == 'high' %}study-badge--weak{% elif pTone == 'medium' %}study-badge--progressing{% else %}study-badge--fresh{% endif %}">
+              {% if pTone == 'high' %}🔥 优先突破{% elif pTone == 'medium' %}✨ 重点冲刺{% else %}🚀 稳步推进{% endif %}
+            </span>
+            <h3 class="study-direction-card__title">{{ dir.title }}</h3>
+            {% if dir.isHotspot %}
+            <span class="study-badge study-badge--hotspot">🔥 必考高频</span>
+            {% endif %}
+            {% if dir.isFocused %}
+            <span class="study-badge study-badge--focus">★ 重点</span>
+            {% endif %}
+          </div>
+          {% if dir.mistakeFilterUrl %}
+          <a class="study-link" style="font-size:12.5px;" href="{{ dir.mistakeFilterUrl }}">查看本专题错题 ↗</a>
+          {% endif %}
+        </div>
+
+        {% if dir.reasonSummary %}
+        <p class="study-direction-card__reason">{{ dir.reasonSummary }}</p>
+        {% endif %}
+
+        {% if dir.errorPitfallHint %}
+        <div class="study-pitfall-box">
+          <strong>小提醒：</strong>{{ dir.errorPitfallHint }}
+        </div>
+        {% endif %}
+
+        {% if dir.problems and dir.problems.length %}
+        <div class="study-dir-problems">
+          {% for prob in dir.problems %}
+          {% set pbClass = 'study-badge--consolidating' if prob.badgeTone == 'consolidating' else ('study-badge--unmastered' if prob.badgeTone == 'unmastered' else 'study-badge--fresh') %}
+          <div class="study-dir-prob">
+            <div class="study-dir-prob__left">
+              <span class="study-badge {{ pbClass }}">{{ prob.badgeLabel }}</span>
+              <a class="study-dir-prob__title" href="{{ prob.url }}">{{ prob.slug }} · {{ prob.title }}</a>
+              {% if prob.kindLabel %}
+              <span class="study-chip">{{ prob.kindLabel }}</span>
               {% endif %}
-              {% if ch.isFocused %}
-              <span class="study-badge study-badge--focus" style="padding:1px 7px; font-size:11px;">★ 重点</span>
+              {% if prob.difficultyText %}
+              <span class="study-chip">{{ prob.difficultyText }}</span>
               {% endif %}
             </div>
+            <div class="study-dir-prob__actions">
+              {% if prob.mistakeDetailUrl %}
+              <a class="study-btn study-btn--sm" href="{{ prob.mistakeDetailUrl }}">看错题</a>
+              {% endif %}
+              <a class="study-btn study-btn--primary study-btn--sm" href="{{ prob.url }}">去练习 →</a>
+            </div>
           </div>
-          <span class="study-badge study-badge--{{ ch.statusTone or chStatus }}">{{ ch.statusLabel }}</span>
+          {% endfor %}
         </div>
-
-        <div>
-          <div class="study-chapter-card__stats">
-            <span>已过 <strong>{{ ch.solvedCount or 0 }}</strong> / 目标 {{ ch.targetCount or 0 }} · 错题 {{ ch.mistakeCount or 0 }}</span>
-            <strong style="color:var(--study-ink);">{{ chPct }}%</strong>
-          </div>
-          <div class="study-progress-track" aria-hidden="true">
-            <div class="study-progress-fill study-progress-fill--{{ chStatus }}" style="width: {{ chBarW }}%;"></div>
-          </div>
-        </div>
-      </div>
-
-      <div class="study-chapter-card__foot">
-        {% if ch.practiceUrl %}
-        <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}">去刷题</a>
+        {% else %}
+        <div class="study-card__sub">当前专题暂无待推送的练习题，可前往题库或关联训练课程继续巩固。</div>
         {% endif %}
-        {% if (ch.mistakeCount or 0) > 0 and ch.mistakeFilterUrl %}
-        <a class="study-btn study-btn--sm" href="{{ ch.mistakeFilterUrl }}">看错题 ({{ ch.mistakeCount }})</a>
-        {% endif %}
-      </div>
-    </article>
-    {% endfor %}
-  </div>
-
-  <div class="study-empty study-empty--compact js-chapter-empty" style="display:none; margin-top:10px;">
-    <p class="study-empty__desc">当前筛选条件下没有匹配的考纲章节。</p>
-  </div>
-</section>
-{% endif %}
-
-{# Section 4: 多维深度图表（纯内联 SVG / HTML+CSS） #}
-<section class="study-analytics-grid" aria-label="多维能力与成长图表">
-  {# 左卡：近 8 周成长曲线 #}
-  <article class="study-card">
-    <div class="study-card__head">
-      <h2 class="study-card__title">近 8 周成长曲线</h2>
-      <div class="study-trend-legend">
-        <span><i class="study-legend-swatch" style="background:#2f5d82;"></i>每周新 AC</span>
-        <span><i class="study-legend-swatch" style="background:#c94a38;"></i>新增错题</span>
-        <span><i class="study-legend-swatch" style="background:#1b7a4c;"></i>掌握错题</span>
-      </div>
-    </div>
-
-    {% if growth.length %}
-    {% set sumSolved = 0 %}
-    {% set sumAdded = 0 %}
-    {% set sumMastered = 0 %}
-    {% for g in growth %}
-      {% set sumSolved = sumSolved + (g.solvedCount or 0) %}
-      {% set sumAdded = sumAdded + (g.mistakeAdded or 0) %}
-      {% set sumMastered = sumMastered + (g.mistakeMastered or 0) %}
-    {% endfor %}
-    <div class="study-trend-host js-growth-host" aria-label="近八周新 AC 与错题消化趋势图">
-      <div class="js-growth-data" hidden>
-        {% for pt in growth %}
-        <span
-          data-label="{{ pt.label }}"
-          data-solved="{{ pt.solvedCount or 0 }}"
-          data-added="{{ pt.mistakeAdded or 0 }}"
-          data-mastered="{{ pt.mistakeMastered or 0 }}"
-        ></span>
-        {% endfor %}
-      </div>
-    </div>
-    <div class="study-bar-legend" style="justify-content:space-between; flex-wrap:wrap;">
-      <span>近 8 周累计：新 AC <strong style="color:#2f5d82;">{{ sumSolved }}</strong> 题</span>
-      <span>新增错题 <strong style="color:#c94a38;">{{ sumAdded }}</strong> 题</span>
-      <span>掌握错题 <strong style="color:#1b7a4c;">{{ sumMastered }}</strong> 题</span>
+      </article>
+      {% endfor %}
     </div>
     {% else %}
     <div class="study-empty study-empty--compact">
-      <p class="study-empty__desc">暂无近 8 周刷题与错题成长记录。</p>
+      <p class="study-empty__title">暂无需要紧急突破的训练任务</p>
+      <p class="study-empty__desc">完成更多刷题记录或配置个人学习规划后，系统会自动为你安排最有针对性的每日练习清单。</p>
+      <a class="study-btn study-btn--primary study-btn--sm" href="{{ planUrl }}">前往配置规划</a>
     </div>
     {% endif %}
-  </article>
+  </section>
 
-  {# 右卡：难度阶梯分布 + 题型对比 + TOP 高频错因洞察 #}
-  <article class="study-card">
+  {# Section 3: 考纲通关地图（仅当 chapters 非空时渲染） #}
+  {% if chapters.length %}
+  {% set cntGap = 0 %}
+  {% set cntHotGap = 0 %}
+  {% set cntHot = 0 %}
+  {% set cntFocus = 0 %}
+  {% set cntWeak = 0 %}
+  {% set cntSolid = 0 %}
+  {% for ch in chapters %}
+    {% if ch.status == 'weak' or ch.status == 'unstarted' %}{% set cntGap = cntGap + 1 %}{% endif %}
+    {% if ch.isHotspot and (ch.status == 'weak' or ch.status == 'unstarted') %}{% set cntHotGap = cntHotGap + 1 %}{% endif %}
+    {% if ch.isHotspot %}{% set cntHot = cntHot + 1 %}{% endif %}
+    {% if ch.isFocused %}{% set cntFocus = cntFocus + 1 %}{% endif %}
+    {% if ch.status == 'weak' %}{% set cntWeak = cntWeak + 1 %}{% endif %}
+    {% if ch.status == 'solid' %}{% set cntSolid = cntSolid + 1 %}{% endif %}
+  {% endfor %}
+
+  <section class="study-card" id="chapterMatrixSection" aria-label="考纲通关地图">
     <div class="study-card__head">
-      <h2 class="study-card__title">难度阶梯分布（入门 → NOI）</h2>
-      <span class="study-card__sub">已过题数 vs 错题数</span>
+      <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+        <h2 class="study-card__title">
+          🗺️ 考纲通关地图
+          <span class="study-badge study-badge--neutral">{{ chapters.length }} 章</span>
+        </h2>
+        <button type="button" class="sa-help-pill js-help-trigger" data-help="mastery">? 怎么算通关</button>
+      </div>
+      <div class="study-pill-tabs js-chapter-filters" data-initial-filter="{{ chapterFilter or 'all' }}" role="tablist" aria-label="筛选考纲章节">
+        <button type="button" class="study-pill-tab is-active js-ch-filter" data-filter="all" role="tab" aria-selected="true">全部 ({{ chapters.length }})</button>
+        <button type="button" class="study-pill-tab js-ch-filter" data-filter="gap" role="tab" aria-selected="false">待补章 ({{ cntGap }})</button>
+        <button type="button" class="study-pill-tab js-ch-filter" data-filter="hotgap" role="tab" aria-selected="false">🔥 必考待补 ({{ cntHotGap }})</button>
+        <button type="button" class="study-pill-tab js-ch-filter" data-filter="hotspot" role="tab" aria-selected="false">🔥 官方高频 ({{ cntHot }})</button>
+        <button type="button" class="study-pill-tab js-ch-filter" data-filter="focused" role="tab" aria-selected="false">★ 重点 ({{ cntFocus }})</button>
+        <button type="button" class="study-pill-tab js-ch-filter" data-filter="weak" role="tab" aria-selected="false">需加油 ({{ cntWeak }})</button>
+        <button type="button" class="study-pill-tab js-ch-filter" data-filter="solid" role="tab" aria-selected="false">已通关 ({{ cntSolid }})</button>
+      </div>
     </div>
 
-    {% if ladder.length %}
-    {% set maxLadder = 1 %}
-    {% for row in ladder %}
-      {% if (row.solvedCount or 0) > maxLadder %}{% set maxLadder = row.solvedCount %}{% endif %}
-      {% if (row.mistakeCount or 0) > maxLadder %}{% set maxLadder = row.mistakeCount %}{% endif %}
-    {% endfor %}
-    <div class="study-ladder-list">
-      {% for row in ladder %}
-      {% set sCnt = row.solvedCount or 0 %}
-      {% set mCnt = row.mistakeCount or 0 %}
-      {% set uCnt = row.unmasteredCount or 0 %}
-      {% set sPct = ((sCnt / maxLadder) * 100) | round(1) %}
-      {% set mPct = ((mCnt / maxLadder) * 100) | round(1) %}
-      {% set uPct = ((uCnt / maxLadder) * 100) | round(1) %}
-      <div class="study-ladder-row" title="{{ row.label }}：已过 {{ sCnt }} 题，错题 {{ mCnt }} 题（其中未掌握 {{ uCnt }} 题）">
-        <span class="study-ladder-row__label">{{ row.label }}</span>
-        <div class="study-ladder-row__bars">
-          <div class="study-ladder-track">
-            {% if sCnt > 0 %}<div class="study-ladder-fill study-ladder-fill--solved" style="width: {{ sPct }}%; min-width:4px;"></div>{% endif %}
+    {# 10 秒看懂通关规则折叠条 #}
+    <div class="sa-rule-bar js-rule-bar">
+      <button type="button" class="sa-rule-bar__toggle js-rule-toggle" aria-expanded="false">
+        <span>💡 10 秒看懂：怎么才算「已通关」？为什么有时候会卡在 75% 或 84%？</span>
+        <span class="js-rule-toggle-label">展开查看 ▼</span>
+      </button>
+      <div class="sa-rule-bar__body">
+        <div class="sa-rule-grid">
+          <div class="sa-rule-item">
+            <span class="study-badge study-badge--solid">已通关</span>
+            <p>做满目标题数（或掌握度 ≥ 85%），并且<strong>没有任何未攻克或巩固中错题</strong>。</p>
           </div>
-          <div class="study-ladder-track">
-            {% if mCnt > 0 %}<div class="study-ladder-fill study-ladder-fill--mistake" style="width: {{ mPct }}%; min-width:4px;"></div>{% endif %}
-            {% if uCnt > 0 %}<div class="study-ladder-fill study-ladder-fill--unmastered" style="width: {{ uPct }}%; min-width:4px;"></div>{% endif %}
+          <div class="sa-rule-item">
+            <span class="study-badge study-badge--progressing">快达标</span>
+            <p>已经开始刷题，离通关只差少许题数，或者还有错题处于「巩固期」。</p>
+          </div>
+          <div class="sa-rule-item">
+            <span class="study-badge study-badge--weak">需加油</span>
+            <p>未攻克错题 ≥ 2 道，或题数未满且有未攻克错题，或掌握度 &lt; 45%。</p>
+          </div>
+          <div class="sa-rule-item">
+            <span class="study-badge study-badge--unstarted">还没学</span>
+            <p>这一章还没有做过题，也没有错题记录，从第 1 题开始探索吧！</p>
           </div>
         </div>
-        <span class="study-ladder-row__val">过 <strong>{{ sCnt }}</strong> · 错 {{ mCnt }}</span>
-      </div>
-      {% endfor %}
-    </div>
-    <div class="study-bar-legend">
-      <span><i class="study-legend-swatch" style="background:#2f5d82;"></i>已过题数</span>
-      <span><i class="study-legend-swatch" style="background:#e69d91;"></i>错题数</span>
-      <span><i class="study-legend-swatch" style="background:#c94a38;"></i>其中未掌握</span>
-    </div>
-    {% else %}
-    <div class="study-empty study-empty--compact">
-      <p class="study-empty__desc">暂无难度阶梯分布数据。</p>
-    </div>
-    {% endif %}
-
-    {# 编程 vs 理论题型对比 #}
-    <div class="study-kind-compare" aria-label="编程与理论题型对比">
-      <div class="study-kind-tile">
-        <span class="study-kind-tile__title">编程实操题</span>
-        <span class="study-kind-tile__nums">
-          已过 <strong style="color:var(--study-accent-deep);">{{ kc.codeSolved or 0 }}</strong> ·
-          错题 <strong>{{ kc.codeMistakes or 0 }}</strong> ·
-          未掌握 <strong style="color:var(--st-unmastered-fg);">{{ kc.codeUnmastered or 0 }}</strong>
-        </span>
-      </div>
-      <div class="study-kind-tile">
-        <span class="study-kind-tile__title">理论客观题</span>
-        <span class="study-kind-tile__nums">
-          已过 <strong style="color:var(--study-accent-deep);">{{ kc.theorySolved or 0 }}</strong> ·
-          错题 <strong>{{ kc.theoryMistakes or 0 }}</strong> ·
-          未掌握 <strong style="color:var(--st-unmastered-fg);">{{ kc.theoryUnmastered or 0 }}</strong>
-        </span>
-      </div>
-    </div>
-
-    {# TOP 高频错因洞察 #}
-    {% if topReasons.length %}
-    <div class="study-reason-insights" aria-label="高频错因洞察">
-      <div style="font-size:12.5px; font-weight:700; color:var(--study-ink);">TOP 高频错因洞察</div>
-      {% for r in topReasons %}
-      <div class="study-reason-insight">
-        <div class="study-reason-insight__main">
-          <strong>{{ r.label }}</strong>
-          <span>{{ r.hint }}</span>
+        <div class="sa-rule-cap">
+          🔒 <strong>封顶小秘密：</strong>只要有 1 道<strong>未攻克错题</strong>，这一章的掌握度最高只能到 <strong>75%</strong>；只要有 1 道<strong>巩固中错题</strong>，最高只能到 <strong>84%</strong>。进度条上的绿色竖线就是 <strong>85% 通关线</strong>，把错题清零才能冲过去变绿通关哦！
         </div>
-        <span class="study-chip study-chip--reason">{{ r.count }} 次</span>
       </div>
+    </div>
+
+    <div class="study-syllabus-grid js-syllabus-grid">
+      {% for ch in chapters %}
+      {% set chPct = ch.masteryPct or 0 %}
+      {% set chBarW = 100 if chPct > 100 else (0 if chPct < 0 else chPct) %}
+      {% set chStatus = ch.status or 'unstarted' %}
+      {% set chSolved = ch.solvedCount or 0 %}
+      {% set chTarget = ch.targetCount or 3 %}
+      {% set chUnm = ch.unmasteredCount or 0 %}
+      {% set chCons = ch.consolidatingCount or 0 %}
+      {% set chNeed = (chTarget - chSolved) if (chTarget > chSolved) else 0 %}
+      {% set kidStatusLabel = '已通关' if chStatus == 'solid' else ('快达标' if chStatus == 'progressing' else ('需加油' if chStatus == 'weak' else '还没学')) %}
+      <article
+        class="study-chapter-card study-chapter-card--{{ chStatus }} sa-chapter-card js-chapter-card"
+        data-status="{{ chStatus }}"
+        data-hotspot="{{ '1' if ch.isHotspot else '0' }}"
+        data-focused="{{ '1' if ch.isFocused else '0' }}"
+      >
+        {% if chStatus == 'solid' %}
+        <div class="sa-chapter-stamp" aria-hidden="true">已通关 ★</div>
+        {% endif %}
+
+        <div style="display:flex; flex-direction:column; gap:8px;">
+          <div class="study-chapter-card__head">
+            <div style="min-width:0; padding-right:{{ '56px' if chStatus == 'solid' else '0' }};">
+              {% if ch.courseTitle %}
+              <div class="study-chapter-card__course">{{ ch.courseTitle }}</div>
+              {% endif %}
+              <h3 class="study-chapter-card__name">{{ ch.name }}</h3>
+              <div class="study-chips" style="margin-top:5px;">
+                <span class="study-chip">{{ ch.kindLabel or ('编程' if ch.kind == 'code' else '理论') }}</span>
+                {% if ch.isHotspot %}
+                <span class="study-badge study-badge--hotspot" style="padding:1px 7px; font-size:11px;">🔥 高频</span>
+                {% endif %}
+                {% if ch.isFocused %}
+                <span class="study-badge study-badge--focus" style="padding:1px 7px; font-size:11px;">★ 重点</span>
+                {% endif %}
+                {% if chUnm > 0 %}
+                <span class="study-badge study-badge--weak" style="padding:1px 7px; font-size:11px;" title="有未攻克错题，掌握度最高封顶 75%">🔒 75%锁</span>
+                {% elif chCons > 0 %}
+                <span class="study-badge study-badge--progressing" style="padding:1px 7px; font-size:11px;" title="有巩固中错题，掌握度最高封顶 84%">🔒 84%巩固</span>
+                {% endif %}
+              </div>
+            </div>
+            {% if chStatus != 'solid' %}
+            <span class="study-badge study-badge--{{ ch.statusTone or chStatus }}">{{ kidStatusLabel }}</span>
+            {% endif %}
+          </div>
+
+          <div>
+            <div class="study-chapter-card__stats">
+              <span>
+                已过 <strong>{{ chSolved }}</strong> / 目标 {{ chTarget }} · 错题 {{ ch.mistakeCount or 0 }}
+                {% if chUnm > 0 %}<span style="color:var(--st-unmastered-fg);">(未攻克 {{ chUnm }})</span>{% endif %}
+                {% if chCons > 0 %}<span style="color:var(--st-consolidating-fg);">(巩固中 {{ chCons }})</span>{% endif %}
+              </span>
+              <strong style="color:var(--study-ink);">{{ chPct }}%</strong>
+            </div>
+            <div class="sa-track-wrap" aria-hidden="true">
+              <div class="sa-track-fill sa-track-fill--{{ chStatus }}" style="width: {{ chBarW }}%;"></div>
+              <div class="sa-pass-tick" title="85% 通关线"></div>
+            </div>
+          </div>
+
+          <div class="sa-next-hint sa-next-hint--{{ chStatus }}">
+            {% if chStatus == 'solid' %}
+              🎉 已通关！考前抽空复习保持手感就行
+            {% elif chStatus == 'unstarted' %}
+              还没开始学，先做第 1 道入门题试试水（满 {{ chTarget }} 题且无错题即通关）
+            {% elif chUnm > 0 and chNeed == 0 %}
+              🔒 题数已够，但有 {{ chUnm }} 道未攻克错题把分数锁在 75%！攻克它马上通关
+            {% elif chUnm > 0 %}
+              🔒 还有 {{ chUnm }} 道未攻克错题（封顶 75%），先攻克错题 + 再刷 {{ chNeed }} 题即可通关
+            {% elif chCons > 0 and chNeed == 0 %}
+              ✨ 只差一步！还有 {{ chCons }} 道错题在巩固期（锁在 84%），再复盘通过就通关
+            {% elif chCons > 0 %}
+              再做对 {{ chNeed }} 题，并把 {{ chCons }} 道巩固中错题复盘通过就能通关
+            {% else %}
+              没有错题拖后腿，再做对 {{ chNeed }} 题就能通关啦！
+            {% endif %}
+          </div>
+
+          <div class="sa-detail-formula">
+            status={{ chStatus }} · solved={{ chSolved }}/{{ chTarget }} · unmastered={{ chUnm }} · consolidating={{ chCons }} · cap={{ '75%' if chUnm > 0 else ('84%' if chCons > 0 else 'none') }}
+          </div>
+        </div>
+
+        <div class="study-chapter-card__foot">
+          {% if ch.practiceUrl %}
+          <a class="study-btn study-btn--accent-soft study-btn--sm" href="{{ ch.practiceUrl }}" title="{{ ch.practiceTitle or '前往练习该章节' }}">去刷题</a>
+          {% endif %}
+          {% if (ch.mistakeCount or 0) > 0 and ch.mistakeFilterUrl %}
+          <a class="study-btn study-btn--sm" href="{{ ch.mistakeFilterUrl }}">看错题 ({{ ch.mistakeCount }})</a>
+          {% endif %}
+        </div>
+      </article>
       {% endfor %}
     </div>
-    {% endif %}
-  </article>
-</section>
+
+    <div class="study-empty study-empty--compact js-chapter-empty" style="display:none; margin-top:10px;">
+      <p class="study-empty__desc">当前筛选条件下没有匹配的考纲章节。</p>
+    </div>
+  </section>
+  {% endif %}
+
+  {# Section 4: 详细成长曲线与错因分析（学生模式默认收起，详版分析自动展开） #}
+  <section class="study-card" aria-label="详细成长曲线与错因分析">
+    <div class="sa-deep-head js-deep-toggle" role="button" tabindex="0" aria-expanded="false">
+      <div>
+        <h2 class="study-card__title">
+          📈 详细成长曲线与错因分析
+          <span class="study-badge study-badge--neutral js-deep-badge">老师 / 家长常用 · 点击展开</span>
+        </h2>
+        <div class="study-card__sub" style="margin-top:3px;">包含近 8 周刷题折线图、难度阶梯分布、编程 vs 理论题型对比与 TOP 高频错因洞察</div>
+      </div>
+      <span class="study-btn study-btn--sm js-deep-btn-text">展开图表 ▼</span>
+    </div>
+
+    <div class="sa-deep-body is-collapsed js-deep-body">
+      <div class="study-analytics-grid">
+        {# 左卡：近 8 周成长曲线 #}
+        <article class="study-card">
+          <div class="study-card__head">
+            <h2 class="study-card__title">近 8 周成长曲线</h2>
+            <div class="study-trend-legend">
+              <span><i class="study-legend-swatch" style="background:#2f5d82;"></i>每周新 AC</span>
+              <span><i class="study-legend-swatch" style="background:#c94a38;"></i>新增错题</span>
+              <span><i class="study-legend-swatch" style="background:#1b7a4c;"></i>掌握错题</span>
+            </div>
+          </div>
+
+          {% if growth.length %}
+          {% set sumSolved = 0 %}
+          {% set sumAdded = 0 %}
+          {% set sumMastered = 0 %}
+          {% for g in growth %}
+            {% set sumSolved = sumSolved + (g.solvedCount or 0) %}
+            {% set sumAdded = sumAdded + (g.mistakeAdded or 0) %}
+            {% set sumMastered = sumMastered + (g.mistakeMastered or 0) %}
+          {% endfor %}
+          <div class="study-trend-host js-growth-host" aria-label="近八周新 AC 与错题消化趋势图">
+            <div class="js-growth-data" hidden>
+              {% for pt in growth %}
+              <span
+                data-label="{{ pt.label }}"
+                data-solved="{{ pt.solvedCount or 0 }}"
+                data-added="{{ pt.mistakeAdded or 0 }}"
+                data-mastered="{{ pt.mistakeMastered or 0 }}"
+              ></span>
+              {% endfor %}
+            </div>
+          </div>
+          <div class="study-bar-legend" style="justify-content:space-between; flex-wrap:wrap;">
+            <span>近 8 周累计：新 AC <strong style="color:#2f5d82;">{{ sumSolved }}</strong> 题</span>
+            <span>新增错题 <strong style="color:#c94a38;">{{ sumAdded }}</strong> 题</span>
+            <span>掌握错题 <strong style="color:#1b7a4c;">{{ sumMastered }}</strong> 题</span>
+          </div>
+          {% else %}
+          <div class="study-empty study-empty--compact">
+            <p class="study-empty__desc">暂无近 8 周刷题与错题成长记录。</p>
+          </div>
+          {% endif %}
+        </article>
+
+        {# 右卡：难度阶梯分布 + 题型对比 + TOP 高频错因洞察 #}
+        <article class="study-card">
+          <div class="study-card__head">
+            <h2 class="study-card__title">难度阶梯分布（入门 → NOI）</h2>
+            <span class="study-card__sub">已过题数 vs 错题数</span>
+          </div>
+
+          {% if ladder.length %}
+          {% set maxLadder = 1 %}
+          {% for row in ladder %}
+            {% if (row.solvedCount or 0) > maxLadder %}{% set maxLadder = row.solvedCount %}{% endif %}
+            {% if (row.mistakeCount or 0) > maxLadder %}{% set maxLadder = row.mistakeCount %}{% endif %}
+          {% endfor %}
+          <div class="study-ladder-list">
+            {% for row in ladder %}
+            {% set sCnt = row.solvedCount or 0 %}
+            {% set mCnt = row.mistakeCount or 0 %}
+            {% set uCnt = row.unmasteredCount or 0 %}
+            {% set sPct = ((sCnt / maxLadder) * 100) | round(1) %}
+            {% set mPct = ((mCnt / maxLadder) * 100) | round(1) %}
+            {% set uPct = ((uCnt / maxLadder) * 100) | round(1) %}
+            <div class="study-ladder-row" title="{{ row.label }}：已过 {{ sCnt }} 题，错题 {{ mCnt }} 题（其中未掌握 {{ uCnt }} 题）">
+              <span class="study-ladder-row__label">{{ row.label }}</span>
+              <div class="study-ladder-row__bars">
+                <div class="study-ladder-track">
+                  {% if sCnt > 0 %}<div class="study-ladder-fill study-ladder-fill--solved" style="width: {{ sPct }}%; min-width:4px;"></div>{% endif %}
+                </div>
+                <div class="study-ladder-track">
+                  {% if mCnt > 0 %}<div class="study-ladder-fill study-ladder-fill--mistake" style="width: {{ mPct }}%; min-width:4px;"></div>{% endif %}
+                  {% if uCnt > 0 %}<div class="study-ladder-fill study-ladder-fill--unmastered" style="width: {{ uPct }}%; min-width:4px;"></div>{% endif %}
+                </div>
+              </div>
+              <span class="study-ladder-row__val">过 <strong>{{ sCnt }}</strong> · 错 {{ mCnt }}</span>
+            </div>
+            {% endfor %}
+          </div>
+          <div class="study-bar-legend">
+            <span><i class="study-legend-swatch" style="background:#2f5d82;"></i>已过题数</span>
+            <span><i class="study-legend-swatch" style="background:#e69d91;"></i>错题数</span>
+            <span><i class="study-legend-swatch" style="background:#c94a38;"></i>其中未掌握</span>
+          </div>
+          {% else %}
+          <div class="study-empty study-empty--compact">
+            <p class="study-empty__desc">暂无难度阶梯分布数据。</p>
+          </div>
+          {% endif %}
+
+          <div class="study-kind-compare" aria-label="编程与理论题型对比">
+            <div class="study-kind-tile">
+              <span class="study-kind-tile__title">编程实操题</span>
+              <span class="study-kind-tile__nums">
+                已过 <strong style="color:var(--study-accent-deep);">{{ kc.codeSolved or 0 }}</strong> ·
+                错题 <strong>{{ kc.codeMistakes or 0 }}</strong> ·
+                未掌握 <strong style="color:var(--st-unmastered-fg);">{{ kc.codeUnmastered or 0 }}</strong>
+              </span>
+            </div>
+            <div class="study-kind-tile">
+              <span class="study-kind-tile__title">理论客观题</span>
+              <span class="study-kind-tile__nums">
+                已过 <strong style="color:var(--study-accent-deep);">{{ kc.theorySolved or 0 }}</strong> ·
+                错题 <strong>{{ kc.theoryMistakes or 0 }}</strong> ·
+                未掌握 <strong style="color:var(--st-unmastered-fg);">{{ kc.theoryUnmastered or 0 }}</strong>
+              </span>
+            </div>
+          </div>
+
+          {% if topReasons.length %}
+          <div class="study-reason-insights" aria-label="高频错因洞察">
+            <div style="font-size:12.5px; font-weight:700; color:var(--study-ink);">TOP 高频错因洞察</div>
+            {% for r in topReasons %}
+            <div class="study-reason-insight">
+              <div class="study-reason-insight__main">
+                <strong>{{ r.label }}</strong>
+                <span>{{ r.hint }}</span>
+              </div>
+              <span class="study-chip study-chip--reason">{{ r.count }} 次</span>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </article>
+      </div>
+    </div>
+  </section>
+</div>
+
+{# 指标说明悬浮窗 #}
+<div class="sa-popover js-sa-popover" role="dialog" aria-live="polite">
+  <div class="sa-popover__head">
+    <span class="js-sa-pop-title">指标说明</span>
+    <button type="button" class="sa-popover__close js-sa-pop-close" aria-label="关闭说明">×</button>
+  </div>
+  <div class="sa-popover__body js-sa-pop-body"></div>
+</div>
 {% endblock %}
 
 {% block study_scripts %}
 <script>
 (function () {
-  // 1. 考纲章节客户端即时筛选
+  var root = document.querySelector('.js-sa-root');
+  var deepToggle = document.querySelector('.js-deep-toggle');
+  var deepBody = document.querySelector('.js-deep-body');
+  var deepBtnText = document.querySelector('.js-deep-btn-text');
+  var deepBadge = document.querySelector('.js-deep-badge');
+  var modeSub = document.querySelector('.js-mode-sub');
+  var modeBtns = document.querySelectorAll('.js-mode-btn');
+
+  function setDeepOpen(open) {
+    if (!deepBody || !deepToggle) return;
+    deepBody.classList.toggle('is-collapsed', !open);
+    deepToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (deepBtnText) deepBtnText.textContent = open ? '收起图表 ▲' : '展开图表 ▼';
+    if (deepBadge) deepBadge.textContent = open ? '已展开详版图表' : '老师 / 家长常用 · 点击展开';
+  }
+
+  function applyViewMode(mode, persist) {
+    var isDetail = mode === 'detail';
+    if (root) root.classList.toggle('is-detail', isDetail);
+    modeBtns.forEach(function (btn) {
+      var on = btn.getAttribute('data-mode') === (isDetail ? 'detail' : 'student');
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    if (modeSub) {
+      modeSub.textContent = isDetail
+        ? '已切换为详版分析：展示完整 8 周成长曲线、难度阶梯、错因洞察与每章精确计算参数。'
+        : '一眼看清现在考到哪、还差哪几步就能通关，以及今天最值得先练的题。';
+    }
+    setDeepOpen(isDetail);
+    if (persist) {
+      try { localStorage.setItem('dtoj_analytics_view_mode', isDetail ? 'detail' : 'student'); } catch (e) {}
+    }
+  }
+
+  modeBtns.forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      applyViewMode(btn.getAttribute('data-mode'), true);
+    });
+  });
+
+  if (deepToggle) {
+    var toggleDeep = function () {
+      if (!deepBody) return;
+      setDeepOpen(deepBody.classList.contains('is-collapsed'));
+    };
+    deepToggle.addEventListener('click', toggleDeep);
+    deepToggle.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        toggleDeep();
+      }
+    });
+  }
+
+  // 读取上次选择的深度模式（默认 student）
+  var savedMode = 'student';
+  try {
+    if (localStorage.getItem('dtoj_analytics_view_mode') === 'detail') savedMode = 'detail';
+  } catch (e) {}
+  applyViewMode(savedMode, false);
+
+  // 10 秒规则说明折叠条
+  var ruleBar = document.querySelector('.js-rule-bar');
+  var ruleToggle = document.querySelector('.js-rule-toggle');
+  var ruleLabel = document.querySelector('.js-rule-toggle-label');
+  if (ruleBar && ruleToggle) {
+    ruleToggle.addEventListener('click', function () {
+      var open = ruleBar.classList.toggle('is-open');
+      ruleToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+      if (ruleLabel) ruleLabel.textContent = open ? '收起 ▲' : '展开查看 ▼';
+    });
+  }
+
+  // ? 怎么算 悬浮窗
+  var HELP_TEXTS = {
+    goal: {
+      title: '距考试倒计时',
+      body: '<p>显示你当前学习规划里设置的目标考试日期距离今天还剩多少天。</p><p>想更换考级目标或修改考试日期，点右上角「调整学习规划」即可随时调整。</p>'
+    },
+    coverage: {
+      title: '考纲覆盖率怎么算？',
+      body: '<p>系统会统计考纲里每一章的通关状态：<strong>已通关</strong>算 1 分，<strong>快达标（巩固中）</strong>算 0.5 分，除以总章节数得到考纲覆盖率。</p><div class="sa-popover__formula">公式：(已通关章数 + 快达标章数 × 0.5) ÷ 总章数 × 100%</div>'
+    },
+    hotspot: {
+      title: '必考高频待补怎么算？',
+      body: '<p>统计的是：标有 <strong>🔥 高频</strong> 且当前还处于 <strong>「需加油（薄弱）」或「还没学（未开始）」</strong> 的章节数量。</p><p>只要把这些高频章推进到「快达标」或「已通关」，这个数字就会立刻减 1！</p><div class="sa-popover__formula">规则：官方高频章 且 状态 ∈ {需加油, 还没学}</div>'
+    },
+    weekly: {
+      title: '本周小任务怎么算？',
+      body: '<p>按你的学习规划，把本周要完成的<strong>编程题、理论题、错题复盘</strong>拆成 3 条进度条。</p><p>总体百分比取已设目标项的平均完成度，每周一 0 点自动开启新一周。</p>'
+    },
+    mastery: {
+      title: '单章「通关 / 掌握度」怎么算？',
+      body: '<p>不是光看刷了多少题，系统还会检查你有没有<strong>没清掉的错题</strong>：</p><p>1. 有<strong>未攻克错题</strong>时，掌握度最高锁在 <strong>75%</strong>（无法通关）。<br>2. 有<strong>巩固中错题</strong>时，最高锁在 <strong>84%</strong>。<br>3. 错题全部清零 + 做够目标题数（或 ≥ 85%）→ <strong>🟢 已通关</strong>！</p>'
+    }
+  };
+
+  var pop = document.querySelector('.js-sa-popover');
+  var popTitle = document.querySelector('.js-sa-pop-title');
+  var popBody = document.querySelector('.js-sa-pop-body');
+  var popClose = document.querySelector('.js-sa-pop-close');
+
+  function closePopover() {
+    if (pop) pop.classList.remove('is-open');
+  }
+
+  document.querySelectorAll('.js-help-trigger').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var info = HELP_TEXTS[btn.getAttribute('data-help')];
+      if (!info || !pop) return;
+      if (popTitle) popTitle.textContent = info.title;
+      if (popBody) popBody.innerHTML = info.body;
+      pop.classList.add('is-open');
+      var rect = btn.getBoundingClientRect();
+      var top = Math.min(window.innerHeight - pop.offsetHeight - 12, rect.bottom + 8);
+      if (top < 12) top = 12;
+      var left = Math.max(12, Math.min(window.innerWidth - pop.offsetWidth - 12, rect.left - 80));
+      pop.style.top = top + 'px';
+      pop.style.left = left + 'px';
+    });
+  });
+
+  if (popClose) popClose.addEventListener('click', closePopover);
+  document.addEventListener('click', function (e) {
+    if (pop && pop.classList.contains('is-open') && !pop.contains(e.target) && !e.target.closest('.js-help-trigger')) {
+      closePopover();
+    }
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closePopover();
+  });
+
+  // 考纲章节客户端即时筛选
   var filterBar = document.querySelector('.js-chapter-filters');
   var cards = document.querySelectorAll('.js-chapter-card');
   var emptyBox = document.querySelector('.js-chapter-empty');
@@ -493,6 +1241,7 @@
       var foc = card.getAttribute('data-focused') === '1';
       var match = key === 'all'
         || (key === 'gap' && (st === 'weak' || st === 'unstarted'))
+        || (key === 'hotgap' && hot && (st === 'weak' || st === 'unstarted'))
         || (key === 'hotspot' && hot)
         || (key === 'focused' && foc)
         || (key === 'weak' && st === 'weak')
@@ -515,7 +1264,18 @@
     applyChapterFilter(filterBar.getAttribute('data-initial-filter') || 'all');
   }
 
-  // 2. 近 8 周成长曲线：纯内联 SVG 三折线图（新 AC / 新增错题 / 掌握错题）
+  // 点击顶部「必考高频待补」卡片直达并自动筛选
+  var jumpHot = document.querySelector('.js-jump-hotgap');
+  if (jumpHot) {
+    jumpHot.addEventListener('click', function (e) {
+      if (e.target.closest('.js-help-trigger')) return;
+      applyChapterFilter('hotgap');
+      var sec = document.getElementById('chapterMatrixSection');
+      if (sec) sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+
+  // 近 8 周成长曲线：纯内联 SVG 三折线图（新 AC / 新增错题 / 掌握错题）
   var host = document.querySelector('.js-growth-host');
   if (!host) return;
   var nodes = host.querySelectorAll('.js-growth-data > span');
@@ -564,7 +1324,6 @@
 
   var svg = elSvg('svg', { viewBox: '0 0 ' + W + ' ' + H, role: 'img' });
 
-  // 水平辅助网格线与 Y 轴刻度
   for (var t = 0; t <= ticks; t++) {
     var val = Math.round((maxY * t) / ticks);
     var y = yAt(val);
@@ -580,7 +1339,6 @@
     }, val));
   }
 
-  // 每周新 AC 浅色面积填充
   if (pts.length > 1) {
     var solvedCoords = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.solved).toFixed(1); });
     var baseY = yAt(0).toFixed(1);
@@ -592,24 +1350,20 @@
     var addedLine = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.added).toFixed(1); }).join(' ');
     var masteredLine = pts.map(function (p, i) { return xAt(i).toFixed(1) + ',' + yAt(p.mastered).toFixed(1); }).join(' ');
 
-    // 珊瑚红虚线：新增错题
     svg.appendChild(elSvg('polyline', {
       points: addedLine, fill: 'none', stroke: '#c94a38', 'stroke-width': 2,
       'stroke-dasharray': '5 3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round'
     }));
-    // 翠绿实线：掌握错题
     svg.appendChild(elSvg('polyline', {
       points: masteredLine, fill: 'none', stroke: '#1b7a4c', 'stroke-width': 2,
       'stroke-linecap': 'round', 'stroke-linejoin': 'round'
     }));
-    // 石板蓝主实线：每周新 AC 题数
     svg.appendChild(elSvg('polyline', {
       points: solvedCoords.join(' '), fill: 'none', stroke: '#2f5d82', 'stroke-width': 2.5,
       'stroke-linecap': 'round', 'stroke-linejoin': 'round'
     }));
   }
 
-  // 数据点、悬停提示与 X 轴标签
   pts.forEach(function (p, i) {
     var x = xAt(i);
     var yS = yAt(p.solved);

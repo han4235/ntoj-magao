@@ -16,47 +16,19 @@
 {% set allActivePlans = activePlans or [] %}
 
 <style>
-  /* 学情与考纲进度 · 轻科技冲刺看板（统一学生皮肤） */
-  .sa-mode-switch {
-    display: inline-flex;
-    align-items: center;
-    background: #e8f0f8;
-    border: 1px solid #cddcea;
-    border-radius: 999px;
-    padding: 3px;
-    gap: 2px;
-  }
-  .sa-mode-btn {
-    border: 0;
-    background: transparent;
-    color: #465d75;
-    padding: 5px 12px;
-    border-radius: 999px;
-    font-size: 12.5px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: all 0.15s ease;
-    white-space: nowrap;
-  }
-  .sa-mode-btn.is-active {
-    background: #ffffff;
-    color: #163a5f;
-    box-shadow: 0 2px 6px rgba(15, 36, 62, 0.12);
-  }
+  /* 学情与考纲进度 · 冲刺看板（统一学生皮肤） */
 
-  /* 轻科技冲刺主看板 */
+  /* 冲刺主看板 */
   .sa-hero {
-    background:
-      radial-gradient(circle at 86% 18%, rgba(56, 189, 248, 0.34), transparent 44%),
-      radial-gradient(circle at 12% 92%, rgba(34, 197, 94, 0.18), transparent 40%),
-      linear-gradient(125deg, #0b1b34 0%, #15345c 54%, #1d517a 100%);
-    color: #ffffff;
+    background: var(--study-surface);
+    color: var(--study-ink);
+    border: 1px solid var(--study-border);
     border-radius: 16px;
     padding: 20px 22px;
     display: flex;
     flex-direction: column;
     gap: 16px;
-    box-shadow: 0 10px 26px rgba(11, 27, 52, 0.18);
+    box-shadow: 0 1px 2px rgba(28, 40, 51, 0.03);
     position: relative;
     overflow: hidden;
   }
@@ -86,9 +58,9 @@
     gap: 5px;
     padding: 3px 10px;
     border-radius: 999px;
-    background: rgba(56, 189, 248, 0.22);
-    border: 1px solid rgba(125, 211, 252, 0.34);
-    color: #e0f2fe;
+    background: var(--study-accent-soft);
+    border: 1px solid var(--study-accent-border);
+    color: var(--study-accent-deep);
     font-size: 12px;
     font-weight: 700;
   }
@@ -96,7 +68,7 @@
     margin: 0;
     font-size: 21px;
     font-weight: 800;
-    color: #ffffff;
+    color: var(--study-ink);
     line-height: 1.3;
     display: flex;
     align-items: center;
@@ -113,7 +85,7 @@
     width: 100%;
     height: 10px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
+    background: #e9eff5;
     overflow: hidden;
   }
   .sa-hero__fill {
@@ -128,7 +100,7 @@
     gap: 8px 14px;
     flex-wrap: wrap;
     font-size: 12px;
-    color: rgba(226, 238, 250, 0.92);
+    color: var(--study-muted);
   }
   .sa-dot-item {
     display: inline-flex;
@@ -154,9 +126,8 @@
     min-width: 138px;
     padding: 12px 15px;
     border-radius: 13px;
-    background: rgba(255, 255, 255, 0.1);
-    border: 1px solid rgba(255, 255, 255, 0.18);
-    backdrop-filter: blur(6px);
+    background: var(--study-subtle);
+    border: 1px solid var(--study-border);
     display: flex;
     flex-direction: column;
     gap: 4px;
@@ -167,8 +138,8 @@
   }
   .sa-hero-tile--clickable:hover {
     transform: translateY(-2px);
-    background: rgba(255, 255, 255, 0.16);
-    border-color: rgba(125, 211, 252, 0.5);
+    background: #f0f6fb;
+    border-color: var(--study-accent-border);
   }
   .sa-hero-tile__head {
     display: flex;
@@ -176,34 +147,34 @@
     justify-content: space-between;
     gap: 6px;
     font-size: 12px;
-    color: rgba(226, 238, 250, 0.9);
+    color: var(--study-muted);
     font-weight: 600;
   }
   .sa-hero-tile__val {
     font-size: 28px;
     font-weight: 900;
     line-height: 1.1;
-    color: #38bdf8;
+    color: #0284c7;
     font-variant-numeric: tabular-nums;
   }
-  .sa-hero-tile__val--warn { color: #fb7185; }
-  .sa-hero-tile__val--ok { color: #4ade80; }
-  .sa-hero-tile__val--urgent { color: #fbbf24; }
+  .sa-hero-tile__val--warn { color: #dc2626; }
+  .sa-hero-tile__val--ok { color: #16a34a; }
+  .sa-hero-tile__val--urgent { color: #d97706; }
   .sa-hero-tile__unit {
     font-size: 13px;
     font-weight: 700;
     margin-left: 3px;
-    color: rgba(255, 255, 255, 0.85);
+    color: var(--study-muted);
   }
   .sa-hero-tile__sub {
     font-size: 11.5px;
-    color: rgba(226, 238, 250, 0.84);
+    color: var(--study-muted);
   }
 
   /* Hero 内嵌本周小任务条 */
   .sa-hero__weekly {
     padding-top: 13px;
-    border-top: 1px solid rgba(255, 255, 255, 0.14);
+    border-top: 1px solid #edf2f6;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -216,13 +187,13 @@
     gap: 8px;
     font-size: 13px;
     font-weight: 700;
-    color: #e2effa;
+    color: var(--study-ink);
     white-space: nowrap;
   }
   .sa-hero__weekly-pct {
     font-size: 16px;
     font-weight: 800;
-    color: #38bdf8;
+    color: var(--study-accent);
     font-variant-numeric: tabular-nums;
   }
   .sa-hero__weekly-bars {
@@ -237,13 +208,13 @@
     align-items: center;
     gap: 8px;
     font-size: 12px;
-    color: rgba(226, 238, 250, 0.9);
+    color: var(--study-muted);
     font-variant-numeric: tabular-nums;
   }
   .sa-weekly-track {
     height: 7px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.16);
+    background: #e9eff5;
     overflow: hidden;
   }
   .sa-weekly-fill {
@@ -275,16 +246,6 @@
     background: #e4effa;
     border-color: #93b8d9;
     color: #163a5f;
-  }
-  .sa-help-pill--dark {
-    border-color: rgba(255, 255, 255, 0.28);
-    background: rgba(255, 255, 255, 0.12);
-    color: #e0f2fe;
-  }
-  .sa-help-pill--dark:hover {
-    background: rgba(255, 255, 255, 0.22);
-    border-color: rgba(125, 211, 252, 0.6);
-    color: #ffffff;
   }
 
   /* 指标解释悬浮窗 */
@@ -722,13 +683,8 @@
         <span class="study-badge study-badge--accent" style="vertical-align:middle; margin-left:6px;">{{ plan.badgeText }}</span>
         {% endif %}
       </h1>
-      <p class="study-page-header__sub js-mode-sub">一眼看清现在考到哪、还差哪几步就能通关，以及今天最值得先练的题。</p>
     </div>
     <div class="study-page-header__actions">
-      <div class="sa-mode-switch" role="tablist" aria-label="切换阅读深度">
-        <button type="button" class="sa-mode-btn is-active js-mode-btn" data-mode="student" role="tab" aria-selected="true">🎒 学生模式</button>
-        <button type="button" class="sa-mode-btn js-mode-btn" data-mode="detail" role="tab" aria-selected="false">📊 详版分析</button>
-      </div>
       <a class="study-btn study-btn--primary" href="{{ url('dtoj_study_plan') }}{{ (uidAmp ~ 'planId=' ~ plan.id) if plan else shell.uidQuery }}">{{ '调整学习规划' if plan else '配置学习规划' }}</a>
     </div>
   </header>
@@ -834,7 +790,7 @@
       <div class="sa-hero__left">
         <div class="sa-hero__eyebrow">
           <span class="sa-hero__pill">🚀 冲刺目标 · {{ plan.badgeText }}</span>
-          <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="coverage">? 进度怎么算</button>
+          <button type="button" class="sa-help-pill js-help-trigger" data-help="coverage">? 进度怎么算</button>
         </div>
         <h2 class="sa-hero__headline">
           已通关 {{ ss.solidCount or 0 }} / {{ ss.totalChapters or chapters.length or 0 }} 章 · 考纲覆盖率 {{ covPct }}%
@@ -844,9 +800,9 @@
             <div class="sa-hero__fill" style="width: {{ covBarW }}%;"></div>
           </div>
           <div class="sa-hero__dots">
-            <span class="sa-dot-item"><i class="sa-dot" style="background:#4ade80;"></i>已通关 {{ ss.solidCount or 0 }}</span>
-            <span class="sa-dot-item"><i class="sa-dot" style="background:#38bdf8;"></i>快达标 {{ ss.progressingCount or 0 }}</span>
-            <span class="sa-dot-item"><i class="sa-dot" style="background:#fb7185;"></i>需加油 {{ ss.weakCount or 0 }}</span>
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#16a34a;"></i>已通关 {{ ss.solidCount or 0 }}</span>
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#0284c7;"></i>快达标 {{ ss.progressingCount or 0 }}</span>
+            <span class="sa-dot-item"><i class="sa-dot" style="background:#dc2626;"></i>需加油 {{ ss.weakCount or 0 }}</span>
             <span class="sa-dot-item"><i class="sa-dot" style="background:#94a3b8;"></i>还没学 {{ ss.unstartedCount or 0 }}</span>
           </div>
         </div>
@@ -856,7 +812,7 @@
         <article class="sa-hero-tile">
           <div class="sa-hero-tile__head">
             <span>距考试倒计时</span>
-            <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="goal">?</button>
+            <button type="button" class="sa-help-pill js-help-trigger" data-help="goal">?</button>
           </div>
           {% if plan.daysRemaining is number %}
             {% if plan.daysRemaining >= 0 %}
@@ -875,7 +831,7 @@
         <article class="sa-hero-tile{% if hotGap > 0 and chapters.length %} sa-hero-tile--clickable js-jump-hotgap{% endif %}">
           <div class="sa-hero-tile__head">
             <span>必考高频待补</span>
-            <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="hotspot">?</button>
+            <button type="button" class="sa-help-pill js-help-trigger" data-help="hotspot">?</button>
           </div>
           <div class="sa-hero-tile__val {% if hotGap > 0 %}sa-hero-tile__val--warn{% else %}sa-hero-tile__val--ok{% endif %}">
             {{ hotGap }}<span class="sa-hero-tile__unit">章</span>
@@ -895,7 +851,7 @@
       <div class="sa-hero__weekly-head">
         <span>⚡ 本周小任务</span>
         <span class="sa-hero__weekly-pct">{{ qpOverall }}%</span>
-        <button type="button" class="sa-help-pill sa-help-pill--dark js-help-trigger" data-help="weekly">? 怎么算</button>
+        <button type="button" class="sa-help-pill js-help-trigger" data-help="weekly">? 怎么算</button>
       </div>
       {% if qp %}
       <div class="sa-hero__weekly-bars">
@@ -916,7 +872,7 @@
         </div>
       </div>
       {% else %}
-      <span style="font-size:12.5px; color:rgba(226,238,250,0.84);">本周配额统计准备中</span>
+      <span style="font-size:12.5px; color:var(--study-muted);">本周配额统计准备中</span>
       {% endif %}
     </div>
   </section>
@@ -1345,13 +1301,10 @@
 {% block study_scripts %}
 <script>
 (function () {
-  var root = document.querySelector('.js-sa-root');
   var deepToggle = document.querySelector('.js-deep-toggle');
   var deepBody = document.querySelector('.js-deep-body');
   var deepBtnText = document.querySelector('.js-deep-btn-text');
   var deepBadge = document.querySelector('.js-deep-badge');
-  var modeSub = document.querySelector('.js-mode-sub');
-  var modeBtns = document.querySelectorAll('.js-mode-btn');
 
   function setDeepOpen(open) {
     if (!deepBody || !deepToggle) return;
@@ -1360,31 +1313,6 @@
     if (deepBtnText) deepBtnText.textContent = open ? '收起图表 ▲' : '展开图表 ▼';
     if (deepBadge) deepBadge.textContent = open ? '已展开详版图表' : '老师 / 家长常用 · 点击展开';
   }
-
-  function applyViewMode(mode, persist) {
-    var isDetail = mode === 'detail';
-    if (root) root.classList.toggle('is-detail', isDetail);
-    modeBtns.forEach(function (btn) {
-      var on = btn.getAttribute('data-mode') === (isDetail ? 'detail' : 'student');
-      btn.classList.toggle('is-active', on);
-      btn.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    if (modeSub) {
-      modeSub.textContent = isDetail
-        ? '已切换为详版分析：展示完整 8 周成长曲线、难度阶梯、错因洞察与每章精确计算参数。'
-        : '一眼看清现在考到哪、还差哪几步就能通关，以及今天最值得先练的题。';
-    }
-    setDeepOpen(isDetail);
-    if (persist) {
-      try { localStorage.setItem('dtoj_analytics_view_mode', isDetail ? 'detail' : 'student'); } catch (e) {}
-    }
-  }
-
-  modeBtns.forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      applyViewMode(btn.getAttribute('data-mode'), true);
-    });
-  });
 
   if (deepToggle) {
     var toggleDeep = function () {
@@ -1399,13 +1327,7 @@
       }
     });
   }
-
-  // 读取上次选择的深度模式（默认 student）
-  var savedMode = 'student';
-  try {
-    if (localStorage.getItem('dtoj_analytics_view_mode') === 'detail') savedMode = 'detail';
-  } catch (e) {}
-  applyViewMode(savedMode, false);
+  setDeepOpen(false);
 
   // 10 秒规则说明折叠条
   var ruleBar = document.querySelector('.js-rule-bar');

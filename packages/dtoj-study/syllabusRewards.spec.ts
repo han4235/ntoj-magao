@@ -155,3 +155,83 @@ test('所有限定称号均存在于 catalog 且标记 exclusive=true，且盲�
     const gamesSrc = fs.readFileSync(path.join(__dirname, '../dtoj-diamond/games.ts'), 'utf8');
     assert.match(gamesSrc, /it\.kind === 'title' && it\.exclusive/);
 });
+
+test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高频封顶 12 题、核心真题保底 3 题', async () => {
+    const { computeSyllabusMatrix, resolveExamDifficultyBand } = await import('./syllabus');
+    const band = resolveExamDifficultyBand('GESP', '6');
+    assert.ok(band);
+    assert.equal(band.max, 4);
+    assert.equal(band.preferred, 3);
+
+    // 模拟 GESP 六级「一维线性DP」42 题：10 道普及-(d2) + 27 道黄/绿题(d3/d4) + 3 道蓝题(d5) + 2 道黑题(d7)
+    const trainingPids: number[] = [];
+    const pdict: Record<number, any> = {};
+    for (let i = 1; i <= 42; i += 1) {
+        const pid = 1000 + i;
+        trainingPids.push(pid);
+        const diff = i <= 10 ? 2 : (i <= 30 ? 3 : (i <= 37 ? 4 : (i <= 40 ? 5 : 7)));
+        pdict[pid] = {
+            docId: pid,
+            pid: `P${pid}`,
+            title: `DP_${i}`,
+            difficulty: diff,
+            tag: i === 11 ? ['动态规划', '官方真题', 'GESP六级'] : ['动态规划'],
+        };
+    }
+
+    const spec = {
+        key: 'dp_linear',
+        name: '一维线性DP',
+        kind: 'code' as const,
+        isHotspot: true,
+        tagFamilies: ['dp'],
+        keywords: ['一维线性DP'],
+        trainingPids,
+        targetCount: 42,
+    };
+
+    // 场景 A：只做了 10 道最简单的普及-(d2)，缺少 3 道核心/真题 -> 不通关！
+    const resEasyOnly = computeSyllabusMatrix({
+        specs: [spec],
+        solvedPdocs: trainingPids.slice(0, 10).map((pid) => pdict[pid]),
+        activeMistakes: [],
+        focusChapters: [],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pdict,
+        difficultyBand: band,
+    });
+    const chA = resEasyOnly.chapters[0];
+    assert.equal(chA.targetCount, 12);
+    assert.equal(chA.poolCount, 42);
+    assert.equal(chA.stretchCount, 5);
+    assert.equal(chA.coreTargetCount, 3);
+    assert.equal(chA.coreSolvedCount, 0);
+    assert.equal(chA.coreDeficit, 3);
+    assert.equal(chA.status, 'progressing');
+
+    // 场景 B：做了 8 道普及-(d2) + 2 道官方真题/黄题(d3) + 1 道超纲蓝题(d5) = 11 题（含 3 道核心/拔高题）-> 顺利通关！
+    const solvedMixed = [
+        ...trainingPids.slice(0, 8),
+        trainingPids[10], // d3 官方真题
+        trainingPids[11], // d3
+        trainingPids[38], // d5 蓝题（1:1 折抵且计入核心！）
+    ].map((pid) => pdict[pid]);
+    const resMixed = computeSyllabusMatrix({
+        specs: [spec],
+        solvedPdocs: solvedMixed,
+        activeMistakes: [],
+        focusChapters: [],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pdict,
+        difficultyBand: band,
+    });
+    const chB = resMixed.chapters[0];
+    assert.equal(chB.coreSolvedCount, 3);
+    assert.equal(chB.coreDeficit, 0);
+    assert.equal(chB.status, 'solid');
+    assert.ok(chB.masteryPct >= 85);
+});

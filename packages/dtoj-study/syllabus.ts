@@ -1486,6 +1486,79 @@ function isWithinDifficultyBand(pdoc: any, band: ExamDifficultyBand | null): boo
     return diff >= band.min && diff <= band.max;
 }
 
+/** 判断题目是否属于本考级核心难度（>= preferred）或带有官方真题标签（做对超纲拔高题同样计入核心达标） */
+export function isCoreExamProblem(pdoc: any, band: ExamDifficultyBand | null): boolean {
+    if (!band || !pdoc || isObjectiveDoc(pdoc)) return false;
+    const diff = Number(pdoc?.difficulty) || 0;
+    if (diff >= band.preferred) return true;
+    const tags: string[] = Array.isArray(pdoc?.tag) ? pdoc.tag : [];
+    return tags.some((t) => /官方真题|真题/i.test(String(t || '')));
+}
+
+/**
+ * 按本考级真题难度标准计算单章通关目标（不与人为难）：
+ * - 编程实操：剔除 difficulty > band.max 的超纲拔高题出分母，高频/重点章封顶 12 题、普通章封顶 10 题；
+ * - 理论专题：按套封顶 8 套；
+ * - 核心难度/真题保底：若题单含本级核心难度或官方真题，需至少含 min(可用数, 目标数, 3) 题防刷水题。
+ */
+export function computeDifficultyAwareChapterTarget(
+    spec: SyllabusChapterSpec,
+    pdictByDocId: Record<number, any>,
+    band: ExamDifficultyBand | null,
+    isFocused: boolean,
+): { targetCount: number; poolCount: number; stretchCount: number; coreTargetCount: number } {
+    const poolPids = Array.isArray(spec.trainingPids) ? spec.trainingPids : [];
+    const poolCount = poolPids.length;
+    if (!band) {
+        return {
+            targetCount: Math.max(1, spec.targetCount || 3),
+            poolCount,
+            stretchCount: 0,
+            coreTargetCount: 0,
+        };
+    }
+    if (spec.kind === 'theory') {
+        const base = poolCount > 0 ? poolCount : (spec.targetCount || 3);
+        return {
+            targetCount: Math.max(1, Math.min(base, 8)),
+            poolCount,
+            stretchCount: 0,
+            coreTargetCount: 0,
+        };
+    }
+
+    const cap = (spec.isHotspot || isFocused) ? 12 : 10;
+    if (poolCount === 0) {
+        return {
+            targetCount: Math.max(1, Math.min(spec.targetCount || 3, cap)),
+            poolCount: 0,
+            stretchCount: 0,
+            coreTargetCount: 0,
+        };
+    }
+
+    let inBandCount = 0;
+    let stretchCount = 0;
+    let coreAvailable = 0;
+    for (const pid of poolPids) {
+        const pdoc = pdictByDocId?.[pid];
+        const diff = Number(pdoc?.difficulty) || 0;
+        if (diff > band.max) {
+            stretchCount += 1;
+        } else {
+            inBandCount += 1;
+        }
+        if (pdoc && isCoreExamProblem(pdoc, band)) {
+            coreAvailable += 1;
+        }
+    }
+
+    const effectivePool = inBandCount > 0 ? inBandCount : poolCount;
+    const targetCount = Math.max(1, Math.min(effectivePool, cap));
+    const coreTargetCount = coreAvailable > 0 ? Math.min(coreAvailable, targetCount, 3) : 0;
+    return { targetCount, poolCount, stretchCount, coreTargetCount };
+}
+
 /** 严格判断一道题目是否属于指定考纲章节（宁缺毋滥，禁止用 basic/enumerate 宽泛大类强行匹配）。 */
 function scoreProblemForChapterStrict(ps: PreparedSpec, pdoc: any): number {
     if (!pdoc) return 0;
@@ -1624,15 +1697,19 @@ export function computeSyllabusMatrix(options: {
     uidQuery: string;
     problemUrlOf: (pdoc: any) => string;
     pdictByDocId: Record<number, any>;
+    difficultyBand?: ExamDifficultyBand | null;
 }): { summary: StudyAnalyticsView['syllabusSummary']; chapters: SyllabusChapterRow[] } {
     const prepared = prepareSpecs(options.specs || []);
     const focusNormSet = new Set((options.focusChapters || []).map(normalizeChapterTitle).filter(Boolean));
     const solvedPidSet = new Set<number>();
+    const difficultyBand = options.difficultyBand ?? null;
 
     const solvedByKey = new Map<string, Set<number>>();
+    const coreSolvedByKey = new Map<string, Set<number>>();
     const mistakesByKey = new Map<string, StudyMistakeDoc[]>();
     for (const ps of prepared) {
         solvedByKey.set(ps.spec.key, new Set<number>());
+        coreSolvedByKey.set(ps.spec.key, new Set<number>());
         mistakesByKey.set(ps.spec.key, []);
     }
 
@@ -1650,8 +1727,10 @@ export function computeSyllabusMatrix(options: {
             tagFamilies: meta.tagFamilies,
             theoryTopic: meta.theoryTopic,
         });
+        const isCore = isCoreExamProblem(pdoc, difficultyBand);
         for (const key of matchedKeys) {
             solvedByKey.get(key)?.add(docId);
+            if (isCore) coreSolvedByKey.get(key)?.add(docId);
         }
     }
 
@@ -1682,12 +1761,20 @@ export function computeSyllabusMatrix(options: {
     let hotspotGapCount = 0;
 
     const chapters: SyllabusChapterRow[] = prepared.map(({ spec }) => {
+        const isFocused = focusNormSet.has(normalizeChapterTitle(spec.name));
         const solvedCount = solvedByKey.get(spec.key)?.size || 0;
+        const coreSolvedCount = coreSolvedByKey.get(spec.key)?.size || 0;
         const matchedMistakes = mistakesByKey.get(spec.key) || [];
         const mistakeCount = matchedMistakes.length;
         const unmasteredCount = matchedMistakes.filter((m) => m.status === 'unmastered').length;
         const consolidatingCount = matchedMistakes.filter((m) => m.status === 'consolidating').length;
-        const targetCount = Math.max(1, spec.targetCount || 3);
+        const { targetCount, poolCount, stretchCount, coreTargetCount } = computeDifficultyAwareChapterTarget(
+            spec,
+            options.pdictByDocId,
+            difficultyBand,
+            isFocused,
+        );
+        const coreDeficit = Math.max(0, coreTargetCount - coreSolvedCount);
 
         let masteryPct = 0;
         let status: ChapterMasteryStatus;
@@ -1700,6 +1787,7 @@ export function computeSyllabusMatrix(options: {
             masteryPct = Math.round(clamp((baseProgress - penalty) * 100, 0, 100));
             if (unmasteredCount > 0) masteryPct = Math.min(masteryPct, 75);
             if (consolidatingCount > 0) masteryPct = Math.min(masteryPct, 84);
+            if (coreDeficit > 0) masteryPct = Math.min(masteryPct, 84);
 
             if (
                 unmasteredCount >= 2
@@ -1710,6 +1798,7 @@ export function computeSyllabusMatrix(options: {
             } else if (
                 unmasteredCount === 0
                 && consolidatingCount === 0
+                && coreDeficit === 0
                 && (solvedCount >= targetCount || masteryPct >= 85)
             ) {
                 status = 'solid';
@@ -1777,13 +1866,18 @@ export function computeSyllabusMatrix(options: {
             courseTitle: spec.courseTitle,
             roadmapUrl: spec.roadmapUrl,
             isHotspot: spec.isHotspot,
-            isFocused: focusNormSet.has(normalizeChapterTitle(spec.name)),
+            isFocused,
             tagFamilies: [...spec.tagFamilies],
             solvedCount,
             mistakeCount,
             unmasteredCount,
             consolidatingCount,
             targetCount,
+            poolCount,
+            stretchCount,
+            coreTargetCount,
+            coreSolvedCount,
+            coreDeficit,
             masteryPct,
             status,
             statusLabel: statusMeta.label,

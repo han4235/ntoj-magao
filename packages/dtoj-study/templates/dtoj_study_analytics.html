@@ -1379,11 +1379,11 @@
         <div class="sa-rule-grid">
           <div class="sa-rule-item">
             <span class="study-badge study-badge--solid">已通关</span>
-            <p>掌握度 ≥ 85%（或做满目标题数），并且<strong>没有任何未攻克或巩固中错题</strong>。</p>
+            <p>达到 85% 达标线、<strong>错题清零</strong>，且满足本级核心难度/官方真题保底（高频章封顶 12 题、普通章封顶 10 题，超纲拔高题不计入必做分母，做对可 1:1 折抵）。</p>
           </div>
           <div class="sa-rule-item">
             <span class="study-badge study-badge--progressing">快达标</span>
-            <p>掌握度 ≥ 45%，离 85% 通关线只差少许题数，或仍有错题处于「巩固期」。</p>
+            <p>掌握度 ≥ 45%，离 85% 通关线只差少许题数，或仍有错题处于「巩固期」/尚缺本级核心真题。</p>
           </div>
           <div class="sa-rule-item">
             <span class="study-badge study-badge--weak">需加油</span>
@@ -1395,7 +1395,7 @@
           </div>
         </div>
         <div class="sa-rule-cap">
-          🔒 <strong>扣分与封顶规则：</strong>未攻克或巩固中的错题不仅会<strong>按比例拉低当前掌握度</strong>，还会触发通关封顶——有<strong>未攻克错题</strong>最高只能到 <strong>75%</strong>，有<strong>巩固中错题</strong>最高只能到 <strong>84%</strong>。进度条上的绿色竖线就是 <strong>85% 通关线</strong>，把错题清零并达线即可变绿通关！
+          🔒 <strong>扣分与封顶规则：</strong>有<strong>未攻克错题</strong>最高封顶 <strong>75%</strong>，有<strong>巩固中错题</strong>或<strong>本级核心/真题保底未满</strong>最高封顶 <strong>84%</strong>。把错题清零并达 85% 线即可变绿通关！<a href="/wiki/syllabus-mastery-and-rewards-design" style="margin-left:8px; color:#6d28d9; font-weight:700; text-decoration:underline;">查看完整考纲通关与紫钻规则文档 →</a>
         </div>
       </div>
     </div>
@@ -1459,10 +1459,13 @@
             {% endif %}
           </div>
 
+          {% set chPool = ch.poolCount or 0 %}
+          {% set chCoreTarget = ch.coreTargetCount or 0 %}
+          {% set chCoreDeficit = ch.coreDeficit or 0 %}
           <div>
             <div class="study-chapter-card__stats">
               <span>
-                已过 <strong>{{ chSolved }}</strong> / 目标 {{ chTarget }} {{ chUnit }} · 错题 {{ chMistakes }}
+                已过 <strong>{{ chSolved }}</strong> / 达标 {{ chTarget }} {{ chUnit }}{% if chPool > chTarget %} <span style="color:var(--study-muted);" title="本章题库共 {{ chPool }} {{ chUnit }}，已按考级难度封顶达标数（超纲拔高题不计入必做分母，做对可 1:1 折抵）">(题库 {{ chPool }})</span>{% endif %} · 错题 {{ chMistakes }}
                 {% if chUnm > 0 %}<span style="color:var(--st-unmastered-fg);">(未攻克 {{ chUnm }})</span>{% endif %}
                 {% if chCons > 0 %}<span style="color:var(--st-consolidating-fg);">(巩固中 {{ chCons }})</span>{% endif %}
                 {% if chMistakes > 0 and chUnm == 0 and chCons == 0 %}<span style="color:var(--st-mastered-fg);">(已全掌握)</span>{% endif %}
@@ -1482,7 +1485,7 @@
               {% if chIsTheory %}
               还没开始学，先做第 1 套卷试试水（无未清错题且过 {{ chPassTarget }} 套达 85% 线即通关）
               {% else %}
-              还没开始学，先做第 1 道入门题试试水（无未清错题且过 {{ chPassTarget }} 题达 85% 线即通关）
+              还没开始学，先做第 1 道入门题试试水（过 {{ chPassTarget }} 题达 85% 线{% if chCoreTarget > 0 %}，含 {{ chCoreTarget }} 道本级核心/真题{% endif %}且清错题即通关）
               {% endif %}
             {% elif chUnm > 0 and chNeed == 0 %}
               🔒 {{ chCountLabel }}已达 85% 通关线，但有 {{ chUnm }} 道未攻克错题把掌握度封顶在 75%，攻克后即可通关
@@ -1492,6 +1495,10 @@
               ✨ 只差一步！{{ chCountLabel }}已达 85% 通关线，把 {{ chCons }} 道巩固中错题复盘通过就能通关
             {% elif chCons > 0 %}
               再做对 {{ chNeed }} {{ chUnit }}，并把 {{ chCons }} 道巩固中错题复盘通过即可通关
+            {% elif chCoreDeficit > 0 and chNeed == 0 %}
+              🎯 {{ chCountLabel }}已达 85% 通关线，再做对 {{ chCoreDeficit }} 道本级核心难度/官方真题就能通关啦！
+            {% elif chCoreDeficit > 0 %}
+              没有未清错题，再做对 {{ chNeed }} {{ chUnit }}（其中至少含 {{ chCoreDeficit }} 道本级核心/真题）就能通关啦！
             {% elif chMistakes > 0 %}
               历史错题已全部掌握，再做对 {{ chNeed }} {{ chUnit }}（达 85% 通关线）就能通关啦！
             {% else %}

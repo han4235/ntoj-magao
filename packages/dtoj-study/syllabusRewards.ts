@@ -135,10 +135,11 @@ export function resolveSyllabusRewardBand(plan: SyllabusPlanDescriptor | null | 
 export function classifyChapterTier(chapter: {
     kind: 'code' | 'theory';
     targetCount: number;
+    poolCount?: number;
     isHotspot?: boolean;
     isFocused?: boolean;
 }): SyllabusChapterTier {
-    const target = Number(chapter.targetCount) || 0;
+    const target = Math.max(Number(chapter.targetCount) || 0, Number(chapter.poolCount) || 0);
     if ((chapter.kind === 'code' && target >= 20) || (chapter.kind === 'theory' && target >= 12)) {
         return 'large';
     }
@@ -267,7 +268,7 @@ export interface SyllabusRewardsView {
 
 export function evaluateSyllabusRewards(input: {
     plan: Pick<StudyPlanView, 'language' | 'examTrack' | 'examLevel' | 'badgeText'> | SyllabusPlanDescriptor | null | undefined;
-    chapters: readonly Pick<SyllabusChapterRow, 'key' | 'name' | 'kind' | 'targetCount' | 'isHotspot' | 'isFocused' | 'status' | 'solvedCount'>[];
+    chapters: readonly Pick<SyllabusChapterRow, 'key' | 'name' | 'kind' | 'targetCount' | 'poolCount' | 'isHotspot' | 'isFocused' | 'status' | 'solvedCount'>[];
     claimedKeys: readonly string[];
     claimUrl?: string;
 }): SyllabusRewardsView {

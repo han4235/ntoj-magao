@@ -807,6 +807,16 @@ export interface SyllabusChapterRow {
     unmasteredCount: number;
     consolidatingCount: number;
     targetCount: number;
+    /** 章节原题库总题数（含超纲拔高题，用于展示“达标 X / 题库 Y”） */
+    poolCount?: number;
+    /** 被自动归为超纲拔高选做（不计入必做分母，但做对可 1:1 折抵）的题数 */
+    stretchCount?: number;
+    /** 本章需包含的本级核心难度/官方真题保底数（最多 3 题） */
+    coreTargetCount?: number;
+    /** 学生已做对的本级核心难度/官方真题/拔高题数量 */
+    coreSolvedCount?: number;
+    /** 距离核心难度/真题保底还差的题数 */
+    coreDeficit?: number;
     masteryPct: number;
     status: ChapterMasteryStatus;
     statusLabel: string;

@@ -30,6 +30,7 @@ import {
     computeDifficultyLadder,
     computeGrowthTrend8Weeks,
     computeSyllabusMatrix,
+    resolveExamDifficultyBand,
     computeTrainingDirections,
     computeWeeklyQuotaProgress,
     formatDateInput,
@@ -1511,6 +1512,7 @@ export async function buildStudyAnalyticsView(
     let chapters: SyllabusChapterRow[] = [];
 
     if (activePlanDoc && specs.length) {
+        const examDifficultyBand = resolveExamDifficultyBand(activePlanDoc.examTrack, activePlanDoc.examLevel);
         const matrix = computeSyllabusMatrix({
             specs,
             solvedPdocs,
@@ -1520,6 +1522,7 @@ export async function buildStudyAnalyticsView(
             uidQuery,
             problemUrlOf,
             pdictByDocId,
+            difficultyBand: examDifficultyBand,
         });
         syllabusSummary = matrix.summary;
         chapters = matrix.chapters;
@@ -1541,6 +1544,7 @@ export async function buildStudyAnalyticsView(
             uidQuery,
             problemUrlOf,
             pdictByDocId,
+            difficultyBand: examDifficultyBand,
         });
         const beforeWeekCoveragePct = beforeMatrix.summary.coveragePct;
         syllabusSummary = {

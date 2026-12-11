@@ -384,3 +384,133 @@ test('已绑定明确题单的章节严禁通过 dp 等宽泛大类标签把章�
     });
     assert.equal(res.chapters[0].solvedCount, 1);
 });
+
+test('今天最该先练三槽位配比：#1 错题清零 + #2 破84%真题攻坚（对齐官方真题）+ #3 理论防偏科', async () => {
+    const { computeSyllabusMatrix, computeTrainingDirections, resolveExamDifficultyBand } = await import('./syllabus');
+    const band = resolveExamDifficultyBand('GESP', '2');
+    assert.ok(band);
+
+    const pdict: Record<number, any> = {
+        // ch_mistake: 图形输出（有 1 道未掌握错题 3001）
+        3001: { docId: 3001, pid: 'P3001', title: 'X字矩阵', difficulty: 1, tag: ['图形输出'] },
+        3002: { docId: 3002, pid: 'P3002', title: '菱形输出', difficulty: 1, tag: ['图形输出'] },
+        // ch_digits: 数位拆解（已过 10 入门 + 2 普通普及−，卡在 84%，差普及−官方真题 P4008、P4016）
+        4008: { docId: 4008, pid: 'P4008', title: '自幂数判断', difficulty: 2, tag: ['数位拆解', '官方真题', 'GESP二级'] },
+        4016: { docId: 4016, pid: 'P4016', title: '数字黑洞', difficulty: 2, tag: ['数位拆解', '官方真题', 'GESP二级'] },
+        1089: { docId: 1089, pid: 'P1089', title: '数字反转', difficulty: 1, tag: ['数位拆解'] },
+        // ch_loop: 嵌套循环（编程高频未开始）
+        5001: { docId: 5001, pid: 'P5001', title: '乘法表', difficulty: 1, tag: ['嵌套循环'] },
+        // ch_theory: 理论训练（客观题未开始）
+        6001: { docId: 6001, pid: 'T6001', title: 'GESP二级理论卷1', difficulty: 1, config: { type: 'objective' }, tag: ['理论'] },
+    };
+    const digitSolvedIds: number[] = [];
+    for (let i = 1; i <= 10; i += 1) {
+        const pid = 2100 + i;
+        digitSolvedIds.push(pid);
+        pdict[pid] = { docId: pid, pid: `P${pid}`, title: `数位入门_${i}`, difficulty: 1, tag: ['数位拆解'] };
+    }
+    for (const pid of [1094, 1095]) {
+        digitSolvedIds.push(pid);
+        pdict[pid] = { docId: pid, pid: `P${pid}`, title: `普通普及减_${pid}`, difficulty: 2, tag: ['数位拆解'] };
+    }
+
+    const specs = [
+        {
+            key: 'ch_mistake',
+            name: '图形输出',
+            kind: 'code' as const,
+            isHotspot: true,
+            tagFamilies: ['basic'],
+            keywords: ['图形输出'],
+            trainingPids: [3001, 3002],
+            targetCount: 2,
+        },
+        {
+            key: 'ch_digits',
+            name: '数位拆解',
+            kind: 'code' as const,
+            isHotspot: true,
+            tagFamilies: ['math'],
+            keywords: ['数位拆解'],
+            trainingPids: [...digitSolvedIds, 1089, 4008, 4016],
+            targetCount: 15,
+        },
+        {
+            key: 'ch_loop',
+            name: '嵌套循环',
+            kind: 'code' as const,
+            isHotspot: true,
+            tagFamilies: ['basic'],
+            keywords: ['嵌套循环'],
+            trainingPids: [5001],
+            targetCount: 1,
+        },
+        {
+            key: 'ch_theory',
+            name: 'GESP二级理论训练',
+            kind: 'theory' as const,
+            isHotspot: true,
+            tagFamilies: ['basic'],
+            keywords: ['理论'],
+            trainingPids: [6001],
+            targetCount: 1,
+        },
+    ];
+
+    const activeMistakes: any[] = [
+        {
+            _id: 'm_3001',
+            pid: 3001,
+            kind: 'code',
+            status: 'unmastered',
+            wrongCount: 2,
+            archived: false,
+            tagFamilies: ['basic'],
+            errorReasons: [],
+            updatedAt: new Date(),
+        },
+    ];
+
+    const solvedPdocs = digitSolvedIds.map((id) => pdict[id]);
+    const { chapters } = computeSyllabusMatrix({
+        specs,
+        solvedPdocs,
+        activeMistakes,
+        focusChapters: ['图形输出', '数位拆解'],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pdict,
+        difficultyBand: band,
+    });
+
+    const directions = computeTrainingDirections({
+        plan: { examTrack: 'GESP', examLevel: '2', examScope: 'both', examDate: null, focusChapters: ['图形输出', '数位拆解'] },
+        chapters,
+        specs,
+        activeMistakes,
+        solvedPidSet: new Set(digitSolvedIds),
+        candidatePool: [],
+        pdictByDocId: pdict,
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        mistakeDetailUrlOf: (id) => `/study/mistakes/${id}`,
+    });
+
+    assert.equal(directions.length, 3);
+    // #1 错题清零位
+    assert.equal(directions[0].slotRole, 'finish');
+    assert.equal(directions[0].chapterKey, 'ch_mistake');
+    assert.equal(directions[0].problems[0].docId, 3001);
+    // #2 真题攻坚位（破 84% 卡关，必须推普及−官方真题 P4008，而不是入门题 P1089！）
+    assert.equal(directions[1].slotRole, 'exam');
+    assert.equal(directions[1].chapterKey, 'ch_digits');
+    assert.equal(directions[1].problems[0].docId, 4008);
+    assert.equal(directions[1].problems[0].badgeLabel, '官方真题');
+    assert.match(directions[1].goalTag || '', /普及−.*真题通关/);
+    // #3 理论防偏科位（前两槽全是编程，自动留给未通关的理论专题）
+    assert.equal(directions[2].slotRole, 'balance');
+    assert.equal(directions[2].chapterKey, 'ch_theory');
+    assert.equal(directions[2].problems[0].docId, 6001);
+});

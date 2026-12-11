@@ -2124,6 +2124,8 @@ function buildReasonSummary(
 
 function selectDirectionProblems(options: {
     spec: SyllabusChapterSpec;
+    chapter?: SyllabusChapterRow;
+    slotRole?: 'finish' | 'exam' | 'balance';
     chapterMistakes: StudyMistakeDoc[];
     solvedPidSet: Set<number>;
     candidatePool: any[];
@@ -2256,7 +2258,33 @@ function selectDirectionProblems(options: {
         if (selected.length >= MAX_DIRECTION_PROBLEMS) return selected;
     }
 
-    // 第 3 梯队（A）：关联训练课程章节中尚未 AC 的题目（按与错题/目标难度距离就近排序）
+    const needOfficialCore = (options.chapter?.officialCoreDeficit || 0) > 0;
+    const needCore = (options.chapter?.coreDeficit || 0) > 0;
+    const slotRole = options.slotRole;
+
+    const gapAlignmentBonus = (pdoc: any): { bonus: number; badgeLabel: string } => {
+        if (!pdoc || !band || options.spec.kind === 'theory') {
+            return { bonus: 0, badgeLabel: '考纲强化' };
+        }
+        const isOffCore = isOfficialCoreExamProblem(pdoc, band);
+        const isCore = isCoreExamProblem(pdoc, band);
+        if (slotRole === 'exam' || (slotRole !== 'balance' && (needOfficialCore || needCore))) {
+            if (needOfficialCore && isOffCore) return { bonus: 32, badgeLabel: '官方真题' };
+            if ((needOfficialCore || needCore) && isCore) return { bonus: 22, badgeLabel: '真题攻坚' };
+            if (slotRole === 'exam') {
+                if (isOffCore) return { bonus: 18, badgeLabel: '官方真题' };
+                if (isCore) return { bonus: 12, badgeLabel: '真题攻坚' };
+            }
+        }
+        if (slotRole === 'balance') {
+            // 新开章/薄弱章平滑起步：避免直接推超纲题
+            const diff = Number(pdoc?.difficulty) || 0;
+            if (diff > band.max) return { bonus: -12, badgeLabel: '考纲强化' };
+        }
+        return { bonus: 0, badgeLabel: '考纲强化' };
+    };
+
+    // 第 3 梯队（A）：关联训练课程章节中尚未 AC 的题目（按通关缺口对齐 + 难度贴近排序）
     const trainingCandidates = (options.spec.trainingPids || [])
         .filter((pid) => Number.isSafeInteger(pid) && pid > 0 && !options.solvedPidSet.has(pid) && !usedDocIds.has(pid))
         .map((pid, orderIdx) => {
@@ -2264,17 +2292,18 @@ function selectDirectionProblems(options: {
             const diff = Number(pdoc?.difficulty) || 0;
             const prox = difficultyProximityBonus(pdoc, targetDiff);
             const gesp = gespLevelBonus(pdoc);
-            return { pid, orderIdx, score: prox + gesp, diff: diff || 9 };
+            const gap = gapAlignmentBonus(pdoc);
+            return { pid, orderIdx, score: gap.bonus + prox + gesp, badgeLabel: gap.badgeLabel, diff: diff || 9 };
         })
         .sort((a, b) => b.score - a.score || a.diff - b.diff || a.orderIdx - b.orderIdx);
 
     for (const tc of trainingCandidates) {
-        pushItem(tc.pid, '考纲强化', 'fresh');
+        pushItem(tc.pid, tc.badgeLabel, 'fresh');
         if (selected.length >= MAX_DIRECTION_PROBLEMS) return selected;
     }
 
     // 第 3 梯队（B）：候选公共题库中严格匹配本章节且落在 GESP 难度边界内的未做题目（宁缺毋滥，不凑数）
-    const scoredCandidates: Array<{ pdoc: any; docId: number; score: number }> = [];
+    const scoredCandidates: Array<{ pdoc: any; docId: number; score: number; badgeLabel: string }> = [];
 
     for (const pdoc of options.candidatePool || []) {
         const docId = Number(pdoc?.docId);
@@ -2284,10 +2313,12 @@ function selectDirectionProblems(options: {
         if (chapterScore <= 0) continue;
         if (!isWithinDifficultyBand(pdoc, band)) continue;
 
+        const gap = gapAlignmentBonus(pdoc);
         const score = chapterScore
+            + gap.bonus
             + gespLevelBonus(pdoc)
             + difficultyProximityBonus(pdoc, targetDiff);
-        scoredCandidates.push({ pdoc, docId, score });
+        scoredCandidates.push({ pdoc, docId, score, badgeLabel: gap.badgeLabel });
     }
 
     scoredCandidates.sort((a, b) => (
@@ -2298,16 +2329,16 @@ function selectDirectionProblems(options: {
     ));
 
     for (const cand of scoredCandidates) {
-        pushItem(cand.docId, '考纲强化', 'fresh');
+        pushItem(cand.docId, cand.badgeLabel, 'fresh');
         if (selected.length >= MAX_DIRECTION_PROBLEMS) break;
     }
 
     return selected;
 }
 
-/** 13. 生成 Top 2~3 可落地行动训练方向（含三级梯度推荐题单与错因防坑提示） */
+/** 13. 生成 Top 2~3 可落地行动训练方向（三槽位配比：错题/临门收尾 + 真题攻坚破84% + 高频防偏科） */
 export function computeTrainingDirections(options: {
-    plan: { examTrack?: ExamTrack; examLevel?: string; examDate?: Date | null; focusChapters: string[] } | null;
+    plan: { examTrack?: ExamTrack; examLevel?: string; examScope?: ExamScope; examDate?: Date | null; focusChapters: string[] } | null;
     chapters: SyllabusChapterRow[];
     specs: SyllabusChapterSpec[];
     activeMistakes: StudyMistakeDoc[];
@@ -2455,16 +2486,102 @@ export function computeTrainingDirections(options: {
         return { ch, score };
     });
 
-    scored.sort((a, b) => (
+    const byBaseScore = (a: { ch: SyllabusChapterRow; score: number }, b: { ch: SyllabusChapterRow; score: number }) => (
         b.score - a.score
         || b.ch.unmasteredCount - a.ch.unmasteredCount
         || Number(b.ch.isFocused) - Number(a.ch.isFocused)
         || Number(b.ch.isHotspot) - Number(a.ch.isHotspot)
         || a.ch.masteryPct - b.ch.masteryPct
         || a.ch.key.localeCompare(b.ch.key)
-    ));
+    );
+    scored.sort(byBaseScore);
 
-    return scored.slice(0, MAX_DIRECTION_CARDS).map(({ ch, score }, idx) => {
+    const remainingToPass = (ch: SyllabusChapterRow) => Math.max(0, ch.targetCount - ch.solvedCount);
+    const hasExamGap = (ch: SyllabusChapterRow) => (ch.officialCoreDeficit || 0) > 0 || (ch.coreDeficit || 0) > 0;
+    const isNearDirectFinish = (ch: SyllabusChapterRow) => {
+        if (ch.status === 'solid') return false;
+        if (ch.unmasteredCount > 0 || ch.consolidatingCount > 0) return false;
+        const rem = remainingToPass(ch);
+        if (!hasExamGap(ch) && rem > 0 && rem <= 2) return true;
+        // 距起步段紫钻仅差 1 题
+        const s1Need = Math.max(1, Math.min(Math.ceil(ch.targetCount * 0.3), 8));
+        return ch.solvedCount > 0 && (s1Need - ch.solvedCount) === 1;
+    };
+
+    // 三槽位配比选章（互不重复，且平滑兜底）：
+    // #1 错题清零 / 临门收尾位（稳拿正反馈）
+    // #2 真题攻坚位（专破 84% 卡关，对齐上限难度与官方真题保底）
+    // #3 高频补短 / 理论防偏科位（平衡编程与理论，平滑推进新章）
+    const chosen: Array<{ entry: { ch: SyllabusChapterRow; score: number }; slotRole: 'finish' | 'exam' | 'balance' }> = [];
+    const pickedKeys = new Set<string>();
+    const pick = (entry: { ch: SyllabusChapterRow; score: number } | undefined, slotRole: 'finish' | 'exam' | 'balance') => {
+        if (!entry || pickedKeys.has(entry.ch.key)) return;
+        pickedKeys.add(entry.ch.key);
+        chosen.push({ entry, slotRole });
+    };
+
+    // 槽位 #1：优先有未清/待巩固错题 -> 次选临门一脚通关/领起步钻 -> 兜底最高分
+    if (scored.length > 0) {
+        const mistakePool = scored.filter(({ ch }) => ch.unmasteredCount > 0 || ch.consolidatingCount > 0);
+        const nearFinishPool = scored
+            .filter(({ ch }) => isNearDirectFinish(ch))
+            .sort((a, b) => remainingToPass(a.ch) - remainingToPass(b.ch) || byBaseScore(a, b));
+        pick(mistakePool[0] || nearFinishPool[0] || scored[0], 'finish');
+    }
+
+    // 槽位 #2：优先选存在高难/官方真题缺口的章（已达标进度 >=60% 或卡在 84% 的章优先）
+    const rem1 = scored.filter(({ ch }) => !pickedKeys.has(ch.key));
+    if (rem1.length > 0 && chosen.length < MAX_DIRECTION_CARDS) {
+        const examGapPool = rem1
+            .filter(({ ch }) => hasExamGap(ch))
+            .sort((a, b) => {
+                const aCapped = Number(a.ch.solvedCount >= Math.ceil(a.ch.targetCount * 0.85) || a.ch.masteryPct >= 80);
+                const bCapped = Number(b.ch.solvedCount >= Math.ceil(b.ch.targetCount * 0.85) || b.ch.masteryPct >= 80);
+                const aOff = Number((a.ch.officialCoreDeficit || 0) > 0);
+                const bOff = Number((b.ch.officialCoreDeficit || 0) > 0);
+                return (bCapped - aCapped)
+                    || (bOff - aOff)
+                    || (b.ch.masteryPct - a.ch.masteryPct)
+                    || byBaseScore(a, b);
+            });
+        pick(examGapPool[0] || rem1[0], 'exam');
+    }
+
+    // 槽位 #3：若规划含编程+理论且前两槽全为编程，优先补未通关理论章；否则补最落后的高频/重点章
+    const rem2 = scored.filter(({ ch }) => !pickedKeys.has(ch.key));
+    if (rem2.length > 0 && chosen.length < MAX_DIRECTION_CARDS) {
+        const bothScope = !options.plan?.examScope || options.plan.examScope === 'both';
+        const allPickedAreCode = chosen.every(({ entry }) => entry.ch.kind === 'code');
+        const theoryFallback = (bothScope && allPickedAreCode)
+            ? rem2.filter(({ ch }) => ch.kind === 'theory')
+            : [];
+        const hotspotLagPool = rem2
+            .filter(({ ch }) => ch.isHotspot || ch.isFocused)
+            .sort((a, b) => a.ch.masteryPct - b.ch.masteryPct || byBaseScore(a, b));
+        const lowestMasteryPool = [...rem2].sort((a, b) => a.ch.masteryPct - b.ch.masteryPct || byBaseScore(a, b));
+        pick(theoryFallback[0] || hotspotLagPool[0] || lowestMasteryPool[0] || rem2[0], 'balance');
+    }
+
+    const buildGoalTag = (ch: SyllabusChapterRow): string => {
+        const unit = ch.kind === 'theory' ? '套' : '题';
+        const rem = remainingToPass(ch);
+        if (ch.unmasteredCount > 0) return `清 ${ch.unmasteredCount} 道错题`;
+        if (ch.consolidatingCount > 0) return `完成 ${ch.consolidatingCount} 道迁移巩固`;
+        if ((ch.officialCoreDeficit || 0) > 0) {
+            return `差 ${ch.officialCoreDeficit} 道「${ch.coreDifficultyLabel || '核心'}」真题通关`;
+        }
+        if ((ch.coreDeficit || 0) > 0) {
+            return `差 ${ch.coreDeficit} 道「${ch.coreDifficultyLabel || '核心'}」题通关`;
+        }
+        if (rem > 0 && rem <= 2) return `再过 ${rem} ${unit}即通关`;
+        if (ch.status === 'unstarted') return '开启本章起步';
+        if (rem > 0) return `距达标还差 ${rem} ${unit}`;
+        return '考前保持手感';
+    };
+
+    const difficultyBand = resolveExamDifficultyBand(options.plan?.examTrack, options.plan?.examLevel);
+
+    return chosen.map(({ entry: { ch, score }, slotRole }, idx) => {
         const spec: SyllabusChapterSpec = specByKey.get(ch.key) || {
             key: ch.key,
             name: ch.name,
@@ -2476,9 +2593,10 @@ export function computeTrainingDirections(options: {
             targetCount: ch.targetCount,
         };
         const chapterMistakes = mistakesByKey.get(ch.key) || [];
-        const difficultyBand = resolveExamDifficultyBand(options.plan?.examTrack, options.plan?.examLevel);
         const problems = selectDirectionProblems({
             spec,
+            chapter: ch,
+            slotRole,
             chapterMistakes,
             solvedPidSet: options.solvedPidSet,
             candidatePool: options.candidatePool,
@@ -2492,9 +2610,10 @@ export function computeTrainingDirections(options: {
             score >= 60
             || ch.unmasteredCount >= 2
             || (isUrgentExam && ch.isHotspot && ch.unmasteredCount >= 1)
+            || (slotRole === 'exam' && hasExamGap(ch) && ch.masteryPct >= 80)
         )
             ? 'high'
-            : (score >= 32 || ch.status === 'weak' || ch.isFocused)
+            : (score >= 32 || ch.status === 'weak' || ch.isFocused || (slotRole === 'exam' && hasExamGap(ch)))
                 ? 'medium'
                 : 'normal';
         const priorityLabel = priorityTone === 'high' ? '优先攻坚' : priorityTone === 'medium' ? '重点强化' : '稳步推进';
@@ -2502,11 +2621,15 @@ export function computeTrainingDirections(options: {
         let title: string;
         if (ch.unmasteredCount > 0) title = `攻坚「${ch.name}」薄弱环节`;
         else if (ch.consolidatingCount > 0) title = `完成「${ch.name}」迁移巩固`;
+        else if (slotRole === 'exam' && hasExamGap(ch)) title = `攻坚「${ch.name}」${ch.coreDifficultyLabel || '核心'}真题`;
         else if (ch.status === 'unstarted') title = `开启「${ch.name}」考纲首刷`;
         else title = `强化「${ch.name}」核心题型`;
 
         return {
             rank: idx + 1,
+            chapterKey: ch.key,
+            slotRole,
+            goalTag: buildGoalTag(ch),
             title,
             focusChapter: ch.name,
             isHotspot: ch.isHotspot,

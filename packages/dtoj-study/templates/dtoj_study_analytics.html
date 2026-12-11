@@ -1193,8 +1193,9 @@
     <div class="study-direction-grid">
       {% for dir in directions %}
       {% set pTone = dir.priorityTone or 'normal' %}
+      {% set dirReward = syllabusRewards.byChapterKey[dir.chapterKey] if (syllabusRewards and syllabusRewards.byChapterKey and dir.chapterKey) else null %}
       <article class="sa-bounty-card sa-bounty-card--{{ pTone }}">
-        <div class="study-direction-card__head">
+        <div class="study-direction-card__head" style="justify-content:space-between; gap:8px;">
           <div class="study-direction-card__title-wrap">
             <span class="study-dir-rank">任务 #{{ dir.rank or loop.index }}</span>
             <span class="study-badge {% if pTone == 'high' %}study-badge--weak{% elif pTone == 'medium' %}study-badge--progressing{% else %}study-badge--fresh{% endif %}">
@@ -1208,6 +1209,16 @@
             <span class="study-badge study-badge--focus">★ 重点</span>
             {% endif %}
           </div>
+          {% if dir.goalTag or (dirReward and not dirReward.claimed and dirReward.nextHint) %}
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            {% if dir.goalTag %}
+            <span class="study-chip" style="background:#f8fafc; color:#334155; border:1px solid #e2e8f0; font-weight:600;">{{ dir.goalTag }}</span>
+            {% endif %}
+            {% if dirReward and not dirReward.claimed and dirReward.nextHint %}
+            <span class="study-chip" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe; font-weight:700;">💎 {{ dirReward.nextHint }}</span>
+            {% endif %}
+          </div>
+          {% endif %}
         </div>
 
         {% if dir.problems and dir.problems.length %}

@@ -850,6 +850,9 @@ export interface TrainingDirectionProblem {
 
 export interface TrainingDirectionCard {
     rank: number;
+    chapterKey?: string;
+    slotRole?: 'finish' | 'exam' | 'balance';
+    goalTag?: string;
     title: string;
     focusChapter: string;
     isHotspot: boolean;

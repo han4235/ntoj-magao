@@ -1559,6 +1559,7 @@ export async function buildStudyAnalyticsView(
             ? {
                 examTrack: activePlanDoc.examTrack,
                 examLevel: activePlanDoc.examLevel,
+                examScope: activePlanDoc.examScope,
                 examDate: activePlanDoc.examDate ?? null,
                 focusChapters: activePlanDoc.focusChapters || [],
             }

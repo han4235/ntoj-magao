@@ -1440,16 +1440,30 @@ export interface ExamDifficultyBand {
     max: number;
     preferred: number;
     gespLevel?: string;
+    scale?: 'luogu' | 'scratch';
 }
 
 /**
- * 解析目标考级 / 竞赛对应的真题标准难度边界（站内 1~7 级难度）：
- * 1=入门, 2=普及−, 3=普及/提高−, 4=普及+/提高, 5=提高+/省选−, 6=省选/NOI−, 7=NOI/NOI+/CTSC
+ * 解析目标考级 / 竞赛对应的真题标准难度边界：
+ * - C++ / Python：站内 1~7 级洛谷梯度（1=入门, 2=普及−, 3=普及/提高−, 4=普及+/提高, 5=提高+/省选−, 6=省选/NOI−, 7=NOI/NOI+/CTSC）
+ * - Scratch：站内 1~5 级图形化梯度（1=启蒙, 2=入门, 3=基础, 4=进阶, 5=挑战；其中 5=挑战 归为超纲拔高 1:1 折抵）
  */
 export function resolveExamDifficultyBand(
     examTrack?: ExamTrack | string | null,
     examLevel?: string | null,
+    language?: StudyLanguage | string | null,
 ): ExamDifficultyBand | null {
+    const lang = String(language || '').trim().toLowerCase();
+    if (lang === 'scratch') {
+        const stage = resolveScratchStageKey(examLevel);
+        const scratchBandMap: Record<ScratchStageKey, ExamDifficultyBand> = {
+            '1': { min: 1, max: 2, preferred: 2, scale: 'scratch' },
+            '2': { min: 1, max: 3, preferred: 2, scale: 'scratch' },
+            '3': { min: 2, max: 4, preferred: 3, scale: 'scratch' },
+            '4': { min: 2, max: 4, preferred: 4, scale: 'scratch' },
+        };
+        return scratchBandMap[stage];
+    }
     const track = String(examTrack || '').trim().toUpperCase();
     const lv = String(examLevel || '').trim();
     if (!track || track === 'CUSTOM') return null;
@@ -1581,17 +1595,35 @@ export function resolveChapterSizeTier(options: {
 }
 
 /**
- * 按「4 档体量（官方真题驱动）× 3 级别难度段」矩阵计算单章通关目标：
- * - 编程实操：剔除 difficulty > band.max 的超纲拔高题出分母，按 (band.max, sizeTier) 查表得 cap / 高难保底 / 真题保底；
- * - 小题库自然封顶为 min(有效题池, cap)；
- * - 理论专题：按套封顶 8 套。
+ * 判断章节是否属于「作品轨」（Scratch 实操作品章 或 Python GESP 1 级海龟绘图作品章）：
+ * 作品轨与算法轨共用底层掌握度/错题/棘轮/三段紫钻引擎，但采用独立的作品制达标参数与单位（「个作品」）。
+ */
+export function isArtworkTrackChapter(
+    spec: Pick<SyllabusChapterSpec, 'kind' | 'name'>,
+    language?: StudyLanguage | string | null,
+    band?: ExamDifficultyBand | null,
+): boolean {
+    if (spec.kind !== 'code') return false;
+    const lang = String(language || '').trim().toLowerCase();
+    if (lang === 'scratch' || band?.scale === 'scratch') return true;
+    if (isPythonGesp1TurtleChapter(spec.name)) return true;
+    return false;
+}
+
+/**
+ * 按「引擎同构、参数分轨」原则计算单章通关目标：
+ * - 算法轨（C++ / Python 2~8 级算法章）：按「4 档体量（官方真题驱动）× 3 级别难度段」矩阵计算 cap / 高难保底 / 真题保底；
+ * - 作品轨（Scratch 4 阶段实操章 / Python 1 级海龟绘图章）：
+ *   - Scratch：使用 5 级图形化梯度（启蒙/入门/基础/进阶/挑战），2 档作品上限（L1 封顶 4 / L2 封顶 6），题池有才卡保底，真题池 ≥ 2 才卡 1；
+ *   - Python 海龟：固定 L1 封顶 4 个作品、难度保底 ≤ 1、不卡真题；
+ * - 小题库自然封顶为 min(有效题池, cap)；理论专题按套封顶 8 套。
  */
 export function computeDifficultyAwareChapterTarget(
     spec: SyllabusChapterSpec,
     pdictByDocId: Record<number, any>,
     band: ExamDifficultyBand | null,
     isFocused: boolean,
-    context?: { totalLevelOfficial?: number },
+    context?: { totalLevelOfficial?: number; language?: StudyLanguage },
 ): {
     targetCount: number;
     poolCount: number;
@@ -1603,9 +1635,14 @@ export function computeDifficultyAwareChapterTarget(
     sizeTier: ChapterSizeTier;
     sizeTierLabel: string;
     officialPoolCount: number;
+    isArtwork: boolean;
 } {
     const poolPids = Array.isArray(spec.trainingPids) ? spec.trainingPids : [];
     const poolCount = poolPids.length;
+    const isScratchArtwork = spec.kind === 'code' && (context?.language === 'scratch' || band?.scale === 'scratch');
+    const isPythonTurtle = spec.kind === 'code' && !isScratchArtwork && isPythonGesp1TurtleChapter(spec.name);
+    const isArtwork = isScratchArtwork || isPythonTurtle;
+
     if (!band) {
         const sizeTier: ChapterSizeTier = spec.tierOverride || ((spec.isHotspot || isFocused) ? 'L2' : 'L1');
         return {
@@ -1619,6 +1656,7 @@ export function computeDifficultyAwareChapterTarget(
             sizeTier,
             sizeTierLabel: CHAPTER_SIZE_TIER_LABELS[sizeTier],
             officialPoolCount: 0,
+            isArtwork,
         };
     }
     if (spec.kind === 'theory') {
@@ -1635,10 +1673,13 @@ export function computeDifficultyAwareChapterTarget(
             sizeTier,
             sizeTierLabel: CHAPTER_SIZE_TIER_LABELS[sizeTier],
             officialPoolCount: 0,
+            isArtwork: false,
         };
     }
 
-    const coreDifficultyLabel = difficultyLabel(band.max);
+    const coreDifficultyLabel = band.scale === 'scratch'
+        ? (scratchDifficultyLabel(band.max) || difficultyLabel(band.max))
+        : difficultyLabel(band.max);
     let inBandCount = 0;
     let stretchCount = 0;
     let coreAvailable = 0;
@@ -1663,18 +1704,41 @@ export function computeDifficultyAwareChapterTarget(
         }
     }
 
-    const sizeTier = resolveChapterSizeTier({
-        spec,
-        officialInPool: officialPoolCount,
-        totalLevelOfficial: context?.totalLevelOfficial,
-        isFocused,
-    });
+    let sizeTier: ChapterSizeTier;
+    let cap: number;
+    let coreFloor: number;
+    let officialFloor: number;
+
+    if (isScratchArtwork) {
+        // Scratch 作品轨：收敛为 L1(常规 4 作品) / L2(重点 6 作品) 两档，题池有才卡保底，真题池 >= 2 才卡 1
+        sizeTier = spec.tierOverride || ((officialPoolCount >= 2 || spec.isHotspot || isFocused) ? 'L2' : 'L1');
+        cap = sizeTier === 'L1' ? 4 : 6;
+        coreFloor = band.max <= 3 ? 1 : (sizeTier === 'L2' ? 2 : 1);
+        officialFloor = officialCoreAvailable >= 2 ? 1 : 0;
+    } else if (isPythonTurtle) {
+        // Python 1 级海龟作品章：固定 L1 封顶 4 个作品、难度保底 <= 1、不卡真题
+        sizeTier = spec.tierOverride || 'L1';
+        cap = 4;
+        coreFloor = 1;
+        officialFloor = 0;
+    } else {
+        sizeTier = resolveChapterSizeTier({
+            spec,
+            officialInPool: officialPoolCount,
+            totalLevelOfficial: context?.totalLevelOfficial,
+            isFocused,
+        });
+        const rule = getTierMatrixRule(band.max, sizeTier);
+        cap = rule.cap;
+        coreFloor = rule.coreFloor;
+        officialFloor = rule.officialFloor;
+    }
+
     const sizeTierLabel = CHAPTER_SIZE_TIER_LABELS[sizeTier];
-    const rule = getTierMatrixRule(band.max, sizeTier);
 
     if (poolCount === 0) {
         return {
-            targetCount: Math.max(1, Math.min(spec.targetCount || 3, rule.cap)),
+            targetCount: Math.max(1, Math.min(spec.targetCount || 3, cap)),
             poolCount: 0,
             effectivePool: 0,
             stretchCount: 0,
@@ -1684,14 +1748,15 @@ export function computeDifficultyAwareChapterTarget(
             sizeTier,
             sizeTierLabel,
             officialPoolCount: 0,
+            isArtwork,
         };
     }
 
     const effectivePool = inBandCount > 0 ? inBandCount : poolCount;
-    const targetCount = Math.max(1, Math.min(effectivePool, rule.cap));
-    const coreTargetCount = coreAvailable > 0 ? Math.min(coreAvailable, targetCount, rule.coreFloor) : 0;
+    const targetCount = Math.max(1, Math.min(effectivePool, cap));
+    const coreTargetCount = coreAvailable > 0 ? Math.min(coreAvailable, targetCount, coreFloor) : 0;
     const officialCoreTargetCount = officialCoreAvailable > 0
-        ? Math.min(officialCoreAvailable, coreTargetCount, rule.officialFloor)
+        ? Math.min(officialCoreAvailable, coreTargetCount, officialFloor)
         : 0;
     return {
         targetCount,
@@ -1704,6 +1769,7 @@ export function computeDifficultyAwareChapterTarget(
         sizeTier,
         sizeTierLabel,
         officialPoolCount,
+        isArtwork,
     };
 }
 
@@ -1852,12 +1918,14 @@ export function computeSyllabusMatrix(options: {
     pdictByDocId: Record<number, any>;
     difficultyBand?: ExamDifficultyBand | null;
     claimedRewardKeys?: readonly string[];
+    language?: StudyLanguage;
 }): { summary: StudyAnalyticsView['syllabusSummary']; chapters: SyllabusChapterRow[] } {
     const prepared = prepareSpecs(options.specs || []);
     const focusNormSet = new Set((options.focusChapters || []).map(normalizeChapterTitle).filter(Boolean));
     const solvedPidSet = new Set<number>();
     const difficultyBand = options.difficultyBand ?? null;
     const claimedKeySet = new Set<string>(options.claimedRewardKeys || []);
+    const language = options.language ?? (difficultyBand?.scale === 'scratch' ? 'scratch' : undefined);
 
     // 统计本级所有编程章节的官方真题总量（用于 L3 真题占比 >= 15% 判定）
     let totalLevelOfficial = 0;
@@ -1944,10 +2012,10 @@ export function computeSyllabusMatrix(options: {
             options.pdictByDocId,
             difficultyBand,
             isFocused,
-            { totalLevelOfficial },
+            { totalLevelOfficial, language },
         );
         let targetCount = computed.targetCount;
-        const { poolCount, effectivePool, stretchCount, coreDifficultyLabel, sizeTier, sizeTierLabel, officialPoolCount } = computed;
+        const { poolCount, effectivePool, stretchCount, coreDifficultyLabel, sizeTier, sizeTierLabel, officialPoolCount, isArtwork } = computed;
         let coreTargetCount = computed.coreTargetCount;
         let officialCoreTargetCount = computed.officialCoreTargetCount;
 
@@ -1959,7 +2027,9 @@ export function computeSyllabusMatrix(options: {
         if (s2Claimed && !s3Claimed && spec.kind === 'code' && difficultyBand) {
             const prevTier = PREV_SIZE_TIER[sizeTier];
             if (prevTier) {
-                const prevRule = getTierMatrixRule(difficultyBand.max, prevTier);
+                const prevRule = isArtwork
+                    ? { cap: 4, coreFloor: 1, officialFloor: 0 }
+                    : getTierMatrixRule(difficultyBand.max, prevTier);
                 const prevTarget = effectivePool > 0
                     ? Math.max(1, Math.min(effectivePool, prevRule.cap))
                     : Math.max(1, Math.min(spec.targetCount || 3, prevRule.cap));
@@ -2094,6 +2164,7 @@ export function computeSyllabusMatrix(options: {
             sizeTierLabel,
             officialPoolCount,
             ratchetLocked,
+            isArtwork,
             masteryPct,
             status,
             statusLabel: statusMeta.label,
@@ -2497,7 +2568,7 @@ function selectDirectionProblems(options: {
 
 /** 13. 生成 Top 2~3 可落地行动训练方向（三槽位配比：错题/临门收尾 + 真题攻坚破84% + 高频防偏科） */
 export function computeTrainingDirections(options: {
-    plan: { examTrack?: ExamTrack; examLevel?: string; examScope?: ExamScope; examDate?: Date | null; focusChapters: string[] } | null;
+    plan: { language?: StudyLanguage; examTrack?: ExamTrack; examLevel?: string; examScope?: ExamScope; examDate?: Date | null; focusChapters: string[] } | null;
     chapters: SyllabusChapterRow[];
     specs: SyllabusChapterSpec[];
     activeMistakes: StudyMistakeDoc[];
@@ -2722,15 +2793,15 @@ export function computeTrainingDirections(options: {
     }
 
     const buildGoalTag = (ch: SyllabusChapterRow): string => {
-        const unit = ch.kind === 'theory' ? '套' : '题';
+        const unit = ch.kind === 'theory' ? '套' : (ch.isArtwork ? '个作品' : '题');
         const rem = remainingToPass(ch);
         if (ch.unmasteredCount > 0) return `清 ${ch.unmasteredCount} 道错题`;
         if (ch.consolidatingCount > 0) return `完成 ${ch.consolidatingCount} 道迁移巩固`;
         if ((ch.officialCoreDeficit || 0) > 0) {
-            return `差 ${ch.officialCoreDeficit} 道「${ch.coreDifficultyLabel || '核心'}」真题通关`;
+            return `差 ${ch.officialCoreDeficit} ${ch.isArtwork ? '个' : '道'}「${ch.coreDifficultyLabel || '核心'}」真题通关`;
         }
         if ((ch.coreDeficit || 0) > 0) {
-            return `差 ${ch.coreDeficit} 道「${ch.coreDifficultyLabel || '核心'}」题通关`;
+            return `差 ${ch.coreDeficit} ${ch.isArtwork ? '个' : '道'}「${ch.coreDifficultyLabel || '核心'}」${ch.isArtwork ? '作品' : '题'}通关`;
         }
         if (rem > 0 && rem <= 2) return `再过 ${rem} ${unit}即通关`;
         if (ch.status === 'unstarted') return '开启本章起步';
@@ -2738,7 +2809,7 @@ export function computeTrainingDirections(options: {
         return '考前保持手感';
     };
 
-    const difficultyBand = resolveExamDifficultyBand(options.plan?.examTrack, options.plan?.examLevel);
+    const difficultyBand = resolveExamDifficultyBand(options.plan?.examTrack, options.plan?.examLevel, options.plan?.language);
 
     return chosen.map(({ entry: { ch, score }, slotRole }, idx) => {
         const spec: SyllabusChapterSpec = specByKey.get(ch.key) || {

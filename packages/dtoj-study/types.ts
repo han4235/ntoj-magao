@@ -836,6 +836,8 @@ export interface SyllabusChapterRow {
     officialPoolCount?: number;
     /** 是否命中已通关/快达标防倒退保护锁 */
     ratchetLocked?: boolean;
+    /** 是否为作品轨章节（Scratch 编程章或 Python 1 级海龟绘图章，计量单位为「个作品」） */
+    isArtwork?: boolean;
     masteryPct: number;
     status: ChapterMasteryStatus;
     statusLabel: string;

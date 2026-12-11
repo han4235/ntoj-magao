@@ -608,3 +608,116 @@ test('官方真题驱动 4 档 × 3 级矩阵：普通题增删零抖动、tierO
     assert.equal(rew.byChapterKey.dp_mega.amount, 100);
     assert.deepEqual(rew.byChapterKey.dp_mega.stages.map((s) => s.amount), [25, 30, 45]);
 });
+
+test('作品轨分轨参数：Scratch 4 阶段图形化难度标尺 + Python 1 级海龟章作品制 + 错题分支补显核心真题提示', async () => {
+    const { computeSyllabusMatrix, resolveExamDifficultyBand } = await import('./syllabus');
+
+    // 1. Scratch 难度标尺走 5 级图形化梯度（入门/基础/进阶），5 挑战归为超纲拔高 1:1 折抵
+    const scBand1 = resolveExamDifficultyBand('GESP', '1', 'scratch');
+    const scBand2 = resolveExamDifficultyBand('GESP', '2', 'scratch');
+    const scBand3 = resolveExamDifficultyBand('GESP', '3', 'scratch');
+    const scBand4 = resolveExamDifficultyBand('GESP', '4', 'scratch');
+    assert.equal(scBand1?.scale, 'scratch');
+    assert.equal(scBand1?.max, 2);
+    assert.equal(scBand2?.max, 3);
+    assert.equal(scBand3?.max, 4);
+    assert.equal(scBand4?.max, 4);
+
+    // Scratch 第 4 阶段重点作品章：8 个作品（含 2 个 4-进阶官方真题 + 1 个 5-挑战超纲拔高）
+    const scPdict: Record<number, any> = {
+        7001: { docId: 7001, pid: 'SCWORK1', title: '基础作品1', difficulty: 2, tag: ['Scratch', 'Scratch作品题'] },
+        7002: { docId: 7002, pid: 'SCWORK2', title: '基础作品2', difficulty: 3, tag: ['Scratch', 'Scratch作品题'] },
+        7003: { docId: 7003, pid: 'SCWORK3', title: '基础作品3', difficulty: 3, tag: ['Scratch', 'Scratch作品题'] },
+        7004: { docId: 7004, pid: 'SCWORK4', title: '基础作品4', difficulty: 3, tag: ['Scratch', 'Scratch作品题'] },
+        7005: { docId: 7005, pid: 'SCWORK5', title: '进阶作品5', difficulty: 4, tag: ['Scratch', 'Scratch作品题'] },
+        7006: { docId: 7006, pid: 'SCWORK6', title: '进阶真题1', difficulty: 4, tag: ['Scratch', 'Scratch作品题', '官方真题'] },
+        7007: { docId: 7007, pid: 'SCWORK7', title: '进阶真题2', difficulty: 4, tag: ['Scratch', 'Scratch作品题', '官方真题'] },
+        7008: { docId: 7008, pid: 'SCWORK8', title: '挑战压轴', difficulty: 5, tag: ['Scratch', 'Scratch作品题'] },
+    };
+    const scRes = computeSyllabusMatrix({
+        specs: [{
+            key: 'scratch:4:综合创意游戏',
+            name: '综合创意游戏',
+            kind: 'code',
+            isHotspot: false,
+            tagFamilies: ['basic'],
+            keywords: ['综合创意游戏'],
+            trainingPids: [7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008],
+            targetCount: 8,
+        }],
+        solvedPdocs: [scPdict[7001], scPdict[7002], scPdict[7003], scPdict[7004], scPdict[7006], scPdict[7008]],
+        activeMistakes: [],
+        focusChapters: [],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: scPdict,
+        difficultyBand: scBand4,
+        language: 'scratch',
+    });
+    const scCh = scRes.chapters[0];
+    assert.equal(scCh.isArtwork, true);
+    assert.equal(scCh.sizeTier, 'L2'); // 含 2 道官方真题 -> 封顶 L2(6个作品)，不跳 L3/L4
+    assert.equal(scCh.targetCount, 6);
+    assert.equal(scCh.stretchCount, 1); // 5 挑战自动剔出必做分母
+    assert.equal(scCh.coreDifficultyLabel, '进阶'); // 图形化标尺，绝不显示「普及−」
+    assert.equal(scCh.coreTargetCount, 2);
+    assert.equal(scCh.officialCoreTargetCount, 1); // 真题池 >= 2 才卡 1
+    assert.equal(scCh.status, 'solid'); // 4 基础 + 1 进阶真题 + 1 挑战超纲折抵 = 6 个作品直接通关
+
+    // 2. Python 1 级海龟绘图章：固定 L1 封顶 4 个作品、不卡真题、奖励提示单位为「个作品」
+    const pyBand1 = resolveExamDifficultyBand('GESP', '1', 'python');
+    const pyPdict: Record<number, any> = {};
+    const pyPids: number[] = [];
+    for (let i = 1; i <= 7; i += 1) {
+        const pid = 8000 + i;
+        pyPids.push(pid);
+        pyPdict[pid] = {
+            docId: pid,
+            pid: `PYT${i}`,
+            title: `海龟_${i}`,
+            difficulty: 1,
+            tag: i <= 6 ? ['Python', '海龟绘图', '官方真题'] : ['Python', '海龟绘图'],
+        };
+    }
+    const pyRes = computeSyllabusMatrix({
+        specs: [{
+            key: 'gesp:1:循环画正多边形与五角星',
+            name: '循环画正多边形与五角星',
+            kind: 'code',
+            isHotspot: false,
+            tagFamilies: ['basic'],
+            keywords: ['海龟绘图'],
+            trainingPids: pyPids,
+            targetCount: 7,
+        }],
+        solvedPdocs: [pyPdict[8001]],
+        activeMistakes: [],
+        focusChapters: [],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pyPdict,
+        difficultyBand: pyBand1,
+        language: 'python',
+    });
+    const pyCh = pyRes.chapters[0];
+    assert.equal(pyCh.isArtwork, true);
+    assert.equal(pyCh.sizeTier, 'L1');
+    assert.equal(pyCh.targetCount, 4);
+    assert.equal(pyCh.coreTargetCount, 1);
+    assert.equal(pyCh.officialCoreTargetCount, 0);
+
+    const pyRew = evaluateSyllabusRewards({
+        plan: { language: 'python', examTrack: 'GESP', examLevel: '1' },
+        chapters: [pyCh],
+        claimedKeys: [],
+    });
+    assert.equal(pyRew.byChapterKey[pyCh.key].unitLabel, '个作品');
+    assert.equal(pyRew.byChapterKey[pyCh.key].nextHint, '再过 1 个作品领 +5');
+
+    // 3. 模板回归校验：错题分支（chUnm > 0 / chCons > 0）必须拼接 coreReqInline / coreReqExtra，防止漏显「普及−」真题要求
+    const tpl = fs.readFileSync(path.join(__dirname, 'templates/dtoj_study_analytics.html'), 'utf8');
+    assert.match(tpl, /\{% set coreReqInline =/);
+    assert.match(tpl, /先攻克错题 \+ 再\{\{ '完成' if chIsArtwork else '做对' \}\} \{\{ chNeed \}\} \{\{ chUnit \}\}\{\{ coreReqInline \}\}即可通关/);
+});

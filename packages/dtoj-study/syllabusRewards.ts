@@ -282,7 +282,7 @@ export interface SyllabusRewardsView {
 
 export function evaluateSyllabusRewards(input: {
     plan: Pick<StudyPlanView, 'language' | 'examTrack' | 'examLevel' | 'badgeText'> | SyllabusPlanDescriptor | null | undefined;
-    chapters: readonly Pick<SyllabusChapterRow, 'key' | 'name' | 'kind' | 'targetCount' | 'poolCount' | 'isHotspot' | 'isFocused' | 'status' | 'solvedCount' | 'sizeTier'>[];
+    chapters: readonly Pick<SyllabusChapterRow, 'key' | 'name' | 'kind' | 'targetCount' | 'poolCount' | 'isHotspot' | 'isFocused' | 'status' | 'solvedCount' | 'sizeTier' | 'isArtwork'>[];
     claimedKeys: readonly string[];
     claimUrl?: string;
 }): SyllabusRewardsView {
@@ -305,11 +305,12 @@ export function evaluateSyllabusRewards(input: {
         const target = Math.max(0, Number(ch.targetCount) || 0);
         const solved = Math.max(0, Number((ch as { solvedCount?: number }).solvedCount) || 0);
         const isSolid = ch.status === 'solid';
-        const unitLabel = ch.kind === 'theory' ? '套' : '题';
+        const isArtwork = Boolean((ch as { isArtwork?: boolean }).isArtwork);
+        const unitLabel = ch.kind === 'theory' ? '套' : (isArtwork ? '个作品' : '题');
 
         // 防题库每周扩容倒退：起步/快达标采用“比例线与绝对题数封顶取较小值”
-        const s1Cap = ch.kind === 'theory' ? 4 : 8;
-        const s2Cap = ch.kind === 'theory' ? 8 : 16;
+        const s1Cap = ch.kind === 'theory' ? 4 : (isArtwork ? 2 : 8);
+        const s2Cap = ch.kind === 'theory' ? 8 : (isArtwork ? 4 : 16);
         const s1Need = target <= 0 ? 1 : Math.min(target, Math.max(1, Math.min(Math.ceil(target * 0.3), s1Cap)));
         let s2Need = target <= 0 ? 1 : Math.min(target, Math.max(s1Need, Math.min(Math.ceil(target * 0.6), s2Cap)));
         if (target >= 2 && s2Need === s1Need) {

@@ -1513,7 +1513,7 @@ export async function buildStudyAnalyticsView(
     let chapters: SyllabusChapterRow[] = [];
 
     if (activePlanDoc && specs.length) {
-        const examDifficultyBand = resolveExamDifficultyBand(activePlanDoc.examTrack, activePlanDoc.examLevel);
+        const examDifficultyBand = resolveExamDifficultyBand(activePlanDoc.examTrack, activePlanDoc.examLevel, activePlanDoc.language);
         const matrix = computeSyllabusMatrix({
             specs,
             solvedPdocs,
@@ -1525,6 +1525,7 @@ export async function buildStudyAnalyticsView(
             pdictByDocId,
             difficultyBand: examDifficultyBand,
             claimedRewardKeys,
+            language: activePlanDoc.language,
         });
         syllabusSummary = matrix.summary;
         chapters = matrix.chapters;
@@ -1548,6 +1549,7 @@ export async function buildStudyAnalyticsView(
             pdictByDocId,
             difficultyBand: examDifficultyBand,
             claimedRewardKeys,
+            language: activePlanDoc.language,
         });
         const beforeWeekCoveragePct = beforeMatrix.summary.coveragePct;
         syllabusSummary = {
@@ -1560,6 +1562,7 @@ export async function buildStudyAnalyticsView(
     const directions = computeTrainingDirections({
         plan: activePlanDoc
             ? {
+                language: activePlanDoc.language,
                 examTrack: activePlanDoc.examTrack,
                 examLevel: activePlanDoc.examLevel,
                 examScope: activePlanDoc.examScope,

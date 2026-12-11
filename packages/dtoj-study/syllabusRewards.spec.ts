@@ -156,14 +156,14 @@ test('所有限定称号均存在于 catalog 且标记 exclusive=true，且盲�
     assert.match(gamesSrc, /it\.kind === 'title' && it\.exclusive/);
 });
 
-test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高频封顶 12 题、核心真题保底 3 题', async () => {
+test('考纲真题难度达标池过滤：剔除超纲拔高题出分母、高频封顶 12 题、上限难度≥3且含官方真题≥2', async () => {
     const { computeSyllabusMatrix, resolveExamDifficultyBand } = await import('./syllabus');
     const band = resolveExamDifficultyBand('GESP', '6');
     assert.ok(band);
     assert.equal(band.max, 4);
     assert.equal(band.preferred, 3);
 
-    // 模拟 GESP 六级「一维线性DP」42 题：10 道普及-(d2) + 27 道黄/绿题(d3/d4) + 3 道蓝题(d5) + 2 道黑题(d7)
+    // 模拟 GESP 六级「一维线性DP」42 题：10 道普及-(d2) + 20 道黄题(d3) + 7 道绿题(d4，含 2 道官方真题) + 3 道蓝题(d5) + 2 道黑题(d7)
     const trainingPids: number[] = [];
     const pdict: Record<number, any> = {};
     for (let i = 1; i <= 42; i += 1) {
@@ -175,7 +175,7 @@ test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高�
             pid: `P${pid}`,
             title: `DP_${i}`,
             difficulty: diff,
-            tag: i === 11 ? ['动态规划', '官方真题', 'GESP六级'] : ['动态规划'],
+            tag: (i === 31 || i === 32) ? ['动态规划', '官方真题', 'GESP六级'] : ['动态规划'],
         };
     }
 
@@ -190,10 +190,10 @@ test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高�
         targetCount: 42,
     };
 
-    // 场景 A：只做了 10 道最简单的普及-(d2)，缺少 3 道核心/真题 -> 不通关！
+    // 场景 A：只做了 10 道普及-(d2) + 2 道黄题(d3) = 12 题，未达本级上限难度绿题(d4) -> 卡在 84% progressing！
     const resEasyOnly = computeSyllabusMatrix({
         specs: [spec],
-        solvedPdocs: trainingPids.slice(0, 10).map((pid) => pdict[pid]),
+        solvedPdocs: [...trainingPids.slice(0, 10), trainingPids[10], trainingPids[11]].map((pid) => pdict[pid]),
         activeMistakes: [],
         focusChapters: [],
         mistakesBaseUrl: '/study/mistakes',
@@ -206,16 +206,21 @@ test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高�
     assert.equal(chA.targetCount, 12);
     assert.equal(chA.poolCount, 42);
     assert.equal(chA.stretchCount, 5);
+    assert.equal(chA.coreDifficultyLabel, '普及+/提高');
     assert.equal(chA.coreTargetCount, 3);
     assert.equal(chA.coreSolvedCount, 0);
     assert.equal(chA.coreDeficit, 3);
+    assert.equal(chA.officialCoreTargetCount, 2);
+    assert.equal(chA.officialCoreSolvedCount, 0);
+    assert.equal(chA.officialCoreDeficit, 2);
+    assert.equal(chA.masteryPct, 84);
     assert.equal(chA.status, 'progressing');
 
-    // 场景 B：做了 8 道普及-(d2) + 2 道官方真题/黄题(d3) + 1 道超纲蓝题(d5) = 11 题（含 3 道核心/拔高题）-> 顺利通关！
+    // 场景 B：做了 8 道普及-(d2) + 2 道绿题(d4)官方真题 + 1 道超纲蓝题(d5) = 11 题（含 3 道 >= d4 且含 2 道官方真题）-> 顺利通关！
     const solvedMixed = [
         ...trainingPids.slice(0, 8),
-        trainingPids[10], // d3 官方真题
-        trainingPids[11], // d3
+        trainingPids[30], // d4 官方真题
+        trainingPids[31], // d4 官方真题
         trainingPids[38], // d5 蓝题（1:1 折抵且计入核心！）
     ].map((pid) => pdict[pid]);
     const resMixed = computeSyllabusMatrix({
@@ -232,8 +237,116 @@ test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高�
     const chB = resMixed.chapters[0];
     assert.equal(chB.coreSolvedCount, 3);
     assert.equal(chB.coreDeficit, 0);
+    assert.equal(chB.officialCoreSolvedCount, 2);
+    assert.equal(chB.officialCoreDeficit, 0);
     assert.equal(chB.status, 'solid');
     assert.ok(chB.masteryPct >= 85);
+});
+
+test('GESP 二级「数位拆解」防刷入门题通关：16 入门 + 2 普通普及− + 0 普及−官方真题卡在 84%', async () => {
+    const { computeSyllabusMatrix, resolveExamDifficultyBand } = await import('./syllabus');
+    const band = resolveExamDifficultyBand('GESP', '2');
+    assert.ok(band);
+    assert.equal(band.max, 2);
+
+    const trainingPids: number[] = [];
+    const pdict: Record<number, any> = {};
+    // 20 道入门题（前 5 道为入门官方真题）
+    for (let i = 1; i <= 20; i += 1) {
+        const pid = 2000 + i;
+        trainingPids.push(pid);
+        pdict[pid] = {
+            docId: pid,
+            pid: `P${pid}`,
+            title: `入门_${i}`,
+            difficulty: 1,
+            tag: i <= 5 ? ['数位拆解', '官方真题', 'GESP二级'] : ['数位拆解'],
+        };
+    }
+    // 3 道普及−官方真题（P4008 自幂数判断、P4011 幸运数、P4016 数字黑洞）
+    for (const pid of [4008, 4011, 4016]) {
+        trainingPids.push(pid);
+        pdict[pid] = {
+            docId: pid,
+            pid: `P${pid}`,
+            title: `官方真题_${pid}`,
+            difficulty: 2,
+            tag: ['数位拆解', '官方真题', 'GESP二级'],
+        };
+    }
+    // 5 道普通普及−练习题（P1094、P1095 等）
+    for (let i = 1; i <= 5; i += 1) {
+        const pid = 1093 + i;
+        trainingPids.push(pid);
+        pdict[pid] = {
+            docId: pid,
+            pid: `P${pid}`,
+            title: `普通普及减_${i}`,
+            difficulty: 2,
+            tag: ['数位拆解'],
+        };
+    }
+
+    const spec = {
+        key: 'gesp2_digits',
+        name: '数位拆解',
+        kind: 'code' as const,
+        isHotspot: true,
+        tagFamilies: ['math'],
+        keywords: ['数位拆解'],
+        trainingPids,
+        targetCount: 28,
+    };
+
+    // 学生做了 16 道入门题（含 5 道入门真题）+ 2 道普通普及−题（P1094/P1095），未做普及−官方真题
+    const solvedBefore = [
+        ...trainingPids.slice(0, 16),
+        1094,
+        1095,
+    ].map((pid) => pdict[pid]);
+    const resBefore = computeSyllabusMatrix({
+        specs: [spec],
+        solvedPdocs: solvedBefore,
+        activeMistakes: [],
+        focusChapters: ['数位拆解'],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pdict,
+        difficultyBand: band,
+    });
+    const chBefore = resBefore.chapters[0];
+    assert.equal(chBefore.solvedCount, 18);
+    assert.equal(chBefore.targetCount, 12);
+    assert.equal(chBefore.coreDifficultyLabel, '普及−');
+    assert.equal(chBefore.coreTargetCount, 3);
+    assert.equal(chBefore.coreSolvedCount, 2);
+    assert.equal(chBefore.coreDeficit, 1);
+    assert.equal(chBefore.officialCoreTargetCount, 2);
+    assert.equal(chBefore.officialCoreSolvedCount, 0);
+    assert.equal(chBefore.officialCoreDeficit, 2);
+    assert.equal(chBefore.masteryPct, 84);
+    assert.equal(chBefore.status, 'progressing');
+
+    // 补做 2 道普及−官方真题（P4008、P4016）后立即通关
+    const resAfter = computeSyllabusMatrix({
+        specs: [spec],
+        solvedPdocs: [...solvedBefore, pdict[4008], pdict[4016]],
+        activeMistakes: [],
+        focusChapters: ['数位拆解'],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pdict,
+        difficultyBand: band,
+    });
+    const chAfter = resAfter.chapters[0];
+    assert.equal(chAfter.coreSolvedCount, 4);
+    assert.equal(chAfter.coreDeficit, 0);
+    assert.equal(chAfter.officialCoreSolvedCount, 2);
+    assert.equal(chAfter.officialCoreDeficit, 0);
+    assert.equal(chAfter.status, 'solid');
+    assert.equal(chAfter.masteryPct, 100);
 });
 
 test('已绑定明确题单的章节严禁通过 dp 等宽泛大类标签把章外题一题多算', async () => {

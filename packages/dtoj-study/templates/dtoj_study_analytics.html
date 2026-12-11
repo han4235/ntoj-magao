@@ -1462,6 +1462,9 @@
           {% set chPool = ch.poolCount or 0 %}
           {% set chCoreTarget = ch.coreTargetCount or 0 %}
           {% set chCoreDeficit = ch.coreDeficit or 0 %}
+          {% set chOffTarget = ch.officialCoreTargetCount or 0 %}
+          {% set chOffDeficit = ch.officialCoreDeficit or 0 %}
+          {% set chCoreLabel = ch.coreDifficultyLabel or '本级压轴' %}
           <div>
             <div class="study-chapter-card__stats">
               <span>
@@ -1485,7 +1488,7 @@
               {% if chIsTheory %}
               还没开始学，先做第 1 套卷试试水（无未清错题且过 {{ chPassTarget }} 套达 85% 线即通关）
               {% else %}
-              还没开始学，先做第 1 道入门题试试水（过 {{ chPassTarget }} 题达 85% 线{% if chCoreTarget > 0 %}，含 {{ chCoreTarget }} 道本级核心/真题{% endif %}且清错题即通关）
+              还没开始学，先做第 1 道入门题试试水（过 {{ chPassTarget }} 题达 85% 线{% if chOffTarget > 0 %}，含 {{ chOffTarget }} 道「{{ chCoreLabel }}」官方真题{% elif chCoreTarget > 0 %}，含 {{ chCoreTarget }} 道「{{ chCoreLabel }}」及以上题{% endif %}且清错题即通关）
               {% endif %}
             {% elif chUnm > 0 and chNeed == 0 %}
               🔒 {{ chCountLabel }}已达 85% 通关线，但有 {{ chUnm }} 道未攻克错题把掌握度封顶在 75%，攻克后即可通关
@@ -1495,10 +1498,14 @@
               ✨ 只差一步！{{ chCountLabel }}已达 85% 通关线，把 {{ chCons }} 道巩固中错题复盘通过就能通关
             {% elif chCons > 0 %}
               再做对 {{ chNeed }} {{ chUnit }}，并把 {{ chCons }} 道巩固中错题复盘通过即可通关
+            {% elif chOffDeficit > 0 and chNeed == 0 %}
+              🎯 {{ chCountLabel }}已达 85% 通关线，再做对 {{ chOffDeficit }} 道「{{ chCoreLabel }}」及以上官方真题就能通关啦！
             {% elif chCoreDeficit > 0 and chNeed == 0 %}
-              🎯 {{ chCountLabel }}已达 85% 通关线，再做对 {{ chCoreDeficit }} 道本级核心难度/官方真题就能通关啦！
+              🎯 {{ chCountLabel }}已达 85% 通关线，再做对 {{ chCoreDeficit }} 道「{{ chCoreLabel }}」及以上难度题就能通关啦！
+            {% elif chOffDeficit > 0 %}
+              没有未清错题，再做对 {{ chNeed }} {{ chUnit }}（其中至少含 {{ chOffDeficit }} 道「{{ chCoreLabel }}」官方真题）就能通关啦！
             {% elif chCoreDeficit > 0 %}
-              没有未清错题，再做对 {{ chNeed }} {{ chUnit }}（其中至少含 {{ chCoreDeficit }} 道本级核心/真题）就能通关啦！
+              没有未清错题，再做对 {{ chNeed }} {{ chUnit }}（其中至少含 {{ chCoreDeficit }} 道「{{ chCoreLabel }}」及以上题）就能通关啦！
             {% elif chMistakes > 0 %}
               历史错题已全部掌握，再做对 {{ chNeed }} {{ chUnit }}（达 85% 通关线）就能通关啦！
             {% else %}

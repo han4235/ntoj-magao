@@ -811,12 +811,20 @@ export interface SyllabusChapterRow {
     poolCount?: number;
     /** 被自动归为超纲拔高选做（不计入必做分母，但做对可 1:1 折抵）的题数 */
     stretchCount?: number;
-    /** 本章需包含的本级核心难度/官方真题保底数（最多 3 题） */
+    /** 本章需包含的本级压轴难度（>= band.max）保底数（最多 3 题） */
     coreTargetCount?: number;
-    /** 学生已做对的本级核心难度/官方真题/拔高题数量 */
+    /** 学生已做对的本级压轴难度/拔高题数量 */
     coreSolvedCount?: number;
-    /** 距离核心难度/真题保底还差的题数 */
+    /** 距离本级压轴难度保底还差的题数 */
     coreDeficit?: number;
+    /** 本级压轴难度名称（如 普及− / 普及/提高− / 普及+/提高） */
+    coreDifficultyLabel?: string;
+    /** 本章需包含的本级压轴官方真题保底数（最多 2 题） */
+    officialCoreTargetCount?: number;
+    /** 学生已做对的本级压轴官方真题数量 */
+    officialCoreSolvedCount?: number;
+    /** 距离本级压轴官方真题保底还差的题数 */
+    officialCoreDeficit?: number;
     masteryPct: number;
     status: ChapterMasteryStatus;
     statusLabel: string;

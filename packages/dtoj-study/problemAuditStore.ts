@@ -6,13 +6,24 @@ import {
     TrainingModel,
     UserModel,
 } from 'hydrooj';
+import { requestHomeworkAiFeedback } from '../dtoj-ui/homeworkGrading';
 import { courseGespSummary, courseScratchSummary } from '../dtoj-training/data';
+import {
+    AI_AUDIT_VERDICT_LABELS,
+    AI_CHAPTER_FIT_LABELS,
+    reviewProblemWithAi,
+    type AiAuditVerdict,
+    type AiChapterFit,
+} from './problemAuditAi';
 import {
     AUDIT_ISSUE_LABELS,
     AUDIT_LANGUAGE_LABELS,
     AUDIT_RULE_VERSIONS,
     auditCourseChapterProblem,
+    detectOfficialGespAnchor,
     formatAuditDifficulty,
+    isObjectiveProblemDoc,
+    resolveChapterLevel,
     sortChapterPidsByDifficulty,
     type AuditConfidence,
     type AuditIssueType,
@@ -25,7 +36,7 @@ export const PROBLEM_AUDIT_JOBS_COLL = 'dtoj_problem_audit_jobs';
 export const PROBLEM_AUDIT_SUGGESTIONS_COLL = 'dtoj_problem_audit_suggestions';
 export const PROBLEM_AUDIT_BATCHES_COLL = 'dtoj_problem_audit_batches';
 
-export type AuditScanMode = 'incremental' | 'full';
+export type AuditScanMode = 'incremental' | 'full' | 'ai_review';
 export type AuditJobStatus = 'running' | 'completed' | 'failed';
 export type AuditSuggestionStatus = 'pending' | 'applied' | 'rejected' | 'rolled_back';
 
@@ -50,6 +61,16 @@ export interface ProblemAuditJobDoc {
     finishedAt?: Date;
 }
 
+export interface ProblemAuditAiReviewMeta {
+    verdict: AiAuditVerdict;
+    suggestedDifficulty: number | null;
+    chapterFit: AiChapterFit;
+    suggestedChapterHint: string;
+    confidence: AuditConfidence;
+    reason: string;
+    reviewedAt: Date;
+}
+
 export interface ProblemAuditSuggestionDoc {
     _id: ObjectId;
     domainId: string;
@@ -70,6 +91,7 @@ export interface ProblemAuditSuggestionDoc {
     reason: string;
     currentDifficulty: number | null;
     suggestedDifficulty: number | null;
+    aiReview?: ProblemAuditAiReviewMeta;
     status: AuditSuggestionStatus;
     batchId?: ObjectId;
     handledBy?: number;
@@ -597,6 +619,17 @@ export async function getProblemAuditDashboard(params: {
             ? formatAuditDifficulty(s.suggestedDifficulty, s.language)
             : '需人工处理',
         hasDifficultyFix: s.suggestedDifficulty !== null && s.suggestedDifficulty !== s.currentDifficulty,
+        aiReview: s.aiReview
+            ? {
+                verdict: s.aiReview.verdict,
+                verdictLabel: AI_AUDIT_VERDICT_LABELS[s.aiReview.verdict] || s.aiReview.verdict,
+                chapterFit: s.aiReview.chapterFit,
+                chapterFitLabel: AI_CHAPTER_FIT_LABELS[s.aiReview.chapterFit] || '',
+                suggestedChapterHint: s.aiReview.suggestedChapterHint || '',
+                reason: s.aiReview.reason,
+                reviewedAtText: formatStudyDateTime(s.aiReview.reviewedAt),
+            }
+            : null,
         createdAtText: formatStudyDateTime(s.createdAt),
     }));
 
@@ -618,7 +651,11 @@ export async function getProblemAuditDashboard(params: {
         ? {
             id: latestJob._id.toHexString(),
             mode: latestJob.mode,
-            modeLabel: latestJob.mode === 'full' ? '规则更新全量扫描' : '新题增量扫描',
+            modeLabel: latestJob.mode === 'full'
+                ? '规则更新全量扫描'
+                : latestJob.mode === 'ai_review'
+                    ? 'AI 语义深度复核边界题'
+                    : '新题增量扫描',
             status: latestJob.status,
             ruleVersion: latestJob.ruleVersion,
             totalCount: latestJob.totalCount,
@@ -1047,4 +1084,437 @@ export async function rollbackAuditBatch(params: {
     }
 
     return { ok: true, restoredProblems, restoredChapters };
+}
+
+/** Phase 2：发起异步后台 AI 语义深度复核任务（支持复核勾选题，或自动抽取当前语言的边界/争议题） */
+export async function startProblemAiReviewJob(params: {
+    domainId: string;
+    language: AuditLanguage;
+    suggestionIds?: string[];
+    maxCount?: number;
+    triggeredBy: number;
+}): Promise<{ job: ProblemAuditJobDoc; alreadyRunning: boolean }> {
+    await ensureProblemAuditIndexes();
+    const { domainId, language, triggeredBy } = params;
+    const lockKey = `${domainId}:${language}`;
+
+    if (runningJobKeys.has(lockKey)) {
+        const existing = await jobsColl().findOne(
+            { domainId, language, status: 'running' },
+            { sort: { startedAt: -1 } },
+        );
+        if (existing) return { job: existing, alreadyRunning: true };
+    }
+
+    const maxCount = Math.max(1, Math.min(50, Math.round(Number(params.maxCount) || 20)));
+    const ruleVersion = AUDIT_RULE_VERSIONS[language];
+    const now = new Date();
+    const job: ProblemAuditJobDoc = {
+        _id: new ObjectId(),
+        domainId,
+        language,
+        mode: 'ai_review',
+        ruleVersion,
+        includeLocked: false,
+        status: 'running',
+        totalCount: 0,
+        scannedCount: 0,
+        skippedLockedCount: 0,
+        skippedUpToDateCount: 0,
+        issueCount: 0,
+        highCount: 0,
+        mediumCount: 0,
+        triggeredBy,
+        startedAt: now,
+    };
+    await jobsColl().insertOne(job);
+
+    const cleanSuggestionIds = (params.suggestionIds || [])
+        .map((s) => String(s || '').trim())
+        .filter((s) => ObjectId.isValid(s))
+        .slice(0, 50);
+
+    runningJobKeys.add(lockKey);
+    setImmediate(() => {
+        runAiReviewJobInBackground(job, cleanSuggestionIds, maxCount).catch((err) => {
+            logger.error('runAiReviewJobInBackground uncaught error: %o', err);
+        }).finally(() => {
+            runningJobKeys.delete(lockKey);
+        });
+    });
+
+    return { job, alreadyRunning: false };
+}
+
+interface AiReviewCandidate {
+    existingSuggestion?: ProblemAuditSuggestionDoc;
+    docId: number;
+    trainingId: string;
+    trainingTitle: string;
+    nodeId: number;
+    chapterTitle: string;
+    courseLevelFallback: string;
+    chapterLevelLabel: string;
+    existingIssueReason?: string;
+    priorityScore: number;
+}
+
+async function runAiReviewJobInBackground(
+    job: ProblemAuditJobDoc,
+    suggestionIds: string[],
+    maxCount: number,
+): Promise<void> {
+    const { domainId, language, ruleVersion } = job;
+    try {
+        const candidates: AiReviewCandidate[] = [];
+        const pickedDocIds = new Set<number>();
+
+        // 路径 A：管理员明确勾选了待审核建议 -> 精准对这批建议做 AI 深度复核并原地补充结论
+        if (suggestionIds.length > 0) {
+            const oids = suggestionIds.map((id) => new ObjectId(id));
+            const docs = await suggestionsColl()
+                .find({ domainId, language, status: 'pending', _id: { $in: oids } })
+                .limit(50)
+                .toArray();
+            for (const s of docs) {
+                pickedDocIds.add(s.docId);
+                candidates.push({
+                    existingSuggestion: s,
+                    docId: s.docId,
+                    trainingId: s.trainingId,
+                    trainingTitle: s.trainingTitle,
+                    nodeId: s.nodeId,
+                    chapterTitle: s.chapterTitle,
+                    courseLevelFallback: '',
+                    chapterLevelLabel: s.chapterLevelLabel,
+                    existingIssueReason: s.reason,
+                    priorityScore: 100,
+                });
+            }
+        } else {
+            // 路径 B：自动抽取当前语言轨的边界/争议题（优先未 AI 复核的中置信度/需人工核对待审项，再补抽区间边界题与未映射章节题）
+            const pendingBorderline = await suggestionsColl()
+                .find({
+                    domainId,
+                    language,
+                    status: 'pending',
+                    aiReview: { $exists: false },
+                    $or: [{ confidence: 'medium' }, { autoApplySafe: false }],
+                })
+                .sort({ createdAt: -1 })
+                .limit(maxCount)
+                .toArray();
+
+            for (const s of pendingBorderline) {
+                if (pickedDocIds.has(s.docId)) continue;
+                pickedDocIds.add(s.docId);
+                candidates.push({
+                    existingSuggestion: s,
+                    docId: s.docId,
+                    trainingId: s.trainingId,
+                    trainingTitle: s.trainingTitle,
+                    nodeId: s.nodeId,
+                    chapterTitle: s.chapterTitle,
+                    courseLevelFallback: '',
+                    chapterLevelLabel: s.chapterLevelLabel,
+                    existingIssueReason: s.reason,
+                    priorityScore: 90,
+                });
+            }
+
+            if (candidates.length < maxCount) {
+                const allTrainings = await TrainingModel.getMulti(domainId, {})
+                    .sort({ pin: -1, _id: -1 })
+                    .toArray();
+                const langTrainings = allTrainings.filter((t) => inferTrainingLanguage(t) === language);
+
+                const chapterItems: Array<Omit<AiReviewCandidate, 'priorityScore' | 'chapterLevelLabel'>> = [];
+                const pidSet = new Set<number>();
+                for (const tdoc of langTrainings) {
+                    const tid = trainingIdHex(tdoc);
+                    const tTitle = String(tdoc?.title || '未命名课程').trim();
+                    let courseLevelFallback = '';
+                    if (language === 'scratch') {
+                        const sc = courseScratchSummary(tdoc);
+                        if (sc.stages.length === 1) courseLevelFallback = sc.stages[0];
+                    } else {
+                        const gs = courseGespSummary(tdoc);
+                        if (gs.levels.length === 1) courseLevelFallback = gs.levels[0];
+                    }
+                    for (const node of tdoc?.dag || []) {
+                        const nodeId = Number(node?._id);
+                        const chTitle = String(node?.title || `章节 #${nodeId}`).trim();
+                        for (const rawPid of node?.pids || []) {
+                            const pid = Number(rawPid);
+                            if (!Number.isSafeInteger(pid) || pid <= 0 || pickedDocIds.has(pid)) continue;
+                            pidSet.add(pid);
+                            chapterItems.push({
+                                docId: pid,
+                                trainingId: tid,
+                                trainingTitle: tTitle,
+                                nodeId,
+                                chapterTitle: chTitle,
+                                courseLevelFallback,
+                            });
+                        }
+                    }
+                }
+
+                const metaById = new Map<number, any>();
+                const allPids = [...pidSet];
+                for (let i = 0; i < allPids.length; i += 300) {
+                    const chunk = allPids.slice(i, i + 300);
+                    const docs = await ProblemModel.getMulti(domainId, { docId: { $in: chunk } }, [
+                        'docId',
+                        'difficulty',
+                        'config',
+                        'nSubmit',
+                        'nAccept',
+                        'hidden',
+                        'auditManualLock',
+                        'auditAiRuleVersion',
+                    ] as any).toArray();
+                    for (const pdoc of docs) {
+                        if (!pdoc?.hidden) metaById.set(Number(pdoc.docId), pdoc);
+                    }
+                }
+
+                const extraCandidates: AiReviewCandidate[] = [];
+                const seenExtra = new Set<number>();
+                for (const item of chapterItems) {
+                    if (seenExtra.has(item.docId)) continue;
+                    const pdoc = metaById.get(item.docId);
+                    if (!pdoc || pdoc.auditManualLock) continue;
+                    if (String(pdoc.auditAiRuleVersion || '') === ruleVersion) continue;
+                    if (isObjectiveProblemDoc(pdoc)) continue;
+
+                    const chInfo = resolveChapterLevel({
+                        language,
+                        trainingId: item.trainingId,
+                        trainingTitle: item.trainingTitle,
+                        nodeId: item.nodeId,
+                        chapterTitle: item.chapterTitle,
+                        courseLevelFallback: item.courseLevelFallback,
+                    });
+                    const rawDiff = Number(pdoc.difficulty);
+                    const isUnmapped = !chInfo.rule;
+                    const isBoundaryDiff = Boolean(
+                        chInfo.rule
+                        && chInfo.rule.allowedMax > chInfo.rule.allowedMin
+                        && (rawDiff === chInfo.rule.allowedMax || rawDiff === chInfo.rule.allowedMin),
+                    );
+                    if (!isUnmapped && !isBoundaryDiff) continue;
+
+                    const nSubmit = Number(pdoc.nSubmit || 0);
+                    const nAccept = Number(pdoc.nAccept || 0);
+                    const passRate = nSubmit >= 10 ? nAccept / nSubmit : 0.5;
+                    let score = isUnmapped ? 60 : 40;
+                    if (nSubmit >= 15) score += 10;
+                    if (passRate < 0.25 || passRate > 0.85) score += 10;
+
+                    seenExtra.add(item.docId);
+                    extraCandidates.push({
+                        ...item,
+                        chapterLevelLabel: chInfo.levelLabel,
+                        priorityScore: score,
+                    });
+                }
+
+                extraCandidates.sort((a, b) => b.priorityScore - a.priorityScore || a.docId - b.docId);
+                const need = maxCount - candidates.length;
+                for (const c of extraCandidates.slice(0, need)) {
+                    pickedDocIds.add(c.docId);
+                    candidates.push(c);
+                }
+            }
+        }
+
+        await jobsColl().updateOne(
+            { _id: job._id },
+            { $set: { totalCount: candidates.length } },
+        );
+
+        if (candidates.length === 0) {
+            await jobsColl().updateOne(
+                { _id: job._id },
+                { $set: { status: 'completed', finishedAt: new Date() } },
+            );
+            return;
+        }
+
+        const fullPdocMap = new Map<number, any>();
+        const targetDocIds = [...new Set(candidates.map((c) => c.docId))];
+        const fullDocs = await ProblemModel.getMulti(domainId, { docId: { $in: targetDocIds } }, [
+            'docId',
+            'pid',
+            'title',
+            'content',
+            'difficulty',
+            'tag',
+            'config',
+            'nSubmit',
+            'nAccept',
+        ] as any).toArray();
+        for (const pdoc of fullDocs) {
+            fullPdocMap.set(Number(pdoc.docId), pdoc);
+        }
+
+        let scannedCount = 0;
+        let issueCount = 0;
+        let highCount = 0;
+        let mediumCount = 0;
+        const aiReviewedDocIds: number[] = [];
+
+        for (let i = 0; i < candidates.length; i += 1) {
+            const cand = candidates[i];
+            const pdoc = fullPdocMap.get(cand.docId);
+            if (!pdoc) continue;
+
+            const chInfo = resolveChapterLevel({
+                language,
+                trainingId: cand.trainingId,
+                trainingTitle: cand.trainingTitle,
+                nodeId: cand.nodeId,
+                chapterTitle: cand.chapterTitle,
+                courseLevelFallback: cand.courseLevelFallback,
+            });
+            const official = detectOfficialGespAnchor(pdoc);
+            const rawDiff = Number(pdoc.difficulty);
+            const currentDifficulty = Number.isInteger(rawDiff) && rawDiff > 0 ? rawDiff : null;
+            const tags = Array.isArray(pdoc.tag) ? pdoc.tag.map((t: unknown) => String(t || '').trim()).filter(Boolean) : [];
+
+            try {
+                const aiRes = await reviewProblemWithAi(
+                    {
+                        language,
+                        pidSlug: String(pdoc.pid || `P${pdoc.docId}`),
+                        problemTitle: String(pdoc.title || `题目 #${pdoc.docId}`),
+                        rawContent: pdoc.content,
+                        tags,
+                        currentDifficulty,
+                        nSubmit: Number(pdoc.nSubmit || 0),
+                        nAccept: Number(pdoc.nAccept || 0),
+                        isOfficialGesp: official.isOfficial,
+                        officialLevel: official.level,
+                        trainingTitle: cand.trainingTitle,
+                        chapterTitle: cand.chapterTitle,
+                        chapterLevelLabel: cand.chapterLevelLabel || chInfo.levelLabel,
+                        rule: chInfo.rule,
+                        existingIssueReason: cand.existingIssueReason,
+                    },
+                    (prompt) => requestHomeworkAiFeedback(prompt),
+                );
+
+                const reviewedAt = new Date();
+                const aiMeta: ProblemAuditAiReviewMeta = {
+                    ...aiRes,
+                    reviewedAt,
+                };
+                aiReviewedDocIds.push(cand.docId);
+
+                if (cand.existingSuggestion) {
+                    const setPatch: Record<string, any> = {
+                        aiReview: aiMeta,
+                        updatedAt: reviewedAt,
+                    };
+                    if (
+                        aiRes.verdict === 'adjust_difficulty'
+                        && aiRes.suggestedDifficulty !== null
+                        && (
+                            cand.existingSuggestion.suggestedDifficulty === null
+                            || cand.existingSuggestion.issueType === 'pass_rate_anomaly'
+                            || cand.existingSuggestion.issueType === 'ai_semantic_review'
+                        )
+                    ) {
+                        setPatch.suggestedDifficulty = aiRes.suggestedDifficulty;
+                    }
+                    await suggestionsColl().updateOne(
+                        { _id: cand.existingSuggestion._id, domainId },
+                        { $set: setPatch },
+                    );
+                    if (aiRes.verdict !== 'ok') {
+                        issueCount += 1;
+                        if (aiRes.confidence === 'high') highCount += 1;
+                        else mediumCount += 1;
+                    }
+                } else if (aiRes.verdict !== 'ok') {
+                    const reasonText = aiRes.suggestedChapterHint
+                        ? `${aiRes.reason}（建议归属：${aiRes.suggestedChapterHint}）`
+                        : aiRes.reason;
+                    await suggestionsColl().insertOne({
+                        _id: new ObjectId(),
+                        domainId,
+                        jobId: job._id,
+                        language,
+                        ruleVersion,
+                        docId: Number(pdoc.docId),
+                        pidSlug: String(pdoc.pid || `P${pdoc.docId}`),
+                        problemTitle: String(pdoc.title || `题目 #${pdoc.docId}`),
+                        trainingId: cand.trainingId,
+                        trainingTitle: cand.trainingTitle,
+                        nodeId: cand.nodeId,
+                        chapterTitle: cand.chapterTitle,
+                        chapterLevelLabel: cand.chapterLevelLabel || chInfo.levelLabel,
+                        issueType: 'ai_semantic_review',
+                        confidence: aiRes.confidence,
+                        autoApplySafe: false,
+                        reason: reasonText,
+                        currentDifficulty,
+                        suggestedDifficulty: aiRes.verdict === 'adjust_difficulty' ? aiRes.suggestedDifficulty : null,
+                        aiReview: aiMeta,
+                        status: 'pending',
+                        createdAt: reviewedAt,
+                        updatedAt: reviewedAt,
+                    });
+                    issueCount += 1;
+                    if (aiRes.confidence === 'high') highCount += 1;
+                    else mediumCount += 1;
+                }
+            } catch (itemErr) {
+                logger.warn('AI semantic review failed for docId=%d: %o', cand.docId, itemErr);
+            }
+
+            scannedCount += 1;
+            if ((i + 1) % 2 === 0 || i + 1 === candidates.length) {
+                await jobsColl().updateOne(
+                    { _id: job._id },
+                    { $set: { scannedCount, issueCount, highCount, mediumCount } },
+                );
+            }
+        }
+
+        if (aiReviewedDocIds.length > 0) {
+            const uniqueIds = [...new Set(aiReviewedDocIds)];
+            await db.collection('document').updateMany(
+                { domainId, docType: 10, docId: { $in: uniqueIds } },
+                { $set: { auditAiRuleVersion: ruleVersion, auditAiReviewedAt: new Date() } },
+            );
+        }
+
+        await jobsColl().updateOne(
+            { _id: job._id },
+            {
+                $set: {
+                    status: 'completed',
+                    scannedCount,
+                    issueCount,
+                    highCount,
+                    mediumCount,
+                    finishedAt: new Date(),
+                },
+            },
+        );
+    } catch (err: any) {
+        logger.error('runAiReviewJobInBackground failed: %o', err);
+        await jobsColl().updateOne(
+            { _id: job._id },
+            {
+                $set: {
+                    status: 'failed',
+                    errorMessage: String(err?.message || err || 'AI 语义复核失败').slice(0, 300),
+                    finishedAt: new Date(),
+                },
+            },
+        );
+    }
 }

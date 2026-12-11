@@ -152,6 +152,7 @@ import {
     rejectAuditSuggestions,
     rollbackAuditBatch,
     sortAllChaptersForLanguage,
+    startProblemAiReviewJob,
     startProblemAuditJob,
 } from './problemAuditStore';
 
@@ -209,6 +210,8 @@ const FLASH_OK_MAP: Record<string, string> = {
     audit_sorted: '已完成当前语言章节由易到难一键重排（支持一键回滚）。',
     audit_no_sort_needed: '当前语言所有非锁定章节均已按难度由易到难排好，无需变动。',
     audit_rolled_back: '已成功回滚该批次，原题目难度与章节顺序均已恢复。',
+    audit_ai_started: 'AI 语义深度复核已在后台启动，进度将自动刷新（复核结论不自动覆盖原题，需人工确认）。',
+    audit_ai_running: '当前语言已有正在进行的体检/复核任务，已为你切换到实时进度。',
 };
 
 const FLASH_ERR_MAP: Record<string, string> = {
@@ -2888,6 +2891,37 @@ class DtojStudyProblemAuditRollbackHandler extends DtojPageHandler {
     }
 }
 
+class DtojStudyProblemAuditAiReviewHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const maxCount = Number(body.maxCount) || 20;
+        const rawIds = Array.isArray(body.ids)
+            ? body.ids.map((v) => String(v || '').trim())
+            : (body.ids ? [String(body.ids).trim()] : []);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            const { alreadyRunning } = await startProblemAiReviewJob({
+                domainId,
+                language,
+                suggestionIds: rawIds.length ? rawIds : undefined,
+                maxCount,
+                triggeredBy: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, {
+                lang: language,
+                ok: alreadyRunning ? 'audit_ai_running' : 'audit_ai_started',
+            });
+        } catch (err) {
+            logger.error('startProblemAiReviewJob failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
+}
+
 const titles = {
     dtoj_study: '学习中心',
     dtoj_study_mistakes: '错题本',
@@ -2965,6 +2999,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_problem_audit_reject', '/study/problem-audit/reject', DtojStudyProblemAuditRejectHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_sort', '/study/problem-audit/sort-chapters', DtojStudyProblemAuditSortHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_rollback', '/study/problem-audit/rollback', DtojStudyProblemAuditRollbackHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_ai_review', '/study/problem-audit/ai-review', DtojStudyProblemAuditAiReviewHandler, PERM.PERM_EDIT_DOMAIN);
 
     setStudyNotifyContext(ctx);
     ctx.on('dispose', () => setStudyNotifyContext(null));

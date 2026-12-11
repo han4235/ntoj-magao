@@ -1,12 +1,18 @@
 import assert from 'node:assert/strict';
 import {
+    buildProblemAuditAiPrompt,
+    extractAuditStatementSnippet,
+    parseProblemAuditAiResponse,
+    reviewProblemWithAi,
+} from './problemAuditAi';
+import {
     AUDIT_RULE_VERSIONS,
     auditCourseChapterProblem,
     sortChapterPidsByDifficulty,
     type SortableProblemMeta,
 } from './problemAuditRubric';
 
-function runTests() {
+async function runTests() {
     // 1. 规则版本号完整
     assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1');
     assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1');
@@ -219,7 +225,112 @@ function runTests() {
         assert.equal(f3.length, 0);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (10/10)');
+    // 11. Phase 2：题面摘要提取（支持 JSON 多语言对象 + 剔除 base64 图片 + 截断）
+    {
+        const rawJson = JSON.stringify({ zh: '给定 $N \\le 10^5$，求最短路。\n![img](data:image/png;base64,AAAA1234)' });
+        const snippet = extractAuditStatementSnippet(rawJson, 200);
+        assert.ok(snippet.includes('最短路'));
+        assert.ok(snippet.includes('[图片]'));
+        assert.ok(!snippet.includes('base64'));
+    }
+
+    // 12. Phase 2：AI 提示词包含语言标尺与边界信息
+    {
+        const prompt = buildProblemAuditAiPrompt({
+            language: 'scratch',
+            pidSlug: 'SC301',
+            problemTitle: '多角色迷宫寻路',
+            rawContent: '用克隆体与广播实现迷宫寻路',
+            tags: ['克隆体'],
+            currentDifficulty: 2,
+            nSubmit: 30,
+            nAccept: 3,
+            isOfficialGesp: false,
+            officialLevel: '',
+            trainingTitle: 'Scratch 逻辑基础',
+            chapterTitle: '画笔与图形绘制',
+            chapterLevelLabel: '第2阶段·逻辑基础',
+            rule: { primaryMin: 2, primaryMax: 2, allowedMin: 1, allowedMax: 3, objectiveDefault: 1 },
+            existingIssueReason: '通过率偏低',
+        });
+        assert.ok(prompt.includes('Scratch 独立 5 级标尺'));
+        assert.ok(prompt.includes('SC301'));
+        assert.ok(prompt.includes('通过率偏低'));
+    }
+
+    // 13. Phase 2：AI 响应 JSON 解析（含 Markdown 代码块包裹 + Scratch 上限钳位 + 非法 JSON 兜底）
+    {
+        const fenced = '```json\n{"verdict":"adjust_difficulty","suggestedDifficulty":7,"chapterFit":"too_hard_for_chapter","suggestedChapterHint":"第4阶段·算法创作","confidence":"high","reason":"涉及复杂迷宫寻路与多角色状态机"}\n```';
+        const parsed = parseProblemAuditAiResponse(fenced, 'scratch');
+        assert.ok(parsed);
+        assert.equal(parsed.verdict, 'adjust_difficulty');
+        assert.equal(parsed.suggestedDifficulty, 5);
+        assert.equal(parsed.chapterFit, 'too_hard_for_chapter');
+        assert.equal(parsed.suggestedChapterHint, '第4阶段·算法创作');
+
+        const bad = parseProblemAuditAiResponse('这不是 JSON', 'cpp');
+        assert.equal(bad, null);
+    }
+
+    // 14. Phase 2：reviewProblemWithAi 端到端 mock 验证（正常 JSON + 异常文本优雅降级）
+    {
+        const okRes = await reviewProblemWithAi(
+            {
+                language: 'cpp',
+                pidSlug: 'P900',
+                problemTitle: '最短路径模板',
+                rawContent: '使用 Dijkstra 求单源最短路，n <= 10^5。',
+                tags: ['图论'],
+                currentDifficulty: 1,
+                nSubmit: 50,
+                nAccept: 4,
+                isOfficialGesp: false,
+                officialLevel: '',
+                trainingTitle: 'C++ 基础',
+                chapterTitle: '循环累加与最值',
+                chapterLevelLabel: 'GESP一级',
+                rule: { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 1, objectiveDefault: 1 },
+            },
+            async () => JSON.stringify({
+                verdict: 'misplaced_chapter',
+                suggestedDifficulty: 4,
+                chapterFit: 'wrong_topic',
+                suggestedChapterHint: 'GESP八级·最短路',
+                confidence: 'high',
+                reason: '考查堆优化 Dijkstra 最短路，远超 GESP 一级循环章。',
+            }),
+        );
+        assert.equal(okRes.verdict, 'misplaced_chapter');
+        assert.equal(okRes.suggestedDifficulty, 4);
+        assert.equal(okRes.suggestedChapterHint, 'GESP八级·最短路');
+
+        const fallbackRes = await reviewProblemWithAi(
+            {
+                language: 'cpp',
+                pidSlug: 'P901',
+                problemTitle: '测试题',
+                rawContent: '测试',
+                tags: [],
+                currentDifficulty: 2,
+                nSubmit: 0,
+                nAccept: 0,
+                isOfficialGesp: false,
+                officialLevel: '',
+                trainingTitle: 'C++',
+                chapterTitle: '数组',
+                chapterLevelLabel: 'GESP三级',
+                rule: null,
+            },
+            async () => '模型返回了非 JSON 的自然语言说明',
+        );
+        assert.equal(fallbackRes.verdict, 'needs_manual');
+        assert.equal(fallbackRes.suggestedDifficulty, null);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (14/14)');
 }
 
-runTests();
+runTests().catch((err) => {
+    console.error(err);
+    process.exit(1);
+});

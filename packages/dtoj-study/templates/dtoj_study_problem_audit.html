@@ -53,8 +53,31 @@
 
   .audit-actions-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 14px;
+  }
+  .audit-ai-box {
+    margin-top: 6px;
+    padding: 7px 9px;
+    border-radius: 7px;
+    background: #f5f3ff;
+    border: 1px solid #ddd6fe;
+    color: #4c1d95;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .audit-ai-box.is-ok {
+    background: #ecfdf5;
+    border-color: #a7f3d0;
+    color: #065f46;
+  }
+  .audit-ai-box__head {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    font-weight: 700;
+    margin-bottom: 2px;
   }
   .audit-action-card {
     background: #fbfcfd;
@@ -211,6 +234,27 @@
 
     <div class="audit-action-card">
       <div>
+        <h3 class="audit-action-card__title">AI 语义深度复核边界题（Phase 2）</h3>
+        <p class="audit-action-card__desc">调用大模型阅读题面与数据范围，优先深度复核待审争议题、区间边界题与未映射章节题；结论仅供教研确认，不自动覆盖原题。</p>
+      </div>
+      <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_ai_review') }}">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label style="font-size:12.5px;color:var(--study-muted);">单次抽检上限：</label>
+          <select name="maxCount" class="study-select study-select--compact">
+            <option value="10">10 题（快速）</option>
+            <option value="20" selected>20 题（推荐）</option>
+            <option value="50">50 题（深度）</option>
+          </select>
+        </div>
+        <button type="submit" class="study-btn study-btn--accent-soft" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>
+          启动 AI 语义复核边界题
+        </button>
+      </form>
+    </div>
+
+    <div class="audit-action-card">
+      <div>
         <h3 class="audit-action-card__title">章节题目由易到难一键重排</h3>
         <p class="audit-action-card__desc">将「{{ dashboard.languageLabel }}」全部非课时、非排序锁定章节按难度升序重排（未定级置底），写入回滚快照随时可撤销。</p>
       </div>
@@ -324,6 +368,7 @@
           <span>全选当前页</span>
         </label>
         <button type="submit" class="study-btn study-btn--primary study-btn--sm">应用勾选的难度修正</button>
+        <button type="submit" class="study-btn study-btn--accent-soft study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_ai_review') }}" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>对勾选题启动 AI 复核</button>
         <button type="submit" class="study-btn study-btn--danger study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_reject') }}" name="manualLock" value="1">驳回并人工锁定</button>
         <button type="submit" class="study-btn study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_reject') }}" name="manualLock" value="0">仅驳回（不锁定）</button>
       </div>
@@ -380,8 +425,20 @@
                 {% endif %}
               </div>
             </td>
-            <td style="max-width:340px;font-size:12.5px;color:var(--study-muted);line-height:1.5;">
-              {{ item.reason }}
+            <td style="max-width:360px;font-size:12.5px;color:var(--study-muted);line-height:1.5;">
+              <div>{{ item.reason }}</div>
+              {% if item.aiReview %}
+              <div class="audit-ai-box{% if item.aiReview.verdict == 'ok' %} is-ok{% endif %}">
+                <div class="audit-ai-box__head">
+                  <span>{{ item.aiReview.verdictLabel }}</span>
+                  {% if item.aiReview.chapterFitLabel %}<span>· {{ item.aiReview.chapterFitLabel }}</span>{% endif %}
+                </div>
+                <div>{{ item.aiReview.reason }}</div>
+                {% if item.aiReview.suggestedChapterHint %}
+                <div style="margin-top:2px;font-weight:600;">建议归属：{{ item.aiReview.suggestedChapterHint }}</div>
+                {% endif %}
+              </div>
+              {% endif %}
             </td>
           </tr>
           {% endfor %}

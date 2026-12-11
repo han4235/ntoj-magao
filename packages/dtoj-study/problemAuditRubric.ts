@@ -22,7 +22,8 @@ export type AuditIssueType =
     | 'objective_misplaced'
     | 'objective_difficulty'
     | 'language_mismatch'
-    | 'pass_rate_anomaly';
+    | 'pass_rate_anomaly'
+    | 'ai_semantic_review';
 
 export const AUDIT_RULE_VERSIONS: Record<AuditLanguage, string> = {
     cpp: 'cpp:v1',
@@ -44,6 +45,7 @@ export const AUDIT_ISSUE_LABELS: Record<AuditIssueType, string> = {
     objective_difficulty: '理论客观卷难度待校准',
     language_mismatch: '跨语言章节归属异常',
     pass_rate_anomaly: '通过率与标定难度反差较大',
+    ai_semantic_review: 'AI 语义深度复核',
 };
 
 export interface DifficultyBandRule {

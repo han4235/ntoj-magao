@@ -203,7 +203,7 @@
     <div class="audit-action-card">
       <div>
         <h3 class="audit-action-card__title">新题增量扫描</h3>
-        <p class="audit-action-card__desc">仅扫描从未体检过或最近编辑过的「{{ dashboard.languageLabel }}」公开编程题，不受规则版本升级影响，自动跳过已人工锁定题目；默认不混入理论客观试卷。</p>
+        <p class="audit-action-card__desc">仅扫描近 30 天内新录入（带 new 标记）且从未体检过的「{{ dashboard.languageLabel }}」公开编程题，自动跳过老题、已体检题与已人工锁定题；默认不混入理论客观试卷。</p>
       </div>
       <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_scan') }}">
         <input type="hidden" name="lang" value="{{ dashboard.language }}">
@@ -339,7 +339,7 @@
       <span class="study-card__sub">操作人：{{ dashboard.latestJob.triggeredByName or '管理员' }} · 开始于 {{ dashboard.latestJob.startedAtText }}{% if dashboard.latestJob.finishedAtText %} · 结束于 {{ dashboard.latestJob.finishedAtText }}{% endif %}</span>
     </div>
     <span class="study-card__sub" id="audit-job-counts">
-      已体检 {{ dashboard.latestJob.scannedCount }} / {{ dashboard.latestJob.totalCount }} 条（跳过锁定 {{ dashboard.latestJob.skippedLockedCount }}，跳过最新 {{ dashboard.latestJob.skippedUpToDateCount }}）· 发现问题 {{ dashboard.latestJob.issueCount }} 条
+      已体检 {{ dashboard.latestJob.scannedCount }} / {{ dashboard.latestJob.totalCount }} 条（跳过锁定 {{ dashboard.latestJob.skippedLockedCount }}，跳过非新/已检 {{ dashboard.latestJob.skippedUpToDateCount }}）· 发现问题 {{ dashboard.latestJob.issueCount }} 条
     </span>
   </div>
   {% if dashboard.latestJob.status == 'running' %}
@@ -676,7 +676,7 @@
             var job = data.job;
             if (fill) fill.style.width = Math.max(8, job.pct || 0) + '%';
             if (counts) {
-              counts.textContent = '已体检 ' + job.scannedCount + ' / ' + job.totalCount + ' 条（跳过锁定 ' + job.skippedLockedCount + '，跳过最新 ' + job.skippedUpToDateCount + '）· 发现问题 ' + job.issueCount + ' 条';
+              counts.textContent = '已体检 ' + job.scannedCount + ' / ' + job.totalCount + ' 条（跳过锁定 ' + job.skippedLockedCount + '，跳过非新/已检 ' + job.skippedUpToDateCount + '）· 发现问题 ' + job.issueCount + ' 条';
             }
             if (job.status !== 'running') {
               clearInterval(timer);

@@ -26,6 +26,7 @@ import {
     formatAuditDifficulty,
     isObjectiveProblemDoc,
     resolveChapterLevel,
+    shouldScanInIncrementalMode,
     sortChapterPidsByDifficulty,
     type AuditConfidence,
     type AuditIssueType,
@@ -319,6 +320,7 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
         for (let i = 0; i < allPids.length; i += 300) {
             const chunk = allPids.slice(i, i + 300);
             const docs = await ProblemModel.getMulti(domainId, { docId: { $in: chunk } }, [
+                '_id',
                 'docId',
                 'pid',
                 'title',
@@ -386,11 +388,8 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
             }
 
             if (mode === 'incremental') {
-                // 新题增量扫描严格只检查「从未体检过」或「最近编辑过」的题，与规则版本升级解耦（规则更新由全量扫描负责）
-                const checkedAtMs = pdoc.auditCheckedAt instanceof Date ? pdoc.auditCheckedAt.getTime() : 0;
-                const updatedAtMs = pdoc.updateAt instanceof Date ? pdoc.updateAt.getTime() : 0;
-                const upToDate = checkedAtMs > 0 && (!updatedAtMs || updatedAtMs <= checkedAtMs);
-                if (upToDate) {
+                // 新题增量扫描严格只检查「近 30 天内新录入（带 new 标记）」且「从未体检过」的题目
+                if (!shouldScanInIncrementalMode(pdoc, now.getTime())) {
                     skippedUpToDateCount += 1;
                     continue;
                 }

@@ -567,3 +567,43 @@ export function sortChapterPidsByDifficulty(
     const changed = sortedPids.some((pid, i) => pid !== cleanPids[i]);
     return { sortedPids, changed };
 }
+
+/** 与站内题单/作业/课堂一致：近 30 天内新录入的题目带 new 标记 */
+export const NEW_PROBLEM_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+
+export function getProblemCreatedAtMs(pdoc: { _id?: unknown } | null | undefined): number {
+    const rawId = pdoc?._id as any;
+    if (!rawId) return 0;
+    if (typeof rawId.getTimestamp === 'function') {
+        const dt = rawId.getTimestamp();
+        if (dt instanceof Date && Number.isFinite(dt.getTime())) return dt.getTime();
+    }
+    if (typeof rawId === 'string' && /^[a-f0-9]{24}$/i.test(rawId)) {
+        const sec = parseInt(rawId.slice(0, 8), 16);
+        if (Number.isFinite(sec) && sec > 0) return sec * 1000;
+    }
+    return 0;
+}
+
+export function isNewBadgeProblem(
+    pdoc: { _id?: unknown } | null | undefined,
+    nowMs = Date.now(),
+): boolean {
+    const createdMs = getProblemCreatedAtMs(pdoc);
+    if (!createdMs) return false;
+    const ageMs = nowMs - createdMs;
+    return ageMs >= 0 && ageMs <= NEW_PROBLEM_WINDOW_MS;
+}
+
+/** 新题增量扫描判定：仅扫描近 30 天内新录入（带 new 标记）且从未体检过的题目 */
+export function shouldScanInIncrementalMode(
+    pdoc: { _id?: unknown; auditCheckedAt?: unknown } | null | undefined,
+    nowMs = Date.now(),
+): boolean {
+    if (!isNewBadgeProblem(pdoc, nowMs)) return false;
+    const checkedAt = pdoc?.auditCheckedAt;
+    if (checkedAt instanceof Date && Number.isFinite(checkedAt.getTime()) && checkedAt.getTime() > 0) {
+        return false;
+    }
+    return true;
+}

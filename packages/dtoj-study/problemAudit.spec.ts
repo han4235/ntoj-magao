@@ -9,6 +9,9 @@ import {
 import {
     AUDIT_RULE_VERSIONS,
     auditCourseChapterProblem,
+    isNewBadgeProblem,
+    NEW_PROBLEM_WINDOW_MS,
+    shouldScanInIncrementalMode,
     sortChapterPidsByDifficulty,
     type SortableProblemMeta,
 } from './problemAuditRubric';
@@ -408,7 +411,27 @@ async function runTests() {
         assert.equal(unmapped.length, 0);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (16/16)');
+    // 17. 新题增量扫描严格对齐站内 30 天 new 标记 + 从未体检过
+    {
+        const nowMs = Date.UTC(2026, 11, 11, 0, 0, 0);
+        const makeId = (ms: number) => ({ getTimestamp: () => new Date(ms) });
+        const fiveDaysAgo = nowMs - 5 * 24 * 60 * 60 * 1000;
+        const thirtyOneDaysAgo = nowMs - (NEW_PROBLEM_WINDOW_MS + 24 * 60 * 60 * 1000);
+        const twentyNineDaysAgoHex = `${Math.floor((nowMs - 29 * 24 * 60 * 60 * 1000) / 1000).toString(16).padStart(8, '0')}0000000000000000`;
+
+        assert.equal(isNewBadgeProblem({ _id: makeId(fiveDaysAgo) }, nowMs), true);
+        assert.equal(isNewBadgeProblem({ _id: makeId(thirtyOneDaysAgo) }, nowMs), false);
+        assert.equal(isNewBadgeProblem({ _id: twentyNineDaysAgoHex }, nowMs), true);
+
+        // 近 30 天新题且从未体检过 -> 应扫描
+        assert.equal(shouldScanInIncrementalMode({ _id: makeId(fiveDaysAgo) }, nowMs), true);
+        // 近 30 天新题但已体检过 -> 跳过
+        assert.equal(shouldScanInIncrementalMode({ _id: makeId(fiveDaysAgo), auditCheckedAt: new Date(nowMs - 1000) }, nowMs), false);
+        // 超过 30 天老题即便未体检过 -> 跳过
+        assert.equal(shouldScanInIncrementalMode({ _id: makeId(thirtyOneDaysAgo) }, nowMs), false);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (17/17)');
 }
 
 runTests().catch((err) => {

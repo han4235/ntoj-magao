@@ -147,6 +147,7 @@ import {
     applyAuditSuggestions,
     clearPendingAuditSuggestions,
     ensureProblemAuditIndexes,
+    migrateAuditSuggestions,
     getAuditJobStatus,
     getProblemAuditDashboard,
     parseAuditLanguage,
@@ -209,6 +210,8 @@ const FLASH_OK_MAP: Record<string, string> = {
     audit_nothing_applied: '没有可自动应用的有效难度修正项。',
     audit_rejected: '已驳回选中建议。',
     audit_cleared: '已清空当前语言全部待审核建议。',
+    audit_migrated: '已按建议完成题目迁移并重排目标章节（支持一键回滚）。',
+    audit_nothing_migrated: '没有可按建议迁移的条目（请确认所选建议具备目标章节）。',
     audit_sorted: '已完成当前语言章节由易到难一键重排（支持一键回滚）。',
     audit_no_sort_needed: '当前语言所有非锁定章节均已按难度由易到难排好，无需变动。',
     audit_rolled_back: '已成功回滚该批次，原题目难度与章节顺序均已恢复。',
@@ -335,6 +338,9 @@ function readFlashMessages(handler: Handler): { flashOk: string; flashErr: strin
             : `已向 ${applied} 名学生下发班级规划模板。`;
     } else if (okKey === 'audit_cleared' && Number.isFinite(nVal)) {
         flashOk = `已清空当前语言 ${Math.max(0, Math.floor(nVal))} 条待审核建议（不影响已应用记录与人工锁定）。`;
+    } else if (okKey === 'audit_migrated' && Number.isFinite(nVal)) {
+        const migrated = Math.max(0, Math.floor(nVal));
+        flashOk = `已按建议迁移 ${migrated} 道题目并自动重排目标章节（支持一键回滚）。`;
     }
     const flashErr = FLASH_ERR_MAP[errKey] || '';
     return { flashOk, flashErr };
@@ -2844,6 +2850,40 @@ class DtojStudyProblemAuditRejectHandler extends DtojPageHandler {
     }
 }
 
+class DtojStudyProblemAuditMigrateHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const migrateAllSuggested = isTruthyFlag(body.migrateAllSuggested);
+        const byPassRate = isTruthyFlag(body.byPassRate);
+        const rawIds = Array.isArray(body.ids)
+            ? body.ids.map((v) => String(v || '').trim())
+            : (body.ids ? [String(body.ids).trim()] : []);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            const res = await migrateAuditSuggestions({
+                domainId,
+                language,
+                suggestionIds: rawIds,
+                migrateAllSuggested,
+                byPassRate,
+                actorUid: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, {
+                lang: language,
+                ok: res.migratedCount > 0 ? 'audit_migrated' : 'audit_nothing_migrated',
+                n: res.migratedCount > 0 ? res.migratedCount : undefined,
+            });
+        } catch (err) {
+            logger.error('migrateAuditSuggestions failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
+}
+
 class DtojStudyProblemAuditClearHandler extends DtojPageHandler {
     async post() {
         if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
@@ -3045,6 +3085,7 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_problem_audit_scan', '/study/problem-audit/scan', DtojStudyProblemAuditScanHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_status', '/study/problem-audit/status', DtojStudyProblemAuditStatusHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_apply', '/study/problem-audit/apply', DtojStudyProblemAuditApplyHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_migrate', '/study/problem-audit/migrate', DtojStudyProblemAuditMigrateHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_reject', '/study/problem-audit/reject', DtojStudyProblemAuditRejectHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_clear', '/study/problem-audit/clear', DtojStudyProblemAuditClearHandler, PERM.PERM_EDIT_DOMAIN);
     ctx.Route('dtoj_study_problem_audit_sort', '/study/problem-audit/sort-chapters', DtojStudyProblemAuditSortHandler, PERM.PERM_EDIT_DOMAIN);

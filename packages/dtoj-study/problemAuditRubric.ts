@@ -607,3 +607,261 @@ export function shouldScanInIncrementalMode(
     }
     return true;
 }
+
+export interface AuditMigrationCandidateChapter {
+    trainingId: string;
+    trainingTitle: string;
+    nodeId: number;
+    chapterTitle: string;
+    cleanChapterTitle: string;
+    levelKey: string;
+    levelLabel: string;
+    isTheory: boolean;
+    isLessonLocked?: boolean;
+}
+
+export interface AuditSuggestedMigration {
+    trainingId: string;
+    trainingTitle: string;
+    nodeId: number;
+    chapterTitle: string;
+    chapterLevelLabel: string;
+    matchReason: string;
+}
+
+const COURSE_DOMAIN_GROUPS: ReadonlyArray<ReadonlyArray<string>> = [
+    ['语法入门', '进阶语法与容器', '模拟与构造', 'Python基础'],
+    ['初等数论', '组合与进阶数学'],
+    ['动态规划基础', '动态规划进阶'],
+    ['图论基础', '图论进阶'],
+    ['树论专题'],
+    ['深度优先搜索', '广度优先搜索'],
+    ['基础数据结构', '高级数据结构'],
+    ['排序、前缀和与双指针', '二分与三分', '枚举、递推与分治', '贪心算法'],
+    ['字符串算法'],
+];
+
+function courseDomainGroupIndex(title: string): number {
+    const clean = String(title || '').trim();
+    if (!clean) return -1;
+    for (let i = 0; i < COURSE_DOMAIN_GROUPS.length; i += 1) {
+        if (COURSE_DOMAIN_GROUPS[i].some((name) => clean === name || clean.includes(name))) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+function tokenOverlapScore(sourceText: string, targetText: string): number {
+    const a = String(sourceText || '').toLowerCase();
+    const b = String(targetText || '').toLowerCase();
+    if (!a || !b) return 0;
+    const keywords = [
+        '数论', '质数', '素数', '约数', '因数', '整除', 'gcd', '同余', '快速幂', '计数', '组合', '排列', '几何',
+        'dp', '动态规划', '背包', '区间', '树形', '线性', '状态', '序列',
+        '图论', '最短路', 'dijkstra', 'floyd', '生成树', '拓扑', '二分图', '图',
+        '树', '二叉树', 'lca', '差分', '子树',
+        '搜索', 'dfs', 'bfs', '回溯', '剪枝', '连通块', '记忆化',
+        '贪心', '排序', '二分', '前缀和', '双指针', '枚举', '递推', '递归', '分治',
+        '字符串', '字符', '进制', '位运算', '模拟', '循环', '数组', '列表', '结构体', '指针', '容器', '栈', '队列', '哈希', '并查集',
+    ];
+    let score = 0;
+    for (const kw of keywords) {
+        if (a.includes(kw) && b.includes(kw)) score += 2;
+    }
+    return score;
+}
+
+function extractLevelFromReason(reason: string): string {
+    const m = String(reason || '').match(/GESP\s*([1-8])级/i);
+    return m?.[1] || '';
+}
+
+function pickBestCandidate(
+    list: AuditMigrationCandidateChapter[],
+    tagText: string,
+): AuditMigrationCandidateChapter | null {
+    if (!list.length) return null;
+    if (list.length === 1) return list[0];
+    let best = list[0];
+    let bestScore = -1;
+    for (const c of list) {
+        const score = tokenOverlapScore(tagText, `${c.trainingTitle} ${c.cleanChapterTitle}`);
+        if (score > bestScore) {
+            bestScore = score;
+            best = c;
+        }
+    }
+    return best;
+}
+
+function toMigrationResult(
+    cand: AuditMigrationCandidateChapter,
+    matchReason: string,
+): AuditSuggestedMigration {
+    return {
+        trainingId: cand.trainingId,
+        trainingTitle: cand.trainingTitle,
+        nodeId: cand.nodeId,
+        chapterTitle: cand.chapterTitle,
+        chapterLevelLabel: cand.levelLabel,
+        matchReason,
+    };
+}
+
+/**
+ * 为可迁移的体检建议（level_mismatch / objective_misplaced / 带章节提示的 ai_semantic_review）
+ * 解析最合适的目标课程与章节（纯函数，严格排除当前章节与课时锁定课程）。
+ */
+export function resolveSuggestedMigrationTarget(params: {
+    issueType: AuditIssueType;
+    language: AuditLanguage;
+    currentTrainingId: string;
+    currentTrainingTitle: string;
+    currentNodeId: number;
+    currentChapterTitle: string;
+    pdoc?: { pid?: string; title?: string; tag?: unknown[] } | null;
+    reason?: string;
+    aiSuggestedChapterHint?: string;
+    candidates: AuditMigrationCandidateChapter[];
+}): AuditSuggestedMigration | null {
+    const {
+        issueType,
+        currentTrainingId,
+        currentTrainingTitle,
+        currentNodeId,
+        currentChapterTitle,
+        pdoc,
+        reason,
+        aiSuggestedChapterHint,
+        candidates,
+    } = params;
+
+    const pool = (candidates || []).filter(
+        (c) => !c.isLessonLocked && !(c.trainingId === currentTrainingId && c.nodeId === currentNodeId),
+    );
+    if (!pool.length) return null;
+
+    const tags = Array.isArray(pdoc?.tag)
+        ? pdoc!.tag.map((t) => String(t || '').trim()).filter(Boolean)
+        : [];
+    const tagSet = new Set(tags);
+    const tagText = `${tags.join(' ')} ${currentTrainingTitle} ${currentChapterTitle} ${pdoc?.title || ''}`;
+    const official = pdoc ? detectOfficialGespAnchor(pdoc) : { isOfficial: false, level: '' };
+
+    // 1. 理论客观卷误挂编程章 -> 迁移至对应考试级别的理论训练课程
+    if (issueType === 'objective_misplaced') {
+        const theoryPool = pool.filter((c) => c.isTheory);
+        if (!theoryPool.length) return null;
+
+        const hay = `${pdoc?.pid || ''} ${pdoc?.title || ''} ${tags.join(' ')} ${reason || ''}`;
+        let targetTheory: AuditMigrationCandidateChapter[] = [];
+        if (/CSP[-\s]*S|NOIP\s*提高|提高组?\s*初赛/i.test(hay)) {
+            targetTheory = theoryPool.filter((c) => /CSP[-\s]*S/i.test(c.trainingTitle));
+        } else if (/CSP[-\s]*J|NOIP\s*普及|普及组?\s*初赛/i.test(hay)) {
+            targetTheory = theoryPool.filter((c) => /CSP[-\s]*J/i.test(c.trainingTitle));
+        } else {
+            const lv = official.level || extractLevelFromReason(reason || '');
+            if (lv) {
+                const cn = gespLevelCnMap[lv] || lv;
+                const re = new RegExp(`GESP\\s*(?:C\\+\\+|Python|Scratch)?\\s*(?:${lv}|${cn})级`, 'i');
+                targetTheory = theoryPool.filter((c) => re.test(c.trainingTitle) || c.levelKey === lv);
+            }
+        }
+        const matched = targetTheory.length ? targetTheory : theoryPool;
+        const preferred = matched.filter((c) => !/专项/.test(c.trainingTitle));
+        const finalPool = preferred.length ? preferred : matched;
+        const picked = finalPool.find((c) => /历年真题|模拟试卷/.test(c.cleanChapterTitle)) || finalPool[0];
+        return picked ? toMigrationResult(picked, '理论客观卷归入对应理论课程') : null;
+    }
+
+    const codingPool = pool.filter((c) => !c.isTheory);
+    if (!codingPool.length) return null;
+
+    // 2. AI 语义复核给出了明确建议归属章节提示
+    if (issueType === 'ai_semantic_review' && aiSuggestedChapterHint && aiSuggestedChapterHint.trim()) {
+        const hint = aiSuggestedChapterHint.trim();
+        const hintTokens = hint
+            .split(/[\/·・\-—\s,，]+/)
+            .map((s) => s.trim())
+            .filter((s) => s.length >= 2 && !/^GESP[一二三四五六七八1-8]级$/i.test(s));
+
+        const exact = codingPool.find(
+            (c) => c.cleanChapterTitle === hint
+                || hintTokens.some((tok) => c.cleanChapterTitle === tok),
+        );
+        if (exact) return toMigrationResult(exact, '按 AI 复核建议匹配章节');
+
+        const fuzzy = codingPool.find(
+            (c) => hintTokens.some((tok) => c.cleanChapterTitle.includes(tok) || tok.includes(c.cleanChapterTitle)),
+        );
+        if (fuzzy) return toMigrationResult(fuzzy, '按 AI 复核建议匹配相近章节');
+        return null;
+    }
+
+    // 3. 官方真题级别与章节不匹配（level_mismatch）
+    if (issueType === 'level_mismatch') {
+        const targetLevel = official.level || extractLevelFromReason(reason || '');
+        if (!targetLevel) return null;
+
+        const sameLevelPool = codingPool.filter((c) => c.levelKey === targetLevel);
+
+        // P1: 题目标签精确命中同级别章节名
+        if (tagSet.size > 0 && sameLevelPool.length > 0) {
+            const tagMatched = sameLevelPool.filter(
+                (c) => tagSet.has(c.cleanChapterTitle) || tagSet.has(c.chapterTitle),
+            );
+            if (tagMatched.length > 0) {
+                const picked = tagMatched.find((c) => c.trainingId === currentTrainingId) || tagMatched[0];
+                return toMigrationResult(picked, `标签命中 GESP ${targetLevel}级对应章节`);
+            }
+        }
+
+        // P2: 同课程内存在目标级别章节
+        const sameCourseSameLevel = sameLevelPool.filter((c) => c.trainingId === currentTrainingId);
+        if (sameCourseSameLevel.length > 0) {
+            const picked = pickBestCandidate(sameCourseSameLevel, tagText);
+            if (picked) return toMigrationResult(picked, `同课程内迁移至 GESP ${targetLevel}级章节`);
+        }
+
+        // P3: 同知识大类课程内存在目标级别章节
+        const curGroupIdx = courseDomainGroupIndex(currentTrainingTitle);
+        if (curGroupIdx >= 0 && sameLevelPool.length > 0) {
+            const sameDomainSameLevel = sameLevelPool.filter(
+                (c) => courseDomainGroupIndex(c.trainingTitle) === curGroupIdx,
+            );
+            if (sameDomainSameLevel.length > 0) {
+                const picked = pickBestCandidate(sameDomainSameLevel, tagText);
+                if (picked) return toMigrationResult(picked, `同知识大类迁移至 GESP ${targetLevel}级章节`);
+            }
+        }
+
+        // P4: 高阶真题（6~8级）在同课程或同知识大类下有「竞赛进阶(adv)」章节
+        if (Number(targetLevel) >= 6) {
+            const advPool = codingPool.filter((c) => c.levelKey === 'adv');
+            const sameCourseAdv = advPool.filter((c) => c.trainingId === currentTrainingId);
+            if (sameCourseAdv.length > 0) {
+                const picked = pickBestCandidate(sameCourseAdv, tagText);
+                if (picked) return toMigrationResult(picked, '同课程内迁移至竞赛进阶章节');
+            }
+            if (curGroupIdx >= 0) {
+                const sameDomainAdv = advPool.filter(
+                    (c) => courseDomainGroupIndex(c.trainingTitle) === curGroupIdx,
+                );
+                if (sameDomainAdv.length > 0) {
+                    const picked = pickBestCandidate(sameDomainAdv, tagText);
+                    if (picked) return toMigrationResult(picked, '同知识大类迁移至竞赛进阶章节');
+                }
+            }
+        }
+
+        // P5: 兜底——当前语言下任意非理论课程中目标级别最相关的章节
+        if (sameLevelPool.length > 0) {
+            const picked = pickBestCandidate(sameLevelPool, tagText);
+            if (picked) return toMigrationResult(picked, `按官方 GESP ${targetLevel}级匹配对应章节`);
+        }
+    }
+
+    return null;
+}
+

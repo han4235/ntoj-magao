@@ -11,8 +11,10 @@ import {
     auditCourseChapterProblem,
     isNewBadgeProblem,
     NEW_PROBLEM_WINDOW_MS,
+    resolveSuggestedMigrationTarget,
     shouldScanInIncrementalMode,
     sortChapterPidsByDifficulty,
+    type AuditMigrationCandidateChapter,
     type SortableProblemMeta,
 } from './problemAuditRubric';
 
@@ -461,7 +463,95 @@ async function runTests() {
         assert.equal(highD4[0].suggestedDifficulty, 3);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (18/18)');
+    // 19. 一键按建议迁移目标解析：标签精准匹配 / 同课程同级 / 同知识大类 / 理论卷 / AI提示 / 跳过课时锁定课
+    {
+        const candidates: AuditMigrationCandidateChapter[] = [
+            { trainingId: 't-math1', trainingTitle: '初等数论', nodeId: 1, chapterTitle: '唯一分解与约数', cleanChapterTitle: '唯一分解与约数', levelKey: '5', levelLabel: 'GESP五级', isTheory: false },
+            { trainingId: 't-math2', trainingTitle: '组合与进阶数学', nodeId: 1, chapterTitle: '计数与排列组合', cleanChapterTitle: '计数与排列组合', levelKey: '8', levelLabel: 'GESP八级', isTheory: false },
+            { trainingId: 't-math2', trainingTitle: '组合与进阶数学', nodeId: 5, chapterTitle: '扩展欧几里得与CRT', cleanChapterTitle: '扩展欧几里得与CRT', levelKey: 'adv', levelLabel: '竞赛进阶', isTheory: false },
+            { trainingId: 't-dp', trainingTitle: '动态规划基础', nodeId: 2, chapterTitle: '状态机与划分DP', cleanChapterTitle: '状态机与划分DP', levelKey: '6', levelLabel: 'GESP六级', isTheory: false },
+            { trainingId: 't-dp', trainingTitle: '动态规划基础', nodeId: 5, chapterTitle: '二维序列DP', cleanChapterTitle: '二维序列DP', levelKey: '7', levelLabel: 'GESP七级', isTheory: false },
+            { trainingId: 't-graph', trainingTitle: '图论基础', nodeId: 1, chapterTitle: '图的存储与遍历', cleanChapterTitle: '图的存储与遍历', levelKey: '7', levelLabel: 'GESP七级', isTheory: false },
+            { trainingId: 't-locked', trainingTitle: '集训课时课', nodeId: 1, chapterTitle: '计数与排列组合', cleanChapterTitle: '计数与排列组合', levelKey: '8', levelLabel: 'GESP八级', isTheory: false, isLessonLocked: true },
+            { trainingId: 't-th5', trainingTitle: 'GESP五级理论训练', nodeId: 1, chapterTitle: '2025年6月认证', cleanChapterTitle: '2025年6月认证', levelKey: '5', levelLabel: 'GESP五级', isTheory: true },
+        ];
+
+        // P1: 标签精确命中同级章节（P5010 含「计数与排列组合」+ GESP八级）
+        const m1 = resolveSuggestedMigrationTarget({
+            issueType: 'level_mismatch',
+            language: 'cpp',
+            currentTrainingId: 't-graph',
+            currentTrainingTitle: '图论基础',
+            currentNodeId: 1,
+            currentChapterTitle: '图的存储与遍历',
+            pdoc: { pid: 'P5010', title: '生成树计数', tag: ['图的存储与遍历', '计数与排列组合', 'GESP八级', '官方真题'] },
+            candidates,
+        });
+        assert.ok(m1);
+        assert.equal(m1.trainingId, 't-math2');
+        assert.equal(m1.nodeId, 1);
+
+        // P2: 同课程内迁移至对应级别章节（动态规划基础 GESP6 -> 同课程 GESP7）
+        const m2 = resolveSuggestedMigrationTarget({
+            issueType: 'level_mismatch',
+            language: 'cpp',
+            currentTrainingId: 't-dp',
+            currentTrainingTitle: '动态规划基础',
+            currentNodeId: 2,
+            currentChapterTitle: '状态机与划分DP',
+            pdoc: { pid: 'P4038', title: '纸牌游戏', tag: ['状态机与划分DP', '动态规划', 'GESP七级', '官方真题'] },
+            candidates,
+        });
+        assert.ok(m2);
+        assert.equal(m2.trainingId, 't-dp');
+        assert.equal(m2.nodeId, 5);
+
+        // P3: 同知识大类跨课程迁移（初等数论 GESP5 -> 组合与进阶数学 GESP8）
+        const m3 = resolveSuggestedMigrationTarget({
+            issueType: 'level_mismatch',
+            language: 'cpp',
+            currentTrainingId: 't-math1',
+            currentTrainingTitle: '初等数论',
+            currentNodeId: 1,
+            currentChapterTitle: '唯一分解与约数',
+            pdoc: { pid: 'P4055', title: '公倍数问题', tag: ['唯一分解与约数', '数论', 'GESP八级', '官方真题'] },
+            candidates,
+        });
+        assert.ok(m3);
+        assert.equal(m3.trainingId, 't-math2');
+        assert.equal(m3.nodeId, 1);
+
+        // 理论客观卷误挂编程章 -> 迁移到对应级别理论训练课程
+        const mObj = resolveSuggestedMigrationTarget({
+            issueType: 'objective_misplaced',
+            language: 'cpp',
+            currentTrainingId: 't-math1',
+            currentTrainingTitle: '初等数论',
+            currentNodeId: 1,
+            currentChapterTitle: '唯一分解与约数',
+            pdoc: { pid: 'GESP2025650', title: 'GESP五级客观题', tag: ['GESP五级'] },
+            candidates,
+        });
+        assert.ok(mObj);
+        assert.equal(mObj.trainingId, 't-th5');
+
+        // AI 复核章节提示匹配
+        const mAi = resolveSuggestedMigrationTarget({
+            issueType: 'ai_semantic_review',
+            language: 'cpp',
+            currentTrainingId: 't-math1',
+            currentTrainingTitle: '初等数论',
+            currentNodeId: 1,
+            currentChapterTitle: '唯一分解与约数',
+            aiSuggestedChapterHint: 'GESP七级·二维序列DP',
+            candidates,
+        });
+        assert.ok(mAi);
+        assert.equal(mAi.trainingId, 't-dp');
+        assert.equal(mAi.nodeId, 5);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (19/19)');
 }
 
 runTests().catch((err) => {

@@ -25,12 +25,17 @@ import {
     detectOfficialGespAnchor,
     formatAuditDifficulty,
     isObjectiveProblemDoc,
+    isTheoryCourseTitle,
     resolveChapterLevel,
+    resolveSuggestedMigrationTarget,
     shouldScanInIncrementalMode,
     sortChapterPidsByDifficulty,
+    stripChapterPrefix,
     type AuditConfidence,
     type AuditIssueType,
     type AuditLanguage,
+    type AuditMigrationCandidateChapter,
+    type AuditSuggestedMigration,
     type SortableProblemMeta,
 } from './problemAuditRubric';
 import { formatStudyDateTime } from './store';
@@ -95,6 +100,7 @@ export interface ProblemAuditSuggestionDoc {
     reason: string;
     currentDifficulty: number | null;
     suggestedDifficulty: number | null;
+    suggestedMigration?: AuditSuggestedMigration | null;
     aiReview?: ProblemAuditAiReviewMeta;
     status: AuditSuggestionStatus;
     batchId?: ObjectId;
@@ -125,7 +131,7 @@ export interface ProblemAuditBatchDoc {
     _id: ObjectId;
     domainId: string;
     language: AuditLanguage;
-    kind: 'apply_suggestions' | 'sort_chapters';
+    kind: 'apply_suggestions' | 'sort_chapters' | 'migrate_problems';
     summary: string;
     appliedBy: number;
     appliedAt: Date;
@@ -182,6 +188,55 @@ function isChapterSortSkipped(tdoc: any, nodeId: number): boolean {
     const locked = tdoc?.dtoj?.sortLockedNodes;
     if (Array.isArray(locked) && locked.map(Number).includes(Number(nodeId))) return true;
     return false;
+}
+
+function buildMigrationCandidatesForLanguage(
+    allTrainings: any[],
+    language: AuditLanguage,
+): AuditMigrationCandidateChapter[] {
+    const out: AuditMigrationCandidateChapter[] = [];
+    for (const tdoc of allTrainings) {
+        if (inferTrainingLanguage(tdoc) !== language) continue;
+        const tid = trainingIdHex(tdoc);
+        const tTitle = String(tdoc?.title || '未命名课程').trim();
+        const isLessonLocked = Array.isArray(tdoc?.dtoj?.lessons) && tdoc.dtoj.lessons.length > 0;
+        let courseLevelFallback = '';
+        if (language === 'scratch') {
+            const sc = courseScratchSummary(tdoc);
+            if (sc.stages.length === 1) courseLevelFallback = sc.stages[0];
+        } else {
+            const gs = courseGespSummary(tdoc);
+            if (gs.levels.length === 1) courseLevelFallback = gs.levels[0];
+        }
+        for (const node of tdoc?.dag || []) {
+            const nodeId = Number(node?._id);
+            const chTitle = String(node?.title || `章节 #${nodeId}`).trim();
+            const info = resolveChapterLevel({
+                language,
+                trainingId: tid,
+                trainingTitle: tTitle,
+                nodeId,
+                chapterTitle: chTitle,
+                courseLevelFallback,
+            });
+            out.push({
+                trainingId: tid,
+                trainingTitle: tTitle,
+                nodeId,
+                chapterTitle: chTitle,
+                cleanChapterTitle: stripChapterPrefix(chTitle),
+                levelKey: info.levelKey,
+                levelLabel: info.levelLabel,
+                isTheory: isTheoryCourseTitle(tTitle, chTitle),
+                isLessonLocked,
+            });
+        }
+    }
+    return out;
+}
+
+function isMigratableIssueType(issueType: AuditIssueType): boolean {
+    return issueType === 'level_mismatch' || issueType === 'objective_misplaced' || issueType === 'ai_semantic_review';
 }
 
 export async function ensureProblemAuditIndexes(): Promise<void> {
@@ -270,6 +325,7 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
             .sort({ pin: -1, _id: -1 })
             .toArray();
         const langTrainings = allTrainings.filter((t) => inferTrainingLanguage(t) === language);
+        const migrationCandidates = buildMigrationCandidatesForLanguage(langTrainings, language);
 
         interface ChapterEntry {
             trainingId: string;
@@ -424,6 +480,23 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
                 issueCount += 1;
                 if (f.confidence === 'high') highCount += 1;
                 else mediumCount += 1;
+                const suggestedMigration = isMigratableIssueType(f.issueType)
+                    ? resolveSuggestedMigrationTarget({
+                        issueType: f.issueType,
+                        language,
+                        currentTrainingId: entry.trainingId,
+                        currentTrainingTitle: entry.trainingTitle,
+                        currentNodeId: entry.nodeId,
+                        currentChapterTitle: entry.chapterTitle,
+                        pdoc: {
+                            pid: String(pdoc.pid || `P${pdoc.docId}`),
+                            title: String(pdoc.title || ''),
+                            tag: Array.isArray(pdoc.tag) ? pdoc.tag : [],
+                        },
+                        reason: f.reason,
+                        candidates: migrationCandidates,
+                    })
+                    : null;
                 newSuggestions.push({
                     _id: new ObjectId(),
                     domainId,
@@ -444,6 +517,7 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
                     reason: f.reason,
                     currentDifficulty: f.currentDifficulty,
                     suggestedDifficulty: f.suggestedDifficulty,
+                    ...(suggestedMigration ? { suggestedMigration } : {}),
                     status: 'pending',
                     createdAt: now,
                     updatedAt: now,
@@ -574,6 +648,7 @@ export async function getProblemAuditDashboard(params: {
         totalPending,
         highPending,
         autoSafePending,
+        allMigratablePendingDocs,
         recentBatches,
         lockedCount,
         allTrainings,
@@ -587,6 +662,14 @@ export async function getProblemAuditDashboard(params: {
         suggestionsColl().countDocuments({ domainId, language, status: 'pending' }),
         suggestionsColl().countDocuments({ domainId, language, status: 'pending', confidence: 'high' }),
         suggestionsColl().countDocuments({ domainId, language, status: 'pending', confidence: 'high', autoApplySafe: true }),
+        suggestionsColl()
+            .find({
+                domainId,
+                language,
+                status: 'pending',
+                issueType: { $in: ['level_mismatch', 'objective_misplaced', 'ai_semantic_review'] },
+            })
+            .toArray(),
         batchesColl()
             .find({ domainId, language })
             .sort({ appliedAt: -1 })
@@ -595,6 +678,53 @@ export async function getProblemAuditDashboard(params: {
         db.collection('document').countDocuments({ domainId, docType: 10, auditManualLock: true }),
         TrainingModel.getMulti(domainId, {}).sort({ pin: -1, _id: -1 }).toArray(),
     ]);
+
+    const migrationCandidates = buildMigrationCandidatesForLanguage(allTrainings, language);
+    const candidateKeySet = new Set(migrationCandidates.map((c) => `${c.trainingId}:${c.nodeId}`));
+    const migDocIds = [...new Set(
+        [...suggestions, ...allMigratablePendingDocs]
+            .filter((s) => isMigratableIssueType(s.issueType))
+            .map((s) => Number(s.docId))
+            .filter((n) => Number.isSafeInteger(n) && n > 0),
+    )];
+    const migPdocMap = new Map<number, any>();
+    for (let i = 0; i < migDocIds.length; i += 300) {
+        const chunk = migDocIds.slice(i, i + 300);
+        const docs = await ProblemModel.getMulti(domainId, { docId: { $in: chunk } }, ['docId', 'pid', 'title', 'tag'] as any).toArray();
+        for (const p of docs) migPdocMap.set(Number(p.docId), p);
+    }
+
+    const resolveEffectiveMigration = (s: ProblemAuditSuggestionDoc): AuditSuggestedMigration | null => {
+        if (!isMigratableIssueType(s.issueType)) return null;
+        if (
+            s.suggestedMigration
+            && candidateKeySet.has(`${s.suggestedMigration.trainingId}:${s.suggestedMigration.nodeId}`)
+            && !(s.suggestedMigration.trainingId === s.trainingId && s.suggestedMigration.nodeId === s.nodeId)
+        ) {
+            return s.suggestedMigration;
+        }
+        const pdoc = migPdocMap.get(Number(s.docId));
+        return resolveSuggestedMigrationTarget({
+            issueType: s.issueType,
+            language: s.language,
+            currentTrainingId: s.trainingId,
+            currentTrainingTitle: s.trainingTitle,
+            currentNodeId: s.nodeId,
+            currentChapterTitle: s.chapterTitle,
+            pdoc: pdoc
+                ? { pid: String(pdoc.pid || s.pidSlug), title: String(pdoc.title || s.problemTitle), tag: Array.isArray(pdoc.tag) ? pdoc.tag : [] }
+                : { pid: s.pidSlug, title: s.problemTitle, tag: [] },
+            reason: s.reason,
+            aiSuggestedChapterHint: s.aiReview?.suggestedChapterHint,
+            candidates: migrationCandidates,
+        });
+    };
+
+    const migratableDocSet = new Set<number>();
+    for (const s of allMigratablePendingDocs) {
+        if (resolveEffectiveMigration(s)) migratableDocSet.add(Number(s.docId));
+    }
+    const migratablePending = migratableDocSet.size;
 
     const courseChapters = allTrainings
         .filter((tdoc) => inferTrainingLanguage(tdoc) === language)
@@ -633,47 +763,61 @@ export async function getProblemAuditDashboard(params: {
         return u?.displayName || u?.uname || `#${uid}`;
     };
 
-    const suggestionViews = suggestions.map((s) => ({
-        id: s._id.toHexString(),
-        docId: s.docId,
-        pidSlug: s.pidSlug,
-        problemTitle: s.problemTitle,
-        problemUrl: `/p/${encodeURIComponent(s.pidSlug || String(s.docId))}`,
-        trainingId: s.trainingId,
-        trainingTitle: s.trainingTitle,
-        trainingUrl: `/training/${s.trainingId}`,
-        nodeId: s.nodeId,
-        chapterTitle: s.chapterTitle,
-        chapterLevelLabel: s.chapterLevelLabel,
-        issueType: s.issueType,
-        issueLabel: AUDIT_ISSUE_LABELS[s.issueType] || s.issueType,
-        confidence: s.confidence,
-        confidenceLabel: s.confidence === 'high' ? '高置信度' : '中置信度',
-        autoApplySafe: s.autoApplySafe,
-        reason: s.reason,
-        currentDifficultyText: formatAuditDifficulty(s.currentDifficulty, s.language),
-        suggestedDifficultyText: s.suggestedDifficulty !== null
-            ? formatAuditDifficulty(s.suggestedDifficulty, s.language)
-            : '需人工处理',
-        hasDifficultyFix: s.suggestedDifficulty !== null && s.suggestedDifficulty !== s.currentDifficulty,
-        aiReview: s.aiReview
-            ? {
-                verdict: s.aiReview.verdict,
-                verdictLabel: AI_AUDIT_VERDICT_LABELS[s.aiReview.verdict] || s.aiReview.verdict,
-                chapterFit: s.aiReview.chapterFit,
-                chapterFitLabel: AI_CHAPTER_FIT_LABELS[s.aiReview.chapterFit] || '',
-                suggestedChapterHint: s.aiReview.suggestedChapterHint || '',
-                reason: s.aiReview.reason,
-                reviewedAtText: formatStudyDateTime(s.aiReview.reviewedAt),
-            }
-            : null,
-        createdAtText: formatStudyDateTime(s.createdAt),
-    }));
+    const suggestionViews = suggestions.map((s) => {
+        const effMig = resolveEffectiveMigration(s);
+        return {
+            id: s._id.toHexString(),
+            docId: s.docId,
+            pidSlug: s.pidSlug,
+            problemTitle: s.problemTitle,
+            problemUrl: `/p/${encodeURIComponent(s.pidSlug || String(s.docId))}`,
+            trainingId: s.trainingId,
+            trainingTitle: s.trainingTitle,
+            trainingUrl: `/training/${s.trainingId}`,
+            nodeId: s.nodeId,
+            chapterTitle: s.chapterTitle,
+            chapterLevelLabel: s.chapterLevelLabel,
+            issueType: s.issueType,
+            issueLabel: AUDIT_ISSUE_LABELS[s.issueType] || s.issueType,
+            confidence: s.confidence,
+            confidenceLabel: s.confidence === 'high' ? '高置信度' : '中置信度',
+            autoApplySafe: s.autoApplySafe,
+            reason: s.reason,
+            currentDifficultyText: formatAuditDifficulty(s.currentDifficulty, s.language),
+            suggestedDifficultyText: s.suggestedDifficulty !== null
+                ? formatAuditDifficulty(s.suggestedDifficulty, s.language)
+                : '需人工处理',
+            hasDifficultyFix: s.suggestedDifficulty !== null && s.suggestedDifficulty !== s.currentDifficulty,
+            suggestedMigration: effMig
+                ? {
+                    ...effMig,
+                    trainingUrl: `/training/${effMig.trainingId}`,
+                }
+                : null,
+            hasMigrationFix: Boolean(effMig),
+            aiReview: s.aiReview
+                ? {
+                    verdict: s.aiReview.verdict,
+                    verdictLabel: AI_AUDIT_VERDICT_LABELS[s.aiReview.verdict] || s.aiReview.verdict,
+                    chapterFit: s.aiReview.chapterFit,
+                    chapterFitLabel: AI_CHAPTER_FIT_LABELS[s.aiReview.chapterFit] || '',
+                    suggestedChapterHint: s.aiReview.suggestedChapterHint || '',
+                    reason: s.aiReview.reason,
+                    reviewedAtText: formatStudyDateTime(s.aiReview.reviewedAt),
+                }
+                : null,
+            createdAtText: formatStudyDateTime(s.createdAt),
+        };
+    });
 
     const batchViews = recentBatches.map((b) => ({
         id: b._id.toHexString(),
         kind: b.kind,
-        kindLabel: b.kind === 'sort_chapters' ? '章节排序' : '应用体检建议',
+        kindLabel: b.kind === 'sort_chapters'
+            ? '章节排序'
+            : b.kind === 'migrate_problems'
+                ? '按建议迁移'
+                : '应用体检建议',
         summary: b.summary,
         appliedByName: nameOf(b.appliedBy),
         appliedAtText: formatStudyDateTime(b.appliedAt),
@@ -719,6 +863,7 @@ export async function getProblemAuditDashboard(params: {
             totalPending,
             highPending,
             autoSafePending,
+            migratablePending,
             lockedCount,
         },
         batches: batchViews,
@@ -959,6 +1104,274 @@ export async function applyAuditSuggestions(params: {
     };
 }
 
+/** 一键按建议迁移题目至对应课程章节（记录完整源/目标章节快照支持一键回滚，并自动重排受影响目标章节） */
+export async function migrateAuditSuggestions(params: {
+    domainId: string;
+    language: AuditLanguage;
+    suggestionIds?: string[];
+    migrateAllSuggested?: boolean;
+    byPassRate?: boolean;
+    actorUid: number;
+}): Promise<{ migratedCount: number; touchedChaptersCount: number; batchId?: string }> {
+    await ensureProblemAuditIndexes();
+    const { domainId, language, migrateAllSuggested, byPassRate, actorUid } = params;
+
+    let docs: ProblemAuditSuggestionDoc[] = [];
+    if (migrateAllSuggested) {
+        docs = await suggestionsColl()
+            .find({
+                domainId,
+                language,
+                status: 'pending',
+                issueType: { $in: ['level_mismatch', 'objective_misplaced', 'ai_semantic_review'] },
+            })
+            .sort({ confidence: 1, trainingTitle: 1, docId: 1 })
+            .toArray();
+    } else {
+        const oids = (params.suggestionIds || [])
+            .filter((s) => ObjectId.isValid(s))
+            .map((s) => new ObjectId(s));
+        if (!oids.length) return { migratedCount: 0, touchedChaptersCount: 0 };
+        docs = await suggestionsColl()
+            .find({
+                domainId,
+                language,
+                status: 'pending',
+                _id: { $in: oids },
+            })
+            .toArray();
+    }
+
+    if (!docs.length) return { migratedCount: 0, touchedChaptersCount: 0 };
+
+    const allTrainings = await TrainingModel.getMulti(domainId, {})
+        .sort({ pin: -1, _id: -1 })
+        .toArray();
+    const migrationCandidates = buildMigrationCandidatesForLanguage(allTrainings, language);
+    const candidateKeySet = new Set(migrationCandidates.map((c) => `${c.trainingId}:${c.nodeId}`));
+    const trainingById = new Map<string, any>(allTrainings.map((t) => [trainingIdHex(t), t]));
+
+    const docIds = [...new Set(docs.map((d) => Number(d.docId)).filter((n) => Number.isSafeInteger(n) && n > 0))];
+    const pdocMap = new Map<number, any>();
+    for (let i = 0; i < docIds.length; i += 300) {
+        const chunk = docIds.slice(i, i + 300);
+        const pdocs = await ProblemModel.getMulti(domainId, { docId: { $in: chunk } }, [
+            'docId',
+            'pid',
+            'title',
+            'tag',
+            'difficulty',
+            'nSubmit',
+            'nAccept',
+        ] as any).toArray();
+        for (const p of pdocs) pdocMap.set(Number(p.docId), p);
+    }
+
+    // 解析并按 docId 去重，避免同一题在单批次内被重复移动
+    const planByDocId = new Map<number, { sug: ProblemAuditSuggestionDoc; target: AuditSuggestedMigration }>();
+    for (const s of docs) {
+        if (!isMigratableIssueType(s.issueType)) continue;
+        if (planByDocId.has(s.docId)) continue;
+        let target: AuditSuggestedMigration | null = null;
+        if (
+            s.suggestedMigration
+            && candidateKeySet.has(`${s.suggestedMigration.trainingId}:${s.suggestedMigration.nodeId}`)
+            && !(s.suggestedMigration.trainingId === s.trainingId && s.suggestedMigration.nodeId === s.nodeId)
+        ) {
+            target = s.suggestedMigration;
+        } else {
+            const pdoc = pdocMap.get(Number(s.docId));
+            target = resolveSuggestedMigrationTarget({
+                issueType: s.issueType,
+                language: s.language,
+                currentTrainingId: s.trainingId,
+                currentTrainingTitle: s.trainingTitle,
+                currentNodeId: s.nodeId,
+                currentChapterTitle: s.chapterTitle,
+                pdoc: pdoc
+                    ? { pid: String(pdoc.pid || s.pidSlug), title: String(pdoc.title || s.problemTitle), tag: Array.isArray(pdoc.tag) ? pdoc.tag : [] }
+                    : { pid: s.pidSlug, title: s.problemTitle, tag: [] },
+                reason: s.reason,
+                aiSuggestedChapterHint: s.aiReview?.suggestedChapterHint,
+                candidates: migrationCandidates,
+            });
+        }
+        if (!target) continue;
+        if (!trainingById.has(s.trainingId) || !trainingById.has(target.trainingId)) continue;
+        planByDocId.set(s.docId, { sug: s, target });
+    }
+
+    if (!planByDocId.size) return { migratedCount: 0, touchedChaptersCount: 0 };
+
+    // 为涉及的课程复制可编辑的 dag，并记录每个受影响章节的初始 beforePids 快照
+    const workingDagByTid = new Map<string, any[]>();
+    const beforePidsByKey = new Map<string, { trainingId: string; trainingTitle: string; nodeId: number; chapterTitle: string; beforePids: number[] }>();
+    const targetNodeKeys = new Set<string>();
+
+    const ensureWorkingDag = (tid: string): any[] | null => {
+        if (workingDagByTid.has(tid)) return workingDagByTid.get(tid)!;
+        const tdoc = trainingById.get(tid);
+        if (!tdoc || !Array.isArray(tdoc.dag)) return null;
+        const cloned = tdoc.dag.map((node: any) => ({
+            ...node,
+            pids: Array.isArray(node?.pids)
+                ? node.pids.map(Number).filter((n: number) => Number.isSafeInteger(n) && n > 0)
+                : [],
+        }));
+        workingDagByTid.set(tid, cloned);
+        return cloned;
+    };
+
+    const snapshotNode = (tid: string, node: any) => {
+        const nodeId = Number(node?._id);
+        const key = `${tid}:${nodeId}`;
+        if (!beforePidsByKey.has(key)) {
+            const tdoc = trainingById.get(tid);
+            beforePidsByKey.set(key, {
+                trainingId: tid,
+                trainingTitle: String(tdoc?.title || '未命名课程').trim(),
+                nodeId,
+                chapterTitle: String(node?.title || `章节 #${nodeId}`).trim(),
+                beforePids: [...(node.pids || [])],
+            });
+        }
+    };
+
+    const migratedEntries: Array<{ sug: ProblemAuditSuggestionDoc; target: AuditSuggestedMigration }> = [];
+    for (const [docId, entry] of planByDocId.entries()) {
+        const { sug, target } = entry;
+        const srcDag = ensureWorkingDag(sug.trainingId);
+        const dstDag = ensureWorkingDag(target.trainingId);
+        if (!srcDag || !dstDag) continue;
+        const srcNode = srcDag.find((n: any) => Number(n?._id) === Number(sug.nodeId));
+        const dstNode = dstDag.find((n: any) => Number(n?._id) === Number(target.nodeId));
+        if (!srcNode || !dstNode) continue;
+
+        const srcIdx = srcNode.pids.indexOf(docId);
+        const alreadyInDst = dstNode.pids.includes(docId);
+        if (srcIdx === -1 && alreadyInDst) {
+            migratedEntries.push(entry);
+            continue;
+        }
+        if (srcIdx === -1) continue;
+
+        snapshotNode(sug.trainingId, srcNode);
+        snapshotNode(target.trainingId, dstNode);
+
+        srcNode.pids = srcNode.pids.filter((pid: number) => pid !== docId);
+        if (!alreadyInDst) {
+            dstNode.pids.push(docId);
+        }
+        targetNodeKeys.add(`${target.trainingId}:${Number(target.nodeId)}`);
+        migratedEntries.push(entry);
+    }
+
+    if (!migratedEntries.length) return { migratedCount: 0, touchedChaptersCount: 0 };
+
+    // 补充加载目标章节内所有题目的难度，便于迁入后由易到难自动排序
+    const sortPidSet = new Set<number>();
+    for (const key of targetNodeKeys) {
+        const [tid, nodeIdStr] = key.split(':');
+        const dag = workingDagByTid.get(tid);
+        const node = dag?.find((n: any) => Number(n?._id) === Number(nodeIdStr));
+        for (const pid of node?.pids || []) sortPidSet.add(Number(pid));
+    }
+    const sortMetaMap = new Map<number, SortableProblemMeta>();
+    const missingSortPids: number[] = [];
+    for (const pid of sortPidSet) {
+        const cached = pdocMap.get(pid);
+        if (cached) {
+            sortMetaMap.set(pid, { difficulty: cached.difficulty, nSubmit: cached.nSubmit, nAccept: cached.nAccept });
+        } else {
+            missingSortPids.push(pid);
+        }
+    }
+    for (let i = 0; i < missingSortPids.length; i += 300) {
+        const chunk = missingSortPids.slice(i, i + 300);
+        const docsExtra = await ProblemModel.getMulti(domainId, { docId: { $in: chunk } }, ['docId', 'difficulty', 'nSubmit', 'nAccept'] as any).toArray();
+        for (const p of docsExtra) {
+            sortMetaMap.set(Number(p.docId), { difficulty: p.difficulty, nSubmit: p.nSubmit, nAccept: p.nAccept });
+        }
+    }
+
+    for (const key of targetNodeKeys) {
+        const [tid, nodeIdStr] = key.split(':');
+        const tdoc = trainingById.get(tid);
+        const nodeId = Number(nodeIdStr);
+        if (!tdoc || isChapterSortSkipped(tdoc, nodeId)) continue;
+        const dag = workingDagByTid.get(tid);
+        const node = dag?.find((n: any) => Number(n?._id) === nodeId);
+        if (!node) continue;
+        const { sortedPids } = sortChapterPidsByDifficulty(node.pids, sortMetaMap, { language, byPassRate });
+        node.pids = sortedPids;
+    }
+
+    // 汇总真实发生变动的章节并持久化回数据库
+    const chapterChanges: ProblemAuditBatchChapterChange[] = [];
+    const modifiedTids = new Set<string>();
+    for (const [key, snap] of beforePidsByKey.entries()) {
+        const [tid, nodeIdStr] = key.split(':');
+        const dag = workingDagByTid.get(tid);
+        const node = dag?.find((n: any) => Number(n?._id) === Number(nodeIdStr));
+        if (!node) continue;
+        const afterPids: number[] = [...node.pids];
+        const changed = afterPids.length !== snap.beforePids.length
+            || afterPids.some((pid, idx) => pid !== snap.beforePids[idx]);
+        if (!changed) continue;
+        modifiedTids.add(tid);
+        chapterChanges.push({
+            trainingId: snap.trainingId,
+            trainingTitle: snap.trainingTitle,
+            nodeId: snap.nodeId,
+            chapterTitle: snap.chapterTitle,
+            beforePids: snap.beforePids,
+            afterPids,
+        });
+    }
+
+    for (const tid of modifiedTids) {
+        const tdoc = trainingById.get(tid);
+        const nextDag = workingDagByTid.get(tid);
+        if (!tdoc || !nextDag) continue;
+        await TrainingModel.edit(domainId, tdoc.docId || tdoc._id, { dag: nextDag });
+    }
+
+    const batchId = new ObjectId();
+    const now = new Date();
+    await Promise.all(migratedEntries.map(({ sug, target }) => suggestionsColl().updateOne(
+        { domainId, _id: sug._id },
+        {
+            $set: {
+                status: 'applied',
+                batchId,
+                suggestedMigration: target,
+                handledBy: actorUid,
+                handledAt: now,
+                updatedAt: now,
+            },
+        },
+    )));
+
+    const summary = `按建议迁移 ${migratedEntries.length} 道题目（涉及 ${chapterChanges.length} 个章节变动）`;
+    await batchesColl().insertOne({
+        _id: batchId,
+        domainId,
+        language,
+        kind: 'migrate_problems',
+        summary,
+        appliedBy: actorUid,
+        appliedAt: now,
+        problemChanges: [],
+        chapterChanges,
+    });
+
+    return {
+        migratedCount: migratedEntries.length,
+        touchedChaptersCount: chapterChanges.length,
+        batchId: batchId.toHexString(),
+    };
+}
+
 /** 一键清空当前语言全部待审核建议（不影响已应用历史记录与人工锁定） */
 export async function clearPendingAuditSuggestions(params: {
     domainId: string;
@@ -1130,7 +1543,7 @@ export async function rollbackAuditBatch(params: {
         { $set: { rolledBackAt: now, rolledBackBy: actorUid } },
     );
 
-    if (batch.kind === 'apply_suggestions') {
+    if (batch.kind === 'apply_suggestions' || batch.kind === 'migrate_problems') {
         await suggestionsColl().updateMany(
             { domainId, batchId: oid },
             { $set: { status: 'rolled_back', updatedAt: now } },

@@ -157,6 +157,28 @@
     color: var(--st-consolidating-fg);
     border: 1px solid var(--st-consolidating-bd);
   }
+  .audit-migrate-target {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    padding: 6px 8px;
+    border-radius: 7px;
+    background: #eff6ff;
+    border: 1px solid #bfdbfe;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .audit-migrate-target__title {
+    font-weight: 700;
+    color: #1d4ed8;
+  }
+  .audit-migrate-target__meta {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    color: #334155;
+  }
   .audit-batch-row {
     display: flex;
     align-items: center;
@@ -404,6 +426,13 @@
         <button type="submit" class="study-btn study-btn--primary study-btn--sm">一键应用全部高置信度（{{ dashboard.stats.autoSafePending }}）</button>
       </form>
       {% endif %}
+      {% if dashboard.stats.migratablePending > 0 %}
+      <form method="post" action="{{ url('dtoj_study_problem_audit_migrate') }}" class="study-inline-form" onsubmit="return confirm('确认一键按建议迁移全部 {{ dashboard.stats.migratablePending }} 道题目至对应课程章节，并自动重排目标章节？所有变更均生成完整快照，支持一键回滚。');">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <input type="hidden" name="migrateAllSuggested" value="1">
+        <button type="submit" class="study-btn study-btn--success study-btn--sm">一键按建议迁移（{{ dashboard.stats.migratablePending }}）</button>
+      </form>
+      {% endif %}
       {% if dashboard.stats.totalPending > 0 %}
       <form method="post" action="{{ url('dtoj_study_problem_audit_clear') }}" class="study-inline-form" onsubmit="return confirm('确认一键清空「{{ dashboard.languageLabel }}」全部 {{ dashboard.stats.totalPending }} 条待审核建议？不会影响已应用的修改、历史回滚记录或人工锁定状态。');">
         <input type="hidden" name="lang" value="{{ dashboard.language }}">
@@ -423,6 +452,7 @@
           <span>全选当前页</span>
         </label>
         <button type="submit" class="study-btn study-btn--primary study-btn--sm">应用勾选的难度修正</button>
+        <button type="submit" class="study-btn study-btn--success study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_migrate') }}" onclick="return confirm('确认将勾选的题目按建议目标批量迁移至对应课程章节？支持一键回滚。');">按建议迁移勾选题</button>
         <button type="submit" class="study-btn study-btn--accent-soft study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_ai_review') }}" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>对勾选题启动 AI 复核</button>
         <button type="submit" class="study-btn study-btn--danger study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_reject') }}" name="manualLock" value="1">驳回并人工锁定</button>
         <button type="submit" class="study-btn study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_reject') }}" name="manualLock" value="0">仅驳回（不锁定）</button>
@@ -438,7 +468,7 @@
             <th>题目</th>
             <th>所属课程与章节</th>
             <th>问题类型 / 置信度</th>
-            <th>原难度 → 建议难度</th>
+            <th>建议调整 / 迁移目标</th>
             <th>诊断理由</th>
           </tr>
         </thead>
@@ -466,10 +496,22 @@
             <td>
               <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
                 <span class="study-badge {% if item.confidence == 'high' %}study-badge--unmastered{% else %}study-badge--consolidating{% endif %}">{{ item.issueLabel }}</span>
-                <span class="study-card__sub">{{ item.confidenceLabel }}{% if item.autoApplySafe %} · 可自动应用{% else %} · 需人工核对{% endif %}</span>
+                <span class="study-card__sub">{{ item.confidenceLabel }}{% if item.autoApplySafe %} · 可自动应用{% elif item.hasMigrationFix %} · 可一键迁移{% else %} · 需人工核对{% endif %}</span>
               </div>
             </td>
             <td>
+              {% if item.hasMigrationFix and item.suggestedMigration %}
+              <div class="audit-migrate-target">
+                <div class="audit-migrate-target__title">
+                  迁移 → <a class="study-link" href="{{ item.suggestedMigration.trainingUrl }}" target="_blank" rel="noopener">{{ item.suggestedMigration.trainingTitle }}</a>
+                </div>
+                <div class="audit-migrate-target__meta">
+                  <span class="study-chip">{{ item.suggestedMigration.chapterTitle }}</span>
+                  <span class="study-chip study-chip--gesp">{{ item.suggestedMigration.chapterLevelLabel }}</span>
+                </div>
+                <div style="font-size:11.5px;color:#475569;">{{ item.suggestedMigration.matchReason }}</div>
+              </div>
+              {% else %}
               <div class="audit-diff-change">
                 <span class="audit-diff-old">{{ item.currentDifficultyText }}</span>
                 <span>→</span>
@@ -479,6 +521,7 @@
                 <span class="audit-diff-manual">{{ item.suggestedDifficultyText }}</span>
                 {% endif %}
               </div>
+              {% endif %}
             </td>
             <td style="max-width:360px;font-size:12.5px;color:var(--study-muted);line-height:1.5;">
               <div>{{ item.reason }}</div>
@@ -522,7 +565,7 @@
     <div class="audit-batch-row{% if b.rolledBack %} is-rolled-back{% endif %}">
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <span class="study-badge {% if b.kind == 'sort_chapters' %}study-badge--accent{% else %}study-badge--pending-review{% endif %}">{{ b.kindLabel }}</span>
+          <span class="study-badge {% if b.kind == 'sort_chapters' %}study-badge--accent{% elif b.kind == 'migrate_problems' %}study-badge--mastered{% else %}study-badge--pending-review{% endif %}">{{ b.kindLabel }}</span>
           <strong>{{ b.summary }}</strong>
           {% if b.rolledBack %}
           <span class="study-badge study-badge--neutral">已回滚</span>

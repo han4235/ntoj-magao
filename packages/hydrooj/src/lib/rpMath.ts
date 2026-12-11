@@ -737,3 +737,399 @@ export function buildRecordRpBadge(
         title: `${prefix}入账 +${gain} RP，补至${targetWord}还可再解锁 +${remaining} RP（实力 RP 按 0.98ⁱ 衰减计入）`,
     };
 }
+
+export type ProblemRpPreviewStatus = 'available' | 'partial_upgrade' | 'negligible' | 'completed' | 'ineligible';
+export type ProblemRpIneligibleReason = 'hidden' | 'owner' | 'single_objective' | 'zero_weight';
+export type ProblemRpPreviewTone = 'gain' | 'upgrade' | 'low' | 'done' | 'muted';
+
+export interface ProblemPassRpPrediction {
+    status: ProblemRpPreviewStatus;
+    reason?: ProblemRpIneligibleReason;
+    /** 预计净增实力 RP（四舍五入至 1 位小数） */
+    gain: number;
+    /** 精确预计净增实力 RP */
+    rawGain: number;
+    /** 当前总实力 RP（轨道一） */
+    currentTotalRp: number;
+    /** 预计通过后的总实力 RP（轨道一） */
+    predictedTotalRp: number;
+    /** 当前题目实力 RP */
+    currentProblemRp: number;
+    /** 预计通过后的题目实力 RP */
+    predictedProblemRp: number;
+    /** 本题当前已获基础分 raw */
+    currentEntryRaw: number;
+    /** 本题完全通过后的满额基础分 raw */
+    fullEntryRaw: number;
+    badgeText: string;
+    detailText: string;
+    tooltipText: string;
+    tone: ProblemRpPreviewTone;
+}
+
+interface DecayTierIndex {
+    scores: number[];
+    decay: number;
+    pows: number[];
+    suffix: number[];
+    total: number;
+}
+
+export interface UserProblemRpPredictor {
+    entryByPid: ReadonlyMap<number, ProblemStrengthEntry>;
+    baseRpInfo: Record<string, number>;
+    high: DecayTierIndex;
+    low: DecayTierIndex;
+    currentProblemRp: number;
+    currentTotalRp: number;
+}
+
+function buildDecayTierIndex(rawScores: number[], decay: number): DecayTierIndex {
+    const scores = rawScores.filter((v) => Number.isFinite(v) && v > 0).sort((a, b) => b - a);
+    const n = scores.length;
+    const pows: number[] = Array.from({ length: n + 1 }, () => 1);
+    for (let i = 1; i <= n; i++) pows[i] = pows[i - 1] * decay;
+    const suffix: number[] = Array.from({ length: n + 1 }, () => 0);
+    for (let i = n - 1; i >= 0; i--) {
+        suffix[i] = scores[i] * pows[i] + suffix[i + 1];
+    }
+    return {
+        scores,
+        decay,
+        pows,
+        suffix,
+        total: suffix[0],
+    };
+}
+
+/** 在降序数组 scores 中查找首个满足 scores[idx] <= target 的位置（不存在返回 scores.length）。 */
+function lowerBoundDesc(scores: readonly number[], target: number): number {
+    let lo = 0;
+    let hi = scores.length;
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (scores[mid] > target) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+/** O(log K) 精确计算向降序指数衰减序列插入新值或将已有旧值提升至新值后的总分。 */
+function evalDecayTierAfterUpdate(
+    tier: DecayTierIndex,
+    oldScore: number,
+    newScore: number,
+): number {
+    if (!Number.isFinite(newScore) || newScore <= 0) return tier.total;
+    const { scores, decay, pows, suffix, total } = tier;
+    if (!(oldScore > 0)) {
+        const p = lowerBoundDesc(scores, newScore);
+        return total + newScore * pows[p] - (1 - decay) * suffix[p];
+    }
+    if (newScore <= oldScore + 1e-12) return total;
+    let q = lowerBoundDesc(scores, oldScore);
+    if (q >= scores.length || Math.abs(scores[q] - oldScore) > 1e-12) {
+        q = scores.findIndex((val) => Math.abs(val - oldScore) <= 1e-12);
+    }
+    if (q < 0) {
+        const p = lowerBoundDesc(scores, newScore);
+        return total + newScore * pows[p] - (1 - decay) * suffix[p];
+    }
+    const p = lowerBoundDesc(scores, newScore);
+    return total
+        + newScore * pows[p]
+        - oldScore * pows[q]
+        - (1 - decay) * (suffix[p] - suffix[q]);
+}
+
+function formatRpNumber(value: number): string {
+    const rounded = roundRpChange(max(0, Number(value) || 0));
+    return `${rounded}`;
+}
+
+function formatTinyGain(rawGain: number): string {
+    if (!Number.isFinite(rawGain) || rawGain <= 0) return '0';
+    if (rawGain < 0.01) return '< 0.01';
+    return `${Math.round(rawGain * 100) / 100}`;
+}
+
+/** 计算单题在完全通过（100 分 AC / 客观卷满分 / 作品满贯确认）时的满额基础分 raw。 */
+export function getProblemFullEntryRaw(pdoc: ProblemRpEntry): number {
+    if (!pdoc) return 0;
+    const objMeta = parseObjectivePaperMeta(pdoc.config);
+    if (objMeta !== null) {
+        if (objMeta.questionCount <= 1 || objMeta.totalScore <= 0) return 0;
+        return getObjectiveMaxRaw(objMeta.questionCount);
+    }
+    return calcProblemEntryRaw(pdoc, 100);
+}
+
+/** 校验目标题目对指定用户是否属于「不计入实力 RP」场景；计分题返回 null。 */
+export function checkProblemRpIneligibleReason(
+    uid: number,
+    pdoc: ProblemRpEntry,
+): ProblemRpIneligibleReason | null {
+    if (!pdoc) return 'zero_weight';
+    if (pdoc.hidden) return 'hidden';
+    if (Number.isSafeInteger(uid) && uid > 0 && pdoc.owner === uid) return 'owner';
+    const objMeta = parseObjectivePaperMeta(pdoc.config);
+    if (objMeta !== null && (objMeta.questionCount <= 1 || objMeta.totalScore <= 0)) {
+        return 'single_objective';
+    }
+    if (getProblemFullEntryRaw(pdoc) <= 0) return 'zero_weight';
+    return null;
+}
+
+/** 构造不计分场景的统一展示结果（可供详情页短路直接返回，避免无谓查库）。 */
+export function buildIneligibleProblemRpPrediction(
+    reason: ProblemRpIneligibleReason,
+    currentTotalRp = 0,
+    currentProblemRp = 0,
+): ProblemPassRpPrediction {
+    const reasonTextMap: Record<ProblemRpIneligibleReason, { detail: string, tooltip: string }> = {
+        hidden: {
+            detail: '隐藏题不计入实力 RP',
+            tooltip: '当前题目处于隐藏状态，按规则不计入实力 RP。',
+        },
+        owner: {
+            detail: '自己上传的题目不计入实力 RP',
+            tooltip: '出题人提交自己上传的题目不计入实力 RP。',
+        },
+        single_objective: {
+            detail: '单道客观小题不计入实力 RP',
+            tooltip: '仅含 1 道小题的客观题不计入实力 RP（需 2 题及以上客观理论卷）。',
+        },
+        zero_weight: {
+            detail: '本题当前无可用 RP 权重',
+            tooltip: '本题当前无可计入的实力 RP 基础分。',
+        },
+    };
+    const copy = reasonTextMap[reason];
+    return {
+        status: 'ineligible',
+        reason,
+        gain: 0,
+        rawGain: 0,
+        currentTotalRp,
+        predictedTotalRp: currentTotalRp,
+        currentProblemRp,
+        predictedProblemRp: currentProblemRp,
+        currentEntryRaw: 0,
+        fullEntryRaw: 0,
+        badgeText: '不计分',
+        detailText: copy.detail,
+        tooltipText: copy.tooltip,
+        tone: 'muted',
+    };
+}
+
+/**
+ * 基于当前登录用户的标准题得分、作品审核状态及 domain.user.rpInfo 构造可复用的轨道一实力 RP 预测器。
+ * 口径与 calcCombinedProblemStrengthRp / recalcUserProblemRp 完全一致。
+ */
+export function createUserProblemRpPredictor(
+    uid: number,
+    standardScores: ReadonlyMap<number, number>,
+    approvedArtworkPids: ReadonlySet<number>,
+    problemMap: ReadonlyMap<number, ProblemRpEntry>,
+    partialArtworkPids?: ReadonlySet<number>,
+    rawRpInfo?: Record<string, unknown> | null,
+): UserProblemRpPredictor {
+    const pids = new Set<number>([
+        ...standardScores.keys(),
+        ...approvedArtworkPids,
+        ...(partialArtworkPids || []),
+    ]);
+    const entryByPid = new Map<number, ProblemStrengthEntry>();
+    const highScores: number[] = [];
+    const lowScores: number[] = [];
+    for (const pid of pids) {
+        const pdoc = problemMap.get(pid);
+        if (!pdoc || pdoc.hidden || pdoc.owner === uid) continue;
+        const stdScore = standardScores.get(pid) || 0;
+        const stdRaw = stdScore > 0 && canStandardProblemScoreRp(pdoc)
+            ? calcProblemEntryRaw(pdoc, min(stdScore, 100))
+            : 0;
+        const artRaw = approvedArtworkPids.has(pid)
+            ? calcArtworkEntryRaw(pdoc, 'approved')
+            : (partialArtworkPids?.has(pid) ? calcArtworkEntryRaw(pdoc, 'partial') : 0);
+        const entryRaw = max(stdRaw, artRaw);
+        if (entryRaw > 0) {
+            const isLowTier = isLowTierStrengthProblem(pdoc);
+            entryByPid.set(pid, { score: entryRaw, isLowTier });
+            if (isLowTier) lowScores.push(entryRaw);
+            else highScores.push(entryRaw);
+        }
+    }
+    const high = buildDecayTierIndex(highScores, PROBLEM_STRENGTH_DECAY_FACTOR);
+    const low = buildDecayTierIndex(lowScores, PROBLEM_STRENGTH_LOW_DECAY_FACTOR);
+    const currentProblemRp = high.total
+        + (low.scores.length ? low.total * Math.exp(-high.total / PROBLEM_STRENGTH_LOW_DAMPING_SCALE) : 0);
+    const baseRpInfo: Record<string, number> = {};
+    if (rawRpInfo && typeof rawRpInfo === 'object') {
+        for (const [k, v] of Object.entries(rawRpInfo)) {
+            const n = Number(v);
+            if (Number.isFinite(n)) baseRpInfo[k] = n;
+        }
+    }
+    const currentTotalRp = sumRpInfo({ ...baseRpInfo, problem: currentProblemRp });
+    return {
+        entryByPid,
+        baseRpInfo,
+        high,
+        low,
+        currentProblemRp,
+        currentTotalRp,
+    };
+}
+
+/**
+ * 预测指定登录账号完全通过目标题目（100 分 AC / 客观卷满分 / 作品满贯）后的轨道一实力 RP 增量与总分。
+ * 注意：目标题若当前 nAccept === 0，通过后评测链路会先将 nAccept 自增至 >= 1 再重算 RP，故目标题不受 nAccept == 0 拦截。
+ */
+export function predictProblemPassRp(
+    predictor: UserProblemRpPredictor,
+    uid: number,
+    targetPdoc: ProblemRpEntry,
+): ProblemPassRpPrediction {
+    const ineligible = checkProblemRpIneligibleReason(uid, targetPdoc);
+    if (ineligible) {
+        return buildIneligibleProblemRpPrediction(
+            ineligible,
+            predictor.currentTotalRp,
+            predictor.currentProblemRp,
+        );
+    }
+
+    const fullEntryRaw = getProblemFullEntryRaw(targetPdoc);
+    const docId = Number(targetPdoc.docId);
+    const existing = Number.isSafeInteger(docId) ? predictor.entryByPid.get(docId) : undefined;
+    const currentEntryRaw = existing?.score || 0;
+    const fullText = formatRpNumber(fullEntryRaw);
+    const curTotalText = formatRpNumber(predictor.currentTotalRp);
+
+    if (currentEntryRaw >= fullEntryRaw - 1e-9) {
+        return {
+            status: 'completed',
+            gain: 0,
+            rawGain: 0,
+            currentTotalRp: predictor.currentTotalRp,
+            predictedTotalRp: predictor.currentTotalRp,
+            currentProblemRp: predictor.currentProblemRp,
+            predictedProblemRp: predictor.currentProblemRp,
+            currentEntryRaw,
+            fullEntryRaw,
+            badgeText: '已满分',
+            detailText: `本题已获满额基础分（+${fullText}）`,
+            tooltipText: `本题已按满额基础分 +${fullText} 计入你的实力 RP（当前总实力 RP ${curTotalText}），重复通过不额外加分。`,
+            tone: 'done',
+        };
+    }
+
+    const targetIsLowTier = isLowTierStrengthProblem(targetPdoc);
+    let predictedProblemRp: number;
+    if (existing && Boolean(existing.isLowTier) !== targetIsLowTier) {
+        const nextEntries: ProblemStrengthEntry[] = [];
+        for (const [pid, entry] of predictor.entryByPid) {
+            if (pid === docId) continue;
+            nextEntries.push(entry);
+        }
+        nextEntries.push({ score: fullEntryRaw, isLowTier: targetIsLowTier });
+        predictedProblemRp = calcProblemStrengthRpFromEntries(nextEntries);
+    } else {
+        const nextHigh = targetIsLowTier
+            ? predictor.high.total
+            : evalDecayTierAfterUpdate(predictor.high, currentEntryRaw, fullEntryRaw);
+        const nextLow = targetIsLowTier
+            ? evalDecayTierAfterUpdate(predictor.low, currentEntryRaw, fullEntryRaw)
+            : predictor.low.total;
+        const hasLow = targetIsLowTier || predictor.low.scores.length > 0;
+        predictedProblemRp = nextHigh
+            + (hasLow ? nextLow * Math.exp(-nextHigh / PROBLEM_STRENGTH_LOW_DAMPING_SCALE) : 0);
+    }
+
+    const predictedTotalRp = sumRpInfo({ ...predictor.baseRpInfo, problem: predictedProblemRp });
+    const rawGain = max(0, predictedTotalRp - predictor.currentTotalRp);
+    const gain = roundRpChange(rawGain);
+    const predTotalText = formatRpNumber(predictedTotalRp);
+    const isPartialUpgrade = currentEntryRaw > 1e-9;
+
+    if (isPartialUpgrade) {
+        const curRawText = formatRpNumber(currentEntryRaw);
+        const isTiny = rawGain > 0 && gain <= 0;
+        const gainBadge = isTiny ? '< +0.1' : `+${gain}`;
+        return {
+            status: 'partial_upgrade',
+            gain,
+            rawGain,
+            currentTotalRp: predictor.currentTotalRp,
+            predictedTotalRp,
+            currentProblemRp: predictor.currentProblemRp,
+            predictedProblemRp,
+            currentEntryRaw,
+            fullEntryRaw,
+            badgeText: `补满 ${gainBadge}`,
+            detailText: `已获部分分 · 补满后总 RP 约 ${predTotalText}`,
+            tooltipText: isTiny
+                ? `当前已获基础分 ${curRawText} / ${fullText}，补满后预计再涨约 +${formatTinyGain(rawGain)}（当前总实力 RP ${curTotalText} → 约 ${predTotalText}）。`
+                : `当前已获基础分 ${curRawText} / ${fullText}，完全通过后预计再涨 +${gain}（当前总实力 RP ${curTotalText} → 约 ${predTotalText}）。`,
+            tone: 'upgrade',
+        };
+    }
+
+    if (rawGain > 0 && gain <= 0) {
+        return {
+            status: 'negligible',
+            gain: 0,
+            rawGain,
+            currentTotalRp: predictor.currentTotalRp,
+            predictedTotalRp,
+            currentProblemRp: predictor.currentProblemRp,
+            predictedProblemRp,
+            currentEntryRaw: 0,
+            fullEntryRaw,
+            badgeText: '< +0.1',
+            detailText: targetIsLowTier
+                ? '当前实力较高 · 建议挑战更高难度'
+                : `通过后总实力 RP 约 ${predTotalText}`,
+            tooltipText: targetIsLowTier
+                ? `当前实力 RP ${curTotalText} → 预计 ${predTotalText}（约 +${formatTinyGain(rawGain)}，单题基础分 ${fullText}；高分段低阶题大幅折减）。`
+                : `当前实力 RP ${curTotalText} → 预计 ${predTotalText}（约 +${formatTinyGain(rawGain)}，单题基础分 ${fullText}）。`,
+            tone: 'low',
+        };
+    }
+
+    if (rawGain <= 0) {
+        return {
+            status: 'negligible',
+            gain: 0,
+            rawGain: 0,
+            currentTotalRp: predictor.currentTotalRp,
+            predictedTotalRp,
+            currentProblemRp: predictor.currentProblemRp,
+            predictedProblemRp,
+            currentEntryRaw: 0,
+            fullEntryRaw,
+            badgeText: '+0',
+            detailText: `通过后总实力 RP 约 ${predTotalText}`,
+            tooltipText: `当前实力 RP ${curTotalText} → 预计 ${predTotalText}（单题基础分 ${fullText}）。`,
+            tone: 'low',
+        };
+    }
+
+    return {
+        status: 'available',
+        gain,
+        rawGain,
+        currentTotalRp: predictor.currentTotalRp,
+        predictedTotalRp,
+        currentProblemRp: predictor.currentProblemRp,
+        predictedProblemRp,
+        currentEntryRaw: 0,
+        fullEntryRaw,
+        badgeText: `+${gain}`,
+        detailText: `通过后总实力 RP 约 ${predTotalText}`,
+        tooltipText: `当前实力 RP ${curTotalText} → 预计 ${predTotalText}（单题基础分 ${fullText}，按实力 RP 规则实时估算）。`,
+        tone: 'gain',
+    };
+}

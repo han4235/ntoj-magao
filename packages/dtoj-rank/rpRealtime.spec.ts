@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
     applyLogSoftTail,
+    buildIneligibleProblemRpPrediction,
     buildRecordRpBadge,
     calcArtworkEntryRaw,
     calcCombinedProblemRaw,
@@ -15,12 +16,15 @@ import {
     calcProblemStrengthRpFromEntries,
     calcProblemStrengthRpFromScores,
     canStandardProblemScoreRp,
+    checkProblemRpIneligibleReason,
+    createUserProblemRpPredictor,
     formatRpChange,
     getObjectiveMaxRaw,
     getProblemWeight,
     isChallengePartialEligibleProblem,
     isLowTierStrengthProblem,
     parseObjectiveQuestionCount,
+    predictProblemPassRp,
     ProblemRpEntry,
     resolveJoycodeBaseline,
     resolveProblemRpBucket,
@@ -566,5 +570,160 @@ describe('realtime RP helpers', () => {
         const a2 = buildRecordRpBadge(d4Scratch, calcArtworkEntryRaw(d4Scratch, 'partial'), calcArtworkEntryRaw(d4Scratch, 'approved'), 'artwork');
         assert.equal(a2?.tone, 'full');
         assert.equal(a2?.text, '满贯 +2');
+    });
+
+    it('predicts post-pass Strength RP identically to full recalculation across inserts, partial upgrades, and duplicates', () => {
+        const uid = 10;
+        const makeObjConfig = (count: number) => ({
+            type: 'objective',
+            count,
+            objectiveTotalScore: count * 2,
+        });
+        const pmap = new Map<number, ProblemRpEntry>([
+            [601, { docId: 601, owner: 1, difficulty: 1, tag: ['GESP一级'], nAccept: 10, hidden: false }], // 0.6 low
+            [602, { docId: 602, owner: 1, difficulty: 1, tag: ['GESP二级'], nAccept: 10, hidden: false }], // 0.8 low
+            [603, { docId: 603, owner: 1, difficulty: 2, tag: ['GESP二级'], nAccept: 10, hidden: false }], // 2.0 high (duplicate score)
+            [604, { docId: 604, owner: 1, difficulty: 2, tag: ['GESP二级'], nAccept: 10, hidden: false }], // 2.0 high (partial 80 -> 0.96)
+            [605, { docId: 605, owner: 1, difficulty: 3, tag: ['GESP三级'], nAccept: 0, hidden: false }], // 3.0 high (partial 60 -> 1.08)
+            [606, {
+                docId: 606, owner: 1, difficulty: 4, pid: 'SCWORK02', tag: ['Scratch作品题'], nAccept: 0, hidden: false,
+            }], // 4.0 high (partial -> 2.0)
+            [607, {
+                docId: 607, owner: 1, difficulty: 3, tag: ['GESP二级'], nAccept: 5, hidden: false, config: makeObjConfig(15),
+            }], // 1.0 low (24/30 -> 0.8)
+            [608, {
+                docId: 608, owner: 1, difficulty: 3, tag: ['GESP四级'], nAccept: 5, hidden: false, config: makeObjConfig(25),
+            }], // 1.5 high (40/50 -> 1.2)
+        ]);
+        const standardScores = new Map<number, number>([
+            [601, 100],
+            [602, 100],
+            [603, 100],
+            [604, 80],
+            [605, 60],
+            [607, 24],
+            [608, 40],
+        ]);
+        const approvedArt = new Set<number>();
+        const partialArt = new Set<number>([606]);
+        const rpInfo = { joycode: 10, contest: 12.5, delta: 1.5 };
+
+        const predictor = createUserProblemRpPredictor(uid, standardScores, approvedArt, pmap, partialArt, rpInfo);
+        const naiveCurrentProblemRp = calcCombinedProblemStrengthRp(uid, standardScores, approvedArt, pmap, partialArt);
+        assert.ok(Math.abs(predictor.currentProblemRp - naiveCurrentProblemRp) < 1e-12);
+        assert.ok(Math.abs(predictor.currentTotalRp - sumRpInfo({ ...rpInfo, problem: naiveCurrentProblemRp })) < 1e-12);
+
+        const targets: ProblemRpEntry[] = [
+            // 已有部分分升级（编程 d2 / d3 / 作品 d4 / 低阶客观卷 / 高阶客观卷）
+            pmap.get(604)!,
+            pmap.get(605)!,
+            pmap.get(606)!,
+            pmap.get(607)!,
+            pmap.get(608)!,
+            // 全新未做题目（含 nAccept=0 的新 d1、d2、d5 与高阶客观卷）
+            { docId: 609, owner: 1, difficulty: 1, tag: ['GESP一级'], nAccept: 0, hidden: false },
+            { docId: 610, owner: 1, difficulty: 1, tag: ['GESP四级'], nAccept: 3, hidden: false },
+            { docId: 611, owner: 1, difficulty: 2, tag: ['GESP二级'], nAccept: 0, hidden: false },
+            { docId: 612, owner: 1, difficulty: 5, tag: ['提高'], nAccept: 0, hidden: false },
+            { docId: 613, owner: 1, difficulty: 3, tag: ['GESP三级'], nAccept: 0, hidden: false, config: makeObjConfig(35) },
+        ];
+
+        for (const target of targets) {
+            const pred = predictProblemPassRp(predictor, uid, target);
+            const nextMap = new Map(pmap);
+            nextMap.set(target.docId!, { ...target, nAccept: Math.max(1, target.nAccept || 0) });
+            const nextStd = new Map(standardScores);
+            const nextApproved = new Set(approvedArt);
+            const nextPartial = new Set(partialArt);
+            if (target.docId === 606) {
+                nextApproved.add(606);
+                nextPartial.delete(606);
+            } else {
+                const fullScore = target.config && typeof target.config === 'object' && 'objectiveTotalScore' in target.config
+                    ? Number((target.config as any).objectiveTotalScore)
+                    : 100;
+                nextStd.set(target.docId!, fullScore);
+            }
+            const naiveNextProblemRp = calcCombinedProblemStrengthRp(uid, nextStd, nextApproved, nextMap, nextPartial);
+            const naiveNextTotalRp = sumRpInfo({ ...rpInfo, problem: naiveNextProblemRp });
+
+            assert.ok(Math.abs(pred.predictedProblemRp - naiveNextProblemRp) < 1e-12, `problemRp mismatch for docId=${target.docId}`);
+            assert.ok(Math.abs(pred.predictedTotalRp - naiveNextTotalRp) < 1e-12, `totalRp mismatch for docId=${target.docId}`);
+            assert.ok(Math.abs(pred.rawGain - Math.max(0, naiveNextTotalRp - predictor.currentTotalRp)) < 1e-12);
+        }
+
+        // 部分分升级状态与徽标文案校验
+        const upgradeD3 = predictProblemPassRp(predictor, uid, pmap.get(605)!);
+        assert.equal(upgradeD3.status, 'partial_upgrade');
+        assert.equal(upgradeD3.tone, 'upgrade');
+        assert.ok(upgradeD3.badgeText.startsWith('补满 +'));
+
+        // 已满分题目校验
+        const doneD2 = predictProblemPassRp(predictor, uid, pmap.get(603)!);
+        assert.equal(doneD2.status, 'completed');
+        assert.equal(doneD2.tone, 'done');
+        assert.equal(doneD2.gain, 0);
+        assert.equal(doneD2.badgeText, '已满分');
+    });
+
+    it('differentiates beginner vs high-tier accounts and handles ineligible or negative-delta edge cases', () => {
+        const uid = 22;
+        const d1G1: ProblemRpEntry = { docId: 701, owner: 1, difficulty: 1, tag: ['GESP一级'], nAccept: 0, hidden: false };
+        const d4: ProblemRpEntry = { docId: 702, owner: 1, difficulty: 4, tag: ['提高'], nAccept: 0, hidden: false };
+
+        // 新手（0 题）：d1 G1 预计 +0.6，d4 预计 +4
+        const beginner = createUserProblemRpPredictor(uid, new Map(), new Set(), new Map());
+        const bD1 = predictProblemPassRp(beginner, uid, d1G1);
+        assert.equal(bD1.status, 'available');
+        assert.equal(bD1.tone, 'gain');
+        assert.equal(bD1.gain, 0.6);
+        assert.equal(bD1.badgeText, '+0.6');
+        const bD4 = predictProblemPassRp(beginner, uid, d4);
+        assert.equal(bD4.status, 'available');
+        assert.equal(bD4.gain, 4);
+        assert.equal(bD4.badgeText, '+4');
+
+        // 高分段（30 道 d4 AC，H > 90）：d1 G1 受 e^(-H/18) 强折减，预计 < +0.1
+        const highMap = new Map<number, ProblemRpEntry>();
+        const highScores = new Map<number, number>();
+        for (let i = 0; i < 30; i++) {
+            const id = 800 + i;
+            highMap.set(id, { docId: id, owner: 1, difficulty: 4, nAccept: 5, hidden: false });
+            highScores.set(id, 100);
+        }
+        const advanced = createUserProblemRpPredictor(uid, highScores, new Set(), highMap);
+        const advD1 = predictProblemPassRp(advanced, uid, d1G1);
+        assert.equal(advD1.status, 'negligible');
+        assert.equal(advD1.tone, 'low');
+        assert.equal(advD1.gain, 0);
+        assert.ok(advD1.rawGain > 0 && advD1.rawGain < 0.05);
+        assert.equal(advD1.badgeText, '< +0.1');
+
+        // 不计分场景（隐藏题 / 出题人自刷 / 单道客观小题）
+        const hiddenProb: ProblemRpEntry = { docId: 703, owner: 1, difficulty: 3, hidden: true };
+        const ownProb: ProblemRpEntry = { docId: 704, owner: uid, difficulty: 3, hidden: false };
+        const oneObjProb: ProblemRpEntry = {
+            docId: 705,
+            owner: 1,
+            difficulty: 3,
+            hidden: false,
+            config: { type: 'objective', count: 1, objectiveTotalScore: 2 },
+        };
+        assert.equal(checkProblemRpIneligibleReason(uid, hiddenProb), 'hidden');
+        assert.equal(checkProblemRpIneligibleReason(uid, ownProb), 'owner');
+        assert.equal(checkProblemRpIneligibleReason(uid, oneObjProb), 'single_objective');
+        assert.equal(buildIneligibleProblemRpPrediction('hidden').badgeText, '不计分');
+        assert.equal(predictProblemPassRp(beginner, uid, hiddenProb).reason, 'hidden');
+        assert.equal(predictProblemPassRp(beginner, uid, ownProb).reason, 'owner');
+        assert.equal(predictProblemPassRp(beginner, uid, oneObjProb).reason, 'single_objective');
+
+        // 负 delta 截断为 0 时不产生虚假正增益
+        const negDelta = createUserProblemRpPredictor(uid, new Map(), new Set(), new Map(), undefined, { delta: -20 });
+        const negRes = predictProblemPassRp(negDelta, uid, d1G1);
+        assert.equal(negRes.status, 'negligible');
+        assert.equal(negRes.currentTotalRp, 0);
+        assert.equal(negRes.predictedTotalRp, 0);
+        assert.equal(negRes.rawGain, 0);
+        assert.equal(negRes.badgeText, '+0');
     });
 });

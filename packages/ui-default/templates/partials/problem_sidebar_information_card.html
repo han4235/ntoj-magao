@@ -64,6 +64,17 @@
     <span>通过率 <b>{% if pdoc.nSubmit %}{{ ((pdoc.nAccept / pdoc.nSubmit) * 100)|round(0, 'floor') }}%{% else %}0%{% endif %}</b></span>
     <span>历史记录 {% if psdoc and (psdoc.status or psdoc.status == 0) %}<a href="{{ url('record_detail', rid=psdoc.rid) }}">{{ _(model.builtin.STATUS_TEXTS[psdoc.status]) }}</a>{% else %}<b>暂无</b>{% endif %}</span>
   </div>
+  {% if problemRpPreview %}
+  <div class="dtoj-side-rp is-{{ problemRpPreview.tone }}" data-problem-rp-preview data-rp-status="{{ problemRpPreview.status }}" title="{{ problemRpPreview.tooltipText }}">
+    <div class="dtoj-side-rp-head">
+      <span class="dtoj-side-rp-label">预计实力 RP</span>
+      <b class="dtoj-side-rp-badge">{{ problemRpPreview.badgeText }}</b>
+    </div>
+    {% if problemRpPreview.detailText %}
+    <div class="dtoj-side-rp-sub">{{ problemRpPreview.detailText }}</div>
+    {% endif %}
+  </div>
+  {% endif %}
   {% endif %}
   {% if problemRating %}
   <div class="dtoj-side-rating" data-problem-rating data-can-rate="{{ '1' if problemRating.canRate else '0' }}" data-endpoint="{{ problemRating.endpoint }}">

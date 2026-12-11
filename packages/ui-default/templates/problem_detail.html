@@ -401,6 +401,43 @@
   .dtoj-side-lv[data-scale="scratch"][data-diff="3"] { background: #bae6fd; color: #082f49; }
   .dtoj-side-lv[data-scale="scratch"][data-diff="4"] { background: #fed7aa; color: #431407; }
   .dtoj-side-lv[data-scale="scratch"][data-diff="5"] { background: #e9d5ff; color: #3b0764; }
+  .dtoj-side-rp {
+    margin-top: 12px;
+    padding: 9px 11px;
+    border: 1px solid #e2e8f0;
+    border-radius: 10px;
+    background: #f8fafc;
+    cursor: default;
+  }
+  .dtoj-side-rp-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .dtoj-side-rp-label { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+  .dtoj-side-rp-badge {
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .dtoj-side-rp-sub {
+    margin-top: 4px;
+    color: var(--muted);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .dtoj-side-rp.is-gain { border-color: #bbf7d0; background: #f0fdf4; }
+  .dtoj-side-rp.is-gain .dtoj-side-rp-badge { color: #15803d; }
+  .dtoj-side-rp.is-upgrade { border-color: #bae6fd; background: #f0f9ff; }
+  .dtoj-side-rp.is-upgrade .dtoj-side-rp-badge { color: #0369a1; }
+  .dtoj-side-rp.is-low { border-color: #fde68a; background: #fffbeb; }
+  .dtoj-side-rp.is-low .dtoj-side-rp-badge { color: #b45309; }
+  .dtoj-side-rp.is-done { border-color: #d7e5dc; background: #f4f7f5; }
+  .dtoj-side-rp.is-done .dtoj-side-rp-badge { color: #3f6250; }
+  .dtoj-side-rp.is-muted { border-color: #e2e8f0; background: #f8fafc; }
+  .dtoj-side-rp.is-muted .dtoj-side-rp-badge { color: #64748b; }
   .dtoj-side-rating { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
   .dtoj-side-rating-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 13px; }
   .dtoj-side-rating-head em { font-style: normal; font-size: 12px; }

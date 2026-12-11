@@ -44,6 +44,7 @@ import { SCRATCH_PROJECT_MAX_BYTES, scratchArtworkBlocks, ScratchProjectValidati
 import { notifyArtworkSubmittedToTeachers, notifyGroupSubmission } from './groupActivity';
 import { awardFirstAcDiamond, awardPartialChallengeDiamond } from '../dtoj-diamond/store';
 import { calcArtworkEntryRaw, isChallengePartialEligibleProblem, roundRpChange } from 'hydrooj/src/lib/rpMath';
+import { loadUserProblemRpPreview } from './problemRpPreview';
 import { homeworkRequiredPids, mergedProblemAssignees } from './homeworkAssignments';
 import { combineObjectiveProblems, splitObjectiveQuestions } from './homeworkObjective';
 import {
@@ -5656,6 +5657,21 @@ export async function apply(ctx: Context) {
             };
         } catch {
             // 评分是附加信息，查挂了不能影响题目页本身
+        }
+    });
+
+    // 题目页侧栏的个性化「预计通过实力 RP」预览（按轨道一实力 RP 规则实时估算）。
+    // 覆盖题库/训练/课堂/错题本/作业题目页；未登录访客与普通比赛页不展示，避免泄露难度或增加额外开销。
+    ctx.on('handler/after/ProblemDetail#get', async (that) => {
+        const body = that.response.body as Record<string, any> | undefined;
+        const allowedPage = body?.page_name === 'problem_detail' || body?.page_name === 'homework_detail_problem';
+        if (!allowedPage || !body?.pdoc || body.contestProblem) return;
+        if (!that.user?.hasPriv(PRIV.PRIV_USER_PROFILE) || !(Number(that.user._id) > 1)) return;
+        try {
+            const preview = await loadUserProblemRpPreview(that.args.domainId, that.user._id, body.pdoc);
+            if (preview) body.problemRpPreview = preview;
+        } catch {
+            // 预计 RP 是附加信息，查挂了不能影响题目页本身
         }
     });
 

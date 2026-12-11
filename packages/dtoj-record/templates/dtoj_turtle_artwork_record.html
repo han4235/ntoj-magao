@@ -67,22 +67,65 @@
         <h2>老师点评</h2><p>{{ submission.feedback }}</p>
       </section>
       {% endif %}
-      {% if previewUrl %}
-      <section class="dtoj-sheet dtoj-turtle-artwork-preview">
-        <h2>作品画面</h2><img src="{{ previewUrl }}" alt="第 {{ submission.version }} 版海龟绘图作品">
-      </section>
-      {% endif %}
-      <section class="dtoj-sheet dtoj-turtle-artwork-code">
-        <h2>作品代码</h2><pre><code>{{ submission.code }}</code></pre>
+      <section class="dtoj-sheet dtoj-aw-workbench" id="dtoj-artwork-workbench">
+        <div class="dtoj-aw-wb-grid">
+          <div class="dtoj-aw-wb-pane dtoj-aw-wb-code-pane">
+            <div class="dtoj-aw-wb-head">
+              <div class="dtoj-aw-wb-title-row">
+                <h2>作品代码</h2>
+                <span class="dtoj-aw-wb-badge" id="dtoj-artwork-code-badge" data-mode="readonly">学生原版代码（只读）</span>
+              </div>
+              <div class="dtoj-aw-wb-actions">
+                <button type="button" class="dtoj-aw-wb-btn is-primary" id="dtoj-artwork-run-btn">▶ 运行画布</button>
+                <button type="button" class="dtoj-aw-wb-btn is-danger" id="dtoj-artwork-stop-btn" hidden>■ 停止</button>
+                <button type="button" class="dtoj-aw-wb-btn" id="dtoj-artwork-edit-toggle">✏️ 临时编辑试跑</button>
+                <button type="button" class="dtoj-aw-wb-btn" id="dtoj-artwork-reset-btn" hidden>↺ 还原学生原码</button>
+                <button type="button" class="dtoj-aw-wb-btn" id="dtoj-artwork-copy-btn">📋 复制代码</button>
+              </div>
+            </div>
+            <p class="dtoj-aw-wb-hint" id="dtoj-artwork-edit-hint" hidden>临时修改仅用于当前页面画布试跑（支持 Ctrl/Cmd + Enter 快捷运行），不会覆盖学生的原作品代码。</p>
+            <textarea id="dtoj-artwork-code-editor" class="dtoj-aw-code-textarea" readonly spellcheck="false" aria-label="学生作品代码">{{ submission.code }}</textarea>
+            <script type="application/json" id="dtoj-artwork-original-code">{{ submission.code | json | safe }}</script>
+          </div>
+          <div class="dtoj-aw-wb-pane dtoj-aw-wb-canvas-pane">
+            <div class="dtoj-aw-wb-head">
+              <div class="dtoj-aw-wb-title-row">
+                <h2>实时海龟画布</h2>
+                <span class="dtoj-aw-wb-status" id="dtoj-artwork-run-status" data-state="idle">准备运行…</span>
+              </div>
+              {% if previewUrl %}
+              <div class="dtoj-aw-wb-actions">
+                <button type="button" class="dtoj-aw-wb-btn" id="dtoj-artwork-snapshot-toggle">📷 查看学生提交截图</button>
+              </div>
+              {% endif %}
+            </div>
+            <div class="dtoj-aw-canvas-stage">
+              <div id="dtoj-artwork-turtle-canvas" class="dtoj-aw-turtle-canvas" aria-label="实时海龟绘图画布"></div>
+              {% if previewUrl %}
+              <div id="dtoj-artwork-snapshot-wrap" class="dtoj-aw-snapshot-wrap" hidden>
+                <img src="{{ previewUrl }}" alt="第 {{ submission.version }} 版海龟绘图学生提交截图">
+              </div>
+              {% endif %}
+            </div>
+            <div class="dtoj-aw-live-log" id="dtoj-artwork-live-output" hidden>
+              <h3>运行输出</h3>
+              <pre></pre>
+            </div>
+            <div class="dtoj-aw-live-log is-error" id="dtoj-artwork-live-error" hidden>
+              <h3>运行报错</h3>
+              <pre></pre>
+            </div>
+          </div>
+        </div>
       </section>
       {% if submission.runOutput %}
       <section class="dtoj-sheet dtoj-turtle-artwork-log">
-        <h2>运行输出</h2><pre>{{ submission.runOutput }}</pre>
+        <h2>学生提交时记录的运行输出</h2><pre>{{ submission.runOutput }}</pre>
       </section>
       {% endif %}
       {% if submission.runError %}
       <section class="dtoj-sheet dtoj-turtle-artwork-log is-error">
-        <h2>运行信息</h2><pre>{{ submission.runError }}</pre>
+        <h2>学生提交时记录的运行信息</h2><pre>{{ submission.runError }}</pre>
       </section>
       {% endif %}
     </div>
@@ -96,9 +139,54 @@
   .dtoj-turtle-artwork-summary strong { color: var(--ink); }
   .dtoj-turtle-artwork-record-page .dtoj-sheet { margin-bottom: 16px; padding: 22px; }
   .dtoj-turtle-artwork-record-page h2 { margin: 0 0 14px; font-size: 19px; }
-  .dtoj-turtle-artwork-preview img { display: block; max-width: 100%; max-height: 720px; margin: auto; object-fit: contain; border: 1px solid var(--line); border-radius: 12px; }
-  .dtoj-turtle-artwork-code pre, .dtoj-turtle-artwork-log pre { overflow: auto; margin: 0; padding: 18px; border-radius: 12px; background: #f4f7fb; white-space: pre-wrap; overflow-wrap: anywhere; }
-  .dtoj-turtle-artwork-log.is-error pre { color: #991b1b; background: #fff1f2; }
+  .dtoj-aw-wb-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 20px; align-items: stretch; }
+  .dtoj-aw-wb-pane { display: flex; flex-direction: column; min-width: 0; }
+  .dtoj-aw-wb-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+  .dtoj-aw-wb-head h2 { margin: 0; font-size: 18px; }
+  .dtoj-aw-wb-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .dtoj-aw-wb-badge, .dtoj-aw-wb-status { display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: #eef2f7; color: #475569; }
+  .dtoj-aw-wb-badge[data-mode="editing"] { background: #fef3c7; color: #92400e; }
+  .dtoj-aw-wb-badge[data-mode="modified"] { background: #ffedd5; color: #9a3412; }
+  .dtoj-aw-wb-status[data-state="running"] { background: #dbeafe; color: #1d4ed8; }
+  .dtoj-aw-wb-status[data-state="done"] { background: #dcfce7; color: #15803d; }
+  .dtoj-aw-wb-status[data-state="error"] { background: #fee2e2; color: #b91c1c; }
+  .dtoj-aw-wb-status[data-state="stopped"] { background: #f1f5f9; color: #475569; }
+  .dtoj-aw-wb-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+  .dtoj-aw-wb-btn { appearance: none; border: 1px solid #cbd5e1; background: #fff; color: #1e293b; border-radius: 8px; padding: 6px 11px; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background 0.15s ease, border-color 0.15s ease; }
+  .dtoj-aw-wb-btn:hover:not(:disabled) { background: #f8fafc; border-color: #94a3b8; }
+  .dtoj-aw-wb-btn:disabled { opacity: 0.65; cursor: not-allowed; }
+  .dtoj-aw-wb-btn.is-primary { background: #2563eb; border-color: #2563eb; color: #fff; }
+  .dtoj-aw-wb-btn.is-primary:hover:not(:disabled) { background: #1d4ed8; border-color: #1d4ed8; }
+  .dtoj-aw-wb-btn.is-danger { background: #dc2626; border-color: #dc2626; color: #fff; }
+  .dtoj-aw-wb-btn.is-active { background: #fef3c7; border-color: #f59e0b; color: #92400e; }
+  .dtoj-aw-wb-hint { margin: 0 0 8px; padding: 7px 10px; border-radius: 8px; background: #fffbeb; border: 1px solid #fde68a; color: #92400e; font-size: 12.5px; }
+  .dtoj-aw-code-textarea { width: 100%; min-height: 440px; flex: 1; padding: 14px 16px; border: 1px solid #dbe3ee; border-radius: 12px; background: #f8fafc; color: #0f172a; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13.5px; line-height: 1.6; resize: vertical; box-sizing: border-box; tab-size: 4; }
+  .dtoj-aw-code-textarea.is-editing { background: #fff; border-color: #f59e0b; box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.15); }
+  .dtoj-aw-canvas-stage { position: relative; min-height: 440px; border: 1px solid #dbe3ee; border-radius: 12px; background: #fff; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+  .dtoj-aw-turtle-canvas { width: 100%; height: 440px; position: relative; overflow: hidden; background: #fff; }
+  .dtoj-aw-turtle-canvas canvas {
+    position: absolute !important;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    margin-top: 0 !important;
+    max-width: 100%;
+    max-height: 100%;
+    width: auto;
+    height: auto;
+    display: block;
+  }
+  .dtoj-aw-snapshot-wrap { width: 100%; height: 440px; display: flex; align-items: center; justify-content: center; padding: 12px; box-sizing: border-box; background: #f8fafc; }
+  .dtoj-aw-snapshot-wrap img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+  .dtoj-aw-live-log { margin-top: 12px; }
+  .dtoj-aw-live-log h3 { margin: 0 0 6px; font-size: 13.5px; color: #475569; }
+  .dtoj-aw-live-log pre, .dtoj-turtle-artwork-log pre { overflow: auto; margin: 0; padding: 12px 14px; border-radius: 10px; background: #f4f7fb; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13px; max-height: 180px; }
+  .dtoj-aw-live-log.is-error h3 { color: #991b1b; }
+  .dtoj-aw-live-log.is-error pre, .dtoj-turtle-artwork-log.is-error pre { color: #991b1b; background: #fff1f2; }
   .dtoj-record-back:hover { color: var(--brand-deep); }
+  @media (max-width: 960px) {
+    .dtoj-aw-wb-grid { grid-template-columns: 1fr; }
+    .dtoj-aw-code-textarea, .dtoj-aw-canvas-stage, .dtoj-aw-turtle-canvas, .dtoj-aw-snapshot-wrap { min-height: 360px; height: 360px; }
+  }
 </style>
 {% endblock %}

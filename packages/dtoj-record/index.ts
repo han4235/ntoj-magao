@@ -864,7 +864,7 @@ class DtojTurtleArtworkRecordHandler extends DtojDataHandler {
             returnUrl: this.url('record_main', {
                 query: {
                     tab: 'python',
-                    pid: pdoc.pid || pdoc.docId,
+                    pid: pdoc.docId,
                     ...(contextType === 'homework' && contextId ? { tid: contextId } : {}),
                     ...(contextType === 'training' && submission.contextId ? { trid: submission.contextId } : {}),
                 },

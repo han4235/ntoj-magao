@@ -1711,9 +1711,15 @@
         return;
       }
       var clockOffset = (typeof ev.serverNowMs === 'number' && isFinite(ev.serverNowMs)) ? (ev.serverNowMs - Date.now()) : 0;
-      var dismissedKey = 'dtoj_bonus_bar_dismissed_' + uid + '_' + ev.id;
-      var dismissed = false;
-      try { dismissed = sessionStorage.getItem(dismissedKey) === '1'; } catch (e) {}
+      var isFocusedProblemPage = /^(\/d\/[^/]+)?\/p\/[^/]+/.test(window.location.pathname || '');
+      var dismissedKey = 'dtoj_bonus_bar_dismissed_v2_' + uid + '_' + ev.id;
+      var dismissed = isFocusedProblemPage;
+      if (!dismissed) {
+        try {
+          var dts = Number(localStorage.getItem(dismissedKey) || 0);
+          dismissed = dts > 0 && (Date.now() - dts) < 24 * 60 * 60 * 1000;
+        } catch (e) {}
+      }
       if (!dismissed) {
         if (host) {
           if (oldWrap) oldWrap.remove();
@@ -1743,7 +1749,7 @@
           left.appendChild(meta);
 
           var dismissBar = function () {
-            try { sessionStorage.setItem(dismissedKey, '1'); } catch (err) {}
+            try { localStorage.setItem(dismissedKey, String(Date.now())); } catch (err) {}
             if (bonusTimerId) { clearInterval(bonusTimerId); bonusTimerId = null; }
             if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
             wrap.classList.add('is-hiding');
@@ -1903,10 +1909,16 @@
       }
       list.forEach(function (n) { combined.push({ kind: 'notice', id: n.id, notice: n }); });
 
+      var isFocusedProblemPage = /^(\/d\/[^/]+)?\/p\/[^/]+/.test(window.location.pathname || '');
       var fingerprint = combined.map(function (x) { return x.id + ':' + (x.kind === 'notice' ? x.notice.title : (x.ev.title || '')); }).join('|');
-      var dismissedKey = 'dtoj_site_notice_dismissed_' + uid + '_' + fingerprint;
-      var dismissed = false;
-      try { dismissed = sessionStorage.getItem(dismissedKey) === '1'; } catch (e) {}
+      var dismissedKey = 'dtoj_site_notice_dismissed_v2_' + uid + '_' + fingerprint;
+      var dismissed = isFocusedProblemPage;
+      if (!dismissed) {
+        try {
+          var dts = Number(localStorage.getItem(dismissedKey) || 0);
+          dismissed = dts > 0 && (Date.now() - dts) < 24 * 60 * 60 * 1000;
+        } catch (e) {}
+      }
 
       if (!dismissed && host) {
         if (oldWrap) oldWrap.remove();
@@ -1921,7 +1933,7 @@
         bar.className = 'dtoj-bonus-bar' + (primaryTone ? (' ' + primaryTone) : '');
 
         var dismissBar = function () {
-          try { sessionStorage.setItem(dismissedKey, '1'); } catch (err) {}
+          try { localStorage.setItem(dismissedKey, String(Date.now())); } catch (err) {}
           if (bonusAutoHideId) { clearTimeout(bonusAutoHideId); bonusAutoHideId = null; }
           wrap.classList.add('is-hiding');
           setTimeout(function () { if (wrap.parentNode) wrap.remove(); }, 360);

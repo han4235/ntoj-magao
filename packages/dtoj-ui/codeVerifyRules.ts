@@ -38,13 +38,22 @@ export interface OriginalityRiskInput {
     sampleCopied: boolean;
     usedPretest: boolean;
     statementCopied: boolean;
+    isOfficialExam?: boolean;
+    hasPriorSubmission?: boolean;
+    codePasted?: boolean;
+    randomVal?: number;
     baseline?: HistoricalDnaBaseline | null;
     forceVerify?: boolean;
 }
 
+export type OriginalityTriggerMode = 'none' | 'force' | 'score' | 'instant_hard' | 'gray_spotcheck';
+
 export interface OriginalityRiskResult {
     eligible: boolean;
     triggered: boolean;
+    triggerMode: OriginalityTriggerMode;
+    hasAiFingerprint: boolean;
+    canUseRateExemption: boolean;
     riskScore: number;
     reasons: string[];
     lineStats: CodeLineStats;
@@ -68,6 +77,10 @@ export interface CodeVerifyQuestion {
 }
 
 export const CODE_VERIFY_MIN_EFFECTIVE_LINES = 12;
+export const CODE_VERIFY_INSTANT_SUBMIT_SEC = 25;
+export const CODE_VERIFY_INSTANT_MIN_LINES = 15;
+export const CODE_VERIFY_GRAY_SPOTCHECK_PROB = 0.4;
+export const CODE_VERIFY_PASS_EXEMPTION_COUNT = 2;
 export const CODE_VERIFY_RISK_THRESHOLD = 65;
 export const CODE_VERIFY_DURATION_SEC = 60;
 export const CODE_VERIFY_COOLDOWN_SEC = 180;
@@ -249,6 +262,9 @@ export function evaluateCodeOriginalityRisk(input: OriginalityRiskInput): Origin
         return {
             eligible: false,
             triggered: false,
+            triggerMode: 'none',
+            hasAiFingerprint: false,
+            canUseRateExemption: false,
             riskScore: 0,
             reasons: [],
             lineStats: { totalLines: 0, effectiveLines: 0, commentLines: 0 },
@@ -262,6 +278,9 @@ export function evaluateCodeOriginalityRisk(input: OriginalityRiskInput): Origin
         return {
             eligible: false,
             triggered: false,
+            triggerMode: 'none',
+            hasAiFingerprint: false,
+            canUseRateExemption: false,
             riskScore: 0,
             reasons: [],
             lineStats,
@@ -275,27 +294,30 @@ export function evaluateCodeOriginalityRisk(input: OriginalityRiskInput): Origin
     let dim4 = 0;
     const reasons: string[] = [];
 
-    // 维度一：物理耗时与连刷节奏（最高 40 分）
+    // 维度一：物理耗时与连刷节奏（最高 50 分：极速 +30 与 15 分钟连刷 >=3 题 +20 叠加未自测 +15 达 65 分服务端兜底）
     const minSec = estimateMinHumanSolveSec(input.difficulty, lineStats.effectiveLines, input.statementLength);
-    if (typeof input.solveDurationSec === 'number' && Number.isFinite(input.solveDurationSec) && input.solveDurationSec >= 0) {
-        if (input.solveDurationSec < minSec * 0.5) {
+    const hasValidDuration = typeof input.solveDurationSec === 'number'
+        && Number.isFinite(input.solveDurationSec)
+        && input.solveDurationSec >= 0;
+    if (hasValidDuration) {
+        if (input.solveDurationSec! < minSec * 0.5) {
             dim1 += 30;
-            reasons.push(`开题仅 ${Math.round(input.solveDurationSec)} 秒即提交 ${lineStats.effectiveLines} 行代码（远快于常规手敲下限 ${minSec} 秒）`);
-        } else if (input.solveDurationSec < minSec * 0.8) {
+            reasons.push(`开题仅 ${Math.round(input.solveDurationSec!)} 秒即提交 ${lineStats.effectiveLines} 行代码（远快于常规手敲下限 ${minSec} 秒）`);
+        } else if (input.solveDurationSec! < minSec * 0.8) {
             dim1 += 15;
-            reasons.push(`开题至提交耗时偏短（${Math.round(input.solveDurationSec)} 秒 / 常规下限 ${minSec} 秒）`);
+            reasons.push(`开题至提交耗时偏短（${Math.round(input.solveDurationSec!)} 秒 / 常规下限 ${minSec} 秒）`);
         }
     }
     if ((input.recentCrossProblemCount || 0) >= 3) {
         dim1 += 20;
-        reasons.push(`15 分钟内连续跨题提交 ${input.recentCrossProblemCount} 道进阶题`);
+        reasons.push(`15 分钟内连续跨题提交 ${input.recentCrossProblemCount} 道题`);
     }
-    dim1 = Math.min(40, dim1);
+    dim1 = Math.min(50, dim1);
 
     // 维度二：本地调试链路缺失与题面复制（最高 20 分）
     // 正常花时间在 Dev-C++ 手敲样例自测的同学不扣分，仅当提交耗时明显偏短且未复制样例/未自测时计辅助分
     if (!input.sampleCopied && !input.usedPretest) {
-        const fastSubmit = typeof input.solveDurationSec === 'number' && input.solveDurationSec < minSec;
+        const fastSubmit = hasValidDuration && input.solveDurationSec! < minSec;
         if (fastSubmit) {
             dim2 += 15;
             reasons.push('开题耗时偏短且未复制样例/未使用自测即直接提交');
@@ -355,15 +377,68 @@ export function evaluateCodeOriginalityRisk(input: OriginalityRiskInput): Origin
         }
     }
 
-    const riskScore = Math.min(100, dim1 + dim2 + dim3 + dim4);
-    const triggered = Boolean(input.forceVerify) || riskScore >= CODE_VERIFY_RISK_THRESHOLD;
+    const baseScore = Math.min(100, dim1 + dim2 + dim3 + dim4);
+    const hasAiFingerprint = dim3 > 0;
+
+    // 规则 1：单题物理不可能硬触发（首次开题至提交 < 25s + 有效代码 >= 15 行 + 本题无历史提交）
+    const isInstantHard = !input.hasPriorSubmission
+        && lineStats.effectiveLines >= CODE_VERIFY_INSTANT_MIN_LINES
+        && hasValidDuration
+        && input.solveDurationSec! < CODE_VERIFY_INSTANT_SUBMIT_SEC;
+    if (isInstantHard) {
+        reasons.push(`首次开题仅 ${Math.round(input.solveDurationSec!)} 秒即提交 ${lineStats.effectiveLines} 行代码（触发单题物理极速硬拦截）`);
+    }
+
+    // 规则 2：重点题灰区 40% 概率抽检（官方真题或普及−及以上 + 大段粘贴 + 无自测/未复制样例 + 耗时 < 常规下限）
+    const isKeyProblem = Boolean(input.isOfficialExam) || (Number(input.difficulty) || 0) >= 2;
+    const isGrayCandidate = isKeyProblem
+        && Boolean(input.codePasted)
+        && !input.usedPretest
+        && !input.sampleCopied
+        && hasValidDuration
+        && input.solveDurationSec! < minSec;
+    let isGraySpotcheckHit = false;
+    if (!input.forceVerify && !isInstantHard && baseScore < CODE_VERIFY_RISK_THRESHOLD && isGrayCandidate) {
+        const roll = typeof input.randomVal === 'number' && Number.isFinite(input.randomVal)
+            ? input.randomVal
+            : Math.random();
+        if (roll < CODE_VERIFY_GRAY_SPOTCHECK_PROB) {
+            isGraySpotcheckHit = true;
+            reasons.push(`重点题（${input.isOfficialExam ? '官方真题' : '普及−及以上'}）未自测/未复制样例且大段粘贴提交，命中 40% 随机抽检`);
+        }
+    }
+
+    let triggerMode: OriginalityTriggerMode = 'none';
+    if (input.forceVerify) {
+        triggerMode = 'force';
+    } else if (baseScore >= CODE_VERIFY_RISK_THRESHOLD) {
+        triggerMode = 'score';
+    } else if (isInstantHard) {
+        triggerMode = 'instant_hard';
+    } else if (isGraySpotcheckHit) {
+        triggerMode = 'gray_spotcheck';
+    }
+
+    const triggered = triggerMode !== 'none';
+    const riskScore = (isInstantHard || isGraySpotcheckHit)
+        ? Math.max(baseScore, CODE_VERIFY_RISK_THRESHOLD)
+        : baseScore;
     if (input.forceVerify && !reasons.length) {
         reasons.push('本题上次原创验证未通过，冷却后重交需通过新题验证');
     }
 
+    // 规则 4：纯速率/粘贴类触发在「普通练习题」且无 AI 指纹时允许消耗通过微验证获得的 2 次免检额度；官方真题与 AI 指纹绝不豁免
+    const canUseRateExemption = triggered
+        && !input.forceVerify
+        && !input.isOfficialExam
+        && !hasAiFingerprint;
+
     return {
         eligible: true,
         triggered,
+        triggerMode,
+        hasAiFingerprint,
+        canUseRateExemption,
         riskScore,
         reasons,
         lineStats,

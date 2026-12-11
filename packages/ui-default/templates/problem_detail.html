@@ -1700,6 +1700,44 @@
       sendBeaconKind('statement_copy');
     }
   }, true);
+  // 监测代码编辑区大段粘贴（>=150 字符且此前极少打字，或 1 秒内突增 >=150 字符）
+  var typedChars = 0;
+  var codePasteSent = false;
+  var lastInputTs = 0;
+  var lastInputLen = 0;
+  function isCodeEditorTarget(node) {
+    if (!node || !node.closest) return false;
+    return Boolean(node.closest('.monaco-editor, .CodeMirror, .dtoj-sub-code, .scratch-ide-wrap, .problem-editor, textarea[name="code"], textarea'));
+  }
+  function triggerCodePasteBeacon() {
+    if (codePasteSent) return;
+    codePasteSent = true;
+    sendBeaconKind('code_paste');
+  }
+  document.addEventListener('keydown', function (ev) {
+    if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
+    if (!isCodeEditorTarget(ev.target)) return;
+    if (ev.key && ev.key.length === 1) typedChars += 1;
+  }, true);
+  document.addEventListener('paste', function (ev) {
+    if (codePasteSent || !isCodeEditorTarget(ev.target)) return;
+    var clip = ev.clipboardData || window.clipboardData;
+    var text = clip ? String(clip.getData('text') || '') : '';
+    if (text.length >= 150 && typedChars < 40) {
+      triggerCodePasteBeacon();
+    }
+  }, true);
+  document.addEventListener('input', function (ev) {
+    if (codePasteSent || !isCodeEditorTarget(ev.target)) return;
+    var el = ev.target;
+    var curLen = typeof el.value === 'string' ? el.value.length : String(el.textContent || '').length;
+    var nowTs = Date.now();
+    if (lastInputTs > 0 && (nowTs - lastInputTs) <= 1000 && (curLen - lastInputLen) >= 150 && typedChars < 40) {
+      triggerCodePasteBeacon();
+    }
+    lastInputTs = nowTs;
+    lastInputLen = curLen;
+  }, true);
   if (window.jQuery) {
     window.jQuery(document).ajaxSuccess(function (_ev, xhr) {
       try {

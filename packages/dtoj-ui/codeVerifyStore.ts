@@ -18,6 +18,7 @@ import {
     buildLocalFallbackQuestion,
     CODE_VERIFY_COOLDOWN_SEC,
     CODE_VERIFY_DURATION_SEC,
+    CODE_VERIFY_PASS_EXEMPTION_COUNT,
     evaluateCodeOriginalityRisk,
     extractCodeDna,
     parseAiVerifyQuestionJson,
@@ -68,7 +69,7 @@ export async function setCodeVerifyEnabled(
     return normalized;
 }
 
-export type CodeVerifyTelemetryKind = 'view' | 'sample_copy' | 'statement_copy' | 'pretest';
+export type CodeVerifyTelemetryKind = 'view' | 'sample_copy' | 'statement_copy' | 'pretest' | 'code_paste';
 export type CodeVerifyChallengeStatus = 'pending' | 'active' | 'passed' | 'failed' | 'overridden';
 export type CodeVerifyFailReason = 'wrong_answer' | 'timeout' | 'tab_switch';
 
@@ -81,6 +82,7 @@ export interface CodeVerifyTelemetryDoc {
     lastViewedAt?: Date;
     sampleCopiedAt?: Date;
     statementCopiedAt?: Date;
+    codePastedAt?: Date;
     pretestCount?: number;
     updatedAt: Date;
 }
@@ -97,6 +99,8 @@ export interface CodeVerifyStateDoc {
     lastFailedAt?: Date | null;
     overrideBy?: number | null;
     overrideAt?: Date | null;
+    rateExemptionRemaining?: number;
+    lastPassedAt?: Date | null;
     updatedAt: Date;
 }
 
@@ -162,6 +166,15 @@ function pairDocId(domainId: string, uid: number, pid: number): string {
     return `${domainId}:${uid}:${pid}`;
 }
 
+function userStateDocId(domainId: string, uid: number): string {
+    return `${domainId}:${uid}:_user`;
+}
+
+function isOfficialExamProblem(pdoc: any): boolean {
+    const tags = Array.isArray(pdoc?.tag) ? pdoc.tag : [];
+    return tags.some((t: unknown) => /官方真题|真题/i.test(String(t || '')));
+}
+
 export function isVerifyExemptUser(user: any): boolean {
     if (!user || !Number.isInteger(user._id) || user._id <= 1) return true;
     if (user.hasPriv?.(PRIV.PRIV_MANAGE_ALL_DOMAIN)) return true;
@@ -174,7 +187,7 @@ export function isVerifyExemptUser(user: any): boolean {
     );
 }
 
-/** 记录题目页首次开题、样例复制、题面正文复制与自测运行信标 */
+/** 记录题目页首次开题、样例复制、题面正文复制、大段代码粘贴与自测运行信标 */
 export async function recordProblemTelemetry(
     domainId: string,
     uid: number,
@@ -195,6 +208,8 @@ export async function recordProblemTelemetry(
         $set.sampleCopiedAt = now;
     } else if (kind === 'statement_copy') {
         $set.statementCopiedAt = now;
+    } else if (kind === 'code_paste') {
+        $set.codePastedAt = now;
     } else if (kind === 'pretest') {
         $inc.pretestCount = 1;
     }
@@ -286,12 +301,23 @@ export async function evaluateAndGateSubmission(
     await ensureCodeVerifyIndexes();
     const now = new Date();
     const stateId = pairDocId(domainId, uid, pid);
-    const [stateDoc, telemetryDoc, domainUserDoc] = await Promise.all([
+    const userStateId = userStateDocId(domainId, uid);
+    const [stateDoc, userStateDoc, telemetryDoc, domainUserDoc, priorSubDoc] = await Promise.all([
         db.collection(CODE_VERIFY_STATE_COLL).findOne({ _id: stateId }),
+        db.collection(CODE_VERIFY_STATE_COLL).findOne({ _id: userStateId }),
         db.collection(CODE_VERIFY_TELEMETRY_COLL).findOne({ _id: stateId }),
         db.collection('domain.user').findOne(
             { domainId, uid },
             { projection: { rp: 1 } },
+        ),
+        RecordModel.coll.findOne(
+            {
+                domainId,
+                uid,
+                pid,
+                contest: { $nin: [RecordModel.RECORD_PRETEST, RecordModel.RECORD_GENERATE] },
+            },
+            { projection: { _id: 1 } },
         ),
     ]);
 
@@ -320,6 +346,7 @@ export async function evaluateAndGateSubmission(
     const solveDurationSec = telemetryDoc?.firstViewedAt
         ? Math.max(0, (now.getTime() - telemetryDoc.firstViewedAt.getTime()) / 1000)
         : null;
+    const isOfficialExam = isOfficialExamProblem(pdoc);
 
     const risk = evaluateCodeOriginalityRisk({
         code,
@@ -332,11 +359,24 @@ export async function evaluateAndGateSubmission(
         sampleCopied: Boolean(telemetryDoc?.sampleCopiedAt),
         usedPretest: (telemetryDoc?.pretestCount || 0) > 0,
         statementCopied: Boolean(telemetryDoc?.statementCopiedAt),
+        isOfficialExam,
+        hasPriorSubmission: Boolean(priorSubDoc),
+        codePasted: Boolean(telemetryDoc?.codePastedAt),
         baseline,
         forceVerify: Boolean(stateDoc?.mustVerifyNext),
     });
 
     if (!risk.triggered) return;
+
+    // 规则 4：通过一次微验证后授予 2 次纯速率/粘贴类免检额度（仅限普通练习题且无 AI 指纹；官方真题与 AI 指纹绝不豁免）
+    if (risk.canUseRateExemption && (userStateDoc?.rateExemptionRemaining || 0) > 0) {
+        const consumed = await db.collection(CODE_VERIFY_STATE_COLL).findOneAndUpdate(
+            { _id: userStateId, rateExemptionRemaining: { $gt: 0 } },
+            { $inc: { rateExemptionRemaining: -1 }, $set: { updatedAt: now } },
+            { returnDocument: 'after' },
+        );
+        if (consumed) return;
+    }
 
     // 3. 命中高疑或冷却重考：暂存提交载荷，不进入 record.add
     const cid = new ObjectId();
@@ -611,11 +651,32 @@ export async function submitVerifyAnswer(
     }
 
     const { rid, redirectUrl } = await releaseChallengeToJudge(handler, doc);
+    const doneAt = new Date();
     await Promise.all([
-        db.collection(CODE_VERIFY_CHALLENGE_COLL).updateOne({ _id: cid }, { $set: { rid, updatedAt: new Date() } }),
+        db.collection(CODE_VERIFY_CHALLENGE_COLL).updateOne({ _id: cid }, { $set: { rid, updatedAt: doneAt } }),
         db.collection(CODE_VERIFY_STATE_COLL).updateOne(
             { _id: pairDocId(domainId, uid, doc.pid) },
-            { $set: { cooldownUntil: null, mustVerifyNext: false, updatedAt: new Date() } },
+            { $set: { cooldownUntil: null, mustVerifyNext: false, updatedAt: doneAt } },
+        ),
+        // 规则 4：通过微验证后授予 2 次普通练习题纯速率/粘贴类免检额度（官方真题与 AI 指纹绝不豁免）
+        db.collection(CODE_VERIFY_STATE_COLL).updateOne(
+            { _id: userStateDocId(domainId, uid) },
+            {
+                $set: {
+                    domainId,
+                    uid,
+                    pid: 0,
+                    rateExemptionRemaining: CODE_VERIFY_PASS_EXEMPTION_COUNT,
+                    lastPassedAt: doneAt,
+                    updatedAt: doneAt,
+                },
+                $setOnInsert: {
+                    mustVerifyNext: false,
+                    diamondForfeited: false,
+                    failCount: 0,
+                },
+            },
+            { upsert: true },
         ),
     ]);
     return { ok: true, status: 'passed', redirectUrl, message: '原创验证通过！正在提交评测…' };

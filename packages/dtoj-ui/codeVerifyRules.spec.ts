@@ -253,4 +253,187 @@ describe('codeVerifyRules: 4D originality risk engine and local fallback quiz', 
         assert.equal(aiParsed.correctIndex, 0);
         assert.equal(aiParsed.snippet.find((l) => l.highlight)?.lineNo, 9);
     });
+
+    it('enforces Rule 1: instant hard trigger (<25s, >=15 lines, first submit) and skips prior submissions', () => {
+        const clean20LineCpp = [
+            '#include <bits/stdc++.h>',
+            'using namespace std;',
+            'int a[1005], b[1005], n, ans;',
+            'int main() {',
+            '    cin >> n;',
+            '    for (int i = 1; i <= n; i++) {',
+            '        cin >> a[i];',
+            '    }',
+            '    for (int i = 1; i <= n; i++) {',
+            '        cin >> b[i];',
+            '    }',
+            '    sort(a + 1, a + n + 1);',
+            '    sort(b + 1, b + n + 1);',
+            '    for (int i = 1; i <= n; i++) {',
+            '        if (a[i] > b[i]) {',
+            '            ans++;',
+            '        }',
+            '    }',
+            '    cout << ans << endl;',
+            '    return 0;',
+            '}',
+        ].join('\n');
+
+        // 首次开题 7 秒交 21 行干净代码 -> 规则 1 硬触发
+        const instantFirst = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 2,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 7,
+            recentCrossProblemCount: 0,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: false,
+            hasPriorSubmission: false,
+        });
+        assert.equal(instantFirst.triggered, true);
+        assert.equal(instantFirst.triggerMode, 'instant_hard');
+        assert.equal(instantFirst.hasAiFingerprint, false);
+        assert.equal(instantFirst.canUseRateExemption, true);
+
+        // 若该题已有历史提交（改错重交），不触发规则 1
+        const instantResubmit = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 2,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 7,
+            recentCrossProblemCount: 0,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: false,
+            hasPriorSubmission: true,
+        });
+        assert.equal(instantResubmit.triggered, false);
+        assert.equal(instantResubmit.triggerMode, 'none');
+
+        // 官方真题触发规则 1 时绝不允许消耗免检次数（Rule 4 防套利护栏）
+        const instantOfficial = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 2,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 9,
+            recentCrossProblemCount: 0,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: true,
+            hasPriorSubmission: false,
+        });
+        assert.equal(instantOfficial.triggered, true);
+        assert.equal(instantOfficial.canUseRateExemption, false);
+    });
+
+    it('enforces Rule 2 (40% gray-zone spot-check on key problems) and Rule 3 (dim1 cap 50 server burst backstop)', () => {
+        const clean20LineCpp = [
+            '#include <bits/stdc++.h>',
+            'using namespace std;',
+            'int a[1005], n, k, ans;',
+            'int main() {',
+            '    cin >> n >> k;',
+            '    for (int i = 1; i <= n; i++) {',
+            '        cin >> a[i];',
+            '    }',
+            '    sort(a + 1, a + n + 1);',
+            '    for (int i = 1; i <= n; i++) {',
+            '        if (a[i] >= k) {',
+            '            ans += a[i];',
+            '        }',
+            '    }',
+            '    if (ans == 0) {',
+            '        cout << -1 << endl;',
+            '    } else {',
+            '        cout << ans << endl;',
+            '    }',
+            '    return 0;',
+            '}',
+        ].join('\n');
+
+        // 规则 2：普及−(d2) 灰区（31s < minSec）+ 大段粘贴 + 无自测/未复制样例 -> 40% 概率抽检
+        const grayHit = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 2,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 31,
+            recentCrossProblemCount: 0,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: false,
+            codePasted: true,
+            randomVal: 0.39,
+        });
+        assert.equal(grayHit.triggered, true);
+        assert.equal(grayHit.triggerMode, 'gray_spotcheck');
+        assert.equal(grayHit.canUseRateExemption, true);
+
+        const grayMiss = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 2,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 31,
+            recentCrossProblemCount: 0,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: false,
+            codePasted: true,
+            randomVal: 0.41,
+        });
+        assert.equal(grayMiss.triggered, false);
+
+        // 入门题（d1 且非官方真题）不走规则 2 灰区抽检
+        const d1NoSpotcheck = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 1,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 31,
+            recentCrossProblemCount: 0,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: false,
+            codePasted: true,
+            randomVal: 0.05,
+        });
+        assert.equal(d1NoSpotcheck.triggered, false);
+
+        // 规则 3：服务端连刷兜底（dim1 上限 50：极速 +30 + 15 分钟连刷 >=3 题 +20 + 未自测 +15 = 65 -> 100% 触发，即使 d1 且未粘贴）
+        const burstBackstop = evaluateCodeOriginalityRisk({
+            code: clean20LineCpp,
+            lang: 'cc.cc17o2',
+            difficulty: 1,
+            studentRp: 68,
+            statementLength: 300,
+            solveDurationSec: 30,
+            recentCrossProblemCount: 3,
+            sampleCopied: false,
+            usedPretest: false,
+            statementCopied: false,
+            isOfficialExam: false,
+            codePasted: false,
+        });
+        assert.equal(burstBackstop.triggered, true);
+        assert.equal(burstBackstop.triggerMode, 'score');
+        assert.equal(burstBackstop.riskScore, 65);
+        assert.equal(burstBackstop.canUseRateExemption, true);
+    });
 });

@@ -6082,7 +6082,7 @@ class DtojCodeVerifyTelemetryHandler extends DtojDataHandler {
     @param('pid', Types.PositiveInt)
     async post(domainId: string, pid: number) {
         const rawKind = String((this.request.body as any)?.kind || '');
-        if (rawKind === 'view' || rawKind === 'sample_copy' || rawKind === 'statement_copy') {
+        if (rawKind === 'view' || rawKind === 'sample_copy' || rawKind === 'statement_copy' || rawKind === 'code_paste') {
             await recordProblemTelemetry(domainId, this.user._id, pid, rawKind).catch(() => {});
         }
         this.response.type = 'application/json';

@@ -63,7 +63,7 @@ export const wikiGroups: WikiGroup[] = [
             {
                 id: 'anti-ai-originality-verify-design',
                 title: '防 AI 代写（截图/复制粘贴）与原创代码微验证设计方案',
-                summary: '兼容本地 Dev-C++ / PyCharm 粘贴提交流程，详解四维异常画像、60 秒禁切屏逻辑意图问答与 3 分钟冷却闭环。',
+                summary: '兼容本地 Dev-C++ / PyCharm 粘贴提交流程，详解四维异常画像、单题极速硬拦截、重点题灰区 40% 抽检、通过后 2 次普通题免检与 60 秒禁切屏微验证闭环。',
                 source: '',
                 content: loadMarkdownDoc('anti-ai-originality-verify-design.md'),
             },

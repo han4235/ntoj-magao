@@ -314,6 +314,7 @@ export interface StudyShellContext {
         | 'plan'
         | 'reports'
         | 'teacher'
+        | 'problem_audit'
         | 'roadmap'
         | 'courses'
         | 'classroom'
@@ -324,6 +325,7 @@ export interface StudyShellContext {
     isSelf: boolean;
     isTeacherViewer: boolean;
     canManageAnyStudent: boolean;
+    canEditDomain?: boolean;
     uidQuery: string;
     counts: StudyNavCounts;
     backfillInfo: {

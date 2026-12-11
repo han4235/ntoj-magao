@@ -1,0 +1,478 @@
+import {
+    chapterGespLevel,
+    chapterScratchStage,
+    gespLevelCnMap,
+    luoguDifficultyLabels,
+    pythonChapterGespLevelMap,
+    pythonGesp1TurtleChapters,
+    scratchDifficultyLabels,
+    scratchStageSpecs,
+    type GespLevelKey,
+    type ScratchStageKey,
+} from '../dtoj-training/data';
+
+export type AuditLanguage = 'cpp' | 'python' | 'scratch';
+
+export type AuditConfidence = 'high' | 'medium';
+
+export type AuditIssueType =
+    | 'missing_difficulty'
+    | 'difficulty_out_of_range'
+    | 'level_mismatch'
+    | 'objective_misplaced'
+    | 'objective_difficulty'
+    | 'language_mismatch'
+    | 'pass_rate_anomaly';
+
+export const AUDIT_RULE_VERSIONS: Record<AuditLanguage, string> = {
+    cpp: 'cpp:v1',
+    python: 'python:v1',
+    scratch: 'scratch:v1',
+};
+
+export const AUDIT_LANGUAGE_LABELS: Record<AuditLanguage, string> = {
+    cpp: 'C++ 题库',
+    python: 'Python 题库',
+    scratch: 'Scratch 题库',
+};
+
+export const AUDIT_ISSUE_LABELS: Record<AuditIssueType, string> = {
+    missing_difficulty: '缺失/越界难度',
+    difficulty_out_of_range: '难度超出章节级别区间',
+    level_mismatch: '官方真题级别与章节不匹配',
+    objective_misplaced: '理论客观卷误挂编程章',
+    objective_difficulty: '理论客观卷难度待校准',
+    language_mismatch: '跨语言章节归属异常',
+    pass_rate_anomaly: '通过率与标定难度反差较大',
+};
+
+export interface DifficultyBandRule {
+    primaryMin: number;
+    primaryMax: number;
+    allowedMin: number;
+    allowedMax: number;
+    /** 常规非真题上限（如 GESP3 级常规题 1~2，真题最高 3） */
+    regularMax?: number;
+    objectiveDefault: number;
+}
+
+export const CPP_PYTHON_GESP_RULES: Record<GespLevelKey, DifficultyBandRule> = {
+    '1': { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 1, objectiveDefault: 1 },
+    '2': { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 2, objectiveDefault: 1 },
+    '3': { primaryMin: 1, primaryMax: 2, allowedMin: 1, allowedMax: 3, regularMax: 2, objectiveDefault: 1 },
+    '4': { primaryMin: 2, primaryMax: 2, allowedMin: 1, allowedMax: 3, objectiveDefault: 2 },
+    '5': { primaryMin: 2, primaryMax: 3, allowedMin: 1, allowedMax: 4, objectiveDefault: 2 },
+    '6': { primaryMin: 3, primaryMax: 3, allowedMin: 2, allowedMax: 4, objectiveDefault: 2 },
+    '7': { primaryMin: 3, primaryMax: 4, allowedMin: 2, allowedMax: 5, objectiveDefault: 2 },
+    '8': { primaryMin: 4, primaryMax: 4, allowedMin: 3, allowedMax: 5, objectiveDefault: 2 },
+    adv: { primaryMin: 4, primaryMax: 6, allowedMin: 3, allowedMax: 7, objectiveDefault: 2 },
+};
+
+export const SCRATCH_STAGE_RULES: Record<ScratchStageKey, DifficultyBandRule> = {
+    '1': { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 2, objectiveDefault: 1 },
+    '2': { primaryMin: 2, primaryMax: 2, allowedMin: 1, allowedMax: 3, objectiveDefault: 1 },
+    '3': { primaryMin: 3, primaryMax: 3, allowedMin: 2, allowedMax: 4, objectiveDefault: 2 },
+    '4': { primaryMin: 4, primaryMax: 4, allowedMin: 3, allowedMax: 5, objectiveDefault: 2 },
+};
+
+const CPP_ONLY_CHAPTERS = new Set([
+    '指针与引用',
+    'STL容器',
+    '格式化输入输出',
+    '结构体',
+    '结构体排序',
+    '面向对象与类',
+]);
+
+const PYTHON_ONLY_CHAPTERS = new Set([
+    ...Object.keys(pythonChapterGespLevelMap),
+    ...pythonGesp1TurtleChapters,
+]);
+
+const PYTHON_TURTLE_SET = new Set<string>(pythonGesp1TurtleChapters);
+
+const GESP_CN_TO_NUM: Record<string, string> = {
+    一: '1',
+    二: '2',
+    三: '3',
+    四: '4',
+    五: '5',
+    六: '6',
+    七: '7',
+    八: '8',
+};
+
+export function maxDifficultyScale(language: AuditLanguage): number {
+    return language === 'scratch' ? scratchDifficultyLabels.length : luoguDifficultyLabels.length;
+}
+
+export function formatAuditDifficulty(difficulty: number | null | undefined, language: AuditLanguage): string {
+    const n = Number(difficulty);
+    if (!Number.isInteger(n) || n < 1) return '未定级';
+    if (language === 'scratch') {
+        if (n > scratchDifficultyLabels.length) return `异常(${n})`;
+        return `${n} · ${scratchDifficultyLabels[n - 1]}`;
+    }
+    if (n > luoguDifficultyLabels.length) return `异常(${n})`;
+    return `${n} · ${luoguDifficultyLabels[n - 1]}`;
+}
+
+export function stripChapterPrefix(title: string): string {
+    return String(title || '')
+        .trim()
+        .replace(/^第[^章]+章\s*/, '')
+        .replace(/^\d+[.、\s]+/, '')
+        .trim();
+}
+
+export function isTheoryCourseTitle(courseTitle: string, chapterTitle = ''): boolean {
+    const combined = `${courseTitle || ''} ${chapterTitle || ''}`;
+    return /理论|初赛|笔试|客观|选择题|判断题/.test(combined);
+}
+
+export function isObjectiveProblemDoc(pdoc: { config?: unknown } | null | undefined): boolean {
+    const cfg = pdoc?.config as Record<string, unknown> | undefined;
+    return String(cfg?.type || '').trim().toLowerCase() === 'objective';
+}
+
+export function detectOfficialGespAnchor(pdoc: {
+    pid?: string;
+    title?: string;
+    tag?: unknown[];
+}): { isOfficial: boolean; level: string } {
+    const tags = Array.isArray(pdoc?.tag) ? pdoc.tag.map((t) => String(t || '').trim()) : [];
+    const pidStr = String(pdoc?.pid || '').trim().toUpperCase();
+    const titleStr = String(pdoc?.title || '').trim();
+
+    const hasOfficialTag = tags.includes('官方真题');
+    const prefixMatch = pidStr.match(/^G(?:PY|SC)?([1-8])T\d+/i) || pidStr.match(/^GESP([1-8])/i);
+
+    let level = '';
+    if (prefixMatch?.[1]) {
+        level = prefixMatch[1];
+    }
+
+    if (!level) {
+        for (const t of tags) {
+            const cnMatch = t.match(/^GESP\s*([一二三四五六七八])级$/i);
+            if (cnMatch?.[1] && GESP_CN_TO_NUM[cnMatch[1]]) {
+                level = GESP_CN_TO_NUM[cnMatch[1]];
+                break;
+            }
+            const numMatch = t.match(/^GESP\s*([1-8])级$/i);
+            if (numMatch?.[1]) {
+                level = numMatch[1];
+                break;
+            }
+        }
+    }
+
+    if (!level && hasOfficialTag) {
+        const titleCn = titleStr.match(/GESP(?:\s*(?:C\+\+|Python|Scratch))?\s*([一二三四五六七八])级/i);
+        if (titleCn?.[1] && GESP_CN_TO_NUM[titleCn[1]]) {
+            level = GESP_CN_TO_NUM[titleCn[1]];
+        } else {
+            const titleNum = titleStr.match(/GESP(?:\s*(?:C\+\+|Python|Scratch))?\s*([1-8])级/i);
+            if (titleNum?.[1]) level = titleNum[1];
+        }
+    }
+
+    const isOfficial = Boolean(hasOfficialTag || prefixMatch);
+    return { isOfficial, level };
+}
+
+export interface AuditProblemInput {
+    docId: number;
+    pid?: string;
+    title?: string;
+    difficulty?: number;
+    tag?: string[];
+    config?: Record<string, unknown>;
+    nSubmit?: number;
+    nAccept?: number;
+}
+
+export interface AuditChapterContext {
+    language: AuditLanguage;
+    trainingId: string;
+    trainingTitle: string;
+    nodeId: number;
+    chapterTitle: string;
+    /** 课程标题推断的级别兜底（例如课程本身叫「GESP二级理论专项」） */
+    courseLevelFallback?: string;
+}
+
+export interface AuditFinding {
+    issueType: AuditIssueType;
+    confidence: AuditConfidence;
+    autoApplySafe: boolean;
+    reason: string;
+    currentDifficulty: number | null;
+    suggestedDifficulty: number | null;
+    chapterLevelLabel: string;
+}
+
+export function resolveChapterLevel(ctx: AuditChapterContext): {
+    levelKey: string;
+    levelLabel: string;
+    rule: DifficultyBandRule | null;
+    isTurtle: boolean;
+} {
+    const cleanTitle = stripChapterPrefix(ctx.chapterTitle);
+    if (ctx.language === 'scratch') {
+        const st = chapterScratchStage(cleanTitle) || (
+            ctx.courseLevelFallback && ['1', '2', '3', '4'].includes(ctx.courseLevelFallback)
+                ? (ctx.courseLevelFallback as ScratchStageKey)
+                : ''
+        );
+        if (!st) {
+            return { levelKey: '', levelLabel: '未映射阶段', rule: null, isTurtle: false };
+        }
+        const spec = scratchStageSpecs[st];
+        return {
+            levelKey: st,
+            levelLabel: `第${st}阶段·${spec.shortTitle}`,
+            rule: SCRATCH_STAGE_RULES[st],
+            isTurtle: false,
+        };
+    }
+
+    const isTurtle = ctx.language === 'python' && PYTHON_TURTLE_SET.has(cleanTitle);
+    const lv = (chapterGespLevel(cleanTitle) || (isTurtle ? '1' : '') || (
+        ctx.courseLevelFallback && Object.hasOwn(CPP_PYTHON_GESP_RULES, ctx.courseLevelFallback)
+            ? (ctx.courseLevelFallback as GespLevelKey)
+            : ''
+    )) as GespLevelKey | '';
+
+    if (!lv) {
+        return { levelKey: '', levelLabel: '未映射级别', rule: null, isTurtle };
+    }
+
+    const baseRule = CPP_PYTHON_GESP_RULES[lv];
+    const effectiveRule: DifficultyBandRule = isTurtle
+        ? { ...baseRule, allowedMax: 2 }
+        : baseRule;
+
+    const label = lv === 'adv' ? '竞赛进阶' : `GESP${gespLevelCnMap[lv] || lv}级`;
+    return {
+        levelKey: lv,
+        levelLabel: isTurtle ? `${label}·海龟绘图` : label,
+        rule: effectiveRule,
+        isTurtle,
+    };
+}
+
+/**
+ * 确定性规则体检单道「课程章节内的题目」（纯函数，便于单元测试与扫描引擎复用）
+ */
+export function auditCourseChapterProblem(
+    pdoc: AuditProblemInput,
+    ctx: AuditChapterContext,
+): AuditFinding[] {
+    const findings: AuditFinding[] = [];
+    const maxScale = maxDifficultyScale(ctx.language);
+    const rawDiff = Number(pdoc.difficulty);
+    const hasValidDiff = Number.isInteger(rawDiff) && rawDiff >= 1 && rawDiff <= maxScale;
+    const currentDifficulty = Number.isInteger(rawDiff) && rawDiff > 0 ? rawDiff : null;
+
+    const cleanChapter = stripChapterPrefix(ctx.chapterTitle);
+    const chapterInfo = resolveChapterLevel(ctx);
+    const isTheoryCourse = isTheoryCourseTitle(ctx.trainingTitle, ctx.chapterTitle);
+    const isObjective = isObjectiveProblemDoc(pdoc);
+    const official = detectOfficialGespAnchor(pdoc);
+
+    // 1. 跨语言章节归属检查
+    if (ctx.language === 'python' && CPP_ONLY_CHAPTERS.has(cleanChapter)) {
+        findings.push({
+            issueType: 'language_mismatch',
+            confidence: 'high',
+            autoApplySafe: false,
+            reason: `Python 课程中出现了 C++ 专属章节「${cleanChapter}」，请核对是否误归语言轨。`,
+            currentDifficulty,
+            suggestedDifficulty: null,
+            chapterLevelLabel: chapterInfo.levelLabel,
+        });
+    } else if (ctx.language === 'cpp' && PYTHON_ONLY_CHAPTERS.has(cleanChapter)) {
+        findings.push({
+            issueType: 'language_mismatch',
+            confidence: 'high',
+            autoApplySafe: false,
+            reason: `C++ 课程中出现了 Python 专属章节「${cleanChapter}」，请核对是否误归语言轨。`,
+            currentDifficulty,
+            suggestedDifficulty: null,
+            chapterLevelLabel: chapterInfo.levelLabel,
+        });
+    }
+
+    // 2. 理论客观卷检查
+    if (isObjective) {
+        if (!isTheoryCourse) {
+            findings.push({
+                issueType: 'objective_misplaced',
+                confidence: 'high',
+                autoApplySafe: false,
+                reason: `该题为理论客观卷（objective），但挂在编程训练章节「${ctx.chapterTitle}」下，建议移至对应理论专项课程。`,
+                currentDifficulty,
+                suggestedDifficulty: null,
+                chapterLevelLabel: chapterInfo.levelLabel,
+            });
+        }
+        const expectedObjDiff = chapterInfo.rule?.objectiveDefault ?? 1;
+        if (!hasValidDiff || rawDiff > Math.max(2, expectedObjDiff)) {
+            findings.push({
+                issueType: 'objective_difficulty',
+                confidence: 'high',
+                autoApplySafe: true,
+                reason: `理论客观卷当前难度为「${formatAuditDifficulty(currentDifficulty, ctx.language)}」，按 ${chapterInfo.levelLabel} 规则建议标定为「${formatAuditDifficulty(expectedObjDiff, ctx.language)}」。`,
+                currentDifficulty,
+                suggestedDifficulty: expectedObjDiff,
+                chapterLevelLabel: chapterInfo.levelLabel,
+            });
+        }
+        return findings;
+    }
+
+    // 3. 官方 GESP 真题跨级硬锚点检查
+    if (
+        official.isOfficial
+        && official.level
+        && chapterInfo.levelKey
+        && chapterInfo.levelKey !== 'adv'
+        && official.level !== chapterInfo.levelKey
+    ) {
+        findings.push({
+            issueType: 'level_mismatch',
+            confidence: 'high',
+            autoApplySafe: false,
+            reason: `官方真题标记为 GESP ${official.level}级，但当前位于「${chapterInfo.levelLabel} · ${ctx.chapterTitle}」，请人工核对章节归属（不自动跨级迁移）。`,
+            currentDifficulty,
+            suggestedDifficulty: null,
+            chapterLevelLabel: chapterInfo.levelLabel,
+        });
+    }
+
+    // 4. 缺失/非法难度检查
+    if (!hasValidDiff) {
+        const suggested = chapterInfo.rule
+            ? (rawDiff > maxScale ? chapterInfo.rule.allowedMax : chapterInfo.rule.primaryMin)
+            : 1;
+        const clamped = Math.max(1, Math.min(maxScale, suggested));
+        const reason = currentDifficulty === null
+            ? `题目未设置有效难度，结合所在「${chapterInfo.levelLabel}」章节建议标定为「${formatAuditDifficulty(clamped, ctx.language)}」。`
+            : `题目难度值 ${rawDiff} 超出${ctx.language === 'scratch' ? ' Scratch 5 级（1~5）' : ' 7 级（1~7）'}上限，建议修正为「${formatAuditDifficulty(clamped, ctx.language)}」。`;
+        findings.push({
+            issueType: 'missing_difficulty',
+            confidence: 'high',
+            autoApplySafe: true,
+            reason,
+            currentDifficulty,
+            suggestedDifficulty: clamped,
+            chapterLevelLabel: chapterInfo.levelLabel,
+        });
+        return findings;
+    }
+
+    // 5. 难度超出所在章节允许区间检查
+    if (chapterInfo.rule) {
+        const effectiveMax = (!official.isOfficial && chapterInfo.rule.regularMax)
+            ? chapterInfo.rule.regularMax
+            : chapterInfo.rule.allowedMax;
+        if (rawDiff < chapterInfo.rule.allowedMin || rawDiff > effectiveMax) {
+            const suggested = rawDiff < chapterInfo.rule.allowedMin
+                ? chapterInfo.rule.allowedMin
+                : effectiveMax;
+            const boundDesc = `${formatAuditDifficulty(chapterInfo.rule.allowedMin, ctx.language)} ~ ${formatAuditDifficulty(effectiveMax, ctx.language)}`;
+            findings.push({
+                issueType: 'difficulty_out_of_range',
+                confidence: 'high',
+                autoApplySafe: true,
+                reason: `当前难度「${formatAuditDifficulty(rawDiff, ctx.language)}」超出「${chapterInfo.levelLabel}」允许区间（${boundDesc}），建议调整为「${formatAuditDifficulty(suggested, ctx.language)}」。`,
+                currentDifficulty,
+                suggestedDifficulty: suggested,
+                chapterLevelLabel: chapterInfo.levelLabel,
+            });
+        }
+    }
+
+    // 6. 通过率反差异常预警（中等置信度，仅提示人工复核，不自动应用）
+    const nSubmit = Number(pdoc.nSubmit || 0);
+    const nAccept = Number(pdoc.nAccept || 0);
+    if (nSubmit >= 20) {
+        const passRate = nAccept / nSubmit;
+        const pct = Math.round(passRate * 100);
+        if (rawDiff === 1 && passRate < 0.15) {
+            findings.push({
+                issueType: 'pass_rate_anomaly',
+                confidence: 'medium',
+                autoApplySafe: false,
+                reason: `当前标定为「${formatAuditDifficulty(rawDiff, ctx.language)}」，但历史通过率仅 ${pct}%（${nAccept}/${nSubmit}），疑似难度偏低或测试数据存在卡点，建议人工复核。`,
+                currentDifficulty,
+                suggestedDifficulty: Math.min(maxScale, rawDiff + 1),
+                chapterLevelLabel: chapterInfo.levelLabel,
+            });
+        } else if (rawDiff >= 4 && passRate > 0.85) {
+            findings.push({
+                issueType: 'pass_rate_anomaly',
+                confidence: 'medium',
+                autoApplySafe: false,
+                reason: `当前标定为「${formatAuditDifficulty(rawDiff, ctx.language)}」，但历史通过率高达 ${pct}%（${nAccept}/${nSubmit}），疑似难度偏高，建议人工复核。`,
+                currentDifficulty,
+                suggestedDifficulty: Math.max(1, rawDiff - 1),
+                chapterLevelLabel: chapterInfo.levelLabel,
+            });
+        }
+    }
+
+    return findings;
+}
+
+export interface SortableProblemMeta {
+    difficulty?: number;
+    nSubmit?: number;
+    nAccept?: number;
+}
+
+/**
+ * 将章节题目按难度由易到难排序（纯函数）：
+ * - 主排序键：有效难度（1..maxScale）升序，缺失/非法难度排在末尾（9999）
+ * - 次排序键：默认保持原章节顺序（稳定排序）；开启 byPassRate 时，同难度内提交数 >= 10 的题按通过率降序排在前面，不足 10 次提交的保持原相对顺序
+ */
+export function sortChapterPidsByDifficulty(
+    pids: number[],
+    pdocMap: Map<number, SortableProblemMeta>,
+    options: { language: AuditLanguage; byPassRate?: boolean },
+): { sortedPids: number[]; changed: boolean } {
+    const cleanPids = Array.isArray(pids) ? pids.map(Number).filter((n) => Number.isSafeInteger(n) && n > 0) : [];
+    if (cleanPids.length <= 1) {
+        return { sortedPids: [...cleanPids], changed: false };
+    }
+
+    const maxScale = maxDifficultyScale(options.language);
+    const byPassRate = Boolean(options.byPassRate);
+
+    const indexed = cleanPids.map((pid, idx) => {
+        const meta = pdocMap.get(pid);
+        const rawDiff = Number(meta?.difficulty);
+        const diffKey = Number.isInteger(rawDiff) && rawDiff >= 1 && rawDiff <= maxScale ? rawDiff : 9999;
+        const nSubmit = Number(meta?.nSubmit || 0);
+        const nAccept = Number(meta?.nAccept || 0);
+        const hasPassRate = byPassRate && nSubmit >= 10;
+        const passRate = hasPassRate ? nAccept / nSubmit : -1;
+        return { pid, idx, diffKey, hasPassRate, passRate };
+    });
+
+    indexed.sort((a, b) => {
+        if (a.diffKey !== b.diffKey) return a.diffKey - b.diffKey;
+        if (byPassRate) {
+            if (a.hasPassRate !== b.hasPassRate) return a.hasPassRate ? -1 : 1;
+            if (a.hasPassRate && b.hasPassRate && a.passRate !== b.passRate) {
+                return b.passRate - a.passRate;
+            }
+        }
+        return a.idx - b.idx;
+    });
+
+    const sortedPids = indexed.map((item) => item.pid);
+    const changed = sortedPids.some((pid, i) => pid !== cleanPids[i]);
+    return { sortedPids, changed };
+}

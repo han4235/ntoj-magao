@@ -1,0 +1,480 @@
+{% extends "partials/study_shell.html" %}
+{% block study_content %}
+<style>
+  .audit-hero {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .audit-lang-tabs {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  a.audit-lang-tab,
+  a.audit-lang-tab:visited {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--study-border);
+    background: #ffffff;
+    color: var(--study-ink) !important;
+    font-size: 13.5px;
+    font-weight: 700;
+    text-decoration: none;
+    transition: all 0.14s ease;
+  }
+  a.audit-lang-tab:hover {
+    border-color: var(--study-accent);
+    background: var(--study-accent-soft);
+    color: var(--study-accent-deep) !important;
+  }
+  a.audit-lang-tab.is-active,
+  a.audit-lang-tab.is-active:visited {
+    background: var(--study-accent);
+    border-color: var(--study-accent);
+    color: #ffffff !important;
+    box-shadow: 0 2px 6px rgba(47, 93, 130, 0.22);
+  }
+  .audit-lang-tab__ver {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.08);
+    color: inherit;
+  }
+  a.audit-lang-tab.is-active .audit-lang-tab__ver {
+    background: rgba(255, 255, 255, 0.22);
+  }
+
+  .audit-actions-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .audit-action-card {
+    background: #fbfcfd;
+    border: 1px solid var(--study-border);
+    border-radius: 11px;
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .audit-action-card__title {
+    margin: 0;
+    font-size: 14.5px;
+    font-weight: 700;
+    color: var(--study-ink);
+  }
+  .audit-action-card__desc {
+    margin: 4px 0 0;
+    font-size: 12.5px;
+    color: var(--study-muted);
+    line-height: 1.5;
+  }
+  .audit-action-card__foot {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding-top: 6px;
+  }
+
+  .audit-progress-card {
+    background: linear-gradient(135deg, #eef6ff 0%, #f8fbff 100%);
+    border: 1px solid #bfdbfe;
+    border-radius: 12px;
+    padding: 14px 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .audit-progress-bar {
+    height: 10px;
+    border-radius: 999px;
+    background: #dbeafe;
+    overflow: hidden;
+  }
+  .audit-progress-bar__fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #2563eb, #3b82f6);
+    transition: width 0.3s ease;
+  }
+  .audit-diff-change {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .audit-diff-old {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: #f1f5f9;
+    color: var(--study-muted);
+  }
+  .audit-diff-new {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--st-mastered-bg);
+    color: var(--st-mastered-fg);
+    border: 1px solid var(--st-mastered-bd);
+  }
+  .audit-diff-manual {
+    padding: 2px 7px;
+    border-radius: 6px;
+    background: var(--st-consolidating-bg);
+    color: var(--st-consolidating-fg);
+    border: 1px solid var(--st-consolidating-bd);
+  }
+  .audit-batch-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 10px 14px;
+    border-radius: 9px;
+    border: 1px solid #e6edf3;
+    background: #fbfcfd;
+  }
+  .audit-batch-row.is-rolled-back {
+    opacity: 0.68;
+  }
+
+  @media (max-width: 960px) {
+    .audit-actions-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>
+
+<div class="study-page-header">
+  <div>
+    <h1 class="study-page-header__title">题库体检与章节自动排序</h1>
+    <p class="study-page-header__sub">按语言隔离执行 GESP / Scratch 级别难度核查、官方真题硬锚点校验、章节由易到难一键重排与安全回滚。</p>
+  </div>
+  <div class="study-page-header__actions">
+    <span class="study-badge study-badge--accent">当前规则版本：{{ dashboard.ruleVersion }}</span>
+  </div>
+</div>
+
+<section class="study-card audit-hero">
+  <div class="audit-lang-tabs" role="tablist" aria-label="题库语言切换">
+    {% for tab in languageTabs %}
+    <a class="audit-lang-tab{% if tab.key == dashboard.language %} is-active{% endif %}" href="{{ url('dtoj_study_problem_audit') }}?lang={{ tab.key }}">
+      <span>{{ tab.label }}</span>
+      <span class="audit-lang-tab__ver">{{ tab.ruleVersion }}</span>
+    </a>
+    {% endfor %}
+  </div>
+
+  <div class="audit-actions-grid">
+    <div class="audit-action-card">
+      <div>
+        <h3 class="audit-action-card__title">新题增量扫描</h3>
+        <p class="audit-action-card__desc">仅扫描从未体检过、规则版本落后或最近编辑过的「{{ dashboard.languageLabel }}」公开题目，自动跳过已人工锁定题目，适合日常录题后快速体检。</p>
+      </div>
+      <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_scan') }}">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <input type="hidden" name="mode" value="incremental">
+        <button type="submit" class="study-btn study-btn--primary" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>
+          启动新题增量扫描
+        </button>
+      </form>
+    </div>
+
+    <div class="audit-action-card">
+      <div>
+        <h3 class="audit-action-card__title">规则更新全量扫描</h3>
+        <p class="audit-action-card__desc">按最新规则（{{ dashboard.ruleVersion }}）重新体检「{{ dashboard.languageLabel }}」全部课程章节中的题目并刷新待审核清单，不直接覆盖原题。</p>
+      </div>
+      <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_scan') }}">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <input type="hidden" name="mode" value="full">
+        <label class="study-check">
+          <input type="checkbox" name="includeLocked" value="1">
+          <span>包含已人工锁定题目</span>
+        </label>
+        <button type="submit" class="study-btn study-btn--accent-soft" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>
+          启动全题库扫描
+        </button>
+      </form>
+    </div>
+
+    <div class="audit-action-card">
+      <div>
+        <h3 class="audit-action-card__title">章节题目由易到难一键重排</h3>
+        <p class="audit-action-card__desc">将「{{ dashboard.languageLabel }}」全部非课时、非排序锁定章节按难度升序重排（未定级置底），写入回滚快照随时可撤销。</p>
+      </div>
+      <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_sort') }}">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <label class="study-check">
+          <input type="checkbox" name="byPassRate" value="1">
+          <span>同难度按通过率降序（提交≥10）</span>
+        </label>
+        <button type="submit" class="study-btn study-btn--success">
+          一键重排当前语言章节
+        </button>
+      </form>
+    </div>
+  </div>
+</section>
+
+{% if dashboard.latestJob %}
+<section class="audit-progress-card" id="audit-job-panel"
+  data-job-id="{{ dashboard.latestJob.id }}"
+  data-job-status="{{ dashboard.latestJob.status }}"
+  data-status-url="{{ url('dtoj_study_problem_audit_status') }}?jobId={{ dashboard.latestJob.id }}&lang={{ dashboard.language }}">
+  <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <strong>最近一次任务：{{ dashboard.latestJob.modeLabel }}</strong>
+      {% if dashboard.latestJob.status == 'running' %}
+      <span class="study-badge study-badge--generating" id="audit-job-badge">后台扫描中…</span>
+      {% elif dashboard.latestJob.status == 'completed' %}
+      <span class="study-badge study-badge--mastered" id="audit-job-badge">已完成</span>
+      {% else %}
+      <span class="study-badge study-badge--unmastered" id="audit-job-badge">扫描失败</span>
+      {% endif %}
+      <span class="study-card__sub">操作人：{{ dashboard.latestJob.triggeredByName or '管理员' }} · 开始于 {{ dashboard.latestJob.startedAtText }}{% if dashboard.latestJob.finishedAtText %} · 结束于 {{ dashboard.latestJob.finishedAtText }}{% endif %}</span>
+    </div>
+    <span class="study-card__sub" id="audit-job-counts">
+      已体检 {{ dashboard.latestJob.scannedCount }} / {{ dashboard.latestJob.totalCount }} 条（跳过锁定 {{ dashboard.latestJob.skippedLockedCount }}，跳过最新 {{ dashboard.latestJob.skippedUpToDateCount }}）· 发现问题 {{ dashboard.latestJob.issueCount }} 条
+    </span>
+  </div>
+  {% if dashboard.latestJob.status == 'running' %}
+  <div class="audit-progress-bar">
+    <div class="audit-progress-bar__fill" id="audit-job-fill" style="width: 15%;"></div>
+  </div>
+  {% endif %}
+  {% if dashboard.latestJob.errorMessage %}
+  <div class="study-flash study-flash--err">{{ dashboard.latestJob.errorMessage }}</div>
+  {% endif %}
+</section>
+{% endif %}
+
+<section class="study-kpi-grid">
+  <div class="study-kpi study-kpi--unmastered">
+    <span class="study-kpi__label">待审核建议总数</span>
+    <span class="study-kpi__value">{{ dashboard.stats.totalPending }}</span>
+    <span class="study-kpi__foot">当前语言：{{ dashboard.languageLabel }}</span>
+  </div>
+  <div class="study-kpi study-kpi--pending">
+    <span class="study-kpi__label">高置信度问题</span>
+    <span class="study-kpi__value">{{ dashboard.stats.highPending }}</span>
+    <span class="study-kpi__foot">其中可一键自动修正 {{ dashboard.stats.autoSafePending }} 条</span>
+  </div>
+  <div class="study-kpi study-kpi--mastered">
+    <span class="study-kpi__label">全局人工锁定题数</span>
+    <span class="study-kpi__value">{{ dashboard.stats.lockedCount }}</span>
+    <span class="study-kpi__foot">常规扫描自动跳过，保护教研人工判定</span>
+  </div>
+  <div class="study-kpi study-kpi--rate">
+    <span class="study-kpi__label">近期可回滚批次</span>
+    <span class="study-kpi__value">{{ dashboard.batches.length }}</span>
+    <span class="study-kpi__foot">支持一键恢复原难度与原章节顺序</span>
+  </div>
+</section>
+
+<section class="study-card">
+  <div class="study-card__head">
+    <div>
+      <h2 class="study-card__title">待审核调整清单（{{ dashboard.languageLabel }}）</h2>
+      <span class="study-card__sub">应用难度修正后将自动触发受影响章节的由易到难排序，并生成可回滚快照。</span>
+    </div>
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+      <form method="get" action="{{ url('dtoj_study_problem_audit') }}" class="study-inline-form">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <select name="confidence" class="study-select study-select--compact" onchange="this.form.submit()">
+          <option value="">全部置信度</option>
+          <option value="high" {% if dashboard.filters.confidence == 'high' %}selected{% endif %}>仅高置信度</option>
+          <option value="medium" {% if dashboard.filters.confidence == 'medium' %}selected{% endif %}>仅中置信度</option>
+        </select>
+        <select name="issueType" class="study-select study-select--compact" onchange="this.form.submit()">
+          <option value="">全部问题类型</option>
+          {% for opt in dashboard.issueTypeOptions %}
+          <option value="{{ opt.value }}" {% if dashboard.filters.issueType == opt.value %}selected{% endif %}>{{ opt.label }}</option>
+          {% endfor %}
+        </select>
+      </form>
+      {% if dashboard.stats.autoSafePending > 0 %}
+      <form method="post" action="{{ url('dtoj_study_problem_audit_apply') }}" class="study-inline-form" onsubmit="return confirm('确认一键应用全部 {{ dashboard.stats.autoSafePending }} 条高置信度难度修正并自动重排受影响章节？所有变更均支持一键回滚。');">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <input type="hidden" name="applyAllHighSafe" value="1">
+        <button type="submit" class="study-btn study-btn--primary study-btn--sm">一键应用全部高置信度（{{ dashboard.stats.autoSafePending }}）</button>
+      </form>
+      {% endif %}
+    </div>
+  </div>
+
+  {% if dashboard.suggestions.length > 0 %}
+  <form id="audit-batch-form" method="post" action="{{ url('dtoj_study_problem_audit_apply') }}">
+    <input type="hidden" name="lang" value="{{ dashboard.language }}">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <label class="study-check">
+          <input type="checkbox" id="audit-select-all">
+          <span>全选当前页</span>
+        </label>
+        <button type="submit" class="study-btn study-btn--primary study-btn--sm">应用勾选的难度修正</button>
+        <button type="submit" class="study-btn study-btn--danger study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_reject') }}" name="manualLock" value="1">驳回并人工锁定</button>
+        <button type="submit" class="study-btn study-btn--sm" formaction="{{ url('dtoj_study_problem_audit_reject') }}" name="manualLock" value="0">仅驳回（不锁定）</button>
+      </div>
+      <span class="study-card__sub">展示前 {{ dashboard.suggestions.length }} 条待处理建议</span>
+    </div>
+
+    <div class="dtoj-table-scroll">
+      <table class="study-table study-table--compact">
+        <thead>
+          <tr>
+            <th style="width:34px;">选</th>
+            <th>题目</th>
+            <th>所属课程与章节</th>
+            <th>问题类型 / 置信度</th>
+            <th>原难度 → 建议难度</th>
+            <th>诊断理由</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in dashboard.suggestions %}
+          <tr>
+            <td>
+              <input type="checkbox" class="audit-row-check" name="ids" value="{{ item.id }}">
+            </td>
+            <td>
+              <div>
+                <a class="study-title-link" href="{{ item.problemUrl }}" target="_blank" rel="noopener">{{ item.pidSlug }}</a>
+              </div>
+              <div class="study-card__sub" style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="{{ item.problemTitle }}">{{ item.problemTitle }}</div>
+            </td>
+            <td>
+              <div>
+                <a class="study-link" href="{{ item.trainingUrl }}" target="_blank" rel="noopener">{{ item.trainingTitle }}</a>
+              </div>
+              <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-top:2px;">
+                <span class="study-chip">{{ item.chapterTitle }}</span>
+                <span class="study-chip study-chip--gesp">{{ item.chapterLevelLabel }}</span>
+              </div>
+            </td>
+            <td>
+              <div style="display:flex;flex-direction:column;gap:4px;align-items:flex-start;">
+                <span class="study-badge {% if item.confidence == 'high' %}study-badge--unmastered{% else %}study-badge--consolidating{% endif %}">{{ item.issueLabel }}</span>
+                <span class="study-card__sub">{{ item.confidenceLabel }}{% if item.autoApplySafe %} · 可自动应用{% else %} · 需人工核对{% endif %}</span>
+              </div>
+            </td>
+            <td>
+              <div class="audit-diff-change">
+                <span class="audit-diff-old">{{ item.currentDifficultyText }}</span>
+                <span>→</span>
+                {% if item.hasDifficultyFix %}
+                <span class="audit-diff-new">{{ item.suggestedDifficultyText }}</span>
+                {% else %}
+                <span class="audit-diff-manual">{{ item.suggestedDifficultyText }}</span>
+                {% endif %}
+              </div>
+            </td>
+            <td style="max-width:340px;font-size:12.5px;color:var(--study-muted);line-height:1.5;">
+              {{ item.reason }}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+  {% else %}
+  <div class="study-empty study-empty--compact">
+    <p class="study-empty__title">当前语言暂无待审核问题</p>
+    <p class="study-empty__desc">点击上方「新题增量扫描」或「规则更新全量扫描」开始体检。</p>
+  </div>
+  {% endif %}
+</section>
+
+<section class="study-card">
+  <div class="study-card__head">
+    <div>
+      <h2 class="study-card__title">最近应用与重排记录（支持一键回滚）</h2>
+      <span class="study-card__sub">回滚操作将把该批次修改的题目难度与章节题目顺序完整恢复至变更前状态。</span>
+    </div>
+  </div>
+  {% if dashboard.batches.length > 0 %}
+  <div style="display:flex;flex-direction:column;gap:10px;">
+    {% for b in dashboard.batches %}
+    <div class="audit-batch-row{% if b.rolledBack %} is-rolled-back{% endif %}">
+      <div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <span class="study-badge {% if b.kind == 'sort_chapters' %}study-badge--accent{% else %}study-badge--pending-review{% endif %}">{{ b.kindLabel }}</span>
+          <strong>{{ b.summary }}</strong>
+          {% if b.rolledBack %}
+          <span class="study-badge study-badge--neutral">已回滚</span>
+          {% endif %}
+        </div>
+        <div class="study-card__sub" style="margin-top:4px;">
+          执行人：{{ b.appliedByName or '管理员' }} · {{ b.appliedAtText }}
+          {% if b.rolledBack %} · 已由 {{ b.rolledBackByName or '管理员' }} 于 {{ b.rolledBackAtText }} 回滚{% endif %}
+        </div>
+      </div>
+      {% if not b.rolledBack %}
+      <form method="post" action="{{ url('dtoj_study_problem_audit_rollback') }}" class="study-inline-form" onsubmit="return confirm('确认回滚该批次？将恢复原题目难度及受影响章节的题目顺序。');">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <input type="hidden" name="batchId" value="{{ b.id }}">
+        <button type="submit" class="study-btn study-btn--danger study-btn--sm">一键回滚</button>
+      </form>
+      {% endif %}
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="study-empty study-empty--compact">
+    <p class="study-empty__desc">暂无应用或排序批次记录。</p>
+  </div>
+  {% endif %}
+</section>
+{% endblock %}
+
+{% block study_scripts %}
+<script>
+  (function () {
+    var selectAll = document.getElementById('audit-select-all');
+    if (selectAll) {
+      selectAll.addEventListener('change', function () {
+        var checks = document.querySelectorAll('.audit-row-check');
+        checks.forEach(function (cb) { cb.checked = selectAll.checked; });
+      });
+    }
+
+    var panel = document.getElementById('audit-job-panel');
+    if (panel && panel.getAttribute('data-job-status') === 'running') {
+      var statusUrl = panel.getAttribute('data-status-url');
+      var fill = document.getElementById('audit-job-fill');
+      var counts = document.getElementById('audit-job-counts');
+      var badge = document.getElementById('audit-job-badge');
+      var timer = setInterval(function () {
+        fetch(statusUrl, { credentials: 'same-origin' })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data || !data.job) return;
+            var job = data.job;
+            if (fill) fill.style.width = Math.max(8, job.pct || 0) + '%';
+            if (counts) {
+              counts.textContent = '已体检 ' + job.scannedCount + ' / ' + job.totalCount + ' 条（跳过锁定 ' + job.skippedLockedCount + '，跳过最新 ' + job.skippedUpToDateCount + '）· 发现问题 ' + job.issueCount + ' 条';
+            }
+            if (job.status !== 'running') {
+              clearInterval(timer);
+              if (badge) badge.textContent = job.status === 'completed' ? '已完成，正在刷新…' : '扫描失败';
+              setTimeout(function () { window.location.reload(); }, 500);
+            }
+          })
+          .catch(function () {});
+      }, 1500);
+    }
+  })();
+</script>
+{% endblock %}

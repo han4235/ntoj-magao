@@ -4224,9 +4224,10 @@
               {% endif %}
             </a>
 
-            {% if shell.canManageAnyStudent %}
+            {% if shell.canManageAnyStudent or shell.canEditDomain %}
             <div class="study-nav__divider" aria-hidden="true"></div>
             <p class="study-nav__group-title">教师工作台</p>
+            {% if shell.canManageAnyStudent %}
             <a class="study-nav__item{% if shell.activeSection == 'teacher' %} is-active{% endif %}" href="{{ url('dtoj_study_teacher') }}" title="班级验收与学情">
               <span class="study-nav__label">
                 <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -4241,6 +4242,18 @@
               <span class="study-nav__pill study-nav__pill--pending" title="待验收掌握错题">{{ shell.counts.teacherPending }}</span>
               {% endif %}
             </a>
+            {% endif %}
+            {% if shell.canEditDomain %}
+            <a class="study-nav__item{% if shell.activeSection == 'problem_audit' %} is-active{% endif %}" href="{{ url('dtoj_study_problem_audit') }}" title="题库体检与章节排序">
+              <span class="study-nav__label">
+                <svg class="study-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path>
+                  <path d="m9 12 2 2 4-4"></path>
+                </svg>
+                <span class="study-nav__text">题库体检</span>
+              </span>
+            </a>
+            {% endif %}
             {% endif %}
           </nav>
         </aside>

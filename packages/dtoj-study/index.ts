@@ -6,6 +6,7 @@ import {
     NotFoundError,
     ObjectId,
     param,
+    PERM,
     PRIV,
     ProblemModel,
     Types,
@@ -137,6 +138,22 @@ import {
     type StudyNavCounts,
     type StudyShellContext,
 } from './types';
+import {
+    AUDIT_LANGUAGE_LABELS,
+    AUDIT_RULE_VERSIONS,
+    type AuditLanguage,
+} from './problemAuditRubric';
+import {
+    applyAuditSuggestions,
+    ensureProblemAuditIndexes,
+    getAuditJobStatus,
+    getProblemAuditDashboard,
+    parseAuditLanguage,
+    rejectAuditSuggestions,
+    rollbackAuditBatch,
+    sortAllChaptersForLanguage,
+    startProblemAuditJob,
+} from './problemAuditStore';
 
 const logger = new Logger('dtoj-study');
 
@@ -184,6 +201,14 @@ const FLASH_OK_MAP: Record<string, string> = {
     report_generated_fallback: '阶段学情报告已存档（AI 暂不可用或额度不足，已自动使用规则引擎生成完整评述）。',
     report_remark_saved: '教师寄语已保存到该学情报告。',
     report_deleted: '学情报告已删除。',
+    audit_scan_started: '后台题库体检已启动，进度将自动刷新。',
+    audit_scan_running: '当前语言已有正在进行的扫描任务，已为你切换到实时进度。',
+    audit_applied: '已应用选中的难度修正，并自动重排受影响章节（支持一键回滚）。',
+    audit_nothing_applied: '没有可自动应用的有效难度修正项。',
+    audit_rejected: '已驳回选中建议。',
+    audit_sorted: '已完成当前语言章节由易到难一键重排（支持一键回滚）。',
+    audit_no_sort_needed: '当前语言所有非锁定章节均已按难度由易到难排好，无需变动。',
+    audit_rolled_back: '已成功回滚该批次，原题目难度与章节顺序均已恢复。',
 };
 
 const FLASH_ERR_MAP: Record<string, string> = {
@@ -2653,11 +2678,214 @@ async function enrichLearningWorkspaceShell(
         : (visibleTracks[0] || 'cpp');
 
     shell.counts.pendingHomework = Array.isArray(pendingHw) ? pendingHw.length : 0;
+    shell.canEditDomain = Boolean(that.user?.hasPerm?.(PERM.PERM_EDIT_DOMAIN));
     shell.profile = profile;
     shell.allowedTracks = visibleTracks;
     shell.activeLanguage = activeLanguage;
     shell.learningUrls = buildLearningUrls(that, activeLanguage);
     body.diamondDecorationCss = DIAMOND_DECORATION_CSS;
+}
+
+/** 14. 管理员题库体检与章节自动排序工作台 `/study/problem-audit` */
+class DtojStudyProblemAuditHandler extends DtojPageHandler {
+    async get() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(query.lang);
+        const confidence = clip(query.confidence, 16);
+        const issueType = clip(query.issueType, 40);
+
+        const [dashboard, ownMeta, teacherPending] = await Promise.all([
+            getProblemAuditDashboard({ domainId, language, confidence, issueType }),
+            getUserMistakesAndMeta(domainId, this.user._id, this, ''),
+            canManageGroups(this.user) ? countTeacherPending(domainId, this.user) : Promise.resolve(0),
+        ]);
+
+        const selfTarget: ResolvedTarget = {
+            domainId,
+            targetUid: this.user._id,
+            targetName: this.user.displayName || this.user.uname || `#${this.user._id}`,
+            targetUname: this.user.uname || '',
+            isSelf: true,
+            isTeacherViewer: true,
+            canManageAnyStudent: canManageGroups(this.user),
+            uidQuery: '',
+        };
+        const shell = buildShell('problem_audit', selfTarget, ownMeta.counts, ownMeta.backfillInfo, teacherPending);
+        shell.canEditDomain = true;
+        const { flashOk, flashErr } = readFlashMessages(this);
+        const languageTabs = (['cpp', 'python', 'scratch'] as AuditLanguage[]).map((key) => ({
+            key,
+            label: AUDIT_LANGUAGE_LABELS[key],
+            ruleVersion: AUDIT_RULE_VERSIONS[key],
+        }));
+
+        this.view('dtoj_study_problem_audit', {
+            pageName: 'dtoj_study_problem_audit',
+            shell,
+            dashboard,
+            languageTabs,
+            flashOk,
+            flashErr,
+        });
+    }
+}
+
+class DtojStudyProblemAuditScanHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const mode = clip(body.mode, 20) === 'full' ? 'full' : 'incremental';
+        const includeLocked = isTruthyFlag(body.includeLocked);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            const { alreadyRunning } = await startProblemAuditJob({
+                domainId,
+                language,
+                mode,
+                includeLocked,
+                triggeredBy: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, {
+                lang: language,
+                ok: alreadyRunning ? 'audit_scan_running' : 'audit_scan_started',
+            });
+        } catch (err) {
+            logger.error('startProblemAuditJob failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
+}
+
+class DtojStudyProblemAuditStatusHandler extends DtojPageHandler {
+    async get() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const query = (this.request.query || {}) as Record<string, unknown>;
+        const jobId = clip(query.jobId, 40);
+        const language = parseAuditLanguage(query.lang);
+        const job = await getAuditJobStatus(domainId, jobId || undefined, language);
+        this.response.type = 'application/json';
+        this.response.body = { ok: true, job };
+    }
+}
+
+class DtojStudyProblemAuditApplyHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const applyAllHighSafe = isTruthyFlag(body.applyAllHighSafe);
+        const byPassRate = isTruthyFlag(body.byPassRate);
+        const rawIds = Array.isArray(body.ids)
+            ? body.ids.map((v) => String(v || '').trim())
+            : (body.ids ? [String(body.ids).trim()] : []);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            const res = await applyAuditSuggestions({
+                domainId,
+                language,
+                suggestionIds: rawIds,
+                applyAllHighSafe,
+                byPassRate,
+                actorUid: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, {
+                lang: language,
+                ok: res.appliedCount > 0 ? 'audit_applied' : 'audit_nothing_applied',
+            });
+        } catch (err) {
+            logger.error('applyAuditSuggestions failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
+}
+
+class DtojStudyProblemAuditRejectHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const manualLock = isTruthyFlag(body.manualLock);
+        const rawIds = Array.isArray(body.ids)
+            ? body.ids.map((v) => String(v || '').trim())
+            : (body.ids ? [String(body.ids).trim()] : []);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            await rejectAuditSuggestions({
+                domainId,
+                language,
+                suggestionIds: rawIds,
+                manualLock,
+                actorUid: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, ok: 'audit_rejected' });
+        } catch (err) {
+            logger.error('rejectAuditSuggestions failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
+}
+
+class DtojStudyProblemAuditSortHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const byPassRate = isTruthyFlag(body.byPassRate);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            const res = await sortAllChaptersForLanguage({
+                domainId,
+                language,
+                byPassRate,
+                actorUid: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, {
+                lang: language,
+                ok: res.sortedChaptersCount > 0 ? 'audit_sorted' : 'audit_no_sort_needed',
+            });
+        } catch (err) {
+            logger.error('sortAllChaptersForLanguage failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
+}
+
+class DtojStudyProblemAuditRollbackHandler extends DtojPageHandler {
+    async post() {
+        if (!this.user.hasPerm(PERM.PERM_EDIT_DOMAIN)) throw new ForbiddenError();
+        const domainId = domainIdOf(this);
+        const body = (this.request.body || {}) as Record<string, unknown>;
+        const language = parseAuditLanguage(body.lang);
+        const batchId = clip(body.batchId, 40);
+        const auditUrl = this.url('dtoj_study_problem_audit');
+
+        try {
+            const res = await rollbackAuditBatch({
+                domainId,
+                batchId,
+                actorUid: this.user._id,
+            });
+            this.response.redirect = withQueryParams(auditUrl, {
+                lang: language,
+                ...(res.ok ? { ok: 'audit_rolled_back' } : { err: 'not_found' }),
+            });
+        } catch (err) {
+            logger.error('rollbackAuditBatch failed: %o', err);
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'action_failed' });
+        }
+    }
 }
 
 const titles = {
@@ -2670,6 +2898,7 @@ const titles = {
     dtoj_study_reports: '学情报告',
     dtoj_study_report_detail: '学情报告详情',
     dtoj_study_report_print: '打印学情报告',
+    dtoj_study_problem_audit: '题库体检',
 };
 
 export async function apply(ctx: Context) {
@@ -2681,6 +2910,9 @@ export async function apply(ctx: Context) {
     });
     ensureReportIndexes().catch((err) => {
         logger.error('ensureReportIndexes on startup failed: %o', err);
+    });
+    ensureProblemAuditIndexes().catch((err) => {
+        logger.error('ensureProblemAuditIndexes on startup failed: %o', err);
     });
 
     // 静态子路径务必先于 :id 参数路径注册，避免 /toggle、/backfill、/save、/generate 等被误匹配
@@ -2725,6 +2957,14 @@ export async function apply(ctx: Context) {
     ctx.Route('dtoj_study_report_remark', '/study/reports/:id/remark', DtojStudyReportRemarkHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_delete', '/study/reports/:id/delete', DtojStudyReportDeleteHandler, PRIV.PRIV_USER_PROFILE);
     ctx.Route('dtoj_study_report_detail', '/study/reports/:id', DtojStudyReportDetailHandler, PRIV.PRIV_USER_PROFILE);
+
+    ctx.Route('dtoj_study_problem_audit', '/study/problem-audit', DtojStudyProblemAuditHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_scan', '/study/problem-audit/scan', DtojStudyProblemAuditScanHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_status', '/study/problem-audit/status', DtojStudyProblemAuditStatusHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_apply', '/study/problem-audit/apply', DtojStudyProblemAuditApplyHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_reject', '/study/problem-audit/reject', DtojStudyProblemAuditRejectHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_sort', '/study/problem-audit/sort-chapters', DtojStudyProblemAuditSortHandler, PERM.PERM_EDIT_DOMAIN);
+    ctx.Route('dtoj_study_problem_audit_rollback', '/study/problem-audit/rollback', DtojStudyProblemAuditRollbackHandler, PERM.PERM_EDIT_DOMAIN);
 
     setStudyNotifyContext(ctx);
     ctx.on('dispose', () => setStudyNotifyContext(null));
@@ -2792,6 +3032,7 @@ export async function apply(ctx: Context) {
         'dtoj_study_plan.html',
         'dtoj_study_reports.html',
         'dtoj_study_report_detail.html',
+        'dtoj_study_problem_audit.html',
         'dtoj_training.html',
         'homework_main.html',
     ]);

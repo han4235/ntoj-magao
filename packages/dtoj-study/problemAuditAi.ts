@@ -9,6 +9,27 @@ import {
 
 export type AiAuditVerdict = 'ok' | 'adjust_difficulty' | 'misplaced_chapter' | 'needs_manual';
 export type AiChapterFit = 'fit' | 'too_easy_for_chapter' | 'too_hard_for_chapter' | 'wrong_topic';
+export type AiReviewScope = 'auto_batch' | 'all_pending' | 'chapters' | 'problems' | 'selected';
+
+/** 解析管理员手动输入的批量题号（支持中英文逗号、分号、空格、换行分隔，自动去重，上限 100） */
+export function parseCustomProblemTokens(raw: unknown): string[] {
+    if (raw === undefined || raw === null || raw === '') return [];
+    const pieces = Array.isArray(raw)
+        ? raw.flatMap((item) => String(item ?? '').split(/[,，;；\s]+/))
+        : String(raw).split(/[,，;；\s]+/);
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const part of pieces) {
+        const token = part.trim();
+        if (!token) continue;
+        const key = token.toUpperCase();
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push(token);
+        if (out.length >= 100) break;
+    }
+    return out;
+}
 
 export interface ProblemAuditAiResult {
     verdict: AiAuditVerdict;

@@ -2897,17 +2897,38 @@ class DtojStudyProblemAuditAiReviewHandler extends DtojPageHandler {
         const domainId = domainIdOf(this);
         const body = (this.request.body || {}) as Record<string, unknown>;
         const language = parseAuditLanguage(body.lang);
+        const rawScope = clip(body.scope, 24);
         const maxCount = Number(body.maxCount) || 20;
         const rawIds = Array.isArray(body.ids)
-            ? body.ids.map((v) => String(v || '').trim())
-            : (body.ids ? [String(body.ids).trim()] : []);
+            ? body.ids.map((v) => String(v || '').trim()).filter(Boolean)
+            : (body.ids ? [String(body.ids).trim()].filter(Boolean) : []);
+        const rawChapterKeys = Array.isArray(body.chapterKeys)
+            ? body.chapterKeys.map((v) => String(v || '').trim()).filter(Boolean)
+            : (body.chapterKeys ? [String(body.chapterKeys).trim()].filter(Boolean) : []);
+        const problemTokensRaw = body.problemTokens;
         const auditUrl = this.url('dtoj_study_problem_audit');
+
+        const scope = rawIds.length > 0
+            ? 'selected'
+            : (rawScope === 'all_pending' || rawScope === 'chapters' || rawScope === 'problems' ? rawScope : 'auto_batch');
+
+        if (scope === 'chapters' && rawChapterKeys.length === 0) {
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'invalid_params' });
+            return;
+        }
+        if (scope === 'problems' && !String(problemTokensRaw ?? '').trim()) {
+            this.response.redirect = withQueryParams(auditUrl, { lang: language, err: 'invalid_params' });
+            return;
+        }
 
         try {
             const { alreadyRunning } = await startProblemAiReviewJob({
                 domainId,
                 language,
+                scope,
                 suggestionIds: rawIds.length ? rawIds : undefined,
+                chapterKeys: rawChapterKeys.length ? rawChapterKeys : undefined,
+                problemTokensRaw,
                 maxCount,
                 triggeredBy: this.user._id,
             });

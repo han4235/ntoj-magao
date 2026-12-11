@@ -11,9 +11,11 @@ import { courseGespSummary, courseScratchSummary } from '../dtoj-training/data';
 import {
     AI_AUDIT_VERDICT_LABELS,
     AI_CHAPTER_FIT_LABELS,
+    parseCustomProblemTokens,
     reviewProblemWithAi,
     type AiAuditVerdict,
     type AiChapterFit,
+    type AiReviewScope,
 } from './problemAuditAi';
 import {
     AUDIT_ISSUE_LABELS,
@@ -565,6 +567,7 @@ export async function getProblemAuditDashboard(params: {
         autoSafePending,
         recentBatches,
         lockedCount,
+        allTrainings,
     ] = await Promise.all([
         jobsColl().findOne({ domainId, language }, { sort: { startedAt: -1 } }),
         suggestionsColl()
@@ -581,7 +584,32 @@ export async function getProblemAuditDashboard(params: {
             .limit(12)
             .toArray(),
         db.collection('document').countDocuments({ domainId, docType: 10, auditManualLock: true }),
+        TrainingModel.getMulti(domainId, {}).sort({ pin: -1, _id: -1 }).toArray(),
     ]);
+
+    const courseChapters = allTrainings
+        .filter((tdoc) => inferTrainingLanguage(tdoc) === language)
+        .map((tdoc) => {
+            const tid = trainingIdHex(tdoc);
+            const chapters = (Array.isArray(tdoc?.dag) ? tdoc.dag : [])
+                .map((node: any) => {
+                    const nodeId = Number(node?._id);
+                    const count = Array.isArray(node?.pids) ? node.pids.length : 0;
+                    return {
+                        key: `${tid}:${nodeId}`,
+                        nodeId,
+                        title: String(node?.title || `章节 #${nodeId}`).trim(),
+                        count,
+                    };
+                })
+                .filter((ch) => ch.count > 0);
+            return {
+                id: tid,
+                title: String(tdoc?.title || '未命名课程').trim(),
+                chapters,
+            };
+        })
+        .filter((c) => c.chapters.length > 0);
 
     const actorUids = new Set<number>();
     if (latestJob?.triggeredBy) actorUids.add(latestJob.triggeredBy);
@@ -685,6 +713,8 @@ export async function getProblemAuditDashboard(params: {
             lockedCount,
         },
         batches: batchViews,
+        courseChapters,
+        courseChaptersJson: JSON.stringify(courseChapters).replace(/</g, '\\u003c'),
         filters: {
             confidence: confidenceFilter,
             issueType: issueTypeFilter,
@@ -1086,11 +1116,14 @@ export async function rollbackAuditBatch(params: {
     return { ok: true, restoredProblems, restoredChapters };
 }
 
-/** Phase 2：发起异步后台 AI 语义深度复核任务（支持复核勾选题，或自动抽取当前语言的边界/争议题） */
+/** Phase 2：发起异步后台 AI 语义深度复核任务（支持分批边界题、全部待审争议题、指定章节批量、指定题号批量或勾选题精准复核） */
 export async function startProblemAiReviewJob(params: {
     domainId: string;
     language: AuditLanguage;
+    scope?: AiReviewScope;
     suggestionIds?: string[];
+    chapterKeys?: string[];
+    problemTokensRaw?: unknown;
     maxCount?: number;
     triggeredBy: number;
 }): Promise<{ job: ProblemAuditJobDoc; alreadyRunning: boolean }> {
@@ -1106,7 +1139,27 @@ export async function startProblemAiReviewJob(params: {
         if (existing) return { job: existing, alreadyRunning: true };
     }
 
-    const maxCount = Math.max(1, Math.min(50, Math.round(Number(params.maxCount) || 20)));
+    const cleanSuggestionIds = (params.suggestionIds || [])
+        .map((s) => String(s || '').trim())
+        .filter((s) => ObjectId.isValid(s))
+        .slice(0, 100);
+    const cleanChapterKeys = [...new Set(
+        (params.chapterKeys || [])
+            .map((k) => String(k || '').trim())
+            .filter((k) => k.includes(':')),
+    )].slice(0, 50);
+    const cleanProblemTokens = parseCustomProblemTokens(params.problemTokensRaw);
+
+    const scope: AiReviewScope = cleanSuggestionIds.length > 0
+        ? 'selected'
+        : (params.scope === 'all_pending' || params.scope === 'chapters' || params.scope === 'problems')
+            ? params.scope
+            : 'auto_batch';
+
+    const maxCount = scope === 'auto_batch'
+        ? Math.max(1, Math.min(50, Math.round(Number(params.maxCount) || 20)))
+        : 200;
+
     const ruleVersion = AUDIT_RULE_VERSIONS[language];
     const now = new Date();
     const job: ProblemAuditJobDoc = {
@@ -1129,14 +1182,15 @@ export async function startProblemAiReviewJob(params: {
     };
     await jobsColl().insertOne(job);
 
-    const cleanSuggestionIds = (params.suggestionIds || [])
-        .map((s) => String(s || '').trim())
-        .filter((s) => ObjectId.isValid(s))
-        .slice(0, 50);
-
     runningJobKeys.add(lockKey);
     setImmediate(() => {
-        runAiReviewJobInBackground(job, cleanSuggestionIds, maxCount).catch((err) => {
+        runAiReviewJobInBackground(job, {
+            scope,
+            suggestionIds: cleanSuggestionIds,
+            chapterKeys: cleanChapterKeys,
+            problemTokens: cleanProblemTokens,
+            maxCount,
+        }).catch((err) => {
             logger.error('runAiReviewJobInBackground uncaught error: %o', err);
         }).finally(() => {
             runningJobKeys.delete(lockKey);
@@ -1161,20 +1215,26 @@ interface AiReviewCandidate {
 
 async function runAiReviewJobInBackground(
     job: ProblemAuditJobDoc,
-    suggestionIds: string[],
-    maxCount: number,
+    opts: {
+        scope: AiReviewScope;
+        suggestionIds: string[];
+        chapterKeys: string[];
+        problemTokens: string[];
+        maxCount: number;
+    },
 ): Promise<void> {
     const { domainId, language, ruleVersion } = job;
+    const { scope, suggestionIds, chapterKeys, problemTokens, maxCount } = opts;
     try {
         const candidates: AiReviewCandidate[] = [];
         const pickedDocIds = new Set<number>();
 
-        // 路径 A：管理员明确勾选了待审核建议 -> 精准对这批建议做 AI 深度复核并原地补充结论
-        if (suggestionIds.length > 0) {
+        // 路径 1：表格勾选的待审建议
+        if (scope === 'selected' && suggestionIds.length > 0) {
             const oids = suggestionIds.map((id) => new ObjectId(id));
             const docs = await suggestionsColl()
                 .find({ domainId, language, status: 'pending', _id: { $in: oids } })
-                .limit(50)
+                .limit(100)
                 .toArray();
             for (const s of docs) {
                 pickedDocIds.add(s.docId);
@@ -1191,8 +1251,238 @@ async function runAiReviewJobInBackground(
                     priorityScore: 100,
                 });
             }
+        } else if (scope === 'all_pending') {
+            // 路径 2：复核全部待审争议题（所有未 AI 复核的中置信度/需人工核对待审项，上限 200）
+            const pendingAll = await suggestionsColl()
+                .find({
+                    domainId,
+                    language,
+                    status: 'pending',
+                    aiReview: { $exists: false },
+                    $or: [{ confidence: 'medium' }, { autoApplySafe: false }],
+                })
+                .sort({ createdAt: -1 })
+                .limit(maxCount)
+                .toArray();
+            for (const s of pendingAll) {
+                if (pickedDocIds.has(s.docId)) continue;
+                pickedDocIds.add(s.docId);
+                candidates.push({
+                    existingSuggestion: s,
+                    docId: s.docId,
+                    trainingId: s.trainingId,
+                    trainingTitle: s.trainingTitle,
+                    nodeId: s.nodeId,
+                    chapterTitle: s.chapterTitle,
+                    courseLevelFallback: '',
+                    chapterLevelLabel: s.chapterLevelLabel,
+                    existingIssueReason: s.reason,
+                    priorityScore: 95,
+                });
+            }
+        } else if (scope === 'chapters' && chapterKeys.length > 0) {
+            // 路径 3：指定章节批量复核（覆盖所选章节全部可见非客观题，若已有待审建议则原地增强）
+            const keySet = new Set(chapterKeys);
+            const allTrainings = await TrainingModel.getMulti(domainId, {})
+                .sort({ pin: -1, _id: -1 })
+                .toArray();
+            const langTrainings = allTrainings.filter((t) => inferTrainingLanguage(t) === language);
+
+            const targetItems: Array<{
+                docId: number;
+                trainingId: string;
+                trainingTitle: string;
+                nodeId: number;
+                chapterTitle: string;
+                courseLevelFallback: string;
+            }> = [];
+            for (const tdoc of langTrainings) {
+                const tid = trainingIdHex(tdoc);
+                const tTitle = String(tdoc?.title || '未命名课程').trim();
+                let courseLevelFallback = '';
+                if (language === 'scratch') {
+                    const sc = courseScratchSummary(tdoc);
+                    if (sc.stages.length === 1) courseLevelFallback = sc.stages[0];
+                } else {
+                    const gs = courseGespSummary(tdoc);
+                    if (gs.levels.length === 1) courseLevelFallback = gs.levels[0];
+                }
+                for (const node of tdoc?.dag || []) {
+                    const nodeId = Number(node?._id);
+                    if (!keySet.has(`${tid}:${nodeId}`)) continue;
+                    const chTitle = String(node?.title || `章节 #${nodeId}`).trim();
+                    for (const rawPid of node?.pids || []) {
+                        const pid = Number(rawPid);
+                        if (!Number.isSafeInteger(pid) || pid <= 0 || pickedDocIds.has(pid)) continue;
+                        pickedDocIds.add(pid);
+                        targetItems.push({
+                            docId: pid,
+                            trainingId: tid,
+                            trainingTitle: tTitle,
+                            nodeId,
+                            chapterTitle: chTitle,
+                            courseLevelFallback,
+                        });
+                        if (targetItems.length >= maxCount) break;
+                    }
+                    if (targetItems.length >= maxCount) break;
+                }
+                if (targetItems.length >= maxCount) break;
+            }
+
+            const docIds = targetItems.map((it) => it.docId);
+            const [existingSugs, metaDocs] = await Promise.all([
+                docIds.length
+                    ? suggestionsColl()
+                        .find({ domainId, language, status: 'pending', docId: { $in: docIds } })
+                        .toArray()
+                    : Promise.resolve([]),
+                docIds.length
+                    ? ProblemModel.getMulti(domainId, { docId: { $in: docIds } }, ['docId', 'hidden', 'config'] as any).toArray()
+                    : Promise.resolve([]),
+            ]);
+            const sugByDocId = new Map<number, ProblemAuditSuggestionDoc>();
+            for (const s of existingSugs) {
+                if (!sugByDocId.has(s.docId)) sugByDocId.set(s.docId, s);
+            }
+            const visibleDocSet = new Set<number>(
+                metaDocs.filter((p) => !p?.hidden && !isObjectiveProblemDoc(p)).map((p) => Number(p.docId)),
+            );
+
+            for (const item of targetItems) {
+                if (!visibleDocSet.has(item.docId)) continue;
+                const existing = sugByDocId.get(item.docId);
+                const chInfo = resolveChapterLevel({
+                    language,
+                    trainingId: item.trainingId,
+                    trainingTitle: item.trainingTitle,
+                    nodeId: item.nodeId,
+                    chapterTitle: item.chapterTitle,
+                    courseLevelFallback: item.courseLevelFallback,
+                });
+                candidates.push({
+                    existingSuggestion: existing,
+                    docId: item.docId,
+                    trainingId: item.trainingId,
+                    trainingTitle: item.trainingTitle,
+                    nodeId: item.nodeId,
+                    chapterTitle: item.chapterTitle,
+                    courseLevelFallback: item.courseLevelFallback,
+                    chapterLevelLabel: existing?.chapterLevelLabel || chInfo.levelLabel,
+                    existingIssueReason: existing?.reason,
+                    priorityScore: 95,
+                });
+            }
+        } else if (scope === 'problems' && problemTokens.length > 0) {
+            // 路径 4：指定题号批量复核（支持纯数字 docId、P1001、GESP2025670 等题号，自动关联所在课程章节或独立题库）
+            const numericIds = new Set<number>();
+            const slugSet = new Set<string>();
+            for (const tok of problemTokens) {
+                if (/^\d+$/.test(tok)) {
+                    const n = Number(tok);
+                    if (Number.isSafeInteger(n) && n > 0) numericIds.add(n);
+                } else {
+                    slugSet.add(tok);
+                    slugSet.add(tok.toUpperCase());
+                    const pNum = tok.match(/^P(\d+)$/i);
+                    if (pNum?.[1]) {
+                        const n = Number(pNum[1]);
+                        if (Number.isSafeInteger(n) && n > 0) numericIds.add(n);
+                    }
+                }
+            }
+            const orConds: Record<string, any>[] = [];
+            if (numericIds.size > 0) orConds.push({ docId: { $in: [...numericIds] } });
+            if (slugSet.size > 0) orConds.push({ pid: { $in: [...slugSet] } });
+
+            const matchedProblems = orConds.length
+                ? await ProblemModel.getMulti(domainId, { $or: orConds }, ['docId', 'pid', 'hidden'] as any)
+                    .limit(100)
+                    .toArray()
+                : [];
+            const matchedDocIds = [...new Set(
+                matchedProblems.filter((p) => !p?.hidden).map((p) => Number(p.docId)),
+            )];
+
+            if (matchedDocIds.length > 0) {
+                const [existingSugs, allTrainings] = await Promise.all([
+                    suggestionsColl()
+                        .find({ domainId, language, status: 'pending', docId: { $in: matchedDocIds } })
+                        .toArray(),
+                    TrainingModel.getMulti(domainId, {}).sort({ pin: -1, _id: -1 }).toArray(),
+                ]);
+                const sugByDocId = new Map<number, ProblemAuditSuggestionDoc>();
+                for (const s of existingSugs) {
+                    if (!sugByDocId.has(s.docId)) sugByDocId.set(s.docId, s);
+                }
+
+                const matchedSet = new Set(matchedDocIds);
+                const chapterByDocId = new Map<number, {
+                    trainingId: string;
+                    trainingTitle: string;
+                    nodeId: number;
+                    chapterTitle: string;
+                    courseLevelFallback: string;
+                }>();
+                const langTrainings = allTrainings.filter((t) => inferTrainingLanguage(t) === language);
+                for (const tdoc of langTrainings) {
+                    const tid = trainingIdHex(tdoc);
+                    const tTitle = String(tdoc?.title || '未命名课程').trim();
+                    let courseLevelFallback = '';
+                    if (language === 'scratch') {
+                        const sc = courseScratchSummary(tdoc);
+                        if (sc.stages.length === 1) courseLevelFallback = sc.stages[0];
+                    } else {
+                        const gs = courseGespSummary(tdoc);
+                        if (gs.levels.length === 1) courseLevelFallback = gs.levels[0];
+                    }
+                    for (const node of tdoc?.dag || []) {
+                        const nodeId = Number(node?._id);
+                        const chTitle = String(node?.title || `章节 #${nodeId}`).trim();
+                        for (const rawPid of node?.pids || []) {
+                            const pid = Number(rawPid);
+                            if (matchedSet.has(pid) && !chapterByDocId.has(pid)) {
+                                chapterByDocId.set(pid, {
+                                    trainingId: tid,
+                                    trainingTitle: tTitle,
+                                    nodeId,
+                                    chapterTitle: chTitle,
+                                    courseLevelFallback,
+                                });
+                            }
+                        }
+                    }
+                }
+
+                for (const docId of matchedDocIds) {
+                    const existing = sugByDocId.get(docId);
+                    const ch = chapterByDocId.get(docId);
+                    const chInfo = ch
+                        ? resolveChapterLevel({
+                            language,
+                            trainingId: ch.trainingId,
+                            trainingTitle: ch.trainingTitle,
+                            nodeId: ch.nodeId,
+                            chapterTitle: ch.chapterTitle,
+                            courseLevelFallback: ch.courseLevelFallback,
+                        })
+                        : { levelLabel: '独立题库', rule: null };
+                    candidates.push({
+                        existingSuggestion: existing,
+                        docId,
+                        trainingId: ch?.trainingId || existing?.trainingId || '',
+                        trainingTitle: ch?.trainingTitle || existing?.trainingTitle || '独立题库（未挂课程）',
+                        nodeId: ch?.nodeId ?? existing?.nodeId ?? 0,
+                        chapterTitle: ch?.chapterTitle || existing?.chapterTitle || '未归属章节',
+                        courseLevelFallback: ch?.courseLevelFallback || '',
+                        chapterLevelLabel: existing?.chapterLevelLabel || chInfo.levelLabel,
+                        existingIssueReason: existing?.reason,
+                        priorityScore: 100,
+                    });
+                }
+            }
         } else {
-            // 路径 B：自动抽取当前语言轨的边界/争议题（优先未 AI 复核的中置信度/需人工核对待审项，再补抽区间边界题与未映射章节题）
+            // 路径 5（默认 auto_batch）：按优先级分批复核边界题（断点续扫）
             const pendingBorderline = await suggestionsColl()
                 .find({
                     domainId,

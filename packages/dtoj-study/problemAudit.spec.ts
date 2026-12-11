@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {
     buildProblemAuditAiPrompt,
     extractAuditStatementSnippet,
+    parseCustomProblemTokens,
     parseProblemAuditAiResponse,
     reviewProblemWithAi,
 } from './problemAuditAi';
@@ -327,7 +328,14 @@ async function runTests() {
         assert.equal(fallbackRes.suggestedDifficulty, null);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (14/14)');
+    // 15. Phase 2：批量指定题号解析（中英文逗号/分号/空白/换行 + 去重）
+    {
+        const tokens = parseCustomProblemTokens('P1001, GESP2025670，p1001\n2036；G4T10  2036');
+        assert.deepEqual(tokens, ['P1001', 'GESP2025670', '2036', 'G4T10']);
+        assert.deepEqual(parseCustomProblemTokens(''), []);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (15/15)');
 }
 
 runTests().catch((err) => {

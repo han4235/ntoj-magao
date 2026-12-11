@@ -234,21 +234,60 @@
 
     <div class="audit-action-card">
       <div>
-        <h3 class="audit-action-card__title">AI 语义深度复核边界题（Phase 2）</h3>
-        <p class="audit-action-card__desc">调用大模型阅读题面与数据范围，优先深度复核待审争议题、区间边界题与未映射章节题；结论仅供教研确认，不自动覆盖原题。</p>
+        <h3 class="audit-action-card__title">AI 语义深度复核（Phase 2）</h3>
+        <p class="audit-action-card__desc">调用大模型阅读题面与数据范围，支持按优先级分批推进（断点续扫）、复核全部待审争议题、指定章节批量复核或指定题号批量复核；结论不自动覆盖原题。</p>
       </div>
-      <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_ai_review') }}">
+      <form class="audit-action-card__foot" id="ai-review-form" method="post" action="{{ url('dtoj_study_problem_audit_ai_review') }}">
         <input type="hidden" name="lang" value="{{ dashboard.language }}">
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-          <label style="font-size:12.5px;color:var(--study-muted);">单次抽检上限：</label>
+          <label style="font-size:12.5px;color:var(--study-muted);" for="ai-review-scope">复核范围：</label>
+          <select name="scope" id="ai-review-scope" class="study-select study-select--compact">
+            <option value="auto_batch" selected>按优先级分批复核边界题（断点续扫）</option>
+            <option value="all_pending">复核全部待审争议题（不限数量）</option>
+            <option value="chapters">指定章节批量复核</option>
+            <option value="problems">指定题目批量复核</option>
+          </select>
+        </div>
+
+        <div id="ai-scope-auto-batch" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label style="font-size:12.5px;color:var(--study-muted);">单批复核上限：</label>
           <select name="maxCount" class="study-select study-select--compact">
             <option value="10">10 题（快速）</option>
             <option value="20" selected>20 题（推荐）</option>
             <option value="50">50 题（深度）</option>
           </select>
         </div>
+
+        <div id="ai-scope-all-pending" style="display:none;font-size:12px;color:var(--study-muted);line-height:1.5;">
+          将一次性复核当前语言待审核清单中所有尚未 AI 复核的中置信度/需人工核对条目（单次安全上限 200 题）。
+        </div>
+
+        <div id="ai-scope-chapters" style="display:none;flex-direction:column;gap:8px;">
+          {% if dashboard.courseChapters.length > 0 %}
+          <select id="ai-course-select" class="study-select study-select--compact">
+            {% for course in dashboard.courseChapters %}
+            <option value="{{ course.id }}">{{ course.title }}（{{ course.chapters.length }} 章）</option>
+            {% endfor %}
+          </select>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+            <label class="study-check" style="font-size:12px;">
+              <input type="checkbox" id="ai-chapters-select-all">
+              <span>全选当前课程章节</span>
+            </label>
+            <span id="ai-chapters-count" style="font-size:12px;color:var(--study-muted);">已选 0 章</span>
+          </div>
+          <div id="ai-chapters-list" style="max-height:140px;overflow:auto;border:1px solid var(--study-border);border-radius:8px;padding:8px 10px;background:#ffffff;display:flex;flex-direction:column;gap:6px;"></div>
+          {% else %}
+          <span style="font-size:12px;color:var(--study-muted);">当前语言暂无可选课程章节。</span>
+          {% endif %}
+        </div>
+
+        <div id="ai-scope-problems" style="display:none;flex-direction:column;gap:6px;">
+          <textarea name="problemTokens" id="ai-problem-tokens" rows="2" class="study-input" style="font-size:12.5px;min-height:58px;resize:vertical;" placeholder="输入题号，支持逗号、空格或换行分隔，例如：P1001, GESP2025670, 2036（最多 100 题）"></textarea>
+        </div>
+
         <button type="submit" class="study-btn study-btn--accent-soft" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>
-          启动 AI 语义复核边界题
+          启动 AI 语义深度复核
         </button>
       </form>
     </div>
@@ -504,6 +543,112 @@
       selectAll.addEventListener('change', function () {
         var checks = document.querySelectorAll('.audit-row-check');
         checks.forEach(function (cb) { cb.checked = selectAll.checked; });
+      });
+    }
+
+    var scopeSel = document.getElementById('ai-review-scope');
+    var autoBatchBox = document.getElementById('ai-scope-auto-batch');
+    var allPendingBox = document.getElementById('ai-scope-all-pending');
+    var chaptersBox = document.getElementById('ai-scope-chapters');
+    var problemsBox = document.getElementById('ai-scope-problems');
+    var courseSel = document.getElementById('ai-course-select');
+    var chaptersList = document.getElementById('ai-chapters-list');
+    var chaptersSelectAll = document.getElementById('ai-chapters-select-all');
+    var chaptersCount = document.getElementById('ai-chapters-count');
+    var aiForm = document.getElementById('ai-review-form');
+    var problemTokensInput = document.getElementById('ai-problem-tokens');
+    var courseChaptersData = {{ dashboard.courseChaptersJson | safe }};
+
+    function updateChaptersCount() {
+      if (!chaptersList || !chaptersCount) return;
+      var boxes = chaptersList.querySelectorAll('input[name="chapterKeys"]');
+      var checked = 0;
+      boxes.forEach(function (cb) { if (cb.checked) checked += 1; });
+      chaptersCount.textContent = '已选 ' + checked + ' 章';
+      if (chaptersSelectAll) {
+        chaptersSelectAll.checked = boxes.length > 0 && checked === boxes.length;
+      }
+    }
+
+    function renderCourseChapters() {
+      if (!courseSel || !chaptersList) return;
+      var cid = courseSel.value;
+      var course = null;
+      for (var i = 0; i < courseChaptersData.length; i += 1) {
+        if (courseChaptersData[i].id === cid) {
+          course = courseChaptersData[i];
+          break;
+        }
+      }
+      chaptersList.innerHTML = '';
+      if (chaptersSelectAll) chaptersSelectAll.checked = false;
+      if (!course || !course.chapters || !course.chapters.length) {
+        var emptyEl = document.createElement('span');
+        emptyEl.style.fontSize = '12px';
+        emptyEl.style.color = 'var(--study-muted)';
+        emptyEl.textContent = '该课程暂无包含题目的章节';
+        chaptersList.appendChild(emptyEl);
+        updateChaptersCount();
+        return;
+      }
+      course.chapters.forEach(function (ch) {
+        var label = document.createElement('label');
+        label.className = 'study-check';
+        label.style.fontSize = '12.5px';
+        var cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.name = 'chapterKeys';
+        cb.value = ch.key;
+        cb.addEventListener('change', updateChaptersCount);
+        var text = document.createElement('span');
+        text.textContent = ch.title + '（' + ch.count + ' 题）';
+        label.appendChild(cb);
+        label.appendChild(text);
+        chaptersList.appendChild(label);
+      });
+      updateChaptersCount();
+    }
+
+    function syncAiScopePanels() {
+      if (!scopeSel) return;
+      var val = scopeSel.value;
+      if (autoBatchBox) autoBatchBox.style.display = val === 'auto_batch' ? 'flex' : 'none';
+      if (allPendingBox) allPendingBox.style.display = val === 'all_pending' ? 'block' : 'none';
+      if (chaptersBox) chaptersBox.style.display = val === 'chapters' ? 'flex' : 'none';
+      if (problemsBox) problemsBox.style.display = val === 'problems' ? 'flex' : 'none';
+    }
+
+    if (scopeSel) {
+      scopeSel.addEventListener('change', syncAiScopePanels);
+      syncAiScopePanels();
+    }
+    if (courseSel) {
+      courseSel.addEventListener('change', renderCourseChapters);
+      renderCourseChapters();
+    }
+    if (chaptersSelectAll && chaptersList) {
+      chaptersSelectAll.addEventListener('change', function () {
+        var boxes = chaptersList.querySelectorAll('input[name="chapterKeys"]');
+        boxes.forEach(function (cb) { cb.checked = chaptersSelectAll.checked; });
+        updateChaptersCount();
+      });
+    }
+    if (aiForm && scopeSel) {
+      aiForm.addEventListener('submit', function (e) {
+        var val = scopeSel.value;
+        if (val === 'chapters') {
+          var checked = chaptersList ? chaptersList.querySelectorAll('input[name="chapterKeys"]:checked').length : 0;
+          if (!checked) {
+            e.preventDefault();
+            alert('请至少勾选一个要复核的章节。');
+          }
+        } else if (val === 'problems') {
+          var raw = problemTokensInput ? problemTokensInput.value.trim() : '';
+          if (!raw) {
+            e.preventDefault();
+            alert('请输入至少一个题号（例如 P1001、GESP2025670）。');
+          }
+        }
       });
     }
 

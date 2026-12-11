@@ -2743,6 +2743,7 @@ class DtojStudyProblemAuditScanHandler extends DtojPageHandler {
         const language = parseAuditLanguage(body.lang);
         const mode = clip(body.mode, 20) === 'full' ? 'full' : 'incremental';
         const includeLocked = isTruthyFlag(body.includeLocked);
+        const includeObjective = isTruthyFlag(body.includeObjective);
         const auditUrl = this.url('dtoj_study_problem_audit');
 
         try {
@@ -2751,6 +2752,7 @@ class DtojStudyProblemAuditScanHandler extends DtojPageHandler {
                 language,
                 mode,
                 includeLocked,
+                includeObjective,
                 triggeredBy: this.user._id,
             });
             this.response.redirect = withQueryParams(auditUrl, {

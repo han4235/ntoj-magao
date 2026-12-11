@@ -203,11 +203,15 @@
     <div class="audit-action-card">
       <div>
         <h3 class="audit-action-card__title">新题增量扫描</h3>
-        <p class="audit-action-card__desc">仅扫描从未体检过、规则版本落后或最近编辑过的「{{ dashboard.languageLabel }}」公开题目，自动跳过已人工锁定题目，适合日常录题后快速体检。</p>
+        <p class="audit-action-card__desc">仅扫描从未体检过或最近编辑过的「{{ dashboard.languageLabel }}」公开编程题，不受规则版本升级影响，自动跳过已人工锁定题目；默认不混入理论客观试卷。</p>
       </div>
       <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_scan') }}">
         <input type="hidden" name="lang" value="{{ dashboard.language }}">
         <input type="hidden" name="mode" value="incremental">
+        <label class="study-check">
+          <input type="checkbox" name="includeObjective" value="1">
+          <span>包含理论客观试卷</span>
+        </label>
         <button type="submit" class="study-btn study-btn--primary" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>
           启动新题增量扫描
         </button>
@@ -222,10 +226,16 @@
       <form class="audit-action-card__foot" method="post" action="{{ url('dtoj_study_problem_audit_scan') }}">
         <input type="hidden" name="lang" value="{{ dashboard.language }}">
         <input type="hidden" name="mode" value="full">
-        <label class="study-check">
-          <input type="checkbox" name="includeLocked" value="1">
-          <span>包含已人工锁定题目</span>
-        </label>
+        <div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap;">
+          <label class="study-check">
+            <input type="checkbox" name="includeLocked" value="1">
+            <span>包含已人工锁定题目</span>
+          </label>
+          <label class="study-check">
+            <input type="checkbox" name="includeObjective" value="1">
+            <span>包含理论客观试卷</span>
+          </label>
+        </div>
         <button type="submit" class="study-btn study-btn--accent-soft" {% if dashboard.latestJob and dashboard.latestJob.status == 'running' %}disabled{% endif %}>
           启动全题库扫描
         </button>

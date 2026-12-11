@@ -26,8 +26,8 @@ export type AuditIssueType =
     | 'ai_semantic_review';
 
 export const AUDIT_RULE_VERSIONS: Record<AuditLanguage, string> = {
-    cpp: 'cpp:v1.1',
-    python: 'python:v1.1',
+    cpp: 'cpp:v1.2',
+    python: 'python:v1.2',
     scratch: 'scratch:v1',
 };
 
@@ -278,6 +278,55 @@ export function resolveChapterLevel(ctx: AuditChapterContext): {
     };
 }
 
+export interface ObjectiveExamBand {
+    min: number;
+    max: number;
+    defaultDiff: number;
+    label: string;
+}
+
+/**
+ * 按考试等级解析理论客观试卷（type: objective）的允许难度区间。
+ * 无法映射到具体考试等级时返回 null，绝不静默兜底为 1·入门。
+ */
+export function resolveObjectiveExamBand(
+    pdoc: AuditProblemInput,
+    ctx: AuditChapterContext,
+    chapterInfo: { levelKey: string; levelLabel: string },
+    official: { isOfficial: boolean; level: string },
+): ObjectiveExamBand | null {
+    const hay = `${ctx.trainingTitle || ''} ${ctx.chapterTitle || ''} ${pdoc.pid || ''} ${pdoc.title || ''}`;
+
+    if (/CSP[-\s]*S|NOIP\s*提高|提高组?\s*初赛/i.test(hay)) {
+        return { min: 3, max: 4, defaultDiff: 3, label: 'CSP-S 初赛试卷' };
+    }
+    if (/CSP[-\s]*J|NOIP\s*普及|普及组?\s*初赛/i.test(hay)) {
+        return { min: 2, max: 3, defaultDiff: 3, label: 'CSP-J 初赛试卷' };
+    }
+
+    if (ctx.language === 'scratch') {
+        if (chapterInfo.levelKey === '1' || chapterInfo.levelKey === '2') {
+            return { min: 1, max: 2, defaultDiff: 1, label: `Scratch 第${chapterInfo.levelKey}阶段理论卷` };
+        }
+        if (chapterInfo.levelKey === '3' || chapterInfo.levelKey === '4') {
+            return { min: 2, max: 3, defaultDiff: 2, label: `Scratch 第${chapterInfo.levelKey}阶段理论卷` };
+        }
+        return null;
+    }
+
+    const gespLevel = (chapterInfo.levelKey && chapterInfo.levelKey !== 'adv') ? chapterInfo.levelKey : official.level;
+    if (gespLevel === '1' || gespLevel === '2' || gespLevel === '3') {
+        return { min: 1, max: 2, defaultDiff: 1, label: `GESP${gespLevelCnMap[gespLevel] || gespLevel}级理论卷` };
+    }
+    if (gespLevel === '4' || gespLevel === '5' || gespLevel === '6') {
+        return { min: 2, max: 3, defaultDiff: 2, label: `GESP${gespLevelCnMap[gespLevel] || gespLevel}级理论卷` };
+    }
+    if (gespLevel === '7' || gespLevel === '8') {
+        return { min: 2, max: 3, defaultDiff: 3, label: `GESP${gespLevelCnMap[gespLevel] || gespLevel}级理论卷` };
+    }
+    return null;
+}
+
 /**
  * 确定性规则体检单道「课程章节内的题目」（纯函数，便于单元测试与扫描引擎复用）
  */
@@ -320,7 +369,7 @@ export function auditCourseChapterProblem(
         });
     }
 
-    // 2. 理论客观卷检查
+    // 2. 理论客观卷检查（按考试等级独立定级；未映射级别绝不静默兜底为 1·入门）
     if (isObjective) {
         if (!isTheoryCourse) {
             findings.push({
@@ -333,16 +382,42 @@ export function auditCourseChapterProblem(
                 chapterLevelLabel: chapterInfo.levelLabel,
             });
         }
-        const expectedObjDiff = chapterInfo.rule?.objectiveDefault ?? 1;
-        if (!hasValidDiff || rawDiff > Math.max(2, expectedObjDiff)) {
+        const examBand = resolveObjectiveExamBand(pdoc, ctx, chapterInfo, official);
+        if (!examBand) {
+            if (!hasValidDiff) {
+                findings.push({
+                    issueType: 'missing_difficulty',
+                    confidence: 'medium',
+                    autoApplySafe: false,
+                    reason: '理论客观卷尚未设置有效难度，且当前课程/章节未映射到具体考试等级，请人工核对标定。',
+                    currentDifficulty,
+                    suggestedDifficulty: null,
+                    chapterLevelLabel: chapterInfo.levelLabel,
+                });
+            }
+            return findings;
+        }
+        if (!hasValidDiff) {
             findings.push({
                 issueType: 'objective_difficulty',
                 confidence: 'high',
                 autoApplySafe: true,
-                reason: `理论客观卷当前难度为「${formatAuditDifficulty(currentDifficulty, ctx.language)}」，按 ${chapterInfo.levelLabel} 规则建议标定为「${formatAuditDifficulty(expectedObjDiff, ctx.language)}」。`,
+                reason: `理论客观卷当前未设置有效难度，按「${examBand.label}」规则建议标定为「${formatAuditDifficulty(examBand.defaultDiff, ctx.language)}」。`,
                 currentDifficulty,
-                suggestedDifficulty: expectedObjDiff,
-                chapterLevelLabel: chapterInfo.levelLabel,
+                suggestedDifficulty: examBand.defaultDiff,
+                chapterLevelLabel: examBand.label,
+            });
+        } else if (rawDiff < examBand.min || rawDiff > examBand.max) {
+            const suggested = rawDiff < examBand.min ? examBand.min : examBand.max;
+            const boundDesc = `${formatAuditDifficulty(examBand.min, ctx.language)} ~ ${formatAuditDifficulty(examBand.max, ctx.language)}`;
+            findings.push({
+                issueType: 'objective_difficulty',
+                confidence: 'medium',
+                autoApplySafe: false,
+                reason: `理论客观卷当前难度为「${formatAuditDifficulty(currentDifficulty, ctx.language)}」，超出「${examBand.label}」允许区间（${boundDesc}），建议人工核对调整为「${formatAuditDifficulty(suggested, ctx.language)}」。`,
+                currentDifficulty,
+                suggestedDifficulty: suggested,
+                chapterLevelLabel: examBand.label,
             });
         }
         return findings;

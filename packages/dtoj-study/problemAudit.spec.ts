@@ -15,8 +15,8 @@ import {
 
 async function runTests() {
     // 1. 规则版本号完整
-    assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1.1');
-    assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1.1');
+    assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1.2');
+    assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1.2');
     assert.equal(AUDIT_RULE_VERSIONS.scratch, 'scratch:v1');
 
     // 2. C++ GESP 一级允许 d1~d2（d2 不误报，d3 超出区间建议修正为 d2）
@@ -192,7 +192,7 @@ async function runTests() {
         );
         assert.equal(f1.length, 0);
 
-        // GESP2025670（七级客观题，d4，位于七级理论训练）-> 识别为客观卷难度待校准，建议 2（普及−）
+        // GESP2025670（七级客观题，d4，位于七级理论训练）-> 超出 GESP7~8 理论卷允许区间（2~3），中置信度建议调整为 3（普及/提高−）
         const f7 = auditCourseChapterProblem(
             {
                 docId: 702,
@@ -213,8 +213,9 @@ async function runTests() {
         );
         assert.equal(f7.length, 1);
         assert.equal(f7[0].issueType, 'objective_difficulty');
-        assert.equal(f7[0].autoApplySafe, true);
-        assert.equal(f7[0].suggestedDifficulty, 2);
+        assert.equal(f7[0].confidence, 'medium');
+        assert.equal(f7[0].autoApplySafe, false);
+        assert.equal(f7[0].suggestedDifficulty, 3);
 
         // GESP2025303（三级客观题，d2，位于三级理论训练）-> 不误报
         const f3 = auditCourseChapterProblem(
@@ -347,7 +348,67 @@ async function runTests() {
         assert.deepEqual(parseCustomProblemTokens(''), []);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (15/15)');
+    // 16. 回归测试：CSP-J / CSP-S 初赛试卷按考试等级定级不误报，未映射级别的理论试卷不兜底为 1·入门
+    {
+        const cspj = auditCourseChapterProblem(
+            {
+                docId: 801,
+                pid: 'CSPJ2021',
+                title: '2021年CSP-J初赛真题',
+                difficulty: 3,
+                config: 'type: objective\nanswers: {}',
+                tag: [],
+            },
+            {
+                language: 'cpp',
+                trainingId: 't-cspj',
+                trainingTitle: 'CSP-J 初赛训练',
+                nodeId: 1,
+                chapterTitle: '历年真题',
+            },
+        );
+        assert.equal(cspj.length, 0);
+
+        const csps = auditCourseChapterProblem(
+            {
+                docId: 802,
+                pid: 'CSPS2024',
+                title: '2024年CSP-S初赛真题',
+                difficulty: 4,
+                config: 'type: objective\nanswers: {}',
+                tag: [],
+            },
+            {
+                language: 'cpp',
+                trainingId: 't-csps',
+                trainingTitle: 'CSP-S 初赛训练',
+                nodeId: 1,
+                chapterTitle: '历年真题',
+            },
+        );
+        assert.equal(csps.length, 0);
+
+        const unmapped = auditCourseChapterProblem(
+            {
+                docId: 803,
+                pid: 'THEORY99',
+                title: '综合理论测试卷',
+                difficulty: 3,
+                config: 'type: objective\nanswers: {}',
+                tag: [],
+            },
+            {
+                language: 'cpp',
+                trainingId: 't-th-other',
+                trainingTitle: '信息学理论模拟训练',
+                nodeId: 1,
+                chapterTitle: '模拟试卷',
+            },
+        );
+        assert.equal(unmapped.length, 0);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (16/16)');
 }
 
 runTests().catch((err) => {

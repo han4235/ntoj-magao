@@ -49,6 +49,7 @@ export interface ProblemAuditJobDoc {
     mode: AuditScanMode;
     ruleVersion: string;
     includeLocked: boolean;
+    includeObjective?: boolean;
     status: AuditJobStatus;
     totalCount: number;
     scannedCount: number;
@@ -208,11 +209,13 @@ export async function startProblemAuditJob(params: {
     language: AuditLanguage;
     mode: AuditScanMode;
     includeLocked?: boolean;
+    includeObjective?: boolean;
     triggeredBy: number;
 }): Promise<{ job: ProblemAuditJobDoc; alreadyRunning: boolean }> {
     await ensureProblemAuditIndexes();
     const { domainId, language, mode, triggeredBy } = params;
     const includeLocked = Boolean(params.includeLocked && mode === 'full');
+    const includeObjective = Boolean(params.includeObjective);
     const lockKey = `${domainId}:${language}`;
 
     if (runningJobKeys.has(lockKey)) {
@@ -232,6 +235,7 @@ export async function startProblemAuditJob(params: {
         mode,
         ruleVersion,
         includeLocked,
+        includeObjective,
         status: 'running',
         totalCount: 0,
         scannedCount: 0,
@@ -259,6 +263,7 @@ export async function startProblemAuditJob(params: {
 
 async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
     const { domainId, language, mode, ruleVersion, includeLocked } = job;
+    const includeObjective = Boolean(job.includeObjective);
     try {
         const allTrainings = await TrainingModel.getMulti(domainId, {})
             .sort({ pin: -1, _id: -1 })
@@ -335,8 +340,13 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
             }
         }
 
-        // 过滤实际可见且存在的条目
-        const visibleEntries = entries.filter((e) => pdocById.has(e.pid));
+        // 过滤实际可见且存在的条目（默认跳过理论客观试卷，仅在显式勾选包含理论客观试卷时纳入扫描）
+        const visibleEntries = entries.filter((e) => {
+            const pdoc = pdocById.get(e.pid);
+            if (!pdoc) return false;
+            if (!includeObjective && isObjectiveProblemDoc(pdoc)) return false;
+            return true;
+        });
         await jobsColl().updateOne(
             { _id: job._id },
             { $set: { totalCount: visibleEntries.length } },
@@ -376,10 +386,10 @@ async function runAuditJobInBackground(job: ProblemAuditJobDoc): Promise<void> {
             }
 
             if (mode === 'incremental') {
-                const checkedVer = String(pdoc.auditRuleVersion || '');
+                // 新题增量扫描严格只检查「从未体检过」或「最近编辑过」的题，与规则版本升级解耦（规则更新由全量扫描负责）
                 const checkedAtMs = pdoc.auditCheckedAt instanceof Date ? pdoc.auditCheckedAt.getTime() : 0;
                 const updatedAtMs = pdoc.updateAt instanceof Date ? pdoc.updateAt.getTime() : 0;
-                const upToDate = checkedVer === ruleVersion && checkedAtMs > 0 && (!updatedAtMs || updatedAtMs <= checkedAtMs);
+                const upToDate = checkedAtMs > 0 && (!updatedAtMs || updatedAtMs <= checkedAtMs);
                 if (upToDate) {
                     skippedUpToDateCount += 1;
                     continue;

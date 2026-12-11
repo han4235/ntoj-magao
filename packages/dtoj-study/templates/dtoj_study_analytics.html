@@ -1351,11 +1351,11 @@
         <div class="sa-rule-grid">
           <div class="sa-rule-item">
             <span class="study-badge study-badge--solid">已通关</span>
-            <p>达到 85% 达标线、<strong>错题清零</strong>，且满足本级核心难度/官方真题保底（高频章封顶 12 题、普通章封顶 10 题，超纲拔高题不计入必做分母，做对可 1:1 折抵）。</p>
+            <p>达到 85% 达标线、<strong>错题清零</strong>，且满足本级核心难度/官方真题保底。达标题量按「<strong>官方真题 4 档体量（L1~L4）× 考级 3 难度段</strong>」定档，新增普通练习题不会导致达标数抖动，已通关永久锁定不回退。</p>
           </div>
           <div class="sa-rule-item">
             <span class="study-badge study-badge--progressing">快达标</span>
-            <p>掌握度 ≥ 45%，离 85% 通关线只差少许题数，或仍有错题处于「巩固期」/尚缺本级核心真题。</p>
+            <p>掌握度 ≥ 45%，离 85% 通关线只差少许题数，或仍有错题处于「巩固期」/尚缺本级核心真题；已领「快达标」奖励的在途章受防跳档保护。</p>
           </div>
           <div class="sa-rule-item">
             <span class="study-badge study-badge--weak">需加油</span>
@@ -1367,7 +1367,7 @@
           </div>
         </div>
         <div class="sa-rule-cap">
-          🔒 <strong>扣分与封顶规则：</strong>有<strong>未攻克错题</strong>最高封顶 <strong>75%</strong>，有<strong>巩固中错题</strong>或<strong>本级核心/真题保底未满</strong>最高封顶 <strong>84%</strong>。把错题清零并达 85% 线即可变绿通关！<a href="/wiki/article/syllabus-mastery-and-rewards-design" style="margin-left:8px; color:#6d28d9; font-weight:700; text-decoration:underline;">查看完整考纲通关与紫钻规则文档 →</a>
+          🔒 <strong>扣分与封顶规则：</strong>有<strong>未攻克错题</strong>最高封顶 <strong>75%</strong>，有<strong>巩固中错题</strong>或<strong>本级核心/真题保底未满</strong>最高封顶 <strong>84%</strong>；超纲拔高题不计入必做分母，做对可 1:1 折抵。<a href="/wiki/article/syllabus-mastery-and-rewards-design" style="margin-left:8px; color:#6d28d9; font-weight:700; text-decoration:underline;">查看完整考纲通关与紫钻规则文档 →</a>
         </div>
       </div>
     </div>
@@ -1408,6 +1408,9 @@
               <h3 class="study-chapter-card__name">{{ ch.name }}</h3>
               <div class="study-chips" style="margin-top:5px;">
                 <span class="study-chip">{{ ch.kindLabel or ('编程' if ch.kind == 'code' else '理论') }}</span>
+                {% if ch.kind == 'code' and ch.sizeTierLabel %}
+                <span class="study-chip" style="background:#f5f3ff; color:#6d28d9; border:1px solid #ddd6fe;" title="按本章官方真题分布定档为「{{ ch.sizeTier }} {{ ch.sizeTierLabel }}」，普通练习题增删不会引起达标数抖动">{{ ch.sizeTierLabel }}{% if (ch.officialPoolCount or 0) > 0 %} · 真题 {{ ch.officialPoolCount }}{% endif %}</span>
+                {% endif %}
                 {% if ch.isHotspot %}
                 <span class="study-badge study-badge--hotspot" style="padding:1px 7px; font-size:11px;">🔥 高频</span>
                 {% endif %}

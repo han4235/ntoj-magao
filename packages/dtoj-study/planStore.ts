@@ -1308,6 +1308,7 @@ export async function buildStudyAnalyticsView(
     handler: UrlBuilder,
     uidQuery = '',
     selectedPlanId?: string,
+    claimedRewardKeys?: readonly string[],
 ): Promise<StudyAnalyticsView> {
     await Promise.all([
         ensurePlanIndexes(),
@@ -1523,6 +1524,7 @@ export async function buildStudyAnalyticsView(
             problemUrlOf,
             pdictByDocId,
             difficultyBand: examDifficultyBand,
+            claimedRewardKeys,
         });
         syllabusSummary = matrix.summary;
         chapters = matrix.chapters;
@@ -1545,6 +1547,7 @@ export async function buildStudyAnalyticsView(
             problemUrlOf,
             pdictByDocId,
             difficultyBand: examDifficultyBand,
+            claimedRewardKeys,
         });
         const beforeWeekCoveragePct = beforeMatrix.summary.coveragePct;
         syllabusSummary = {

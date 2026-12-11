@@ -1815,15 +1815,15 @@ class DtojStudyAnalyticsHandler extends DtojPageHandler {
 
         const selectedPlanId = clip(query.planId, 32);
 
-        const [metaData, plans, analytics, teacherPending, analyticsMission, claimedSyllabusKeys] = await Promise.all([
+        const claimedSyllabusKeys = await getClaimedSyllabusRewardKeys(target.domainId, target.targetUid);
+        const [metaData, plans, analytics, teacherPending, analyticsMission] = await Promise.all([
             getUserMistakesAndMeta(target.domainId, target.targetUid, this, target.uidQuery),
             getUserPlans(target.domainId, target.targetUid, selectedPlanId),
-            buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId),
+            buildStudyAnalyticsView(target.domainId, target.targetUid, this, target.uidQuery, selectedPlanId, claimedSyllabusKeys),
             target.canManageAnyStudent ? countTeacherPending(target.domainId, this.user) : Promise.resolve(0),
             getUserAnalyticsMissionSummary(target.domainId, target.targetUid, {
                 claimUrl: this.url('dtoj_study_analytics_mission_claim'),
             }),
-            getClaimedSyllabusRewardKeys(target.domainId, target.targetUid),
         ]);
 
         const syllabusRewards = evaluateSyllabusRewards({
@@ -1984,10 +1984,8 @@ class DtojStudyAnalyticsSyllabusClaimHandler extends DtojPageHandler {
         }
 
         try {
-            const [analytics, claimedKeys] = await Promise.all([
-                buildStudyAnalyticsView(domainId, this.user._id, this, '', planId),
-                getClaimedSyllabusRewardKeys(domainId, this.user._id),
-            ]);
+            const claimedKeys = await getClaimedSyllabusRewardKeys(domainId, this.user._id);
+            const analytics = await buildStudyAnalyticsView(domainId, this.user._id, this, '', planId, claimedKeys);
             const rewards = evaluateSyllabusRewards({
                 plan: analytics.plan,
                 chapters: analytics.chapters,

@@ -190,7 +190,8 @@ test('考纲真题难度达标池过滤：剔除超纲拔高题出分母、高�
         targetCount: 42,
     };
 
-    // 场景 A：只做了 10 道普及-(d2) + 2 道黄题(d3) = 12 题，未达本级上限难度绿题(d4) -> 卡在 84% progressing！
+    // 场景 A：GESP 六级(高阶难题段 band.max=4) + 2 道官方真题 -> L2 重点中章(cap=10, core=3, official=2)
+    // 只做了 10 道普及-(d2) + 2 道黄题(d3) = 12 题，未达本级上限难度绿题(d4) -> 卡在 84% progressing！
     const resEasyOnly = computeSyllabusMatrix({
         specs: [spec],
         solvedPdocs: [...trainingPids.slice(0, 10), trainingPids[10], trainingPids[11]].map((pid) => pdict[pid]),
@@ -203,7 +204,10 @@ test('考纲真题难度达标池过滤：剔除超纲拔高题出分母、高�
         difficultyBand: band,
     });
     const chA = resEasyOnly.chapters[0];
-    assert.equal(chA.targetCount, 12);
+    assert.equal(chA.sizeTier, 'L2');
+    assert.equal(chA.sizeTierLabel, '重点中章');
+    assert.equal(chA.officialPoolCount, 2);
+    assert.equal(chA.targetCount, 10);
     assert.equal(chA.poolCount, 42);
     assert.equal(chA.stretchCount, 5);
     assert.equal(chA.coreDifficultyLabel, '普及+/提高');
@@ -216,9 +220,9 @@ test('考纲真题难度达标池过滤：剔除超纲拔高题出分母、高�
     assert.equal(chA.masteryPct, 84);
     assert.equal(chA.status, 'progressing');
 
-    // 场景 B：做了 8 道普及-(d2) + 2 道绿题(d4)官方真题 + 1 道超纲蓝题(d5) = 11 题（含 3 道 >= d4 且含 2 道官方真题）-> 顺利通关！
+    // 场景 B：做了 7 道普及-(d2) + 2 道绿题(d4)官方真题 + 1 道超纲蓝题(d5) = 10 题（含 3 道 >= d4 且含 2 道官方真题）-> 顺利通关！
     const solvedMixed = [
-        ...trainingPids.slice(0, 8),
+        ...trainingPids.slice(0, 7),
         trainingPids[30], // d4 官方真题
         trainingPids[31], // d4 官方真题
         trainingPids[38], // d5 蓝题（1:1 折抵且计入核心！）
@@ -298,11 +302,14 @@ test('GESP 二级「数位拆解」防刷入门题通关：16 入门 + 2 普通�
         targetCount: 28,
     };
 
-    // 学生做了 16 道入门题（含 5 道入门真题）+ 2 道普通普及−题（P1094/P1095），未做普及−官方真题
+    // 本章共 8 道官方真题(5道入门+3道普及−) -> 自动定档 L4 压轴巨章(基础熟练段 cap=30，题池 28 封顶 28，核心保底 6，真题保底 min(3,5)=3)
+    // 学生做了 20 道入门题 + 4 道普通普及−题 = 24 题(24/28=86%)，未做普及−官方真题 -> 卡在 84%
     const solvedBefore = [
-        ...trainingPids.slice(0, 16),
+        ...trainingPids.slice(0, 20),
         1094,
         1095,
+        1096,
+        1097,
     ].map((pid) => pdict[pid]);
     const resBefore = computeSyllabusMatrix({
         specs: [spec],
@@ -316,22 +323,24 @@ test('GESP 二级「数位拆解」防刷入门题通关：16 入门 + 2 普通�
         difficultyBand: band,
     });
     const chBefore = resBefore.chapters[0];
-    assert.equal(chBefore.solvedCount, 18);
-    assert.equal(chBefore.targetCount, 12);
+    assert.equal(chBefore.sizeTier, 'L4');
+    assert.equal(chBefore.officialPoolCount, 8);
+    assert.equal(chBefore.solvedCount, 24);
+    assert.equal(chBefore.targetCount, 28);
     assert.equal(chBefore.coreDifficultyLabel, '普及−');
-    assert.equal(chBefore.coreTargetCount, 3);
-    assert.equal(chBefore.coreSolvedCount, 2);
-    assert.equal(chBefore.coreDeficit, 1);
-    assert.equal(chBefore.officialCoreTargetCount, 2);
+    assert.equal(chBefore.coreTargetCount, 6);
+    assert.equal(chBefore.coreSolvedCount, 4);
+    assert.equal(chBefore.coreDeficit, 2);
+    assert.equal(chBefore.officialCoreTargetCount, 3);
     assert.equal(chBefore.officialCoreSolvedCount, 0);
-    assert.equal(chBefore.officialCoreDeficit, 2);
+    assert.equal(chBefore.officialCoreDeficit, 3);
     assert.equal(chBefore.masteryPct, 84);
     assert.equal(chBefore.status, 'progressing');
 
-    // 补做 2 道普及−官方真题（P4008、P4016）后立即通关
+    // 补做全部 3 道普及−官方真题（P4008、P4011、P4016）后立即通关
     const resAfter = computeSyllabusMatrix({
         specs: [spec],
-        solvedPdocs: [...solvedBefore, pdict[4008], pdict[4016]],
+        solvedPdocs: [...solvedBefore, pdict[4008], pdict[4011], pdict[4016]],
         activeMistakes: [],
         focusChapters: ['数位拆解'],
         mistakesBaseUrl: '/study/mistakes',
@@ -341,12 +350,12 @@ test('GESP 二级「数位拆解」防刷入门题通关：16 入门 + 2 普通�
         difficultyBand: band,
     });
     const chAfter = resAfter.chapters[0];
-    assert.equal(chAfter.coreSolvedCount, 4);
+    assert.equal(chAfter.coreSolvedCount, 7);
     assert.equal(chAfter.coreDeficit, 0);
-    assert.equal(chAfter.officialCoreSolvedCount, 2);
+    assert.equal(chAfter.officialCoreSolvedCount, 3);
     assert.equal(chAfter.officialCoreDeficit, 0);
     assert.equal(chAfter.status, 'solid');
-    assert.equal(chAfter.masteryPct, 100);
+    assert.ok(chAfter.masteryPct >= 85);
 });
 
 test('已绑定明确题单的章节严禁通过 dp 等宽泛大类标签把章外题一题多算', async () => {
@@ -513,4 +522,89 @@ test('今天最该先练三槽位配比：#1 错题清零 + #2 破84%真题攻�
     assert.equal(directions[2].slotRole, 'balance');
     assert.equal(directions[2].chapterKey, 'ch_theory');
     assert.equal(directions[2].problems[0].docId, 6001);
+});
+
+test('官方真题驱动 4 档 × 3 级矩阵：普通题增删零抖动、tierOverride 覆写、s3/s2 防倒退锁与 mega 紫钻', async () => {
+    const { computeSyllabusMatrix, resolveExamDifficultyBand } = await import('./syllabus');
+    const makePool = (basePid: number, normalCount: number, officialCount: number, diff: number) => {
+        const pids: number[] = [];
+        const pdict: Record<number, any> = {};
+        for (let i = 1; i <= normalCount; i += 1) {
+            const pid = basePid + i;
+            pids.push(pid);
+            pdict[pid] = { docId: pid, pid: `P${pid}`, title: `普通_${pid}`, difficulty: diff, tag: ['模拟'] };
+        }
+        for (let i = 1; i <= officialCount; i += 1) {
+            const pid = basePid + 500 + i;
+            pids.push(pid);
+            pdict[pid] = { docId: pid, pid: `P${pid}`, title: `真题_${pid}`, difficulty: diff, tag: ['模拟', '官方真题'] };
+        }
+        return { pids, pdict };
+    };
+
+    // 1. 同为 L4(6道官方真题) 在 3 个考级难度段自动呈现不同 cap：基础30 / 核心24 / 高阶18
+    const l4Basic = makePool(10000, 35, 6, 2);
+    const l4Core = makePool(20000, 35, 6, 3);
+    const l4Adv = makePool(30000, 35, 6, 4);
+    const runOne = (pids: number[], pdict: Record<number, any>, level: string, extraSpec: Record<string, any> = {}, solved: number[] = [], claimedRewardKeys: string[] = []) => {
+        const band = resolveExamDifficultyBand('GESP', level);
+        return computeSyllabusMatrix({
+            specs: [{ key: 'ch_test', name: '测试章', kind: 'code', isHotspot: false, tagFamilies: ['enumerate'], keywords: ['模拟'], trainingPids: pids, targetCount: pids.length, ...extraSpec }],
+            solvedPdocs: solved.map((id) => pdict[id]),
+            activeMistakes: [],
+            focusChapters: [],
+            mistakesBaseUrl: '/study/mistakes',
+            uidQuery: '',
+            problemUrlOf: (d) => `/p/${d.docId}`,
+            pdictByDocId: pdict,
+            difficultyBand: band,
+            claimedRewardKeys,
+        }).chapters[0];
+    };
+
+    const rBasic = runOne(l4Basic.pids, l4Basic.pdict, '3');
+    const rCore = runOne(l4Core.pids, l4Core.pdict, '5');
+    const rAdv = runOne(l4Adv.pids, l4Adv.pdict, '7');
+    assert.equal(rBasic.sizeTier, 'L4');
+    assert.equal(rBasic.targetCount, 30);
+    assert.equal(rBasic.officialCoreTargetCount, 5);
+    assert.equal(rBasic.isHotspot, true); // L3/L4 动态高频
+    assert.equal(rCore.targetCount, 24);
+    assert.equal(rCore.officialCoreTargetCount, 4);
+    assert.equal(rAdv.targetCount, 18);
+    assert.equal(rAdv.officialCoreTargetCount, 4);
+
+    // 2. 普通练习题从 20 题暴涨到 70 题（真题数维持 2 道 -> L2），targetCount 零抖动（恒为 15）
+    const l2Before = makePool(40000, 18, 2, 2);
+    const l2After = makePool(40000, 68, 2, 2);
+    assert.equal(runOne(l2Before.pids, l2Before.pdict, '3').targetCount, 15);
+    assert.equal(runOne(l2After.pids, l2After.pdict, '3').targetCount, 15);
+
+    // 3. tierOverride 教研手动覆写
+    const overridden = runOne(l2Before.pids, l2Before.pdict, '3', { tierOverride: 'L4' });
+    assert.equal(overridden.sizeTier, 'L4');
+    assert.equal(overridden.targetCount, 20); // 题池总共 20 题，自然封顶 20
+
+    // 4. s3 已通关永久锁：曾经 10 题通关领了 ch:ch_test，后来升档到 L4(target=30)，状态永久锁定 solid 且 >=85%
+    const lockedS3 = runOne(l4Basic.pids, l4Basic.pdict, '3', {}, l4Basic.pids.slice(0, 10), ['ch:ch_test']);
+    assert.equal(lockedS3.status, 'solid');
+    assert.ok(lockedS3.masteryPct >= 85);
+    assert.equal(lockedS3.ratchetLocked, true);
+
+    // 5. s2 快达标在途保护锁：已领 ch:ch_test:s2 且已做 10 题(>= L2 cap 15 的 60%=9)，即使升档到 L3(cap=22) 仍回退 1 档按 15 题结算
+    const l3Pool = makePool(50000, 25, 4, 2);
+    const lockedS2 = runOne(l3Pool.pids, l3Pool.pdict, '3', {}, l3Pool.pids.slice(0, 10), ['ch:ch_test:s2']);
+    assert.equal(lockedS2.sizeTier, 'L3');
+    assert.equal(lockedS2.targetCount, 15);
+    assert.equal(lockedS2.ratchetLocked, true);
+
+    // 6. L4 对应 mega 紫钻档位（tier4 为 100 钻，3 段切分 25/30/45）
+    assert.equal(classifyChapterTier({ kind: 'code', targetCount: 18, isHotspot: true, isFocused: false, sizeTier: 'L4' }), 'mega');
+    const rew = evaluateSyllabusRewards({
+        plan: { language: 'cpp', examTrack: 'GESP', examLevel: '8' },
+        chapters: [{ key: 'dp_mega', name: '压轴巨章', kind: 'code', targetCount: 18, solvedCount: 18, isHotspot: true, isFocused: false, status: 'solid', sizeTier: 'L4' }],
+        claimedKeys: [],
+    });
+    assert.equal(rew.byChapterKey.dp_mega.amount, 100);
+    assert.deepEqual(rew.byChapterKey.dp_mega.stages.map((s) => s.amount), [25, 30, 45]);
 });

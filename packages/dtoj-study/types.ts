@@ -541,6 +541,7 @@ export type StudyLanguage = 'cpp' | 'python' | 'scratch';
 export type ExamTrack = 'GESP' | 'CSP-J' | 'CSP-S' | 'NOIP' | 'CIE' | 'CUSTOM';
 export type ExamScope = 'both' | 'code' | 'theory';
 export type ChapterMasteryStatus = 'unstarted' | 'weak' | 'progressing' | 'solid';
+export type ChapterSizeTier = 'L1' | 'L2' | 'L3' | 'L4';
 
 export const STUDY_LANGUAGE_LABELS: Record<StudyLanguage, string> = {
     cpp: 'C++',
@@ -790,6 +791,8 @@ export interface SyllabusChapterSpec {
     courseTitle?: string;
     /** 路线图章节直达链接（如 `/training/<tid>?part=练习&gesp=2#chapter-7`） */
     roadmapUrl?: string;
+    /** 教研手动覆写的章节体量档位（设置后跳过真题分布自动定档） */
+    tierOverride?: ChapterSizeTier;
 }
 
 export interface SyllabusChapterRow {
@@ -819,12 +822,20 @@ export interface SyllabusChapterRow {
     coreDeficit?: number;
     /** 本级压轴难度名称（如 普及− / 普及/提高− / 普及+/提高） */
     coreDifficultyLabel?: string;
-    /** 本章需包含的本级压轴官方真题保底数（最多 2 题） */
+    /** 本章需包含的本级压轴官方真题保底数 */
     officialCoreTargetCount?: number;
     /** 学生已做对的本级压轴官方真题数量 */
     officialCoreSolvedCount?: number;
     /** 距离本级压轴官方真题保底还差的题数 */
     officialCoreDeficit?: number;
+    /** 章节体量档位（按官方真题分布自动分档或教研手动覆写）：L1 常规小章 / L2 重点中章 / L3 高频大章 / L4 压轴巨章 */
+    sizeTier?: ChapterSizeTier;
+    /** 章节体量档位中文标签 */
+    sizeTierLabel?: string;
+    /** 本章题池中含有的官方真题数量（用于卡片透明展示定档依据） */
+    officialPoolCount?: number;
+    /** 是否命中已通关/快达标防倒退保护锁 */
+    ratchetLocked?: boolean;
     masteryPct: number;
     status: ChapterMasteryStatus;
     statusLabel: string;

@@ -70,7 +70,7 @@ export const wikiGroups: WikiGroup[] = [
             {
                 id: 'syllabus-mastery-and-rewards-design',
                 title: '考纲通关地图达标标准与紫钻激励体系设计文档',
-                summary: '详解按 GESP 1~8 级 / CSP / NOIP 真题难度过滤拔高题、单章封顶与核心真题保底、同额三段领紫钻及 30%/60%/80% 阶梯里程碑限定称号规则。',
+                summary: '详解官方真题驱动四档分档 × GESP 级别三段达标梯度、已通关/快达标防倒退锁、四档紫钻三段领及 30%/60%/80% 阶梯里程碑限定称号规则。',
                 source: '',
                 content: loadMarkdownDoc('syllabus-mastery-and-rewards-design.md'),
             },

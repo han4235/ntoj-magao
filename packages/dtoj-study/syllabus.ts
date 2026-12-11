@@ -25,6 +25,7 @@ import {
 } from './types';
 import type {
     ChapterMasteryStatus,
+    ChapterSizeTier,
     DifficultyLadderRow,
     ErrorReasonKey,
     ExamScope,
@@ -1493,74 +1494,156 @@ export function isCoreExamProblem(pdoc: any, band: ExamDifficultyBand | null): b
     return diff >= band.max;
 }
 
-/** 判断题目是否属于本考级上限难度（>= band.max）的官方真题 */
-export function isOfficialCoreExamProblem(pdoc: any, band: ExamDifficultyBand | null): boolean {
-    if (!isCoreExamProblem(pdoc, band)) return false;
+/** 判断题目是否带有官方真题标签（不含客观题） */
+export function isOfficialExamProblem(pdoc: any): boolean {
+    if (!pdoc || isObjectiveDoc(pdoc)) return false;
     const tags: string[] = Array.isArray(pdoc?.tag) ? pdoc.tag : [];
     return tags.some((t) => /官方真题|真题/i.test(String(t || '')));
 }
 
+/** 判断题目是否属于本考级上限难度（>= band.max）的官方真题 */
+export function isOfficialCoreExamProblem(pdoc: any, band: ExamDifficultyBand | null): boolean {
+    if (!isCoreExamProblem(pdoc, band)) return false;
+    return isOfficialExamProblem(pdoc);
+}
+
+export const CHAPTER_SIZE_TIER_LABELS: Record<ChapterSizeTier, string> = {
+    L1: '常规小章',
+    L2: '重点中章',
+    L3: '高频大章',
+    L4: '压轴巨章',
+};
+
+export interface TierMatrixRule {
+    cap: number;
+    coreFloor: number;
+    officialFloor: number;
+}
+
+const TIER_MATRIX_BY_STAGE: Record<'basic' | 'core' | 'advanced', Record<ChapterSizeTier, TierMatrixRule>> = {
+    // 基础熟练段（band.max <= 2：GESP 1~3 / CIE 1~2）
+    basic: {
+        L1: { cap: 10, coreFloor: 2, officialFloor: 1 },
+        L2: { cap: 15, coreFloor: 3, officialFloor: 2 },
+        L3: { cap: 22, coreFloor: 5, officialFloor: 4 },
+        L4: { cap: 30, coreFloor: 6, officialFloor: 5 },
+    },
+    // 核心算法段（band.max === 3：GESP 4~5 / CSP-J / CIE 3~4）
+    core: {
+        L1: { cap: 8, coreFloor: 2, officialFloor: 1 },
+        L2: { cap: 13, coreFloor: 3, officialFloor: 2 },
+        L3: { cap: 18, coreFloor: 4, officialFloor: 3 },
+        L4: { cap: 24, coreFloor: 5, officialFloor: 4 },
+    },
+    // 高阶难题段（band.max >= 4：GESP 6~8 / CSP-S / NOIP / CIE 5~6）
+    advanced: {
+        L1: { cap: 6, coreFloor: 2, officialFloor: 1 },
+        L2: { cap: 10, coreFloor: 3, officialFloor: 2 },
+        L3: { cap: 14, coreFloor: 4, officialFloor: 3 },
+        L4: { cap: 18, coreFloor: 5, officialFloor: 4 },
+    },
+};
+
+const PREV_SIZE_TIER: Record<ChapterSizeTier, ChapterSizeTier | null> = {
+    L1: null,
+    L2: 'L1',
+    L3: 'L2',
+    L4: 'L3',
+};
+
+export function getTierMatrixRule(bandMax: number, tier: ChapterSizeTier): TierMatrixRule {
+    const stage: 'basic' | 'core' | 'advanced' = bandMax <= 2 ? 'basic' : bandMax === 3 ? 'core' : 'advanced';
+    return TIER_MATRIX_BY_STAGE[stage][tier];
+}
+
 /**
- * 按本考级真题难度标准计算单章通关目标（不与人为难，同时严防刷水题通关）：
- * - 编程实操：剔除 difficulty > band.max 的超纲拔高题出分母，高频/重点章封顶 12 题、普通章封顶 10 题；
- * - 理论专题：按套封顶 8 套；
- * - 高难保底：若题单含 >= band.max 题目，需至少含 min(可用数, 目标数, 3) 题；
- * - 真题保底：若题单含 >= band.max 官方真题，其中至少含 min(可用数, 高难保底数, 2) 道官方真题。
+ * 官方真题驱动的章节体量 4 档自动定档（普通练习题增删零抖动）：
+ * - 若 spec.tierOverride 存在，直接使用教研手动覆写档位；
+ * - L4 压轴巨章：本章官方真题 >= 6（或教研高频且 >= 5）；
+ * - L3 高频大章：本章官方真题 >= 4，或本级真题 >= 12 且本章占比 >= 15%（且 >= 3）；
+ * - L2 重点中章：本章官方真题 >= 2，或为高频/重点章；
+ * - L1 常规小章：其余章节。
+ */
+export function resolveChapterSizeTier(options: {
+    spec: SyllabusChapterSpec;
+    officialInPool: number;
+    totalLevelOfficial?: number;
+    isFocused?: boolean;
+}): ChapterSizeTier {
+    if (options.spec.tierOverride) return options.spec.tierOverride;
+    const official = Math.max(0, Number(options.officialInPool) || 0);
+    const totalLevel = Math.max(0, Number(options.totalLevelOfficial) || 0);
+    const share = totalLevel > 0 ? official / totalLevel : 0;
+    if (official >= 6 || (options.spec.isHotspot && official >= 5)) return 'L4';
+    if (official >= 4 || (totalLevel >= 12 && share >= 0.15 && official >= 3)) return 'L3';
+    if (official >= 2 || options.spec.isHotspot || options.isFocused) return 'L2';
+    return 'L1';
+}
+
+/**
+ * 按「4 档体量（官方真题驱动）× 3 级别难度段」矩阵计算单章通关目标：
+ * - 编程实操：剔除 difficulty > band.max 的超纲拔高题出分母，按 (band.max, sizeTier) 查表得 cap / 高难保底 / 真题保底；
+ * - 小题库自然封顶为 min(有效题池, cap)；
+ * - 理论专题：按套封顶 8 套。
  */
 export function computeDifficultyAwareChapterTarget(
     spec: SyllabusChapterSpec,
     pdictByDocId: Record<number, any>,
     band: ExamDifficultyBand | null,
     isFocused: boolean,
+    context?: { totalLevelOfficial?: number },
 ): {
     targetCount: number;
     poolCount: number;
+    effectivePool: number;
     stretchCount: number;
     coreTargetCount: number;
     officialCoreTargetCount: number;
     coreDifficultyLabel: string;
+    sizeTier: ChapterSizeTier;
+    sizeTierLabel: string;
+    officialPoolCount: number;
 } {
     const poolPids = Array.isArray(spec.trainingPids) ? spec.trainingPids : [];
     const poolCount = poolPids.length;
     if (!band) {
+        const sizeTier: ChapterSizeTier = spec.tierOverride || ((spec.isHotspot || isFocused) ? 'L2' : 'L1');
         return {
             targetCount: Math.max(1, spec.targetCount || 3),
             poolCount,
+            effectivePool: poolCount,
             stretchCount: 0,
             coreTargetCount: 0,
             officialCoreTargetCount: 0,
             coreDifficultyLabel: '',
+            sizeTier,
+            sizeTierLabel: CHAPTER_SIZE_TIER_LABELS[sizeTier],
+            officialPoolCount: 0,
         };
     }
     if (spec.kind === 'theory') {
         const base = poolCount > 0 ? poolCount : (spec.targetCount || 3);
+        const sizeTier: ChapterSizeTier = spec.tierOverride || ((spec.isHotspot || isFocused) ? 'L2' : 'L1');
         return {
             targetCount: Math.max(1, Math.min(base, 8)),
             poolCount,
+            effectivePool: poolCount,
             stretchCount: 0,
             coreTargetCount: 0,
             officialCoreTargetCount: 0,
             coreDifficultyLabel: '',
+            sizeTier,
+            sizeTierLabel: CHAPTER_SIZE_TIER_LABELS[sizeTier],
+            officialPoolCount: 0,
         };
     }
 
     const coreDifficultyLabel = difficultyLabel(band.max);
-    const cap = (spec.isHotspot || isFocused) ? 12 : 10;
-    if (poolCount === 0) {
-        return {
-            targetCount: Math.max(1, Math.min(spec.targetCount || 3, cap)),
-            poolCount: 0,
-            stretchCount: 0,
-            coreTargetCount: 0,
-            officialCoreTargetCount: 0,
-            coreDifficultyLabel,
-        };
-    }
-
     let inBandCount = 0;
     let stretchCount = 0;
     let coreAvailable = 0;
     let officialCoreAvailable = 0;
+    let officialPoolCount = 0;
     for (const pid of poolPids) {
         const pdoc = pdictByDocId?.[pid];
         const diff = Number(pdoc?.difficulty) || 0;
@@ -1568,6 +1651,9 @@ export function computeDifficultyAwareChapterTarget(
             stretchCount += 1;
         } else {
             inBandCount += 1;
+        }
+        if (pdoc && isOfficialExamProblem(pdoc)) {
+            officialPoolCount += 1;
         }
         if (pdoc && isCoreExamProblem(pdoc, band)) {
             coreAvailable += 1;
@@ -1577,19 +1663,47 @@ export function computeDifficultyAwareChapterTarget(
         }
     }
 
+    const sizeTier = resolveChapterSizeTier({
+        spec,
+        officialInPool: officialPoolCount,
+        totalLevelOfficial: context?.totalLevelOfficial,
+        isFocused,
+    });
+    const sizeTierLabel = CHAPTER_SIZE_TIER_LABELS[sizeTier];
+    const rule = getTierMatrixRule(band.max, sizeTier);
+
+    if (poolCount === 0) {
+        return {
+            targetCount: Math.max(1, Math.min(spec.targetCount || 3, rule.cap)),
+            poolCount: 0,
+            effectivePool: 0,
+            stretchCount: 0,
+            coreTargetCount: 0,
+            officialCoreTargetCount: 0,
+            coreDifficultyLabel,
+            sizeTier,
+            sizeTierLabel,
+            officialPoolCount: 0,
+        };
+    }
+
     const effectivePool = inBandCount > 0 ? inBandCount : poolCount;
-    const targetCount = Math.max(1, Math.min(effectivePool, cap));
-    const coreTargetCount = coreAvailable > 0 ? Math.min(coreAvailable, targetCount, 3) : 0;
+    const targetCount = Math.max(1, Math.min(effectivePool, rule.cap));
+    const coreTargetCount = coreAvailable > 0 ? Math.min(coreAvailable, targetCount, rule.coreFloor) : 0;
     const officialCoreTargetCount = officialCoreAvailable > 0
-        ? Math.min(officialCoreAvailable, coreTargetCount, 2)
+        ? Math.min(officialCoreAvailable, coreTargetCount, rule.officialFloor)
         : 0;
     return {
         targetCount,
         poolCount,
+        effectivePool,
         stretchCount,
         coreTargetCount,
         officialCoreTargetCount,
         coreDifficultyLabel,
+        sizeTier,
+        sizeTierLabel,
+        officialPoolCount,
     };
 }
 
@@ -1737,11 +1851,24 @@ export function computeSyllabusMatrix(options: {
     problemUrlOf: (pdoc: any) => string;
     pdictByDocId: Record<number, any>;
     difficultyBand?: ExamDifficultyBand | null;
+    claimedRewardKeys?: readonly string[];
 }): { summary: StudyAnalyticsView['syllabusSummary']; chapters: SyllabusChapterRow[] } {
     const prepared = prepareSpecs(options.specs || []);
     const focusNormSet = new Set((options.focusChapters || []).map(normalizeChapterTitle).filter(Boolean));
     const solvedPidSet = new Set<number>();
     const difficultyBand = options.difficultyBand ?? null;
+    const claimedKeySet = new Set<string>(options.claimedRewardKeys || []);
+
+    // 统计本级所有编程章节的官方真题总量（用于 L3 真题占比 >= 15% 判定）
+    let totalLevelOfficial = 0;
+    for (const { spec } of prepared) {
+        if (spec.kind !== 'code') continue;
+        for (const pid of spec.trainingPids || []) {
+            if (isOfficialExamProblem(options.pdictByDocId?.[pid])) {
+                totalLevelOfficial += 1;
+            }
+        }
+    }
 
     const solvedByKey = new Map<string, Set<number>>();
     const coreSolvedByKey = new Map<string, Set<number>>();
@@ -1812,22 +1939,43 @@ export function computeSyllabusMatrix(options: {
         const mistakeCount = matchedMistakes.length;
         const unmasteredCount = matchedMistakes.filter((m) => m.status === 'unmastered').length;
         const consolidatingCount = matchedMistakes.filter((m) => m.status === 'consolidating').length;
-        const {
-            targetCount,
-            poolCount,
-            stretchCount,
-            coreTargetCount,
-            officialCoreTargetCount,
-            coreDifficultyLabel,
-        } = computeDifficultyAwareChapterTarget(
+        const computed = computeDifficultyAwareChapterTarget(
             spec,
             options.pdictByDocId,
             difficultyBand,
             isFocused,
+            { totalLevelOfficial },
         );
+        let targetCount = computed.targetCount;
+        const { poolCount, effectivePool, stretchCount, coreDifficultyLabel, sizeTier, sizeTierLabel, officialPoolCount } = computed;
+        let coreTargetCount = computed.coreTargetCount;
+        let officialCoreTargetCount = computed.officialCoreTargetCount;
+
+        const s3Claimed = claimedKeySet.has(`ch:${spec.key}`);
+        const s2Claimed = claimedKeySet.has(`ch:${spec.key}:s2`);
+        let ratchetLocked = false;
+
+        // 快达标（s2）在途学生保护锁：若已领 s2 且因真题入库升档导致目标上升，回退 1 档避免临门一脚被拉长
+        if (s2Claimed && !s3Claimed && spec.kind === 'code' && difficultyBand) {
+            const prevTier = PREV_SIZE_TIER[sizeTier];
+            if (prevTier) {
+                const prevRule = getTierMatrixRule(difficultyBand.max, prevTier);
+                const prevTarget = effectivePool > 0
+                    ? Math.max(1, Math.min(effectivePool, prevRule.cap))
+                    : Math.max(1, Math.min(spec.targetCount || 3, prevRule.cap));
+                if (prevTarget < targetCount && solvedCount >= Math.ceil(prevTarget * 0.6)) {
+                    targetCount = prevTarget;
+                    coreTargetCount = Math.min(coreTargetCount, prevRule.coreFloor, targetCount);
+                    officialCoreTargetCount = Math.min(officialCoreTargetCount, coreTargetCount, prevRule.officialFloor);
+                    ratchetLocked = true;
+                }
+            }
+        }
+
         const coreDeficit = Math.max(0, coreTargetCount - coreSolvedCount);
         const officialCoreDeficit = Math.max(0, officialCoreTargetCount - officialCoreSolvedCount);
         const needsHigherDifficulty = coreDeficit > 0 || officialCoreDeficit > 0;
+        const dynamicIsHotspot = Boolean(spec.isHotspot || sizeTier === 'L3' || sizeTier === 'L4');
 
         let masteryPct = 0;
         let status: ChapterMasteryStatus;
@@ -1860,12 +2008,19 @@ export function computeSyllabusMatrix(options: {
             }
         }
 
+        // 已通关（s3）防倒退永久锁：已领本章通关奖的学生永不因后续新增真题/升档被剥夺已通关状态
+        if (s3Claimed) {
+            status = 'solid';
+            masteryPct = Math.max(masteryPct, 85);
+            ratchetLocked = true;
+        }
+
         if (status === 'solid') solidCount += 1;
         else if (status === 'progressing') progressingCount += 1;
         else if (status === 'weak') weakCount += 1;
         else unstartedCount += 1;
 
-        if (spec.isHotspot && (status === 'weak' || status === 'unstarted')) {
+        if (dynamicIsHotspot && (status === 'weak' || status === 'unstarted')) {
             hotspotGapCount += 1;
         }
 
@@ -1918,7 +2073,7 @@ export function computeSyllabusMatrix(options: {
             kindLabel: spec.kind === 'theory' ? '理论专题' : '编程实操',
             courseTitle: spec.courseTitle,
             roadmapUrl: spec.roadmapUrl,
-            isHotspot: spec.isHotspot,
+            isHotspot: dynamicIsHotspot,
             isFocused,
             tagFamilies: [...spec.tagFamilies],
             solvedCount,
@@ -1935,6 +2090,10 @@ export function computeSyllabusMatrix(options: {
             officialCoreTargetCount,
             officialCoreSolvedCount,
             officialCoreDeficit,
+            sizeTier,
+            sizeTierLabel,
+            officialPoolCount,
+            ratchetLocked,
             masteryPct,
             status,
             statusLabel: statusMeta.label,

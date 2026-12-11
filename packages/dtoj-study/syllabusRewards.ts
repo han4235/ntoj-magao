@@ -2,7 +2,7 @@ import { getTitleById } from '../dtoj-diamond/catalog';
 import type { ExamTrack, StudyLanguage, StudyPlanView, SyllabusChapterRow } from './types';
 
 export type SyllabusRewardBandId = 'tier1' | 'tier2' | 'tier3' | 'tier4';
-export type SyllabusChapterTier = 'normal' | 'focus' | 'large';
+export type SyllabusChapterTier = 'normal' | 'focus' | 'large' | 'mega';
 export type SyllabusChapterStageId = 's1' | 's2' | 's3';
 export type SyllabusMilestoneId = 'm1' | 'm2' | 'm3';
 
@@ -19,28 +19,28 @@ export const SYLLABUS_REWARD_BANDS: Record<SyllabusRewardBandId, SyllabusRewardB
         id: 'tier1',
         label: '1.0x 基础档',
         multiplier: 1.0,
-        chapterAmounts: { normal: 20, focus: 30, large: 40 },
+        chapterAmounts: { normal: 20, focus: 30, large: 40, mega: 50 },
         fullClearAmount: 60,
     },
     tier2: {
         id: 'tier2',
         label: '1.25x 进阶档',
         multiplier: 1.25,
-        chapterAmounts: { normal: 25, focus: 35, large: 50 },
+        chapterAmounts: { normal: 25, focus: 35, large: 50, mega: 65 },
         fullClearAmount: 80,
     },
     tier3: {
         id: 'tier3',
         label: '1.5x 冲刺档',
         multiplier: 1.5,
-        chapterAmounts: { normal: 30, focus: 45, large: 60 },
+        chapterAmounts: { normal: 30, focus: 45, large: 60, mega: 75 },
         fullClearAmount: 100,
     },
     tier4: {
         id: 'tier4',
         label: '2.0x 竞赛高阶档',
         multiplier: 2.0,
-        chapterAmounts: { normal: 40, focus: 60, large: 80 },
+        chapterAmounts: { normal: 40, focus: 60, large: 80, mega: 100 },
         fullClearAmount: 150,
     },
 };
@@ -49,6 +49,7 @@ export const CHAPTER_TIER_LABELS: Record<SyllabusChapterTier, string> = {
     normal: '常规章',
     focus: '重点章',
     large: '大章',
+    mega: '压轴巨章',
 };
 
 const CHAPTER_STAGE_SPLITS: Record<number, [number, number, number]> = {
@@ -60,7 +61,10 @@ const CHAPTER_STAGE_SPLITS: Record<number, [number, number, number]> = {
     45: [10, 15, 20],
     50: [10, 15, 25],
     60: [15, 20, 25],
+    65: [15, 20, 30],
+    75: [15, 25, 35],
     80: [20, 25, 35],
+    100: [25, 30, 45],
 };
 
 const MILESTONE_SPLITS: Record<number, [number, number, number]> = {
@@ -127,10 +131,13 @@ export function resolveSyllabusRewardBand(plan: SyllabusPlanDescriptor | null | 
 }
 
 /**
- * 单章 3 档分档规则（大章优先于重点章，重点章优先于常规章）：
- * - 大章 (large): 编程实操 targetCount >= 20 或 理论专题 targetCount >= 12
- * - 重点章 (focus): isHotspot || isFocused
- * - 常规章 (normal): 其余
+ * 单章 4 档分档规则：
+ * - 若章节已由官方真题驱动引擎产出 sizeTier（L1/L2/L3/L4），直接按体量档位映射：
+ *   L4 压轴巨章 -> mega，L3 高频大章 -> large，L2 重点中章 -> focus，L1 常规小章 -> normal；
+ * - 兼容无 sizeTier 的旧数据/理论章：
+ *   大章 (large): 编程实操 targetCount >= 20 或 理论专题 targetCount >= 12
+ *   重点章 (focus): isHotspot || isFocused
+ *   常规章 (normal): 其余
  */
 export function classifyChapterTier(chapter: {
     kind: 'code' | 'theory';
@@ -138,7 +145,14 @@ export function classifyChapterTier(chapter: {
     poolCount?: number;
     isHotspot?: boolean;
     isFocused?: boolean;
+    sizeTier?: 'L1' | 'L2' | 'L3' | 'L4';
 }): SyllabusChapterTier {
+    if (chapter.kind === 'code' && chapter.sizeTier) {
+        if (chapter.sizeTier === 'L4') return 'mega';
+        if (chapter.sizeTier === 'L3') return 'large';
+        if (chapter.sizeTier === 'L2') return 'focus';
+        return 'normal';
+    }
     const target = Math.max(Number(chapter.targetCount) || 0, Number(chapter.poolCount) || 0);
     if ((chapter.kind === 'code' && target >= 20) || (chapter.kind === 'theory' && target >= 12)) {
         return 'large';
@@ -268,7 +282,7 @@ export interface SyllabusRewardsView {
 
 export function evaluateSyllabusRewards(input: {
     plan: Pick<StudyPlanView, 'language' | 'examTrack' | 'examLevel' | 'badgeText'> | SyllabusPlanDescriptor | null | undefined;
-    chapters: readonly Pick<SyllabusChapterRow, 'key' | 'name' | 'kind' | 'targetCount' | 'poolCount' | 'isHotspot' | 'isFocused' | 'status' | 'solvedCount'>[];
+    chapters: readonly Pick<SyllabusChapterRow, 'key' | 'name' | 'kind' | 'targetCount' | 'poolCount' | 'isHotspot' | 'isFocused' | 'status' | 'solvedCount' | 'sizeTier'>[];
     claimedKeys: readonly string[];
     claimUrl?: string;
 }): SyllabusRewardsView {

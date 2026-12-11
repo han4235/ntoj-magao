@@ -15,12 +15,24 @@ import {
 
 async function runTests() {
     // 1. 规则版本号完整
-    assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1');
-    assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1');
+    assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1.1');
+    assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1.1');
     assert.equal(AUDIT_RULE_VERSIONS.scratch, 'scratch:v1');
 
-    // 2. C++ GESP 一级常规题超出区间 (d3 -> 建议修正为 d1)
+    // 2. C++ GESP 一级允许 d1~d2（d2 不误报，d3 超出区间建议修正为 d2）
     {
+        const okD2 = auditCourseChapterProblem(
+            { docId: 100, pid: 'P100', title: '循环进阶练习', difficulty: 2, tag: [] },
+            {
+                language: 'cpp',
+                trainingId: 't1',
+                trainingTitle: 'C++ 语法入门',
+                nodeId: 1,
+                chapterTitle: '循环累加与最值',
+            },
+        );
+        assert.equal(okD2.length, 0);
+
         const findings = auditCourseChapterProblem(
             { docId: 101, pid: 'P101', title: '基础循环题', difficulty: 3, tag: [] },
             {
@@ -35,7 +47,7 @@ async function runTests() {
         assert.equal(findings[0].issueType, 'difficulty_out_of_range');
         assert.equal(findings[0].confidence, 'high');
         assert.equal(findings[0].autoApplySafe, true);
-        assert.equal(findings[0].suggestedDifficulty, 1);
+        assert.equal(findings[0].suggestedDifficulty, 2);
     }
 
     // 3. Python GESP 一级海龟绘图章允许 d1~d2，不误报 d2
@@ -290,7 +302,7 @@ async function runTests() {
                 trainingTitle: 'C++ 基础',
                 chapterTitle: '循环累加与最值',
                 chapterLevelLabel: 'GESP一级',
-                rule: { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 1, objectiveDefault: 1 },
+                rule: { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 2, objectiveDefault: 1 },
             },
             async () => JSON.stringify({
                 verdict: 'misplaced_chapter',

@@ -26,8 +26,8 @@ export type AuditIssueType =
     | 'ai_semantic_review';
 
 export const AUDIT_RULE_VERSIONS: Record<AuditLanguage, string> = {
-    cpp: 'cpp:v1',
-    python: 'python:v1',
+    cpp: 'cpp:v1.1',
+    python: 'python:v1.1',
     scratch: 'scratch:v1',
 };
 
@@ -59,7 +59,7 @@ export interface DifficultyBandRule {
 }
 
 export const CPP_PYTHON_GESP_RULES: Record<GespLevelKey, DifficultyBandRule> = {
-    '1': { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 1, objectiveDefault: 1 },
+    '1': { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 2, objectiveDefault: 1 },
     '2': { primaryMin: 1, primaryMax: 1, allowedMin: 1, allowedMax: 2, objectiveDefault: 1 },
     '3': { primaryMin: 1, primaryMax: 2, allowedMin: 1, allowedMax: 3, regularMax: 2, objectiveDefault: 1 },
     '4': { primaryMin: 2, primaryMax: 2, allowedMin: 1, allowedMax: 3, objectiveDefault: 2 },

@@ -3,6 +3,9 @@
   or page_name == 'user_register'
   or page_name == 'user_lostpass'
   or page_name == 'home_messages'
+  or page_name == 'problem_detail'
+  or page_name == 'problem_submit'
+  or page_name == 'problem_solution'
   or (page_name.startsWith('contest_') and page_name != 'contest_main')
 ) -%}
 {%- if not _tickerHidden -%}
@@ -365,9 +368,11 @@
     var popover = document.getElementById('dtoj-ticker-popover');
     var historyList = document.getElementById('dtoj-ticker-history-list');
 
-    var SEEN_IDS_KEY = 'dtoj_live_ticker_seen_ids_v2_' + apiBase;
+    var SEEN_IDS_KEY = 'dtoj_live_ticker_seen_ids_v3_' + apiBase;
     var POLL_MS = 20000;
-    var NEW_EVENT_FRESH_MS = 10 * 60 * 1000;
+    var AUTO_BROADCAST_FRESH_MS = 30 * 60 * 1000;
+    var HISTORY_WINDOW_MS = 24 * 60 * 60 * 1000;
+    var SEEN_TTL_MS = 24 * 60 * 60 * 1000;
 
     var allItems = [];
     var activeItems = [];
@@ -402,27 +407,40 @@
     }
 
     function loadSeenMap() {
+      var now = Date.now();
+      var cleaned = {};
       try {
-        var raw = sessionStorage.getItem(SEEN_IDS_KEY);
+        var raw = localStorage.getItem(SEEN_IDS_KEY);
         if (raw) {
           var parsed = JSON.parse(raw);
-          if (parsed && typeof parsed === 'object') return parsed;
+          if (parsed && typeof parsed === 'object') {
+            var keys = Object.keys(parsed);
+            for (var i = 0; i < keys.length; i++) {
+              var k = keys[i];
+              var ts = Number(parsed[k]) || 0;
+              if (ts > 0 && (now - ts) <= SEEN_TTL_MS) {
+                cleaned[k] = ts;
+              }
+            }
+          }
         }
       } catch (e) {}
-      return null;
+      return cleaned;
     }
 
     function saveSeenIds(items) {
       try {
-        var map = loadSeenMap() || {};
+        var now = Date.now();
+        var map = loadSeenMap();
         for (var i = 0; i < items.length; i++) {
-          if (items[i] && items[i].id) map[items[i].id] = 1;
+          if (items[i] && items[i].id) map[items[i].id] = now;
         }
         var keys = Object.keys(map);
-        if (keys.length > 80) {
-          for (var j = 0; j < keys.length - 80; j++) delete map[keys[j]];
+        if (keys.length > 120) {
+          keys.sort(function (a, b) { return (map[a] || 0) - (map[b] || 0); });
+          for (var j = 0; j < keys.length - 120; j++) delete map[keys[j]];
         }
-        sessionStorage.setItem(SEEN_IDS_KEY, JSON.stringify(map));
+        localStorage.setItem(SEEN_IDS_KEY, JSON.stringify(map));
       } catch (e) {}
     }
 
@@ -640,31 +658,37 @@
       scheduleAutoHide(Math.round(cycleSec * 1000) + 1200);
     }
 
-    function handleIncoming(items, isPoll) {
+    function pickHistoryItems(items, now) {
+      var recent = [];
+      for (var i = 0; i < items.length; i++) {
+        var it = items[i];
+        if (it && (now - Number(it.createdAt || 0)) <= HISTORY_WINDOW_MS) {
+          recent.push(it);
+        }
+      }
+      return recent.length >= 3 ? recent : items;
+    }
+
+    function handleIncoming(items) {
       if (!Array.isArray(items) || !items.length) return;
-      allItems = items;
+      var now = Date.now();
+      var historyItems = pickHistoryItems(items, now);
+      allItems = historyItems;
       var seenMap = loadSeenMap();
 
-      if (seenMap === null) {
-        // 本会话首次访问：展示最近高光 1 遍，播完自动收起并记住已播事件
-        saveSeenIds(items);
-        playBroadcast(items.slice(0, 6), items, true);
-        return;
-      }
-
-      // 已有会话记录：仅当出现未播过的实时新事件时才弹出播报
-      var now = Date.now();
+      // 跨标签统一去重：仅自动播报近 30 分钟内未播过的新高光，避免旧记录与新开标签反复打扰
       var fresh = [];
       for (var i = 0; i < items.length; i++) {
         var it = items[i];
         if (!it || !it.id || seenMap[it.id]) continue;
-        if (!isPoll || (now - Number(it.createdAt || 0)) <= NEW_EVENT_FRESH_MS) {
+        var ageMs = now - Number(it.createdAt || 0);
+        if (ageMs >= -60000 && ageMs <= AUTO_BROADCAST_FRESH_MS) {
           fresh.push(it);
         }
       }
       if (fresh.length) {
-        saveSeenIds(items);
-        playBroadcast(fresh, items, true);
+        saveSeenIds(fresh);
+        playBroadcast(fresh.slice(0, 6), historyItems, true);
       }
     }
 

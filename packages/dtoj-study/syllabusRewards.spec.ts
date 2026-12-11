@@ -235,3 +235,39 @@ test('考纲真题难度达标池过滤：剔除蓝/黑拔高题出分母、高�
     assert.equal(chB.status, 'solid');
     assert.ok(chB.masteryPct >= 85);
 });
+
+test('已绑定明确题单的章节严禁通过 dp 等宽泛大类标签把章外题一题多算', async () => {
+    const { computeSyllabusMatrix, resolveExamDifficultyBand } = await import('./syllabus');
+    const band = resolveExamDifficultyBand('GESP', '6');
+    const pdict: Record<number, any> = {
+        4083: { docId: 4083, pid: 'P4083', title: '小杨和整数拆分', difficulty: 3, tag: ['动态规划', '官方真题'] },
+        4131: { docId: 4131, pid: 'P4131', title: '学习小组', difficulty: 3, tag: ['动态规划', '官方真题'] },
+        9001: { docId: 9001, pid: 'P9001', title: '站外DP题1', difficulty: 3, tag: ['动态规划'] },
+        9002: { docId: 9002, pid: 'P9002', title: '站外DP题2', difficulty: 3, tag: ['动态规划'] },
+        9003: { docId: 9003, pid: 'P9003', title: '站外DP题3', difficulty: 3, tag: ['动态规划'] },
+    };
+    const specs = [
+        {
+            key: 'dp_complete_pack',
+            name: '完全背包',
+            kind: 'code' as const,
+            isHotspot: false,
+            tagFamilies: ['dp'],
+            keywords: ['完全背包'],
+            trainingPids: [4083, 4131],
+            targetCount: 2,
+        },
+    ];
+    const res = computeSyllabusMatrix({
+        specs,
+        solvedPdocs: [pdict[4083], pdict[9001], pdict[9002], pdict[9003]],
+        activeMistakes: [],
+        focusChapters: [],
+        mistakesBaseUrl: '/study/mistakes',
+        uidQuery: '',
+        problemUrlOf: (d) => `/p/${d.docId}`,
+        pdictByDocId: pdict,
+        difficultyBand: band,
+    });
+    assert.equal(res.chapters[0].solvedCount, 1);
+});

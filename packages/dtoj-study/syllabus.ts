@@ -1631,6 +1631,11 @@ function matchItemToSpecKeys(
             strongKeys.push(ps.spec.key);
             continue;
         }
+        // 已绑定明确路线图/课程题单（trainingPids 非空）的章节，严格只统计本题单内题目，
+        // 禁止通过宽泛大类（如 dp / tree / graph）或模糊关键词将章外题广播进来导致一题多算。
+        if (ps.pidSet.size > 0) {
+            continue;
+        }
         const isTurtleChapter = ps.normKeywords.includes('turtle') || ps.normKeywords.includes('海龟');
         const isTurtleCrossKind = item.kind === 'theory'
             && ps.spec.kind === 'code'

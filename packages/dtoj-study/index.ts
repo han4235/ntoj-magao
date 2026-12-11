@@ -1960,6 +1960,7 @@ class DtojStudyAnalyticsSyllabusClaimHandler extends DtojPageHandler {
         const requestedUid = rawUid !== undefined && rawUid !== '' ? Number(rawUid) : this.user._id;
         const kind = String(body.kind ?? query.kind ?? '').trim();
         const chapterKey = String(body.chapterKey ?? query.chapterKey ?? '').trim();
+        const milestoneId = String(body.milestoneId ?? query.milestoneId ?? (kind === 'full_clear' ? 'm3' : '')).trim();
         const planId = clip(body.planId ?? query.planId, 32);
 
         this.response.type = 'application/json';
@@ -1972,7 +1973,7 @@ class DtojStudyAnalyticsSyllabusClaimHandler extends DtojPageHandler {
             };
             return;
         }
-        if (kind !== 'chapter' && kind !== 'full_clear') {
+        if (kind !== 'chapter' && kind !== 'milestone' && kind !== 'full_clear') {
             this.response.status = 400;
             this.response.body = {
                 ok: false,
@@ -2006,61 +2007,117 @@ class DtojStudyAnalyticsSyllabusClaimHandler extends DtojPageHandler {
                     };
                     return;
                 }
-                if (!chReward.eligible) {
+                const claimableStages = chReward.stages.filter((s) => s.claimable);
+                if (!claimableStages.length) {
+                    if (chReward.claimed) {
+                        this.response.body = {
+                            ok: true,
+                            claimed: false,
+                            alreadyClaimed: true,
+                            kind,
+                            chapterKey,
+                            amount: 0,
+                            claimedStageIds: [],
+                            claimedStageCount: chReward.claimedStageCount,
+                            totalStages: chReward.totalStages,
+                            allStagesClaimed: true,
+                            nextHint: '',
+                            totalAmount: chReward.amount,
+                        };
+                        return;
+                    }
                     this.response.status = 400;
                     this.response.body = {
                         ok: false,
-                        error: 'chapter_not_solid',
-                        message: '该章节尚未达标通关，先刷满达标线并清空错题再来领钻吧',
+                        error: 'chapter_stage_not_ready',
+                        message: '当前章节尚未达到下一阶段领奖条件，继续刷题即可解锁',
                     };
                     return;
                 }
-                const result = await claimSyllabusReward({
-                    domainId,
-                    uid: this.user._id,
-                    claimKey: chReward.claimKey,
-                    amount: chReward.amount,
-                    title: `考纲章节通关 · ${chReward.chapterName}`,
-                    detail: `${planLabel}「${chReward.chapterName}」（${chReward.tierLabel}）达标通关，领取 +${chReward.amount} 紫钻`,
-                });
+
+                let totalClaimedAmount = 0;
+                let finalBalance: number | undefined;
+                const claimedStageIds: string[] = [];
+                for (const st of claimableStages) {
+                    const result = await claimSyllabusReward({
+                        domainId,
+                        uid: this.user._id,
+                        claimKey: st.claimKey,
+                        amount: st.amount,
+                        title: `考纲章节${st.label} · ${chReward.chapterName}`,
+                        detail: `${planLabel}「${chReward.chapterName}」（${chReward.tierLabel} · ${st.label}阶段）达标，领取 +${st.amount} 紫钻`,
+                    });
+                    finalBalance = result.balanceAfter;
+                    if (result.claimed) {
+                        totalClaimedAmount += result.amount;
+                        claimedStageIds.push(st.stageId);
+                    }
+                }
+
+                const newClaimedCount = Math.min(chReward.totalStages, chReward.claimedStageCount + claimedStageIds.length);
+                const allStagesClaimed = newClaimedCount >= chReward.totalStages;
+                const nextLocked = chReward.stages.find((s) => !s.claimed && !claimedStageIds.includes(s.stageId));
+                let nextHint = '';
+                if (nextLocked) {
+                    nextHint = nextLocked.stageId === 's3'
+                        ? `通关领 +${nextLocked.amount}`
+                        : `再过 ${Math.max(1, nextLocked.remainingNeed)} ${chReward.unitLabel}领 +${nextLocked.amount}`;
+                }
+
                 this.response.body = {
                     ok: true,
-                    claimed: result.claimed,
-                    alreadyClaimed: result.alreadyClaimed,
+                    claimed: totalClaimedAmount > 0,
+                    alreadyClaimed: totalClaimedAmount === 0,
                     kind,
                     chapterKey,
-                    claimKey: result.claimKey,
-                    amount: result.amount,
-                    balance: result.balanceAfter,
-                    grantedTitle: result.grantedTitle,
+                    amount: totalClaimedAmount,
+                    balance: finalBalance,
+                    claimedStageIds,
+                    claimedStageCount: newClaimedCount,
+                    totalStages: chReward.totalStages,
+                    allStagesClaimed,
+                    nextHint,
+                    totalAmount: chReward.amount,
                 };
                 return;
             }
 
-            if (!rewards.fullClear.eligible) {
+            const milestone = rewards.milestones.find((m) => m.id === milestoneId);
+            if (!milestone) {
                 this.response.status = 400;
                 this.response.body = {
                     ok: false,
-                    error: 'syllabus_not_cleared',
-                    message: '全部考纲章节均通关后即可领取全通大奖与限定称号',
+                    error: 'invalid_milestone',
+                    message: '未知的考纲里程碑档位',
+                };
+                return;
+            }
+            if (!milestone.eligible) {
+                this.response.status = 400;
+                this.response.body = {
+                    ok: false,
+                    error: 'milestone_not_reached',
+                    message: `通关 ${milestone.targetChapters} 章（${milestone.pctLabel}）后即可领取该档里程碑奖励`,
                 };
                 return;
             }
             const result = await claimSyllabusReward({
                 domainId,
                 uid: this.user._id,
-                claimKey: rewards.fullClear.claimKey,
-                amount: rewards.fullClear.amount,
-                title: `考纲 100% 全通大奖 · ${planLabel}`,
-                detail: `${planLabel} 全部 ${rewards.totalChapters} 章达标通关，领取 +${rewards.fullClear.amount} 紫钻与限定称号「${rewards.fullClear.titleName}」`,
-                grantTitleId: rewards.fullClear.titleId,
+                claimKey: milestone.claimKey,
+                amount: milestone.amount,
+                title: `考纲${milestone.label}里程碑（${milestone.pctLabel}）· ${planLabel}`,
+                detail: milestone.grantsTitle
+                    ? `${planLabel} 已通关 ${rewards.solidCount}/${rewards.totalChapters} 章（达 ${milestone.pctLabel} 毕业线），领取 +${milestone.amount} 紫钻与限定称号「${rewards.fullClear.titleName}」`
+                    : `${planLabel} 已通关 ${rewards.solidCount}/${rewards.totalChapters} 章（达 ${milestone.pctLabel} ${milestone.label}线），领取 +${milestone.amount} 紫钻`,
+                grantTitleId: milestone.grantsTitle ? rewards.fullClear.titleId : undefined,
             });
             this.response.body = {
                 ok: true,
                 claimed: result.claimed,
                 alreadyClaimed: result.alreadyClaimed,
-                kind,
-                chapterKey: '',
+                kind: 'milestone',
+                milestoneId: milestone.id,
                 claimKey: result.claimKey,
                 amount: result.amount,
                 balance: result.balanceAfter,

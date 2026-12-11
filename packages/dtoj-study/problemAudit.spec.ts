@@ -18,8 +18,8 @@ import {
 
 async function runTests() {
     // 1. 规则版本号完整
-    assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1.2');
-    assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1.2');
+    assert.equal(AUDIT_RULE_VERSIONS.cpp, 'cpp:v1.3');
+    assert.equal(AUDIT_RULE_VERSIONS.python, 'python:v1.3');
     assert.equal(AUDIT_RULE_VERSIONS.scratch, 'scratch:v1');
 
     // 2. C++ GESP 一级允许 d1~d2（d2 不误报，d3 超出区间建议修正为 d2）
@@ -431,7 +431,37 @@ async function runTests() {
         assert.equal(shouldScanInIncrementalMode({ _id: makeId(thirtyOneDaysAgo) }, nowMs), false);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (17/17)');
+    // 18. 回归测试：GESP 三级常规编程题允许 d1~d3（d3 不误报，d4 建议调整为 d3）
+    {
+        const okD3 = auditCourseChapterProblem(
+            { docId: 3950, pid: 'P3950', title: '分组上课', difficulty: 3, tag: [] },
+            {
+                language: 'cpp',
+                trainingId: 't-enum',
+                trainingTitle: '枚举、递推与分治',
+                nodeId: 1,
+                chapterTitle: '单重与多重枚举',
+                courseLevelFallback: '3',
+            },
+        );
+        assert.equal(okD3.length, 0);
+
+        const highD4 = auditCourseChapterProblem(
+            { docId: 3951, pid: 'P3951', title: '进阶枚举题', difficulty: 4, tag: [] },
+            {
+                language: 'cpp',
+                trainingId: 't-enum',
+                trainingTitle: '枚举、递推与分治',
+                nodeId: 1,
+                chapterTitle: '单重与多重枚举',
+                courseLevelFallback: '3',
+            },
+        );
+        assert.equal(highD4.length, 1);
+        assert.equal(highD4[0].suggestedDifficulty, 3);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (18/18)');
 }
 
 runTests().catch((err) => {

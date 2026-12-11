@@ -39,9 +39,13 @@
   .dtoj-wiki-content li { margin: 5px 0; }
   .dtoj-wiki-content img { display: block; max-width: 100%; height: auto; margin: 18px auto 26px; border: 1px solid var(--line); border-radius: 12px; background: #f7f9fc; }
   .dtoj-wiki-content blockquote { margin: 22px 0 0; padding: 14px 18px; border-left: 4px solid var(--accent); border-radius: 0 10px 10px 0; background: #f1f6fa; color: var(--ink-2); }
-  .dtoj-wiki-content table { width: 100%; border-collapse: collapse; margin: 16px 0 22px; font-size: 14px; line-height: 1.6; display: block; overflow-x: auto; }
-  .dtoj-wiki-content th, .dtoj-wiki-content td { padding: 8px 12px; border: 1px solid var(--line); text-align: left; }
+  .dtoj-wiki-table-wrap { width: 100%; overflow-x: auto; margin: 16px 0 22px; -webkit-overflow-scrolling: touch; }
+  .dtoj-wiki-table-wrap table { margin: 0; display: table; width: 100%; min-width: 560px; }
+  .dtoj-wiki-content table { width: 100%; border-collapse: collapse; margin: 16px 0 22px; font-size: 14px; line-height: 1.65; table-layout: auto; }
+  .dtoj-wiki-content th, .dtoj-wiki-content td { padding: 9px 12px; border: 1px solid var(--line); text-align: left; vertical-align: top; overflow-wrap: break-word; word-break: normal; }
   .dtoj-wiki-content thead th { background: #f4f7fb; font-weight: 800; color: var(--ink-2); white-space: nowrap; }
+  .dtoj-wiki-content th:first-child, .dtoj-wiki-content td:first-child { white-space: nowrap; }
+  .dtoj-wiki-content td:last-child { min-width: 180px; }
   .dtoj-wiki-content tbody tr:nth-child(even) { background: #fafcff; }
   .dtoj-wiki-source { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
   .dtoj-wiki-source a { color: var(--accent); font-weight: 700; }
@@ -83,6 +87,13 @@
 </div>
 <script>
   (() => {
+    document.querySelectorAll('.dtoj-wiki-content table').forEach((tbl) => {
+      if (tbl.parentElement && tbl.parentElement.classList.contains('dtoj-wiki-table-wrap')) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'dtoj-wiki-table-wrap';
+      tbl.parentNode.insertBefore(wrap, tbl);
+      wrap.appendChild(tbl);
+    });
     const toc = document.querySelector('.dtoj-wiki-toc');
     const headings = toc.parentElement.querySelectorAll('.dtoj-wiki-content :is(h2, h3, h4)[id]');
     if (!headings.length) return;

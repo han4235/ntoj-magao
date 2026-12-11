@@ -131,8 +131,15 @@ export function isTheoryCourseTitle(courseTitle: string, chapterTitle = ''): boo
 }
 
 export function isObjectiveProblemDoc(pdoc: { config?: unknown } | null | undefined): boolean {
-    const cfg = pdoc?.config as Record<string, unknown> | undefined;
-    return String(cfg?.type || '').trim().toLowerCase() === 'objective';
+    const raw = pdoc?.config;
+    if (!raw) return false;
+    if (typeof raw === 'string') {
+        return /^\s*type\s*:\s*['"]?objective['"]?\s*(?:#.*)?$/im.test(raw);
+    }
+    if (typeof raw === 'object') {
+        return String((raw as Record<string, unknown>).type || '').trim().toLowerCase() === 'objective';
+    }
+    return false;
 }
 
 export function detectOfficialGespAnchor(pdoc: {
@@ -145,11 +152,13 @@ export function detectOfficialGespAnchor(pdoc: {
     const titleStr = String(pdoc?.title || '').trim();
 
     const hasOfficialTag = tags.includes('官方真题');
-    const prefixMatch = pidStr.match(/^G(?:PY|SC)?([1-8])T\d+/i) || pidStr.match(/^GESP([1-8])/i);
+    const codingPrefixMatch = pidStr.match(/^G(?:PY|SC)?([1-8])T\d+/i);
+    const isYearGespPid = /^GESP20\d{2}/i.test(pidStr);
+    const nonYearGespPidMatch = !isYearGespPid ? pidStr.match(/^GESP([1-8])(?:[^0-9]|$)/i) : null;
 
     let level = '';
-    if (prefixMatch?.[1]) {
-        level = prefixMatch[1];
+    if (codingPrefixMatch?.[1]) {
+        level = codingPrefixMatch[1];
     }
 
     if (!level) {
@@ -167,17 +176,22 @@ export function detectOfficialGespAnchor(pdoc: {
         }
     }
 
-    if (!level && hasOfficialTag) {
-        const titleCn = titleStr.match(/GESP(?:\s*(?:C\+\+|Python|Scratch))?\s*([一二三四五六七八])级/i);
+    const isOfficial = Boolean(hasOfficialTag || codingPrefixMatch || isYearGespPid || nonYearGespPidMatch);
+
+    if (!level && isOfficial) {
+        const titleCn = titleStr.match(/GESP(?:\s*(?:C\+\+|Python|Scratch|\d{4,6}))*\s*([一二三四五六七八])级/i);
         if (titleCn?.[1] && GESP_CN_TO_NUM[titleCn[1]]) {
             level = GESP_CN_TO_NUM[titleCn[1]];
         } else {
-            const titleNum = titleStr.match(/GESP(?:\s*(?:C\+\+|Python|Scratch))?\s*([1-8])级/i);
+            const titleNum = titleStr.match(/GESP(?:\s*(?:C\+\+|Python|Scratch|\d{4,6}))*\s*([1-8])级/i);
             if (titleNum?.[1]) level = titleNum[1];
         }
     }
 
-    const isOfficial = Boolean(hasOfficialTag || prefixMatch);
+    if (!level && nonYearGespPidMatch?.[1]) {
+        level = nonYearGespPidMatch[1];
+    }
+
     return { isOfficial, level };
 }
 
@@ -187,7 +201,7 @@ export interface AuditProblemInput {
     title?: string;
     difficulty?: number;
     tag?: string[];
-    config?: Record<string, unknown>;
+    config?: unknown;
     nSubmit?: number;
     nAccept?: number;
 }

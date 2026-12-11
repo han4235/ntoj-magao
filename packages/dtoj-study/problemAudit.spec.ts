@@ -150,7 +150,76 @@ function runTests() {
         assert.deepEqual(passRateRes.sortedPids, [13, 12, 14, 10, 11]);
     }
 
-    console.log('ALL problemAudit.spec.ts TESTS PASSED (9/9)');
+    // 10. 回归测试：GESP2025xxx 带年份题号不误判为 2 级，且 YAML 字符串 config 的客观卷能准确给出建议难度
+    {
+        // GESP2025610（一级客观题，d1，位于一级理论训练）-> 不误报
+        const f1 = auditCourseChapterProblem(
+            {
+                docId: 701,
+                pid: 'GESP2025610',
+                title: 'GESP202506一级客观题',
+                difficulty: 1,
+                config: 'type: objective\nanswers: {}',
+                tag: [],
+            },
+            {
+                language: 'cpp',
+                trainingId: 't-th1',
+                trainingTitle: 'GESP一级理论训练',
+                nodeId: 1,
+                chapterTitle: '2025年6月认证',
+                courseLevelFallback: '1',
+            },
+        );
+        assert.equal(f1.length, 0);
+
+        // GESP2025670（七级客观题，d4，位于七级理论训练）-> 识别为客观卷难度待校准，建议 2（普及−）
+        const f7 = auditCourseChapterProblem(
+            {
+                docId: 702,
+                pid: 'GESP2025670',
+                title: 'GESP202506七级客观题',
+                difficulty: 4,
+                config: 'type: objective\nanswers: {}',
+                tag: [],
+            },
+            {
+                language: 'cpp',
+                trainingId: 't-th7',
+                trainingTitle: 'GESP七级理论训练',
+                nodeId: 1,
+                chapterTitle: '2025年6月认证',
+                courseLevelFallback: '7',
+            },
+        );
+        assert.equal(f7.length, 1);
+        assert.equal(f7[0].issueType, 'objective_difficulty');
+        assert.equal(f7[0].autoApplySafe, true);
+        assert.equal(f7[0].suggestedDifficulty, 2);
+
+        // GESP2025303（三级客观题，d2，位于三级理论训练）-> 不误报
+        const f3 = auditCourseChapterProblem(
+            {
+                docId: 703,
+                pid: 'GESP2025303',
+                title: 'GESP202503三级客观题',
+                difficulty: 2,
+                config: 'type: objective\nanswers: {}',
+                tag: [],
+            },
+            {
+                language: 'cpp',
+                trainingId: 't-th3',
+                trainingTitle: 'GESP三级理论训练',
+                nodeId: 1,
+                chapterTitle: '2025年3月认证',
+                courseLevelFallback: '3',
+            },
+        );
+        assert.equal(f3.length, 0);
+    }
+
+    console.log('ALL problemAudit.spec.ts TESTS PASSED (10/10)');
 }
 
 runTests();

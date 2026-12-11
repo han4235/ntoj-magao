@@ -74,6 +74,13 @@ export const wikiGroups: WikiGroup[] = [
                 source: '',
                 content: loadMarkdownDoc('syllabus-mastery-and-rewards-design.md'),
             },
+            {
+                id: 'gesp-difficulty-rubric-design',
+                title: 'GESP 三语言（C++ / Python / Scratch）等级与难度分级标准及题库体检规范',
+                summary: '定义 C++ / Python 洛谷 7 级标尺与 Scratch 4 阶段 5 级标尺对照表、跨章归属与理论客观卷校验规则、以及章节由易到难自动排序与回滚机制。',
+                source: '',
+                content: loadMarkdownDoc('gesp-difficulty-rubric-design.md'),
+            },
         ],
     },
     {

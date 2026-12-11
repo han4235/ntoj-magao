@@ -404,6 +404,12 @@
         <button type="submit" class="study-btn study-btn--primary study-btn--sm">一键应用全部高置信度（{{ dashboard.stats.autoSafePending }}）</button>
       </form>
       {% endif %}
+      {% if dashboard.stats.totalPending > 0 %}
+      <form method="post" action="{{ url('dtoj_study_problem_audit_clear') }}" class="study-inline-form" onsubmit="return confirm('确认一键清空「{{ dashboard.languageLabel }}」全部 {{ dashboard.stats.totalPending }} 条待审核建议？不会影响已应用的修改、历史回滚记录或人工锁定状态。');">
+        <input type="hidden" name="lang" value="{{ dashboard.language }}">
+        <button type="submit" class="study-btn study-btn--danger study-btn--sm">清空待审核清单（{{ dashboard.stats.totalPending }}）</button>
+      </form>
+      {% endif %}
     </div>
   </div>
 

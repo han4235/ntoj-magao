@@ -959,6 +959,21 @@ export async function applyAuditSuggestions(params: {
     };
 }
 
+/** 一键清空当前语言全部待审核建议（不影响已应用历史记录与人工锁定） */
+export async function clearPendingAuditSuggestions(params: {
+    domainId: string;
+    language: AuditLanguage;
+}): Promise<{ deletedCount: number }> {
+    await ensureProblemAuditIndexes();
+    const { domainId, language } = params;
+    const res = await suggestionsColl().deleteMany({
+        domainId,
+        language,
+        status: 'pending',
+    });
+    return { deletedCount: Number(res.deletedCount || 0) };
+}
+
 /** 驳回建议并可选为题目加上人工锁定（auditManualLock: true） */
 export async function rejectAuditSuggestions(params: {
     domainId: string;

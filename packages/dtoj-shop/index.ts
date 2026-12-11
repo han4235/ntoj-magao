@@ -1,4 +1,5 @@
 import { Context, PERM, PRIV, UserModel } from 'hydrooj';
+import { roundRpChange } from 'hydrooj/src/lib/rpMath';
 import { DtojDataHandler, DtojPageHandler } from 'dtoj-ui';
 import { canManageGroups } from '../dtoj-ui/userGroups';
 import { getUserDiamondBadgesBatch, type UserDiamondBadge } from '../dtoj-diamond/store';
@@ -18,6 +19,7 @@ import {
     type ShopTier,
 } from './config';
 import {
+    calcSprintGapToCutoff,
     computeMonthlyDeltaLeaderboard,
     getCurrentMonthKey,
     getMonthAwards,
@@ -209,6 +211,7 @@ function formatAwardView(a: ShopAwardDoc, tiers?: ShopTier[]) {
         : undefined;
     return {
         ...a,
+        rpDelta: roundRpChange(Number(a.rpDelta) || 0),
         tierName: liveTier?.name || a.tierName,
         minPrice: liveTier ? liveTier.minPrice : a.minPrice,
         maxPrice: liveTier ? liveTier.maxPrice : a.maxPrice,
@@ -460,6 +463,8 @@ class DtojShopHandler extends DtojPageHandler {
         ]);
         const sprintTop10 = top10Raw.map((r) => ({
             ...r,
+            rpDelta: roundRpChange(r.rpDelta),
+            currentRp: roundRpChange(r.currentRp),
             avatar: boardUdict[r.uid]?.avatar || '',
             diamondBadge: boardDiamondBadges[r.uid] || null,
             honor: rankHall?.honorsByUid?.[r.uid] || null,
@@ -477,14 +482,10 @@ class DtojShopHandler extends DtojPageHandler {
             const myRow = sprintAll.find((r) => r.uid === currentUid);
             const cutoffRow = sprintAll[maxAwardRank - 1];
             const inAwardZone = Boolean(myRow && myRow.rank <= maxAwardRank);
-            const gapToCutoff = inAwardZone
-                ? 0
-                : cutoffRow
-                    ? Math.max(1, cutoffRow.rpDelta - (myRow?.rpDelta ?? 0) + 1)
-                    : 1;
+            const gapToCutoff = calcSprintGapToCutoff(inAwardZone, cutoffRow?.rpDelta, myRow?.rpDelta);
             mySprint = {
                 rank: myRow?.rank || 0,
-                rpDelta: myRow?.rpDelta || 0,
+                rpDelta: roundRpChange(myRow?.rpDelta || 0),
                 cutoffRank: maxAwardRank,
                 inAwardZone,
                 gapToCutoff,

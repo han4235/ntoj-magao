@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { db, DomainModel, ObjectId } from 'hydrooj';
 import type { ShopConfig } from './config';
+import { calcSprintGapToCutoff } from './monthly';
 import {
     formatSyncScopeLabel,
     getItemDedupKeys,
@@ -432,5 +433,16 @@ describe('dtoj-shop incremental sync strategy', () => {
             (db as any).collection = origCollection;
             (DomainModel as any).edit = origDomainEdit;
         }
+    });
+});
+
+describe('calcSprintGapToCutoff', () => {
+    it('rounds IEEE-754 float gaps to at most 1 decimal place', () => {
+        assert.equal(calcSprintGapToCutoff(false, 21.4, 9), 13.4);
+        assert.equal(calcSprintGapToCutoff(false, 10.3, 9.1), 2.2);
+        assert.equal(calcSprintGapToCutoff(false, 20, 9), 12);
+        assert.equal(calcSprintGapToCutoff(true, 21.4, 25), 0);
+        assert.equal(calcSprintGapToCutoff(false, undefined, 0), 1);
+        assert.equal(calcSprintGapToCutoff(false, 9.2, 9.2), 1);
     });
 });

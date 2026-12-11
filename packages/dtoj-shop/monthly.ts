@@ -92,6 +92,18 @@ export function isShopRankingStaff(role: string, perm: bigint, priv: number): bo
         || Boolean(perm & SHOP_STAFF_PERMISSIONS);
 }
 
+/** 计算距离领奖线的月度活跃分差额（保留最多 1 位小数，消除 IEEE-754 浮点尾数如 13.399999999999999）。 */
+export function calcSprintGapToCutoff(
+    inAwardZone: boolean,
+    cutoffRpDelta: number | undefined,
+    myRpDelta: number | undefined,
+): number {
+    if (inAwardZone) return 0;
+    if (cutoffRpDelta === undefined || !Number.isFinite(cutoffRpDelta)) return 1;
+    const myDelta = Number.isFinite(myRpDelta) ? Number(myRpDelta) : 0;
+    return roundRpChange(Math.max(1, cutoffRpDelta - myDelta + 1));
+}
+
 function awardsColl() {
     return db.collection('dtoj_shop_awards');
 }

@@ -1166,35 +1166,6 @@
         </article>
       </div>
     </div>
-
-    <div class="sa-hero__weekly">
-      <div class="sa-hero__weekly-head">
-        <span>⚡ 本周小任务</span>
-        <span class="sa-hero__weekly-pct">{{ qpOverall }}%</span>
-        <button type="button" class="sa-help-pill js-help-trigger" data-help="weekly">? 怎么算</button>
-      </div>
-      {% if qp %}
-      <div class="sa-hero__weekly-bars">
-        <div class="sa-weekly-item">
-          <span>编程</span>
-          <div class="sa-weekly-track"><div class="sa-weekly-fill" style="width: {{ codeBarW }}%;"></div></div>
-          <span style="text-align:right; font-weight:700;">{{ qp.codeDone or 0 }}/{{ qp.codeTarget or 0 }}</span>
-        </div>
-        <div class="sa-weekly-item">
-          <span>理论</span>
-          <div class="sa-weekly-track"><div class="sa-weekly-fill sa-weekly-fill--theory" style="width: {{ theoryBarW }}%;"></div></div>
-          <span style="text-align:right; font-weight:700;">{{ qp.theoryDone or 0 }}/{{ qp.theoryTarget or 0 }}</span>
-        </div>
-        <div class="sa-weekly-item">
-          <span>复盘</span>
-          <div class="sa-weekly-track"><div class="sa-weekly-fill sa-weekly-fill--review" style="width: {{ reviewBarW }}%;"></div></div>
-          <span style="text-align:right; font-weight:700;">{{ qp.reviewDone or 0 }}/{{ qp.reviewTarget or 0 }}</span>
-        </div>
-      </div>
-      {% else %}
-      <span style="font-size:12.5px; color:var(--study-muted);">本周配额统计准备中</span>
-      {% endif %}
-    </div>
   </section>
   {% else %}
   <section class="study-plan-callout" aria-label="配置学习规划解锁考纲矩阵">
@@ -1238,16 +1209,6 @@
             {% endif %}
           </div>
         </div>
-
-        {% if dir.reasonSummary %}
-        <p class="study-direction-card__reason">{{ dir.reasonSummary }}</p>
-        {% endif %}
-
-        {% if dir.errorPitfallHint %}
-        <div class="study-pitfall-box">
-          <strong>小提醒：</strong>{{ dir.errorPitfallHint }}
-        </div>
-        {% endif %}
 
         {% if dir.problems and dir.problems.length %}
         <div class="study-dir-problems">
